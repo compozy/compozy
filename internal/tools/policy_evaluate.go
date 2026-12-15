@@ -140,10 +140,22 @@ func evaluateIndexedDescriptor(
 	evaluator PolicyEvaluator,
 	descriptor Descriptor,
 ) (EffectiveToolDecision, error) {
-	if indexed, ok := evaluator.(indexedPolicyEvaluator); ok {
-		return indexed.evaluateIndexed(ctx, scope, descriptor)
+	if descriptor.CheckOperator(scope) != nil {
+		decision := EffectiveToolDecision{VisibleToOperator: true, RegistryPolicyResult: policyResultDenied}
+		denyDecision(&decision, ReasonPolicyDenied)
+		return decision, nil
 	}
-	return evaluator.Evaluate(ctx, scope, cloneDescriptor(descriptor))
+	var decision EffectiveToolDecision
+	var err error
+	if indexed, ok := evaluator.(indexedPolicyEvaluator); ok {
+		decision, err = indexed.evaluateIndexed(ctx, scope, descriptor)
+	} else {
+		decision, err = evaluator.Evaluate(ctx, scope, cloneDescriptor(descriptor))
+	}
+	if descriptor.OperatorOnly {
+		decision.VisibleToSession = false
+	}
+	return decision, err
 }
 
 // Ownership is still checked by the native instance authority before mutation.

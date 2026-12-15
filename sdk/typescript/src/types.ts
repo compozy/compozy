@@ -73,6 +73,7 @@ export interface ToolConfig {
   destructive?: boolean;
   open_world?: boolean;
   requires_interaction?: boolean;
+  operator_only?: boolean;
   concurrency_safe?: boolean;
   max_result_bytes?: number;
   toolsets?: ToolsetID[];

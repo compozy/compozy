@@ -130,6 +130,7 @@ func resolveManifestToolDescriptor(
 		Destructive:           cfg.Destructive,
 		OpenWorld:             cfg.OpenWorld,
 		RequiresInteraction:   cfg.RequiresInteraction,
+		OperatorOnly:          cfg.OperatorOnly,
 		ConcurrencySafe:       concurrencySafe,
 		ToolExecutionMetadata: toolspkg.NewToolExecutionMetadata(false, "", cfg.MaxResultBytes),
 		Toolsets:              toolsets,
@@ -409,6 +410,7 @@ func manifestRuntimeDescriptor(
 		ReadOnly:            tool.ReadOnly,
 		Risk:                tool.Risk,
 		RequiresInteraction: tool.RequiresInteraction,
+		OperatorOnly:        tool.OperatorOnly,
 		Capabilities:        append([]string(nil), tool.Backend.RequiresCapabilities...),
 		Command:             cloneExtensionCommandSpec(command),
 	}

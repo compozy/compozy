@@ -670,12 +670,21 @@ Use `GetWorktree` and `RemoveWorktree` in Go or `host.worktrees.get` and
 A `tools/call` request carries a daemon-stamped `caller.kind`: `agent_session`, `human`,
 `automation`, `extension`, or `daemon`. For an agent session, `caller.session_id` identifies
 the invoking session. For a human acting on a session, `subject_session_id` identifies the
-target, including the session selected by `compozy tool invoke --session`. Use `caller.kind`
-to recognize an operator. The existing top-level `session_id` keeps its previous meaning.
+target, including the session selected by `compozy tool invoke --session`. The existing top-level
+`session_id` keeps its previous meaning.
 
 The Go SDK exposes `ToolRequest.Caller` and `ToolRequest.SubjectSessionID`. TypeScript exposes
 `caller` and `subjectSessionId` on the tool handler context. These fields may be absent when
 the extension runs against an older daemon.
+
+For a local operator decision, set `OperatorOnly: true` in Go or `operatorOnly: true` in TypeScript.
+The SDK raises `min_compozy_version` to at least `0.9.0`. Check `caller.kind=human` and the expected
+`subject_session_id` in the handler. A caller label alone does not establish operator origin.
+
+The host accepts local operator calls and panel actions. It denies managed agents, remote callers,
+apps, automation, extensions and daemon calls before approval or panel replay. The CLI preserves
+managed identity across `tool invoke` and `extension exec`. Selecting a session only selects the subject.
+Local processes without managed identity retain the user's authority. This policy cannot prove physical presence.
 
 ### Loop run usage
 

@@ -23,6 +23,7 @@ const (
 )
 
 type PanelActionRequest struct {
+	LocalOperator  bool                       `json:"-"`
 	Revision       string                     `json:"revision"`
 	ActionID       string                     `json:"action_id"`
 	Fields         map[string]json.RawMessage `json:"fields,omitempty"`
@@ -42,11 +43,13 @@ type revision struct {
 }
 
 type actionCallKey struct {
+	operatorOnly bool
 	panelKey
 	id string
 }
 
 type actionCall struct {
+	key      actionCallKey
 	done     chan struct{}
 	result   PanelActionResponse
 	err      error
@@ -128,13 +131,13 @@ func (s *Service) Action(
 	if err != nil {
 		return PanelActionResponse{}, err
 	}
-	callKey := actionCallKey{key.storageKey(), request.IdempotencyKey}
+	callKey := actionCallKey{panelKey: key.storageKey(), id: request.IdempotencyKey}
 	call, tool, input, err := s.beginAction(callKey, item, request)
 	if err != nil {
 		return PanelActionResponse{}, err
 	}
 	if tool != "" {
-		go s.runAction(context.WithoutCancel(ctx), scope, callKey, call, tool, input)
+		go s.runAction(context.WithoutCancel(ctx), scope, call, tool, input)
 	}
 	select {
 	case <-call.done:
@@ -145,15 +148,17 @@ func (s *Service) Action(
 }
 
 func (s *Service) runAction(
-	ctx context.Context, scope Scope, key actionCallKey, call *actionCall, tool string, input json.RawMessage,
+	ctx context.Context, scope Scope, call *actionCall, tool string, input json.RawMessage,
 ) {
 	ctx, cancel := context.WithTimeout(ctx, actionTimeout)
 	defer cancel()
-	result, err := s.call(ctx, scope, tool, input, true)
+	result, err := s.call(ctx, scope, tool, input, toolspkg.Scope{
+		ActorKind: "human", LocalOperator: call.key.operatorOnly,
+	})
 	s.mu.Lock()
 	call.result, call.err, call.finished = PanelActionResponse{Result: result}, err, s.now()
 	if errors.Is(err, context.Canceled) {
-		delete(s.calls, key)
+		delete(s.calls, call.key)
 	}
 	close(call.done)
 	s.mu.Unlock()
@@ -165,18 +170,24 @@ func (s *Service) beginAction(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked(s.now())
-	if existing := s.calls[callKey]; existing != nil {
-		return existing, "", nil, nil
-	}
-	if !item.Healthy {
-		return nil, "", nil, unavailable(item.Extension)
-	}
 	var bound binding
 	for _, entry := range s.history[callKey.panelKey] {
 		if entry.id == request.Revision {
 			bound = entry.bindings[request.ActionID]
 			break
 		}
+	}
+	// A revision and the current declaration can each require local origin.
+	// Never return a restricted result from the shared replay cache.
+	callKey.operatorOnly = bound.operatorOnly || item.OperatorOnly[bound.action.Tool]
+	if callKey.operatorOnly && !request.LocalOperator {
+		return nil, "", nil, panelError(http.StatusForbidden, "tool_denied", "this action requires a local operator")
+	}
+	if existing := s.calls[callKey]; existing != nil {
+		return existing, "", nil, nil
+	}
+	if !item.Healthy {
+		return nil, "", nil, unavailable(item.Extension)
 	}
 	if bound.action.ID == "" {
 		return nil, "", nil, panelError(http.StatusConflict, "action_stale", "reload the panel before retrying")
@@ -191,7 +202,7 @@ func (s *Service) beginAction(
 	if err != nil {
 		return nil, "", nil, err
 	}
-	call := &actionCall{done: make(chan struct{})}
+	call := &actionCall{key: callKey, done: make(chan struct{})}
 	s.calls[callKey] = call
 	return call, bound.action.Tool, input, nil
 }

@@ -114,6 +114,7 @@ func (e *Extension) registerTool(
 		ReadOnly:            options.ReadOnly,
 		Risk:                normalizedToolRisk(options),
 		RequiresInteraction: options.RequiresInteraction,
+		OperatorOnly:        options.OperatorOnly,
 		Capabilities:        normalizeStrings(options.Capabilities),
 		Command:             cloneSDKCommandSpec(options.Command),
 	}

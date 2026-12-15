@@ -40,6 +40,7 @@ export function buildRegisteredTool<TInput>(
     read_only: Boolean(options.readOnly),
     risk: options.risk ?? (options.readOnly ? "read" : "mutating"),
     requires_interaction: Boolean(options.requiresInteraction),
+    ...(options.operatorOnly ? { operator_only: true } : {}),
     capabilities: normalizeStringList(options.capabilities),
     ...(options.command
       ? {

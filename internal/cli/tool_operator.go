@@ -256,7 +256,11 @@ func newToolInvokeCommand(deps commandDeps) *cobra.Command {
 					Input:                input,
 					SensitiveInputFields: trimNonEmptyStrings(flags.sensitiveInputFields),
 				}
-				response, err := client.InvokeTool(cmd.Context(), id.String(), request)
+				ctx, err := toolInvocationContext(cmd.Context(), deps, client)
+				if err != nil {
+					return err
+				}
+				response, err := client.InvokeTool(ctx, id.String(), request)
 				if err != nil {
 					return err
 				}

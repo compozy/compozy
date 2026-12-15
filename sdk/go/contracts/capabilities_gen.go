@@ -2,6 +2,7 @@
 
 package contracts
 
+const OperatorOnlyFloor = "0.9.0"
 const TranscriptComponentsFloor = "0.8.5"
 
 var requiredMethodsByProvide = map[string][]string{

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/extension/surfaces"
+	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 )
 
 func validateManifestIdentity(manifest *Manifest) error {
@@ -44,6 +45,17 @@ func validateNativeManifestCompatibility(manifest *Manifest) error {
 	}
 	if err := validateSemanticVersionField(manifestMinCompozyVersionKey, manifest.MinCompozyVersion); err != nil {
 		return err
+	}
+	for _, tool := range manifest.Resources.Tools {
+		if !tool.OperatorOnly {
+			continue
+		}
+		if err := validateFeatureFloor(
+			manifest.MinCompozyVersion, "operator-only tools", extensionprotocol.OperatorOnlyFloor,
+		); err != nil {
+			return err
+		}
+		break
 	}
 	return ValidateDaemonCompatibility(manifest.MinCompozyVersion)
 }

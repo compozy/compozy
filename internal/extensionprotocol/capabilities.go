@@ -22,6 +22,9 @@ const (
 	CapabilityProvideTranscriptComponentProvider = "transcript.component_provider"
 )
 
+// OperatorOnlyFloor is the minimum host version for local operator enforcement.
+const OperatorOnlyFloor = "0.9.0"
+
 // TranscriptComponentsFloor is the first release that renders transcript components.
 const TranscriptComponentsFloor = "0.8.5"
 

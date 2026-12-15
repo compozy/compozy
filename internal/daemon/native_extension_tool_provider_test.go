@@ -396,15 +396,17 @@ func (p *daemonExtensionProviderStub) Resolve(
 }
 
 type daemonExtensionHandleStub struct {
-	called  bool
-	request toolspkg.CallRequest
+	operatorOnly bool
+	called       bool
+	request      toolspkg.CallRequest
 }
 
 var _ toolspkg.Handle = (*daemonExtensionHandleStub)(nil)
 
 func (h *daemonExtensionHandleStub) Descriptor() toolspkg.Descriptor {
 	return toolspkg.Descriptor{
-		ID: fixtureExtensionToolID,
+		OperatorOnly: h.operatorOnly,
+		ID:           fixtureExtensionToolID,
 		Source: toolspkg.SourceRef{
 			Kind:  toolspkg.SourceExtension,
 			Owner: "fixture",

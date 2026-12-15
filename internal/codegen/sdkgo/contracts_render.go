@@ -101,6 +101,7 @@ func renderHookContracts(specs []extensioncontract.HookContractSpec) ([]byte, er
 
 func renderCapabilityContracts(contracts []extensioncontract.ProvideCapabilityContract) ([]byte, error) {
 	file := newGeneratedFile()
+	file.Const().Id("OperatorOnlyFloor").Op("=").Lit(extensioncontract.OperatorOnlyFloor)
 	file.Const().Id("TranscriptComponentsFloor").Op("=").Lit(extensioncontract.TranscriptComponentsFloor)
 	file.Line()
 	requiredMethods := jen.Dict{}

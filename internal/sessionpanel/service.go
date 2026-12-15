@@ -24,10 +24,11 @@ type Scope struct {
 }
 
 type Contribution struct {
-	Manifest  extensionprotocol.SessionPanelManifest
-	Extension string
-	Healthy   bool
-	Tools     map[string]bool // Profile-visible extension tool ID to destructive flag.
+	Manifest     extensionprotocol.SessionPanelManifest
+	Extension    string
+	Healthy      bool
+	OperatorOnly map[string]bool
+	Tools        map[string]bool // Profile-visible extension tool ID to destructive flag.
 }
 
 type PanelBadge struct {

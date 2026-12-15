@@ -35,6 +35,24 @@ type digestFixture struct {
 func TestToolRegistrationValidation(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should require a host that enforces operator-only tools", func(t *testing.T) {
+		t.Parallel()
+		extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+			Name: "decisions", Version: "1.0.0",
+			Subprocess: compozysdk.DescribeSubprocess{Command: "./bin"},
+		}, compozysdk.WithStderr(io.Discard))
+		options := validToolOptions()
+		options.OperatorOnly = true
+		if err := compozysdk.Tool(extension, "decide", options, rawOKHandler); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := extension.Describe()
+		if err != nil || len(payload.Tools) != 1 || !payload.Tools[0].OperatorOnly ||
+			payload.SDK.MinCompozyVersion != contracts.OperatorOnlyFloor {
+			t.Fatalf("Describe() = %+v, %v", payload, err)
+		}
+	})
+
 	t.Run("Should Reject Invalid Tool Definitions", func(t *testing.T) {
 		t.Parallel()
 

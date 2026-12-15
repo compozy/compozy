@@ -36,6 +36,14 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 	}
 
 	inputs := normalizeDescribeInputs(e.definition.Inputs)
+	floor := describeTranscriptFloor(
+		describeInputsFloor(e.describeMinCompozyVersion(), inputs), e.definition.Resources.Transcript,
+	)
+	if versionCoreLess(floor, contracts.OperatorOnlyFloor) && slices.ContainsFunc(tools,
+		func(tool contracts.ExtensionToolRuntimeDescriptor) bool { return tool.OperatorOnly },
+	) {
+		floor = contracts.OperatorOnlyFloor
+	}
 	return contracts.DescribePayload{
 		Name:        strings.TrimSpace(e.definition.Name),
 		Version:     strings.TrimSpace(e.definition.Version),
@@ -67,12 +75,10 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		WatchSourceKinds:     e.watchSourceKindsLocked(),
 		CmdPaletteViews:      cmdPaletteViewIDs(e.definition.Resources.CmdPalette),
 		SDK: contracts.DescribeSDKInfo{
-			Name:            SDKName,
-			Version:         e.sdkVersion,
-			ProtocolVersion: ProtocolVersion,
-			MinCompozyVersion: describeTranscriptFloor(
-				describeInputsFloor(e.describeMinCompozyVersion(), inputs), e.definition.Resources.Transcript,
-			),
+			Name:              SDKName,
+			Version:           e.sdkVersion,
+			ProtocolVersion:   ProtocolVersion,
+			MinCompozyVersion: floor,
 		},
 	}, nil
 }
@@ -97,6 +103,7 @@ func (e *Extension) describeToolsLocked() []contracts.ExtensionToolRuntimeDescri
 			ReadOnly:            descriptor.ReadOnly,
 			Risk:                contracts.RiskClass(descriptor.Risk),
 			RequiresInteraction: descriptor.RequiresInteraction,
+			OperatorOnly:        descriptor.OperatorOnly,
 			Capabilities:        slices.Clone(descriptor.Capabilities),
 			Command:             cloneSDKCommandSpec(descriptor.Command),
 		})

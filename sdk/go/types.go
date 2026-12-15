@@ -277,6 +277,7 @@ type ToolOptions struct {
 	ReadOnly             bool
 	Risk                 RiskClass
 	RequiresInteraction  bool
+	OperatorOnly         bool
 	Capabilities         []string
 	SensitiveInputFields []string
 	Command              *ExtensionCommandSpec
@@ -301,6 +302,7 @@ type ExtensionToolRuntimeDescriptor struct {
 	ReadOnly            bool                  `json:"read_only"`
 	Risk                RiskClass             `json:"risk"`
 	RequiresInteraction bool                  `json:"requires_interaction"`
+	OperatorOnly        bool                  `json:"operator_only,omitempty"`
 	Capabilities        []string              `json:"capabilities,omitempty"`
 	Command             *ExtensionCommandSpec `json:"command,omitzero"`
 }

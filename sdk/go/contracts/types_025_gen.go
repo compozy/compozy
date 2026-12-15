@@ -103,6 +103,7 @@ type Tool struct {
 	Destructive                bool             `json:"destructive"`
 	OpenWorld                  bool             `json:"open_world"`
 	RequiresInteraction        bool             `json:"requires_interaction"`
+	OperatorOnly               bool             `json:"operator_only,omitempty"`
 	ConcurrencySafe            bool             `json:"concurrency_safe"`
 	Toolsets                   []ToolsetID      `json:"toolsets,omitempty"`
 	Tags                       []string         `json:"tags,omitempty"`

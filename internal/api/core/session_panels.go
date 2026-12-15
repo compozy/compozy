@@ -90,6 +90,7 @@ func (h *BaseHandlers) openSessionPanel(c *gin.Context) {
 }
 
 func (h *BaseHandlers) invokeSessionPanelAction(c *gin.Context) {
+	local := localOperatorRequest(c)
 	scope, ok := h.sessionPanelScope(c)
 	if !ok {
 		return
@@ -99,6 +100,7 @@ func (h *BaseHandlers) invokeSessionPanelAction(c *gin.Context) {
 		respondSessionPanel(c, 0, nil, panelRequestError(err.Error()))
 		return
 	}
+	request.LocalOperator = local
 	result, err := h.SessionPanels.Action(c.Request.Context(), scope, c.Param("panel"), request)
 	respondSessionPanel(c, http.StatusOK, result, err)
 }

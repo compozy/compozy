@@ -253,6 +253,7 @@ type ToolConfig struct {
 	Destructive          bool              `toml:"destructive,omitempty"           json:"destructive,omitzero"`
 	OpenWorld            bool              `toml:"open_world,omitempty"            json:"open_world,omitzero"`
 	RequiresInteraction  bool              `toml:"requires_interaction,omitempty"  json:"requires_interaction,omitzero"`
+	OperatorOnly         bool              `toml:"operator_only,omitempty"         json:"operator_only,omitzero"`
 	ConcurrencySafe      bool              `toml:"concurrency_safe,omitempty"      json:"concurrency_safe,omitzero"`
 	MaxResultBytes       int64             `toml:"max_result_bytes,omitempty"      json:"max_result_bytes,omitzero"`
 	Toolsets             []string          `toml:"toolsets,omitempty"              json:"toolsets,omitempty"`

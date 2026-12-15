@@ -22731,6 +22731,7 @@ export interface components {
       /** Format: int64 */
       max_result_bytes?: number;
       open_world: boolean;
+      operator_only?: boolean;
       output_schema?: unknown;
       output_schema_digest?: string;
       output_views?: components["schemas"]["ResultViews"] | null;

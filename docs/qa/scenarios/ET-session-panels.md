@@ -55,6 +55,17 @@ can use to exercise unavailable bound rows.
    `Sec-Fetch-Site: cross-site` and verify the fetch is refused.
    Confirm that posting a missing or disallowed file leaves the feed unchanged.
 
+## Local operator decisions
+
+1. Bind one panel action to an operator-only tool and another to a regular tool.
+2. Select an annotated session. Submit the restricted action as the local operator and record its replay key.
+3. Repeat the request with the same key. Verify one effect and the same result.
+4. From a managed session, submit the restricted action with the same key and a fresh key.
+5. Verify that HTTP and UDS deny both requests before they return a result or create another effect.
+6. Confirm the regular action retains its caller, subject and replay behavior.
+7. List annotations for a bundled extension with its exact key and workspace. Compare the checkout path with the bound worktree.
+8. Omit the key or workspace. Confirm the response omits `execution_root`.
+
 ## SDK development loop
 
 1. Run `compozy extension dev activity --watch` and confirm the generated manifest

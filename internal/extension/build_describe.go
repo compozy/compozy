@@ -278,6 +278,7 @@ func manifestToolsFromDescribe(
 			Risk:                 string(descriptor.Risk),
 			ReadOnly:             descriptor.ReadOnly,
 			RequiresInteraction:  descriptor.RequiresInteraction,
+			OperatorOnly:         descriptor.OperatorOnly,
 			Destructive:          descriptor.Risk == toolspkg.RiskDestructive,
 			OpenWorld:            descriptor.Risk == toolspkg.RiskOpenWorld,
 			ConcurrencySafe:      descriptor.ReadOnly,

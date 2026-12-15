@@ -102,7 +102,7 @@ func (s *Service) readSource(
 	if err != nil {
 		return extensionprotocol.PanelSourceResult{}, err
 	}
-	result, err := s.call(ctx, scope, item.Manifest.Source.Tool, input, false)
+	result, err := s.call(ctx, scope, item.Manifest.Source.Tool, input, toolspkg.Scope{ActorKind: "daemon"})
 	if err != nil {
 		if errors.Is(err, toolspkg.ErrToolUnavailable) || errors.Is(err, toolspkg.ErrToolNotFound) {
 			return extensionprotocol.PanelSourceResult{}, unavailable(item.Extension)
@@ -124,17 +124,14 @@ func (s *Service) readSource(
 }
 
 func (s *Service) call(
-	ctx context.Context, scope Scope, tool string, input json.RawMessage, human bool,
+	ctx context.Context, scope Scope, tool string, input json.RawMessage, caller toolspkg.Scope,
 ) (toolspkg.ToolResult, error) {
 	callID := "session-panel:" + uuid.NewV4().String()
-	actor := "daemon"
-	if human {
-		actor = "human"
-	}
-	return s.tools.Call(ctx, toolspkg.Scope{
-		ProfileID: string(scope.Profile.ID), WorkspaceID: scope.Workspace,
-		SessionID: scope.Session, Operator: true, ActorKind: actor,
-	}, toolspkg.CallRequest{
+	caller.ProfileID = string(scope.Profile.ID)
+	caller.WorkspaceID = scope.Workspace
+	caller.SessionID = scope.Session
+	caller.Operator = true
+	return s.tools.Call(ctx, caller, toolspkg.CallRequest{
 		ToolID: toolspkg.ToolID(tool), ToolCallID: callID, SessionID: scope.Session,
 		WorkspaceID: scope.Workspace, CorrelationID: callID, Input: input,
 	})

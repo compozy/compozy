@@ -23,6 +23,7 @@ import (
 	"time"
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -56,6 +57,7 @@ func nativeExtensionSkillDownloadResult(
 }
 
 func TestNativeExtensionToolsIntegrationLifecycleParity(t *testing.T) {
+	t.Run("Should distinguish the actor from the subject for restricted tools [IT-010]", testExtensionOperatorOrigin)
 	t.Run(
 		"Should retain a committed HTTP batch update when the second artifact returns 404 [IT-007]",
 		testExtensionHTTPBatchPartialUpdate,
@@ -438,6 +440,74 @@ func TestNativeExtensionToolsIntegrationLifecycleParity(t *testing.T) {
 		assertNativeExtensionLifecycleEvents(t, deps.ExtensionEvents, workspaceRegistrationID)
 		assertNativeExtensionAuthoringRisk(t)
 	})
+}
+
+func testExtensionOperatorOrigin(t *testing.T) {
+	t.Parallel()
+	deps, _, _, _ := newNativeExtensionToolDeps(t)
+	bindNativeExtensionIntegrationSession(t, deps, "managed", "workspace-native-agent")
+	caller, err := deps.Sessions.Status(t.Context(), "managed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle := &daemonExtensionHandleStub{operatorOnly: true}
+	provider := &daemonExtensionProviderStub{handle: handle}
+	registry, err := toolspkg.NewRegistry(toolspkg.WithProviders(provider),
+		toolspkg.WithPolicyInputs(toolspkg.PolicyInputs{
+			SystemPermissionMode: toolspkg.PermissionModeApproveAll,
+			ExternalDefault:      toolspkg.ExternalDefaultEnabled,
+		}, toolspkg.ToolsetCatalog{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	views, err := registry.BootstrapSessionProjection(t.Context(), toolspkg.Scope{SessionID: caller.ID})
+	if err != nil || len(views) != 0 {
+		t.Fatalf("managed projection = %+v, %v", views, err)
+	}
+	for _, scope := range []toolspkg.Scope{
+		{}, {Operator: true}, {Operator: true, ActorKind: "human"},
+		{Operator: true, Automation: true}, {Operator: true, ActorKind: "daemon"},
+		{Operator: true, ActorKind: "extension"},
+	} {
+		_, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: fixtureExtensionToolID, ApprovalToken: "prior-approval", Input: json.RawMessage(`{}`),
+		})
+		if !errors.Is(err, toolspkg.ErrToolDenied) || handle.called {
+			t.Fatalf("call from %+v = %v, called = %t", scope, err, handle.called)
+		}
+	}
+	handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{Sessions: deps.Sessions, Tools: registry})
+	engine := gin.New()
+	engine.POST("/api/tools/:id/invoke", handlers.InvokeTool)
+	for _, tc := range []struct {
+		sessionID, agent string
+		status           int
+	}{
+		{caller.ID, caller.AgentName, http.StatusForbidden},
+		{caller.ID, "", http.StatusUnauthorized},
+		{"", "", http.StatusOK},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+			"/api/tools/"+fixtureExtensionToolID.String()+"/invoke",
+			strings.NewReader(`{"session_id":"subject","input":{}}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(agentidentity.HeaderSessionID, tc.sessionID)
+		req.Header.Set(agentidentity.HeaderAgent, tc.agent)
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, req)
+		if response.Code != tc.status || handle.called != (tc.status == http.StatusOK) {
+			t.Fatalf(
+				"actor %q: response = %d %s, called = %t",
+				tc.sessionID,
+				response.Code,
+				response.Body,
+				handle.called,
+			)
+		}
+	}
+	if !provider.resolveScope.LocalOperator || handle.request.SessionID != "subject" {
+		t.Fatalf("scope = %+v, subject = %q", provider.resolveScope, handle.request.SessionID)
+	}
 }
 
 func TestNativeExtensionToolsPortableContract(t *testing.T) {

@@ -90,6 +90,7 @@ func runtimeDescriptorMatches(
 		manifest.ReadOnly == runtime.ReadOnly &&
 		manifest.Risk == runtime.Risk &&
 		manifest.RequiresInteraction == runtime.RequiresInteraction &&
+		manifest.OperatorOnly == runtime.OperatorOnly &&
 		commandSpecsEqual(manifest.Command, runtime.Command)
 }
 

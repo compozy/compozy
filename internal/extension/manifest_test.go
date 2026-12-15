@@ -1065,6 +1065,13 @@ func TestLoadManifestRejectsInvalidToolMetadata(t *testing.T) {
 		wantText string
 	}{
 		{
+			name: "Should reject operator-only tools with a legacy minimum version",
+			toolJSON: `"description": "Decide",
+                "backend": {"kind": "extension_host", "handler": "lookup"},
+                "operator_only": true`,
+			wantText: "operator-only tools require min_compozy_version",
+		},
+		{
 			name: "Should Reject Reserved Compozy Namespace",
 			toolJSON: `"id": "compozy__skill_view",
         "description": "Search",

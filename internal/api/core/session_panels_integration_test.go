@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/cmdpalette"
@@ -27,6 +28,43 @@ const panelFixtureID = "/ext.swarm.main"
 
 func TestSessionPanelTransport(t *testing.T) {
 	t.Parallel()
+	t.Run("Should authorize the bound action before replay [IT-010]", func(t *testing.T) {
+		t.Parallel()
+		fixture := &panelTransportFixture{operatorOnly: true}
+		engine := panelTransportEngine(t, fixture)
+		path := panelFixturePath + panelFixtureID
+		read := panelTransportRequest(t, engine, http.MethodGet, path, "")
+		requirePanelResponse(t, read, http.StatusOK, "revision")
+		var panel sessionpanel.PanelReadResponse
+		if err := json.Unmarshal(read.Body.Bytes(), &panel); err != nil {
+			t.Fatal(err)
+		}
+		body := `{"revision":"` + panel.Revision + `","action_id":"pause","confirmed":true,"idempotency_key":"once"}`
+		for _, managed := range []bool{true, false, true, false} {
+			request := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				path+"/actions",
+				strings.NewReader(body),
+			)
+			request.Header.Set("Content-Type", "application/json")
+			if managed {
+				request.Header.Set(agentidentity.HeaderSessionID, "member")
+				request.Header.Set(agentidentity.HeaderAgent, "worker")
+			}
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			if managed {
+				requirePanelResponse(t, response, http.StatusForbidden, "tool_denied")
+			} else {
+				requirePanelResponse(t, response, http.StatusOK, "paused")
+			}
+		}
+		if fixture.actionCalls != 1 || !fixture.operator.LocalOperator || fixture.operator.SessionID != "lead" {
+			t.Fatalf("action calls = %d, actor = %+v", fixture.actionCalls, fixture.operator)
+		}
+	})
+
 	t.Run("Should open an attached panel with daemon-stamped context [IT-017]", func(t *testing.T) {
 		t.Parallel()
 		fixture := &panelTransportFixture{}
@@ -198,6 +236,8 @@ func panelTransportEngine(t *testing.T, fixture *panelTransportFixture) *gin.Eng
 }
 
 type panelTransportFixture struct {
+	operatorOnly bool
+	actionCalls  int
 	viewTransportFixture
 	toolspkg.Registry
 	open                cmdpalette.ViewOpenRequest
@@ -223,6 +263,7 @@ func (f *panelTransportFixture) Authorize(
 func (*panelTransportFixture) status(_ context.Context, id string) (*session.Info, error) {
 	info := &session.Info{
 		ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "workspace-canonical", Provider: "codex",
+		AgentName: "worker", State: session.StateActive,
 		Annotation: &store.SessionAnnotation{Namespace: "swarm", Key: "group", Kind: "lead", Name: "lead"},
 	}
 	switch id {
@@ -239,6 +280,7 @@ func (*panelTransportFixture) status(_ context.Context, id string) (*session.Inf
 func (f *panelTransportFixture) contributions(string, cmdpalette.ProfileLens) ([]sessionpanel.Contribution, error) {
 	return []sessionpanel.Contribution{{
 		Extension: "swarm", Healthy: !f.unavailable,
+		OperatorOnly: map[string]bool{"ext__swarm__pause": f.operatorOnly},
 		Manifest: protocol.SessionPanelManifest{
 			ID: "main", Title: "Swarm", Icon: "network", Program: true,
 			Source: protocol.PanelSource{Tool: "ext__swarm__read"},
@@ -288,6 +330,7 @@ func (f *panelTransportFixture) Call(
 		wire, err := json.Marshal(protocol.PanelSourceResult{Tree: tree})
 		return toolspkg.ToolResult{Structured: wire}, err
 	case "ext__swarm__pause":
+		f.actionCalls++
 		f.operator = scope
 		return toolspkg.ToolResult{Structured: json.RawMessage(`{"state":"paused"}`)}, nil
 	default:

@@ -36,6 +36,25 @@ func TestReconcileManifestToolRuntimeReportsAvailabilityReasons(t *testing.T) {
 		ProvidedCapabilities: []string{"tool.provider"},
 	}
 
+	t.Run("Should deny a runtime that omits the operator restriction", func(t *testing.T) {
+		t.Parallel()
+		restricted, err := resolveManifestToolDescriptor("linear", "lookup", ToolConfig{
+			Description: "Search workspace", ReadOnly: true, OperatorOnly: true,
+			Backend:     ToolBackendConfig{Kind: "extension_host", Handler: "lookup"},
+			InputSchema: fixture.Schema, OutputSchema: fixture.Schema,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !restricted.Tool.Descriptor().OperatorOnly {
+			t.Fatal("the published descriptor lost the operator restriction")
+		}
+		got := ReconcileManifestToolRuntime(&restricted, &matching, healthyState)
+		if got.Executable || !slices.Contains(got.ReasonCodes, toolspkg.ReasonRuntimeDescriptorMismatch) {
+			t.Fatalf("unrestricted runtime availability = %+v", got)
+		}
+	})
+
 	tests := []struct {
 		name       string
 		state      ExtensionToolRuntimeState

@@ -8,6 +8,8 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const OperatorOnlyFloor = extensionprotocol.OperatorOnlyFloor
+
 // DescribePayload is the build-time contract emitted by an SDK describe process.
 type DescribePayload struct {
 	Name                 string                                    `json:"name"`

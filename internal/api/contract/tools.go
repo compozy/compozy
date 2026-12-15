@@ -33,6 +33,7 @@ type ToolDescriptorPayload struct {
 	Destructive         bool                  `json:"destructive"`
 	OpenWorld           bool                  `json:"open_world"`
 	RequiresInteraction bool                  `json:"requires_interaction"`
+	OperatorOnly        bool                  `json:"operator_only,omitempty"`
 	ConcurrencySafe     bool                  `json:"concurrency_safe"`
 	MaxResultBytes      int64                 `json:"max_result_bytes,omitzero"`
 	Toolsets            []tools.ToolsetID     `json:"toolsets,omitempty"`

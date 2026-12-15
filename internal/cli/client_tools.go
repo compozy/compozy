@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -184,6 +185,24 @@ func (c *daemonClient) CreateToolApproval(
 		return ToolApprovalRecord{}, err
 	}
 	return response.Approval, nil
+}
+
+// toolInvocationContext keeps the managed caller separate from the selected subject session.
+func toolInvocationContext(
+	ctx context.Context, deps commandDeps, client toolInvocationClient,
+) (context.Context, error) {
+	if !agentIdentityEnvironmentPresent(deps) {
+		return ctx, nil
+	}
+	lookup, ok := client.(agentSessionClient)
+	if !ok {
+		return nil, errors.New("cli: agent identity lookup is unavailable")
+	}
+	caller, err := resolveAgentCallerFromEnv(ctx, deps, lookup, "tool.invoke")
+	if err != nil {
+		return nil, err
+	}
+	return withClientAgentCredentials(ctx, caller.Credentials), nil
 }
 
 func (c *daemonClient) InvokeTool(

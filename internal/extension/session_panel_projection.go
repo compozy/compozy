@@ -7,10 +7,11 @@ import (
 )
 
 type SessionPanelContribution struct {
-	Panel     extensionprotocol.SessionPanelManifest
-	Extension string
-	Healthy   bool
-	Tools     map[string]bool
+	Panel        extensionprotocol.SessionPanelManifest
+	Extension    string
+	Healthy      bool
+	Tools        map[string]bool
+	OperatorOnly map[string]bool
 }
 
 // SessionPanels projects enabled panel declarations even while their provider is unhealthy.
@@ -36,17 +37,22 @@ func (m *Manager) SessionPanels(workspaceID string, profile ProfileLens) ([]Sess
 			return nil, err
 		}
 		visible := make(map[string]bool)
+		restricted := make(map[string]bool)
 		for i := range tools {
 			tool := &tools[i]
 			if tool.Profile == "" || tool.Profile == profile.Name {
 				visible[tool.Tool.ID.String()] = tool.Tool.Destructive
+				if tool.Tool.OperatorOnly {
+					restricted[tool.Tool.ID.String()] = true
+				}
 			}
 		}
 		for _, panel := range cloneSessionPanels(extension.manifest.Resources.SessionPanels) {
 			if _, exists := visible[panel.Source.Tool]; exists {
 				result = append(result, SessionPanelContribution{
 					Panel: panel, Extension: extension.info.Name, Tools: visible,
-					Healthy: status.Registered && status.Active && status.Healthy,
+					OperatorOnly: restricted,
+					Healthy:      status.Registered && status.Active && status.Healthy,
 				})
 			}
 		}

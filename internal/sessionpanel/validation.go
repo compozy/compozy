@@ -45,8 +45,9 @@ func HostCapabilities(blocks, capabilities []string) extensionprotocol.PanelHost
 }
 
 type binding struct {
-	action extensionprotocol.PanelAction
-	fields map[string]extensionprotocol.PanelField
+	operatorOnly bool
+	action       extensionprotocol.PanelAction
+	fields       map[string]extensionprotocol.PanelField
 }
 
 type treeValidator struct {
@@ -434,6 +435,8 @@ func (c Contribution) validateTree(tree *extensionprotocol.Panel) (map[string]bi
 		return nil, err
 	}
 	for id, bound := range bindings {
+		bound.operatorOnly = c.OperatorOnly[bound.action.Tool]
+		bindings[id] = bound
 		if err := c.validateBinding(bound); err != nil {
 			return nil, fmt.Errorf("tree.actions[%q]: %w", id, err)
 		}

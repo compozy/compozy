@@ -11,6 +11,7 @@ import (
 
 // resolveOperatorToolScope builds a privileged projection in the selected profile.
 func (h *BaseHandlers) resolveOperatorToolScope(c *gin.Context) (toolspkg.Scope, error) {
+	local := localOperatorRequest(c)
 	selection, err := h.resolveProfileReadSelection(c)
 	if err != nil {
 		return toolspkg.Scope{}, err
@@ -24,9 +25,10 @@ func (h *BaseHandlers) resolveOperatorToolScope(c *gin.Context) (toolspkg.Scope,
 		}
 	}
 	scope := toolspkg.Scope{
-		ProfileID:   strings.TrimSpace(selection.Scope.ProfileID),
-		WorkspaceID: strings.TrimSpace(firstNonEmpty(c.Query("workspace_id"), c.Query("workspace"))),
-		Operator:    true,
+		ProfileID:     strings.TrimSpace(selection.Scope.ProfileID),
+		WorkspaceID:   strings.TrimSpace(firstNonEmpty(c.Query("workspace_id"), c.Query("workspace"))),
+		Operator:      true,
+		LocalOperator: local,
 	}
 	// A remote session authenticates the device, never a local agent session.
 	if _, remote := remotehost.PrincipalFromContext(c.Request.Context()); !remote {

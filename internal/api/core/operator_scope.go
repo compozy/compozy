@@ -5,11 +5,22 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
 
 const operatorScopeDeniedCode = "agent_scope_denied"
+
+// localOperatorRequest captures the origin before profile selection binds an operator projection.
+func localOperatorRequest(c *gin.Context) bool {
+	ctx := c.Request.Context()
+	_, remote := remotehost.PrincipalFromContext(ctx)
+	kind := workspaceaccess.OriginFromContext(ctx).Kind
+	return !remote && (kind == "" || kind == workspaceaccess.ActorHuman) &&
+		requestOperatorOrigin(c).Kind == workspaceaccess.ActorHuman &&
+		!hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c))
+}
 
 func (h *BaseHandlers) requireOperatorSurface(c *gin.Context, surface string) bool {
 	if c == nil || c.Request == nil {

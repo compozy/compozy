@@ -70,6 +70,7 @@ func normalizeTools(src map[string]ToolConfig) map[string]ToolConfig {
 			Destructive:          tool.Destructive,
 			OpenWorld:            tool.OpenWorld,
 			RequiresInteraction:  tool.RequiresInteraction,
+			OperatorOnly:         tool.OperatorOnly,
 			ConcurrencySafe:      tool.ConcurrencySafe,
 			MaxResultBytes:       tool.MaxResultBytes,
 			Toolsets:             normalizeStrings(tool.Toolsets),

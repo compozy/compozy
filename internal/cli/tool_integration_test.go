@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
@@ -25,6 +26,8 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -61,7 +64,17 @@ func TestCLIToolCommandsMatchUDSContractsIntegration(t *testing.T) {
 		udsapi.WithConfig(&cfg),
 		udsapi.WithSocketPath(cfg.Daemon.Socket),
 		udsapi.WithLogger(discardLogger()),
-		udsapi.WithSessionManager(&testutil.StubSessionManager{}),
+		udsapi.WithSessionManager(&testutil.StubSessionManager{
+			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				if id != "managed" {
+					return nil, session.ErrSessionNotFound
+				}
+				return &session.Info{
+					ID: id, ProfileID: store.DefaultProfileID, AgentName: "worker", State: session.StateActive,
+					WorkspaceID: "ws-1", Workspace: workspaceRoot, Provider: "codex",
+				}, nil
+			},
+		}),
 		udsapi.WithObserver(testutil.StubObserver{}),
 		udsapi.WithWorkspaceResolver(testutil.StubWorkspaceService{
 			ResolveFn: func(_ context.Context, ref string) (workspacepkg.ResolvedWorkspace, error) {
@@ -169,6 +182,37 @@ func TestCLIToolCommandsMatchUDSContractsIntegration(t *testing.T) {
 			t.Fatalf("incorrect search continuation: %#v", nextPage)
 		}
 
+	})
+
+	t.Run("Should authenticate the managed CLI independently of the subject over UDS [IT-010]", func(t *testing.T) {
+		managed := deps
+		env := map[string]string{agentidentity.EnvSessionID: "managed"}
+		managed.getenv = func(name string) string { return env[name] }
+		args := []string{
+			"tool",
+			"invoke",
+			toolspkg.ToolIDSkillView.String(),
+			"--session",
+			"subject",
+			"--input",
+			"{}",
+			"-o",
+			"json",
+		}
+		if _, _, err := executeRootCommand(t, managed, args...); err == nil {
+			t.Fatal("incomplete managed identity reached the tool")
+		}
+		env[agentidentity.EnvAgent] = "worker"
+		if _, _, err := executeRootCommand(t, managed, args...); err != nil {
+			t.Fatal(err)
+		}
+		registry.mu.Lock()
+		defer registry.mu.Unlock()
+		if registry.lastScope.LocalOperator || !registry.lastScope.Operator || registry.lastScope.SessionID != "subject" ||
+			registry.lastOrigin.Kind != workspaceaccess.ActorAgentSession ||
+			registry.lastOrigin.ID != "managed" {
+			t.Fatalf("managed scope = %+v, origin = %+v", registry.lastScope, registry.lastOrigin)
+		}
 	})
 
 	t.Run("Should match tool invoke payload", func(t *testing.T) {
@@ -627,8 +671,10 @@ func toolIntegrationDeps(
 }
 
 type cliToolIntegrationRegistry struct {
-	mu    sync.Mutex
-	views []toolspkg.ToolView
+	lastScope  toolspkg.Scope
+	lastOrigin workspaceaccess.Origin
+	mu         sync.Mutex
+	views      []toolspkg.ToolView
 }
 
 var _ core.ToolRegistry = (*cliToolIntegrationRegistry)(nil)
@@ -714,6 +760,10 @@ func (r *cliToolIntegrationRegistry) Call(
 	if _, err := r.Get(ctx, scope, request.ToolID); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
+	r.mu.Lock()
+	r.lastScope = scope
+	r.lastOrigin = workspaceaccess.OriginFromContext(ctx)
+	r.mu.Unlock()
 	if request.ApprovalToken != "" && request.ApprovalToken != "approval-ref" {
 		return toolspkg.ToolResult{}, toolspkg.NewValidationError(
 			"approval_token",

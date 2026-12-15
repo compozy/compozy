@@ -97,6 +97,9 @@ func validateCmdPaletteViews(
 			if !exists {
 				return nil, cmdPaletteUnknownRef(path+".source.tool", "tool", view.Source.Tool)
 			}
+			if tool.Tool.OperatorOnly {
+				return nil, cmdPaletteManifestError(path+".source.tool", view.Source.Tool, "requires a local operator")
+			}
 			if tool.Tool.Risk != toolspkg.RiskRead || !tool.Tool.ReadOnly || tool.Tool.Destructive ||
 				tool.Tool.OpenWorld || tool.Tool.RequiresInteraction {
 				return nil, cmdPaletteManifestError(

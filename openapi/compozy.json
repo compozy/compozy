@@ -48244,6 +48244,9 @@
           "open_world": {
             "type": "boolean"
           },
+          "operator_only": {
+            "type": "boolean"
+          },
           "output_schema": {},
           "output_schema_digest": {
             "type": "string"

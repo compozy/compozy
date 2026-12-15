@@ -21,6 +21,7 @@ type nativeToolListDescriptor struct {
 	Destructive         bool                 `json:"destructive"`
 	OpenWorld           bool                 `json:"open_world"`
 	RequiresInteraction bool                 `json:"requires_interaction"`
+	OperatorOnly        bool                 `json:"operator_only,omitempty"`
 	ConcurrencySafe     bool                 `json:"concurrency_safe"`
 	MaxResultBytes      int64                `json:"max_result_bytes,omitzero"`
 	Toolsets            []toolspkg.ToolsetID `json:"toolsets,omitempty"`
@@ -95,6 +96,7 @@ func nativeToolListPayloads(views []toolspkg.ToolView) []nativeToolListView {
 				Destructive:         view.Descriptor.Destructive,
 				OpenWorld:           view.Descriptor.OpenWorld,
 				RequiresInteraction: view.Descriptor.RequiresInteraction,
+				OperatorOnly:        view.Descriptor.OperatorOnly,
 				ConcurrencySafe:     view.Descriptor.ConcurrencySafe,
 				MaxResultBytes:      view.Descriptor.ExecutionMetadata().MaxResultBytes,
 				Toolsets:            append([]toolspkg.ToolsetID(nil), view.Descriptor.Toolsets...),

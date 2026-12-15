@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// CheckOperator denies restricted tools before a grant, approval or provider can authorize a call.
+func (d *Descriptor) CheckOperator(scope Scope) error {
+	if !d.OperatorOnly || (scope.LocalOperator && scope.Operator && !scope.Automation &&
+		(scope.ActorKind == "" || scope.ActorKind == "human")) {
+		return nil
+	}
+	return NewToolError(ErrorCodeDenied, d.ID, "this tool requires a local operator", ErrToolDenied, ReasonPolicyDenied)
+}
+
 func (r *RuntimeRegistry) resolveDispatchTarget(
 	ctx context.Context,
 	scope Scope,
@@ -25,6 +34,9 @@ func (r *RuntimeRegistry) resolveDispatchTarget(
 			ErrToolNotFound,
 			ReasonToolUnknown,
 		)
+	}
+	if err := entry.descriptor.CheckOperator(scope); err != nil {
+		return dispatchTarget{}, err
 	}
 	if req.ExpectedExtension != "" &&
 		(entry.descriptor.Source.Kind != SourceExtension || entry.descriptor.Source.Owner != req.ExpectedExtension ||

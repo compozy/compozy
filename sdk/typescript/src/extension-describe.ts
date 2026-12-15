@@ -5,7 +5,7 @@ import {
   type ExtensionDescribeProcess,
 } from "./extension-contract.js";
 import { validateTranscriptArgs } from "./extension-components.js";
-import { TRANSCRIPT_COMPONENTS_FLOOR } from "./generated/contracts.js";
+import { OPERATOR_ONLY_FLOOR, TRANSCRIPT_COMPONENTS_FLOOR } from "./generated/contracts.js";
 import { normalizeHostMethodList, normalizeStringList } from "./extension-runtime.js";
 import type {
   CmdPaletteConfig,
@@ -91,10 +91,15 @@ export function buildExtensionDescribePayload(input: ExtensionDescribeInput): De
       ? declaredFloor
       : SDK_MIN_COMPOZY_VERSION;
   const inputsFloor = describeInputsFloor(sdkFloor, inputs.length > 0);
-  const floor =
+  const transcriptFloor =
     transcript !== undefined && versionCoreLess(inputsFloor, TRANSCRIPT_COMPONENTS_FLOOR)
       ? TRANSCRIPT_COMPONENTS_FLOOR
       : inputsFloor;
+  const floor =
+    input.tools.some(tool => tool.operator_only) &&
+    versionCoreLess(transcriptFloor, OPERATOR_ONLY_FLOOR)
+      ? OPERATOR_ONLY_FLOOR
+      : transcriptFloor;
 
   return {
     name: input.definition.name.trim(),

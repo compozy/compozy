@@ -28,6 +28,7 @@ type Tool struct {
 	Destructive         bool            `json:"destructive"`
 	OpenWorld           bool            `json:"open_world"`
 	RequiresInteraction bool            `json:"requires_interaction"`
+	OperatorOnly        bool            `json:"operator_only,omitempty"`
 	ConcurrencySafe     bool            `json:"concurrency_safe"`
 	Toolsets            []ToolsetID     `json:"toolsets,omitempty"`
 	Tags                []string        `json:"tags,omitempty"`
@@ -54,6 +55,7 @@ type Descriptor struct {
 	Destructive                 bool        `json:"destructive"`
 	OpenWorld                   bool        `json:"open_world"`
 	RequiresInteraction         bool        `json:"requires_interaction"`
+	OperatorOnly                bool        `json:"operator_only,omitempty"`
 	ConcurrencySafe             bool        `json:"concurrency_safe"`
 	Toolsets                    []ToolsetID `json:"toolsets,omitempty"`
 	Tags                        []string    `json:"tags,omitempty"`
@@ -89,6 +91,7 @@ func descriptorScalarsEqual(a, b *Descriptor) bool {
 		a.Destructive == b.Destructive &&
 		a.OpenWorld == b.OpenWorld &&
 		a.RequiresInteraction == b.RequiresInteraction &&
+		a.OperatorOnly == b.OperatorOnly &&
 		a.ConcurrencySafe == b.ConcurrencySafe
 }
 
@@ -184,6 +187,7 @@ func (t Tool) Descriptor() Descriptor {
 		Destructive:           t.Destructive,
 		OpenWorld:             t.OpenWorld,
 		RequiresInteraction:   t.RequiresInteraction,
+		OperatorOnly:          t.OperatorOnly,
 		ConcurrencySafe:       t.ConcurrencySafe,
 		Toolsets:              cloneToolsets(t.Toolsets),
 		Tags:                  cloneStrings(t.Tags),
@@ -210,6 +214,7 @@ func (d Descriptor) Tool() Tool {
 		Destructive:           d.Destructive,
 		OpenWorld:             d.OpenWorld,
 		RequiresInteraction:   d.RequiresInteraction,
+		OperatorOnly:          d.OperatorOnly,
 		ConcurrencySafe:       d.ConcurrencySafe,
 		Toolsets:              cloneToolsets(d.Toolsets),
 		Tags:                  cloneStrings(d.Tags),

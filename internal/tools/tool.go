@@ -296,6 +296,8 @@ type CallInputAuthorizer interface {
 
 // Scope identifies the caller context used for projections and dispatch.
 type Scope struct {
+	// LocalOperator records a verified local request. Operator alone only selects a projection.
+	LocalOperator bool `json:"-"`
 	// Automation records trusted hosted launch provenance for extension caller attribution.
 	Automation  bool `json:"-"`
 	AllProfiles bool `json:"-"`

@@ -164,6 +164,9 @@ func toolTOMLTable(tool ToolConfig) (map[string]any, error) {
 	if tool.ConcurrencySafe {
 		table["concurrency_safe"] = true
 	}
+	if tool.OperatorOnly {
+		table["operator_only"] = true
+	}
 	if tool.RequiresInteraction {
 		table["requires_interaction"] = true
 	}

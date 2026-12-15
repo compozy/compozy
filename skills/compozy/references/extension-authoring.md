@@ -157,8 +157,13 @@ Declare `sessions/prompt` with `session.write` and `sessions/prompt/status` with
 `session.read` when an extension submits a prompt and tracks its admission. Pass the current
 tool request's `invocation_id` to have the daemon stamp the origin. Agent session origins
 carry a sender header and follow the daemon's hop and pair limits. A session-less invocation
-carries operator origin. Use the stamped `caller.kind` to identify a human tool caller and
-`subject_session_id` to identify a session the human selected.
+carries operator origin. Use `subject_session_id` to identify the selected session.
+
+For a local operator decision, set `ToolOptions.OperatorOnly` in Go or `operatorOnly` in TypeScript.
+The SDK emits `operator_only: true` and requires CompozyOS 0.9.0 or later.
+Use a panel action or a local operator tool call. Verify `caller.kind=human` and the selected subject in the handler.
+The caller label alone cannot establish operator origin. Managed callers cannot use an approval or replay key to grant access.
+Local processes without managed identity retain the local user's authority. This policy cannot prove physical presence.
 
 For background prompts, omit `invocation_id`. For a generated notice triggered by a tool
 call, pass its `invocation_id` with `extension_notice: true`. The host validates the call
@@ -236,6 +241,8 @@ Set `require_child_eligible: true` to apply the child-session eligibility checks
 Read your extension's annotations through `sessions/list` with `annotation: { namespace, key? }`
 in the matching workspace. Follow `next_cursor` until `complete` is true. Pass `archive: "include"`
 if the reader needs archived sessions.
+For a bundled extension, supply an explicit workspace and an exact key in your own namespace to request `execution_root`.
+Use the returned checkout path for that session. If the path is absent, stop the operation that needs the checkout.
 
 ### Session conversation excerpt
 

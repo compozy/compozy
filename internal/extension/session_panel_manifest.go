@@ -43,6 +43,9 @@ func validateManifestSessionPanels(manifest *Manifest) error {
 		if !exists {
 			return cmdPaletteUnknownRef(path+".source.tool", "tool", panel.Source.Tool)
 		}
+		if tool.OperatorOnly {
+			return cmdPaletteManifestError(path+".source.tool", panel.Source.Tool, "requires a local operator")
+		}
 		if tool.Risk != toolspkg.RiskRead || !tool.ReadOnly || tool.Destructive ||
 			tool.OpenWorld || tool.RequiresInteraction {
 			return cmdPaletteManifestError(path+".source.tool", panel.Source.Tool, "is not read-only")

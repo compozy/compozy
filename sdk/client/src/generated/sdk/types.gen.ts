@@ -13511,6 +13511,7 @@ export type ToolDescriptorPayload = {
   input_schema_digest: string;
   max_result_bytes?: number;
   open_world: boolean;
+  operator_only?: boolean;
   output_schema?: unknown;
   output_schema_digest?: string;
   output_views?: ResultViews | null;

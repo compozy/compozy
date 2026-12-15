@@ -75,6 +75,7 @@ export interface ExtensionToolOptions {
   readOnly?: boolean;
   risk?: RiskClass;
   requiresInteraction?: boolean;
+  operatorOnly?: boolean;
   capabilities?: string[];
   sensitiveInputFields?: string[];
   command?: ExtensionCommandSpec;

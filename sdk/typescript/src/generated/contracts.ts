@@ -1576,6 +1576,7 @@ export interface ExtensionToolRuntimeDescriptor {
   read_only: boolean;
   risk: RiskClass;
   requires_interaction: boolean;
+  operator_only?: boolean;
   capabilities?: string[];
   command?: ExtensionCommandSpec;
 }
@@ -6089,6 +6090,7 @@ export interface Tool {
   destructive: boolean;
   open_world: boolean;
   requires_interaction: boolean;
+  operator_only?: boolean;
   concurrency_safe: boolean;
   toolsets?: ToolsetID[];
   tags?: string[];
@@ -7388,6 +7390,8 @@ export interface HostAPIMethodMap {
     result: ClarifyAnswer;
   };
 }
+
+export const OPERATOR_ONLY_FLOOR = "0.9.0";
 
 export const TRANSCRIPT_COMPONENTS_FLOOR = "0.8.5";
 

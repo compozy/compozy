@@ -26,7 +26,7 @@ import {
 } from "../errors.js";
 import { panel, panelBlocks } from "../panel-blocks.js";
 import type { PanelSession } from "../session-panel.js";
-import { TRANSCRIPT_COMPONENTS_FLOOR } from "../generated/contracts.js";
+import { OPERATOR_ONLY_FLOOR, TRANSCRIPT_COMPONENTS_FLOOR } from "../generated/contracts.js";
 import { card, text } from "../transcript/index.js";
 import { canonicalJSON, schemaDigest } from "../schema-digest.js";
 import {
@@ -99,6 +99,23 @@ function initializeFor(extension: Extension): InitializeRequest {
 }
 
 describe("Extension", () => {
+  it("requires a host that enforces operator-only tools", () => {
+    const extension = new Extension({
+      name: "decisions",
+      version: "1.0.0",
+      subprocess: { command: "node", args: ["index.js"] },
+    });
+    extension.tool("decide", { operatorOnly: true, inputSchema: { type: "object" } }, async () => ({
+      content: [],
+      truncated: false,
+      bytes: 0,
+      duration_ms: 0,
+    }));
+    const payload = extension.describe();
+    expect(payload.tools?.[0]?.operator_only).toBe(true);
+    expect(payload.sdk.min_compozy_version).toBe(OPERATOR_ONLY_FLOOR);
+  });
+
   it("start performs initialize handshake first", async () => {
     const pair = createMockTransportPair();
     const extension = new Extension(

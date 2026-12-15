@@ -46,6 +46,7 @@ func validateToolSpec(_ context.Context, scope resources.ResourceScope, spec Too
 		Destructive:         spec.Destructive,
 		OpenWorld:           spec.OpenWorld,
 		RequiresInteraction: spec.RequiresInteraction,
+		OperatorOnly:        spec.OperatorOnly,
 		ConcurrencySafe:     spec.ConcurrencySafe,
 		Toolsets:            normalizeToolsets(spec.Toolsets),
 		Tags:                normalizeStrings(spec.Tags),

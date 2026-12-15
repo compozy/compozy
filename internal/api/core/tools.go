@@ -116,7 +116,12 @@ func (h *BaseHandlers) CreateToolApproval(c *gin.Context) {
 		return
 	}
 	scope = effectiveScope
-	if _, err := h.Tools.Get(c.Request.Context(), scope, id); err != nil {
+	view, err := h.Tools.Get(c.Request.Context(), scope, id)
+	if err != nil {
+		h.respondToolError(c, err)
+		return
+	}
+	if err := view.Descriptor.CheckOperator(scope); err != nil {
 		h.respondToolError(c, err)
 		return
 	}
@@ -329,6 +334,7 @@ func toolDescriptorPayload(d *toolspkg.Descriptor) contract.ToolDescriptorPayloa
 		Destructive:         d.Destructive,
 		OpenWorld:           d.OpenWorld,
 		RequiresInteraction: d.RequiresInteraction,
+		OperatorOnly:        d.OperatorOnly,
 		ConcurrencySafe:     d.ConcurrencySafe,
 		MaxResultBytes:      metadata.MaxResultBytes,
 		Toolsets:            append([]toolspkg.ToolsetID(nil), d.Toolsets...),
