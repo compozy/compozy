@@ -357,7 +357,7 @@ with tempfile.TemporaryDirectory() as directory:
                         runpy.run_path(frontend)
                     execute.assert_called_once_with(('bunx', '--no-install', 'turbo', 'run', 'test',
                         '--filter=compozy-web', '--concurrency=2', '--log-order=stream', '--summarize',
-                        '--', '--shard=' + shard, '--maxWorkers=75%', '--retry=2'), check=True)
+                        '--', '--shard=' + shard, '--maxWorkers=75%'), check=True)
                     receipts = json.loads((root / '.turbo/ci-receipts.json').read_text())
                     assert len(receipts) == 1
                     Path(receipts[0]).write_text(json.dumps({'tasks': [{
