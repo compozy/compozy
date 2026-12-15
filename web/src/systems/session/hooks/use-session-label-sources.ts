@@ -39,6 +39,7 @@ export interface LabelCatalogSourcePlan {
   profileId: string;
   profileName: string;
   offline: boolean;
+  forbidden?: boolean;
   canManage: boolean;
 }
 
@@ -115,8 +116,8 @@ export interface UseSessionLabelSourcesOptions {
   enabled?: boolean;
   /**
    * Whether to load complete revision-verified archived catalogs for eligible sources.
-   * Defaults to `true` when multiple sources participate (cross-computer or All profiles) so
-   * `planBoardLabelDrop` can confirm archived-name absence before offering Create and move (`#82`).
+   * Defaults to `true` so both Create and move (`#82`) and historical archived filters (`#102`)
+   * resolve against verified owner catalogs; pass `false` to opt out in specialized callers.
    */
   includeArchived?: boolean;
 }
@@ -129,6 +130,8 @@ export interface SessionLabelSourcesModel {
   hasAnySupportedSource: boolean;
   /** True when every eligible source confirmed it does not expose Session Labels routes. */
   allUnsupported: boolean;
+  /** Retries the catalog read for one exact `sourceCatalogKey(computerId, profileId)` owner (`#112`). Always populated by `useSessionLabelSources`. */
+  retrySource?: (sourceKey: string) => void;
   /** Checks whether a persisted group ref was confirmed deleted or turned into Multiple when Single is required. */
   confirmedGroupInvalidation: (
     ref: SessionLabelRef | null,
@@ -189,6 +192,7 @@ export function useSessionLabelSources({
           }
           continue;
         }
+        const remoteForbidden = source.read === "ok" && !source.canOperate;
         const remoteProfiles = (source.profiles ?? []).filter(p => !p.archived);
         if (remoteProfiles.length > 0) {
           for (const profile of remoteProfiles) {
@@ -198,6 +202,7 @@ export function useSessionLabelSources({
               profileId: profile.name,
               profileName: profile.name,
               offline: source.read === "offline",
+              forbidden: remoteForbidden,
               canManage: source.canOperate && source.read === "ok",
             });
           }
@@ -208,6 +213,7 @@ export function useSessionLabelSources({
             profileId: "",
             profileName: "default",
             offline: source.read === "offline",
+            forbidden: remoteForbidden,
             canManage: source.canOperate && source.read === "ok",
           });
         }
@@ -245,17 +251,16 @@ export function useSessionLabelSources({
   const queries = useQueries({
     queries: plans.map(plan => ({
       ...sessionLabelCatalogOptions(plan.profileId || undefined, plan.computerId),
-      enabled: enabled && !plan.offline,
+      enabled: enabled && !plan.offline && !plan.forbidden,
     })),
   });
 
-  const shouldVerifyArchived = includeArchived ?? plans.length > 1;
+  const shouldVerifyArchived = includeArchived ?? true;
   const archivedQueries = useQueries({
     queries: plans.map((plan, index) => {
       const activeQuery = queries[index];
       const activeData = activeQuery?.data;
       const activeRevision = activeData?.revision ?? "";
-      const allowForPlan = includeArchived === true || plan.canManage;
       return {
         ...sessionVerifiedArchivedLabelsOptions(
           plan.profileId || undefined,
@@ -265,8 +270,8 @@ export function useSessionLabelSources({
         enabled:
           enabled &&
           shouldVerifyArchived &&
-          allowForPlan &&
           !plan.offline &&
+          !plan.forbidden &&
           !activeQuery?.error &&
           Boolean(activeData && activeRevision),
       };
@@ -278,6 +283,22 @@ export function useSessionLabelSources({
       const query = queries[index];
       const archivedQuery = archivedQueries[index];
       const data = query?.data;
+      if (plan.forbidden) {
+        return {
+          computerId: plan.computerId,
+          computerName: plan.computerName,
+          profileId: plan.profileId,
+          profileName: plan.profileName,
+          revision: "",
+          groups: [],
+          labels: [],
+          archivedLabels: undefined,
+          archivedLabelsRevision: undefined,
+          archivedLabelsStatus: "idle",
+          status: "forbidden",
+          canManage: false,
+        };
+      }
       if (plan.offline) {
         return {
           computerId: plan.computerId,
@@ -304,9 +325,9 @@ export function useSessionLabelSources({
           computerName: plan.computerName,
           profileId: plan.profileId,
           profileName: plan.profileName,
-          revision: data?.revision ?? "",
-          groups: data?.groups ?? [],
-          labels: data?.labels ?? [],
+          revision: forbidden ? "" : (data?.revision ?? ""),
+          groups: forbidden ? [] : (data?.groups ?? []),
+          labels: forbidden ? [] : (data?.labels ?? []),
           archivedLabels: undefined,
           archivedLabelsRevision: undefined,
           archivedLabelsStatus: "idle",
@@ -332,8 +353,7 @@ export function useSessionLabelSources({
         };
       }
 
-      const expectsArchiveCheck =
-        enabled && shouldVerifyArchived && (includeArchived === true || plan.canManage);
+      const expectsArchiveCheck = enabled && shouldVerifyArchived;
       let archivedLabels: readonly SessionLabelSourceCatalog["labels"][number][] | undefined;
       let archivedLabelsRevision: string | undefined;
       let archivedLabelsStatus: SessionLabelSourceCatalog["archivedLabelsStatus"] = "idle";
@@ -365,7 +385,7 @@ export function useSessionLabelSources({
         canManage: plan.canManage,
       };
     });
-  }, [archivedQueries, enabled, includeArchived, plans, queries, shouldVerifyArchived]);
+  }, [archivedQueries, enabled, plans, queries, shouldVerifyArchived]);
 
   const facets = useMemo(() => buildSharedLabelFacets(sources), [sources]);
 
@@ -420,6 +440,29 @@ export function useSessionLabelSources({
     [bySourceKey, facets]
   );
 
+  const retrySource = useCallback(
+    (sourceKey: string) => {
+      const index = plans.findIndex(
+        plan => sourceCatalogKey(plan.computerId, plan.profileId) === sourceKey
+      );
+      if (index < 0) return;
+      const plan = plans[index];
+      if (!plan || plan.offline || plan.forbidden) return;
+      const activeQuery = queries[index];
+      const archivedQuery = archivedQueries[index];
+      if (activeQuery?.error || !activeQuery?.data) {
+        void activeQuery?.refetch();
+        return;
+      }
+      if (archivedQuery?.error) {
+        void archivedQuery.refetch();
+        return;
+      }
+      void activeQuery.refetch();
+    },
+    [archivedQueries, plans, queries]
+  );
+
   return {
     sources,
     facets,
@@ -427,6 +470,7 @@ export function useSessionLabelSources({
     isLoading,
     hasAnySupportedSource,
     allUnsupported,
+    retrySource,
     confirmedGroupInvalidation,
   };
 }

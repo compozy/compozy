@@ -84,7 +84,7 @@ export async function fetchVerifiedArchivedLabels(
     }
 
     for (const label of page.labels) {
-      if (!seenIds.has(label.id)) {
+      if (label.archived && !seenIds.has(label.id)) {
         seenIds.add(label.id);
         labels.push(label);
       }

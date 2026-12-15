@@ -76,11 +76,26 @@ export interface SessionRootLabelsScope {
 
 function parseErrorBody(raw: unknown): {
   code?: string;
+  message?: string;
   currentRevision?: string;
   details?: Record<string, string>;
 } {
   if (!raw || typeof raw !== "object") return {};
-  const code = apiErrorCode(raw);
+  let code = apiErrorCode(raw);
+  let message: string | undefined;
+  const nestedError = Reflect.get(raw, "error");
+  if (nestedError && typeof nestedError === "object" && !Array.isArray(nestedError)) {
+    if (!code) {
+      const nestedCode = Reflect.get(nestedError, "code");
+      if (typeof nestedCode === "string" && nestedCode.trim() !== "") {
+        code = nestedCode.trim();
+      }
+    }
+    const nestedMessage = Reflect.get(nestedError, "message");
+    if (typeof nestedMessage === "string" && nestedMessage.trim() !== "") {
+      message = nestedMessage.trim();
+    }
+  }
   const rawRev = Reflect.get(raw, "current_revision");
   const currentRevision =
     typeof rawRev === "string" && rawRev.trim() !== "" ? rawRev.trim() : undefined;
@@ -94,7 +109,7 @@ function parseErrorBody(raw: unknown): {
         details[key] = String(value);
     }
   }
-  return { code, currentRevision, details };
+  return { code, message, currentRevision, details };
 }
 
 async function decodeJsonResponse<T>(
@@ -112,9 +127,9 @@ async function decodeJsonResponse<T>(
     }
   }
   if (!response.ok) {
-    const { code, currentRevision, details } = parseErrorBody(parsed);
+    const { code, message, currentRevision, details } = parseErrorBody(parsed);
     throw new SessionLabelApiError(
-      defaultApiErrorMessage(fallback, response, parsed),
+      message ?? defaultApiErrorMessage(fallback, response, parsed),
       response.status,
       sessionId,
       { code, currentRevision, details }
@@ -149,11 +164,12 @@ function requestHeaders(withJsonBody = false): Record<string, string> {
 
 /**
  * True when a remote or older daemon does not expose the Session Labels routes (`_dx.md` §Mixed versions).
- * Distinguishes route-absent 404/405/501 from domain 404 (`session_label_not_found`), 403, or 503.
+ * Distinguishes route-absent 404/405/501 from structured domain errors such as `session_label_not_found`,
+ * `profile_not_found`, 403, or 503.
  */
 export function isSessionLabelUnsupportedError(error: unknown): boolean {
   if (!(error instanceof SessionLabelApiError)) return false;
-  if (error.code && error.code.startsWith("session_label")) return false;
+  if (error.code && error.code !== "route_not_found") return false;
   return error.status === 404 || error.status === 405 || error.status === 501;
 }
 

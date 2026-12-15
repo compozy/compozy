@@ -468,15 +468,190 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
     expect(verified.archivedLabelsRevision).toBe("c7");
     expect(verified.archivedLabels).toEqual([]);
 
-    // Single-computer single-profile useSessionLabelSources does not issue redundant archived requests.
+    // Opting out via includeArchived: false skips archived reads.
     requestedUrls.length = 0;
-    const { result } = renderHook(() => useSessionLabelSources(), { wrapper: wrap(qc) });
+    const { result } = renderHook(() => useSessionLabelSources({ includeArchived: false }), {
+      wrapper: wrap(qc),
+    });
     await waitFor(() => expect(result.current.sources[0]?.status).toBe("ok"));
     expect(result.current.sources[0]?.archivedLabelsStatus).toBe("idle");
     expect(requestedUrls.some(u => u.includes("archived=true"))).toBe(false);
     expect(
       sourceCatalogKey(result.current.sources[0]!.computerId, result.current.sources[0]!.profileId)
     ).toBe("local\u0000default");
+
+    qc.clear();
+  });
+
+  it("Should preserve historical archived labels by ID alongside recreated same-name active labels (#102)", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/profiles")) {
+        return jsonResp([{ id: "default", name: "default" }]);
+      }
+      if (url.includes("/api/session-labels") && url.includes("archived=true")) {
+        return jsonResp({
+          revision: "c5",
+          groups: [],
+          labels: [
+            {
+              id: "l-release-old",
+              name: "Release",
+              name_key: "release",
+              color: "#10B981",
+              group_id: null,
+              position: 0,
+              archived: true,
+            },
+          ],
+          page: { limit: 100, has_more: false, next_cursor: "" },
+        });
+      }
+      if (url.includes("/api/session-labels")) {
+        return jsonResp({
+          revision: "c5",
+          groups: [],
+          labels: [
+            {
+              id: "l-release-new",
+              name: "Release",
+              name_key: "release",
+              color: "#3B82F6",
+              group_id: null,
+              position: 1,
+              archived: false,
+            },
+          ],
+        });
+      }
+      return jsonResp({});
+    });
+
+    const { result } = renderHook(() => useSessionLabelSources(), { wrapper: wrap(qc) });
+    await waitFor(() => expect(result.current.sources[0]?.archivedLabelsStatus).toBe("verified"));
+
+    const source = result.current.sources[0]!;
+    expect(source.labels.map(l => l.id)).toEqual(["l-release-new"]);
+    expect(source.archivedLabels?.map(l => l.id)).toEqual(["l-release-old"]);
+
+    const ungroupedFacet = result.current.facets.find(f => f.group === null)!;
+    const activeOpt = ungroupedFacet.options.find(o => o.anchor.id === "l-release-new");
+    const archivedOpt = ungroupedFacet.options.find(o => o.anchor.id === "l-release-old");
+    expect(activeOpt?.archived).toBe(false);
+    expect(archivedOpt?.archived).toBe(true);
+    expect(activeOpt).not.toBe(archivedOpt);
+
+    qc.clear();
+  });
+
+  it("Should emit forbidden with zero HTTP calls when remote lacks canOperate and retrySource only refetches the exact failed source (#112, #119)", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    let failPeer = true;
+    const hitCounts = { local: 0, failPeer: 0, deniedPeer: 0 };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/profiles")) {
+        return jsonResp([{ id: "default", name: "default" }]);
+      }
+      if (url.includes("/c/cmp_denied/api/session-labels")) {
+        hitCounts.deniedPeer += 1;
+        return jsonResp({ error: "forbidden" }, 403);
+      }
+      if (url.includes("/c/cmp_flaky/api/session-labels")) {
+        if (!url.includes("archived=true")) hitCounts.failPeer += 1;
+        if (failPeer) {
+          return jsonResp({ error: "temporary outage" }, 503);
+        }
+        return jsonResp({
+          revision: "f1",
+          groups: [],
+          labels: url.includes("archived=true")
+            ? []
+            : [
+                {
+                  id: "lf-1",
+                  name: "Recovered",
+                  name_key: "recovered",
+                  color: "#10B981",
+                  group_id: null,
+                  position: 0,
+                  archived: false,
+                },
+              ],
+          ...(url.includes("archived=true")
+            ? { page: { limit: 100, has_more: false, next_cursor: "" } }
+            : {}),
+        });
+      }
+      if (url.includes("/api/session-labels")) {
+        if (!url.includes("archived=true")) hitCounts.local += 1;
+        return jsonResp({
+          revision: "c3",
+          groups: LOCAL_GROUPS,
+          labels: url.includes("archived=true") ? [] : LOCAL_ACTIVE_LABELS,
+          ...(url.includes("archived=true")
+            ? { page: { limit: 100, has_more: false, next_cursor: "" } }
+            : {}),
+        });
+      }
+      return jsonResp({});
+    });
+
+    const multiSources = [
+      makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+      makeComputerSource({ key: "cmp_flaky", name: "Flaky Box" }),
+      makeComputerSource({
+        key: "cmp_denied",
+        name: "Denied Box",
+        canOperate: false,
+        canCreate: false,
+      }),
+    ];
+
+    const { result } = renderHook(() => useSessionLabelSources({ multiSources }), {
+      wrapper: wrap(qc),
+    });
+
+    await waitFor(() => {
+      expect(
+        result.current.bySourceKey.get(sourceCatalogKey(LOCAL_COMPUTER_ID, "default"))?.status
+      ).toBe("ok");
+      expect(result.current.bySourceKey.get(sourceCatalogKey("cmp_flaky", "default"))?.status).toBe(
+        "error"
+      );
+    });
+
+    const deniedSource = result.current.bySourceKey.get(sourceCatalogKey("cmp_denied", "default"));
+    expect(deniedSource?.status).toBe("forbidden");
+    expect(deniedSource?.labels).toEqual([]);
+    expect(hitCounts.deniedPeer).toBe(0);
+
+    const localHitsBeforeRetry = hitCounts.local;
+    failPeer = false;
+    result.current.retrySource?.(sourceCatalogKey("cmp_flaky", "default"));
+
+    await waitFor(() =>
+      expect(result.current.bySourceKey.get(sourceCatalogKey("cmp_flaky", "default"))?.status).toBe(
+        "ok"
+      )
+    );
+    expect(
+      result.current.bySourceKey
+        .get(sourceCatalogKey("cmp_flaky", "default"))
+        ?.labels.map(l => l.name)
+    ).toEqual(["Recovered"]);
+    expect(hitCounts.local).toBe(localHitsBeforeRetry);
+    expect(hitCounts.deniedPeer).toBe(0);
 
     qc.clear();
   });
