@@ -1,14 +1,17 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -379,20 +382,8 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 }
 
 func TestProvisionBundledRuntime(t *testing.T) {
-	if installedPath := os.Getenv("COMPOZY_BOOTSTRAP_PATH_PROBE"); installedPath != "" {
-		probeRunningBootstrapReplacement(t, installedPath)
-		return
-	}
 	t.Run("Should preserve the executable path seen by an older running daemon", func(t *testing.T) {
 		t.Parallel()
-		binary, err := os.Executable()
-		if err != nil {
-			t.Fatal(err)
-		}
-		payload, err := os.ReadFile(binary)
-		if err != nil {
-			t.Fatal(err)
-		}
 		root, err := filepath.EvalSymlinks(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -405,13 +396,37 @@ func TestProvisionBundledRuntime(t *testing.T) {
 			t.Fatal(err)
 		}
 		installedPath := bootstrapRuntimePath(homePaths)
-		if err := os.WriteFile(installedPath, payload, 0o700); err != nil {
+		buildBootstrapProbeBinary(t, installedPath)
+		metadata := compozyupdate.DesktopProvenanceMetadata{
+			AppVersion: "0.3.0", Channel: "stable", RuntimeVersion: "0.3.0",
+		}
+		if err := compozyupdate.WriteDesktopProvenance(homePaths, installedPath, metadata); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), installedPath, "-test.run=^TestProvisionBundledRuntime$")
-		cmd.Env = append(os.Environ(), "COMPOZY_BOOTSTRAP_PATH_PROBE="+installedPath)
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("running runtime replacement: %v\n%s", err, output)
+		// Windows os.Stat defers reading the file ID until SameFile, after the path changes.
+		previous := bootstrapRuntimeFileIdentity(t, installedPath)
+		probe := startBootstrapPathProbe(t, installedPath)
+
+		bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
+		writeFile(t, bundlePath, "new-runtime")
+		install, err := installBootstrapRuntime(&bootstrapProvisionRequest{
+			homePaths: homePaths, installedPath: installedPath, bundlePath: bundlePath,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Released daemons resolve their executable at restart time, after this replacement.
+		got := probe.finishAndReadExecutable(t)
+		if got != installedPath {
+			t.Fatalf("executable after replacement = %q, want %q", got, installedPath)
+		}
+		payload, err := os.ReadFile(installedPath)
+		if err != nil || string(payload) != "new-runtime" {
+			t.Fatalf("installed runtime = %q, %v; want new runtime", payload, err)
+		}
+		backup := bootstrapRuntimeFileIdentity(t, install.backupPath)
+		if !os.SameFile(previous, backup) {
+			t.Fatal("recovery copy no longer holds the previous runtime")
 		}
 	})
 
@@ -651,41 +666,90 @@ func TestProvisionBundledRuntime(t *testing.T) {
 	})
 }
 
-func probeRunningBootstrapReplacement(t *testing.T, installedPath string) {
+type runningBootstrapPathProbe struct {
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+	stderr *bytes.Buffer
+	waited bool
+}
+
+func buildBootstrapProbeBinary(t *testing.T, outputPath string) {
 	t.Helper()
-	homePaths, err := compozyconfig.ResolveHomePathsFrom(filepath.Dir(filepath.Dir(installedPath)))
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller(0) failed")
+	}
+	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", outputPath, "./internal/testutil/bootstrapprobe")
+	cmd.Dir = repoRoot
+	cmd.Env = os.Environ()
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build bootstrap probe binary: %v\n%s", err, strings.TrimSpace(string(output)))
+	}
+}
+
+func startBootstrapPathProbe(t *testing.T, installedPath string) *runningBootstrapPathProbe {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), installedPath)
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("bootstrap probe stdin pipe: %v", err)
 	}
-	metadata := compozyupdate.DesktopProvenanceMetadata{
-		AppVersion: "0.3.0", Channel: "stable", RuntimeVersion: "0.3.0",
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("bootstrap probe stdout pipe: %v", err)
 	}
-	if err := compozyupdate.WriteDesktopProvenance(homePaths, installedPath, metadata); err != nil {
-		t.Fatal(err)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start bootstrap probe %q: %v", installedPath, err)
 	}
-	// Windows os.Stat defers reading the file ID until SameFile, after the path changes.
-	previous := bootstrapRuntimeFileIdentity(t, installedPath)
-	bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
-	writeFile(t, bundlePath, "new-runtime")
-	install, err := installBootstrapRuntime(&bootstrapProvisionRequest{
-		homePaths: homePaths, installedPath: installedPath, bundlePath: bundlePath,
+	probe := &runningBootstrapPathProbe{
+		cmd:    cmd,
+		stdin:  stdin,
+		stdout: bufio.NewReader(stdoutPipe),
+		stderr: &stderr,
+	}
+	t.Cleanup(func() {
+		if probe.waited {
+			return
+		}
+		// Best-effort teardown so Windows TempDir cleanup never races a live probe binary.
+		_ = probe.stdin.Close()
+		if probe.cmd.Process != nil {
+			_ = probe.cmd.Process.Kill()
+		}
+		_ = probe.cmd.Wait()
 	})
-	if err != nil {
-		t.Fatal(err)
+	ready, err := probe.stdout.ReadString('\n')
+	if err != nil || strings.TrimSpace(ready) != "ready" {
+		t.Fatalf("bootstrap probe ready = %q, %v (stderr=%q)", ready, err, stderr.String())
 	}
-	// Released daemons resolve their executable at restart time, after this replacement.
-	got, err := os.Executable()
-	if err != nil || got != installedPath {
-		t.Fatalf("executable after replacement = %q, %v; want %q", got, err, installedPath)
+	return probe
+}
+
+func (p *runningBootstrapPathProbe) finishAndReadExecutable(t *testing.T) string {
+	t.Helper()
+	if _, err := p.stdin.Write([]byte("check\n")); err != nil {
+		t.Fatalf("signal bootstrap probe: %v (stderr=%q)", err, p.stderr.String())
 	}
-	payload, err := os.ReadFile(installedPath)
-	if err != nil || string(payload) != "new-runtime" {
-		t.Fatalf("installed runtime = %q, %v; want new runtime", payload, err)
+	if err := p.stdin.Close(); err != nil {
+		t.Fatalf("close bootstrap probe stdin: %v", err)
 	}
-	backup := bootstrapRuntimeFileIdentity(t, install.backupPath)
-	if !os.SameFile(previous, backup) {
-		t.Fatal("recovery copy no longer holds the previous runtime")
+	line, readErr := p.stdout.ReadString('\n')
+	waitErr := p.cmd.Wait()
+	p.waited = true
+	if readErr != nil || waitErr != nil {
+		t.Fatalf(
+			"bootstrap probe exit: line=%q readErr=%v waitErr=%v stderr=%q",
+			line,
+			readErr,
+			waitErr,
+			p.stderr.String(),
+		)
 	}
+	return strings.TrimSpace(line)
 }
 
 func bootstrapRuntimeFileIdentity(t *testing.T, path string) os.FileInfo {
