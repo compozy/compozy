@@ -17,12 +17,15 @@ export function linuxDesktopIconTarget(dataHome: string): string {
   return join(dataHome, "icons", "hicolor", "512x512", "apps", "compozyos.png");
 }
 
+export const LINUX_MIME_REGISTRATION_TIMEOUT_MS = 5_000;
+
 export async function registerLinuxDesktop(
   executable: string,
   version: string,
   dataHome: string,
   iconSourcePath?: string,
-  onIconError?: (error: unknown) => void
+  onIconError?: (error: unknown) => void,
+  timeoutMs = LINUX_MIME_REGISTRATION_TIMEOUT_MS
 ): Promise<void> {
   const applications = join(dataHome, "applications");
   await mkdir(applications, { recursive: true });
@@ -43,6 +46,6 @@ export async function registerLinuxDesktop(
   await promisify(execFile)(
     "xdg-mime",
     ["default", "compozyos.desktop", "x-scheme-handler/compozyos"],
-    { timeout: 5_000, killSignal: "SIGKILL" }
+    { timeout: timeoutMs, killSignal: "SIGKILL" }
   );
 }

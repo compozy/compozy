@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  LINUX_MIME_REGISTRATION_TIMEOUT_MS,
   linuxDesktopEntry,
   linuxDesktopIconTarget,
   registerLinuxDesktop,
@@ -132,25 +133,34 @@ describe.skipIf(process.platform === "win32")("stalled Linux MIME registration",
   let registration: PromiseSettledResult<void>;
   let childStopped = false;
 
-  // Arrange a real stalled process. The production deadline itself is five seconds.
+  // Arrange a real stalled process that ignores SIGTERM. Production defaults to 5,000ms;
+  // inject a short deadline here so the unit test proves SIGKILL enforcement without sleeping 5s.
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), "compozy-mime-"));
     const executable = join(directory, "xdg-mime");
     pidFile = join(directory, "child.pid");
+    const quotedPidFile = `'${pidFile.replaceAll("'", "'\\''")}'`;
     await writeFile(
       executable,
-      `#!${process.execPath}
-require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-process.on("SIGTERM", () => {});
-setInterval(() => {}, 1000);
+      `#!/bin/sh
+trap '' TERM
+printf '%s' "$$" > ${quotedPidFile}
+exec sleep 60
 `
     );
     await chmod(executable, 0o755);
     vi.stubEnv("PATH", directory + delimiter + (process.env.PATH ?? ""));
     [registration] = await Promise.allSettled([
-      registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", directory),
+      registerLinuxDesktop(
+        "/tmp/CompozyOS.AppImage",
+        "1.2.3",
+        directory,
+        undefined,
+        undefined,
+        150
+      ),
     ]);
-  }, 15_000);
+  });
 
   afterAll(async () => {
     vi.unstubAllEnvs();
@@ -169,6 +179,7 @@ setInterval(() => {}, 1000);
   });
 
   it("Should terminate a stalled MIME registration process", async () => {
+    expect(LINUX_MIME_REGISTRATION_TIMEOUT_MS).toBe(5_000);
     expect(registration).toMatchObject({
       status: "rejected",
       reason: { killed: true, signal: "SIGKILL" },
