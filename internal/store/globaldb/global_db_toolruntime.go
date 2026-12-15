@@ -157,13 +157,21 @@ func toolProcessListQuery(query toolruntime.ProcessQuery) (string, []any) {
 		where = append(where, column+" = ?")
 		args = append(args, strings.TrimSpace(value))
 	}
+	addNonEmptyIndexedCondition := func(column string, value string) {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			return
+		}
+		where = append(where, column+" <> '' AND "+column+" = ?")
+		args = append(args, trimmed)
+	}
 	addScopeCondition("id", scope.ProcessID)
 	addScopeCondition("session_id", scope.SessionID)
 	addScopeCondition("turn_id", scope.TurnID)
-	addScopeCondition("tool_call_id", scope.ToolCallID)
-	addScopeCondition("terminal_id", scope.TerminalID)
-	addScopeCondition("extension_name", scope.ExtensionName)
-	addScopeCondition("hook_name", scope.HookName)
+	addNonEmptyIndexedCondition("tool_call_id", scope.ToolCallID)
+	addNonEmptyIndexedCondition("terminal_id", scope.TerminalID)
+	addNonEmptyIndexedCondition("extension_name", scope.ExtensionName)
+	addNonEmptyIndexedCondition("hook_name", scope.HookName)
 	if scope.Source != "" {
 		where = append(where, "source = ?")
 		args = append(args, string(scope.Source))

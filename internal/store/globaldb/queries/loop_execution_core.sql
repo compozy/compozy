@@ -127,7 +127,7 @@ ORDER BY e.queued_at ASC, e.id ASC;
 
 -- name: ListOpenLoopExecutions :many
 SELECT e.*, CAST(COALESCE(lr.loop_name, '') AS TEXT) AS loop_name
-FROM loop_executions AS e
+FROM loop_executions AS e INDEXED BY idx_loop_executions_open
 LEFT JOIN loop_runs AS lr ON lr.id = e.loop_run_id
 WHERE e.status IN ('queued', 'claimed', 'starting', 'running')
 ORDER BY e.queued_at ASC, e.id ASC;

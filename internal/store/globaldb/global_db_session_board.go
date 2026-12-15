@@ -47,19 +47,93 @@ func sessionCatalogBoardSourceFrom(
  0 AS board_pending_input
  FROM ` + fromClause + `) AS sessions`, nil, nil
 	}
+	if len(repositoryKeys) == 1 {
+		for workspaceID, repoKey := range repositoryKeys {
+			return sessionCatalogBoardSourceSingleRepo(fromClause, workspaceID, repoKey, defaultBranches[workspaceID])
+		}
+	}
+	return sessionCatalogBoardSourceMultiRepo(fromClause, repositoryKeys, defaultBranches)
+}
+
+func sessionCatalogBoardSourceSingleRepo(
+	fromClause, workspaceID, repoKey string,
+	defaults []string,
+) (string, []any, error) {
+	defaultClause, defaultArgs, err := singleWorkspaceDefaultBranchesClause(defaults)
+	if err != nil {
+		return "", nil, err
+	}
+	args := make([]any, 0, 4+len(defaultArgs))
+	args = append(args, workspaceID, repoKey, workspaceID, repoKey)
+	args = append(args, defaultArgs...)
+	query := `(SELECT sessions.*, ` + sessionCatalogQualifiedBadgeExpression +
+		` AS board_badge, board_pr.pr_state AS board_pr_state,
+ EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = sessions.id
+ AND (q.status = 'dispatching' OR (q.status = 'queued' AND q.dispatchable = 1))) AS board_pending_input,
+ EXISTS (SELECT 1 FROM session_work_links l INDEXED BY sqlite_autoindex_session_work_links_1
+ CROSS JOIN forge_pull_requests f
+ ON f.workspace_id = l.workspace_id AND f.repo_key = l.repo_key AND f.branch = l.branch
+ WHERE l.session_id = sessions.id AND l.workspace_id = sessions.workspace_id
+ AND sessions.workspace_id = ? AND l.repo_key = ?
+ AND l.unlinked = 0 AND f.pr_state = 'open' AND (l.pr_number IS NULL OR l.pr_number = f.pr_number)) AS board_link_open
+ FROM ` + fromClause + `
+ LEFT JOIN worktrees AS board_worktree ON board_worktree.id = sessions.worktree_id
+ AND board_worktree.workspace_id = sessions.workspace_id
+ LEFT JOIN worktree_status AS board_status ON board_status.worktree_id = board_worktree.id
+ LEFT JOIN forge_pull_requests AS board_pr ON board_pr.workspace_id = sessions.workspace_id
+ AND sessions.workspace_id = ? AND board_pr.repo_key = ?
+ AND board_pr.branch = CASE WHEN COALESCE(sessions.worktree_id, '') <> ''
+ THEN CASE WHEN board_worktree.state IN ('pending','ready')
+ THEN CASE WHEN board_status.detached = 1 THEN NULL
+ ELSE NULLIF(COALESCE(board_status.branch, board_worktree.branch), '') END END
+ ELSE NULLIF(sessions.branch, '') END` + defaultClause + `
+) AS sessions`
+	return query, args, nil
+}
+
+func singleWorkspaceDefaultBranchesClause(defaults []string) (string, []any, error) {
+	switch len(defaults) {
+	case 0:
+		return "", nil, nil
+	case 1:
+		return "\n AND board_pr.branch <> ?", []any{defaults[0]}, nil
+	case 2:
+		return "\n AND board_pr.branch NOT IN (?, ?)", []any{defaults[0], defaults[1]}, nil
+	default:
+		encoded, err := json.Marshal(defaults)
+		if err != nil {
+			return "", nil, fmt.Errorf("store: encode default branches: %w", err)
+		}
+		return "\n AND board_pr.branch NOT IN (SELECT value FROM json_each(?))", []any{string(encoded)}, nil
+	}
+}
+
+func sessionCatalogBoardSourceMultiRepo(
+	fromClause string,
+	repositoryKeys map[string]string,
+	defaultBranches map[string][]string,
+) (string, []any, error) {
 	encoded, err := json.Marshal(repositoryKeys)
 	if err != nil {
 		return "", nil, fmt.Errorf("store: encode session repository keys: %w", err)
 	}
-	defaults, err := json.Marshal(defaultBranches)
-	if err != nil {
-		return "", nil, fmt.Errorf("store: encode default branches: %w", err)
+	defaultClause := ""
+	args := []any{string(encoded), string(encoded)}
+	if hasAnyDefaultBranches(defaultBranches) {
+		defaults, err := json.Marshal(defaultBranches)
+		if err != nil {
+			return "", nil, fmt.Errorf("store: encode default branches: %w", err)
+		}
+		defaultClause = "\n AND NOT EXISTS (SELECT 1 FROM json_each(?, '$.' || json_quote(sessions.workspace_id)) AS default_branch" +
+			"\n WHERE default_branch.value = board_pr.branch)"
+		args = append(args, string(defaults))
 	}
 	query := `(SELECT sessions.*, ` + sessionCatalogQualifiedBadgeExpression +
 		` AS board_badge, board_pr.pr_state AS board_pr_state,
  EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = sessions.id
  AND (q.status = 'dispatching' OR (q.status = 'queued' AND q.dispatchable = 1))) AS board_pending_input,
- EXISTS (SELECT 1 FROM session_work_links l INDEXED BY sqlite_autoindex_session_work_links_1 JOIN forge_pull_requests f
+ EXISTS (SELECT 1 FROM session_work_links l INDEXED BY sqlite_autoindex_session_work_links_1
+ CROSS JOIN forge_pull_requests f
  ON f.workspace_id = l.workspace_id AND f.repo_key = l.repo_key AND f.branch = l.branch
  WHERE l.session_id = sessions.id AND l.workspace_id = sessions.workspace_id
  AND l.unlinked = 0 AND f.pr_state = 'open' AND (l.pr_number IS NULL OR l.pr_number = f.pr_number)
@@ -74,11 +148,18 @@ func sessionCatalogBoardSourceFrom(
  THEN CASE WHEN board_worktree.state IN ('pending','ready')
  THEN CASE WHEN board_status.detached = 1 THEN NULL
  ELSE NULLIF(COALESCE(board_status.branch, board_worktree.branch), '') END END
- ELSE NULLIF(sessions.branch, '') END
- AND NOT EXISTS (SELECT 1 FROM json_each(?, '$.' || json_quote(sessions.workspace_id)) AS default_branch
- WHERE default_branch.value = board_pr.branch)
+ ELSE NULLIF(sessions.branch, '') END` + defaultClause + `
 ) AS sessions`
-	return query, []any{string(encoded), string(encoded), string(defaults)}, nil
+	return query, args, nil
+}
+
+func hasAnyDefaultBranches(defaultBranches map[string][]string) bool {
+	for _, branches := range defaultBranches {
+		if len(branches) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func sessionCatalogPageSource(query store.SessionCatalogPageQuery) (string, []any, error) {
