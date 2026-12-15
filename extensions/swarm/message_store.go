@@ -189,7 +189,7 @@ func reserveMessageWakes(
 	results := make([]postTarget, 0, len(targets))
 	privileged := a.role == roleLead || a.role == roleOperator
 	for _, target := range targets {
-		item := postTarget{wakeOutcome: wakeOutcome{Name: target.name}}
+		item := postTarget{Name: target.name}
 		switch {
 		case target.state != stateLive || target.sessionID == "":
 			item.Reason = stateRetired
