@@ -602,76 +602,79 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 		))
 	})
 
-	t.Run("Should allow an authorized mutation during an in-flight unrelated snapshot reconciliation", func(t *testing.T) {
-		t.Parallel()
-		var gated *blockingRemoteStore
-		f := newSessionFixtureWithStore(t, false, nil, func(base remotehost.Store) remotehost.Store {
-			gated = &blockingRemoteStore{Store: base}
-			return gated
-		})
-		f.lease(t, 1)
-		adminCtx := f.beginMutation(t, "dev_admin", remoteproto.ScopeAdmin, remoteproto.ScopeSessions)
-		memberCtx := f.beginMutation(t, "dev_member", remoteproto.ScopeSessions, remoteproto.ScopeTerminal)
+	t.Run(
+		"Should allow an authorized mutation during an in-flight unrelated snapshot reconciliation",
+		func(t *testing.T) {
+			t.Parallel()
+			var gated *blockingRemoteStore
+			f := newSessionFixtureWithStore(t, false, nil, func(base remotehost.Store) remotehost.Store {
+				gated = &blockingRemoteStore{Store: base}
+				return gated
+			})
+			f.lease(t, 1)
+			adminCtx := f.beginMutation(t, "dev_admin", remoteproto.ScopeAdmin, remoteproto.ScopeSessions)
+			memberCtx := f.beginMutation(t, "dev_member", remoteproto.ScopeSessions, remoteproto.ScopeTerminal)
 
-		entered := make(chan struct{})
-		release := make(chan struct{})
-		var enterOnce sync.Once
-		gated.setBeforeWrite(func(ctx context.Context) error {
-			enterOnce.Do(func() { close(entered) })
-			select {
-			case <-release:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			var enterOnce sync.Once
+			gated.setBeforeWrite(func(ctx context.Context) error {
+				enterOnce.Do(func() { close(entered) })
+				select {
+				case <-release:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			})
 
-		msg := remoteControlMsg(
-			t,
-			remoteproto.ControlScopesChanged,
-			f.snapshot.SecurityEpoch+1,
-			remoteproto.ScopesChanged{
-				DeviceID: "dev_member",
-				Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
-			},
-		)
-		applyErr := make(chan error, 1)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			changed, request, err := f.sessions.ApplyIncremental(t.Context(), msg)
-			if err == nil && (!changed || request != nil) {
-				err = errors.New("incremental scope change did not apply")
-			}
-			applyErr <- err
-		})
-		defer wg.Wait()
-
-		select {
-		case <-entered:
-		case <-time.After(2 * time.Second):
-			close(release)
-			t.Fatal("snapshot reconciliation did not pause at write boundary")
-		}
-
-		remoteOK(t, f.commitSweep(adminCtx))
-		remoteErrorIs(t, f.commitSweep(memberCtx), remotehost.ErrDeviceRevoked)
-		remoteErrorIs(t, context.Cause(memberCtx), remotehost.ErrDeviceRevoked)
-
-		reconfigureErr := make(chan error, 1)
-		wg.Go(func() {
-			reconfigureErr <- f.sessions.Reconfigure(
-				adminCtx,
-				false,
-				[]remoteproto.Scope{remoteproto.ScopeAdmin, remoteproto.ScopeSessions},
+			msg := remoteControlMsg(
+				t,
+				remoteproto.ControlScopesChanged,
+				f.snapshot.SecurityEpoch+1,
+				remoteproto.ScopesChanged{
+					DeviceID: "dev_member",
+					Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
+				},
 			)
-		})
+			applyErr := make(chan error, 1)
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				changed, request, err := f.sessions.ApplyIncremental(t.Context(), msg)
+				if err == nil && (!changed || request != nil) {
+					err = errors.New("incremental scope change did not apply")
+				}
+				applyErr <- err
+			})
+			defer wg.Wait()
 
-		gated.setBeforeWrite(nil)
-		close(release)
-		remoteOK(t, <-applyErr)
-		remoteOK(t, <-reconfigureErr)
-		remoteEqual(t, f.snapshot.SecurityEpoch+1, f.sessions.Snapshot().SecurityEpoch)
-	})
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				close(release)
+				t.Fatal("snapshot reconciliation did not pause at write boundary")
+			}
+
+			remoteOK(t, f.commitSweep(adminCtx))
+			remoteErrorIs(t, f.commitSweep(memberCtx), remotehost.ErrDeviceRevoked)
+			remoteErrorIs(t, context.Cause(memberCtx), remotehost.ErrDeviceRevoked)
+
+			reconfigureErr := make(chan error, 1)
+			wg.Go(func() {
+				reconfigureErr <- f.sessions.Reconfigure(
+					adminCtx,
+					false,
+					[]remoteproto.Scope{remoteproto.ScopeAdmin, remoteproto.ScopeSessions},
+				)
+			})
+
+			gated.setBeforeWrite(nil)
+			close(release)
+			remoteOK(t, <-applyErr)
+			remoteOK(t, <-reconfigureErr)
+			remoteEqual(t, f.snapshot.SecurityEpoch+1, f.sessions.Snapshot().SecurityEpoch)
+		},
+	)
 
 	t.Run("Should fail closed when snapshot reconciliation fails before recovering", func(t *testing.T) {
 		t.Parallel()

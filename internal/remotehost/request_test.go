@@ -124,67 +124,67 @@ func TestSessionsValidateCommit(t *testing.T) {
 	t.Run(
 		"Should fail closed with snapshot pending when validateCommit runs after failed reconciliation",
 		func(t *testing.T) {
-		t.Parallel()
-		sessions, storage, now, snapshot := newValidateCommitFixture(t)
-		adminCtx, releaseAdmin := beginValidateRequest(
-			t,
-			sessions,
-			storage,
-			now,
-			"dev_admin",
-			snapshot.Devices[0].JKTs[0],
-			remoteproto.ScopeAdmin,
-			remoteproto.ScopeSessions,
-		)
-		defer releaseAdmin()
-		memberCtx, releaseMember := beginValidateRequest(
-			t,
-			sessions,
-			storage,
-			now,
-			"dev_member",
-			snapshot.Devices[1].JKTs[0],
-			remoteproto.ScopeSessions,
-			remoteproto.ScopeTerminal,
-		)
-		defer releaseMember()
+			t.Parallel()
+			sessions, storage, now, snapshot := newValidateCommitFixture(t)
+			adminCtx, releaseAdmin := beginValidateRequest(
+				t,
+				sessions,
+				storage,
+				now,
+				"dev_admin",
+				snapshot.Devices[0].JKTs[0],
+				remoteproto.ScopeAdmin,
+				remoteproto.ScopeSessions,
+			)
+			defer releaseAdmin()
+			memberCtx, releaseMember := beginValidateRequest(
+				t,
+				sessions,
+				storage,
+				now,
+				"dev_member",
+				snapshot.Devices[1].JKTs[0],
+				remoteproto.ScopeSessions,
+				remoteproto.ScopeTerminal,
+			)
+			defer releaseMember()
 
-		writeErr := errors.New("injected snapshot write failure")
-		storage.setBeforeWrite(func(context.Context) error { return writeErr })
-		data, err := json.Marshal(remoteproto.ScopesChanged{
-			DeviceID: "dev_member",
-			Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
+			writeErr := errors.New("injected snapshot write failure")
+			storage.setBeforeWrite(func(context.Context) error { return writeErr })
+			data, err := json.Marshal(remoteproto.ScopesChanged{
+				DeviceID: "dev_member",
+				Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
+			})
+			if err != nil {
+				t.Fatalf("marshal scopes delta: %v", err)
+			}
+			_, _, err = sessions.ApplyIncremental(t.Context(), remoteproto.ControlMessage{
+				Type:          remoteproto.ControlScopesChanged,
+				SecurityEpoch: snapshot.SecurityEpoch + 1,
+				Data:          data,
+			})
+			if !errors.Is(err, writeErr) {
+				t.Fatalf("ApplyIncremental() error = %v, want %v", err, writeErr)
+			}
+
+			if err := sessions.validateCommit(memberCtx); !errors.Is(err, ErrDeviceRevoked) {
+				t.Fatalf("validateCommit(member) error = %v, want ErrDeviceRevoked", err)
+			}
+			if err := sessions.validateCommit(adminCtx); !errors.Is(err, ErrSnapshotPending) {
+				t.Fatalf("validateCommit(admin) error = %v, want ErrSnapshotPending", err)
+			}
+
+			storage.setBeforeWrite(nil)
+			snapshot.SecurityEpoch++
+			snapshot.Devices[1].Scopes = []remoteproto.Scope{remoteproto.ScopeSessions}
+			changed, err := sessions.ApplySnapshot(t.Context(), snapshot)
+			if err != nil || !changed {
+				t.Fatalf("ApplySnapshot() = (%t, %v), want (true, nil)", changed, err)
+			}
+			if err := sessions.validateCommit(adminCtx); err != nil {
+				t.Fatalf("validateCommit(admin) after recovery error = %v, want nil", err)
+			}
 		})
-		if err != nil {
-			t.Fatalf("marshal scopes delta: %v", err)
-		}
-		_, _, err = sessions.ApplyIncremental(t.Context(), remoteproto.ControlMessage{
-			Type:          remoteproto.ControlScopesChanged,
-			SecurityEpoch: snapshot.SecurityEpoch + 1,
-			Data:          data,
-		})
-		if !errors.Is(err, writeErr) {
-			t.Fatalf("ApplyIncremental() error = %v, want %v", err, writeErr)
-		}
-
-		if err := sessions.validateCommit(memberCtx); !errors.Is(err, ErrDeviceRevoked) {
-			t.Fatalf("validateCommit(member) error = %v, want ErrDeviceRevoked", err)
-		}
-		if err := sessions.validateCommit(adminCtx); !errors.Is(err, ErrSnapshotPending) {
-			t.Fatalf("validateCommit(admin) error = %v, want ErrSnapshotPending", err)
-		}
-
-		storage.setBeforeWrite(nil)
-		snapshot.SecurityEpoch++
-		snapshot.Devices[1].Scopes = []remoteproto.Scope{remoteproto.ScopeSessions}
-		changed, err := sessions.ApplySnapshot(t.Context(), snapshot)
-		if err != nil || !changed {
-			t.Fatalf("ApplySnapshot() = (%t, %v), want (true, nil)", changed, err)
-		}
-		if err := sessions.validateCommit(adminCtx); err != nil {
-			t.Fatalf("validateCommit(admin) after recovery error = %v, want nil", err)
-		}
-	})
 
 	t.Run("Should reject validateCommit without a live request or after detachment", func(t *testing.T) {
 		t.Parallel()
