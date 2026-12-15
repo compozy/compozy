@@ -1,6 +1,6 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useId, useMemo } from "react";
 import { useAui } from "@assistant-ui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type Query, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
 
 import type { SessionPromptDispatchStore } from "@/components/assistant-ui/session-prompt-dispatch-store";
@@ -99,6 +99,20 @@ function selectRuntimeSessionDetail({
   return providedSession ?? detailData;
 }
 
+const RUNTIME_SCOPED_POLL_OBSERVER_META_KEY = "runtimeScopedControlPollObserverId";
+
+function hasExternalScopedObserver(
+  scopedEntry: Query | undefined,
+  selfObserverId: string
+): boolean {
+  if (!scopedEntry) return false;
+  return scopedEntry.observers.some(
+    observer =>
+      observer.options.enabled !== false &&
+      observer.options.meta?.[RUNTIME_SCOPED_POLL_OBSERVER_META_KEY] !== selfObserverId
+  );
+}
+
 function useRuntimeSessionDetail({
   computerId,
   controlPolling,
@@ -116,6 +130,7 @@ function useRuntimeSessionDetail({
   sessionId: string;
   workspaceId: string;
 }) {
+  const selfObserverId = useId();
   const queryClient = useQueryClient();
   const profileParams = useProfileReadScopeParams();
   const scopedScope = isRemoteComputerId(computerId)
@@ -131,7 +146,7 @@ function useRuntimeSessionDetail({
   const plan = resolveRuntimeSessionDetailPlan({
     controlPolling,
     hasProvidedSession: providedSession !== undefined,
-    hasScopedObserver: (scopedEntry?.getObserversCount() ?? 0) > 0,
+    hasScopedObserver: hasExternalScopedObserver(scopedEntry, selfObserverId),
     liveTailEnabled,
     liveTailSuppressed,
   });
@@ -148,6 +163,10 @@ function useRuntimeSessionDetail({
     ...scopedOptions,
     enabled: plan.useScopedControlPoll,
     refetchInterval: PROMPT_POST_CONTROL_POLL_MS,
+    meta: {
+      ...scopedOptions.meta,
+      [RUNTIME_SCOPED_POLL_OBSERVER_META_KEY]: selfObserverId,
+    },
   });
   return selectRuntimeSessionDetail({
     detailData: detailQuery.data,

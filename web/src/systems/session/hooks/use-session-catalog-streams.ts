@@ -213,30 +213,17 @@ function openSessionCatalogStream(
     reconciler.wake();
     // Monitor changes missed while disconnected can fall outside the replay
     // window, so an open monitor popover re-reads on every (re)connect.
-    void queryClient.invalidateQueries(
-      { predicate: isSessionMonitorsQuery },
-      { cancelRefetch: false }
-    );
+    void queryClient.invalidateQueries({ predicate: isSessionMonitorsQuery });
     // A process list is a scan, so every (re)connect rereads an open processes view too.
-    void queryClient.invalidateQueries(
-      { predicate: isSessionProcessesQuery },
-      { cancelRefetch: false }
-    );
+    void queryClient.invalidateQueries({ predicate: isSessionProcessesQuery });
     // So can a workspace_layout change: project folders reread on every (re)connect.
-    void queryClient.invalidateQueries(
-      { queryKey: sessionKeys.workspaceLayouts() },
-      { cancelRefetch: false }
-    );
+    void queryClient.invalidateQueries({ queryKey: sessionKeys.workspaceLayouts() });
     // A cleanup's progress and its end can fall outside the replay window too.
-    void queryClient.invalidateQueries(
-      { queryKey: sessionKeys.historyCleanup() },
-      { cancelRefetch: false }
-    );
+    void queryClient.invalidateQueries({ queryKey: sessionKeys.historyCleanup() });
     // So can a side chat change: every side list rereads.
-    void queryClient.invalidateQueries(
-      { predicate: query => isSessionSidesQuery(query.queryKey) },
-      { cancelRefetch: false }
-    );
+    void queryClient.invalidateQueries({
+      predicate: query => isSessionSidesQuery(query.queryKey),
+    });
     // A location-change event can fall outside the bounded replay window.
     const base = sessionKeys.all.length;
     const files = {
@@ -253,19 +240,13 @@ function openSessionCatalogStream(
     if (payload === "workspace_layout") {
       // Project folders changed (issue #1044): no session moved, the layout rereads.
       markLive();
-      void queryClient.invalidateQueries(
-        { queryKey: sessionKeys.workspaceLayouts() },
-        { cancelRefetch: false }
-      );
+      void queryClient.invalidateQueries({ queryKey: sessionKeys.workspaceLayouts() });
       return;
     }
     if (payload === "history_cleanup") {
       // A cleanup run moved on; each session it deleted arrives as its own `deleted` event.
       markLive();
-      void queryClient.invalidateQueries(
-        { queryKey: sessionKeys.historyCleanup() },
-        { cancelRefetch: false }
-      );
+      void queryClient.invalidateQueries({ queryKey: sessionKeys.historyCleanup() });
       return;
     }
     if (!payload) return;
@@ -357,14 +338,13 @@ function openSessionCatalogStream(
     markLive();
     const sideWorkspaceId = payload.workspace_id.trim() || USER_SCOPE_SELECTOR;
     // Every window showing the parent rereads the same list (US-006); the side's own read follows.
-    void queryClient.invalidateQueries(
-      { predicate: query => isSessionSidesQuery(query.queryKey, payload.session_id) },
-      { cancelRefetch: false }
-    );
-    void queryClient.invalidateQueries(
-      { queryKey: sessionKeys.detail(sideWorkspaceId, payload.side_session_id), exact: true },
-      { cancelRefetch: false }
-    );
+    void queryClient.invalidateQueries({
+      predicate: query => isSessionSidesQuery(query.queryKey, payload.session_id),
+    });
+    void queryClient.invalidateQueries({
+      queryKey: sessionKeys.detail(sideWorkspaceId, payload.side_session_id),
+      exact: true,
+    });
   };
   const listeners: Array<[string, EventListener]> = [
     ["open", reconcileWorkspaces],

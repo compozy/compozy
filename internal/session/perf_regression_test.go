@@ -644,4 +644,67 @@ func TestCommandCatalogSkipsMCPAuthorityAndTracksFingerprint(t *testing.T) {
 	if !ok || fp3 == fp2 {
 		t.Fatalf("fingerprint after prompting toggle = (%d, %v), want != %d", fp3, ok, fp2)
 	}
+
+	// An active sessionStartRun must project StateStarting on both CommandCatalog and fingerprint.
+	manager.sessions["sess-cmd"].mu.Lock()
+	manager.sessions["sess-cmd"].currentTurnID = ""
+	manager.sessions["sess-cmd"].mu.Unlock()
+	fpActive, _ := manager.SessionCommandStateFingerprint("sess-cmd")
+	manager.startLifecycle.mu.Lock()
+	manager.startLifecycle.runs = map[string]*sessionStartRun{
+		"sess-cmd": {done: make(chan struct{})},
+	}
+	manager.startLifecycle.mu.Unlock()
+
+	fpStarting, ok := manager.SessionCommandStateFingerprint("sess-cmd")
+	if !ok || fpStarting == fpActive {
+		t.Fatalf("fingerprint during sessionStartRun = (%d, %v), want != active %d", fpStarting, ok, fpActive)
+	}
+	startingCatalog, err := manager.CommandCatalog(t.Context(), "sess-cmd")
+	if err != nil {
+		t.Fatalf("CommandCatalog(starting) error = %v", err)
+	}
+	for _, cmd := range startingCatalog.Commands {
+		if cmd.ID == "worktree" && cmd.Available {
+			t.Fatalf("worktree command became available during sessionStartRun: %+v", cmd)
+		}
+	}
+}
+
+func TestStatMetaFileIdentityDetectsReplacementBeforeFirstComparison(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "meta.json")
+	fixedTime := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	if err := os.WriteFile(path, []byte(`{"state":"aaaa"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, fixedTime, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	first, err := statMetaFileIdentity(path)
+	if err != nil {
+		t.Fatalf("statMetaFileIdentity(first) error = %v", err)
+	}
+
+	// Atomically replace with a different file carrying identical size and mtime before calling equal().
+	tmp := filepath.Join(dir, "meta.json.tmp")
+	if err := os.WriteFile(tmp, []byte(`{"state":"bbbb"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(tmp, fixedTime, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+	second, err := statMetaFileIdentity(path)
+	if err != nil {
+		t.Fatalf("statMetaFileIdentity(second) error = %v", err)
+	}
+	if first.equal(second) {
+		t.Fatalf("statMetaFileIdentity treated atomically replaced file with same size/mtime as identical")
+	}
 }

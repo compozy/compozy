@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -214,21 +213,21 @@ func (s sessionTurnFileStamp) equal(other sessionTurnFileStamp) bool {
 }
 
 func statSessionTurnFiles(sessionDir string) (sessionTurnFileStamp, bool) {
-	metaInfo, err := os.Stat(store.SessionMetaFile(sessionDir))
+	metaFile, err := statMetaFileIdentity(store.SessionMetaFile(sessionDir))
 	if err != nil {
 		return sessionTurnFileStamp{}, false
 	}
 	dbPath := store.SessionDBFile(sessionDir)
-	dbInfo, err := os.Stat(dbPath)
+	dbFile, err := statMetaFileIdentity(dbPath)
 	if err != nil {
 		return sessionTurnFileStamp{}, false
 	}
 	stamp := sessionTurnFileStamp{
-		metaFile: newMetaFileIdentity(metaInfo),
-		dbFile:   newMetaFileIdentity(dbInfo),
+		metaFile: metaFile,
+		dbFile:   dbFile,
 	}
-	if walInfo, walErr := os.Stat(dbPath + "-wal"); walErr == nil && walInfo.Size() > 0 {
-		stamp.walFile = newMetaFileIdentity(walInfo)
+	if walFile, walErr := statMetaFileIdentity(dbPath + "-wal"); walErr == nil && walFile.size > 0 {
+		stamp.walFile = walFile
 		stamp.hasWAL = true
 	}
 	return stamp, true

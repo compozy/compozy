@@ -39,7 +39,7 @@ func (m *Manager) readInventoryMetadata(id string) (store.SessionMeta, error) {
 		return store.SessionMeta{}, err
 	}
 	path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
-	info, err := os.Stat(path)
+	observed, err := statMetaFileIdentity(path)
 	if err != nil {
 		m.forgetInventoryMetadata(target)
 		if errors.Is(err, os.ErrNotExist) {
@@ -47,7 +47,6 @@ func (m *Manager) readInventoryMetadata(id string) (store.SessionMeta, error) {
 		}
 		return store.SessionMeta{}, err
 	}
-	observed := newMetaFileIdentity(info)
 	m.metadataCacheMu.Lock()
 	if cached, found := m.lookupInventoryMetadataLocked(target, observed); found {
 		m.metadataCacheMu.Unlock()
@@ -79,14 +78,14 @@ func (m *Manager) readInventoryMetadata(id string) (store.SessionMeta, error) {
 	statusEntry := extractStatusMeta(observed, &meta)
 	compacted := compactInventoryMetadata(&meta)
 	// Cache only stable files; atomic replacements must never inherit the previous identity.
-	after, err := os.Stat(path)
+	after, err := statMetaFileIdentity(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return store.SessionMeta{}, fmt.Errorf("%w: %s", ErrSessionNotFound, target)
 		}
 		return store.SessionMeta{}, err
 	}
-	if observed.equal(newMetaFileIdentity(after)) {
+	if observed.equal(after) {
 		m.metadataCacheMu.Lock()
 		// An invalidation must also fence readers that already checked the file.
 		if m.metadataCacheGeneration == generation {

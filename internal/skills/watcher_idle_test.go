@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -138,8 +139,8 @@ func TestWatcherPartialScanFailureDoesNotMaskRootChange(t *testing.T) {
 	}
 	ctx := t.Context()
 	base := t.TempDir()
-	rootA := filepath.Join(base, "root-a")
-	rootB := filepath.Join(base, "agents-b")
+	rootA := filepath.Join(base, "a-skills")
+	rootB := filepath.Join(base, "b-agents")
 	skillADir := filepath.Join(rootA, "alpha")
 	agentBDir := filepath.Join(rootB, "beta")
 	if err := os.MkdirAll(skillADir, 0o755); err != nil {
@@ -181,8 +182,9 @@ func TestWatcherPartialScanFailureDoesNotMaskRootChange(t *testing.T) {
 		t.Skip("filesystem allows reading mode-000 directory")
 	}
 
-	if err := watcher.pollOnce(ctx); err == nil {
-		t.Fatal("pollOnce(with unreadable rootB) error = nil, want error")
+	err := watcher.pollOnce(ctx)
+	if err == nil || !strings.Contains(err.Error(), rootB) {
+		t.Fatalf("pollOnce(with unreadable rootB) error = %v, want error mentioning %q", err, rootB)
 	}
 	if got := refresher.calls.Load(); got != 0 {
 		t.Fatalf("RefreshGlobal calls on failed partial scan = %d, want 0", got)

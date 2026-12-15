@@ -85,11 +85,7 @@ func (m *Manager) StoredStatusUnlessSettled(ctx context.Context, id string) (*In
 		return info, false, err
 	}
 	// Observe identity before reading so a concurrent replacement can only cause a re-read.
-	var observed metaFileIdentity
-	stat, statErr := os.Stat(store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target)))
-	if statErr == nil {
-		observed = newMetaFileIdentity(stat)
-	}
+	observed, statErr := statMetaFileIdentity(store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target)))
 	if statErr == nil && m.settledStatus.matches(target, observed) {
 		return nil, true, nil
 	}

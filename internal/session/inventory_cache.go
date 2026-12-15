@@ -228,7 +228,7 @@ func (m *Manager) readStatusMetadata(id string) (cachedStatusMeta, error) {
 		return cachedStatusMeta{}, err
 	}
 	path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
-	info, err := os.Stat(path)
+	observed, err := statMetaFileIdentity(path)
 	if err != nil {
 		m.forgetInventoryMetadata(target)
 		if errors.Is(err, os.ErrNotExist) {
@@ -236,7 +236,6 @@ func (m *Manager) readStatusMetadata(id string) (cachedStatusMeta, error) {
 		}
 		return cachedStatusMeta{}, err
 	}
-	observed := newMetaFileIdentity(info)
 
 	m.statusMetaCacheMu.RLock()
 	cached, found := m.statusMetaCache[target]
@@ -276,14 +275,14 @@ func (m *Manager) readStatusMetadata(id string) (cachedStatusMeta, error) {
 		return cachedStatusMeta{}, fmt.Errorf("%w: metadata identity does not match %q", ErrSessionNotFound, target)
 	}
 	entry := extractStatusMeta(observed, &meta)
-	after, err := os.Stat(path)
+	after, err := statMetaFileIdentity(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return cachedStatusMeta{}, fmt.Errorf("%w: %s", ErrSessionNotFound, target)
 		}
 		return cachedStatusMeta{}, err
 	}
-	if observed.equal(newMetaFileIdentity(after)) {
+	if observed.equal(after) {
 		m.storeStatusMeta(target, generation, entry)
 	}
 	return entry, nil

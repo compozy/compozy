@@ -29,6 +29,14 @@ func platformFileIDOf(info os.FileInfo) platformFileID {
 	}
 }
 
+func statMetaFileIdentity(path string) (metaFileIdentity, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return metaFileIdentity{}, err
+	}
+	return newMetaFileIdentity(info), nil
+}
+
 func (p platformFileID) equal(other platformFileID) bool {
 	return p == other
 }

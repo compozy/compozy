@@ -27,12 +27,8 @@ func (m *Manager) StatusSummary(ctx context.Context) (store.SessionStatusSummary
 	result := store.SessionStatusSummary{ByStatus: make(map[string]int), ByBadge: make(map[string]int)}
 	liveIDs, liveSet, pendingCount := m.countLiveStatus(&result)
 
-	dirInfo, dirErr := os.Stat(m.homePaths.SessionsDir)
+	dirIdentity, dirErr := statMetaFileIdentity(m.homePaths.SessionsDir)
 	dirMissing := errors.Is(dirErr, os.ErrNotExist)
-	var dirIdentity metaFileIdentity
-	if dirErr == nil {
-		dirIdentity = newMetaFileIdentity(dirInfo)
-	}
 	if dirErr == nil || dirMissing {
 		gen := m.statusSummaryGen.Load()
 		if durable, hit := m.lookupStatusSummaryCache(gen, dirIdentity, dirMissing, liveIDs, pendingCount); hit {

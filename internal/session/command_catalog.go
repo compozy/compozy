@@ -74,6 +74,7 @@ func (m *Manager) commandCatalogTarget(
 		}
 		prompting := s.isPromptingLocked()
 		s.mu.RUnlock()
+		m.projectPendingSessionStart(info)
 		return info, agent, prompting, nil
 	}
 	info, err := m.StoredStatus(ctx, target)
@@ -103,6 +104,10 @@ func (m *Manager) SessionCommandStateFingerprint(id string) (uint64, bool) {
 	prompting := s.isPromptingLocked()
 	cmdLen := uint64(len(s.AdvertisedCommands))
 	s.mu.RUnlock()
+	if run := m.sessionStartRun(target); run != nil &&
+		(state == StateActive || (state == StateStopped && !run.activationCommitted.Load())) {
+		state = StateStarting
+	}
 	var stateCode uint64
 	switch state {
 	case StateActive:

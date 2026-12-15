@@ -4,10 +4,26 @@ package session
 
 import "os"
 
-// platformFileID retains FileInfo where Unix dev/ino fields are unavailable at stat time
-// so identity comparison falls back to os.SameFile.
+// platformFileID retains an eagerly-statted FileInfo (from File.Stat on an open handle)
+// so Windows captures volume and file-index identity before any subsequent replacement.
 type platformFileID struct {
 	info os.FileInfo
+}
+
+func statMetaFileIdentity(path string) (metaFileIdentity, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return metaFileIdentity{}, err
+	}
+	info, statErr := file.Stat()
+	closeErr := file.Close()
+	if statErr != nil {
+		return metaFileIdentity{}, statErr
+	}
+	if closeErr != nil {
+		return metaFileIdentity{}, closeErr
+	}
+	return newMetaFileIdentity(info), nil
 }
 
 func platformFileIDOf(info os.FileInfo) platformFileID {

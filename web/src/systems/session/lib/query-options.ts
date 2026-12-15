@@ -130,11 +130,12 @@ export function sessionDetailOptions(workspace: string, id: string, computerId?:
   return queryOptions({
     queryKey: sessionKeys.forComputer(computerId).detail(workspace, id),
     queryFn: async ({ client, signal }) => {
+      const startedAt = Date.now();
       const session = withSessionComputer(
         await fetchSession(workspace, id, signal, computerId),
         computerId
       );
-      mirrorSessionDetailToScoped(client, session, computerId);
+      mirrorSessionDetailToScoped(client, session, computerId, { signal, startedAt });
       return session;
     },
     refetchInterval: query =>
@@ -397,13 +398,14 @@ export function sessionScopedDetailOptions(
   return queryOptions({
     queryKey: sessionKeys.forComputer(scopedComputerId).byId(id, profileKey),
     queryFn: async ({ client, signal }) => {
+      const startedAt = Date.now();
       const session = withSessionComputer(
         isRemoteComputerId(scopedComputerId)
           ? await fetchSessionById(id, normalizedScope, signal, scopedComputerId)
           : await fetchSessionById(id, normalizedScope, signal),
         scopedComputerId
       );
-      mirrorSessionScopedToDetail(client, session, scopedComputerId);
+      mirrorSessionScopedToDetail(client, session, scopedComputerId, { signal, startedAt });
       return session;
     },
     refetchInterval: query => {

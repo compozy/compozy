@@ -871,6 +871,32 @@ describe("session detail cache deduplication, delta coalescing, bounds, and memo
       )
     ).toEqual(marketingSession);
     expect(client.getQueryData(sessionKeys.byId("sess_mirror", PROFILE_AGGREGATE))).toBeUndefined();
+
+    // An out-of-order response whose fetch started before a newer sibling write (or was aborted)
+    // must not overwrite the newer sibling cache entry.
+    const newerSession: SessionPayload = {
+      ...marketingSession,
+      name: "Newer Session Title",
+      state: "stopped",
+    };
+    const olderSession: SessionPayload = {
+      ...marketingSession,
+      name: "Stale Session Title",
+      state: "active",
+    };
+    const detailKey = sessionKeys.detail("ws_alpha", "sess_mirror");
+    client.setQueryData(detailKey, newerSession, { updatedAt: 20_000 });
+    mirrorSessionScopedToDetail(client, olderSession, undefined, { startedAt: 19_000 });
+    expect(client.getQueryData(detailKey)).toEqual(newerSession);
+
+    const abortedController = new AbortController();
+    abortedController.abort();
+    mirrorSessionScopedToDetail(client, olderSession, undefined, {
+      signal: abortedController.signal,
+      startedAt: 25_000,
+    });
+    expect(client.getQueryData(detailKey)).toEqual(newerSession);
+
     client.clear();
   });
 

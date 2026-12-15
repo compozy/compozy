@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { PROFILE_AGGREGATE, profileViewKey } from "@/systems/profiles";
@@ -6,6 +6,28 @@ import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { sessionKeys } from "./query-keys";
 import type { SessionPayload } from "../types";
+
+export type MirrorSessionDetailOptions = {
+  signal?: AbortSignal;
+  startedAt?: number;
+};
+
+function mirrorIntoKey(
+  client: QueryClient,
+  queryKey: QueryKey,
+  session: SessionPayload,
+  options?: MirrorSessionDetailOptions
+): void {
+  if (options?.signal?.aborted) return;
+  const entry = client.getQueryCache().find({ queryKey, exact: true });
+  if (entry?.state.fetchStatus === "fetching") return;
+  if (entry?.state.data !== undefined) {
+    if (options?.startedAt === undefined || entry.state.dataUpdatedAt >= options.startedAt) {
+      return;
+    }
+  }
+  client.setQueryData(queryKey, session);
+}
 
 /**
  * Canonical workspace selector for a session's detail cache entry.
@@ -30,19 +52,20 @@ export function sessionDetailWorkspaceSelector(
 export function mirrorSessionDetailToScoped(
   client: QueryClient | undefined,
   session: SessionPayload,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  options?: MirrorSessionDetailOptions
 ): void {
   if (!client) return;
   const scopedComputerId = normalizeComputerId(computerId);
   const keys = sessionKeys.forComputer(scopedComputerId);
   if (isRemoteComputerId(scopedComputerId)) {
-    client.setQueryData(keys.byId(session.id, PROFILE_AGGREGATE), session);
+    mirrorIntoKey(client, keys.byId(session.id, PROFILE_AGGREGATE), session, options);
     return;
   }
   const ownerProfile = session.profile_name?.trim() ?? "";
   if (ownerProfile === "") return;
   const profileKey = profileViewKey({ kind: "profile", profile: ownerProfile });
-  client.setQueryData(keys.byId(session.id, profileKey), session);
+  mirrorIntoKey(client, keys.byId(session.id, profileKey), session, options);
 }
 
 /**
@@ -52,19 +75,20 @@ export function mirrorSessionDetailToScoped(
 export function mirrorSessionScopedToDetail(
   client: QueryClient | undefined,
   session: SessionPayload,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  options?: MirrorSessionDetailOptions
 ): void {
   if (!client) return;
   const scopedComputerId = normalizeComputerId(computerId);
   const keys = sessionKeys.forComputer(scopedComputerId);
   const selector = sessionDetailWorkspaceSelector(session);
   if (selector !== null) {
-    client.setQueryData(keys.detail(selector, session.id), session);
+    mirrorIntoKey(client, keys.detail(selector, session.id), session, options);
   }
   if (session.scope === "user" && (session.workspace_id?.trim() ?? "") === "") {
     const emptyKey = keys.detail("", session.id);
     if (client.getQueryCache().find({ queryKey: emptyKey, exact: true })) {
-      client.setQueryData(emptyKey, session);
+      mirrorIntoKey(client, emptyKey, session, options);
     }
   }
 }

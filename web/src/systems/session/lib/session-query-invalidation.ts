@@ -191,7 +191,8 @@ export function invalidateSessionUsageQueries(
   return invalidateSessionReads(
     queryClient,
     [],
-    [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)]
+    [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)],
+    { cancelRefetch: true }
   );
 }
 
@@ -237,15 +238,12 @@ export function invalidateSessionProcessesQueries(
  * old name until this same reread lands.
  */
 export function invalidateSessionOwnerLabelReads(queryClient: QueryClient): Promise<void> {
-  return queryClient.invalidateQueries(
-    {
-      predicate: query =>
-        queryKeyHasScope(query.queryKey, sessionKeys.lists()) ||
-        queryKeyHasScope(query.queryKey, sessionKeys.byIdAll()) ||
-        isSessionDetailKey(query.queryKey),
-    },
-    { cancelRefetch: false }
-  );
+  return queryClient.invalidateQueries({
+    predicate: query =>
+      queryKeyHasScope(query.queryKey, sessionKeys.lists()) ||
+      queryKeyHasScope(query.queryKey, sessionKeys.byIdAll()) ||
+      isSessionDetailKey(query.queryKey),
+  });
 }
 
 function isSessionDetailKey(key: QueryKey): boolean {
