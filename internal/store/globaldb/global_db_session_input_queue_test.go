@@ -2401,6 +2401,7 @@ func openSessionPromptAdmissionMigrationFixture(t *testing.T) sessionPromptAdmis
 	if err != nil {
 		t.Fatalf("OpenGlobalDB(populated prefix upgrade) error = %v", err)
 	}
+	ctx = globalMigrationTestContext(t)
 	upgradedClosed := false
 	defer func() {
 		if upgradedClosed {
@@ -5622,6 +5623,7 @@ func TestGlobalDBInstanceUnattendedBrake(t *testing.T) {
 		if err != nil {
 			t.Fatalf("upgrade: %v", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := db.Close(testutil.Context(t)); err != nil {
 				t.Error(err)

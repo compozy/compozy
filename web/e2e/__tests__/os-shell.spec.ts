@@ -1546,16 +1546,22 @@ test("Issue 836: the sessions rail resizes by drag and keyboard, persists, and r
   await expect.poll(railWidth).toBe(480);
   await browserArtifacts.captureScreenshot("rail-max", appPage);
 
+  const composer = sessionWin.getByRole("textbox", { name: "Session prompt" });
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await expect(sessionWin).toBeVisible();
+  await expect(composer).toBeVisible();
+  await expect(handle).toBeVisible();
   await expect.poll(railWidth).toBe(480);
 
   await handle.focus();
-  await appPage.keyboard.press("ArrowLeft");
+  await expect(handle).toBeFocused();
+  await handle.press("ArrowLeft");
   await expect.poll(railWidth).toBeLessThan(480);
   const stepped = await railWidth();
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await expect(sessionWin).toBeVisible();
+  await expect(composer).toBeVisible();
+  await expect(handle).toBeVisible();
   await expect.poll(railWidth).toBe(stepped);
 
   // Pointer double-click at the handle, as an operator does: the transcript may cover the 1px line.
@@ -3105,6 +3111,35 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
   expect(seeded.version).toBe(5);
   expect(seeded.windows[floatingID]?.placement).toBe("floating");
   await restartRetiredKnowledgeWindowRuntime(runtime);
+  // Capture every layout-upgrade toast mount from initial load through reload: the toast
+  // auto-dismisses after 8s, so observing mounts page-side verifies the initial toast even if
+  // shell setup takes longer under CI load AND catches any duplicate toast on reload.
+  await appPage.addInitScript(() => {
+    const record = window as typeof window & { __layoutUpgradeToasts?: string[] };
+    const seen = new Map<Element, number>();
+    const toasts: string[] = [];
+    record.__layoutUpgradeToasts = toasts;
+    const capture = () => {
+      for (const element of document.querySelectorAll(
+        '[data-testid="os-attention-toast-layout-upgrade"]'
+      )) {
+        const text = element.textContent ?? "";
+        const existing = seen.get(element);
+        if (existing === undefined) {
+          seen.set(element, toasts.length);
+          toasts.push(text);
+        } else {
+          toasts[existing] = text;
+        }
+      }
+    };
+    new MutationObserver(capture).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    capture();
+  });
   await appPage.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
   await prepareShell(appPage, runtime);
 
@@ -3130,24 +3165,25 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
   const bellTrigger = '[data-slot="os-menubar-bell"]';
   const upgradeRow = `os-attention-layout-upgrade-${workspace.id}`;
   const notice = appPage.locator('[data-slot="os-upgrade-notice"]');
-  const toast = appPage.getByTestId("os-attention-toast-layout-upgrade");
-  await expect(toast).toContainText("Your windows are now tabs");
-  await expect(toast).toContainText(description);
+  const readObservedToasts = () =>
+    appPage.evaluate(
+      () =>
+        (window as typeof window & { __layoutUpgradeToasts?: string[] }).__layoutUpgradeToasts ?? []
+    );
+  await expect
+    .poll(async () => {
+      const toasts = await readObservedToasts();
+      return toasts.some(
+        text => text.includes("Your windows are now tabs") && text.includes(description)
+      );
+    })
+    .toBe(true);
+  expect(await readObservedToasts()).toHaveLength(1);
   await expect(notice).toHaveCount(0);
 
   // Told once per client: a reload that lists the still-unread item again raises no second toast.
-  // A page-side observer records any toast that mounts, so one that shows and times out before the
-  // check still fails it. Any read of the list the new page makes, its first or a later poll, can
-  // only toast into that record.
-  await appPage.addInitScript(() => {
-    const record = window as typeof window & { __layoutUpgradeToasted?: boolean };
-    record.__layoutUpgradeToasted = false;
-    new MutationObserver(() => {
-      if (document.querySelector('[data-testid="os-attention-toast-layout-upgrade"]')) {
-        record.__layoutUpgradeToasted = true;
-      }
-    }).observe(document, { childList: true, subtree: true });
-  });
+  // The init script resets `__layoutUpgradeToasts` on reload, so any toast that mounts and times
+  // out before the check still fails it.
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await appPage.waitForResponse(
     response => new URL(response.url()).pathname === "/api/notifications/attention" && response.ok()
@@ -3160,8 +3196,8 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
         setTimeout(
           () =>
             resolve(
-              (window as typeof window & { __layoutUpgradeToasted?: boolean })
-                .__layoutUpgradeToasted === true
+              ((window as typeof window & { __layoutUpgradeToasts?: string[] })
+                .__layoutUpgradeToasts?.length ?? 0) > 0
             ),
           1_000
         )
@@ -3530,8 +3566,11 @@ test("E2E-042 (logical E2E-009): breadcrumb back pops only the active tab naviga
       pathname: `/loops/${loopName}/run`,
       search: {},
     });
-  await expect(shell.window(loopsID).locator('[data-slot="topbar-back"]')).toBeVisible();
-  await shell.window(loopsID).locator('[data-slot="topbar-back"]').click();
+  const loopsWin = shell.window(loopsID);
+  await expect(loopsWin.locator('[data-slot="topbar-crumbs"]')).toContainText(loopName);
+  await expect(loopsWin.locator('[data-slot="topbar-title"]')).toContainText("Run");
+  await expect(loopsWin.locator('[data-slot="topbar-back"]')).toBeVisible();
+  await loopsWin.locator('[data-slot="topbar-back"]').click();
   await expect
     .poll(async () => (await windowManagerSnapshot(runtime, workspace.id)).windows[loopsID]?.route)
     .toEqual({ pathname: `/loops/${loopName}`, search: {} });

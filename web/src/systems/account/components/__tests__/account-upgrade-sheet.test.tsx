@@ -8,7 +8,7 @@
 // Boundary OUT: /api/account/checkout, /api/account, /api/account/stream, window.open.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -66,6 +66,7 @@ function renderSheet(queryClient: QueryClient, children: ReactNode, waitingTimeo
 
 describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -125,9 +126,9 @@ describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
       expect(checkoutSpy).toHaveBeenCalledWith("month");
       expect(navigate).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_test_123");
       expect(sheet).toHaveAttribute("data-phase", "waiting");
+      expect(streamHandlers).not.toBeNull();
     });
     expect(screen.getByText("Waiting for checkout…")).toBeInTheDocument();
-    expect(streamHandlers).not.toBeNull();
 
     // Account stream delivers plan: "pro" (works even with remote access off).
     act(() => {

@@ -513,6 +513,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(testutil.Context(t)); err != nil {
 				t.Error(err)
@@ -575,6 +576,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		upgradedClosed := false
 		t.Cleanup(func() {
 			if !upgradedClosed {
