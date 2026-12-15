@@ -1,5 +1,8 @@
-import { computerCanOperateSessions } from "@/systems/computers";
-import type { ComputerFixture } from "@/systems/computers/mocks/remote-computers-types";
+import {
+  computerCanOperateSessions,
+  type ComputerDiagnosisPayload,
+  type ComputerPayload,
+} from "@/systems/computers";
 import type { WorkspacePayload } from "@/systems/workspace";
 import {
   unknownProjectIdentity,
@@ -86,13 +89,17 @@ export function computerWorkspaceBadgeIdentity(
  * `sessions:operate`, or HTTP 403). Denied sources discard cached rows, labels, and counts (`_uiux.md:80`).
  */
 export function isRemoteSessionScopeDenied(
-  computer: Pick<ComputerFixture, "status" | "scopes" | "diagnosis">,
+  computer: {
+    status: ComputerPayload["status"];
+    scopes?: readonly string[];
+    diagnosis?: Pick<ComputerDiagnosisPayload, "code"> | null;
+  },
   facetsError?: unknown
 ): boolean {
   if (computer.diagnosis?.code === "device_revoked") return true;
   if (
     computer.status === "connected" &&
-    computer.scopes.length > 0 &&
+    (computer.scopes?.length ?? 0) > 0 &&
     !computerCanOperateSessions(computer.scopes, false)
   ) {
     return true;
