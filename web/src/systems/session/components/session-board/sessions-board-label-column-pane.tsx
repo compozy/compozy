@@ -1,31 +1,25 @@
-import { useContext, useState } from "react";
-import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "@compozy/ui/icons";
 
 import { Button, Pill, Spinner, cn } from "@compozy/ui";
-import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import type { ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
+import { useBoardLabelColumnPaneData } from "../../hooks/use-sessions-board-label-column-pane";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
 } from "../../lib/session-board-label-columns";
-import {
-  SESSION_BOARD_PAGE_SIZE,
-  sessionCatalogPageQueryOptions,
-} from "../../lib/session-catalog-options";
-import { sessionCatalogScopedFilters } from "../../lib/session-catalog-scope";
+import type { HeadBucketStatus } from "../../lib/session-board-label-query";
 import { sourceCatalogKey } from "../../lib/session-labels-model";
-import { compileLabelReadForSource } from "../../lib/session-labels-query-model";
-import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-catalog";
 import type {
   SessionLabelSourceCatalog,
   SessionLabelViewState,
 } from "../../lib/session-labels-types";
-import { sessionComputerOf, sessionRowKey, withSessionsComputer } from "../../lib/session-row-ref";
+import type { SessionListSort } from "../../lib/session-list-preferences";
+import { sessionComputerOf, sessionRowKey } from "../../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../../types";
 import { SessionBoardLabelCard } from "./session-board-label-card";
 import {
@@ -35,30 +29,6 @@ import {
   SESSIONS_BOARD_COLUMN_HEADER,
   SESSIONS_BOARD_COLUMN_TITLE,
 } from "./sessions-board-frame";
-
-function groupThreadRows(sessions: readonly SessionPayload[]) {
-  const roots: SessionPayload[] = [];
-  const seenRoots = new Set<string>();
-  const childrenByRoot = new Map<string, SessionPayload[]>();
-  for (const session of sessions) {
-    const cid = sessionComputerOf(session);
-    const rootId = session.label_root_id || session.id;
-    const rootKey = sessionRowKey({ computerId: cid, sessionId: rootId });
-    if (session.id === rootId) {
-      if (!seenRoots.has(rootKey)) {
-        seenRoots.add(rootKey);
-        roots.push(session);
-      }
-    } else {
-      const list = childrenByRoot.get(rootKey) ?? [];
-      if (!list.some(item => item.id === session.id)) {
-        list.push(session);
-        childrenByRoot.set(rootKey, list);
-      }
-    }
-  }
-  return { roots, childrenByRoot };
-}
 
 export interface BoardLabelColumnPaneProps {
   column: SessionBoardLabelColumnIdentity;
@@ -73,6 +43,10 @@ export interface BoardLabelColumnPaneProps {
   labelView: SessionLabelViewState;
   labelSources: SessionLabelSourcesModel;
   baseFilters: SessionListFilters;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+  headStatusBySource?: ReadonlyMap<string, HeadBucketStatus>;
+  boardSort?: SessionListSort;
+  together?: boolean;
   currentSessionId: string | null;
   workspaceNameOf: (session: SessionBoardPayload) => string | null;
   onOpen: (session: SessionBoardPayload) => void;
@@ -105,6 +79,10 @@ export function BoardLabelColumnPane({
   labelView,
   labelSources,
   baseFilters,
+  matchedWorkspaceIdsByComputer,
+  headStatusBySource,
+  boardSort = "last_activity",
+  together = false,
   currentSessionId,
   workspaceNameOf,
   onOpen,
@@ -120,130 +98,30 @@ export function BoardLabelColumnPane({
   planMoveForCard,
   onMoveCard,
 }: BoardLabelColumnPaneProps) {
-  const queryClient = useContext(QueryClientContext);
-  const [extraCursors, setExtraCursors] = useState<Record<string, string[]>>({});
-  const sources =
-    activeSources && activeSources.length > 0
-      ? activeSources
-      : sourceCatalog
-        ? [sourceCatalog]
-        : [];
-
-  const slots: Array<{
-    sk: string;
-    src: SessionLabelSourceCatalog;
-    filters: SessionListFilters;
-    cursor: string | undefined;
-    enabled: boolean;
-  }> = [];
-  for (const src of sources) {
-    const sk = sourceCatalogKey(src.computerId, src.profileId);
-    const localBucketId = column.bucketId === null ? null : (column.sourceLabelId.get(sk) ?? null);
-    const compiled = compileLabelReadForSource({
-      view: labelView,
-      facets: labelSources.facets,
-      source: src,
-      mode: "board",
-      useCommonSortOrder: false,
-      bucketId: localBucketId,
-    });
-    const srcScope: DataScope | null =
-      src.computerId === LOCAL_COMPUTER_ID
-        ? scope
-        : scope?.kind === "user"
-          ? scope
-          : { kind: "all" };
-    const pageFilters = sessionCatalogScopedFilters(
-      srcScope,
-      {
-        ...baseFilters,
-        ...compiled.params,
-        limit: SESSION_BOARD_PAGE_SIZE,
-        label_view: "threads",
-      },
-      { profile: src.profileId }
-    );
-    const enabled =
-      !collapsed &&
-      scope !== null &&
-      src.status === "ok" &&
-      !compiled.impossible &&
-      !compiled.blockedByCatalog &&
-      (column.bucketId === null || localBucketId !== null);
-    slots.push({ sk, src, filters: pageFilters, cursor: undefined, enabled });
-    for (const cursor of extraCursors[sk] ?? []) {
-      slots.push({ sk, src, filters: pageFilters, cursor, enabled });
-    }
-  }
-
-  const queries = useQueries({
-    queries: slots.map(slot => ({
-      ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.src.computerId),
-      enabled: slot.enabled,
-    })),
+  const {
+    roots,
+    childrenByRoot,
+    totalCount,
+    isLoading,
+    isError,
+    isFetchingNextPage,
+    nextTarget,
+    refetchAll,
+    fetchNextPage,
+  } = useBoardLabelColumnPaneData({
+    column,
+    collapsed,
+    scope,
+    sourceCatalog,
+    activeSources,
+    labelView,
+    labelSources,
+    baseFilters,
+    matchedWorkspaceIdsByComputer,
+    headStatusBySource,
+    boardSort,
+    together,
   });
-
-  const allSessions: SessionPayload[] = [];
-  let summedTotal = 0;
-  let hasTotal = false;
-  let isLoading = false;
-  let isError = false;
-  let isFetchingNextPage = false;
-  let nextCursorTarget: { sk: string; cursor: string } | null = null;
-
-  slots.forEach((slot, index) => {
-    if (
-      slot.src.status === "offline" &&
-      !slot.cursor &&
-      !collapsed &&
-      scope !== null &&
-      (column.bucketId === null || (column.sourceLabelId.get(slot.sk) ?? null) !== null)
-    ) {
-      const cached = readCachedOfflineThreadsForComputer(
-        queryClient,
-        slot.src.computerId,
-        slot.filters
-      );
-      allSessions.push(
-        ...withSessionsComputer([...cached.sessions, ...cached.ancestors], slot.src.computerId)
-      );
-      return;
-    }
-    const q = queries[index];
-    if (!q || !slot.enabled) return;
-    if (q.isLoading && !slot.cursor) isLoading = true;
-    if (q.isFetching && slot.cursor) isFetchingNextPage = true;
-    if (q.isError && !slot.cursor) isError = true;
-    const page = q.data;
-    if (!page) return;
-    if (!slot.cursor && page.page.total != null) {
-      hasTotal = true;
-      summedTotal += page.page.total;
-    }
-    if (page.page.has_more && page.page.next_cursor) {
-      const seen = extraCursors[slot.sk] ?? [];
-      if (!seen.includes(page.page.next_cursor) && !nextCursorTarget) {
-        nextCursorTarget = { sk: slot.sk, cursor: page.page.next_cursor };
-      }
-    }
-    allSessions.push(
-      ...withSessionsComputer([...page.sessions, ...(page.ancestors ?? [])], slot.src.computerId)
-    );
-  });
-
-  const { roots, childrenByRoot } = groupThreadRows(allSessions);
-  const totalCount = hasTotal ? summedTotal : (column.count ?? roots.length);
-  const refetchAll = () => {
-    for (const q of queries) void q.refetch();
-  };
-  const fetchNextPage = () => {
-    if (!nextCursorTarget) return;
-    const target = nextCursorTarget;
-    setExtraCursors(prev => ({
-      ...prev,
-      [target.sk]: [...(prev[target.sk] ?? []), target.cursor],
-    }));
-  };
 
   return (
     <section
@@ -263,22 +141,26 @@ export function BoardLabelColumnPane({
         "transition-colors",
         collapsed ? "w-11 items-center py-2" : "w-76 min-w-72",
         hoverPlan &&
-          hoverPlan.kind !== "refuse" &&
           hoverPlan.kind !== "noop" &&
-          "shadow-inset-strong",
-        hoverPlan?.kind === "refuse" && "ring-1 ring-destructive/50"
+          (hoverPlan.kind === "refuse"
+            ? "ring-2 ring-destructive/60"
+            : "ring-2 ring-brand/60 bg-brand-tint/20")
       )}
     >
-      <header className={cn(SESSIONS_BOARD_COLUMN_HEADER, collapsed && "px-1 pt-1 pb-1")}>
+      <header className={cn(SESSIONS_BOARD_COLUMN_HEADER, collapsed && "flex-col px-1")}>
         <Button
           type="button"
           size="icon-xs"
           variant="quiet"
           aria-expanded={!collapsed}
-          aria-label={`${collapsed ? "Expand" : "Collapse"} ${column.label} column`}
+          aria-label={collapsed ? `Expand ${column.label}` : `Collapse ${column.label}`}
           onClick={onToggleFold}
         >
-          {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+          {collapsed ? (
+            <ChevronRight aria-hidden="true" className="size-3.5" />
+          ) : (
+            <ChevronDown aria-hidden="true" className="size-3.5" />
+          )}
         </Button>
         {!collapsed ? (
           <>
@@ -370,7 +252,7 @@ export function BoardLabelColumnPane({
             })
           )}
 
-          {nextCursorTarget !== null ? (
+          {nextTarget !== null ? (
             <Button
               type="button"
               size="xs"

@@ -39,9 +39,13 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { projectSessionGroup } from "../../lib/session-list-groups";
 import { workspaceBadgeIdentity, workspacesListOptions } from "@/systems/workspace";
 import { UIProvider } from "@compozy/ui";
+import { sessionKeys } from "../../lib/query-keys";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
-import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
+import {
+  DEFAULT_SESSION_LABEL_VIEW_STATE,
+  sessionLabelFoldKey,
+} from "../../lib/session-labels-view-state";
 import { buildBoardLabelColumns, planBoardLabelDrop } from "../../lib/session-board-label-columns";
 import { SessionBoardLabelCard } from "../session-board/session-board-label-card";
 import { SessionsBoardLabelColumns } from "../session-board/sessions-board-label-columns";
@@ -1793,6 +1797,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       }
       if (url.includes("/profiles")) return jsonResp([]);
       if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
+      if (url.includes("/profiles")) return jsonResp([]);
+      if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
       return jsonResp({});
     });
     onTestFinished(() => fetchMock.mockRestore());
@@ -1977,6 +1983,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       if (url.includes("/agents/instances")) {
         return jsonResp({ instances: [] });
       }
+      if (url.includes("/profiles")) return jsonResp([]);
+      if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
       return jsonResp({});
     });
     onTestFinished(() => fetchMock.mockRestore());
@@ -2122,6 +2130,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       }
       if (url.includes("/profiles")) return jsonResp([]);
       if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
+      if (url.includes("/profiles")) return jsonResp([]);
+      if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
       return jsonResp({});
     });
     onTestFinished(() => fetchMock.mockRestore());
@@ -2216,5 +2226,821 @@ describe("SessionsBoard label columns (UT-007)", () => {
       )
     );
     qc2.clear();
+  });
+
+  it("Should scope remote label columns to matched project workspaces and forward exclude_instance_main", async () => {
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const seenCalls: Array<{ computerId?: string; filters?: Record<string, unknown> }> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      seenCalls.push({ computerId: cid, filters: filters as Record<string, unknown> });
+      if (cid === "cmp_omarchy") {
+        return {
+          sessions: [],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+          label_buckets: [],
+        };
+      }
+      return {
+        sessions:
+          filters?.label_bucket === "ll-urgent"
+            ? [
+                {
+                  ...card("local-a"),
+                  name: "Local project A",
+                  workspace_id: "ws-a",
+                  label_root_id: "local-a",
+                  session_labels: [localCatalog.labels[0]!],
+                },
+              ]
+            : [],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+      };
+    });
+
+    const labelSources = {
+      sources: [localCatalog, omarchyCatalog],
+      facets,
+      bySourceKey: new Map([
+        [sourceCatalogKey("local", "default"), localCatalog],
+        [sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog],
+      ]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    // 1. Peer has matched workspace ws-peer-a: remote reads must restrict workspace_ids and keep exclude_instance_main.
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = render(
+      <QueryClientProvider client={qc1}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "project", workspaceId: "ws-a" }}
+            lens={{ profile: "default" }}
+            together
+            baseFilters={{ exclude_instance_main: true }}
+            matchedWorkspaceIdsByComputer={new Map([["cmp_omarchy", ["ws-peer-a"]]])}
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await screen.findByTestId("board-label-card-local-a");
+    const remoteCalls = seenCalls.filter(c => c.computerId === "cmp_omarchy");
+    expect(remoteCalls.length).toBeGreaterThan(0);
+    for (const call of remoteCalls) {
+      expect(call.filters?.workspace_ids).toEqual(["ws-peer-a"]);
+      expect(call.filters?.exclude_instance_main).toBe(true);
+    }
+    for (const call of seenCalls) {
+      expect(call.filters?.exclude_instance_main).toBe(true);
+    }
+    first.unmount();
+    qc1.clear();
+
+    // 2. Peer has zero matching workspaces: zero remote queries, zero remote cards, zero remote counts.
+    seenCalls.length = 0;
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc2}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "project", workspaceId: "ws-a" }}
+            lens={{ profile: "default" }}
+            together
+            baseFilters={{ exclude_instance_main: true }}
+            matchedWorkspaceIdsByComputer={new Map([["cmp_omarchy", []]])}
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await screen.findByTestId("board-label-card-local-a");
+    expect(seenCalls.filter(c => c.computerId === "cmp_omarchy")).toHaveLength(0);
+    qc2.clear();
+  });
+
+  it("Should send sort=label with opposing permutations and advance only the limiting cursor in label columns", async () => {
+    const user = userEvent.setup();
+    const localWithArea = {
+      ...localCatalog,
+      groups: [
+        ...localCatalog.groups,
+        {
+          id: "lg-area",
+          name: "Area",
+          name_key: "area",
+          mode: "single" as const,
+          position: 1,
+        },
+      ],
+      labels: [
+        ...localCatalog.labels,
+        {
+          id: "ll-web",
+          group_id: "lg-area",
+          name: "Web",
+          name_key: "web",
+          color: "#3B82F6",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-api",
+          group_id: "lg-area",
+          name: "API",
+          name_key: "api",
+          color: "#10B981",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+    const remoteWithArea = {
+      ...omarchyCatalog,
+      groups: [
+        ...omarchyCatalog.groups,
+        {
+          id: "og-area",
+          name: "Area",
+          name_key: "area",
+          mode: "single" as const,
+          position: 1,
+        },
+      ],
+      labels: [
+        ...omarchyCatalog.labels,
+        {
+          id: "ol-api",
+          group_id: "og-area",
+          name: "API",
+          name_key: "api",
+          color: "#10B981",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ol-web",
+          group_id: "og-area",
+          name: "Web",
+          name_key: "web",
+          color: "#3B82F6",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+    const facets = buildSharedLabelFacets([localWithArea, remoteWithArea]);
+    const requests: Array<{ cid?: string; filters?: Record<string, unknown> }> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      requests.push({ cid, filters: filters as Record<string, unknown> });
+      const isHead = filters?.limit === 1;
+      if (isHead) {
+        return {
+          sessions: [],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "threads" },
+          label_buckets: [
+            { label_id: cid === "cmp_omarchy" ? "ol-urgent" : "ll-urgent", total: 2 },
+          ],
+        };
+      }
+      if (cid === "cmp_omarchy") {
+        if (filters?.cursor === "cur-remote-2") {
+          return {
+            sessions: [
+              {
+                ...card("remote-api"),
+                name: "Remote API",
+                computerId: "cmp_omarchy",
+                label_root_id: "remote-api",
+                label_sort_key: {
+                  value_id: "ol-api",
+                  archived: false,
+                  position: 1,
+                  created_at: "2026-04-01T10:00:00Z",
+                  root_id: "remote-api",
+                },
+                session_labels: [remoteWithArea.labels[0]!],
+              },
+            ],
+            ancestors: [],
+            page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "threads" },
+          };
+        }
+        return {
+          sessions: [
+            {
+              ...card("remote-web"),
+              name: "Remote Web",
+              computerId: "cmp_omarchy",
+              label_root_id: "remote-web",
+              label_sort_key: {
+                value_id: "ol-web",
+                archived: false,
+                position: 0,
+                created_at: "2026-04-01T11:00:00Z",
+                root_id: "remote-web",
+              },
+              session_labels: [remoteWithArea.labels[0]!],
+            },
+          ],
+          ancestors: [],
+          page: {
+            has_more: true,
+            next_cursor: "cur-remote-2",
+            limit: 1,
+            total: 2,
+            unit: "threads",
+          },
+        };
+      }
+      return {
+        sessions: [
+          {
+            ...card("local-api"),
+            name: "Local API",
+            label_root_id: "local-api",
+            label_sort_key: {
+              value_id: "ll-api",
+              archived: false,
+              position: 1,
+              created_at: "2026-04-01T12:00:00Z",
+              root_id: "local-api",
+            },
+            session_labels: [localWithArea.labels[0]!],
+          },
+        ],
+        ancestors: [],
+        page: { has_more: true, next_cursor: "cur-local-2", limit: 1, total: 2, unit: "threads" },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            together
+            labelView={{
+              ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+              columnGroup: { computerId: "local", profileId: "default", id: "lg-prio" },
+              sortGroup: { computerId: "local", profileId: "default", id: "lg-area" },
+            }}
+            labelSources={{
+              sources: [localWithArea, remoteWithArea],
+              facets,
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localWithArea],
+                [sourceCatalogKey("cmp_omarchy", "default"), remoteWithArea],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const urgentCol = await screen.findByTestId("board-label-column-ll-urgent");
+    // Common Area order is [Web, API], so remote-web (Web) renders first and truncates local-api (API).
+    await within(urgentCol).findByTestId("board-label-card-remote-web");
+    expect(within(urgentCol).queryByTestId("board-label-card-local-api")).not.toBeInTheDocument();
+
+    const remoteSortReq = requests.find(r => r.cid === "cmp_omarchy");
+    expect(remoteSortReq?.filters?.sort).toBe("label");
+    expect(remoteSortReq?.filters?.label_sort_group).toBe("og-area");
+    expect(remoteSortReq?.filters?.label_sort_order).toEqual(["ol-web", "ol-api"]);
+
+    // Clicking Load more advances ONLY the limiting remote cursor (`cur-remote-2`), never `cur-local-2`.
+    await user.click(within(urgentCol).getByRole("button", { name: "Load more" }));
+    await within(urgentCol).findByTestId("board-label-card-local-api");
+    expect(requests.some(r => r.filters?.cursor === "cur-remote-2")).toBe(true);
+    expect(requests.some(r => r.filters?.cursor === "cur-local-2")).toBe(false);
+    qc.clear();
+  });
+
+  it("Should respect offline eligibility on populated cache and skip incompatible or unknown catalogs", async () => {
+    const localWithRelease: SessionLabelSourceCatalog = {
+      ...localCatalog,
+      labels: [
+        ...localCatalog.labels,
+        {
+          id: "ll-release",
+          group_id: null,
+          name: "Release",
+          name_key: "release",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const offlinePeer = { ...omarchyCatalog, status: "offline" as const };
+    const unknownOfflinePeer = { ...omarchyCatalog, revision: "", status: "offline" as const };
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue({
+      sessions: [],
+      ancestors: [],
+      page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+      label_buckets: [{ label_id: "ll-urgent", total: 0 }],
+    });
+
+    const cachedRemoteUrgent = {
+      ...card("offline-remote-1"),
+      name: "Cached offline remote",
+      computerId: "cmp_omarchy",
+      workspace_id: "ws-remote",
+      profile_name: "default",
+      label_root_id: "offline-remote-1",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+
+    const seedOfflineCache = (qc: QueryClient) => {
+      qc.setQueryData(
+        sessionKeys
+          .forComputer("cmp_omarchy")
+          .catalogPage({ all_workspaces: true, all_profiles: true }),
+        {
+          sessions: [cachedRemoteUrgent],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        }
+      );
+    };
+
+    // 1. Incompatible filter (Release only exists locally): zero remote cards shown despite populated cache.
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    seedOfflineCache(qc1);
+    const facets1 = buildSharedLabelFacets([localWithRelease, offlinePeer]);
+    const r1 = render(
+      <QueryClientProvider client={qc1}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            together
+            labelView={{
+              ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+              columnGroup: groupRef,
+              include: [{ computerId: "local", profileId: "default", id: "ll-release" }],
+            }}
+            labelSources={{
+              sources: [localWithRelease, offlinePeer],
+              facets: facets1,
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localWithRelease],
+                [sourceCatalogKey("cmp_omarchy", "default"), offlinePeer],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await screen.findByTestId("board-label-column-ll-urgent");
+    expect(screen.queryByTestId("board-label-card-offline-remote-1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent("0");
+    r1.unmount();
+    qc1.clear();
+
+    // 2. Unknown offline catalog (revision ""): zero remote cards shown.
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    seedOfflineCache(qc2);
+    const facets2 = buildSharedLabelFacets([localCatalog, unknownOfflinePeer]);
+    const r2 = render(
+      <QueryClientProvider client={qc2}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            together
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={{
+              sources: [localCatalog, unknownOfflinePeer],
+              facets: facets2,
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localCatalog],
+                [sourceCatalogKey("cmp_omarchy", "default"), unknownOfflinePeer],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await screen.findByTestId("board-label-column-ll-urgent");
+    expect(screen.queryByTestId("board-label-card-offline-remote-1")).not.toBeInTheDocument();
+    r2.unmount();
+    qc2.clear();
+
+    // 3. Matching cached control (known revision, compatible filter): cached remote card renders read-only.
+    const qc3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    seedOfflineCache(qc3);
+    const facets3 = buildSharedLabelFacets([localCatalog, offlinePeer]);
+    render(
+      <QueryClientProvider client={qc3}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            together
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={{
+              sources: [localCatalog, offlinePeer],
+              facets: facets3,
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localCatalog],
+                [sourceCatalogKey("cmp_omarchy", "default"), offlinePeer],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    const offlineCard = await screen.findByTestId("board-label-card-offline-remote-1");
+    expect(offlineCard).toHaveAttribute("draggable", "false");
+    expect(screen.queryByTestId("board-label-card-move-offline-remote-1")).not.toBeInTheDocument();
+    qc3.clear();
+  });
+
+  it("Should reconcile fresh root and catalog revisions on Create and move retry without recreating the label", async () => {
+    const user = userEvent.setup();
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const omarchyRoot = {
+      ...card("root-retry-fresh"),
+      name: "Remote concurrent edit root",
+      computerId: "cmp_omarchy",
+      workspace_id: "ws-remote",
+      profile_name: "default",
+      label_root_id: "root-retry-fresh",
+      label_revision: "r1",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (filters?.label_bucket === "ol-urgent") {
+        return {
+          sessions: [omarchyRoot],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+      };
+    });
+
+    const requests: Array<{ method: string; url: string; body?: unknown }> = [];
+    let firstPatch = true;
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ method, url, body });
+      if (url.includes("/session-labels/edits") && method === "POST") {
+        return jsonResp({
+          revision: "c8",
+          label: {
+            id: "ol-normal",
+            group_id: "og-prio",
+            name: "Normal",
+            name_key: "normal",
+            color: "#3B82F6",
+            position: 2,
+            created_at: "2026-04-01T00:00:00Z",
+            updated_at: "2026-04-01T00:00:00Z",
+          },
+        });
+      }
+      if (url.includes("/sessions/root-retry-fresh/labels") && method === "PATCH") {
+        if (firstPatch) {
+          firstPatch = false;
+          return jsonResp({ code: "session_label_stale", error: "Edited concurrently" }, 409);
+        }
+        return jsonResp({
+          session_id: "root-retry-fresh",
+          label_root_id: "root-retry-fresh",
+          revision: "r3",
+          catalog_revision: "c9",
+          label_ids: ["ol-normal", "ol-other-cat"],
+        });
+      }
+      // Fresh GET reads triggered by Retry after concurrent edit r1 -> r2 and catalog c8 -> c9.
+      if (url.includes("/sessions/root-retry-fresh/labels") && method === "GET") {
+        return jsonResp({
+          session_id: "root-retry-fresh",
+          label_root_id: "root-retry-fresh",
+          revision: "r2",
+          catalog_revision: "c9",
+          label_ids: ["ol-urgent", "ol-other-cat"],
+        });
+      }
+      if (url.includes("/session-labels") && method === "GET") {
+        return jsonResp({
+          revision: "c9",
+          groups: omarchyCatalog.groups,
+          labels: [
+            ...omarchyCatalog.labels,
+            {
+              id: "ol-normal",
+              group_id: "og-prio",
+              name: "Normal",
+              name_key: "normal",
+              color: "#3B82F6",
+              position: 2,
+              created_at: "2026-04-01T00:00:00Z",
+              updated_at: "2026-04-01T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/profiles")) return jsonResp([]);
+      if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
+      return jsonResp({});
+    });
+    onTestFinished(() => fetchMock.mockRestore());
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId="cmp_omarchy"
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={{
+              sources: [localCatalog, omarchyCatalog],
+              facets,
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localCatalog],
+                [sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const moveBtn = await screen.findByTestId("board-label-card-move-root-retry-fresh");
+    moveBtn.focus();
+    await user.keyboard("{Enter}");
+    await user.click(
+      await screen.findByTestId("board-label-card-move-root-retry-fresh-to-ll-normal")
+    );
+    await user.click(await screen.findByRole("button", { name: /Create and move/i }));
+    await screen.findByText(/Normal was created on omarchy, but assigning it failed/i);
+
+    await user.click(screen.getByRole("button", { name: /Retry assignment/i }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Retry assignment/i })).not.toBeInTheDocument()
+    );
+
+    // Exactly ONE create POST; second PATCH uses refreshed root revision r2 and catalog revision c9.
+    expect(requests.filter(r => r.method === "POST")).toHaveLength(1);
+    const patches = requests.filter(r => r.method === "PATCH");
+    expect(patches).toHaveLength(2);
+    expect(patches[1]?.body).toEqual({
+      expected_revision: "r2",
+      catalog_revision: "c9",
+      add: ["ol-normal"],
+    });
+    qc.clear();
+  });
+
+  it("Should sum missing-axis peer totals into No Priority even when collapsed and skip confirmed-empty column queries", async () => {
+    const manyLabels = Array.from({ length: 100 }, (_, index) => ({
+      id: `ll-opt-${index}`,
+      group_id: "lg-prio",
+      name: `Option ${index}`,
+      name_key: `option-${index}`,
+      color: "#3B82F6",
+      position: index,
+      archived: false,
+    }));
+    const localMany = { ...localCatalog, labels: manyLabels };
+    const peerNoAxis = {
+      ...omarchyCatalog,
+      groups: [],
+      labels: [],
+    };
+    const facets = buildSharedLabelFacets([localMany, peerNoAxis]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const pageCalls: Array<{ cid?: string; limit?: number; bucket?: string }> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      pageCalls.push({ cid, limit: filters?.limit, bucket: filters?.label_bucket });
+      if (cid === "cmp_omarchy") {
+        return {
+          sessions:
+            filters?.limit === 1
+              ? []
+              : [
+                  { ...card("peer-u1"), computerId: "cmp_omarchy", label_root_id: "peer-u1" },
+                  { ...card("peer-u2"), computerId: "cmp_omarchy", label_root_id: "peer-u2" },
+                ],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: filters?.limit ?? 50, total: 2 },
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: filters?.limit ?? 50, total: 0 },
+        label_buckets: [],
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            together
+            labelView={{
+              ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+              columnGroup: groupRef,
+              folds: { [sessionLabelFoldKey("board-column", groupRef, null)]: true },
+            }}
+            labelSources={{
+              sources: [localMany, peerNoAxis],
+              facets,
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localMany],
+                [sourceCatalogKey("cmp_omarchy", "default"), peerNoAxis],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    // Missing column shows exact count 2 even while collapsed, and all 100 drop targets render.
+    const noneCol = await screen.findByTestId("board-label-column-none");
+    await waitFor(() => expect(noneCol).toHaveTextContent("2"));
+    expect(screen.getByTestId("board-label-column-ll-opt-0")).toBeInTheDocument();
+    expect(screen.getByTestId("board-label-column-ll-opt-99")).toBeInTheDocument();
+
+    // Only the 2 head reads (limit=1) ran; zero full-page column reads fired for the 100 confirmed-empty options!
+    const fullColumnCalls = pageCalls.filter(call => call.limit !== 1);
+    expect(fullColumnCalls).toHaveLength(0);
+    qc.clear();
+  });
+
+  it("Should reject legacy responses missing label_root_id and surface distinct Retry notice for failed label catalogs", async () => {
+    const user = userEvent.setup();
+    const erroredPeer = {
+      ...omarchyCatalog,
+      status: "error" as const,
+      error: "503 Service Unavailable",
+    };
+    const facets = buildSharedLabelFacets([localCatalog]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const retrySource = vi.fn();
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (filters?.limit === 1) {
+        return {
+          sessions: [],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 1, total: 1 },
+          label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+        };
+      }
+      // Malformed legacy 200 response missing label_root_id on a child row!
+      return {
+        sessions: [{ ...card("legacy-child-without-root"), name: "Should not become card" }],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            together
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={
+              {
+                sources: [localCatalog, erroredPeer],
+                facets,
+                bySourceKey: new Map([
+                  [sourceCatalogKey("local", "default"), localCatalog],
+                  [sourceCatalogKey("cmp_omarchy", "default"), erroredPeer],
+                ]),
+                isLoading: false,
+                hasAnySupportedSource: true,
+                allUnsupported: false,
+                confirmedGroupInvalidation: () => ({ invalid: false }),
+                retrySource,
+              } as unknown as Parameters<typeof SessionsBoardLabelColumns>[0]["labelSources"]
+            }
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const errBanner = await screen.findByTestId("board-label-source-error");
+    expect(errBanner).toHaveTextContent(/omarchy/i);
+    await user.click(within(errBanner).getByRole("button", { name: "Retry" }));
+    expect(retrySource).toHaveBeenCalledWith(sourceCatalogKey("cmp_omarchy", "default"));
+
+    // Legacy child row missing label_root_id is rejected (never promoted to root card).
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("board-label-card-legacy-child-without-root")
+      ).not.toBeInTheDocument()
+    );
+    expect(await screen.findByText(/Couldn’t load Urgent/i)).toBeInTheDocument();
+    qc.clear();
   });
 });

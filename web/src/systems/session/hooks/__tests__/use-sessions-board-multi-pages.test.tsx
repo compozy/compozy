@@ -33,6 +33,7 @@ import { sessionRowKey } from "../../lib/session-row-ref";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
 import {
+  boardFilterSpecsForSource,
   boardFiltersForSource,
   useMultiComputerBoardShelf,
 } from "../use-sessions-board-multi-pages";
@@ -551,5 +552,105 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     });
     expect(compiledRemote.impossible).toBe(true);
     expect(compiledRemote.params.label ?? []).not.toContain("ll-urgent");
+  });
+
+  it("Should send sort=label with per-source permutations in Status Together mode and advance only the limiting cursor (UT-009)", () => {
+    const localCat = mkCatalog("lc3", {
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#DC2626",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+    });
+    const remoteCat = mkCatalog("rc3", {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      groups: [
+        { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ol-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "og-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ol-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#DC2626",
+          group_id: "og-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+    });
+    const facets = buildSharedLabelFacets([localCat, remoteCat]);
+    const labelSources = {
+      sources: [localCat, remoteCat],
+      facets,
+      bySourceKey: new Map([
+        [sourceCatalogKey("local", "default"), localCat],
+        [sourceCatalogKey("cmp_omarchy", "default"), remoteCat],
+      ]),
+      hasAnySupportedSource: true,
+    };
+    const labelView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+    };
+
+    const localSource = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remoteSource = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+    const localSpecs = boardFilterSpecsForSource(
+      localSource,
+      { kind: "all" },
+      { sort: "last_activity" },
+      { profile: "default" },
+      labelView,
+      labelSources,
+      true
+    );
+    const remoteSpecs = boardFilterSpecsForSource(
+      remoteSource,
+      { kind: "all" },
+      { sort: "last_activity" },
+      { profile: "default" },
+      labelView,
+      labelSources,
+      true
+    );
+
+    expect(localSpecs).toHaveLength(1);
+    expect(remoteSpecs).toHaveLength(1);
+    expect(localSpecs[0]?.filters.sort).toBe("label");
+    expect(localSpecs[0]?.filters.label_sort_group).toBe("lg-prio");
+    expect(localSpecs[0]?.filters.label_sort_order).toEqual(["ll-urgent", "ll-high"]);
+    expect(remoteSpecs[0]?.filters.sort).toBe("label");
+    expect(remoteSpecs[0]?.filters.label_sort_group).toBe("og-prio");
+    // Remote's opposing stored order [High, Urgent] is permuted to common order [Urgent, High].
+    expect(remoteSpecs[0]?.filters.label_sort_order).toEqual(["ol-urgent", "ol-high"]);
   });
 });

@@ -8,6 +8,17 @@ import type { DataScope } from "@/systems/workspace";
 
 import type { SessionBoardPayload } from "../lib/session-board-contract";
 import {
+  appendMultiBoardCursor as appendMultiCursor,
+  collectLabelSortedBoardEntries,
+  resolveMultiBoardPageFailure as resolveMultiBoardFailure,
+} from "../lib/session-board-label-merge";
+import {
+  isValidBoardLabelProjectionPage,
+  mergeBoardOrderedEntries,
+} from "../lib/session-board-label-query";
+
+export { appendMultiCursor, resolveMultiBoardFailure };
+import {
   SESSION_BOARD_PAGE_SIZE,
   SESSION_BOARD_REFETCH_MS,
   sessionCatalogPageQueryOptions,
@@ -26,16 +37,20 @@ import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/sessio
 import { sessionRowKey } from "../lib/session-row-ref";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
-import type { SessionsBoardFailure, SessionsBoardShelf } from "./use-sessions-board";
+import type { SessionsBoardShelf } from "./use-sessions-board";
 
 export interface BoardSourceFilterSpec {
   specKey?: string;
+  profileId?: string;
+  catalogRevision?: string;
   filters: SessionListFilters;
   emptyRemoteMatch: boolean;
 }
 
 export interface MultiPageSlot {
   specKey?: string;
+  profileId?: string;
+  catalogRevision?: string;
   source: ComputerSessionsSource;
   sourceIndex: number;
   filters: SessionListFilters;
@@ -54,6 +69,8 @@ export interface MultiQuerySlotResult {
 export interface MultiSlotSummary {
   sessionsBySource: Map<ComputerId, SessionBoardPayload[]>;
   lastPageBySource: Map<ComputerId, SessionCatalogPageResponse>;
+  sessionsBySpec: Map<string, SessionBoardPayload[]>;
+  lastPageBySpec: Map<string, SessionCatalogPageResponse>;
   firstPageTotal: number;
   hasFirstPageTotal: boolean;
   initialLoading: boolean;
@@ -114,7 +131,7 @@ export function boardFiltersForSource(
 
 /**
  * Expands one computer's board read into per-profile translated filter specs whenever active
- * label filters require source-specific label IDs and `label_catalog_revision` (`#32`).
+ * label filters require source-specific label IDs and `label_catalog_revision`.
  */
 export function boardFilterSpecsForSource(
   source: ComputerSessionsSource,
@@ -122,16 +139,19 @@ export function boardFilterSpecsForSource(
   shared: SessionListFilters,
   localLens: ProfileScopeParams,
   labelView?: SessionLabelViewState,
-  labelSources?: LabelSourcesLookup
+  labelSources?: LabelSourcesLookup,
+  useCommonSortOrder = false
 ): BoardSourceFilterSpec[] {
   const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
+  const hasLabelSort = labelView !== undefined && labelView.sortGroup !== null;
+  const hasLabelConstraints = hasLabelFilters || hasLabelSort;
   const strippedShared = stripLabelQueryParams(shared);
   const baseWithInclude: SessionListFilters =
     labelSources?.hasAnySupportedSource || shared.include_labels
       ? { ...strippedShared, include_labels: true }
       : strippedShared;
 
-  if (!hasLabelFilters) {
+  if (!hasLabelConstraints) {
     return [boardFiltersForSource(source, scope, baseWithInclude, localLens)];
   }
   if (!labelSources) return [];
@@ -148,11 +168,11 @@ export function boardFilterSpecsForSource(
       continue;
     }
     const compiled = compileLabelReadForSource({
-      view: { ...labelView, sortGroup: null, groupBy: null, columnGroup: null },
+      view: { ...labelView, groupBy: null, columnGroup: null },
       facets: labelSources.facets,
       source: catalog,
       mode: "board",
-      useCommonSortOrder: false,
+      useCommonSortOrder: hasLabelSort && useCommonSortOrder,
     });
     if (compiled.impossible || compiled.blockedByCatalog) continue;
     const base = boardFiltersForSource(source, scope, strippedShared, {
@@ -160,47 +180,33 @@ export function boardFilterSpecsForSource(
     });
     specs.push({
       specKey: sourceCatalogKey(source.key, catalog.profileId),
+      profileId: catalog.profileId,
+      catalogRevision: catalog.revision,
       emptyRemoteMatch: base.emptyRemoteMatch,
       filters: {
         ...base.filters,
         all_profiles: undefined,
         profile: catalog.profileId,
         ...compiled.params,
+        ...(compiled.params.label_sort_group ? { sort: "label" as const } : {}),
       },
     });
   }
   return specs;
 }
 
-export function resolveMultiBoardFailure(
-  summary: MultiSlotSummary,
-  sessionCount: number
-): SessionsBoardFailure | null {
-  if (summary.allInitialFailed && sessionCount === 0) return "initial";
-  if (summary.anyMoreFailed) return "more";
-  if (summary.anyFirstFailed && sessionCount > 0) return "refresh";
-  return null;
-}
-
-export function appendMultiCursor(
-  prev: { resetKey: string; cursors: Record<string, string[]> },
-  resetKey: string,
-  bucketKey: string,
-  cursor: string
-): { resetKey: string; cursors: Record<string, string[]> } {
-  const base = prev.resetKey === resetKey ? prev.cursors : {};
-  const existing = base[bucketKey] ?? [];
-  if (existing.includes(cursor)) return prev;
-  return { resetKey, cursors: { ...base, [bucketKey]: [...existing, cursor] } };
-}
-
 export function summarizeMultiQuerySlots(
   slots: readonly MultiPageSlot[],
   queries: readonly MultiQuerySlotResult[]
 ): MultiSlotSummary {
-  const sessionsBySource = new Map<ComputerId, SessionBoardPayload[]>();
-  const lastPageBySource = new Map<ComputerId, SessionCatalogPageResponse>();
+  const { sessionsBySource, lastPageBySource, sessionsBySpec, lastPageBySpec } = {
+    sessionsBySource: new Map<ComputerId, SessionBoardPayload[]>(),
+    lastPageBySource: new Map<ComputerId, SessionCatalogPageResponse>(),
+    sessionsBySpec: new Map<string, SessionBoardPayload[]>(),
+    lastPageBySpec: new Map<string, SessionCatalogPageResponse>(),
+  };
   const seenKeys = new Set<string>();
+  const seenBySpec = new Map<string, Set<string>>();
   let firstPageTotal = 0;
   let hasFirstPageTotal = false;
   let initialLoading = false;
@@ -223,33 +229,55 @@ export function summarizeMultiQuerySlots(
       if (isMore) loadingMore = true;
     }
     if (query?.isLoading && !isMore && online) initialLoading = true;
-    if (query?.isError) {
+    const page = query?.data;
+    const projectionInvalid =
+      page !== undefined &&
+      (slot.filters.label_view === "threads" || slot.filters.sort === "label") &&
+      !isValidBoardLabelProjectionPage(page, {
+        requestedThreads: slot.filters.label_view === "threads",
+        requestedLabelSort: slot.filters.sort === "label",
+        expectedCatalogRevision: slot.catalogRevision,
+      });
+    if (query?.isError || projectionInvalid) {
       if (isMore) anyMoreFailed = true;
       else {
         anyFirstFailed = true;
         onlineFirstFailed += 1;
       }
+      continue;
     }
-    const page = query?.data;
     if (!page) continue;
+    const specKey = slot.specKey ?? slot.source.key;
     lastPageBySource.set(slot.source.key, page);
+    lastPageBySpec.set(specKey, page);
     if (!isMore && page.page.total != null) {
       hasFirstPageTotal = true;
       firstPageTotal += page.page.total;
     }
     const bucket = sessionsBySource.get(slot.source.key) ?? [];
+    const specBucket = sessionsBySpec.get(specKey) ?? [];
+    const specSeen = seenBySpec.get(specKey) ?? new Set<string>();
     for (const session of page.sessions) {
       const key = sessionRowKey({ computerId: slot.source.key, sessionId: session.id });
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      bucket.push(session as SessionBoardPayload);
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        bucket.push(session as SessionBoardPayload);
+      }
+      if (!specSeen.has(key)) {
+        specSeen.add(key);
+        specBucket.push(session as SessionBoardPayload);
+      }
     }
     sessionsBySource.set(slot.source.key, bucket);
+    sessionsBySpec.set(specKey, specBucket);
+    seenBySpec.set(specKey, specSeen);
   }
 
   return {
     sessionsBySource,
     lastPageBySource,
+    sessionsBySpec,
+    lastPageBySpec,
     firstPageTotal,
     hasFirstPageTotal,
     initialLoading,
@@ -280,7 +308,8 @@ function buildShelfSlots(
       shared,
       localLens,
       labelView,
-      labelSources
+      labelSources,
+      answered.length > 1
     );
     for (const spec of specs) {
       const filters: SessionListFilters = {
@@ -289,27 +318,20 @@ function buildShelfSlots(
         limit: SESSION_BOARD_PAGE_SIZE,
       };
       const cursorKey = spec.specKey ?? source.key;
-      slots.push({
+      const base = {
         specKey: cursorKey,
+        profileId: spec.profileId,
+        catalogRevision: spec.catalogRevision,
         source,
         sourceIndex: index,
-        filters: { ...filters, skip_total: false },
         emptyRemoteMatch: spec.emptyRemoteMatch,
-        cursor: undefined,
-      });
+      };
+      slots.push({ ...base, filters: { ...filters, skip_total: false }, cursor: undefined });
       for (const cursor of activeCursors[cursorKey] ?? activeCursors[source.key] ?? []) {
-        slots.push({
-          specKey: cursorKey,
-          source,
-          sourceIndex: index,
-          filters: { ...filters, skip_total: true },
-          emptyRemoteMatch: spec.emptyRemoteMatch,
-          cursor,
-        });
+        slots.push({ ...base, filters: { ...filters, skip_total: true }, cursor });
       }
     }
   }
-
   return slots;
 }
 
@@ -382,7 +404,14 @@ export function useMultiComputerBoardShelf(
     enabled && scope !== null
       ? sources.filter(source => source.read === "ok" || source.read === "offline")
       : [];
-  const resetKey = JSON.stringify([scope, shared, localLens, shelf, labelView]);
+  const resetKey = JSON.stringify([
+    scope,
+    shared,
+    localLens,
+    shelf,
+    labelView,
+    labelSources?.sources.map(s => `${s.computerId}:${s.profileId}:${s.revision}:${s.status}`),
+  ]);
   const [cursorState, setCursorState] = useState<{
     resetKey: string;
     cursors: Record<string, string[]>;
@@ -418,8 +447,30 @@ export function useMultiComputerBoardShelf(
   );
   const sort =
     shared.sort === "created" || shared.sort === "attention" ? shared.sort : "last_activity";
-  const { rows, next } = mergeTogetherFlatRows(entries, sort);
-  const allSessions = rows.map(row => row.session as SessionBoardPayload);
+  const labelMerge =
+    labelView?.sortGroup && labelSources
+      ? mergeBoardOrderedEntries({
+          entries: collectLabelSortedBoardEntries({
+            slots,
+            sessionsBySpec: summary.sessionsBySpec,
+            lastPageBySpec: summary.lastPageBySpec,
+            queryClient,
+          }),
+          sortGroup: labelView.sortGroup,
+          facets: labelSources.facets,
+          boardSort: sort,
+        })
+      : null;
+  const flatMerge = labelMerge ? null : mergeTogetherFlatRows(entries, sort);
+  const allSessions = labelMerge
+    ? labelMerge.sessions
+    : flatMerge!.rows.map(row => row.session as SessionBoardPayload);
+  const nextBucketKey = labelMerge
+    ? (labelMerge.nextTarget?.specKey ?? null)
+    : (flatMerge!.next?.computerId ?? null);
+  const nextCursor = labelMerge
+    ? (labelMerge.nextTarget?.cursor ?? null)
+    : (flatMerge!.next?.nextCursor ?? null);
   const failure = resolveMultiBoardFailure(summary, allSessions.length);
   return {
     sessions: allSessions,
@@ -427,11 +478,11 @@ export function useMultiComputerBoardShelf(
     failure,
     retrying: failure !== null && summary.fetching,
     fetching: summary.fetching,
-    hasMore: next !== null && next.nextCursor !== null,
+    hasMore: nextBucketKey !== null && nextCursor !== null,
     loadingMore: summary.loadingMore,
     loadMore: () => {
-      if (!next?.nextCursor || summary.loadingMore) return;
-      setCursorState(prev => appendMultiCursor(prev, resetKey, next.computerId, next.nextCursor!));
+      if (!nextBucketKey || !nextCursor || summary.loadingMore) return;
+      setCursorState(prev => appendMultiCursor(prev, resetKey, nextBucketKey, nextCursor));
     },
     retry: () => {
       const online = queries.filter((_, index) => {
@@ -439,8 +490,7 @@ export function useMultiComputerBoardShelf(
         return slot?.source.read === "ok" && !slot.emptyRemoteMatch;
       });
       const failed = online.filter(query => query.isError);
-      const targets = failed.length > 0 ? failed : online;
-      for (const query of targets) void query.refetch();
+      for (const query of failed.length > 0 ? failed : online) void query.refetch();
     },
     total: hasTotal ? total : undefined,
     count: hasTotal ? total : undefined,

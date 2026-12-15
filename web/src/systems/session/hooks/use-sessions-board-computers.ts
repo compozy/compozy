@@ -74,6 +74,8 @@ export interface MultiComputerBoardModel {
   workspaceNameOf: (session: SessionBoardPayload) => string | null;
   /** Combined multi-computer label catalogs when remote computers are linked. */
   labelSources?: SessionLabelSourcesModel;
+  /** Project-scope workspace matches per computer so label columns never widen remote scopes. */
+  matchedWorkspaceIdsByComputer: ReadonlyMap<ComputerId, readonly string[] | undefined>;
 }
 
 export function boardHeaderScope(scope: DataScope | null, remote: ComputerSessionsSource | null) {
@@ -277,6 +279,9 @@ export function useSessionsBoardComputers(options: {
     multiLater,
     workspaceNameOf,
     labelSources: activeLabelSources,
+    matchedWorkspaceIdsByComputer: new Map(
+      sourcesResult.sources.map(source => [source.key, source.matchedWorkspaceIds ?? undefined])
+    ),
   };
 }
 
