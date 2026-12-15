@@ -256,11 +256,6 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
             sessionId: input.sessionId,
             workspaceId: input.workspaceId,
           });
-          const queued = queuedSelection.current;
-          if (queued) {
-            store.trigger.runtimeSelected({ value: queued.value });
-            store.trigger.speedSelected({ speed: queued.speed });
-          }
         },
         onError: error => {
           if (controller.signal.aborted) return;
@@ -280,6 +275,8 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
             const queued = queuedSelection.current;
             queuedSelection.current = null;
             if (queued && !controller.signal.aborted) {
+              store.trigger.runtimeSelected({ value: queued.value });
+              store.trigger.speedSelected({ speed: queued.speed });
               persistRuntimeSelection(queued.value, queued.speed);
             }
           }
