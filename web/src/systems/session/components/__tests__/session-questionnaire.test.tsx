@@ -46,7 +46,10 @@ import {
 import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type { ClarificationPending } from "@/systems/session/types";
 import { SessionDecisionDock } from "@/systems/session/components/session-decision-dock";
-import { SessionQuestionnairePanel } from "@/systems/session/components/session-questionnaire";
+import {
+  SessionQuestionnaireDock,
+  SessionQuestionnairePanel,
+} from "@/systems/session/components/session-questionnaire";
 
 const WORKSPACE_ID = "ws_alpha";
 const SESSION_ID = "sess-questionnaire";
@@ -156,7 +159,7 @@ describe("SessionQuestionnaire", () => {
     const user = userEvent.setup();
     renderQuestionnaire([multiplePending]);
 
-    await screen.findByTestId("clarification-dock-choice");
+    await screen.findAllByTestId("clarification-dock-choice");
     await user.click(choice(2));
     expect(choice(2)).toHaveAttribute("aria-pressed", "true");
     await user.click(choice(2));
@@ -168,7 +171,7 @@ describe("SessionQuestionnaire", () => {
     const user = userEvent.setup();
     renderQuestionnaire([multiplePending]);
 
-    await screen.findByTestId("clarification-dock-choice");
+    await screen.findAllByTestId("clarification-dock-choice");
     await user.click(choice(2));
     await user.click(choice(0));
     await user.click(screen.getByRole("button", { name: /Send answer/ }));
@@ -183,7 +186,7 @@ describe("SessionQuestionnaire", () => {
   it("Should toggle a multiple choice on a digit key without sending anything", async () => {
     renderQuestionnaire([multiplePending]);
 
-    await screen.findByTestId("clarification-dock-choice");
+    await screen.findAllByTestId("clarification-dock-choice");
     fireEvent.keyDown(document.body, { key: "2" });
     expect(choice(1)).toHaveAttribute("aria-pressed", "true");
     expect(answerSessionClarification).not.toHaveBeenCalled();
@@ -193,7 +196,7 @@ describe("SessionQuestionnaire", () => {
     const user = userEvent.setup();
     renderQuestionnaire([multipleWithTextPending]);
 
-    await screen.findByTestId("clarification-dock-choice");
+    await screen.findAllByTestId("clarification-dock-choice");
     await user.click(choice(1));
     await user.type(screen.getByTestId("clarification-dock-text-input"), "and the docs");
     await user.click(screen.getByRole("button", { name: /Send answer/ }));
@@ -208,7 +211,7 @@ describe("SessionQuestionnaire", () => {
   it("Should not offer free text on a choices-only multiple question", async () => {
     renderQuestionnaire([multiplePending]);
 
-    await screen.findByTestId("clarification-dock-choice");
+    await screen.findAllByTestId("clarification-dock-choice");
     expect(screen.queryByTestId("clarification-dock-text-input")).not.toBeInTheDocument();
   });
 
@@ -238,7 +241,33 @@ describe("SessionQuestionnaire", () => {
   // truncation notice needs an instance-specific id: a shared one would point a
   // question at another question's option count.
   it("Should give each questionnaire its own truncation notice id", async () => {
-    renderQuestionnaire([truncatedPending, truncatedSinglePending]);
+    // The attention panel docks several sessions at once, so two notices are on
+    // screen at the same time.
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <SessionQuestionsPanelContext value={false}>
+          <SessionTranscriptThreadProvider
+            error={null}
+            messages={[]}
+            retry={vi.fn()}
+            status="success"
+          >
+            <SessionQuestionnaireDock
+              clarification={truncatedPending}
+              sessionId={SESSION_ID}
+              workspaceId={WORKSPACE_ID}
+            />
+            <SessionQuestionnaireDock
+              clarification={truncatedSinglePending}
+              sessionId={SESSION_ID}
+              workspaceId={WORKSPACE_ID}
+            />
+          </SessionTranscriptThreadProvider>
+        </SessionQuestionsPanelContext>
+      </QueryClientProvider>
+    );
 
     await screen.findAllByTestId("clarification-dock-truncated");
     const warnings = screen.getAllByTestId("clarification-dock-truncated");

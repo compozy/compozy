@@ -93,6 +93,7 @@ function QuestionnaireScene({ state, scene }: { state: string; scene: Scene }) {
       setPanelOpen(false);
       const answers = (body.answers ?? [body]).map(item => ({
         choice: item.choice_index ?? null,
+        choice_indices: item.choice_indices ?? [],
         text: item.text ?? "",
       }));
       setOutcome(questionnaireEventFixture("resolved", scene.pending, answers));
