@@ -201,8 +201,9 @@ function QuestionnaireWrittenAnswer({
   const { answer, current, update } = model;
   const { choices } = current;
   // A multiple question keeps its marked set while the note is written, so the
-  // note is a companion and not a replacement for the marks.
-  const custom = current.multiple ? false : answer.choice === undefined;
+  // note is a companion and not a replacement for the marks: the textarea
+  // stays on screen beside the marked choices.
+  const custom = !current.multiple && answer.choice === undefined;
   if (!custom && answer.text) {
     return (
       <Button
@@ -254,7 +255,7 @@ function QuestionnaireWrittenAnswer({
         placeholder="Write your own answer…"
         ref={ref}
         rows={choices.length ? 1 : 3}
-        value={custom ? answer.text : ""}
+        value={current.multiple || custom ? answer.text : ""}
       />
     </ChoiceFree>
   );
