@@ -207,12 +207,18 @@ func canOpenGlobalSQLiteAtHead(
 	upgradedViaCopy bool,
 	config *openConfig,
 ) bool {
-	return !upgradedViaCopy &&
-		config.effectiveUpgradeTargetVersion() == 0 &&
-		plan.DatabaseExists &&
-		plan.HeadVersion > 0 &&
-		plan.Version == plan.HeadVersion &&
-		plan.Pending == 0
+	if upgradedViaCopy ||
+		!plan.DatabaseExists ||
+		plan.HeadVersion <= 0 ||
+		plan.Version != plan.HeadVersion ||
+		plan.Pending != 0 {
+		return false
+	}
+	if config != nil && config.upgradeTargetVersion > 0 {
+		return false
+	}
+	targetVersion := config.effectiveUpgradeTargetVersion()
+	return !upgradeGateEnabled(plan.HeadVersion, targetVersion) || plan.Version >= targetVersion
 }
 
 func openAtHeadGlobalSQLite(

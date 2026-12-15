@@ -8915,6 +8915,20 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 		if _, statErr := os.Stat(telPath); !errors.Is(statErr, os.ErrNotExist) {
 			t.Fatalf("missing telemetry file stat error = %v, want ErrNotExist (must not recreate)", statErr)
 		}
+
+		// 5. At-head database with pre-runtime session metadata must return ErrSessionMetadataSchemaBehind.
+		metaPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		copyCurrentSchemaGlobalDBSeed(t, metaPath)
+		sessionDir := filepath.Join(filepath.Dir(metaPath), "sessions", "sess-legacy")
+		if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+			t.Fatalf("mkdir session dir: %v", err)
+		}
+		if err := os.WriteFile(store.SessionMetaFile(sessionDir), []byte(`{"id":"sess-legacy"}`), 0o600); err != nil {
+			t.Fatalf("write legacy session metadata: %v", err)
+		}
+		if _, err := OpenGlobalDB(ctx, metaPath); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
+			t.Fatalf("OpenGlobalDB(pre-runtime session meta) error = %v, want ErrSessionMetadataSchemaBehind", err)
+		}
 	})
 
 	t.Run("Should gate at-head fast path and fall back when a fresh database is opened", func(t *testing.T) {
@@ -9005,7 +9019,8 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 		}
 		if _, err := seedDB.ExecContext(
 			ctx,
-			`UPDATE usage_cost_repair_state SET pending = 1 WHERE singleton = 1`,
+			`INSERT INTO usage_cost_repair_state (singleton, pending) VALUES (1, 1)
+			 ON CONFLICT(singleton) DO UPDATE SET pending = 1`,
 		); err != nil {
 			_ = seedDB.Close()
 			t.Fatalf("mark usage_cost_repair_state pending: %v", err)
