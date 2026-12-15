@@ -306,7 +306,8 @@ func validateSessionListShelfFlags(flags *sessionListFlags) error {
 func sessionListHasRowFilters(flags sessionListFlags) bool {
 	return flags.labels.Enabled() || sessionListHasVisibilityFilters(flags) || strings.TrimSpace(flags.workspaceFilter) != "" ||
 		strings.TrimSpace(flags.worktreeFilter) != "" || strings.TrimSpace(flags.stateFilter) != "" ||
-		strings.TrimSpace(flags.typeFilter) != "" || strings.TrimSpace(flags.agentFilter) != "" ||
+		strings.TrimSpace(flags.typeFilter) != "" ||
+		strings.TrimSpace(flags.agentFilter) != "" ||
 		strings.TrimSpace(flags.parentFilter) != "" ||
 		strings.TrimSpace(flags.rootFilter) != "" ||
 		strings.TrimSpace(flags.search) != "" ||
