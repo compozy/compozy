@@ -8,9 +8,14 @@ import (
 )
 
 const (
+	// PendingInteractionAnswerTextTruncationMarker marks an answer companion the
+	// durable budget cut short, so a trimmed copy never reads as a complete one.
+	// It is exported so every surface that reports a stored winner uses the
+	// same marker the durable mirror carries.
+	PendingInteractionAnswerTextTruncationMarker = diagnostics.TruncationSuffix
 	// pendingInteractionAnswerTruncationSuffix marks an answer companion the
 	// durable budget cut short, so a trimmed copy never reads as a complete one.
-	pendingInteractionAnswerTruncationSuffix = diagnostics.TruncationSuffix
+	pendingInteractionAnswerTruncationSuffix = PendingInteractionAnswerTextTruncationMarker
 	// pendingInteractionAnswerProbe is the single-character value used to
 	// measure the encoded overhead the answer companion adds to a payload.
 	pendingInteractionAnswerProbe = "a"

@@ -374,7 +374,9 @@ func (m *Manager) resolveOrphanedInteraction(
 
 // storedClarifyWinner rebuilds the structured answer persisted with a resolved
 // clarification. The persisted indices are the winning set; the persisted text is
-// the winning free-text companion.
+// the winning free-text companion. A companion the durable budget dropped is
+// reported as dropped, so a reader never mistakes it for a note the operator
+// never gave.
 func storedClarifyWinner(interaction store.PendingInteraction) toolspkg.ClarifyAnswer {
 	indices := make([]int, 0, len(interaction.Payload.AnswerIndices))
 	for _, index := range interaction.Payload.AnswerIndices {
@@ -383,9 +385,13 @@ func storedClarifyWinner(interaction store.PendingInteraction) toolspkg.ClarifyA
 		}
 		indices = append(indices, index)
 	}
+	text := strings.TrimSpace(interaction.Payload.AnswerText)
+	if text == "" && interaction.Payload.AnswerTextTruncated {
+		text = store.PendingInteractionAnswerTextTruncationMarker
+	}
 	return toolspkg.ClarifyAnswer{
 		ChoiceIndices: indices,
-		Text:          strings.TrimSpace(interaction.Payload.AnswerText),
+		Text:          text,
 	}
 }
 
