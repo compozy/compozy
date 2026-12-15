@@ -1,10 +1,11 @@
-import { use, useContext } from "react";
+import { use, useContext, type ReactNode } from "react";
 import { Checkbox } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
 
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
+import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
@@ -47,6 +48,16 @@ export interface SessionBoardCardProps {
   actions?: SessionLifecycleActionHandlers;
   /** Suppress inline label marks when an outer wrapper (e.g. `SessionBoardLabelCard`) renders them. */
   hideLabelMarks?: boolean;
+  /** Render transparent inside an outer unified `bg-card shadow-card` frame (`SessionBoardLabelCard`). */
+  embedded?: boolean;
+  /** Suppress the footer child-count rollup when an outer card renders its own linked disclosure. */
+  hideRollup?: boolean;
+  /** Optional status/meta node appended in the card meta row (e.g. live status in label-column mode). */
+  metaStatus?: ReactNode;
+  /** Spoken label for `metaStatus`, included in the card's accessible name. */
+  metaStatusLabel?: string;
+  /** Optional extra top-right action rendered beside the `…` trigger (e.g. Move to column for unlabeled cards). */
+  trailingAction?: ReactNode;
 }
 
 /** The card's hover/focus group: its checkbox and `…` reveal against it. */
@@ -85,16 +96,78 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
       !writable.has(effectiveComputerId));
   const cardSelection = useSessionBoardCardSelection(rowKey);
   const selection = readOnly ? null : cardSelection;
-  const button = <SessionBoardCardButton {...props} selection={selection} session={session} />;
+  const openLabelPicker = use(SessionLabelPickerContext);
+  const labelGroupsLookup = use(SessionLabelGroupsContext);
+  const rootLabels =
+    !props.hideLabelMarks && isSessionLabelOwner(session) ? (session.session_labels ?? []) : [];
+  const labelGroups =
+    rootLabels.length > 0
+      ? (labelGroupsLookup?.(effectiveComputerId, session.profile_name) ?? [])
+      : [];
+  const hasIntegratedLabels = rootLabels.length > 0;
+  const useOuterCardFrame = hasIntegratedLabels && !props.embedded;
+  const button = (
+    <SessionBoardCardButton
+      {...props}
+      embedded={props.embedded || useOuterCardFrame}
+      selection={selection}
+      session={session}
+    />
+  );
+  const labelStrip = hasIntegratedLabels ? (
+    <div
+      className="flex min-w-0 items-center px-3 pb-2.5"
+      data-testid={`session-board-card-labels-${session.id}`}
+    >
+      <SessionLabelMarks
+        editable={!readOnly && openLabelPicker !== null}
+        groups={labelGroups}
+        labels={rootLabels}
+        layout="board"
+        onOpenPicker={
+          !readOnly && openLabelPicker
+            ? () =>
+                openLabelPicker({
+                  targets: [session],
+                  computerId: effectiveComputerId,
+                  profileName: session.profile_name,
+                  anchorElement: () => document.getElementById(`session-label-marks-${session.id}`),
+                  fallbackAnchorElement: () =>
+                    document.querySelector<HTMLElement>(
+                      `[data-testid="session-row-actions-${session.id}"]`
+                    ),
+                })
+            : undefined
+        }
+        sessionId={session.id}
+        testIdPrefix="board-card-labels"
+      />
+    </div>
+  ) : null;
+  const outerCardClass = useOuterCardFrame
+    ? cn(
+        "rounded-lg bg-card shadow-card transition-colors duration-base ease-out hover:bg-surface-2",
+        props.current && "bg-selected shadow-inset-strong",
+        props.archived && "bg-transparent shadow-hairline-inset",
+        selection?.selected && "bg-selected shadow-inset-strong hover:bg-selected",
+        computer?.offline && "opacity-70"
+      )
+    : undefined;
   const checkbox = selection ? (
     <SessionBoardCardCheckbox selection={selection} session={session} />
   ) : null;
   if (!actions || readOnly) {
-    // Without verbs there is no menu, but a selectable card still shows its checkbox.
-    return checkbox ? (
-      <div className={SESSION_BOARD_CARD_FRAME_GROUP}>
+    // Without verbs there is no menu, but a selectable card or labeled card keeps its wrapper.
+    return checkbox || labelStrip || props.trailingAction ? (
+      <div className={cn(SESSION_BOARD_CARD_FRAME_GROUP, outerCardClass)}>
         {button}
+        {labelStrip}
         {checkbox}
+        {props.trailingAction ? (
+          <span className="absolute top-2 right-2 flex items-center gap-0.5 rounded-md bg-surface-2 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none">
+            {props.trailingAction}
+          </span>
+        ) : null}
       </div>
     ) : (
       button
@@ -114,6 +187,7 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
         <div
           className={cn(
             SESSION_BOARD_CARD_FRAME_GROUP,
+            outerCardClass,
             !selection?.mode && "pointer-coarse:[&>button:first-child>span:first-child]:pr-7"
           )}
           onContextMenu={selection?.retarget}
@@ -126,12 +200,14 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
       }
     >
       {button}
+      {labelStrip}
       {checkbox}
       {selection?.mode ? null : (
         <span
-          className="absolute top-2 right-2 rounded-md bg-surface-2 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none"
+          className="absolute top-2 right-2 flex items-center gap-0.5 rounded-md bg-surface-2 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none"
           data-testid={`session-board-card-actions-${session.id}`}
         >
+          {props.trailingAction}
           <SessionRowActions {...menu} />
         </span>
       )}
@@ -141,13 +217,15 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
 
 function SessionBoardCardButton({
   selection,
-  hideLabelMarks = false,
+  hideLabelMarks: _hideLabelMarks,
+  trailingAction: _trailingAction,
+  metaStatus,
+  metaStatusLabel,
   ...props
 }: Omit<SessionBoardCardProps, "actions"> & { selection: CardSelection | null }) {
   // A click inside an open selection toggles, so it never warms the session's entry.
   const preloadHandlers = useSessionEntryPreload(props.session, !props.current && !selection?.mode);
   const runtime = useSessionRowRuntimeLabel(props.session);
-  const labelGroupsLookup = use(SessionLabelGroupsContext);
   const { lineage, id } = props.session;
   const hasCreatorCandidate =
     (lineage?.parent_session_id && lineage.parent_session_id !== id) ||
@@ -156,35 +234,23 @@ function SessionBoardCardButton({
   const draft = useSessionHasDraft(props.session.id, effectiveComputer);
   const links = props.session.linked_work;
   const more = links ? summaryMoreLabel(links) : null;
-  const rootLabels =
-    !hideLabelMarks && isSessionLabelOwner(props.session)
-      ? (props.session.session_labels ?? [])
-      : [];
-  const labelGroups =
-    rootLabels.length > 0
-      ? (labelGroupsLookup?.(effectiveComputer, props.session.profile_name) ?? [])
-      : [];
+  const metaExtra =
+    more || metaStatus ? (
+      <>
+        {more ? <SessionBoardLinkedWorkCount label={more} /> : null}
+        {metaStatus}
+      </>
+    ) : undefined;
+  const linkedMore = [more, metaStatusLabel].filter(Boolean).join(", ") || undefined;
   return (
     <SessionBoardCardView
       {...props}
-      linkedMore={more ?? undefined}
-      metaExtra={more ? <SessionBoardLinkedWorkCount label={more} /> : undefined}
+      linkedMore={linkedMore}
+      metaExtra={metaExtra}
       onOpen={() => props.onOpen(props.session)}
       session={linkedSessionFacts(props.session)}
       creatorBadge={
         hasCreatorCandidate ? <SessionBoardCreatorBadge session={props.session} /> : undefined
-      }
-      labelMarks={
-        rootLabels.length > 0 ? (
-          <SessionLabelMarks
-            editable={false}
-            groups={labelGroups}
-            labels={rootLabels}
-            layout="board"
-            sessionId={props.session.id}
-            testIdPrefix="board-card-labels"
-          />
-        ) : undefined
       }
       {...preloadHandlers}
       onActivate={

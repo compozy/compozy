@@ -13,6 +13,14 @@ import {
   sessionCatalogPageQueryOptions,
 } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { sourceCatalogKey } from "../lib/session-labels-model";
+import {
+  compileLabelReadForSource,
+  stripLabelQueryParams,
+  type LabelSourcesLookup,
+} from "../lib/session-labels-query-model";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
 import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
 import { sessionRowKey } from "../lib/session-row-ref";
@@ -21,11 +29,13 @@ import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
 import type { SessionsBoardFailure, SessionsBoardShelf } from "./use-sessions-board";
 
 export interface BoardSourceFilterSpec {
+  specKey?: string;
   filters: SessionListFilters;
   emptyRemoteMatch: boolean;
 }
 
 export interface MultiPageSlot {
+  specKey?: string;
   source: ComputerSessionsSource;
   sourceIndex: number;
   filters: SessionListFilters;
@@ -62,21 +72,26 @@ export function boardFiltersForSource(
 ): BoardSourceFilterSpec {
   if (source.isLocal) {
     return {
+      specKey: source.key,
       filters: sessionCatalogScopedFilters(scope, shared, localLens),
       emptyRemoteMatch: false,
     };
   }
+  const remoteShared = stripLabelQueryParams(shared);
+  if (shared.include_labels) remoteShared.include_labels = true;
   if (scope?.kind === "project") {
     const matched = source.matchedWorkspaceIds ?? [];
     if (matched.length === 0) {
       return {
-        filters: { ...shared, all_workspaces: true, all_profiles: true },
+        specKey: source.key,
+        filters: { ...remoteShared, all_workspaces: true, all_profiles: true },
         emptyRemoteMatch: true,
       };
     }
     return {
+      specKey: source.key,
       filters: {
-        ...shared,
+        ...remoteShared,
         all_workspaces: true,
         all_profiles: true,
         workspace_ids: [...matched],
@@ -85,11 +100,76 @@ export function boardFiltersForSource(
     };
   }
   return {
-    filters: sessionCatalogScopedFilters(scope?.kind === "user" ? scope : { kind: "all" }, shared, {
-      all_profiles: true,
-    }),
+    specKey: source.key,
+    filters: sessionCatalogScopedFilters(
+      scope?.kind === "user" ? scope : { kind: "all" },
+      remoteShared,
+      {
+        all_profiles: true,
+      }
+    ),
     emptyRemoteMatch: false,
   };
+}
+
+/**
+ * Expands one computer's board read into per-profile translated filter specs whenever active
+ * label filters require source-specific label IDs and `label_catalog_revision` (`#32`).
+ */
+export function boardFilterSpecsForSource(
+  source: ComputerSessionsSource,
+  scope: DataScope | null,
+  shared: SessionListFilters,
+  localLens: ProfileScopeParams,
+  labelView?: SessionLabelViewState,
+  labelSources?: LabelSourcesLookup
+): BoardSourceFilterSpec[] {
+  const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
+  const strippedShared = stripLabelQueryParams(shared);
+  const baseWithInclude: SessionListFilters =
+    labelSources?.hasAnySupportedSource || shared.include_labels
+      ? { ...strippedShared, include_labels: true }
+      : strippedShared;
+
+  if (!hasLabelFilters) {
+    return [boardFiltersForSource(source, scope, baseWithInclude, localLens)];
+  }
+  if (!labelSources) return [];
+
+  const catalogs = labelSources.sources.filter(item => item.computerId === source.key);
+  const specs: BoardSourceFilterSpec[] = [];
+  for (const catalog of catalogs) {
+    if (
+      source.isLocal &&
+      "profile" in localLens &&
+      localLens.profile &&
+      catalog.profileId !== localLens.profile
+    ) {
+      continue;
+    }
+    const compiled = compileLabelReadForSource({
+      view: { ...labelView, sortGroup: null, groupBy: null, columnGroup: null },
+      facets: labelSources.facets,
+      source: catalog,
+      mode: "board",
+      useCommonSortOrder: false,
+    });
+    if (compiled.impossible || compiled.blockedByCatalog) continue;
+    const base = boardFiltersForSource(source, scope, strippedShared, {
+      profile: catalog.profileId,
+    });
+    specs.push({
+      specKey: sourceCatalogKey(source.key, catalog.profileId),
+      emptyRemoteMatch: base.emptyRemoteMatch,
+      filters: {
+        ...base.filters,
+        all_profiles: undefined,
+        profile: catalog.profileId,
+        ...compiled.params,
+      },
+    });
+  }
+  return specs;
 }
 
 export function resolveMultiBoardFailure(
@@ -187,32 +267,46 @@ function buildShelfSlots(
   shared: SessionListFilters,
   shelfFilters: SessionListFilters,
   localLens: ProfileScopeParams,
-  activeCursors: Readonly<Record<string, string[]>>
+  activeCursors: Readonly<Record<string, string[]>>,
+  labelView?: SessionLabelViewState,
+  labelSources?: LabelSourcesLookup
 ) {
   const slots: MultiPageSlot[] = [];
   for (let index = 0; index < answered.length; index++) {
     const source = answered[index]!;
-    const spec = boardFiltersForSource(source, scope, shared, localLens);
-    const filters: SessionListFilters = {
-      ...spec.filters,
-      ...shelfFilters,
-      limit: SESSION_BOARD_PAGE_SIZE,
-    };
-    slots.push({
+    const specs = boardFilterSpecsForSource(
       source,
-      sourceIndex: index,
-      filters: { ...filters, skip_total: false },
-      emptyRemoteMatch: spec.emptyRemoteMatch,
-      cursor: undefined,
-    });
-    for (const cursor of activeCursors[source.key] ?? []) {
+      scope,
+      shared,
+      localLens,
+      labelView,
+      labelSources
+    );
+    for (const spec of specs) {
+      const filters: SessionListFilters = {
+        ...spec.filters,
+        ...shelfFilters,
+        limit: SESSION_BOARD_PAGE_SIZE,
+      };
+      const cursorKey = spec.specKey ?? source.key;
       slots.push({
+        specKey: cursorKey,
         source,
         sourceIndex: index,
-        filters: { ...filters, skip_total: true },
+        filters: { ...filters, skip_total: false },
         emptyRemoteMatch: spec.emptyRemoteMatch,
-        cursor,
+        cursor: undefined,
       });
+      for (const cursor of activeCursors[cursorKey] ?? activeCursors[source.key] ?? []) {
+        slots.push({
+          specKey: cursorKey,
+          source,
+          sourceIndex: index,
+          filters: { ...filters, skip_total: true },
+          emptyRemoteMatch: spec.emptyRemoteMatch,
+          cursor,
+        });
+      }
     }
   }
 
@@ -278,7 +372,9 @@ export function useMultiComputerBoardShelf(
   shared: SessionListFilters,
   localLens: ProfileScopeParams,
   shelf: "archive" | "later",
-  enabled: boolean
+  enabled: boolean,
+  labelView?: SessionLabelViewState,
+  labelSources?: LabelSourcesLookup
 ): SessionsBoardShelf | undefined {
   const queryClient = useContext(QueryClientContext);
   const shelfFilters = sessionListShelfFilters(shelf);
@@ -286,14 +382,23 @@ export function useMultiComputerBoardShelf(
     enabled && scope !== null
       ? sources.filter(source => source.read === "ok" || source.read === "offline")
       : [];
-  const resetKey = JSON.stringify([scope, shared, localLens, shelf]);
+  const resetKey = JSON.stringify([scope, shared, localLens, shelf, labelView]);
   const [cursorState, setCursorState] = useState<{
     resetKey: string;
     cursors: Record<string, string[]>;
   }>({ resetKey: "", cursors: {} });
   const activeCursors = cursorState.resetKey === resetKey ? cursorState.cursors : {};
 
-  const slots = buildShelfSlots(answered, scope, shared, shelfFilters, localLens, activeCursors);
+  const slots = buildShelfSlots(
+    answered,
+    scope,
+    shared,
+    shelfFilters,
+    localLens,
+    activeCursors,
+    labelView,
+    labelSources
+  );
   const queries = useQueries({
     queries: slots.map(slot => ({
       ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),

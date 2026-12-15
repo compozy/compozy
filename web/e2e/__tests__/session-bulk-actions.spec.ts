@@ -156,6 +156,19 @@ test("E2E-003: bulk Labels targets eligible roots only, skips children, and upda
       }),
     }
   );
+  const rel = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+    "/api/session-labels/edits?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        op: "create_label",
+        expected_revision: lbl.revision,
+        name: "Release",
+        color: "#10B981",
+        group_id: null,
+      }),
+    }
+  );
 
   // Create two roots + one child under root1.
   const createSess = async (name: string, parent_session_id?: string) => {
@@ -178,21 +191,55 @@ test("E2E-003: bulk Labels targets eligible roots only, skips children, and upda
   const child = await createSess("Bulk label child", root1);
 
   const catalog = await openSessionsCatalog(appPage);
+  // Select mixed set: root1 + child + root2 -> verify child is skipped (2 top-level targets).
   await catalog
     .getByTestId(`os-sessions-modal-session-${root1}`)
     .click({ modifiers: ["ControlOrMeta"] });
   await catalog
+    .getByTestId(`os-sessions-modal-session-${child}`)
+    .click({ modifiers: ["ControlOrMeta"] });
+  await catalog
     .getByTestId(`os-sessions-modal-session-${root2}`)
     .click({ modifiers: ["ControlOrMeta"] });
-  await expect(catalog.getByTestId("os-sessions-modal-selection-count")).toHaveText("2 selected");
+  await expect(catalog.getByTestId("os-sessions-modal-selection-count")).toHaveText("3 selected");
 
   await catalog.getByTestId("os-sessions-modal-selection-labels").click();
-  await expect(appPage.getByText("Urgent")).toBeVisible();
-  await appPage.getByText("Urgent").click();
+  await expect(appPage.getByTestId("session-label-picker-skipped")).toContainText(
+    "1 child skipped"
+  );
+  const picker = appPage.getByTestId("session-label-picker");
+  await expect(picker.getByText("Urgent")).toBeVisible();
+
+  // Induce a real stale 409 failure on root2 only by bumping root2's revision right before Apply.
+  const root2Before = await runtime.requestJSON<{ revision: string }>(
+    `/api/workspaces/${workspace.id}/sessions/${root2}/labels?profile=default`
+  );
+  await runtime.requestJSON(
+    `/api/workspaces/${workspace.id}/sessions/${root2}/labels?profile=default`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        expected_revision: root2Before.revision,
+        catalog_revision: rel.revision,
+        add: [rel.label.id],
+      }),
+    }
+  );
+
+  await picker.getByText("Urgent").click();
   await appPage.getByRole("button", { name: /Apply to 2 sessions/i }).click();
+  // root1 succeeds while root2 reports an individual failure with Retry failed.
+  await expect(appPage.getByRole("button", { name: /Retry failed/i })).toBeVisible();
+  await expect(
+    appPage.getByTestId("session-label-picker").getByText(/Bulk label root 2/i)
+  ).toBeVisible();
+
+  // Retry failed updates only root2 while keeping its existing Release label intact.
+  await appPage.getByRole("button", { name: /Retry failed/i }).click();
+  await expect(appPage.getByTestId("session-label-picker")).toHaveCount(0);
   await browserArtifacts.captureScreenshot("e2e-003-bulk-labels-applied", appPage);
 
-  // Verify both roots received Urgent and child still refuses direct assignment with 409.
+  // Verify both roots received Urgent (and root2 kept Release), while child still refuses with 409.
   for (const id of [root1, root2]) {
     await expect
       .poll(async () => {
@@ -203,10 +250,52 @@ test("E2E-003: bulk Labels targets eligible roots only, skips children, and upda
       })
       .toContain(lbl.label.id);
   }
+  const root2After = await runtime.requestJSON<{ label_ids: string[] }>(
+    `/api/workspaces/${workspace.id}/sessions/${root2}/labels?profile=default`
+  );
+  expect(root2After.label_ids).toContain(rel.label.id);
+
   const childResp = await appPage.request.get(
     runtime.url(`/api/workspaces/${workspace.id}/sessions/${child}/labels?profile=default`)
   );
   expect(childResp.status()).toBe(409);
   const childErr = (await childResp.json()) as { code?: string };
   expect(childErr.code).toBe("session_label_root_required");
+
+  // Repeat mixed bulk Labels selection on Kanban (with Show child sessions enabled).
+  await appPage.keyboard.press("Escape");
+  await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+  const win = appPage.locator('[data-slot="os-window-surface"][data-app="session"][data-shown]');
+  await win.getByRole("group", { name: "View" }).getByRole("button", { name: "Kanban" }).click();
+  const board = win.getByTestId("sessions-board");
+  await expect(board).toBeVisible();
+  await win.getByTestId("sessions-board-view-options-trigger").click();
+  const hideChildrenItem = appPage.getByRole("menuitemcheckbox", { name: /Hide child sessions/i });
+  if ((await hideChildrenItem.getAttribute("aria-checked")) === "true") {
+    await hideChildrenItem.click();
+  }
+  await appPage.keyboard.press("Escape");
+
+  await expect(board.getByTestId(`session-board-card-${root1}`)).toBeVisible();
+  await expect(board.getByTestId(`session-board-card-${child}`)).toBeVisible();
+  await board.getByTestId(`session-board-card-${root1}`).click({ modifiers: ["ControlOrMeta"] });
+  await board.getByTestId(`session-board-card-${child}`).click();
+  await board.getByTestId(`session-board-card-${root2}`).click();
+  await expect(win.getByTestId("sessions-board-selection-count")).toHaveText("3 selected");
+  await win.getByTestId("sessions-board-selection-labels").click();
+  await expect(appPage.getByTestId("session-label-picker-skipped")).toContainText(
+    "1 child skipped"
+  );
+  await expect(picker.getByText("Release")).toBeVisible();
+  await picker.getByText("Release").click();
+  await appPage.getByRole("button", { name: /Apply to 2 sessions/i }).click();
+  await expect(appPage.getByTestId("session-label-picker")).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const res = await runtime.requestJSON<{ label_ids: string[] }>(
+        `/api/workspaces/${workspace.id}/sessions/${root1}/labels?profile=default`
+      );
+      return res.label_ids;
+    })
+    .toContain(rel.label.id);
 });

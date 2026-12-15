@@ -3,6 +3,7 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import { sessionListGroupFilters, type SessionListGroupSpec } from "../lib/session-list-groups";
 
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { translateLabelFiltersForTarget } from "../lib/session-labels-query-model";
 import { sessionListPartitionFolders } from "../lib/session-list-partitions";
 import { SESSION_LIST_MIN_THREADS } from "../lib/session-list-view-helpers";
 import { folderComputerFoldKey, type SessionFoldSet } from "../lib/session-sidebar-scope";
@@ -22,7 +23,10 @@ type CatalogScope = Omit<
   scope: SessionListGroupSpec["scope"] | null;
   matchedWorkspaceIds?: readonly string[] | null;
 };
-type CatalogView = Pick<SessionListViewModel, "groupFilters" | "sort" | "shelf">;
+type CatalogView = Pick<
+  SessionListViewModel,
+  "groupFilters" | "sort" | "shelf" | "labelView" | "labelSources"
+>;
 
 /**
  * A pair group's own page. A pair with no sessions in view skips the read but keeps its
@@ -69,25 +73,56 @@ export function useSessionListContainerCatalog(
   const scopedFolds: SessionFoldSet = remote
     ? { has: id => folderFolds.has(folderComputerFoldKey(computerId, id)) }
     : folderFolds;
-  const filters = sessionListGroupFilters(view, group, folders.layout !== undefined);
+  const rawFilters = sessionListGroupFilters(view, group, folders.layout !== undefined);
+  const computerCatalogs =
+    view.labelSources?.sources.filter(item => item.computerId === computerId) ?? [];
+  const concreteProfile =
+    group.pair?.profile ??
+    ("profile" in group.lens && group.lens.profile
+      ? group.lens.profile
+      : computerCatalogs.length === 1
+        ? computerCatalogs[0]!.profileId
+        : undefined);
+  const translated = translateLabelFiltersForTarget({
+    baseFilters: rawFilters,
+    computerId,
+    profileId: concreteProfile,
+    labelView: view.labelView,
+    labelSources: view.labelSources,
+    mode: "list",
+  });
+  const effectiveLens =
+    concreteProfile && translated.filters.label_catalog_revision
+      ? { profile: concreteProfile }
+      : group.lens;
+  const filters = translated.filters;
+  const effectiveEnabled = enabled && translated.enabled;
   const searchUnsettled = search.trim() !== (filters.q ?? "").trim();
   const partitions = useSessionListPartitions(
-    sessionCatalogScopedFilters(group.scope, filters, group.lens),
+    sessionCatalogScopedFilters(group.scope, filters, effectiveLens),
     sessionListPartitionFolders(folders.layout?.folders, folders.pendingEdits),
     scopedFolds,
-    enabled,
+    effectiveEnabled,
     searchUnsettled,
     folders.pendingEdits,
     computerId,
     SESSION_LIST_MIN_THREADS
   );
-  const read = useSessionCatalog(group.scope, filters, enabled && !partitions && !folders.loading, {
-    facets: false,
-    lens: group.lens,
-    computerId,
-    matchedWorkspaceIds: group.matchedWorkspaceIds,
-    minThreads: searchUnsettled ? undefined : SESSION_LIST_MIN_THREADS,
-  });
+  const read = useSessionCatalog(
+    group.scope,
+    filters,
+    effectiveEnabled && !partitions && !folders.loading,
+    {
+      facets: false,
+      lens: effectiveLens,
+      computerId,
+      matchedWorkspaceIds: group.matchedWorkspaceIds,
+      minThreads: searchUnsettled ? undefined : SESSION_LIST_MIN_THREADS,
+    }
+  );
+  if (translated.impossible) {
+    return { catalog: settledEmptyCatalog(read), partitions: undefined };
+  }
   const catalog = partitions?.catalog ?? {
     ...read,
     loading: read.loading || folders.loading === true,

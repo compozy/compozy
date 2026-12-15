@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { SessionLabelApiError } from "../adapters/session-labels-api";
+import { fetchSessionRootLabels, SessionLabelApiError } from "../adapters/session-labels-api";
 import { getSessionDisplayTitle } from "../lib/session-display-title";
 import {
   normalizeLabelDraftKey,
@@ -265,42 +265,67 @@ export function useSessionLabelPicker({
       const activeTargets = subsetSet
         ? targets.filter(target => subsetSet.has(target.id))
         : targets;
+      const isRetry = Boolean(subsetSet);
       const requests: {
         scope: { workspaceId: string; sessionId: string; profile: string };
         title: string;
         body: SessionRootLabelsPatchRequest;
       }[] = [];
+      const preFailures: BulkRootLabelFailure[] = [];
 
       for (const target of activeTargets) {
-        const before = (target.session_labels ?? []).map(l => l.id);
+        const scope = {
+          workspaceId: target.workspace_id ?? "",
+          sessionId: target.id,
+          profile: resolvedProfile,
+        };
+        const title = getSessionDisplayTitle(target);
+        let before = (target.session_labels ?? []).map(l => l.id);
+        let expectedRevision = target.label_revision ?? "r0";
+        let catalogRevision = catalog.revision;
+        if (isRetry) {
+          try {
+            const fresh = await fetchSessionRootLabels(scope, undefined, resolvedComputer);
+            before = fresh.label_ids;
+            expectedRevision = fresh.revision;
+            if (fresh.catalog_revision) catalogRevision = fresh.catalog_revision;
+          } catch (err) {
+            preFailures.push({
+              sessionId: target.id,
+              workspaceId: scope.workspaceId,
+              sessionTitle: title,
+              message: err instanceof Error ? err.message : "Failed to refresh session labels.",
+              code: err instanceof SessionLabelApiError ? err.labelCode : null,
+            });
+            continue;
+          }
+        }
         const after = previewLabelIds(before, changesToApply, catalog.groups, allLabels);
         const body = buildRootLabelsPatchBody(
           before,
           after,
-          target.label_revision ?? "r0",
-          catalog.revision,
+          expectedRevision,
+          catalogRevision,
           catalog.groups,
           allLabels
         );
         if (!body) continue;
-        requests.push({
-          scope: {
-            workspaceId: target.workspace_id ?? "",
-            sessionId: target.id,
-            profile: resolvedProfile,
-          },
-          title: getSessionDisplayTitle(target),
-          body,
-        });
+        requests.push({ scope, title, body });
       }
 
-      if (requests.length === 0) {
+      if (requests.length === 0 && preFailures.length === 0) {
+        setBulkFailures([]);
+        setBulkRetryChanges([]);
         onClose();
         return;
       }
 
-      const outcome = await mutations.patchBulkRoots(requests, resolvedComputer);
-      if (outcome.failures.length === 0) {
+      const outcome =
+        requests.length > 0
+          ? await mutations.patchBulkRoots(requests, resolvedComputer)
+          : { succeededIds: [], failures: [] };
+      const allFailures = [...preFailures, ...outcome.failures];
+      if (allFailures.length === 0) {
         const msg = `Updated labels on ${outcome.succeededIds.length} ${outcome.succeededIds.length === 1 ? "session" : "sessions"}.`;
         setAnnouncement(msg);
         onApplied?.(msg);
@@ -309,12 +334,10 @@ export function useSessionLabelPicker({
         setBulkRetryChanges([]);
         onClose();
       } else {
-        setBulkFailures(outcome.failures);
+        setBulkFailures(allFailures);
         setBulkRetryChanges(changesToApply);
         setPendingChanges([]);
-        setAnnouncement(
-          `${outcome.succeededIds.length} updated, ${outcome.failures.length} failed.`
-        );
+        setAnnouncement(`${outcome.succeededIds.length} updated, ${allFailures.length} failed.`);
       }
     },
     [

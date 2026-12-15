@@ -1,5 +1,5 @@
 import { use, useState } from "react";
-import { ArrowRightLeft, ChevronDown, ChevronRight, ListTree } from "@compozy/ui/icons";
+import { ArrowRightLeft, ChevronDown, ChevronRight, GripVertical } from "@compozy/ui/icons";
 
 import {
   Button,
@@ -9,6 +9,8 @@ import {
   DropdownMenuTrigger,
   Pill,
   Spinner,
+  TreeBranch,
+  TreeBranchNode,
   cn,
 } from "@compozy/ui";
 
@@ -17,8 +19,8 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
-import type { SessionBoardPayload } from "../../lib/session-board-contract";
-import { sessionBoardCardRollup } from "../../lib/session-board-card";
+import { SESSION_BOARD_COLUMNS, type SessionBoardPayload } from "../../lib/session-board-contract";
+import { sessionBoardCardRollup, sessionBoardCardWaiting } from "../../lib/session-board-card";
 import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
@@ -29,6 +31,8 @@ import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { SessionBoardCard } from "./session-board-card";
+import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
+import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 
 export interface SessionBoardLabelCardProps {
   root: SessionBoardPayload;
@@ -50,12 +54,10 @@ export interface SessionBoardLabelCardProps {
 
 /**
  * One root card inside Kanban label-column mode (`_uiux.md` §F, Q11):
- * - Preserves live runtime status on the root card (`SessionBoardCard`) + root labels (`SessionLabelMarks`).
- * - Renders an accessible direct-child disclosure alongside the open button: Enter/Space/click toggles
- *   the linked descendant tree WITHOUT starting a drag, selecting the root, or opening the root.
- * - Expanded descendants stay navigable with no independent label editor or drag handle, and leave
- *   column counts unchanged.
- * - Provides keyboard-accessible `Move to column` menu mirroring every valid drag transition.
+ * - Integrates the root body, live runtime status, root label marks, Move-to-column menu, and single
+ *   linked child disclosure inside one unified `bg-card shadow-card` surface matching the frozen prototype.
+ * - Eliminates duplicate child counts (`hideRollup`) and avoids orphan action rows under unlabeled cards.
+ * - Preserves drag & keyboard transitions and opens descendants without dragging or opening the root.
  */
 export function SessionBoardLabelCard({
   root,
@@ -82,6 +84,9 @@ export function SessionBoardLabelCard({
   const labels = isSessionLabelOwner(root) ? (root.session_labels ?? []) : [];
   const labelGroups = labelGroupsLookup?.(resolvedComputer, root.profile_name) ?? [];
   const draggable = !readOnly && !pending && isSessionLabelOwner(root);
+  const statusCol = SESSION_BOARD_COLUMNS.find(c => c.id === root.board_column);
+  const showMetaStatus =
+    Boolean(statusCol) && statusCol?.id !== "needs_you" && !sessionBoardCardWaiting(root);
 
   const moveOptions: Array<{
     column: SessionBoardLabelColumnIdentity;
@@ -94,11 +99,57 @@ export function SessionBoardLabelCard({
     }
   }
 
+  const moveMenu =
+    !readOnly && moveOptions.length > 0 ? (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label={`Move ${getSessionDisplayTitle(root)} to column`}
+          data-testid={`board-label-card-move-${root.id}`}
+          render={
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="quiet"
+              disabled={pending}
+              onPointerDown={event => event.stopPropagation()}
+              onClick={event => event.stopPropagation()}
+            />
+          }
+        >
+          {pending ? (
+            <Spinner className="size-3" />
+          ) : (
+            <ArrowRightLeft aria-hidden="true" className="size-3" />
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-48">
+          {moveOptions.map(({ column, plan }) => (
+            <DropdownMenuItem
+              key={column.key}
+              data-testid={`board-label-card-move-${root.id}-to-${column.bucketId ?? "none"}`}
+              onClick={event => {
+                event.stopPropagation();
+                onMoveToColumn(column);
+              }}
+            >
+              {column.color ? <Pill.Dot color={column.color} /> : null}
+              <span className="truncate">
+                {plan.kind === "clear" || plan.kind === "set" || plan.kind === "remote_create"
+                  ? plan.preview
+                  : column.label}
+              </span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : null;
+
   return (
     <div
       draggable={draggable}
       onDragStart={event => {
-        if (!draggable) {
+        const target = event.target as HTMLElement | null;
+        if (!draggable || target?.closest("[data-board-child-disclosure]")) {
           event.preventDefault();
           return;
         }
@@ -109,23 +160,46 @@ export function SessionBoardLabelCard({
       onDragEnd={() => onDragEndCard?.()}
       data-testid={`board-label-card-${root.id}`}
       data-pending={pending ? "true" : undefined}
+      aria-busy={pending || undefined}
       className={cn(
-        "flex flex-col gap-1.5 rounded-lg",
+        "group/label-card relative flex shrink-0 flex-col rounded-lg bg-card shadow-card transition-colors duration-base ease-out",
+        draggable && "hover:bg-surface-2",
         pending && "pointer-events-none opacity-65"
       )}
     >
-      <SessionBoardCard
-        session={root}
-        computerId={resolvedComputer}
-        workspaceName={workspaceName}
-        current={currentSessionId !== null && currentSessionId?.endsWith(root.id)}
-        hideLabelMarks
-        onOpen={onOpen}
-        actions={actions}
-      />
+      {draggable ? (
+        <GripVertical
+          aria-hidden="true"
+          className="pointer-events-none absolute top-4 -left-1.5 hidden size-3 text-subtle group-hover/label-card:block"
+        />
+      ) : null}
 
-      <div className="flex flex-wrap items-center gap-1.5 px-1">
-        {labels.length > 0 ? (
+      <div className={cn(draggable && "[&_button[data-session-id]]:cursor-grab")}>
+        <SessionBoardCard
+          session={root}
+          computerId={resolvedComputer}
+          workspaceName={workspaceName}
+          current={currentSessionId !== null && currentSessionId?.endsWith(root.id)}
+          embedded
+          hideLabelMarks
+          hideRollup
+          metaStatus={
+            showMetaStatus && statusCol ? (
+              <span className="ml-auto flex shrink-0 items-center gap-1 font-sans text-eyebrow text-muted-foreground transition-opacity duration-fast group-focus-within/session-card:opacity-0 group-hover/session-card:opacity-0 group-has-data-popup-open/session-card:opacity-0 motion-reduce:transition-none">
+                <SessionsBoardColumnGlyph id={statusCol.id} />
+                {statusCol.label}
+              </span>
+            ) : undefined
+          }
+          metaStatusLabel={showMetaStatus ? statusCol?.label : undefined}
+          trailingAction={labels.length === 0 ? moveMenu : undefined}
+          onOpen={onOpen}
+          actions={actions}
+        />
+      </div>
+
+      {labels.length > 0 ? (
+        <div className="flex min-w-0 items-center gap-1.5 px-3 pb-2.5">
           <div className="min-w-0 flex-1">
             <SessionLabelMarks
               sessionId={root.id}
@@ -152,12 +226,15 @@ export function SessionBoardLabelCard({
               testIdPrefix="board-labels"
             />
           </div>
-        ) : null}
+          {pending ? <Spinner aria-label="Moving session" className="size-3.5" /> : moveMenu}
+        </div>
+      ) : null}
 
-        {directChildCount > 0 ? (
+      {directChildCount > 0 ? (
+        <div data-board-child-disclosure="" className="border-t border-line-soft px-2 py-1.5">
           <Button
             type="button"
-            size="xs"
+            size="sm"
             variant="quiet"
             draggable={false}
             aria-expanded={expanded}
@@ -168,83 +245,61 @@ export function SessionBoardLabelCard({
               event.stopPropagation();
               setExpanded(prev => !prev);
             }}
-            className="gap-1 text-micro tabular-nums text-muted-foreground"
+            className="h-7 w-full justify-start gap-1.5 px-1.5 text-eyebrow text-muted-foreground"
           >
-            {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-            <ListTree aria-hidden="true" className="size-3" />
-            <span>{directChildCount}</span>
-            {rollup?.needsYou ? <Pill.Dot tone="attn" /> : null}
+            {expanded ? (
+              <ChevronDown className="size-3.5" />
+            ) : (
+              <ChevronRight className="size-3.5" />
+            )}
+            {rollup ? (
+              <SessionBoardCardRollupMark rollup={rollup} sessionId={root.id} />
+            ) : (
+              <span className="tabular-nums">{directChildCount}</span>
+            )}
+            <span>{directChildCount === 1 ? "child session" : "child sessions"}</span>
           </Button>
-        ) : null}
 
-        {!readOnly && moveOptions.length > 0 ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label={`Move ${getSessionDisplayTitle(root)} to column`}
-              data-testid={`board-label-card-move-${root.id}`}
-              render={
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="quiet"
-                  disabled={pending}
-                  onPointerDown={event => event.stopPropagation()}
-                  onClick={event => event.stopPropagation()}
-                />
-              }
+          {expanded && descendants.length > 0 ? (
+            <div
+              aria-label={`Child sessions of ${getSessionDisplayTitle(root)}`}
+              data-testid={`board-label-card-children-list-${root.id}`}
+              className="mt-1"
             >
-              {pending ? (
-                <Spinner className="size-3" />
-              ) : (
-                <ArrowRightLeft aria-hidden="true" className="size-3" />
-              )}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-48">
-              {moveOptions.map(({ column, plan }) => (
-                <DropdownMenuItem
-                  key={column.key}
-                  data-testid={`board-label-card-move-${root.id}-to-${column.bucketId ?? "none"}`}
-                  onClick={event => {
-                    event.stopPropagation();
-                    onMoveToColumn(column);
-                  }}
-                >
-                  {column.color ? <Pill.Dot color={column.color} /> : null}
-                  <span className="truncate">
-                    {plan.kind === "clear" || plan.kind === "set" || plan.kind === "remote_create"
-                      ? plan.preview
-                      : column.label}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-      </div>
-
-      {expanded && descendants.length > 0 ? (
-        <ul
-          aria-label={`Child sessions of ${getSessionDisplayTitle(root)}`}
-          data-testid={`board-label-card-children-list-${root.id}`}
-          className="ml-2 flex flex-col gap-0.5 border-l border-line-soft pl-2"
-        >
-          {descendants.map(child => (
-            <li key={child.id}>
-              <button
-                type="button"
-                data-testid={`board-label-child-${child.id}`}
-                onClick={event => {
-                  event.stopPropagation();
-                  onOpen(child as SessionBoardPayload);
-                }}
-                className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left text-eyebrow text-fg-2 hover:bg-hover focus-visible:shadow-focus-ring focus-visible:outline-none"
-              >
-                <span className="min-w-0 flex-1 truncate">{getSessionDisplayTitle(child)}</span>
-                <span className="shrink-0 text-micro text-subtle">{child.state}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+              <TreeBranch>
+                {descendants.map(child => {
+                  const childStatus = SESSION_BOARD_COLUMNS.find(c => c.id === child.board_column);
+                  return (
+                    <TreeBranchNode key={child.id}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="quiet"
+                        data-testid={`board-label-child-${child.id}`}
+                        title={
+                          getSessionDisplayTitle(child) +
+                          (childStatus ? ` · ${childStatus.label}` : "")
+                        }
+                        onPointerDown={event => event.stopPropagation()}
+                        onClick={event => {
+                          event.stopPropagation();
+                          onOpen(child as SessionBoardPayload);
+                        }}
+                        className="h-7 w-full justify-start gap-2 px-2 text-eyebrow"
+                      >
+                        {childStatus ? <SessionsBoardColumnGlyph id={childStatus.id} /> : null}
+                        <span className="min-w-0 flex-1 truncate text-left">
+                          {getSessionDisplayTitle(child)}
+                        </span>
+                        <span className="sr-only">{childStatus?.label ?? child.state}</span>
+                      </Button>
+                    </TreeBranchNode>
+                  );
+                })}
+              </TreeBranch>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

@@ -88,8 +88,10 @@ export interface SessionBoardCardViewProps extends CardIntentHandlers {
   linkedMore?: string;
   /** Who started a spawned session; the live card supplies it. */
   creatorBadge?: ReactNode;
-  /** Optional root label marks rendered inside the card (Status mode). */
-  labelMarks?: ReactNode;
+  /** Strip the card's outer surface background/shadow when hosted inside an outer card frame. */
+  embedded?: boolean;
+  /** Suppress the footer child-count rollup when an outer card renders an interactive child disclosure. */
+  hideRollup?: boolean;
   /** The provider mark and model label shown beside the agent name. */
   runtime: SessionRuntimeLabel;
   /** The composer holds unsent text for this session (#1052). */
@@ -158,7 +160,8 @@ export function SessionBoardCardView({
   selection,
   onActivate,
   creatorBadge,
-  labelMarks,
+  embedded = false,
+  hideRollup = false,
   metaExtra,
   linkedMore,
   ...intentHandlers
@@ -184,7 +187,7 @@ export function SessionBoardCardView({
       : null;
   const meta = sessionBoardCardMeta(session, workspaceName);
   const waiting = sessionBoardCardWaiting(session);
-  const rollup = sessionBoardCardRollup(session);
+  const rollup = hideRollup ? null : sessionBoardCardRollup(session);
   const lineage = sessionBoardCardLineage(session);
   const label = sessionBoardCardLabel({
     session,
@@ -206,10 +209,11 @@ export function SessionBoardCardView({
       className={cn(
         SESSION_BOARD_CARD_FRAME,
         "cursor-pointer text-left transition-colors duration-base ease-out outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring",
-        current && "bg-selected shadow-inset-strong",
-        archived && "bg-transparent shadow-hairline-inset",
-        selected && "bg-selected shadow-inset-strong hover:bg-selected",
-        computer?.offline && "opacity-70"
+        embedded && "bg-transparent shadow-none hover:bg-transparent",
+        current && !embedded && "bg-selected shadow-inset-strong",
+        archived && !embedded && "bg-transparent shadow-hairline-inset",
+        selected && !embedded && "bg-selected shadow-inset-strong hover:bg-selected",
+        computer?.offline && !embedded && "opacity-70"
       )}
       data-archived={archived ? "true" : undefined}
       data-agent-name={session.agent_name}
@@ -240,14 +244,6 @@ export function SessionBoardCardView({
         untitled={untitled}
       />
       <SessionLaterDetails session={session} />
-      {labelMarks ? (
-        <span
-          className="flex min-w-0 items-center"
-          data-testid={`session-board-card-labels-${session.id}`}
-        >
-          {labelMarks}
-        </span>
-      ) : null}
       <SessionBoardCardFooter
         agent={agent}
         creatorBadge={creatorBadge}

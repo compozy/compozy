@@ -79,7 +79,9 @@ export function useSessionBoardWindow(
     labelFilters: labelSources.allUnsupported
       ? undefined
       : { include_labels: true, ...compiledBoardLabels?.params },
+    labelView: labelState.view,
   });
+  const effectiveLabelSources = board.labelSources ?? labelSources;
   const { openForAgent } = useSessionCreateActions();
   const openSession = useSessionWindowOpenSession({ windowId, sessionId: sessionId ?? undefined });
 
@@ -171,7 +173,7 @@ export function useSessionBoardWindow(
     sidebar,
     profile,
     labelState,
-    labelSources,
+    labelSources: effectiveLabelSources,
     board,
     lifecycle,
     actions,

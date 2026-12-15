@@ -406,7 +406,13 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
       computerId: remoteComputerId,
       matchedWorkspaceIds: options.matchedWorkspaceIds,
     },
-    { groupFilters: effectiveGroupFilters, sort: preferences.sort, shelf },
+    {
+      groupFilters: effectiveGroupFilters,
+      sort: preferences.sort,
+      shelf,
+      labelView: labels.labelState.view,
+      labelSources: labels.labelSources,
+    },
     folders,
     listed && flat,
     search

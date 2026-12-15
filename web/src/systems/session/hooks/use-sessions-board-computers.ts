@@ -1,37 +1,27 @@
-import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ScopedComputerFailureItem } from "@/systems/computers";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
-import {
-  workspaceBadgeIdentity,
-  workspaceSelectorOrAll,
-  type DataScope,
-  type WorkspacePayload,
-} from "@/systems/workspace";
+import { workspaceSelectorOrAll, type DataScope } from "@/systems/workspace";
 
 import type { SessionBoardColumnId, SessionBoardPayload } from "../lib/session-board-contract";
+import {
+  boardWorkspaceNameResolver,
+  buildBandLanes,
+  buildComputerBands,
+  buildTogetherLanes,
+} from "../lib/session-board-computer-lanes";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
-import { computerWorkspaceBadgeIdentity } from "../lib/session-list-computer-filter";
-import {
-  profileSessionGroups,
-  projectSessionGroups,
-  withInstanceProjectGroups,
-  type SessionListGroupSpec,
-} from "../lib/session-list-groups";
 import type { SessionListGroupBy, SessionListSort } from "../lib/session-list-preferences";
-import {
-  buildTogetherProfileGroups,
-  buildTogetherProjectGroups,
-} from "../lib/session-list-together";
 import { sessionComputerOf, sessionRowKey } from "../lib/session-row-ref";
-import { computerFoldKey, resolveComputerSectionFold } from "../lib/session-sidebar-scope";
-import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import type { SessionListFilters } from "../types";
 import {
   useComputerSessionsSources,
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
 import { useSessionComputerScope } from "./use-session-computer-scope";
-import { qualifySessionGroupFoldKey, sessionGroupFoldLens } from "./use-session-group-folds";
+import { sessionGroupFoldLens } from "./use-session-group-folds";
+import { useSessionLabelSources, type SessionLabelSourcesModel } from "./use-session-label-sources";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 import { useSessionWindowOrder } from "./use-session-window-order";
 import type {
@@ -39,10 +29,7 @@ import type {
   SessionsBoardLane,
   SessionsBoardShelf,
 } from "./use-sessions-board";
-import {
-  boardFiltersForSource,
-  useMultiComputerBoardShelf,
-} from "./use-sessions-board-multi-pages";
+import { useMultiComputerBoardShelf } from "./use-sessions-board-multi-pages";
 import { useTogetherBoardColumns } from "./use-together-board-columns";
 
 export interface SessionsBoardComputerBand {
@@ -85,6 +72,8 @@ export interface MultiComputerBoardModel {
   multiLater?: SessionsBoardShelf;
   /** Multi-computer project name resolver (`P1`). */
   workspaceNameOf: (session: SessionBoardPayload) => string | null;
+  /** Combined multi-computer label catalogs when remote computers are linked. */
+  labelSources?: SessionLabelSourcesModel;
 }
 
 export function boardHeaderScope(scope: DataScope | null, remote: ComputerSessionsSource | null) {
@@ -100,125 +89,6 @@ export function boardHeaderScope(scope: DataScope | null, remote: ComputerSessio
     scopedComputerId: remote.key,
     hideAlwaysOnTop: workspaces.length !== 1,
   };
-}
-
-function defaultBandFolded(source: ComputerSessionsSource): boolean {
-  if (source.read === "offline" || source.read === "offline_empty") return true;
-  if (source.read === "ok" && source.count === 0) return true;
-  return false;
-}
-
-function workspaceNameResolverFor(
-  workspaces: readonly WorkspacePayload[],
-  allProjects: boolean,
-  isRemote: boolean
-): (session: SessionBoardPayload) => string | null {
-  if (!allProjects) return () => null;
-  const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
-  return (session: SessionBoardPayload) =>
-    isRemote
-      ? computerWorkspaceBadgeIdentity(session.workspace_id, names, { isRemote: true }).name
-      : workspaceBadgeIdentity(session.workspace_id, names).name;
-}
-
-function laneFiltersForGroup(
-  group: SessionListGroupSpec,
-  source: ComputerSessionsSource,
-  scope: DataScope | null,
-  shared: SessionListFilters
-): SessionListFilters {
-  if (group.kind === "profile" && !source.isLocal && scope?.kind === "project") {
-    const matched = source.matchedWorkspaceIds ?? [];
-    return {
-      ...shared,
-      all_workspaces: true,
-      ...(matched.length > 0 ? { workspace_ids: [...matched] } : {}),
-      ...group.lens,
-    };
-  }
-  return sessionCatalogScopedFilters(group.scope, shared, group.lens);
-}
-
-function buildLane(input: {
-  group: SessionListGroupSpec;
-  source: ComputerSessionsSource;
-  scope: DataScope | null;
-  shared: SessionListFilters;
-  foldLens: string;
-  sidebar: ReturnType<typeof useSessionSidebarState>;
-}): SessionsBoardLane {
-  const { group, source, scope, shared, foldLens, sidebar } = input;
-  const foldKey = qualifySessionGroupFoldKey(foldLens, group.key, source.key);
-  const collapsed = sidebar.groupFlag(foldKey) ?? sidebar.groupFolds.has(foldKey);
-  return {
-    group,
-    filters: laneFiltersForGroup(group, source, scope, shared),
-    collapsed,
-    onToggle: () => sidebar.toggleGroup(foldKey),
-  };
-}
-
-function buildBandLanes(input: {
-  source: ComputerSessionsSource;
-  groupBy: SessionListGroupBy;
-  scope: DataScope | null;
-  localLens: ProfileScopeParams;
-  shared: SessionListFilters;
-  foldLens: string;
-  sidebar: ReturnType<typeof useSessionSidebarState>;
-}): SessionsBoardLane[] | null {
-  const { source, groupBy, scope, localLens, shared, foldLens, sidebar } = input;
-  if (groupBy === "none") return null;
-  if (source.read !== "ok" && source.read !== "offline") return null;
-  if (groupBy === "project") {
-    const lens: ProfileScopeParams = source.isLocal ? localLens : { all_profiles: true };
-    const input = {
-      workspaces: source.workspaces,
-      lens,
-      computerId: source.key,
-      offline: source.read === "offline",
-    };
-    return withInstanceProjectGroups(
-      projectSessionGroups(source.facets, input),
-      source.residentWorkspaceIds ?? [],
-      { ...input, ready: source.facets !== undefined }
-    ).map(group => buildLane({ group, source, scope, shared, foldLens, sidebar }));
-  }
-  const emptyRemoteProject =
-    !source.isLocal && scope?.kind === "project" && (source.matchedWorkspaceIds?.length ?? 0) === 0;
-  if (emptyRemoteProject) return [];
-  const profileScope: DataScope =
-    !source.isLocal && scope?.kind === "project" ? { kind: "all" } : (scope ?? { kind: "all" });
-  return profileSessionGroups(source.facets, {
-    profiles: source.profiles ?? [],
-    scope: profileScope,
-    computerId: source.key,
-    offline: source.read === "offline",
-  }).map(group => buildLane({ group, source, scope, shared, foldLens, sidebar }));
-}
-
-function buildTogetherLanes(input: {
-  enabled: boolean;
-  groupBy: SessionListGroupBy;
-  sources: readonly ComputerSessionsSource[];
-  sourcesById: ReadonlyMap<ComputerId, ComputerSessionsSource>;
-  scope: DataScope | null;
-  localLens: ProfileScopeParams;
-  shared: SessionListFilters;
-  foldLens: string;
-  sidebar: ReturnType<typeof useSessionSidebarState>;
-}): SessionsBoardLane[] | null {
-  const { enabled, groupBy, sources, sourcesById, scope, localLens, shared, foldLens, sidebar } =
-    input;
-  if (!enabled || groupBy === "none") return null;
-  const specs =
-    groupBy === "project"
-      ? buildTogetherProjectGroups(sources, localLens)
-      : buildTogetherProfileGroups(sources, scope ?? { kind: "all" });
-  return specs.flatMap(group => {
-    const source = sourcesById.get(group.computerId ?? LOCAL_COMPUTER_ID);
-    return source ? [buildLane({ group, source, scope, shared, foldLens, sidebar })] : [];
-  });
 }
 
 function addShelfProvenance(
@@ -242,62 +112,6 @@ function addShelfProvenance(
   }
 }
 
-function buildComputerBands(input: {
-  enabled: boolean;
-  sources: readonly ComputerSessionsSource[];
-  scope: DataScope | null;
-  shared: SessionListFilters;
-  localLens: ProfileScopeParams;
-  groupBy: SessionListGroupBy;
-  foldLens: string;
-  sidebar: ReturnType<typeof useSessionSidebarState>;
-  allProjects: boolean;
-}): SessionsBoardComputerBand[] | null {
-  const { enabled, sources, scope, shared, localLens, groupBy, foldLens, sidebar, allProjects } =
-    input;
-  if (!enabled) return null;
-  return sources.map(source => {
-    const foldKey = computerFoldKey(source.key);
-    const defaultFolded = defaultBandFolded(source);
-    const collapsed = resolveComputerSectionFold({
-      flag: sidebar.groupFlag(foldKey),
-      foldAll: sidebar.foldAll,
-      defaultFolded,
-    });
-    const filterSpec = boardFiltersForSource(source, scope, shared, localLens);
-    return {
-      source,
-      collapsed,
-      onToggle: () => sidebar.toggleGroup(foldKey, defaultFolded),
-      baseFilters: filterSpec.filters,
-      emptyRemoteMatch: filterSpec.emptyRemoteMatch,
-      lanes: buildBandLanes({ source, groupBy, scope, localLens, shared, foldLens, sidebar }),
-      boardCounts: source.facets?.facets.board,
-      workspaceNameOf: workspaceNameResolverFor(source.workspaces, allProjects, !source.isLocal),
-    };
-  });
-}
-
-function boardWorkspaceNameResolver(
-  sources: readonly ComputerSessionsSource[],
-  allProjects: boolean
-) {
-  const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>(
-    sources.map(source => [
-      source.key,
-      new Map(source.workspaces.map(workspace => [workspace.id, workspace.name])),
-    ])
-  );
-  return (session: SessionBoardPayload): string | null => {
-    if (!allProjects) return null;
-    const computerId = sessionComputerOf(session) ?? LOCAL_COMPUTER_ID;
-    const names = namesByComputer.get(computerId) ?? new Map<string, string>();
-    return isRemoteComputerId(computerId)
-      ? computerWorkspaceBadgeIdentity(session.workspace_id, names, { isRemote: true }).name
-      : workspaceBadgeIdentity(session.workspace_id, names).name;
-  };
-}
-
 /**
  * Multi-computer projection for Kanban (`F13`, `K1`–`K7`):
  * - Separate: computer bands holding project/profile lanes or columns, with folded 5-column counts.
@@ -312,9 +126,20 @@ export function useSessionsBoardComputers(options: {
   sort: SessionListSort;
   showAutomation: boolean;
   population?: Pick<SessionListFilters, "children" | "subagents">;
+  labelView?: SessionLabelViewState;
   enabled: boolean;
 }): MultiComputerBoardModel {
-  const { scope, shared, localLens, groupBy, sort, showAutomation, population, enabled } = options;
+  const {
+    scope,
+    shared,
+    localLens,
+    groupBy,
+    sort,
+    showAutomation,
+    population,
+    labelView,
+    enabled,
+  } = options;
   const order = useSessionWindowOrder();
   const sidebar = useSessionSidebarState();
   const profile = useProfileReadScope();
@@ -326,9 +151,13 @@ export function useSessionsBoardComputers(options: {
     shelf: "active",
     showAutomation,
     population,
-    includeProfiles: groupBy === "profile",
+    includeProfiles: true,
     includeResidents: groupBy === "project",
     enabled,
+  });
+  const multiLabelSources = useSessionLabelSources({
+    multiSources: sourcesResult.sources,
+    enabled: enabled && sourcesResult.hasRemoteComputers,
   });
   const scopeState = useSessionComputerScope();
   const hasRemote = sourcesResult.hasRemoteComputers;
@@ -345,6 +174,7 @@ export function useSessionsBoardComputers(options: {
     : multiVisible
       ? sourcesResult.sources
       : [];
+  const activeLabelSources = hasRemote ? multiLabelSources : undefined;
 
   const multiArchive = useMultiComputerBoardShelf(
     activeSources,
@@ -352,7 +182,9 @@ export function useSessionsBoardComputers(options: {
     shared,
     localLens,
     "archive",
-    enabled && (multiVisible || scopedRemoteSource !== null)
+    enabled && (multiVisible || scopedRemoteSource !== null),
+    labelView,
+    activeLabelSources
   );
   const multiLater = useMultiComputerBoardShelf(
     activeSources,
@@ -360,7 +192,9 @@ export function useSessionsBoardComputers(options: {
     shared,
     localLens,
     "later",
-    enabled && (multiVisible || scopedRemoteSource !== null)
+    enabled && (multiVisible || scopedRemoteSource !== null),
+    labelView,
+    activeLabelSources
   );
   const togetherBoard = useTogetherBoardColumns({
     sources: activeSources,
@@ -369,6 +203,8 @@ export function useSessionsBoardComputers(options: {
     localLens,
     sort,
     enabled: enabled && together && groupBy === "none",
+    labelView,
+    labelSources: activeLabelSources,
   });
 
   const computerBySessionId = new Map<string, SessionRowComputerInfo>(
@@ -385,6 +221,8 @@ export function useSessionsBoardComputers(options: {
     groupBy,
     foldLens,
     sidebar,
+    labelView,
+    labelSources: activeLabelSources,
   });
   const computerBands = buildComputerBands({
     enabled: separate,
@@ -396,6 +234,8 @@ export function useSessionsBoardComputers(options: {
     foldLens,
     sidebar,
     allProjects,
+    labelView,
+    labelSources: activeLabelSources,
   });
 
   const togetherLanes = buildTogetherLanes({
@@ -408,6 +248,8 @@ export function useSessionsBoardComputers(options: {
     shared,
     foldLens,
     sidebar,
+    labelView,
+    labelSources: activeLabelSources,
   });
 
   const failedComputers: ScopedComputerFailureItem[] = together
@@ -434,6 +276,7 @@ export function useSessionsBoardComputers(options: {
     multiArchive,
     multiLater,
     workspaceNameOf,
+    labelSources: activeLabelSources,
   };
 }
 

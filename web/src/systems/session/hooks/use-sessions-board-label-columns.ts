@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -14,11 +14,15 @@ import {
   type SessionBoardLabelColumnIdentity,
 } from "../lib/session-board-label-columns";
 import { sessionKeys } from "../lib/query-keys";
-import { sessionBoardPageOptions } from "../lib/session-catalog-options";
+import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { findFacetByGroupRef, sourceCatalogKey } from "../lib/session-labels-model";
 import { compileLabelReadForSource } from "../lib/session-labels-query-model";
-import type { SessionLabelBucket, SessionLabelViewState } from "../lib/session-labels-types";
+import type {
+  SessionLabelBucket,
+  SessionLabelSourceCatalog,
+  SessionLabelViewState,
+} from "../lib/session-labels-types";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../types";
 
@@ -35,6 +39,8 @@ export interface UseSessionsBoardLabelColumnsInput {
   lens: ProfileScopeParams;
   computerId?: ComputerId;
   bandComputerId?: ComputerId;
+  /** True in All computers + Together mode so every linked computer's catalogs merge into one row of columns. */
+  together?: boolean;
   labelView: SessionLabelViewState;
   labelSources: SessionLabelSourcesModel;
   baseFilters: SessionListFilters;
@@ -47,6 +53,7 @@ export function useSessionsBoardLabelColumns({
   lens,
   computerId = LOCAL_COMPUTER_ID,
   bandComputerId,
+  together = false,
   labelView,
   labelSources,
   baseFilters,
@@ -109,28 +116,48 @@ export function useSessionsBoardLabelColumns({
   }, [draggingCard]);
   const sourceCatalog = labelSources.bySourceKey.get(sk);
   const facet = groupRef ? findFacetByGroupRef(labelSources.facets, groupRef) : undefined;
+  const activeSources: readonly SessionLabelSourceCatalog[] = together
+    ? labelSources.sources.filter(src => src.status === "ok" || src.status === "offline")
+    : sourceCatalog
+      ? [sourceCatalog]
+      : [];
 
-  const headCompiled = sourceCatalog
-    ? compileLabelReadForSource({
-        view: labelView,
-        facets: labelSources.facets,
-        source: sourceCatalog,
-        mode: "board",
-        useCommonSortOrder: false,
-      })
-    : null;
-  const headFilters: SessionListFilters = sessionCatalogScopedFilters(
-    scope,
-    { ...baseFilters, ...headCompiled?.params, limit: 1, label_view: "threads" },
-    { profile: profileId }
-  );
-  const headQuery = useInfiniteQuery({
-    ...sessionBoardPageOptions(headFilters, normalizedComputer),
-    enabled:
-      Boolean(groupRef && facet && sourceCatalog && headCompiled) &&
-      !headCompiled?.blockedByCatalog &&
-      !headCompiled?.impossible &&
-      scope !== null,
+  const headSpecs = activeSources.map(src => {
+    const compiled = compileLabelReadForSource({
+      view: labelView,
+      facets: labelSources.facets,
+      source: src,
+      mode: "board",
+      useCommonSortOrder: false,
+    });
+    const headScope: DataScope | null =
+      src.computerId === LOCAL_COMPUTER_ID
+        ? scope
+        : scope?.kind === "user"
+          ? scope
+          : { kind: "all" };
+    const headFilters: SessionListFilters = sessionCatalogScopedFilters(
+      headScope,
+      { ...baseFilters, ...compiled.params, limit: 1, label_view: "threads" },
+      { profile: src.profileId }
+    );
+    return {
+      src,
+      sk: sourceCatalogKey(src.computerId, src.profileId),
+      filters: headFilters,
+      enabled:
+        Boolean(groupRef && facet) &&
+        src.status === "ok" &&
+        !compiled.blockedByCatalog &&
+        !compiled.impossible &&
+        scope !== null,
+    };
+  });
+  const headQueries = useQueries({
+    queries: headSpecs.map(spec => ({
+      ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.src.computerId),
+      enabled: spec.enabled,
+    })),
   });
 
   const executeTransition = useCallback(
@@ -272,9 +299,11 @@ export function useSessionsBoardLabelColumns({
     });
   }, [mutations, remoteCreate]);
 
-  const headBuckets = headQuery.data?.pages[0]?.label_buckets;
   const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
-  if (headBuckets) sourceBuckets.set(sk, headBuckets);
+  headSpecs.forEach((spec, index) => {
+    const buckets = headQueries[index]?.data?.label_buckets;
+    if (buckets) sourceBuckets.set(spec.sk, buckets);
+  });
   const columns =
     groupRef && facet ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets }) : [];
 
@@ -306,6 +335,7 @@ export function useSessionsBoardLabelColumns({
     normalizedComputer,
     profileId,
     sourceCatalog,
+    activeSources,
     facet,
     columns,
     draggingCard,

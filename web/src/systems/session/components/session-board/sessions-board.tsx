@@ -117,6 +117,7 @@ export function SessionsBoard(props: SessionsBoardProps) {
           onOpen={props.onOpen}
           onToggleFold={labelBoard.onToggleFold}
           scope={labelBoard.scope}
+          together={props.board.hasRemoteComputers === true && !props.board.scopedComputerId}
           workspaceNameOf={props.board.workspaceNameOf}
         />
       )

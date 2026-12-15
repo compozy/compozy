@@ -31,7 +31,9 @@ import {
   type SessionListSort,
 } from "../lib/session-list-preferences";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionListFilters } from "../types";
+import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
 import { scopedCatalogFilters } from "./use-session-catalog";
 import { useSessionGroupFolds } from "./use-session-group-folds";
@@ -127,6 +129,8 @@ export interface SessionsBoardView {
   /** True when at least one remote computer is enabled for this window (`F9`, `F13`). */
   hasRemoteComputers?: boolean;
   writableComputers?: ReadonlySet<ComputerId>;
+  /** Combined multi-computer label catalogs when remote computers are linked. */
+  labelSources?: SessionLabelSourcesModel;
 }
 
 function useSessionsBoardPage(
@@ -344,6 +348,7 @@ export function useSessionsBoard({
   showEmptyProjects = false,
   showAutomation = false,
   labelFilters,
+  labelView,
   enabled = true,
 }: {
   scope: DataScope | null;
@@ -356,6 +361,8 @@ export function useSessionsBoard({
   showEmptyProjects?: boolean;
   /** Optional compiled label query params (include_labels + active label predicates). */
   labelFilters?: Partial<SessionListFilters>;
+  /** Active per-window label view for multi-computer per-source translation. */
+  labelView?: SessionLabelViewState;
   enabled?: boolean;
 }): SessionsBoardView {
   const { params, aggregate } = useProfileReadScope();
@@ -385,6 +392,7 @@ export function useSessionsBoard({
     sort,
     showAutomation,
     population,
+    labelView,
     enabled: active,
   });
 
@@ -485,5 +493,6 @@ export function useSessionsBoard({
     failedComputers: multi.failedComputers,
     hasRemoteComputers: multi.hasRemoteComputers,
     writableComputers: multi.writableComputers,
+    labelSources: multi.labelSources,
   };
 }
