@@ -9,7 +9,7 @@ import {
 } from "../adapters/session-labels-api";
 import { sessionKeys } from "./query-keys";
 import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
-import type { SessionLabelPayload, SessionLabelSourceCatalog } from "./session-labels-types";
+import type { SessionLabelPayload } from "./session-labels-types";
 import { invalidateWorkspaceSessionCatalog } from "./session-query-invalidation";
 
 const MAX_VERIFIED_ARCHIVE_PAGES = 500;
@@ -30,9 +30,9 @@ export interface FetchVerifiedArchivedLabelsOptions {
 
 /**
  * Walks every archived-label page for one `(computer, profile)` owner and confirms that all pages
- * belong to a single consistent catalog revision (`_spec.md` §Combined reads #7).
- * Fails closed on revision drift, missing cursors, or repeated cursors so callers never mistake a
- * partial or stale archive read for confirmed absence.
+ * satisfy the archived pagination contract (`_dx.md:26`) at one consistent catalog revision
+ * (`_spec.md` §Combined reads #7). Fails closed on missing `page.has_more`, non-archived entries,
+ * revision drift, missing cursors, or repeated cursors.
  */
 export async function fetchVerifiedArchivedLabels(
   options: FetchVerifiedArchivedLabelsOptions = {},
@@ -72,6 +72,14 @@ export async function fetchVerifiedArchivedLabels(
         { code: "session_labels_unavailable" }
       );
     }
+    if (!page.page || typeof page.page.has_more !== "boolean" || !Array.isArray(page.labels)) {
+      throw new SessionLabelApiError(
+        "Archived label catalog response omitted paging metadata.",
+        502,
+        undefined,
+        { code: "session_labels_unavailable" }
+      );
+    }
     if (confirmedRevision === null) {
       confirmedRevision = pageRevision;
     } else if (pageRevision !== confirmedRevision) {
@@ -84,13 +92,21 @@ export async function fetchVerifiedArchivedLabels(
     }
 
     for (const label of page.labels) {
-      if (label.archived && !seenIds.has(label.id)) {
+      if (label.archived !== true) {
+        throw new SessionLabelApiError(
+          "Archived label catalog response contained non-archived entries.",
+          502,
+          undefined,
+          { code: "session_labels_unavailable" }
+        );
+      }
+      if (!seenIds.has(label.id)) {
         seenIds.add(label.id);
         labels.push(label);
       }
     }
 
-    if (!page.page?.has_more) {
+    if (!page.page.has_more) {
       return { revision: confirmedRevision, labels };
     }
 
@@ -172,7 +188,9 @@ export function sessionArchivedLabelsOptions(
 
 /**
  * Complete paginated archived-label verification query bound to a specific active catalog revision.
- * Advancing `catalogRevision` changes the query key so stale archived pages are never reused.
+ * Because the query key includes `catalogRevision`, a verified snapshot stays fresh for that
+ * revision without periodic polling and automatically re-runs when the revision advances or is
+ * explicitly invalidated.
  */
 export function sessionVerifiedArchivedLabelsOptions(
   profile: string | undefined,
@@ -182,7 +200,6 @@ export function sessionVerifiedArchivedLabelsOptions(
 ) {
   const normalizedProfile = profile?.trim() ?? "";
   const normalizedRevision = catalogRevision.trim();
-  const remote = isRemoteComputerId(computerId);
   const keys = sessionKeys.forComputer(computerId);
   return queryOptions({
     queryKey: [
@@ -201,67 +218,10 @@ export function sessionVerifiedArchivedLabelsOptions(
         },
         signal
       ),
-    staleTime: 10_000,
-    ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
+    staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     retry: false,
   });
-}
-
-/**
- * Imperative preflight helper for board menu/drag confirmation paths: verifies the owner's full
- * paginated archived catalog at `source.revision` (reusing TanStack Query cache when valid) and
- * returns an enriched `SessionLabelSourceCatalog` ready for `planBoardLabelDrop`.
- */
-export async function verifyOwnerArchivedCatalog(
-  queryClient: QueryClient,
-  source: SessionLabelSourceCatalog
-): Promise<SessionLabelSourceCatalog> {
-  if (source.status !== "ok" || !source.revision) {
-    return {
-      ...source,
-      archivedLabels: undefined,
-      archivedLabelsRevision: undefined,
-      archivedLabelsStatus: "error",
-    };
-  }
-  try {
-    const snapshot = await queryClient.fetchQuery(
-      sessionVerifiedArchivedLabelsOptions(
-        source.profileId || undefined,
-        source.computerId,
-        source.revision
-      )
-    );
-    if (snapshot.revision !== source.revision) {
-      return {
-        ...source,
-        archivedLabels: undefined,
-        archivedLabelsRevision: undefined,
-        archivedLabelsStatus: "error",
-      };
-    }
-    return {
-      ...source,
-      archivedLabels: snapshot.labels,
-      archivedLabelsRevision: snapshot.revision,
-      archivedLabelsStatus: "verified",
-    };
-  } catch (err) {
-    if (err instanceof SessionLabelApiError && err.labelCode === "session_label_stale") {
-      void invalidateSessionLabelCatalog(
-        queryClient,
-        source.profileId || undefined,
-        source.computerId
-      );
-    }
-    return {
-      ...source,
-      archivedLabels: undefined,
-      archivedLabelsRevision: undefined,
-      archivedLabelsStatus: "error",
-    };
-  }
 }
 
 /** Authoritative root label state and revisions for one top-level session. */
@@ -288,12 +248,22 @@ export async function invalidateSessionLabelCatalog(
 ): Promise<void> {
   const keys = sessionKeys.forComputer(computerId);
   const normalizedProfile = profile?.trim() ?? "";
+  const catalogPrefix = normalizedProfile
+    ? keys.labelCatalogForProfile(normalizedProfile)
+    : keys.labelCatalogs();
   await Promise.all([
     queryClient.invalidateQueries(
       {
-        queryKey: normalizedProfile
-          ? keys.labelCatalogForProfile(normalizedProfile)
-          : keys.labelCatalogs(),
+        queryKey: catalogPrefix,
+        predicate: query => !query.queryKey.includes("verified"),
+      },
+      { cancelRefetch: false }
+    ),
+    queryClient.invalidateQueries(
+      {
+        queryKey: catalogPrefix,
+        predicate: query => query.queryKey.includes("verified"),
+        refetchType: "none",
       },
       { cancelRefetch: false }
     ),

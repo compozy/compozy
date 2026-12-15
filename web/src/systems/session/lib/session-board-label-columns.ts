@@ -27,6 +27,8 @@ export interface SessionBoardLabelColumnIdentity {
   /** Local/anchor bucket ID, or `null` for `No {group}`. */
   bucketId: string | null;
   label: string;
+  /** Server-folded `name_key` of the anchor label (`_dx.md:26`), never recomputed via JS lowercasing. */
+  nameKey?: string;
   color: string | null;
   archived: boolean;
   /** Exact matching root count across responding sources (`undefined` while loading). */
@@ -80,28 +82,36 @@ export interface PlanBoardLabelDropInput {
 }
 
 /**
- * True only when the owner's complete archived catalog has been verified for `sourceCatalog.revision`.
- * Missing (`undefined`), loading, errored, or revision-mismatched archived snapshots fail closed so
- * Create and move never creates a duplicate of an unverified or paginated archived label (`#82`).
+ * True only when the owner's complete archived catalog has been positively verified for
+ * `sourceCatalog.revision`. Missing, bare `[]` without verified status/revision, loading, errored,
+ * or revision-mismatched archived snapshots always fail closed (`#82`, `#132`).
  */
 export function isArchivedCatalogVerifiedForRevision(
   sourceCatalog: SessionLabelSourceCatalog
 ): boolean {
-  if (sourceCatalog.status !== "ok" || !sourceCatalog.revision) return false;
-  if (sourceCatalog.archivedLabels === undefined) return false;
-  if (sourceCatalog.archivedLabelsStatus !== undefined) {
-    return (
-      sourceCatalog.archivedLabelsStatus === "verified" &&
-      sourceCatalog.archivedLabelsRevision === sourceCatalog.revision
-    );
-  }
-  if (
-    sourceCatalog.archivedLabelsRevision !== undefined &&
-    sourceCatalog.archivedLabelsRevision !== sourceCatalog.revision
-  ) {
-    return false;
-  }
-  return true;
+  return (
+    sourceCatalog.status === "ok" &&
+    Boolean(sourceCatalog.revision) &&
+    sourceCatalog.archivedLabels !== undefined &&
+    sourceCatalog.archivedLabelsStatus === "verified" &&
+    sourceCatalog.archivedLabelsRevision === sourceCatalog.revision
+  );
+}
+
+function resolveTargetNameKey(
+  targetColumn: SessionBoardLabelColumnIdentity,
+  destinationGroupFacet: SharedLabelFacet
+): string {
+  const direct = targetColumn.nameKey?.trim();
+  if (direct) return direct;
+  const anchorChoice = destinationGroupFacet.options.find(
+    choice =>
+      `${choice.anchor.computerId}:${choice.anchor.profileId}:${choice.anchor.id}` ===
+        targetColumn.key || choice.anchor.id === targetColumn.bucketId
+  );
+  const fromAnchor = anchorChoice?.label.name_key?.trim();
+  if (fromAnchor) return fromAnchor;
+  return normalizeLabelDraftKey(targetColumn.label);
 }
 
 /**
@@ -195,7 +205,7 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
     };
   }
 
-  const targetKey = normalizeLabelDraftKey(targetColumn.label);
+  const targetKey = resolveTargetNameKey(targetColumn, destinationGroupFacet);
   const activeConflict = sourceCatalog.labels.some(
     label => !label.archived && (label.name_key || normalizeLabelDraftKey(label.name)) === targetKey
   );
@@ -298,6 +308,7 @@ export function buildBoardLabelColumns(options: {
       key: `${choice.anchor.computerId}:${choice.anchor.profileId}:${choice.anchor.id}`,
       bucketId: choice.anchor.id,
       label: choice.label.name,
+      nameKey: choice.label.name_key,
       color: choice.label.color,
       archived: choice.archived,
       count: hasAnyCounts ? total : undefined,
@@ -320,6 +331,7 @@ export function buildBoardLabelColumns(options: {
       key: `archived:${item.sourceKey}:${item.label.id}`,
       bucketId: item.label.id,
       label: item.label.name,
+      nameKey: item.label.name_key,
       color: item.label.color,
       archived: true,
       count: item.total,

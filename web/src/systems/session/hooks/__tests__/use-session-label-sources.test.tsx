@@ -1,11 +1,11 @@
-// Suite: Verified owner archived catalog contract for Create and move (UT-007, #82)
-// Invariant: Multi-source label catalogs verify complete paginated archived labels at the exact
-//            active catalog revision before planBoardLabelDrop allows remote_create; unused
-//            archived labels on later pages, unverified/loading snapshots, and mid-scan revision
-//            drift refuse both keyboard Move to column and drag-and-drop with zero POST/PATCH.
+// Suite: Verified owner archived catalog contract, scoped archive verification, and source health
+// Invariant: Archived verification validates the archived page contract (boolean has_more, archived
+//            entries, consistent revision) with no periodic polling; planBoardLabelDrop requires
+//            positive verified status, matching revision, and server name_key before remote_create;
+//            unavailable/denied/failed peers never issue catalog requests or leak stale choices.
 // Owning layer: hooks & lib (systems/session/hooks, systems/session/lib)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +26,7 @@ import {
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import {
   fetchVerifiedArchivedLabels,
-  verifyOwnerArchivedCatalog,
+  invalidateSessionLabelCatalog,
 } from "../../lib/session-labels-query-options";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
@@ -123,14 +123,15 @@ function BoardWithRealSources({
 }: {
   multiSources: readonly ComputerSessionsSource[];
 }) {
-  const labelSources = useSessionLabelSources({ multiSources });
   const groupRef = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" };
+  const labelView = { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef };
+  const labelSources = useSessionLabelSources({ multiSources, labelView });
   return (
     <SessionsBoardLabelColumns
       scope={{ kind: "all" }}
       lens={{ profile: "default" }}
       computerId="cmp_omarchy"
-      labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+      labelView={labelView}
       labelSources={labelSources}
       onLabelViewChange={vi.fn()}
       onToggleFold={vi.fn()}
@@ -140,7 +141,7 @@ function BoardWithRealSources({
   );
 }
 
-describe("Verified owner archived catalog contract (#82, UT-007)", () => {
+describe("Verified owner archived catalog contract (UT-007)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -166,13 +167,8 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
       const method = (init?.method ?? "GET").toUpperCase();
       requests.push({ url, method });
 
-      if (url.includes("/api/profiles")) {
-        return jsonResp([{ id: "default", name: "default" }]);
-      }
-      if (url.includes("/agents/instances")) {
-        return jsonResp({ instances: [] });
-      }
-      // Peer catalog: active has only Urgent (c7); archived has page 1 (unrelated Legacy) + page 2 (unused archived Normal in Priority).
+      if (url.includes("/api/profiles")) return jsonResp([{ id: "default", name: "default" }]);
+      if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
       if (url.includes("/c/cmp_omarchy/api/session-labels") && method === "GET") {
         if (url.includes("archived=true")) {
           if (url.includes("cursor=arch-page-2")) {
@@ -216,7 +212,6 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
           labels: OMARCHY_ACTIVE_LABELS,
         });
       }
-      // Local catalog: active has Urgent + Normal (c3); archived empty.
       if (url.includes("/api/session-labels") && method === "GET") {
         if (url.includes("archived=true")) {
           return jsonResp({
@@ -226,13 +221,8 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
             page: { limit: 100, has_more: false, next_cursor: "" },
           });
         }
-        return jsonResp({
-          revision: "c3",
-          groups: LOCAL_GROUPS,
-          labels: LOCAL_ACTIVE_LABELS,
-        });
+        return jsonResp({ revision: "c3", groups: LOCAL_GROUPS, labels: LOCAL_ACTIVE_LABELS });
       }
-      // Peer sessions: ONLY Urgent has a bucket (unused archived Normal has NO bucket!).
       if (url.includes("/c/cmp_omarchy/api/sessions") && method === "GET") {
         if (url.includes("label_bucket=ol-urgent")) {
           return jsonResp({
@@ -262,13 +252,11 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
 
     render(<BoardWithRealSources multiSources={multiSources} />, { wrapper: wrap(qc) });
 
-    // Wait for both pages of omarchy's archived catalog AND the remote card in Urgent column.
     const card = await screen.findByTestId("board-label-card-root-omarchy");
     await waitFor(() =>
       expect(requests.some(r => r.url.includes("cursor=arch-page-2"))).toBe(true)
     );
 
-    // 1. Keyboard Move to column: Normal is NOT offered (only No Priority is offered).
     const moveTrigger = screen.getByTestId("board-label-card-move-root-omarchy");
     moveTrigger.focus();
     await user.keyboard("{Enter}");
@@ -280,7 +268,6 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
     ).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
 
-    // 2. Drag-and-drop onto Normal column: refused inline with archived reason, no Create dialog, 0 POST/PATCH.
     const normalColumn = screen.getByTestId("board-label-column-ll-normal");
     fireEvent.dragStart(card, { dataTransfer: { effectAllowed: "", setData: vi.fn() } });
     fireEvent.dragOver(normalColumn);
@@ -295,7 +282,7 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
     qc.clear();
   });
 
-  it("Should fail closed when archived catalog is missing, loading, errored, or revision-mismatched and allow remote_create only after confirmed absence", async () => {
+  it("Should require positive verification, reject bare [] without verification, and match server name_key across Unicode case folding (Straße vs STRASSE)", () => {
     const localCatalog: SessionLabelSourceCatalog = {
       computerId: LOCAL_COMPUTER_ID,
       computerName: "This computer",
@@ -303,7 +290,18 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
       profileName: "default",
       revision: "c3",
       groups: LOCAL_GROUPS,
-      labels: LOCAL_ACTIVE_LABELS,
+      labels: [
+        ...LOCAL_ACTIVE_LABELS,
+        {
+          id: "ll-strasse",
+          name: "Straße",
+          name_key: "strasse",
+          color: "#8B5CF6",
+          group_id: "lg-prio",
+          position: 2,
+          archived: false,
+        },
+      ],
       archivedLabels: [],
       archivedLabelsRevision: "c3",
       archivedLabelsStatus: "verified",
@@ -326,6 +324,9 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
     const groupRef = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" };
     const columns = buildBoardLabelColumns({ facet: prioFacet, groupRef });
     const normalCol = columns.find(c => c.label === "Normal")!;
+    const strasseCol = columns.find(c => c.label === "Straße")!;
+    expect(strasseCol.nameKey).toBe("strasse");
+
     const omarchyRoot = {
       ...primarySessionFixture,
       id: "root-omarchy",
@@ -336,36 +337,21 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
       session_labels: [OMARCHY_ACTIVE_LABELS[0]!],
     };
 
-    // Missing archivedLabels (undefined) -> refuse, never treat as [].
-    expect(isArchivedCatalogVerifiedForRevision(omarchyBase)).toBe(false);
+    // Bare archivedLabels: [] with neither verified status nor revision MUST be refused.
+    const bareEmpty: SessionLabelSourceCatalog = { ...omarchyBase, archivedLabels: [] };
+    expect(isArchivedCatalogVerifiedForRevision(bareEmpty)).toBe(false);
     expect(
       planBoardLabelDrop({
         card: omarchyRoot,
         cardComputerId: "cmp_omarchy",
         cardProfileId: "default",
-        sourceCatalog: omarchyBase,
+        sourceCatalog: bareEmpty,
         destinationGroupFacet: prioFacet,
         targetColumn: normalCol,
       }).kind
     ).toBe("refuse");
 
-    // Loading archivedLabels -> refuse.
-    expect(
-      planBoardLabelDrop({
-        card: omarchyRoot,
-        cardComputerId: "cmp_omarchy",
-        cardProfileId: "default",
-        sourceCatalog: {
-          ...omarchyBase,
-          archivedLabels: undefined,
-          archivedLabelsStatus: "loading",
-        },
-        destinationGroupFacet: prioFacet,
-        targetColumn: normalCol,
-      }).kind
-    ).toBe("refuse");
-
-    // Revision mismatch (archived scan at c6, active catalog at c7) -> refuse.
+    // Revision mismatch MUST be refused.
     expect(
       planBoardLabelDrop({
         card: omarchyRoot,
@@ -382,7 +368,34 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
       }).kind
     ).toBe("refuse");
 
-    // Verified empty archive at matching revision c7 -> allows remote_create.
+    // Server name_key "strasse" for "Straße" matches archived "STRASSE" (name_key "strasse") in Priority.
+    expect(
+      planBoardLabelDrop({
+        card: omarchyRoot,
+        cardComputerId: "cmp_omarchy",
+        cardProfileId: "default",
+        sourceCatalog: {
+          ...omarchyBase,
+          archivedLabels: [
+            {
+              id: "ol-strasse-arch",
+              name: "STRASSE",
+              name_key: "strasse",
+              color: "#64748B",
+              group_id: "og-prio",
+              position: 1,
+              archived: true,
+            },
+          ],
+          archivedLabelsRevision: "c7",
+          archivedLabelsStatus: "verified",
+        },
+        destinationGroupFacet: prioFacet,
+        targetColumn: strasseCol,
+      })
+    ).toMatchObject({ kind: "refuse", reason: expect.stringContaining("Straße") });
+
+    // Positively verified empty archive at matching revision c7 permits remote_create.
     expect(
       planBoardLabelDrop({
         card: omarchyRoot,
@@ -400,40 +413,58 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
     ).toMatchObject({ kind: "remote_create", proposedName: "Normal", catalogRevision: "c7" });
   });
 
-  it("Should reject mid-scan revision drift in fetchVerifiedArchivedLabels and verifyOwnerArchivedCatalog, and skip archived scan on single-source views", async () => {
-    const requestedUrls: string[] = [];
-    let driftSecondPage = true;
+  it("Should reject missing paging metadata, non-archived entries, and mid-scan revision drift in fetchVerifiedArchivedLabels", async () => {
+    let mode: "missing-page" | "non-archived" | "drift" = "missing-page";
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
       const url =
         typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
-      requestedUrls.push(url);
-      if (url.includes("/api/profiles")) {
-        return jsonResp([{ id: "default", name: "default" }]);
+      if (mode === "missing-page") {
+        // Active-only 200 without `page.has_more` must NOT be accepted as proof of absence.
+        return jsonResp({ revision: "c7", groups: OMARCHY_GROUPS, labels: [] });
       }
-      if (url.includes("/c/cmp_omarchy/api/session-labels") && url.includes("archived=true")) {
-        if (url.includes("cursor=p2")) {
-          return jsonResp({
-            revision: driftSecondPage ? "c8" : "c7",
-            groups: OMARCHY_GROUPS,
-            labels: [],
-            page: { limit: 100, has_more: false, next_cursor: "" },
-          });
-        }
+      if (mode === "non-archived") {
         return jsonResp({
           revision: "c7",
           groups: OMARCHY_GROUPS,
-          labels: [],
-          page: { limit: 100, has_more: true, next_cursor: "p2" },
+          labels: OMARCHY_ACTIVE_LABELS,
+          page: { limit: 100, has_more: false, next_cursor: "" },
         });
       }
-      if (url.includes("/api/session-labels")) {
-        return jsonResp({ revision: "c3", groups: LOCAL_GROUPS, labels: LOCAL_ACTIVE_LABELS });
+      if (url.includes("cursor=p2")) {
+        return jsonResp({
+          revision: "c8",
+          groups: OMARCHY_GROUPS,
+          labels: [],
+          page: { limit: 100, has_more: false, next_cursor: "" },
+        });
       }
-      return jsonResp({});
+      return jsonResp({
+        revision: "c7",
+        groups: OMARCHY_GROUPS,
+        labels: [],
+        page: { limit: 100, has_more: true, next_cursor: "p2" },
+      });
     });
 
-    // Mid-scan revision drift (page 1 = c7, page 2 = c8) fails closed with session_label_stale.
+    await expect(
+      fetchVerifiedArchivedLabels({
+        profile: "default",
+        computerId: "cmp_omarchy",
+        expectedRevision: "c7",
+      })
+    ).rejects.toMatchObject({ labelCode: "session_labels_unavailable" });
+
+    mode = "non-archived";
+    await expect(
+      fetchVerifiedArchivedLabels({
+        profile: "default",
+        computerId: "cmp_omarchy",
+        expectedRevision: "c7",
+      })
+    ).rejects.toMatchObject({ labelCode: "session_labels_unavailable" });
+
+    mode = "drift";
     await expect(
       fetchVerifiedArchivedLabels({
         profile: "default",
@@ -441,63 +472,29 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
         expectedRevision: "c7",
       })
     ).rejects.toMatchObject({ labelCode: "session_label_stale" });
-
-    const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
-    const omarchySource: SessionLabelSourceCatalog = {
-      computerId: "cmp_omarchy",
-      computerName: "omarchy",
-      profileId: "default",
-      profileName: "default",
-      revision: "c7",
-      groups: OMARCHY_GROUPS,
-      labels: OMARCHY_ACTIVE_LABELS,
-      status: "ok",
-      canManage: true,
-    };
-
-    const failed = await verifyOwnerArchivedCatalog(qc, omarchySource);
-    expect(failed.archivedLabelsStatus).toBe("error");
-    expect(failed.archivedLabels).toBeUndefined();
-
-    // When all pages match revision c7, verifyOwnerArchivedCatalog confirms verified absence.
-    driftSecondPage = false;
-    const verified = await verifyOwnerArchivedCatalog(qc, omarchySource);
-    expect(verified.archivedLabelsStatus).toBe("verified");
-    expect(verified.archivedLabelsRevision).toBe("c7");
-    expect(verified.archivedLabels).toEqual([]);
-
-    // Opting out via includeArchived: false skips archived reads.
-    requestedUrls.length = 0;
-    const { result } = renderHook(() => useSessionLabelSources({ includeArchived: false }), {
-      wrapper: wrap(qc),
-    });
-    await waitFor(() => expect(result.current.sources[0]?.status).toBe("ok"));
-    expect(result.current.sources[0]?.archivedLabelsStatus).toBe("idle");
-    expect(requestedUrls.some(u => u.includes("archived=true"))).toBe(false);
-    expect(
-      sourceCatalogKey(result.current.sources[0]!.computerId, result.current.sources[0]!.profileId)
-    ).toBe("local\u0000default");
-
-    qc.clear();
   });
 
-  it("Should preserve historical archived labels by ID alongside recreated same-name active labels (#102)", async () => {
+  it("Should scope archive reads to activation, reuse by revision, refetch on revision change, and discard cached success after a denied refetch", async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
+
+    let activeRev = "c1";
+    let denyArchive = false;
+    let archivedCalls = 0;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
       const url =
         typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
-      if (url.includes("/api/profiles")) {
-        return jsonResp([{ id: "default", name: "default" }]);
-      }
+      if (url.includes("/api/profiles")) return jsonResp([{ id: "default", name: "default" }]);
       if (url.includes("/api/session-labels") && url.includes("archived=true")) {
+        archivedCalls += 1;
+        if (denyArchive) {
+          return jsonResp({ code: "session_label_forbidden", error: "denied" }, 403);
+        }
         return jsonResp({
-          revision: "c5",
-          groups: [],
+          revision: activeRev,
+          groups: LOCAL_GROUPS,
           labels: [
             {
               id: "l-release-old",
@@ -514,16 +511,17 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
       }
       if (url.includes("/api/session-labels")) {
         return jsonResp({
-          revision: "c5",
-          groups: [],
+          revision: activeRev,
+          groups: LOCAL_GROUPS,
           labels: [
+            ...LOCAL_ACTIVE_LABELS,
             {
               id: "l-release-new",
               name: "Release",
               name_key: "release",
               color: "#3B82F6",
               group_id: null,
-              position: 1,
+              position: 2,
               archived: false,
             },
           ],
@@ -532,126 +530,193 @@ describe("Verified owner archived catalog contract (#82, UT-007)", () => {
       return jsonResp({});
     });
 
-    const { result } = renderHook(() => useSessionLabelSources(), { wrapper: wrap(qc) });
+    // 1. Ordinary browsing: ZERO archived catalog requests.
+    const { result, rerender } = renderHook(
+      ({
+        includeArchived,
+        labelView,
+      }: {
+        includeArchived: boolean;
+        labelView: typeof DEFAULT_SESSION_LABEL_VIEW_STATE | null;
+      }) => useSessionLabelSources({ includeArchived, labelView }),
+      {
+        initialProps: {
+          includeArchived: false,
+          labelView: null as typeof DEFAULT_SESSION_LABEL_VIEW_STATE | null,
+        },
+        wrapper: wrap(qc),
+      }
+    );
+
+    await waitFor(() => expect(result.current.sources[0]?.status).toBe("ok"));
+    expect(archivedCalls).toBe(0);
+    expect(result.current.sources[0]?.archivedLabelsStatus).toBe("idle");
+
+    // 2. Activating a historical archived filter ref triggers exactly 1 archived read and keeps archived ID distinct from recreated same-name active label.
+    const historicalView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      exclude: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "l-release-old" }],
+    };
+    rerender({ includeArchived: false, labelView: historicalView });
+
     await waitFor(() => expect(result.current.sources[0]?.archivedLabelsStatus).toBe("verified"));
+    expect(archivedCalls).toBe(1);
+    const ungrouped = result.current.facets.find(f => f.group === null)!;
+    expect(ungrouped.options.find(o => o.anchor.id === "l-release-old")?.archived).toBe(true);
+    expect(ungrouped.options.find(o => o.anchor.id === "l-release-new")?.archived).toBe(false);
 
-    const source = result.current.sources[0]!;
-    expect(source.labels.map(l => l.id)).toEqual(["l-release-new"]);
-    expect(source.archivedLabels?.map(l => l.id)).toEqual(["l-release-old"]);
+    // 3. Re-rendering at the same revision reuses the verified snapshot (still 1 call).
+    rerender({ includeArchived: true, labelView: historicalView });
+    expect(archivedCalls).toBe(1);
 
-    const ungroupedFacet = result.current.facets.find(f => f.group === null)!;
-    const activeOpt = ungroupedFacet.options.find(o => o.anchor.id === "l-release-new");
-    const archivedOpt = ungroupedFacet.options.find(o => o.anchor.id === "l-release-old");
-    expect(activeOpt?.archived).toBe(false);
-    expect(archivedOpt?.archived).toBe(true);
-    expect(activeOpt).not.toBe(archivedOpt);
+    // 4. Advancing the catalog revision fetches a fresh verified archived snapshot for c2.
+    activeRev = "c2";
+    await act(async () => {
+      await invalidateSessionLabelCatalog(qc, "default", LOCAL_COMPUTER_ID);
+    });
+    await waitFor(() => expect(result.current.sources[0]?.archivedLabelsRevision).toBe("c2"));
+    expect(archivedCalls).toBe(2);
+
+    // 5. A denied refetch on c2 MUST invalidate the prior verified success (never permit writes from cached data).
+    denyArchive = true;
+    await act(async () => {
+      await qc.refetchQueries({
+        predicate: query => query.queryKey.includes("verified"),
+      });
+    });
+    await waitFor(() => expect(result.current.sources[0]?.archivedLabelsStatus).toBe("error"));
+    expect(result.current.sources[0]?.archivedLabels).toBeUndefined();
+    expect(isArchivedCatalogVerifiedForRevision(result.current.sources[0]!)).toBe(false);
 
     qc.clear();
   });
 
-  it("Should emit forbidden with zero HTTP calls when remote lacks canOperate and retrySource only refetches the exact failed source (#112, #119)", async () => {
+  it("Should preserve unavailable/denied peer read states despite cached profiles, clear stale choices on failure, and retry only the exact failed source", async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
 
-    let failPeer = true;
-    const hitCounts = { local: 0, failPeer: 0, deniedPeer: 0 };
+    let failPeer = false;
+    const hitCounts = { local: 0, peer: 0, connecting: 0, denied: 0 };
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
       const url =
         typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
-      if (url.includes("/api/profiles")) {
-        return jsonResp([{ id: "default", name: "default" }]);
+      if (url.includes("/api/profiles")) return jsonResp([{ id: "default", name: "default" }]);
+      if (url.includes("/c/cmp_connecting/api/session-labels")) {
+        hitCounts.connecting += 1;
+        return jsonResp({});
       }
       if (url.includes("/c/cmp_denied/api/session-labels")) {
-        hitCounts.deniedPeer += 1;
+        hitCounts.denied += 1;
         return jsonResp({ error: "forbidden" }, 403);
       }
-      if (url.includes("/c/cmp_flaky/api/session-labels")) {
-        if (!url.includes("archived=true")) hitCounts.failPeer += 1;
-        if (failPeer) {
-          return jsonResp({ error: "temporary outage" }, 503);
-        }
+      if (url.includes("/c/cmp_peer/api/session-labels")) {
+        hitCounts.peer += 1;
+        if (failPeer) return jsonResp({ error: "temporary outage" }, 503);
         return jsonResp({
-          revision: "f1",
+          revision: "p1",
           groups: [],
-          labels: url.includes("archived=true")
-            ? []
-            : [
-                {
-                  id: "lf-1",
-                  name: "Recovered",
-                  name_key: "recovered",
-                  color: "#10B981",
-                  group_id: null,
-                  position: 0,
-                  archived: false,
-                },
-              ],
-          ...(url.includes("archived=true")
-            ? { page: { limit: 100, has_more: false, next_cursor: "" } }
-            : {}),
+          labels: [
+            {
+              id: "lp-1",
+              name: "PeerLive",
+              name_key: "peerlive",
+              color: "#10B981",
+              group_id: null,
+              position: 0,
+              archived: false,
+            },
+          ],
         });
       }
       if (url.includes("/api/session-labels")) {
-        if (!url.includes("archived=true")) hitCounts.local += 1;
-        return jsonResp({
-          revision: "c3",
-          groups: LOCAL_GROUPS,
-          labels: url.includes("archived=true") ? [] : LOCAL_ACTIVE_LABELS,
-          ...(url.includes("archived=true")
-            ? { page: { limit: 100, has_more: false, next_cursor: "" } }
-            : {}),
-        });
+        hitCounts.local += 1;
+        return jsonResp({ revision: "c3", groups: LOCAL_GROUPS, labels: LOCAL_ACTIVE_LABELS });
       }
       return jsonResp({});
     });
 
-    const multiSources = [
+    const okMulti = [
       makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
-      makeComputerSource({ key: "cmp_flaky", name: "Flaky Box" }),
+      makeComputerSource({ key: "cmp_peer", name: "Peer Box" }),
+      makeComputerSource({
+        key: "cmp_connecting",
+        name: "Connecting Box",
+        read: "connecting",
+        // Cached profile from an earlier connection must NOT enable requests while connecting.
+        profiles: [{ id: "default", name: "default", archived: false }],
+      }),
       makeComputerSource({
         key: "cmp_denied",
         name: "Denied Box",
         canOperate: false,
         canCreate: false,
+        profiles: [{ id: "default", name: "default", archived: false }],
       }),
     ];
 
-    const { result } = renderHook(() => useSessionLabelSources({ multiSources }), {
-      wrapper: wrap(qc),
-    });
+    const { result, rerender } = renderHook(
+      ({ multiSources }: { multiSources: readonly ComputerSessionsSource[] }) =>
+        useSessionLabelSources({ multiSources }),
+      { initialProps: { multiSources: okMulti }, wrapper: wrap(qc) }
+    );
 
     await waitFor(() => {
-      expect(
-        result.current.bySourceKey.get(sourceCatalogKey(LOCAL_COMPUTER_ID, "default"))?.status
-      ).toBe("ok");
-      expect(result.current.bySourceKey.get(sourceCatalogKey("cmp_flaky", "default"))?.status).toBe(
-        "error"
+      expect(result.current.bySourceKey.get(sourceCatalogKey("cmp_peer", "default"))?.status).toBe(
+        "ok"
       );
     });
+    expect(hitCounts.connecting).toBe(0);
+    expect(hitCounts.denied).toBe(0);
+    expect(result.current.sources.find(s => s.computerId === "cmp_connecting")?.status).toBe(
+      "loading"
+    );
+    expect(result.current.sources.find(s => s.computerId === "cmp_denied")?.status).toBe(
+      "forbidden"
+    );
 
-    const deniedSource = result.current.bySourceKey.get(sourceCatalogKey("cmp_denied", "default"));
-    expect(deniedSource?.status).toBe("forbidden");
-    expect(deniedSource?.labels).toEqual([]);
-    expect(hitCounts.deniedPeer).toBe(0);
+    // 1. Peer transitions from ok (with cached profiles & labels) to read="failed": no HTTP call and stale PeerLive choices are cleared.
+    const peerHitsBeforeDrop = hitCounts.peer;
+    rerender({
+      multiSources: okMulti.map(src =>
+        src.key === "cmp_peer" ? { ...src, read: "failed" as const, detail: "Route lost" } : src
+      ),
+    });
+    const failedPeer = result.current.sources.find(s => s.computerId === "cmp_peer");
+    expect(failedPeer?.status).toBe("error");
+    expect(failedPeer?.labels).toEqual([]);
+    expect(hitCounts.peer).toBe(peerHitsBeforeDrop);
+
+    // 2. Peer returns to read="ok" but its catalog refetch fails with 503 after earlier cached data: stale PeerLive is cleared, retrySource recovers ONLY cmp_peer.
+    failPeer = true;
+    rerender({ multiSources: okMulti });
+    await act(async () => {
+      result.current.retrySource?.(sourceCatalogKey("cmp_peer", "default"));
+    });
+    await waitFor(() =>
+      expect(result.current.bySourceKey.get(sourceCatalogKey("cmp_peer", "default"))?.status).toBe(
+        "error"
+      )
+    );
+    expect(result.current.bySourceKey.get(sourceCatalogKey("cmp_peer", "default"))?.labels).toEqual(
+      []
+    );
 
     const localHitsBeforeRetry = hitCounts.local;
     failPeer = false;
-    result.current.retrySource?.(sourceCatalogKey("cmp_flaky", "default"));
-
+    result.current.retrySource?.(sourceCatalogKey("cmp_peer", "default"));
     await waitFor(() =>
-      expect(result.current.bySourceKey.get(sourceCatalogKey("cmp_flaky", "default"))?.status).toBe(
+      expect(result.current.bySourceKey.get(sourceCatalogKey("cmp_peer", "default"))?.status).toBe(
         "ok"
       )
     );
     expect(
       result.current.bySourceKey
-        .get(sourceCatalogKey("cmp_flaky", "default"))
+        .get(sourceCatalogKey("cmp_peer", "default"))
         ?.labels.map(l => l.name)
-    ).toEqual(["Recovered"]);
+    ).toEqual(["PeerLive"]);
     expect(hitCounts.local).toBe(localHitsBeforeRetry);
-    expect(hitCounts.deniedPeer).toBe(0);
 
     qc.clear();
   });
