@@ -74,6 +74,7 @@ type RemovalSummary struct {
 	AgentInstances, AgentMemoryFiles                                   int
 	Agents, Skills, Loops, MCPServers, ConfigKeys, CredentialOverrides int
 	DesktopPartitions                                                  int
+	SessionLabelGroups, SessionLabels, SessionLabelAssignments         int
 	PaletteUsage, PaletteQueryHits, PalettePins, TerminalApprovals     int
 	EventSummaries, ArchivedTaskRecords                                int
 }

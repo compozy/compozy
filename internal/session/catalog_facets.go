@@ -41,10 +41,24 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	}
 	durableQuery := sessionCatalogPageQuery(normalized, nil, excludedIDs)
 	durableQuery.FacetOverlayIDs = activeIDs
+	if normalized.Labels.Enabled() {
+		durableQuery.LabelHidden = excludedIDs
+		durableQuery.LabelLive = labelLiveRows(normalized, activeByID, activeMatches)
+	}
 	durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
 	durable, err := reader.SessionCatalogFacets(ctx, durableQuery)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, fmt.Errorf("session: durable catalog facets: %w", err)
+	}
+	if query.Labels.GroupBy != "" {
+		query.Limit = 1
+		query.SkipDecorations = true
+		query.Cursor = ""
+		page, e := m.ListPage(ctx, query)
+		if e != nil {
+			return store.SessionCatalogFacetResult{}, e
+		}
+		durable.Labels.Buckets = page.Labels.Buckets
 	}
 	mergeActiveCatalogFacets(&durable, &normalized, activeByID, activeMatches)
 	return durable, nil
@@ -66,6 +80,9 @@ func mergeActiveCatalogFacets(
 		profiles[profile.ProfileID] = profile.Facets
 	}
 	for index := range activeMatches {
+		if durable.Labels.Eligible != nil && !durable.Labels.Eligible[activeMatches[index].ID] {
+			continue
+		}
 		if query.ExcludeInstanceMain && slices.Contains(query.InstanceMainIDs, activeMatches[index].ID) {
 			continue
 		}

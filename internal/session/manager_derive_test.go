@@ -4939,3 +4939,88 @@ func TestSideCommitRecoveryAndRaces(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionLabelReplacement(t *testing.T) {
+	t.Parallel()
+	t.Run("Should transfer the selection twice and leave a replayed receipt inert", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		ctx := testutil.Context(t)
+		source := h.newDeriveSource(t)
+		child := h.stoppedReplacementWorker(ctx, t, source.ID)
+		owner := store.LabelOwner{SessionID: source.ID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID}
+		label, err := h.manager.EditLabelCatalog(
+			ctx,
+			owner.ProfileID,
+			store.SessionLabelEdit{Op: "create_label", Name: new("Release"), ExpectedRevision: "c0"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.ChangeRootLabels(
+			ctx,
+			owner,
+			store.RootLabelChange{
+				ExpectedRevision: "r0",
+				CatalogRevision:  label.Revision,
+				Add:              []string{label.Label.ID},
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		first := h.continueOpts(source, "replace-once")
+		first.ReplaceSource = true
+		opts := first
+		for i := range 2 {
+			next, err := h.manager.ContinueSession(ctx, opts)
+			if err != nil || next.Child == nil {
+				t.Fatalf("replace %d: %+v %v", i, next, err)
+			}
+			if _, err := h.manager.RootLabels(ctx, owner); err == nil {
+				t.Fatal("replaced source remained writable")
+			}
+			owner.SessionID = next.Child.ID
+			result, err := h.manager.RootLabels(ctx, owner)
+			if err != nil || len(result.LabelIDs) != 1 || result.LabelIDs[0] != label.Label.ID {
+				t.Fatalf("successor %+v %v", result, err)
+			}
+			if i == 0 {
+				opts.SourceSessionID = owner.SessionID
+				opts.AgentName = "coder"
+				opts.IdempotencyKey = "replace-twice"
+			}
+		}
+		page, err := h.manager.ListPage(
+			ctx,
+			ListQuery{
+				WorkspaceID: h.workspaceID,
+				ReadScope:   store.ReadScope{ProfileID: owner.ProfileID},
+				Labels:      store.LabelQuery{View: "threads", Positive: []string{label.Label.ID}},
+				Limit:       1,
+			},
+		)
+		if err != nil || page.Total != 1 || page.Labels.Members[child.ID].RootID != owner.SessionID {
+			t.Fatalf("carried child %+v %v", page, err)
+		}
+		updated, err := h.manager.ChangeRootLabels(
+			ctx,
+			owner,
+			store.RootLabelChange{
+				ExpectedRevision: page.Labels.Members[owner.SessionID].Revision,
+				CatalogRevision:  label.Revision,
+				Remove:           []string{label.Label.ID},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replay, err := h.manager.ContinueSession(ctx, first)
+		if err != nil || !replay.Replayed {
+			t.Fatalf("receipt %+v %v", replay, err)
+		}
+		got, err := h.manager.RootLabels(ctx, owner)
+		if err != nil || got.Revision != updated.Revision || len(got.LabelIDs) != 0 {
+			t.Fatalf("replay changed selection %+v %v", got, err)
+		}
+	})
+}

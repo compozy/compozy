@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -16,6 +17,7 @@ const allWorkspacesFlagName = "all-workspaces"
 const sessionSubagentsInclude = "include"
 
 type sessionListFlags struct {
+	labels store.LabelQuery
 	sessionListFacetFlags
 	columns         []string
 	hideChildren    bool
@@ -78,6 +80,7 @@ func newSessionListCommand(deps commandDeps) *cobra.Command {
 	)
 	cmd.Flags().StringVar(&flags.agentFilter, "agent", "", "Filter by exact agent definition name")
 	flags.registerFacets(cmd)
+	registerLabelFlags(cmd, &flags.labels)
 	cmd.Flags().StringVar(&flags.parentFilter, "parent", "", "Filter by exact parent session id")
 	cmd.Flags().StringVar(&flags.rootFilter, "root", "", "Filter by exact root session id (includes the root itself)")
 	cmd.Flags().StringVar(&flags.search, "query", "", "Search session id, name, agent, or provider")
@@ -102,7 +105,7 @@ func newSessionListCommand(deps commandDeps) *cobra.Command {
 		&flags.sortKey,
 		"sort",
 		"",
-		"Sort by recent, created, name, last_activity, attention, navigator, manual, or pinned (with --pinned only)",
+		"Sort by recent, created, name, last_activity, attention, navigator, manual, label, or pinned (with --pinned only)",
 	)
 	cmd.Flags().StringVar(&flags.cursor, "cursor", "", "Continue from an opaque next_cursor")
 	cmd.Flags().
@@ -162,6 +165,7 @@ func runSessionListCommand(cmd *cobra.Command, deps commandDeps, flags sessionLi
 
 func buildSessionListQuery(flags sessionListFlags, badges []session.Badge, workspaceID string) SessionListQuery {
 	return SessionListQuery{
+		Labels:           flags.labels,
 		Facets:           flags.listFacets(),
 		WorkspaceIDs:     trimNonEmptyStrings(flags.workspaceIDs),
 		IncludeAncestors: flags.includeAncestors,
@@ -192,11 +196,12 @@ func buildSessionListQuery(flags sessionListFlags, badges []session.Badge, works
 
 func sessionListState(flags sessionListFlags, badges []session.Badge) string {
 	state := strings.TrimSpace(flags.stateFilter)
-	if state == "" && !flags.includeAll && !flags.resumable && !flags.attention && len(badges) == 0 &&
+	if state == "" && !flags.labels.Enabled() && !flags.includeAll && !flags.resumable && !flags.attention && len(badges) == 0 &&
 		len(flags.columns) == 0 &&
 		!flags.archived &&
 		!flags.includeArchived &&
-		!flags.later && !flags.includeLater &&
+		!flags.later &&
+		!flags.includeLater &&
 		// Pins outlive stop, so --pinned only lists stopped pins too; exclude keeps the default.
 		strings.TrimSpace(flags.pinned) != string(session.PinnedOnly) {
 		return string(session.StateActive)
@@ -265,7 +270,8 @@ func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]ses
 	if flags.attention && len(badges) > 0 {
 		return nil, errors.New("cli: --attention and --badge are mutually exclusive")
 	}
-	if (flags.attention || len(badges) > 0) && flags.sortKey != "" && flags.sortKey != session.ListSortAttention {
+	if (flags.attention || len(badges) > 0) && flags.sortKey != "" && flags.sortKey != session.ListSortAttention &&
+		flags.sortKey != "label" {
 		return nil, errors.New("cli: attention filters require --sort attention")
 	}
 	if flags.summary && sessionListHasRowFilters(flags) {
@@ -290,12 +296,13 @@ func validateSessionListShelfFlags(flags *sessionListFlags) error {
 }
 
 func sessionListHasRowFilters(flags sessionListFlags) bool {
-	return sessionListHasVisibilityFilters(flags) || strings.TrimSpace(flags.workspaceFilter) != "" ||
+	return flags.labels.Enabled() || sessionListHasVisibilityFilters(flags) || strings.TrimSpace(flags.workspaceFilter) != "" ||
 		strings.TrimSpace(flags.worktreeFilter) != "" || strings.TrimSpace(flags.stateFilter) != "" ||
 		strings.TrimSpace(flags.typeFilter) != "" || strings.TrimSpace(flags.agentFilter) != "" ||
 		strings.TrimSpace(flags.parentFilter) != "" || strings.TrimSpace(flags.rootFilter) != "" ||
 		strings.TrimSpace(flags.search) != "" || flags.resumable || flags.attention || len(flags.badgeFilters) > 0 ||
-		flags.archived || flags.includeArchived ||
+		flags.archived ||
+		flags.includeArchived ||
 		flags.includeHealth ||
 		flags.limit != 0 ||
 		strings.TrimSpace(flags.sortKey) != "" ||
@@ -312,6 +319,17 @@ func sessionListBundle(page SessionListPage, now func() time.Time, projectLabels
 			return append([]string{aggregateProjectName(projectLabels[0], item.WorkspaceID)}, baseRow(item)...)
 		}
 	}
+	if page.labelResponse != nil {
+		headers = append(headers, "Labels")
+		base := row
+		row = func(item SessionRecord) []string {
+			var names []string
+			for _, v := range item.SessionLabels {
+				names = append(names, v.Name)
+			}
+			return append(base(item), strings.Join(names, ", "))
+		}
+	}
 	items := page.Sessions
 	bundle := listBundle(
 		page,
@@ -324,6 +342,9 @@ func sessionListBundle(page SessionListPage, now func() time.Time, projectLabels
 		sessionListToonRow,
 	)
 	bundle = decorateSessionListBundle(bundle, page, sessionListAncestorBundle(page, headers, row))
+	if page.labelResponse != nil {
+		return decorateLabelOutput(bundle, page)
+	}
 	if page.computerID != "" {
 		if page.includeAncestors {
 			bundle.jsonValue = struct {

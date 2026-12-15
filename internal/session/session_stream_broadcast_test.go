@@ -1474,3 +1474,105 @@ func (w reportPublicationWriter) Publish(ctx context.Context, id string, report 
 		},
 	)
 }
+
+func TestSessionLabelCatalogWakes(t *testing.T) {
+	t.Parallel()
+	t.Run("Should publish committed definitions across projects and edits only to root readers", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m := newWorkspaceSessionReadFixture(t, 1, 1)
+		const p = store.DefaultProfileID
+		const ws = "ws-read-00"
+		subscribe := func(profile, workspace string) <-chan CatalogEvent {
+			t.Helper()
+			ch, cancel, err := m.SubscribeSessionCatalogEvents(
+				ctx,
+				CatalogScope{
+					ReadScope:     store.ReadScope{ProfileID: profile},
+					WorkspaceID:   workspace,
+					AllWorkspaces: workspace == "",
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(cancel)
+			return ch
+		}
+		local, other, foreign, all := subscribe(
+			p,
+			ws,
+		), subscribe(
+			p,
+			"ws-other",
+		), subscribe(
+			"other-profile",
+			ws,
+		), subscribe(
+			p,
+			"",
+		)
+		e := store.SessionLabelEdit{Op: "create_label", Name: new("Release"), ExpectedRevision: "c0"}
+		label, err := m.EditLabelCatalog(ctx, p, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ch := range []<-chan CatalogEvent{local, other, all} {
+			v := assertCatalogEventName(t, ch, CatalogEventNameChanged)
+			if v.Kind != CatalogEventLabelCatalog || v.ProfileID != p || v.SessionID != "" || v.WorkspaceID != "" {
+				t.Fatalf("catalog wake %+v", v)
+			}
+		}
+		o := store.LabelOwner{ProfileID: p, WorkspaceID: ws, SessionID: "sess-read-000"}
+		change := store.RootLabelChange{
+			ExpectedRevision: "r0",
+			CatalogRevision:  label.Revision,
+			Add:              []string{label.Label.ID},
+		}
+		first, err := m.ChangeRootLabels(ctx, o, change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var last int64
+		for _, ch := range []<-chan CatalogEvent{local, all} {
+			v := assertCatalogEventName(t, ch, CatalogEventNameChanged)
+			if v.Kind != CatalogEventUpserted || v.SessionID != o.SessionID || v.WorkspaceID != ws {
+				t.Fatalf("root wake %+v", v)
+			}
+			last = v.Sequence
+		}
+		if _, err := m.ChangeRootLabels(ctx, o, change); err == nil {
+			t.Fatal("stale write succeeded")
+		}
+		change.ExpectedRevision = first.Revision
+		if _, err := m.ChangeRootLabels(ctx, o, change); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.EditLabelCatalog(ctx, p, e); err == nil {
+			t.Fatal("stale definition succeeded")
+		}
+		for _, ch := range []<-chan CatalogEvent{local, other, foreign, all} {
+			select {
+			case event := <-ch:
+				t.Fatalf("unexpected event %+v", event)
+			default:
+			}
+		}
+		replay, cancel, err := m.SubscribeSessionCatalogEvents(
+			ctx,
+			CatalogScope{
+				ReadScope:   store.ReadScope{ProfileID: p},
+				WorkspaceID: ws,
+				Replay:      true,
+				ReplayAfter: last - 1,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		if got := assertCatalogEventName(t, replay, CatalogEventNameChanged); got.SessionID != o.SessionID {
+			t.Fatalf("replay %+v", got)
+		}
+	})
+}

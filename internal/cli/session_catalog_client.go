@@ -17,6 +17,7 @@ import (
 
 // SessionListQuery captures the CLI filters for one session catalog page.
 type SessionListQuery struct {
+	Labels           store.LabelQuery
 	Facets           *store.SessionListFacets
 	WorkspaceIDs     []string
 	IncludeAncestors bool
@@ -46,6 +47,7 @@ type SessionListQuery struct {
 
 // SessionListPage is the counted catalog required by CLI list output.
 type SessionListPage struct {
+	labelResponse    *contract.SessionCatalogResponse
 	Sessions         []SessionRecord                   `json:"sessions"`
 	Ancestors        []SessionRecord                   `json:"ancestors,omitempty"`
 	Page             contract.CountedCursorPagePayload `json:"page"`
@@ -61,7 +63,15 @@ func (c *daemonClient) ListSessions(ctx context.Context, query SessionListQuery)
 	if response.Page.Total == nil {
 		return SessionListPage{}, fmt.Errorf("cli: counted session catalog omitted total")
 	}
+	var labels *contract.SessionCatalogResponse
+	if query.Labels.Enabled() {
+		if err := checkLabelPage(query, &response); err != nil {
+			return SessionListPage{}, err
+		}
+		labels = &response
+	}
 	return SessionListPage{
+		labelResponse:    labels,
 		Sessions:         response.Sessions,
 		Ancestors:        response.Ancestors,
 		computerID:       c.target.computerID,
@@ -131,6 +141,7 @@ func (c *daemonClient) sessionWorkspaceRef(ctx context.Context, sessionID string
 func sessionListValues(query SessionListQuery) url.Values {
 	values := url.Values{}
 	appendSessionBoardValues(values, query)
+	appendLabelValues(values, query.Labels)
 	appendSessionListFacetValues(values, &query)
 	if query.Subagents != "" {
 		values.Set("subagents", query.Subagents)

@@ -16,6 +16,7 @@ import (
 )
 
 type sessionListInput struct {
+	store.LabelQuery
 	BoardColumn      []string                `json:"board_column,omitempty"`
 	Children         string                  `json:"children,omitempty"`
 	Workspace        string                  `json:"workspace,omitempty"`
@@ -78,6 +79,7 @@ func (n *daemonNativeTools) sessionList(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
 	query := session.ListQuery{
+		Labels: input.LabelQuery,
 		Facets: &store.SessionListFacets{
 			Kinds: input.Kinds, KindMatch: input.KindMatch,
 			Agents: input.Agents, AgentsMatch: input.AgentsMatch,
@@ -152,16 +154,19 @@ func (n *daemonNativeTools) sessionListPayload(
 		}
 		ancestors = append(ancestors, rows...)
 	}
+	core.ApplySessionLabels(payload, page.Labels)
+	core.ApplySessionLabels(ancestors, page.Labels)
 	response := contract.SessionCatalogResponse{
+		LabelBuckets: page.Labels.Buckets, LabelCatalogRevision: page.Labels.Revision,
 		Sessions:  payload,
 		Ancestors: ancestors,
 		Page: contract.SessionCatalogPagePayload{
-			NextCursor: page.NextCursor,
-			HasMore:    page.HasMore,
-			Total:      &page.Total,
-			Working:    page.Working,
-			NeedsYou:   page.NeedsYou,
-			Limit:      page.Limit,
+			Unit: page.Labels.Unit, NextCursor: page.NextCursor,
+			HasMore:  page.HasMore,
+			Total:    &page.Total,
+			Working:  page.Working,
+			NeedsYou: page.NeedsYou,
+			Limit:    page.Limit,
 		},
 	}
 	return sessionListViews.result(req.View, response)

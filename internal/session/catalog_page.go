@@ -54,6 +54,7 @@ var (
 
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
+	Labels           store.LabelQuery
 	AnnotationFilter *store.SessionAnnotationFilter
 	Facets           *store.SessionListFacets
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
@@ -103,6 +104,7 @@ type ListQuery struct {
 
 // ListPage contains one bounded public session catalog result.
 type ListPage struct {
+	Labels   store.LabelPage
 	Sessions []*Info
 	// Ancestors provides missing parents outside the ranked page.
 	Ancestors  []*Info
@@ -122,6 +124,7 @@ type ListPage struct {
 }
 
 type sessionListFingerprint struct {
+	Labels          store.LabelQuery           `json:"labels,omitzero"`
 	Facets          *store.SessionListFacets   `json:"facets,omitempty"`
 	Columns         []string                   `json:"columns,omitempty"`
 	HideChildren    bool                       `json:"hide_children,omitempty"`
@@ -212,6 +215,9 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	durableQuery := sessionCatalogPageQuery(normalized, after, nil)
 	durableQuery.RepositoryKeys = repositoryKeys
 	durableQuery.DefaultBranches = defaultBranches
+	if normalized.Labels.Enabled() {
+		return m.labelListPage(ctx, pager, normalized, durableQuery, fingerprint)
+	}
 	durable, activeByID, activeMatches, err := m.readCatalogPageRows(ctx, pager, normalized, durableQuery)
 	if err != nil {
 		return ListPage{}, err
@@ -323,6 +329,7 @@ func sessionCatalogPageQuery(
 	excludedIDs []string,
 ) store.SessionCatalogPageQuery {
 	query := store.SessionCatalogPageQuery{
+		Labels:               normalized.Labels,
 		AnnotationFilter:     normalized.AnnotationFilter,
 		Facets:               normalized.Facets,
 		Columns:              normalized.Columns,
@@ -393,6 +400,7 @@ func (m *Manager) activeSessionCatalogRowsFromInfos(
 
 func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 	fingerprint, err := listcursor.Fingerprint(sessionListFingerprint{
+		Labels:          query.Labels,
 		Facets:          query.Facets,
 		Columns:         query.Columns,
 		HideChildren:    query.HideChildren,

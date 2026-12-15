@@ -8,6 +8,10 @@ import (
 )
 
 type compactSessionListRecord struct {
+	LabelRootID   string                     `json:"label_root_id,omitempty"`
+	LabelRevision string                     `json:"label_revision,omitempty"`
+	LabelIDs      []string                   `json:"label_ids,omitzero"`
+	LabelSortKey  *store.SessionLabelSortKey `json:"label_sort_key,omitzero"`
 	compactSessionRecord
 	FolderID string                         `json:"folder_id,omitempty"`
 	Health   *contract.SessionHealthPayload `json:"health,omitzero"`
@@ -16,10 +20,12 @@ type compactSessionListRecord struct {
 var sessionListViews = resultViews[contract.SessionCatalogResponse]{
 	Compact: func(p contract.SessionCatalogResponse) any {
 		return struct {
-			Sessions  []compactSessionListRecord         `json:"sessions"`
-			Ancestors []compactSessionListRecord         `json:"ancestors,omitempty"`
-			Page      contract.SessionCatalogPagePayload `json:"page"`
-		}{Sessions: compactSessionListRows(p.Sessions), Ancestors: compactSessionListRows(p.Ancestors), Page: p.Page}
+			LabelBuckets         []store.SessionLabelBucket         `json:"label_buckets,omitempty"`
+			LabelCatalogRevision string                             `json:"label_catalog_revision,omitempty"`
+			Sessions             []compactSessionListRecord         `json:"sessions"`
+			Ancestors            []compactSessionListRecord         `json:"ancestors,omitempty"`
+			Page                 contract.SessionCatalogPagePayload `json:"page"`
+		}{LabelBuckets: p.LabelBuckets, LabelCatalogRevision: p.LabelCatalogRevision, Sessions: compactSessionListRows(p.Sessions), Ancestors: compactSessionListRows(p.Ancestors), Page: p.Page}
 	},
 	Preview: func(p contract.SessionCatalogResponse) string {
 		return fmt.Sprintf("%d of %d sessions", len(p.Sessions), *p.Page.Total)
@@ -30,8 +36,21 @@ func compactSessionListRows(items []contract.SessionPayload) []compactSessionLis
 	rows := make([]compactSessionListRecord, 0, len(items))
 	for index := range items {
 		item := &items[index]
+		var ids []string
+		if item.SessionLabels != nil {
+			ids = make([]string, len(item.SessionLabels))
+			for i, v := range item.SessionLabels {
+				ids[i] = v.ID
+			}
+		}
 		rows = append(rows, compactSessionListRecord{
-			compactSessionRecord: compactSession(item), FolderID: item.FolderID, Health: item.Health,
+			LabelIDs:             ids,
+			LabelRevision:        item.LabelRevision,
+			LabelRootID:          item.LabelRootID,
+			LabelSortKey:         item.LabelSortKey,
+			compactSessionRecord: compactSession(item),
+			FolderID:             item.FolderID,
+			Health:               item.Health,
 		})
 	}
 	return rows

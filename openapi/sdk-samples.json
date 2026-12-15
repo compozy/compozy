@@ -955,7 +955,7 @@
         },
         "editSessionLabels": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.editSessionLabels({ body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.EditSessionLabels(ctx, client.EditSessionLabelsParams{}, client.SessionLabelEdit{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.EditSessionLabels(ctx, client.EditSessionLabelsParams{}, client.SessionLabelEdit(\"{}\"))\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
             "app_access": "allowed"

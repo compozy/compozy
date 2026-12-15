@@ -7796,3 +7796,118 @@ func TestCatalogSortProjection(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionLabelThreads(t *testing.T) {
+	t.Parallel()
+	t.Run("Should rank mixed live and durable owners before the cut and preserve child context", func(t *testing.T) {
+		t.Parallel()
+		m := newWorkspaceSessionReadFixture(t, 3, 1)
+		ctx := t.Context()
+		const ws = "ws-read-00"
+		const profile = store.DefaultProfileID
+		const root = "sess-read-000"
+		revision := "c0"
+		edit := func(e store.SessionLabelEdit) store.SessionLabelResult {
+			t.Helper()
+			e.ExpectedRevision = revision
+			r, err := m.EditLabelCatalog(ctx, profile, e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			revision = r.Revision
+			return r
+		}
+		group := edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := edit(store.SessionLabelEdit{Op: "create_label", GroupID: &group.ID, Name: new("High")}).Label
+		urgent := edit(store.SessionLabelEdit{Op: "create_label", GroupID: &group.ID, Name: new("Urgent")}).Label
+		for id, label := range map[string]string{root: urgent.ID, "sess-read-001": high.ID} {
+			if _, err := m.ChangeRootLabels(
+				ctx,
+				store.LabelOwner{SessionID: id, ProfileID: profile, WorkspaceID: ws},
+				store.RootLabelChange{CatalogRevision: revision, ExpectedRevision: "r0", Add: []string{label}},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := range 8 {
+			worker := &Session{
+				ID:            fmt.Sprintf("worker-%d", i),
+				ProfileID:     profile,
+				WorkspaceID:   ws,
+				AgentName:     "coder",
+				Provider:      "claude",
+				Type:          SessionTypeSpawned,
+				State:         StateStopped,
+				RuntimeStatus: store.SessionRuntimeReady,
+				CreatedAt:     benchmarkSessionTime,
+				UpdatedAt:     benchmarkSessionTime,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: root,
+					RootSessionID:   root,
+					SpawnDepth:      1,
+					Kind:            store.LineageKindSpawn,
+					SpawnRole:       "worker",
+				},
+			}
+			if err := m.sessionCatalog.RegisterSession(
+				ctx,
+				new(sessionCatalogInfoFromRuntime(worker.Info())),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 {
+				worker.Name = "live needle"
+				worker.State = StateActive
+				m.sessions[worker.ID] = worker
+			}
+		}
+		q := ListQuery{
+			ReadScope:   store.ReadScope{ProfileID: profile},
+			WorkspaceID: ws,
+			Sort:        "label",
+			Limit:       1,
+			Labels: store.LabelQuery{
+				SortGroup: group.ID,
+				GroupBy:   group.ID,
+				Revision:  revision,
+				Order:     []string{urgent.ID, high.ID},
+			},
+		}
+		page, err := m.ListPage(ctx, q)
+		if err != nil || page.Total != 3 || len(page.Sessions) != 9 || page.Sessions[0].ID != root || !page.HasMore ||
+			page.Labels.Unit != "thread" {
+			t.Fatalf("first page %+v %v", page, err)
+		}
+		if b := page.Labels.Buckets; len(b) != 3 || b[0].Total != 1 || b[1].Total != 1 || b[2].Total != 1 {
+			t.Fatalf("buckets %+v", b)
+		}
+		next := q
+		next.Cursor = page.NextCursor
+		second, err := m.ListPage(ctx, next)
+		if err != nil || len(second.Sessions) != 1 || second.Sessions[0].ID != "sess-read-001" {
+			t.Fatalf("second %+v %v", second, err)
+		}
+		next.Labels.Order = []string{high.ID, urgent.ID}
+		if _, err = m.ListPage(ctx, next); !errors.Is(err, ErrListCursorInvalid) {
+			t.Fatalf("swapped cursor: %v", err)
+		}
+		q.Search = "needle"
+		q.Labels.Positive = []string{urgent.ID}
+		p, err := m.ListPage(ctx, q)
+		if err != nil || p.Total != 1 || len(p.Sessions) != 1 || p.Sessions[0].ID != "worker-0" ||
+			len(p.Ancestors) != 1 ||
+			p.Ancestors[0].ID != root {
+			t.Fatalf("child hit %+v %v", p, err)
+		}
+		if v := p.Labels.Members["worker-0"]; v.RootID != root || v.Labels != nil || v.Key == nil ||
+			v.Key.ValueID == nil ||
+			*v.Key.ValueID != urgent.ID {
+			t.Fatalf("child projection %+v", v)
+		}
+		facets, err := m.CatalogFacets(ctx, q)
+		if err != nil || facets.Facets.All != 9 || len(facets.Labels.Buckets) != 3 ||
+			facets.Labels.Buckets[1].Total != 1 {
+			t.Fatalf("facets %+v %v", facets, err)
+		}
+	})
+}

@@ -27,6 +27,7 @@ type ProfileSessionCatalogFacets struct {
 
 // SessionCatalogFacetResult aggregates durable metadata without hydrating rows.
 type SessionCatalogFacetResult struct {
+	Labels            LabelPage
 	TerminalApprovals []TerminalApprovalCount
 	Facets            SessionCatalogFacets
 	ByWorkspace       []WorkspaceSessionCatalogFacets

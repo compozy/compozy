@@ -88,6 +88,9 @@ func (g *SessionRepo) PageSessions(
 	if err := query.Validate(); err != nil {
 		return store.SessionCatalogPage{}, err
 	}
+	if query.Labels.Enabled() || query.Sort == "label" {
+		return g.pageLabels(ctx, query)
+	}
 	now := g.now()
 
 	where, args, err := sessionCatalogPageFilters(query, store.FormatTimestamp(now))
@@ -338,6 +341,16 @@ func sessionCatalogPageFilters(
 		store.StringClause("root_session_id", query.RootSessionID),
 		store.StringClause("lineage_kind", string(query.LineageKind)),
 	)
+	if query.LabelEligible != nil {
+		var filterErr error
+		where, args, filterErr = appendSessionFacetSet(where, args, "id", query.LabelEligible, store.SessionFacetIs)
+		if filterErr != nil {
+			return nil, nil, filterErr
+		}
+		if len(query.LabelEligible) == 0 {
+			where = append(where, "0")
+		}
+	}
 	where = append(where, sessionCatalogVisibleMove)
 	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)

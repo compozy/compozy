@@ -46,6 +46,10 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 	query.InstanceMainIDs = instances.mainIDs
 	facets, err := manager.CatalogFacets(c.Request.Context(), query)
 	if err != nil {
+		if _, ok := errors.AsType[*store.LabelError](err); ok {
+			respondLabelError(c, err)
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, session.ErrListQueryInvalid) {
 			status = http.StatusBadRequest
@@ -54,6 +58,7 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		return
 	}
 	response := contract.SessionCatalogFacetsResponse{
+		LabelBuckets: facets.Labels.Buckets, LabelCatalogRevision: facets.Labels.Revision,
 		Facets:      sessionFacetPayload(facets.Facets),
 		ByProfile:   make([]contract.SessionProfileFacetsPayload, 0, len(facets.ByProfile)),
 		ByWorkspace: make([]contract.SessionWorkspaceFacetsPayload, 0, len(facets.ByWorkspace)),

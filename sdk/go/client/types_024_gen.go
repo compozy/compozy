@@ -2,7 +2,10 @@
 
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // SessionEventsResponse is a daemon API value.
 type SessionEventsResponse struct {
@@ -322,17 +325,8 @@ type SessionLabelCatalog struct {
 }
 
 // SessionLabelEdit is a daemon API value.
-type SessionLabelEdit struct {
-	Op               string   `json:"op"`
-	ExpectedRevision string   `json:"expected_revision"`
-	LabelID          string   `json:"label_id,omitzero"`
-	GroupID          *string  `json:"group_id,omitzero"`
-	Name             *string  `json:"name,omitzero"`
-	Mode             *string  `json:"mode,omitzero"`
-	Color            *string  `json:"color,omitzero"`
-	LabelIDs         []string `json:"label_ids,omitzero"`
-	GroupIDs         []string `json:"group_ids,omitzero"`
-}
+// SessionLabelEdit preserves its custom JSON wire representation.
+type SessionLabelEdit = json.RawMessage
 
 // SessionLabelGroup is a daemon API value.
 type SessionLabelGroup struct {
@@ -446,4 +440,9 @@ type SessionMonitorPayload struct {
 	TargetSessionIDs []string                      `json:"target_session_ids,omitempty"`
 	States           []string                      `json:"states,omitempty"`
 	Targets          []SessionMonitorTargetPayload `json:"targets,omitempty"`
+}
+
+// SessionMonitorResponse is a daemon API value.
+type SessionMonitorResponse struct {
+	Monitor SessionMonitorPayload `json:"monitor"`
 }

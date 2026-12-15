@@ -131,3 +131,36 @@ func (h *BaseHandlers) sessionRootLabels(c *gin.Context) {
 	v, err := manager.ChangeRootLabels(c.Request.Context(), owner, change)
 	labelResponse(c, v, err)
 }
+
+func parseLabelQuery(c *gin.Context) (store.LabelQuery, error) {
+	include, err := parseBoolQuery(c, "include_labels")
+	if err != nil {
+		return store.LabelQuery{}, err
+	}
+	none, err := parseBoolQuery(c, "unlabeled")
+	if err != nil {
+		return store.LabelQuery{}, err
+	}
+	return store.LabelQuery{
+		Include:   include,
+		Positive:  c.QueryArray("label"),
+		Negative:  c.QueryArray("exclude_label"),
+		Without:   c.QueryArray("without_label_group"),
+		Unlabeled: none,
+		SortGroup: c.Query("label_sort_group"),
+		Order:     c.QueryArray("label_sort_order"),
+		Revision:  c.Query("label_catalog_revision"),
+		View:      c.Query("label_view"),
+		GroupBy:   c.Query("label_group_by"),
+		Bucket:    c.Query("label_bucket"),
+	}, nil
+}
+func ApplySessionLabels(rows []contract.SessionPayload, labels store.LabelPage) {
+	for i := range rows {
+		v := labels.Members[rows[i].ID]
+		rows[i].LabelRootID = v.RootID
+		rows[i].LabelRevision = v.Revision
+		rows[i].SessionLabels = v.Labels
+		rows[i].LabelSortKey = v.Key
+	}
+}

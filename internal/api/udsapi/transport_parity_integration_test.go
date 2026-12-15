@@ -4131,3 +4131,198 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 		},
 	)
 }
+
+// IT-016 uses a single profile and daemon so each transport observes the previous edit.
+func TestUDSTransportSessionLabels(t *testing.T) {
+	acpmock.RequireDriver(t)
+	t.Parallel()
+	t.Run("Should share guarded edits and ranked threads across HTTP UDS CLI and native tools", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{
+				FixturePath: writeTransportNavigationFixture(
+					t,
+				),
+				FixtureAgent: "navigation-runner",
+				AgentName:    "navigation-runner",
+			},
+		}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		created, err := h.CreateSession(
+			ctx,
+			compozycontract.CreateSessionRequest{AgentName: "navigation-runner", WorkspacePath: h.WorkspaceRoot},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := transportHarnessSessionPath(t, h, created.ID, "/labels")
+		cli := func(v any, args ...string) {
+			t.Helper()
+			if err := h.CLI.RunJSON(ctx, v, append(args, "-o", "json")...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		invoke := func(v any, tool string, input map[string]any) {
+			t.Helper()
+			raw, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out compozycontract.ToolInvokeResponse
+			cli(&out, "tool", "invoke", "compozy__session_"+tool, "--input", string(raw))
+			if err := json.Unmarshal(out.Result.Structured, v); err != nil {
+				t.Fatalf("%s: %v (%+v)", tool, err, out)
+			}
+		}
+		var g, first, second store.SessionLabelResult
+		cli(&g, "session", "label-group", "create", "Priority", "--mode", "single")
+		if g.Group == nil || g.Group.NameKey != "priority" || g.Revision != "c1" {
+			t.Fatalf("group %+v", g)
+		}
+		cli(&first, "session", "label", "create", "High", "--group", g.Group.ID)
+		invoke(
+			&second,
+			"label_manage",
+			map[string]any{
+				"op":                "create_label",
+				"name":              "Urgent",
+				"group_id":          g.Group.ID,
+				"expected_revision": first.Revision,
+			},
+		)
+		var catalog, uds, tools, commands store.SessionLabelCatalog
+		if err := h.HTTPJSON(ctx, http.MethodGet, "/api/session-labels", nil, &catalog); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.UDSJSON(ctx, http.MethodGet, "/api/session-labels", nil, &uds); err != nil {
+			t.Fatal(err)
+		}
+		invoke(&tools, "label_catalog", map[string]any{})
+		cli(&commands, "session", "label", "list")
+		if len(catalog.Labels) != 2 || catalog.Labels[1].NameKey != "urgent" || !reflect.DeepEqual(catalog, uds) ||
+			!reflect.DeepEqual(tools, catalog) ||
+			!reflect.DeepEqual(commands, catalog) {
+			t.Fatalf("catalog mismatch %+v %+v %+v %+v", catalog, uds, tools, commands)
+		}
+		input := map[string]any{"workspace": created.WorkspaceID, "session_id": created.ID}
+		var initial, changed, stored, actual store.RootLabels
+		invoke(&initial, "labels_get", input)
+		if initial.Revision != "r0" || initial.CatalogRevision != second.Revision {
+			t.Fatalf("initial %+v", initial)
+		}
+		patch := store.RootLabelChange{
+			ExpectedRevision: initial.Revision,
+			CatalogRevision:  catalog.Revision,
+			Add:              []string{first.Label.ID},
+		}
+		if err := h.UDSJSON(ctx, http.MethodPatch, root, patch, &changed); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.HTTPJSON(ctx, http.MethodGet, root, nil, &stored); err != nil {
+			t.Fatal(err)
+		}
+		cli(&actual, "session", "labels", "get", created.ID)
+		if changed.Revision != "r1" || !reflect.DeepEqual(changed, stored) || !reflect.DeepEqual(actual, stored) {
+			t.Fatalf("root %+v %+v %+v", changed, stored, actual)
+		}
+		input["expected_revision"], input["catalog_revision"], input["add"] = "r1", catalog.Revision, []string{
+			second.Label.ID,
+		}
+		invoke(&changed, "labels_update", input)
+		if changed.Revision != "r2" || !slices.Equal(changed.LabelIDs, []string{second.Label.ID}) {
+			t.Fatalf("update %+v", changed)
+		}
+		var page compozycontract.SessionCatalogResponse
+		order := []string{second.Label.ID, first.Label.ID}
+		cli(
+			&page,
+			"session",
+			"list",
+			"--label-view",
+			"threads",
+			"--label",
+			second.Label.ID,
+			"--sort",
+			"label",
+			"--label-sort-group",
+			g.Group.ID,
+			"--label-group-by",
+			g.Group.ID,
+			"--label-catalog-revision",
+			catalog.Revision,
+			"--label-sort-order",
+			order[0],
+			"--label-sort-order",
+			order[1],
+			"--limit",
+			"1",
+		)
+		for _, view := range []string{"cli", "full", "compact"} {
+			if view != "cli" {
+				page = compozycontract.SessionCatalogResponse{}
+				invoke(
+					&page,
+					"list",
+					map[string]any{
+						"workspace":              created.WorkspaceID,
+						"label_view":             "threads",
+						"label":                  []string{second.Label.ID},
+						"sort":                   "label",
+						"label_sort_group":       g.Group.ID,
+						"label_group_by":         g.Group.ID,
+						"label_catalog_revision": catalog.Revision,
+						"label_sort_order":       order,
+						"limit":                  1,
+						"result_view":            view,
+					},
+				)
+			}
+			if page.Page.Unit != "thread" || page.LabelCatalogRevision != catalog.Revision ||
+				len(page.LabelBuckets) != 3 ||
+				len(page.Sessions) != 1 ||
+				page.Sessions[0].LabelRootID != created.ID ||
+				page.Sessions[0].LabelSortKey == nil ||
+				page.Sessions[0].LabelSortKey.Position == nil ||
+				*page.Sessions[0].LabelSortKey.Position != 0 {
+				t.Fatalf("%s page %+v", view, page)
+			}
+		}
+		for _, tc := range []struct {
+			patch  store.RootLabelChange
+			status int
+			code   string
+		}{
+			{patch, 409, "stale"},
+			{store.RootLabelChange{ExpectedRevision: "r2", CatalogRevision: catalog.Revision, Add: []string{"missing"}}, 404, "not_found"},
+			{store.RootLabelChange{ExpectedRevision: "r2", CatalogRevision: catalog.Revision, ClearGroup: g.Group.ID, Add: order}, 400, "invalid"},
+		} {
+			httpErr := h.HTTPJSON(ctx, http.MethodPatch, root, tc.patch, nil)
+			udsErr := h.UDSJSON(ctx, http.MethodPatch, root, tc.patch, nil)
+			if httpErr == nil || udsErr == nil {
+				t.Fatalf("accepted %+v: %v %v", tc, httpErr, udsErr)
+			}
+			suffix := fmt.Sprintf(" status %d: ", tc.status)
+			_, a, ok := strings.Cut(httpErr.Error(), suffix)
+			_, b, _ := strings.Cut(udsErr.Error(), suffix)
+			if !ok || a != b || !strings.Contains(a, "session_label_"+tc.code) {
+				t.Fatalf("error mismatch %v %v", httpErr, udsErr)
+			}
+		}
+		_, stderr, err := h.CLI.RunInDir(
+			ctx,
+			"",
+			"session",
+			"labels",
+			"update",
+			created.ID,
+			"--if-revision",
+			"r0",
+			"--add",
+			first.Label.ID,
+		)
+		if err == nil || !strings.Contains(stderr, "session_label_stale") {
+			t.Fatalf("stale CLI %q %v", stderr, err)
+		}
+	})
+}
