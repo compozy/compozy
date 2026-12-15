@@ -7286,10 +7286,14 @@ func openCurrentSchemaGlobalDBForTest(t *testing.T, path string) *GlobalDB {
 func openGlobalDBForTest(t *testing.T, path string) *GlobalDB {
 	t.Helper()
 
+	if !needsGlobalMigrationUpgradeSlot(t, path) {
+		return openCurrentSchemaGlobalDBForTest(t, path)
+	}
 	sessionsDir := filepath.Join(filepath.Dir(path), "sessions")
-	globalDB, err := openGlobalMigrationUpgradeWithOptions(
+	globalDB, err := openGlobalMigrationUpgradeWithSlot(
 		t,
 		path,
+		true,
 		WithSessionEventMetadataOpener(sessiondb.NewEventMetadataOpener(sessionsDir)),
 	)
 	if err != nil {

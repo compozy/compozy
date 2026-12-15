@@ -130,10 +130,25 @@ func openGlobalMigrationUpgradeWithOptions(
 	options ...OpenOption,
 ) (*GlobalDB, error) {
 	t.Helper()
+	return openGlobalMigrationUpgradeWithSlot(
+		t,
+		path,
+		needsGlobalMigrationUpgradeSlot(t, path),
+		options...,
+	)
+}
+
+func openGlobalMigrationUpgradeWithSlot(
+	t *testing.T,
+	path string,
+	needsSlot bool,
+	options ...OpenOption,
+) (*GlobalDB, error) {
+	t.Helper()
 	release, err := acquireGlobalMigrationUpgradeSlot(
 		t.Context(),
 		globalMigrationTestUpgradeSlots,
-		needsGlobalMigrationUpgradeSlot(t, path),
+		needsSlot,
 	)
 	if err != nil {
 		return nil, err
