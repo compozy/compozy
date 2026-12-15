@@ -31,6 +31,8 @@ const (
 	busyWakeMessage   = "@api Check the new queue entry."
 	secondBusyMessage = "@api Follow-up during the older turn."
 	nextWakeMessage   = "@api Confirm the queue is empty."
+	leadNote          = "Reviewing the last invoice."
+	memberReply       = "@lead The queue is empty."
 )
 
 func TestDaemonSwarmWakes(t *testing.T) {
@@ -49,13 +51,12 @@ func TestDaemonSwarmWakes(t *testing.T) {
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "/swarm:swarm Audit the billing workspace")
 		id, member := assertSwarmFeed(t, ctx, h, lead.ID)
 		waitSwarmReply(t, ctx, h, member, "Billing brief received.")
-		waitSwarmIdle(t, ctx, h, member)
 		sendSwarmFixturePrompt(t, ctx, h, member, "Prime the cursor")
 		db := openSwarmIntegrationDB(t, h)
 
+		waitForExtensionSessionIdle(t, ctx, h, member)
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send the idle member a message")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, idleWakeMessage, 3)
-		waitSwarmIdle(t, ctx, h, member)
 
 		release := startHeldSwarmTurn(t, ctx, h, member, gate)
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send two messages while the member is working")
@@ -67,8 +68,75 @@ func TestDaemonSwarmWakes(t *testing.T) {
 
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message after the member reads")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, nextWakeMessage, 6)
+		assertSwarmLeadReply(ctx, t, h, db, lead.ID, member)
 	})
 	t.Run("Should pause only queued swarm input and attribute resumed notices to Swarm [IT-030]", testDaemonSwarmPause)
+}
+
+func assertSwarmLeadReply(
+	ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, db *sql.DB, lead, member string,
+) {
+	t.Helper()
+	const cursor = "SELECT read_seq FROM members WHERE session_id = ?"
+	const saved = "SELECT COUNT(*) FROM messages WHERE seq = ? AND author_name = ? AND text = ?"
+	defer func() {
+		if t.Failed() {
+			logSwarmReplyTools(ctx, t, h, lead, member)
+		}
+	}()
+	sendSwarmFixturePrompt(t, ctx, h, lead, "Read the feed and leave a note")
+	if got := swarmDBCount(t, db, cursor, lead); got != 6 || swarmDBCount(t, db, saved, 7, "lead", leadNote) != 1 {
+		t.Fatalf("expected a saved lead note at #7 after reading through #6, lead cursor = %d", got)
+	}
+
+	sendSwarmFixturePrompt(t, ctx, h, member, "Answer the lead")
+	if swarmDBCount(t, db, saved, 8, "api", memberReply) != 1 {
+		t.Fatal("member reply was not saved at #8")
+	}
+	var first, covered int
+	var state, reason string
+	err := db.QueryRowContext(ctx, `SELECT first_unread_seq, covered_seq, state, COALESCE(last_error,'')
+		FROM outbox WHERE target_name = 'lead' AND reason = 'mention'`).Scan(&first, &covered, &state, &reason)
+	if err != nil || first != 8 || covered != 8 || (state != "admitted" && state != "consumed") {
+		t.Fatalf("reply wake = #%d through #%d, state = %q, reason = %q, err = %v", first, covered, state, reason, err)
+	}
+
+	const pointer = "New messages from #8 (from: api)"
+	waitSwarmUserPrompt(t, ctx, h, lead, pointer)
+	waitForExtensionSessionIdle(t, ctx, h, lead)
+	page, err := h.SessionTranscript(ctx, lead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := swarmDBCount(t, db, cursor, lead); got != 8 || countSwarmPrompts(page, pointer) != 1 ||
+		countSwarmPrompts(page, "New messages from #") != 1 {
+		t.Fatalf("lead cursor = %d, wake count = %d", got, countSwarmPrompts(page, "New messages from #"))
+	}
+	if !swarmFeedContains(page, leadNote, memberReply) {
+		t.Fatal("the lead's wake read did not return the note followed by the member reply")
+	}
+}
+
+func logSwarmReplyTools(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, sessions ...string) {
+	t.Helper()
+	for _, id := range sessions {
+		if ctx.Err() != nil {
+			return
+		}
+		page, err := h.SessionTranscript(ctx, id)
+		if err != nil {
+			t.Log(err)
+			continue
+		}
+		for _, entry := range page.Entries {
+			for _, part := range entry.Message.Parts {
+				switch part.ToolCallID {
+				case "prime-lead", "lead-note", "member-reply", "feed":
+					t.Logf("%s %s %s: %.512s %.512s", id, part.ToolCallID, part.State, part.ErrorText, part.Output)
+				}
+			}
+		}
+	}
 }
 
 func testDaemonSwarmPause(t *testing.T) {
@@ -214,6 +282,14 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 			Steps: []acpmock.Step{post("next", nextWakeMessage)},
 		},
 		{
+			Name: "lead-note", Match: acpmock.TurnMatch{UserText: "Read the feed and leave a note"},
+			Steps: []acpmock.Step{native("read", "prime-lead", "{}"), post("lead-note", leadNote)},
+		},
+		{
+			Name: "member-reply", Match: acpmock.TurnMatch{UserText: "Answer the lead"},
+			Steps: []acpmock.Step{post("member-reply", memberReply)},
+		},
+		{
 			Name: "retry-start", Match: acpmock.TurnMatch{UserText: retryStartPrompt},
 			Steps: []acpmock.Step{native("start", "retry-start", `{"objective":"Repair","request_id":"repair"}`)},
 		},
@@ -230,9 +306,14 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 
 func sendSwarmFixturePrompt(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, session, text string) {
 	t.Helper()
-	if _, err := h.PromptSession(ctx, session, text); err != nil {
+	// Each scripted command needs its own turn. Busy sessions can accept a steer
+	// without streaming the tool calls that the next assertion depends on.
+	waitForExtensionSessionIdle(t, ctx, h, session)
+	stream, err := h.PromptSession(ctx, session, text)
+	if err != nil {
 		t.Fatal(err)
 	}
+	assertSuccessfulExtensionPromptStream(t, stream, text)
 }
 
 func waitSwarmReply(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member, text string) {
@@ -253,6 +334,7 @@ func waitSwarmIdle(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness,
 
 func startHeldSwarmTurn(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member, fifo string) func() {
 	t.Helper()
+	waitForExtensionSessionIdle(t, ctx, h, member)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := h.PromptSession(ctx, member, "Keep the older turn open")
@@ -334,10 +416,25 @@ func assertFeedResult(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarne
 	t.Helper()
 	testutil.Eventually(t, "member feed includes "+body, 30*time.Second, func() bool {
 		page, err := h.SessionTranscript(ctx, member)
-		return err == nil && slices.ContainsFunc(page.Entries, func(entry transcript.Entry) bool {
-			return slices.ContainsFunc(entry.Message.Parts, func(part transcript.UIMessagePart) bool {
-				return part.ToolCallID == "feed" && strings.Contains(string(part.Output), body)
-			})
+		return err == nil && swarmFeedContains(page, body)
+	})
+}
+
+func swarmFeedContains(page contract.SessionTranscriptResponse, bodies ...string) bool {
+	return slices.ContainsFunc(page.Entries, func(entry transcript.Entry) bool {
+		return slices.ContainsFunc(entry.Message.Parts, func(part transcript.UIMessagePart) bool {
+			if part.ToolCallID != "feed" {
+				return false
+			}
+			remaining := string(part.Output)
+			for _, body := range bodies {
+				var found bool
+				_, remaining, found = strings.Cut(remaining, body)
+				if !found {
+					return false
+				}
+			}
+			return true
 		})
 	})
 }

@@ -7611,6 +7611,12 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   is pending.
 
 
+## Swarm wake delivery and lead reminders
+
+- **Tools and isolation.** `ext__swarm__post` and `ext__swarm__done` distinguish saved messages from pending or uncertain wakes. `done` adds optional `not_woken`. When the lead resumes, `ext__swarm__resume` can return a `next` instruction to read held messages. A lookup that leaves the cursor unchanged preserves the wake. Existing workspace, profile, recipient, rate, hop and stop checks still apply.
+- **Lifecycle and storage.** Swarm migration 00016 stores the queue entry returned for a lead notice. Finish withdraws matching queued notices. Existing batches keep their content and keys. No daemon schema, hook, configuration, transport or extension SDK changes.
+- **Web, docs and QA.** The existing panel header distinguishes past refusals and unconfirmed delivery. The Swarm guide, official CompozyOS Swarm reference and `ET-swarm` cover delivery outcomes. The live walk remains pending.
+
 ## Swarm panel attachment and lifecycle recovery — #2239
 
 - **Web, HTTP and SDK:** Panel open accepts the optional shared desktop
