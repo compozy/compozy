@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DEV_SERVER_TERMINAL,
@@ -161,6 +161,12 @@ function queryBody(): HTMLElement | null {
 }
 
 describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compozy/ui", () => {
+  beforeAll(async () => {
+    // Warm lazy terminal modules once so the first supervised-terminal test
+    // does not race RTL's default findBy timeout against cold Vite transforms.
+    await Promise.all([import("../session-terminal-tool-row"), import("@/systems/terminal")]);
+  });
+
   // This suite owns terminal-vs-tool rendering. Canvas drawing is browser I/O;
   // model an unavailable drawing context while retaining the real terminal block.
   beforeEach(() => {
