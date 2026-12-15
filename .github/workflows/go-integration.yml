@@ -3,6 +3,8 @@ name: Go full integration
 on:
   workflow_call:
     inputs:
+      # Retained for caller compatibility; integration shards restore the
+      # canonical go-race build cache instead of saving per-shard entries.
       save-cache:
         type: boolean
         default: false
@@ -78,8 +80,8 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           install-gotestsum: "true"
-          cache-key-suffix: -${{ matrix.group }}-${{ matrix.shard_index }}
-          save-cache: ${{ inputs.save-cache }}
+          build-cache-job: go-race
+          save-cache: "false"
 
       - uses: ./.github/actions/setup-bun
         with:

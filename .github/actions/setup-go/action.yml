@@ -23,7 +23,7 @@ inputs:
     required: false
     default: "true"
   build-cache-job:
-    description: "Job whose build cache to restore; defaults to the calling job. Lets consumers reuse a producer's cache without saving their own"
+    description: "Canonical build cache slot to restore (and save when save-cache is true); defaults to the calling job. Lets consumers reuse a producer's cache without saving per-job duplicates"
     required: false
     default: ""
   cache-key-suffix:
@@ -33,12 +33,21 @@ inputs:
   save-cache:
     description: >-
       Save caches at job end. Keep true only on main pushes, so pull requests
-      and merge groups stay restore-only. A saving job builds from a cold build
-      cache and stores exactly its working set, which keeps every entry small;
-      it saves the module cache only when it downloaded the full module graph
-      (verify-modules) or runs outside Linux, where no Linux job provides one.
+      and merge groups stay restore-only. Build caches are keyed by canonical
+      slot, ISO week, and module hash (never run_id), so saving jobs restore
+      warm entries within the same week, reset cleanly once per week, and skip
+      redundant uploads when the weekly entry already exists. The module cache
+      is saved only when it downloaded the full module graph (verify-modules)
+      or runs outside Linux, where no Linux job provides one.
     required: false
     default: "false"
+  save-build-cache:
+    description: >-
+      Override whether to save the Go build cache when save-cache is true;
+      defaults to save-cache. Set to false on jobs that save the module cache
+      (verify-modules) while reusing another job's canonical build cache.
+    required: false
+    default: ""
   verify-modules:
     description: "Download and verify all modules eagerly"
     required: false
@@ -76,6 +85,7 @@ runs:
       run: |
         echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
         echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
 
     - name: Restore and save Go modules
       if: inputs.cache == 'true' && inputs.save-cache == 'true' && (inputs.verify-modules == 'true' || runner.os != 'Linux')
@@ -96,23 +106,30 @@ runs:
           ${{ runner.os }}-${{ runner.arch }}-gomod-
 
     - name: Restore Go build cache
-      if: inputs.build-cache == 'true' && inputs.save-cache != 'true'
+      if: inputs.build-cache == 'true' && !(inputs.save-cache == 'true' && inputs.save-build-cache != 'false')
       uses: actions/cache/restore@v6
       with:
         path: ${{ steps.go-cache-paths.outputs.build }}
-        key: ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-${{ inputs.build-cache-job || github.job }}${{ inputs.cache-key-suffix }}-${{ github.run_id }}
+        key: ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-${{ inputs.build-cache-job || github.job }}${{ inputs.cache-key-suffix }}-${{ steps.go-cache-paths.outputs.week }}-${{ hashFiles('go.sum', 'sdk/go/go.sum') }}
         restore-keys: |
+          ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-${{ inputs.build-cache-job || github.job }}${{ inputs.cache-key-suffix }}-${{ steps.go-cache-paths.outputs.week }}-
           ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-${{ inputs.build-cache-job || github.job }}${{ inputs.cache-key-suffix }}-
+          ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-go-build-${{ steps.go-cache-paths.outputs.week }}-
+          ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-go-build-
+          ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-
 
-    # No restore-keys: the run-scoped key never matches, so the saving job
-    # starts cold and stores only what it compiled, instead of growing the
-    # entry it restored.
-    - name: Save Go build cache
-      if: inputs.build-cache == 'true' && inputs.save-cache == 'true'
+    # Bounded canonical build cache: keyed by slot, ISO week, and module hash
+    # (never run_id). Same-week main pushes hit the exact key, compile warm, and
+    # skip redundant uploads; a new ISO week starts clean once per week instead
+    # of growing across weeks or overflowing GitHub's 10 GB cache cap.
+    - name: Restore and save Go build cache
+      if: inputs.build-cache == 'true' && inputs.save-cache == 'true' && inputs.save-build-cache != 'false'
       uses: actions/cache@v6
       with:
         path: ${{ steps.go-cache-paths.outputs.build }}
-        key: ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-${{ github.job }}${{ inputs.cache-key-suffix }}-${{ github.run_id }}
+        key: ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-${{ inputs.build-cache-job || github.job }}${{ inputs.cache-key-suffix }}-${{ steps.go-cache-paths.outputs.week }}-${{ hashFiles('go.sum', 'sdk/go/go.sum') }}
+        restore-keys: |
+          ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ steps.setup-go-retry.outputs.go-version || steps.setup-go.outputs.go-version }}-${{ inputs.build-cache-job || github.job }}${{ inputs.cache-key-suffix }}-${{ steps.go-cache-paths.outputs.week }}-
 
     - name: Download Go modules
       if: inputs.verify-modules == 'true'
