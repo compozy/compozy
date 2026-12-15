@@ -67,9 +67,8 @@ func TestDaemonSwarmWakes(t *testing.T) {
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, busyWakeMessage, 4)
 		assertFeedResult(t, ctx, h, member, secondBusyMessage)
 
-		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message after the member reads")
+		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message, read the feed and leave a note")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, nextWakeMessage, 6)
-		waitSwarmIdle(t, ctx, h, member)
 		assertSwarmLeadReply(ctx, t, h, db, lead.ID, member)
 	})
 	t.Run("Should pause only queued swarm input and attribute resumed notices to Swarm [IT-030]", testDaemonSwarmPause)
@@ -86,11 +85,12 @@ func assertSwarmLeadReply(
 			logSwarmReplyTools(ctx, t, h, lead, member)
 		}
 	}()
-	sendSwarmFixturePrompt(t, ctx, h, lead, "Read the feed and leave a note")
 	if got := swarmDBCount(t, db, cursor, lead); got != 6 || swarmDBCount(t, db, saved, 7, "lead", leadNote) != 1 {
 		t.Fatalf("expected a saved lead note at #7 after reading through #6, lead cursor = %d", got)
 	}
 
+	// The member's feed result can appear while its wake turn is still active.
+	waitForExtensionSessionIdle(t, ctx, h, member)
 	sendSwarmFixturePrompt(t, ctx, h, member, "Answer the lead")
 	if swarmDBCount(t, db, saved, 8, "api", memberReply) != 1 {
 		t.Fatal("member reply was not saved at #8")
@@ -105,7 +105,7 @@ func assertSwarmLeadReply(
 
 	const pointer = "New messages from #8 (from: api)"
 	waitSwarmUserPrompt(t, ctx, h, lead, pointer)
-	waitSwarmIdle(t, ctx, h, lead)
+	waitForExtensionSessionIdle(t, ctx, h, lead)
 	page, err := h.SessionTranscript(ctx, lead)
 	if err != nil {
 		t.Fatal(err)
@@ -280,15 +280,14 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 			},
 		},
 		{
-			Name: "next-post", Match: acpmock.TurnMatch{UserText: "Send a message after the member reads"},
-			Steps: []acpmock.Step{post("next", nextWakeMessage)},
+			Name: "next-post", Match: acpmock.TurnMatch{UserText: "Send a message, read the feed and leave a note"},
+			// Establish the lead's unread note in the same turn as the request it follows.
+			Steps: []acpmock.Step{
+				post("next", nextWakeMessage), native("read", "prime-lead", "{}"), post("lead-note", leadNote),
+			},
 		},
 		{
-			Name: "lead-note", Match: acpmock.TurnMatch{UserTextContains: "Read the feed and leave a note"},
-			Steps: []acpmock.Step{native("read", "prime-lead", "{}"), post("lead-note", leadNote)},
-		},
-		{
-			Name: "member-reply", Match: acpmock.TurnMatch{UserTextContains: "Answer the lead"},
+			Name: "member-reply", Match: acpmock.TurnMatch{UserText: "Answer the lead"},
 			Steps: []acpmock.Step{post("member-reply", memberReply)},
 		},
 		{
@@ -308,9 +307,11 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 
 func sendSwarmFixturePrompt(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, session, text string) {
 	t.Helper()
-	if _, err := h.PromptSession(ctx, session, text); err != nil {
+	stream, err := h.PromptSession(ctx, session, text)
+	if err != nil {
 		t.Fatal(err)
 	}
+	assertSuccessfulExtensionPromptStream(t, stream, text)
 }
 
 func waitSwarmReply(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member, text string) {
