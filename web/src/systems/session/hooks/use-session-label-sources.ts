@@ -129,7 +129,7 @@ export interface SessionLabelSourcesModel {
   hasAnySupportedSource: boolean;
   /** True when every eligible source confirmed it does not expose Session Labels routes. */
   allUnsupported: boolean;
-  /** Retries the catalog read for one exact `sourceCatalogKey(computerId, profileId)` owner (`#112`). Always populated by `useSessionLabelSources`. */
+  /** Retries the catalog read for one exact `sourceCatalogKey(computerId, profileId)` owner. Always populated by `useSessionLabelSources`. */
   retrySource?: (sourceKey: string) => void;
   /** Checks whether a persisted group ref was confirmed deleted or turned into Multiple when Single is required. */
   confirmedGroupInvalidation: (
@@ -142,7 +142,7 @@ export interface SessionLabelSourcesModel {
  * Loads active label catalogs for every eligible `(computer, profile)` source in the current scope
  * (`_spec.md` §Combined reads #1–2) and derives shared ADR-002 facets.
  * Archived catalog verification is scoped to consumers that activate it (`includeArchived` or
- * `labelView`) and keyed by catalog revision without periodic polling (`#82`, `#102`, `#132`).
+ * `labelView`) and keyed by catalog revision without periodic polling.
  */
 export function useSessionLabelSources({
   multiSources = null,

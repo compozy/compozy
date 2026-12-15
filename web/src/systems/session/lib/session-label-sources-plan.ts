@@ -162,7 +162,7 @@ export function buildLabelCatalogSourcePlans(
  * True when a consumer requires verified archived labels for this `(computer, profile)` source:
  * either explicitly requested (`includeArchived: true`), Kanban label-column mode is active, or an
  * active filter (`include` / `exclude`) references a label ID belonging to this source that is no
- * longer in its active catalog (e.g. a label archived while the filter stayed active, `#102`).
+ * longer in its active catalog (e.g. a label archived while the filter stayed active).
  */
 export function sourceNeedsArchivedVerification(
   plan: LabelCatalogSourcePlan,

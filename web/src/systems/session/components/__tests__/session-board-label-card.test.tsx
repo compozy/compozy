@@ -1,4 +1,4 @@
-// Suite: Kanban label card nested descendant display tree (#100, _uiux.md §F, UT-007)
+// Suite: Kanban label card nested descendant display tree (_uiux.md §F, UT-007)
 // Invariant: Board label cards reuse the shared session display hierarchy (continuations,
 //            spawned children, and subagents), count only direct children when rollup is absent,
 //            and render nested branches in parent->child order even when a grandchild has a higher
@@ -28,7 +28,7 @@ function makeBoardSession(
   };
 }
 
-describe("SessionBoardLabelCard nested display tree (#100, UT-007)", () => {
+describe("SessionBoardLabelCard nested display tree (UT-007)", () => {
   it("Should count only direct children without rollup and expand a 3-level tree with parent before higher-ID grandchild via keyboard", async () => {
     const user = userEvent.setup();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -167,6 +167,92 @@ describe("SessionBoardLabelCard nested display tree (#100, UT-007)", () => {
     expect(contBtn).toHaveAttribute("data-depth", "1");
     expect(subBtn).toHaveAttribute("data-depth", "2");
     expect(contBtn.closest('[data-slot="tree-branch-node"]')!.contains(subBtn)).toBe(true);
+
+    qc.clear();
+  });
+
+  it("Should preserve and keyboard-open a deep child-only hit past 12 nested levels with context parents and zero duplicates", async () => {
+    const user = userEvent.setup();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const root = makeBoardSession("sess-root", {
+      name: "Deep root",
+      label_root_id: "sess-root",
+      children: undefined,
+    });
+
+    const totalLevels = 15;
+    const chain: SessionPayload[] = [];
+    for (let level = 1; level <= totalLevels; level += 1) {
+      const parentId =
+        level === 1 ? "sess-root" : `sess-level-${String(level - 1).padStart(2, "0")}`;
+      const id = `sess-level-${String(level).padStart(2, "0")}`;
+      chain.push(
+        makeBoardSession(id, {
+          name: level === totalLevels ? "Deepest search hit" : `Context level ${level}`,
+          label_root_id: "sess-root",
+          listContext: level < totalLevels ? true : undefined,
+          lineage: { parent_session_id: parentId } as SessionPayload["lineage"],
+        })
+      );
+    }
+
+    // Feed in adverse reverse order (deepest hit first, direct child last).
+    const adverseOrder = [...chain].reverse();
+    const onOpen = vi.fn();
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionBoardLabelCard
+            root={root}
+            descendants={adverseOrder}
+            computerId="local"
+            columns={[]}
+            planMoveToColumn={() => ({ kind: "noop" })}
+            onMoveToColumn={vi.fn()}
+            onOpen={onOpen}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const toggle = screen.getByTestId("board-label-card-children-toggle-sess-root");
+    expect(toggle).toHaveAccessibleName("Expand 1 child session for Deep root");
+
+    toggle.focus();
+    await user.keyboard("{Enter}");
+
+    const list = screen.getByTestId("board-label-card-children-list-sess-root");
+    const renderedButtons = within(list).getAllByRole("button");
+    expect(renderedButtons).toHaveLength(totalLevels);
+
+    // Every level 1..15 appears exactly once in strict parent -> child document order.
+    for (let level = 1; level <= totalLevels; level += 1) {
+      const id = `sess-level-${String(level).padStart(2, "0")}`;
+      const matches = within(list).getAllByTestId(`board-label-child-${id}`);
+      expect(matches).toHaveLength(1);
+      expect(matches[0]).toHaveAttribute("data-depth", String(level));
+      if (level < totalLevels) {
+        expect(matches[0]).toHaveAttribute("data-context-row", "true");
+      } else {
+        expect(matches[0]).not.toHaveAttribute("data-context-row");
+      }
+      if (level > 1) {
+        const prevId = `sess-level-${String(level - 1).padStart(2, "0")}`;
+        const prevBtn = within(list).getByTestId(`board-label-child-${prevId}`);
+        expect(
+          Boolean(prevBtn.compareDocumentPosition(matches[0]!) & Node.DOCUMENT_POSITION_FOLLOWING)
+        ).toBe(true);
+      }
+    }
+
+    // Keyboard Enter opens the actual deepest hit at depth 15.
+    const deepestBtn = within(list).getByTestId("board-label-child-sess-level-15");
+    deepestBtn.focus();
+    await user.keyboard("{Enter}");
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "sess-level-15" }));
 
     qc.clear();
   });

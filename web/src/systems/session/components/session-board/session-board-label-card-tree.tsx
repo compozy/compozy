@@ -5,6 +5,9 @@ import type { BoardLabelDescendantNode } from "../../lib/session-board-label-tre
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 
+/** Cap only visual indentation inside narrow Kanban cards so deep descendants stay readable. */
+const MAX_VISUAL_INDENT_DEPTH = 6;
+
 export function SessionBoardLabelCardBranch({
   nodes,
   depth = 1,
@@ -15,13 +18,18 @@ export function SessionBoardLabelCardBranch({
   onOpen: (session: SessionBoardPayload) => void;
 }) {
   if (nodes.length === 0) return null;
+  const clampIndent = depth > MAX_VISUAL_INDENT_DEPTH;
   return (
-    <TreeBranch>
+    <TreeBranch className={clampIndent ? "pl-0" : undefined}>
       {nodes.map(node => {
         const child = node.session;
         const childStatus = SESSION_BOARD_COLUMNS.find(c => c.id === child.board_column);
         return (
-          <TreeBranchNode key={child.id} arm="header">
+          <TreeBranchNode
+            key={child.id}
+            arm="header"
+            className={clampIndent ? "before:hidden after:hidden" : undefined}
+          >
             <Button
               type="button"
               size="sm"

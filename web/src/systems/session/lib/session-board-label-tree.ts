@@ -12,11 +12,12 @@ export interface BoardLabelDescendantNode {
 export interface BoardLabelDescendantTree {
   /** Depth-1 children directly under the root (plus any unparented fallback descendants). */
   directChildren: readonly BoardLabelDescendantNode[];
-  /** Total unique descendants attached across all levels. */
-  totalDescendants: number;
 }
 
-const MAX_RENDER_DEPTH = 12;
+interface MutableBoardLabelDescendantNode {
+  session: SessionPayload;
+  children: MutableBoardLabelDescendantNode[];
+}
 
 function dedupeDescendants(
   rootId: string,
@@ -36,26 +37,42 @@ function dedupeDescendants(
   return [...byId.values()];
 }
 
+/**
+ * Iteratively attaches every reachable descendant without a depth cap, keeping cycle protection
+ * and pre-order sibling ordering so deep child-only matches are never dropped below context rows.
+ */
 function buildSubtree(
-  parentKey: string,
+  rootParentKey: string,
   childrenByParent: ReadonlyMap<string, SessionPayload[]>,
-  visited: Set<string>,
-  depth: number
-): BoardLabelDescendantNode[] {
-  if (depth > MAX_RENDER_DEPTH) return [];
-  const children = childrenByParent.get(parentKey);
-  if (!children || children.length === 0) return [];
-  const nodes: BoardLabelDescendantNode[] = [];
-  for (const child of children) {
-    const childKey = sessionRowKeyFor(child);
-    if (visited.has(childKey)) continue;
-    visited.add(childKey);
-    nodes.push({
-      session: child,
-      children: buildSubtree(childKey, childrenByParent, visited, depth + 1),
-    });
+  visited: Set<string>
+): MutableBoardLabelDescendantNode[] {
+  const topLevel: MutableBoardLabelDescendantNode[] = [];
+  const stack: Array<{ parentKey: string; target: MutableBoardLabelDescendantNode[] }> = [
+    { parentKey: rootParentKey, target: topLevel },
+  ];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) continue;
+    const children = childrenByParent.get(current.parentKey);
+    if (!children || children.length === 0) continue;
+    const nextFrames: Array<{ parentKey: string; target: MutableBoardLabelDescendantNode[] }> = [];
+    for (const child of children) {
+      const childKey = sessionRowKeyFor(child);
+      if (visited.has(childKey)) continue;
+      visited.add(childKey);
+      const node: MutableBoardLabelDescendantNode = {
+        session: child,
+        children: [],
+      };
+      current.target.push(node);
+      nextFrames.push({ parentKey: childKey, target: node.children });
+    }
+    for (let i = nextFrames.length - 1; i >= 0; i -= 1) {
+      const frame = nextFrames[i];
+      if (frame) stack.push(frame);
+    }
   }
-  return nodes;
+  return topLevel;
 }
 
 /**
@@ -70,14 +87,14 @@ export function buildBoardLabelDescendantTree(
 ): BoardLabelDescendantTree {
   const unique = dedupeDescendants(root.id, descendants, computerId);
   if (unique.length === 0) {
-    return { directChildren: [], totalDescendants: 0 };
+    return { directChildren: [] };
   }
   const normalizedRoot = withSessionComputer(root, computerId);
   const rootKey = sessionRowKey({ computerId, sessionId: normalizedRoot.id });
   const tree = buildSessionTree([normalizedRoot, ...unique]);
   const visited = new Set<string>([rootKey]);
 
-  const directChildren = buildSubtree(rootKey, tree.childrenByParent, visited, 1);
+  const directChildren = buildSubtree(rootKey, tree.childrenByParent, visited);
 
   // Preserve any descendant whose intermediate ancestor was omitted from the loaded page.
   for (const candidate of tree.roots) {
@@ -86,12 +103,22 @@ export function buildBoardLabelDescendantTree(
     visited.add(candidateKey);
     directChildren.push({
       session: candidate,
-      children: buildSubtree(candidateKey, tree.childrenByParent, visited, 2),
+      children: buildSubtree(candidateKey, tree.childrenByParent, visited),
+    });
+  }
+
+  // Fallback for any cyclic component disconnected from the root and tree.roots.
+  for (const candidate of unique) {
+    const candidateKey = sessionRowKeyFor(candidate);
+    if (visited.has(candidateKey)) continue;
+    visited.add(candidateKey);
+    directChildren.push({
+      session: candidate,
+      children: buildSubtree(candidateKey, tree.childrenByParent, visited),
     });
   }
 
   return {
     directChildren,
-    totalDescendants: unique.length,
   };
 }

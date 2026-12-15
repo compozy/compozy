@@ -84,7 +84,7 @@ export interface PlanBoardLabelDropInput {
 /**
  * True only when the owner's complete archived catalog has been positively verified for
  * `sourceCatalog.revision`. Missing, bare `[]` without verified status/revision, loading, errored,
- * or revision-mismatched archived snapshots always fail closed (`#82`, `#132`).
+ * or revision-mismatched archived snapshots always fail closed.
  */
 export function isArchivedCatalogVerifiedForRevision(
   sourceCatalog: SessionLabelSourceCatalog
