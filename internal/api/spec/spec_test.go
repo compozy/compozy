@@ -1407,7 +1407,13 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertSchemaIncludesType(t, propertySchema(t, items, "choice_index"), "integer")
 				assertSchemaIncludesType(t, propertySchema(t, items, "choice_indices"), "array")
 				assertSchemaIncludesType(t, propertySchema(t, items, "text"), "string")
-				assertRequired(t, propertySchema(t, response, "answers").Items.Value, "choice", "choice_indices", "text")
+				assertRequired(
+					t,
+					propertySchema(t, response, "answers").Items.Value,
+					"choice",
+					"choice_indices",
+					"text",
+				)
 				assertResponseStatus(t, answer, 400)
 				assertResponseStatus(t, answer, 404)
 				assertResponseStatus(t, answer, 409)
