@@ -2659,6 +2659,10 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		correctLegacySessionStreamSchemas(t, baseline)
 		applyApprovedAdditiveSchemaChanges(t, baseline)
 		addExtensionTranscriptComponentSchemas(t, baseline)
+		// The orphaned lifecycle state joins the session state vocabulary.
+		if addOrphanedSessionState(baseline) == 0 {
+			t.Fatal("approved orphaned session state addition: no historical session schemas found")
+		}
 		// #1867: side is appended to the existing lineage/derivation vocabulary.
 		if addSideChatLineageKind(baseline) == 0 {
 			t.Fatal("approved side lineage addition: no historical lineage schemas found")
@@ -6616,6 +6620,34 @@ func addSessionLinkedWorkSchemas(value any) int {
 			},
 		}
 		count++
+	}
+	return count
+}
+
+// addOrphanedSessionState appends the orphaned lifecycle state to the session
+// state vocabulary. The daemon has emitted it since the orphaned-session work
+// landed, and the contract now names it, so the baseline that freezes the
+// published schemas carries the same addition.
+func addOrphanedSessionState(value any) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addOrphanedSessionState(child)
+		}
+	case map[string]any:
+		for child := range maps.Values(node) {
+			count += addOrphanedSessionState(child)
+		}
+		enum, ok := node["enum"].([]any)
+		if !ok {
+			return count
+		}
+		legacy := []any{"starting", "active", "stopping", "stopped"}
+		if reflect.DeepEqual(enum, legacy) {
+			node["enum"] = append(legacy, "orphaned")
+			count++
+		}
 	}
 	return count
 }
