@@ -1341,7 +1341,7 @@ func TestDesktopReleaseSupportScripts(t *testing.T) {
 		}
 	})
 
-	t.Run("Should verify daemon identity with RFC3339 nanoseconds", func(t *testing.T) {
+	t.Run("Should verify daemon identity across RFC3339Nano fractional precisions", func(t *testing.T) {
 		t.Parallel()
 
 		pid := strconv.Itoa(os.Getpid())
@@ -1369,11 +1369,16 @@ func TestDesktopReleaseSupportScripts(t *testing.T) {
 			cmd.Dir = root
 			return cmd.CombinedOutput()
 		}
-		nanosecondStart := observed.Add(987654321 * time.Nanosecond)
-		if output, err := verify(nanosecondStart); err != nil {
-			t.Fatalf("nanosecond process identity error = %v, output = %s", err, output)
+		for _, fraction := range []time.Duration{
+			0, 200 * time.Millisecond, 210 * time.Millisecond, 213 * time.Millisecond,
+			213_400 * time.Microsecond, 213_450 * time.Microsecond, 213_456 * time.Microsecond,
+			987_654_300 * time.Nanosecond, 987_654_320 * time.Nanosecond, 987_654_321 * time.Nanosecond,
+		} {
+			if output, err := verify(observed.Add(fraction)); err != nil {
+				t.Fatalf("process identity with fraction %s: %v, output = %s", fraction, err, output)
+			}
 		}
-		output, err = verify(nanosecondStart.Add(10 * time.Second))
+		output, err = verify(observed.Add(10*time.Second + 987_654_321*time.Nanosecond))
 		if err == nil {
 			t.Fatalf("mismatched process identity unexpectedly passed: %s", output)
 		}
