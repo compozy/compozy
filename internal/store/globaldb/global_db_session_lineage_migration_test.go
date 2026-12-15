@@ -511,7 +511,6 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 	t.Run("Should default annotation folding to false on existing session rows without a rebuild", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		ctx := globalMigrationTestContext(t)
 		assertSessionMigrationKeepsTable(t, "00240_schema.sql")
 		seedSessionAnnotationMigration(t, path, "00240_schema.sql")
 		for range 2 {
@@ -519,7 +518,7 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctx = globalMigrationTestContext(t)
+			ctx := globalMigrationTestContext(t)
 			t.Cleanup(func() {
 				if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
 					t.Error(err)
@@ -631,13 +630,12 @@ func TestGlobalDBSessionStopFactsMigration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	assertSessionMigrationKeepsTable(t, "00241_schema.sql")
 	seedSessionAnnotationMigration(t, path, "00241_schema.sql")
-	ctx := globalMigrationTestContext(t)
 	for range 2 {
 		db, err := openGlobalMigrationUpgrade(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx = globalMigrationTestContext(t)
+		ctx := globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
 				t.Error(err)

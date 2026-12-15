@@ -625,7 +625,6 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		paths := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
 		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
-		ctx := globalMigrationTestContext(t)
 
 		db, err := openGlobalMigrationUpgradeWithOptions(
 			t,
@@ -636,7 +635,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx = globalMigrationTestContext(t)
+		ctx := globalMigrationTestContext(t)
 		if err := db.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -712,7 +711,6 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		paths := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
 		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
-		ctx := globalMigrationTestContext(t)
 
 		db, err := openGlobalMigrationUpgradeWithOptions(
 			t,
@@ -723,7 +721,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx = globalMigrationTestContext(t)
+		ctx := globalMigrationTestContext(t)
 		if err := db.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
