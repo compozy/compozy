@@ -184,9 +184,8 @@ exec sleep 60
     if (typeof childPID !== "number") {
       throw new Error("expected stalled MIME registration child PID");
     }
-    expect(() => process.kill(childPID, 0)).toThrowError(
-      expect.objectContaining({ code: "ESRCH" })
-    );
+    const pid = childPID;
+    expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: "ESRCH" }));
     childStopped = true;
   });
 });
