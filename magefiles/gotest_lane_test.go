@@ -55,21 +55,42 @@ func TestGoTestSafetyArgs(t *testing.T) {
 
 	t.Run("Should limit disabled checkptr to the modernc dependency", func(t *testing.T) {
 		t.Parallel()
-		got := goTestSafetyArgs(false, false)
-		want := []string{"-race", "-gcflags=" + moderncCheckptrFlag, "-parallel=4"}
+		got, err := goUnitTestArgs(false, false, "2", "invalid-audit-setting")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"-race", "-gcflags=" + moderncCheckptrFlag, "-parallel=4", "-p", "2", "-timeout", "30m"}
 		if !slices.Equal(got, want) {
-			t.Fatalf("goTestSafetyArgs(false, false) = %v, want %v", got, want)
+			t.Fatalf("unit test arguments = %v, want %v", got, want)
 		}
 	})
 
-	t.Run("Should serialize the uncached audit without disabling race or checkptr", func(t *testing.T) {
-		t.Parallel()
-		got := goTestSafetyArgs(true, true)
-		want := []string{"-race", "-parallel=1", "-count=1"}
-		if !slices.Equal(got, want) {
-			t.Fatalf("goTestSafetyArgs(true, true) = %v, want %v", got, want)
-		}
-	})
+	for _, tc := range []struct{ name, override, wantTimeout string }{
+		{name: "Should serialize the uncached audit without disabling race or checkptr", wantTimeout: "75m"},
+		{name: "Should override only the audit package deadline", override: " 1h20m ", wantTimeout: "1h20m"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := goUnitTestArgs(true, true, "1", tc.override)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"-race", "-parallel=1", "-count=1", "-p", "1", "-timeout", tc.wantTimeout}
+			if !slices.Equal(got, want) {
+				t.Fatalf("checkptr audit arguments = %v, want %v", got, want)
+			}
+		})
+	}
+
+	for _, timeout := range []string{"invalid", "0", "-1m"} {
+		t.Run("Should reject audit timeout "+timeout, func(t *testing.T) {
+			t.Parallel()
+			_, err := goUnitTestArgs(true, true, "1", timeout)
+			if err == nil || !strings.Contains(err.Error(), goCheckptrTimeoutEnvVar) {
+				t.Fatalf("audit timeout %q error = %v, want error naming %s", timeout, err, goCheckptrTimeoutEnvVar)
+			}
+		})
+	}
 
 	t.Run("Should bypass the SDK result cache in the audit lane", func(t *testing.T) {
 		t.Parallel()
