@@ -17,7 +17,7 @@ jobs:
     name: Go race test with full checkptr (${{ matrix.shard_index }})
     runs-on: ubuntu-latest
     # A shard can run regular packages and a separate globaldb invocation.
-    # Allow for setup and both runs around the 75-minute package limit.
+    # Allow for setup and both runs around the default 75-minute package limit.
     timeout-minutes: 110
     strategy:
       fail-fast: false
@@ -26,6 +26,7 @@ jobs:
     env:
       COMPOZY_GO_TEST_JSONFILE_DIR: /tmp/gotest-json
       COMPOZY_GO_FULL_CHECKPTR: "1"
+      COMPOZY_GO_CHECKPTR_TIMEOUT: ${{ vars.COMPOZY_GO_CHECKPTR_TIMEOUT }}
       COMPOZY_GO_TEST_UNCACHED: "1"
       COMPOZY_GO_TEST_P: "1"
       COMPOZY_GO_TEST_SHARD_INDEX: ${{ matrix.shard_index }}

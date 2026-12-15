@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Go test lane execution policy: package-parallelism cap plus ambient
@@ -24,6 +25,7 @@ const (
 	goTestShardIndexEnvVar   = "COMPOZY_GO_TEST_SHARD_INDEX"
 	goTestShardTotalEnvVar   = "COMPOZY_GO_TEST_SHARD_TOTAL"
 	goTestFullCheckptrEnvVar = "COMPOZY_GO_FULL_CHECKPTR"
+	goCheckptrTimeoutEnvVar  = "COMPOZY_GO_CHECKPTR_TIMEOUT"
 	goTestUncachedEnvVar     = "COMPOZY_GO_TEST_UNCACHED"
 	goTestJSONFileDirEnvVar  = "COMPOZY_GO_TEST_JSONFILE_DIR"
 	goSplitTestPackage       = "github.com/compozy/compozy/internal/store/globaldb"
@@ -44,14 +46,24 @@ type goUnitTestInvocation struct {
 	tests    []string
 }
 
-func goUnitTestArgs(fullCheckptr, uncached bool, packageLimit string) []string {
+func goUnitTestArgs(fullCheckptr, uncached bool, packageLimit, auditTimeout string) ([]string, error) {
 	timeout := goUnitTestTimeout
 	if fullCheckptr {
 		// The timeout covers the entire test binary. In the serial audit, the
 		// database upgrade cases alone can exceed the normal parallel budget.
-		timeout = goCheckptrTestTimeout
+		timeout = strings.TrimSpace(auditTimeout)
+		if timeout == "" {
+			timeout = goCheckptrTimeoutDefault
+		}
+		duration, err := time.ParseDuration(timeout)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", goCheckptrTimeoutEnvVar, err)
+		}
+		if duration <= 0 {
+			return nil, fmt.Errorf("%s must be a positive duration, got %q", goCheckptrTimeoutEnvVar, timeout)
+		}
 	}
-	return append(goTestSafetyArgs(fullCheckptr, uncached), "-p", packageLimit, "-timeout", timeout)
+	return append(goTestSafetyArgs(fullCheckptr, uncached), "-p", packageLimit, "-timeout", timeout), nil
 }
 
 func goTestSafetyArgs(fullCheckptr, uncached bool) []string {
