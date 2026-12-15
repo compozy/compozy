@@ -366,7 +366,12 @@ func assertSwarmCommand(t *testing.T, ctx context.Context, h *e2etest.RuntimeHar
 
 func assertSwarmFeed(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, lead string) (string, string) {
 	t.Helper()
-	db := openSwarmIntegrationDB(t, h)
+	db := openSwarmProfileDB(t, h, store.DefaultProfileID, true)
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	var swarmID, memberID, brief string
 	err := db.QueryRowContext(ctx, `SELECT s.id, m.session_id, b.text FROM swarms s
 		JOIN members m ON m.swarm_id=s.id AND m.name='api'
@@ -380,20 +385,46 @@ func assertSwarmFeed(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarnes
 
 func openSwarmIntegrationDB(t *testing.T, h *e2etest.RuntimeHarness) *sql.DB {
 	t.Helper()
-	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, store.DefaultProfileID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	filename := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(dir, "swarm.db")), RawQuery: "mode=ro"}
-	db, err := sql.Open("sqlite", filename.String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openSwarmProfileDB(t, h, store.DefaultProfileID, true)
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
 		}
 	})
+	return db
+}
+
+func openSwarmProfileDB(t *testing.T, h *e2etest.RuntimeHarness, profile string, readOnly bool) *sql.DB {
+	t.Helper()
+	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return openSwarmSQLite(t, filepath.Join(dir, "swarm.db"), readOnly)
+}
+
+func openSwarmSQLite(t *testing.T, path string, readOnly bool) *sql.DB {
+	t.Helper()
+	normalized := filepath.ToSlash(path)
+	if !strings.HasPrefix(normalized, "/") {
+		normalized = "/" + normalized
+	}
+	filename := url.URL{Scheme: "file", Path: normalized}
+	query := filename.Query()
+	query.Add("_pragma", "busy_timeout(5000)")
+	query.Add("_pragma", "foreign_keys(1)")
+	if readOnly {
+		query.Set("mode", "ro")
+	} else {
+		query.Set("mode", "rw")
+		query.Set("_txlock", "immediate")
+	}
+	filename.RawQuery = query.Encode()
+	db, err := sql.Open("sqlite", filename.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
 	return db
 }
 
