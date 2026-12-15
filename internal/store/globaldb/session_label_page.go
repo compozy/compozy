@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/store"
@@ -83,7 +84,7 @@ func labelSortColumns(sort string) string {
 
 func (f *labelFilter) matchingRows(
 	ctx context.Context,
-	tx *sql.Tx,
+	tx sessionCatalogRowQuerier,
 	q store.SessionCatalogPageQuery,
 	now string,
 ) (*sql.Rows, error) {
@@ -175,10 +176,10 @@ func (f *labelFilter) matchingRows(
  row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
  FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
  )
- SELECT '', '', '', '', 0, previous,start,total,working,needs,(SELECT json_group_object(bucket,size) FROM buckets),0
+ SELECT '', '', '', '', 0, previous,start,total,working,needs,(SELECT json_group_object(bucket,size) FROM buckets),0 AS member_order
  FROM boundary,counts
  UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',member_order FROM selected
- ORDER BY 12`
+ ORDER BY member_order`
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
 	return tx.QueryContext(ctx, statement, append([]any{string(ranks), string(live)}, args...)...)
 }
@@ -192,11 +193,27 @@ func (g *SessionRepo) pageLabels(
 		return page, err
 	}
 	defer func() { joinCleanupError(&err, rollbackTx(tx, "page labels")) }()
+	page, err = readLabelPage(ctx, tx, q, g.now())
+	if err != nil {
+		return page, err
+	}
+	return page, tx.Commit()
+}
+
+func readLabelPage(
+	ctx context.Context,
+	tx globalSQLExecutor,
+	q store.SessionCatalogPageQuery,
+	now time.Time,
+) (page store.SessionCatalogPage, err error) {
+	page.OverlayMains, err = filterLiveLabelKinds(ctx, tx, &q)
+	if err != nil {
+		return page, err
+	}
 	f, err := buildLabelFilter(ctx, tx, &q)
 	if err != nil {
 		return page, err
 	}
-	now := g.now()
 	rows, err := f.matchingRows(ctx, tx, q, store.FormatTimestamp(now))
 	if err != nil {
 		return page, fmt.Errorf("label population: %w", err)
@@ -205,11 +222,11 @@ func (g *SessionRepo) pageLabels(
 	if err != nil {
 		return page, err
 	}
-	if err = g.hydrateLabelPage(ctx, tx, ids, q, &page); err != nil {
+	if err = hydrateLabelPage(ctx, tx, ids, &page); err != nil {
 		return page, err
 	}
 	clearExpiredSessionAttaches(page.Sessions, now)
-	return page, tx.Commit()
+	return page, nil
 }
 
 func (f *labelFilter) cut(
@@ -279,7 +296,6 @@ func (f *labelFilter) cut(
 		v := f.projection(id)
 		if key := f.winners[root]; key != nil {
 			key.CreatedAt = created
-			v.Key = key
 			anchor.LabelKey = key
 		}
 		p.Members[id] = v
@@ -303,11 +319,10 @@ func (f *labelFilter) cut(
 // Keep names and other sort data out of the cursor. A changed anchor invalidates the page.
 func labelTupleDigest(tuple string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(tuple))) }
 
-func (g *SessionRepo) hydrateLabelPage(
+func hydrateLabelPage(
 	ctx context.Context,
-	tx *sql.Tx,
+	tx sessionCatalogRowQuerier,
 	ids []string,
-	q store.SessionCatalogPageQuery,
 	page *store.SessionCatalogPage,
 ) error {
 	byID := map[string]store.SessionInfo{}

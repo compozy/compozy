@@ -7904,6 +7904,11 @@ func TestSessionLabelThreads(t *testing.T) {
 			*v.Key.ValueID != urgent.ID {
 			t.Fatalf("child projection %+v", v)
 		}
+		if v := p.Labels.Members[root]; v.Key == nil || v.Key.ValueID == nil || *v.Key.ValueID != urgent.ID ||
+			v.Key.CreatedAt.IsZero() ||
+			len(v.Labels) != 1 {
+			t.Fatalf("context owner missing rank or definition %+v", v)
+		}
 		facets, err := m.CatalogFacets(ctx, q)
 		if err != nil || facets.Facets.All != 9 || len(facets.Labels.Buckets) != 3 ||
 			facets.Labels.Buckets[1].Total != 1 {

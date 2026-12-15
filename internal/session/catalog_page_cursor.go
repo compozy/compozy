@@ -67,5 +67,9 @@ func sessionListPageCursor(query ListQuery) (string, *store.SessionCatalogPositi
 		return "", nil, err
 	}
 	after, err := decodeSessionListCursor(query.Cursor, fingerprint, query.Sort)
+	if err == nil && after != nil && (query.Labels.Enabled() != (after.LabelVersion != "") ||
+		query.Labels.Enabled() && (after.LabelAnchor == "" || (query.Sort == "label") != (after.LabelKey != nil))) {
+		return "", nil, ErrListCursorInvalid
+	}
 	return fingerprint, after, err
 }

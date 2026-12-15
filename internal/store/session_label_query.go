@@ -68,8 +68,8 @@ type LabelPage struct {
 	Eligible       map[string]bool
 }
 type LabelLiveRow struct {
-	ID, Workspace, Profile, Parent, Kind, Badge string
-	Match, Blocked, ChildOnly                   bool
-	Created, Primary, Secondary, Title          string
-	Band                                        int
+	ID, Workspace, Profile, Parent, Kind, Badge, CatalogKind string
+	Match, Blocked, ChildOnly                                bool
+	Created, Primary, Secondary, Title                       string
+	Band                                                     int
 }

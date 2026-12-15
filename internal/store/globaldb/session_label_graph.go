@@ -46,7 +46,7 @@ func readLabelGraph(
  COALESCE((SELECT child_session_id FROM session_replacements WHERE source_session_id=sessions.id),''),
  COALESCE((SELECT revision FROM session_label_state WHERE session_id=sessions.id),0),0,
  session_type='triage' OR NOT (`+sessionSideVisible+`) OR NOT `+sessionCatalogVisibleMove+` OR `+sessionCatalogVerdictOnlyExpression+`
- OR COALESCE(spawn_role,'')='auto-title', COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, where)
+ OR lower(trim(COALESCE(spawn_role,'')))='auto-title', COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, where)
 	receipts := store.AppendWhere(
 		`SELECT child_session_id,workspace_id,profile_id,source_session_id,kind,'',0,1,0,0 FROM session_derivations`,
 		append(where, "kind='continue' AND child_deleted_at IS NOT NULL"),

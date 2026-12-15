@@ -242,6 +242,13 @@ func sessionListSort(flags sessionListFlags, badges []session.Badge) string {
 }
 
 func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]session.Badge, error) {
+	if err := flags.labels.Normalize(
+		strings.TrimSpace(flags.sortKey),
+		store.ReadScope{},
+		store.SessionPinnedFilter(flags.pinned),
+	); err != nil {
+		return nil, withCommandExitCode(2, err)
+	}
 	if err := flags.validateFacets(cmd); err != nil {
 		return nil, err
 	}
@@ -301,7 +308,8 @@ func sessionListHasRowFilters(flags sessionListFlags) bool {
 		strings.TrimSpace(flags.worktreeFilter) != "" || strings.TrimSpace(flags.stateFilter) != "" ||
 		strings.TrimSpace(flags.typeFilter) != "" || strings.TrimSpace(flags.agentFilter) != "" ||
 		strings.TrimSpace(flags.parentFilter) != "" || strings.TrimSpace(flags.rootFilter) != "" ||
-		strings.TrimSpace(flags.search) != "" || flags.resumable || flags.attention ||
+		strings.TrimSpace(flags.search) != "" || flags.resumable ||
+		flags.attention ||
 		len(flags.badgeFilters) > 0 ||
 		flags.archived ||
 		flags.includeArchived ||
