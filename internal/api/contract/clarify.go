@@ -14,9 +14,9 @@ type ClarificationAnswerRequest struct {
 	Text        string                              `json:"text,omitempty"`
 }
 
-// ClarificationAnswerPayload retains the original answer fields on both transports.
+// ClarifyAnswer retains the original answer fields on both transports.
 // Older clients only know choice, text and fallback. Pending IDs belong to asks.
-type ClarificationAnswerPayload struct {
+type ClarifyAnswer struct {
 	Choice         *int                         `json:"choice"`
 	Text           string                       `json:"text"`
 	Fallback       bool                         `json:"fallback"`
@@ -28,9 +28,9 @@ type ClarificationAnswerPayload struct {
 	ResolvedAnswer string                       `json:"resolved_answer,omitempty"`
 }
 
-// ClarificationAnswerPayloadFromDomain projects the broker result onto the public answer endpoint.
-func ClarificationAnswerPayloadFromDomain(result toolspkg.ClarifyAnswerResult) ClarificationAnswerPayload {
-	return ClarificationAnswerPayload{
+// ClarifyAnswerFromDomain projects the broker result onto the public answer endpoint.
+func ClarifyAnswerFromDomain(result toolspkg.ClarifyAnswerResult) ClarifyAnswer {
+	return ClarifyAnswer{
 		Choice: result.Choice, Text: result.Text, Fallback: result.Fallback, Answers: result.Answers,
 		Canceled: result.Canceled, Outcome: result.Outcome, InteractionID: result.InteractionID,
 		RequestID: result.RequestID, ResolvedAnswer: result.ResolvedAnswer,

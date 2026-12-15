@@ -86,7 +86,7 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 			input := compozycontract.ClarificationAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{
 				{ChoiceIndex: new(1)}, {Text: "main"},
 			}}
-			var response compozycontract.ClarificationAnswerPayload
+			var response compozycontract.ClarifyAnswer
 			if err := harness.UDSJSON(ctx, http.MethodPost, path, input, &response); err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +142,7 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 			t.Fatalf("optional request = %#v", items)
 		}
 		path := "/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/sessions/" + url.PathEscape(target.ID)
-		var response compozycontract.ClarificationAnswerPayload
+		var response compozycontract.ClarifyAnswer
 		input := compozycontract.ClarificationAnswerRequest{Text: "main"}
 		endpoint := path + "/clarifications/" + url.PathEscape(result.PendingRequestID) + "/answer"
 		if err := harness.HTTPJSON(ctx, http.MethodPost, endpoint, input, &response); err != nil {
@@ -202,7 +202,7 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		waitForAttentionStatus(t, ctx, harness, target.ID, session.BadgeWaitingForInput)
 		awaitAttentionCatalogObservation(t, ctx, catalog)
 
-		var answer compozycontract.ClarificationAnswerPayload
+		var answer compozycontract.ClarifyAnswer
 		if err := harness.CLI.RunJSONInDir(
 			ctx,
 			harness.WorkspaceRoot,
@@ -345,7 +345,7 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		if !strings.Contains(stdout, "waiting-for-input") {
 			t.Fatalf("CLI session wait(state reached) output = %q", stdout)
 		}
-		var answer compozycontract.ClarificationAnswerPayload
+		var answer compozycontract.ClarifyAnswer
 		if err := harness.CLI.RunJSONInDir(
 			ctx,
 			harness.WorkspaceRoot,
@@ -619,7 +619,7 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		cancelAttentionPrompt(t, ctx, harness, caller.ID)
 		awaitAttentionPromptTermination(t, ctx, prompt)
 
-		var answer compozycontract.ClarificationAnswerPayload
+		var answer compozycontract.ClarifyAnswer
 		if err := harness.CLI.RunJSONInDir(
 			ctx,
 			harness.WorkspaceRoot,
@@ -692,9 +692,9 @@ func testAttentionClarificationContinuation(t *testing.T, fullQueue bool) {
 		return sessionPath + "/clarifications/" + url.PathEscape(requestID) + "/answer"
 	}
 
-	answer := func(choice int, requestID string) compozycontract.ClarificationAnswerPayload {
+	answer := func(choice int, requestID string) compozycontract.ClarifyAnswer {
 		t.Helper()
-		var result compozycontract.ClarificationAnswerPayload
+		var result compozycontract.ClarifyAnswer
 		input := compozycontract.ClarificationAnswerRequest{ChoiceIndex: new(choice)}
 		if err := harness.HTTPJSON(ctx, http.MethodPost, answerPath(requestID), input, &result); err != nil {
 			t.Fatalf("answer clarification %q: %v", requestID, err)

@@ -81,7 +81,7 @@ func (h *BaseHandlers) AnswerSessionClarification(c *gin.Context) {
 		h.respondError(c, statusForClarifyError(err), err)
 		return
 	}
-	c.JSON(http.StatusOK, contract.ClarificationAnswerPayloadFromDomain(answer))
+	c.JSON(http.StatusOK, contract.ClarifyAnswerFromDomain(answer))
 }
 
 func statusForClarifyError(err error) int {

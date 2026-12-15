@@ -72,7 +72,7 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 				answer.Body.String(),
 			)
 		}
-		var answerPayload contract.ClarificationAnswerPayload
+		var answerPayload contract.ClarifyAnswer
 		if err := json.Unmarshal(answer.Body.Bytes(), &answerPayload); err != nil {
 			t.Fatalf("decode answer response error = %v", err)
 		}

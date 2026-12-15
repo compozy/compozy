@@ -10,7 +10,7 @@ import (
 )
 
 // AnswerSessionClarification Answer or cancel a live session questionnaire
-func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSessionClarificationParams, body ClarificationAnswerRequest) (*ClarificationAnswerPayload, error) {
+func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSessionClarificationParams, body ClarificationAnswerRequest) (*ClarifyAnswer, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
@@ -22,7 +22,7 @@ func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSe
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out ClarificationAnswerPayload
+	var out ClarifyAnswer
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
