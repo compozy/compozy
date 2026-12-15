@@ -1450,7 +1450,7 @@ func testLostNoticeAcrossCompletion(t *testing.T) {
 		{"lead reassignment", "@api review", roleLead, "feed #2, #4, api reported done at #3, assignment reopened"},
 		{"completion before the only lost wake", "Note", roleLead, "feed #4"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run("Should handle "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			c, id, host := messageFixture(t, "api", "docs")
 			ctx, at := t.Context(), time.Unix(500, 0)
