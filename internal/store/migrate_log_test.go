@@ -83,6 +83,29 @@ func TestApplyMigrationLogging(t *testing.T) {
 		}
 	})
 
+	t.Run("Should emit applied attributes on an at-head fast-path reopen", func(t *testing.T) {
+		ctx := testutil.Context(t)
+		db := openEngineTestDB(t, "log-applied-reopen.db")
+		stream := fixtureMigrationStream("goose_db_version_global", "testdata/migrations/happy")
+		if err := Apply(ctx, db, stream); err != nil {
+			t.Fatalf("Apply(initial) error = %v", err)
+		}
+		handler := installMigrationLogCapture(t)
+		if err := Apply(ctx, db, stream); err != nil {
+			t.Fatalf("Apply(reopen) error = %v", err)
+		}
+		record, ok := handler.find("store.migrations.applied")
+		if !ok {
+			t.Fatal("store.migrations.applied log not found on fast-path reopen")
+		}
+		assertMigrationLogAttr(t, record, "stream", stream.Name)
+		assertMigrationLogAttr(t, record, "version", int64(2))
+		assertMigrationLogAttr(t, record, "applied_count", int64(2))
+		if _, ok := record.attrs["duration_ms"]; !ok {
+			t.Fatalf("duration_ms missing from %#v", record.attrs)
+		}
+	})
+
 	t.Run("Should emit legacy refusal attributes", func(t *testing.T) {
 		handler := installMigrationLogCapture(t)
 		db := openEngineTestDB(t, "log-legacy.db")
