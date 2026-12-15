@@ -30,10 +30,17 @@ func (m *Manager) ListSelections(ctx context.Context) ([]Selection, error) {
 //
 // The default profile owns no layer and an archived remembered choice falls back to it, so
 // both answer with an empty name. Callers that load config layers skip WithProfile then.
+//
+// The read side of nameMu is held for the whole lookup, so the name this answers with is the
+// name whose directory the caller will read. A rename takes the write side across the database
+// update and the filesystem move, so no read observes the window where the database carries
+// the new name while the layer still lives under the previous directory name.
 func (m *Manager) ActiveProfileName(ctx context.Context) (string, error) {
 	if ctx == nil {
 		return "", errors.New("profile: active profile context is required")
 	}
+	m.nameMu.RLock()
+	defer m.nameMu.RUnlock()
 	remembered, found, err := m.rememberedSelection(ctx, Lens{Kind: SelectionLensGlobal})
 	if err != nil {
 		return "", err

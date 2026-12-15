@@ -43,6 +43,15 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   an interrupted rename keeps it under the previous directory name. The reservation gate for
   new work is unchanged: `Resolve` still rejects a reserved profile for session and agent
   ownership. No SQLite shape, secret, or workspace-boundary change.
+- **Rename window (profile-runtime rename name lock):** the remembered profile's name and the
+  directory that carries its config layer now move together. The name lookup takes the read side
+  of a read-write lock, and a rename takes the write side across the database update and the
+  filesystem move, so no read observes the new name while the layer still lives under the previous
+  directory name. A config load whose profile layer directory is absent is never cached and never
+  served from the cache: that view is indistinguishable from a profile that declares nothing, so
+  caching it would keep serving the global settings after the rename completed. A profile whose
+  directory exists keeps its cached view, so the cache still serves the profile's layer without
+  rereading it. No SQLite shape, secret, or workspace-boundary change.
 - **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
   profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
   records the redaction, skills-isolation and cancellation additions; no route, flag or payload
@@ -69,6 +78,13 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   operation stays for the later recovery; `internal/daemon/boot_profile_layer_test.go` proves the
   boot applies the layer after settling the interrupted rename, keeps the layer on a reserved
   profile, and still fails the boot on a genuine resolution failure.
+- **Rename window (profile-runtime rename name lock):** `internal/profile/rename_name_lock_test.go`
+  proves a rename holds the name write lock across the database update and the directory move,
+  that a concurrent reader waits for it instead of answering with the new name early, that
+  parallel readers stay parallel, and that the rename never deadlocks against a reader.
+  `internal/config/profile_layer_cache_test.go` proves a load whose profile layer directory is
+  absent never enters the cache and never serves the empty view, that a present profile layer
+  stays cached, and that a removed profile layer stops being served.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 

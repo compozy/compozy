@@ -53,11 +53,11 @@ func workspaceConfigFile(root string) string {
 }
 
 func profileConfigFile(homePaths HomePaths, profileName string) string {
-	return filepath.Join(homePaths.ProfilesDir, strings.TrimSpace(profileName), ConfigName)
+	return filepath.Join(ProfileLayerDirectory(homePaths, profileName), ConfigName)
 }
 
 func profileMCPJSONFile(homePaths HomePaths, profileName string) string {
-	return filepath.Join(homePaths.ProfilesDir, strings.TrimSpace(profileName), MCPJSONName)
+	return filepath.Join(ProfileLayerDirectory(homePaths, profileName), MCPJSONName)
 }
 
 func workspaceProfileConfigFile(root string, profileName string) string {

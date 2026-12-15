@@ -112,6 +112,21 @@ type configLoadCacheKey struct {
 	skipDotEnv                bool
 }
 
+// servesProfileLayer reports whether the key names a profile whose config layer must exist.
+//
+// A profile layer lives in the profile's directory. When that directory is absent the load
+// produces the global-only view, which is indistinguishable from a profile that declares
+// nothing — so the cache must neither store nor serve it. Otherwise a read that lands in the
+// window between a rename's database update and its filesystem move would keep serving the
+// global settings after the rename completed.
+func (k configLoadCacheKey) servesProfileLayer() bool {
+	trimmed := strings.TrimSpace(k.profileName)
+	if trimmed == "" {
+		return true
+	}
+	return ProfileLayerPresent(k.homePaths, trimmed)
+}
+
 type configLoadCacheEntry struct {
 	files       []cachedFileState
 	envObserved []observedEnvVar
@@ -151,6 +166,9 @@ func (c *configLoadCache) get(key configLoadCacheKey) (Config, bool) {
 	if entry == nil || !entry.matches() {
 		return Config{}, false
 	}
+	if !key.servesProfileLayer() {
+		return Config{}, false
+	}
 	entry.accessSeq.Store(c.seq.Add(1))
 	return CloneConfig(&entry.cfg), true
 }
@@ -160,6 +178,9 @@ func (c *configLoadCache) getSkills(key configLoadCacheKey) (SkillsConfig, bool)
 	entry := c.entries[key]
 	c.mu.RUnlock()
 	if entry == nil || !entry.matches() {
+		return SkillsConfig{}, false
+	}
+	if !key.servesProfileLayer() {
 		return SkillsConfig{}, false
 	}
 	entry.accessSeq.Store(c.seq.Add(1))
@@ -248,6 +269,14 @@ func captureConfigLoadFiles(
 	paths = append(paths, homePaths.ConfigFile, globalMCPJSONFile(homePaths))
 	trimmedProfile := strings.TrimSpace(profileName)
 	if trimmedProfile != "" {
+		// A profile whose layer directory does not exist owns no layer to apply. That is a
+		// transient state — a rename updates the database before it moves the directory — and
+		// the view it produces looks exactly like a profile that declares nothing. Caching
+		// that view would keep serving the global settings after the rename completed, so a
+		// load in that window stays uncacheable and the next read resolves the real layer.
+		if !ProfileLayerPresent(homePaths, trimmedProfile) {
+			return nil, false
+		}
 		paths = append(
 			paths,
 			profileConfigFile(homePaths, trimmedProfile),

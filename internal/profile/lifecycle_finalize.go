@@ -51,7 +51,53 @@ func (m *Manager) Recover(ctx context.Context) error {
 	return m.pruneDoneOperations(ctx, lifecycleOperationRetentionLimit)
 }
 
+// finalizeOperation runs the journaled steps of one operation.
+//
+// A rename moves the profile's directory, and that directory carries the profile's config
+// layer. The database name and the directory must move together, so a rename runs under the
+// name write lock: a reader that resolves the remembered profile never observes the new name
+// while the layer still lives under the previous directory name.
+//
+// A caller that already holds the name write lock — the rename path, which updates the
+// database name before it runs the journaled steps — calls finalizeOperationSteps directly.
 func (m *Manager) finalizeOperation(ctx context.Context, opID string, recovered bool) error {
+	kind, err := m.operationKind(ctx, opID)
+	if err != nil {
+		return err
+	}
+	if kind != opKindRename {
+		return m.finalizeOperationSteps(ctx, opID, recovered)
+	}
+	m.nameMu.Lock()
+	defer m.nameMu.Unlock()
+	return m.finalizeOperationSteps(ctx, opID, recovered)
+}
+
+// operationKind reads the kind of one lifecycle operation.
+func (m *Manager) operationKind(ctx context.Context, opID string) (string, error) {
+	var kind string
+	err := m.store.ReadDB().QueryRowContext(
+		ctx,
+		`SELECT kind FROM profile_lifecycle_ops WHERE id = ?`,
+		opID,
+	).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", domainError(
+			"profile_op_not_found",
+			"profile lifecycle operation was not found",
+			"run compozy profile ops",
+			ErrNotFound,
+		)
+	}
+	if err != nil {
+		return "", fmt.Errorf("profile: read lifecycle operation %q: %w", opID, err)
+	}
+	return kind, nil
+}
+
+// finalizeOperationSteps runs the journaled steps of one operation. The caller holds the name
+// write lock when the operation is a rename.
+func (m *Manager) finalizeOperationSteps(ctx context.Context, opID string, recovered bool) error {
 	if err := m.write(ctx, "begin profile lifecycle finalization", func(exec globaldb.ProfileWriteExecutor) error {
 		result, err := exec.ExecContext(
 			ctx,

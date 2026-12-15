@@ -66,6 +66,12 @@ type Manager struct {
 	selections    *selectionStore
 	vaultRefs     *vault.ProfileRefRewriter
 	opMu          sync.Mutex
+	// nameMu coordinates the remembered profile's name with the directory a rename moves.
+	// The profile's config layer lives in that directory, so a read that saw the new name
+	// before the move would read an empty layer and keep it. The name lookup takes the read
+	// side, so concurrent reads stay parallel, and a rename takes the write side across the
+	// database update and the move, so no read observes the window between them.
+	nameMu sync.RWMutex
 }
 
 type Option func(*Manager) error

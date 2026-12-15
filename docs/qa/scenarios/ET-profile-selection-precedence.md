@@ -105,3 +105,14 @@ profile still cannot own new sessions or agents — and a profile that is genuin
 still fails the boot instead of falling back to the global layer. Automated coverage lives in
 `internal/profile/remembered_profile_test.go` and `internal/daemon/boot_profile_layer_test.go`;
 the live walk of this addition remains owned by the next QA cycle.
+
+QA impact 2026-12-15 (profile-runtime rename name lock): a rename moves the profile directory
+that carries the profile's config layer. The remembered profile's name and that directory now move
+together: the name lookup takes the read side of a read-write lock and a rename takes the write
+side across the database update and the filesystem move. A concurrent config read that lands in
+the window between those two moments must not keep the empty view it sees, because that view is
+indistinguishable from a profile that declares nothing — the read would keep serving the global
+settings after the rename completed. A load whose profile layer directory is absent is therefore
+never cached and never served from the cache. Automated coverage lives in
+`internal/profile/rename_name_lock_test.go` and `internal/config/profile_layer_cache_test.go`; the
+live walk of this addition remains owned by the next QA cycle.
