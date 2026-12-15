@@ -16,12 +16,14 @@ import {
   PinOff,
   RotateCcw,
   Square,
+  Tag,
   Trash2,
   Undo2,
   UserRound,
 } from "@compozy/ui/icons";
 import type { SessionPayload } from "@/systems/session/types";
 import { batchSkipReason } from "@/systems/session/lib/session-batch-eligibility";
+import { isSessionLabelOwner } from "@/systems/session/lib/session-labels-model";
 import { sessionCanMakeTopLevel } from "@/systems/session/lib/session-reparent";
 
 /** Labels, icons and batch eligibility have one owner for row and selection menus. */
@@ -44,6 +46,12 @@ export const SESSION_MENU_ACTIONS = {
   "same-setup": { label: "New session with same setup", icon: MessageSquarePlus },
   pin: { label: "Pin to top", icon: Pin },
   unpin: { label: "Unpin", icon: PinOff },
+  labels: {
+    label: "Labels…",
+    batchLabel: "Labels…",
+    icon: Tag,
+    eligible: isSessionLabelOwner,
+  },
   "move-to-profile": { label: "Move to profile", icon: UserRound },
   "move-to-computer": { label: "Continue on another computer…", icon: MonitorUp },
   "move-under": { label: "Move under…", icon: CornerDownRight },

@@ -8,6 +8,7 @@ import { ListFilter, MessagesSquare } from "@compozy/ui/icons";
 import { Button, Empty, Filters, FiltersWithSearch, Icon, cn, type Filter } from "@compozy/ui";
 
 import { useSessionListViewFilter } from "../../hooks/use-session-list-view-filter";
+import { activeLabelFilterCount, hasActiveLabelFilters } from "../../lib/session-labels-view-state";
 import {
   DEFAULT_SESSION_LIST_FILTERS,
   sessionListFilterChips,
@@ -15,6 +16,7 @@ import {
   sessionListFiltersFromChips,
   type SessionListFilterState,
 } from "../../lib/session-list-filter";
+import { SessionLabelFilterChips } from "../session-labels/session-label-filter";
 import {
   sessionListFilterFields,
   type SessionListFilterFieldSources,
@@ -36,10 +38,12 @@ export function SessionListFilterButton({
   onChange,
   agents,
   projects,
+  labels,
   testIdPrefix,
 }: SessionListFilterProps) {
-  const fields = sessionListFilterFields({ agents, projects });
-  const count = sessionListFilterCount(filters);
+  const fields = sessionListFilterFields({ agents, projects, labels });
+  const count =
+    sessionListFilterCount(filters) + (labels ? activeLabelFilterCount(labels.view) : 0);
   return (
     <FiltersWithSearch<string>
       allowMultiple={false}
@@ -83,28 +87,45 @@ export function SessionListFilterChips({
   onChange,
   agents,
   projects,
+  labels,
   testIdPrefix,
 }: SessionListFilterProps) {
-  if (sessionListFilterChips(filters).length === 0) return null;
-  const fields = sessionListFilterFields({ agents, projects });
+  const baseChips = sessionListFilterChips(filters);
+  const hasLabels = labels ? hasActiveLabelFilters(labels.view) : false;
+  if (baseChips.length === 0 && !hasLabels) return null;
+  const fields = sessionListFilterFields({ agents, projects, labels });
   return (
     <div
       className="flex flex-wrap items-center gap-1 px-3 pb-2"
       data-testid={`${testIdPrefix}-filter-chips`}
     >
-      <Filters<string>
-        allowMultiple={false}
-        className="contents"
-        fields={fields}
-        filters={chipsOf(filters)}
-        onChange={chips => onChange(sessionListFiltersFromChips(chips))}
-        showMenu={false}
-        size="xs"
-      />
+      {baseChips.length > 0 ? (
+        <Filters<string>
+          allowMultiple={false}
+          className="contents"
+          fields={fields}
+          filters={chipsOf(filters)}
+          onChange={chips => onChange(sessionListFiltersFromChips(chips))}
+          showMenu={false}
+          size="xs"
+        />
+      ) : null}
+      {labels && hasLabels ? (
+        <SessionLabelFilterChips
+          view={labels.view}
+          facets={labels.facets}
+          multiSource={labels.multiSource}
+          hasLeadingChips={baseChips.length > 0}
+          onChange={labels.onChange}
+        />
+      ) : null}
       <Button
         className="h-(--height-pill-group-segment-sm) px-1.5 text-micro text-subtle"
         data-testid={`${testIdPrefix}-filter-clear`}
-        onClick={() => onChange(DEFAULT_SESSION_LIST_FILTERS)}
+        onClick={() => {
+          onChange(DEFAULT_SESSION_LIST_FILTERS);
+          labels?.onClear();
+        }}
         size="xs"
         type="button"
         variant="quiet"

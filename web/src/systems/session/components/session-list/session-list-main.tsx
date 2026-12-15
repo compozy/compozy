@@ -60,7 +60,10 @@ export function SessionListMain({
   if (filterMatchesNothing) {
     return (
       <SessionListFilterEmpty
-        onClear={() => view.setListFilters(DEFAULT_SESSION_LIST_FILTERS)}
+        onClear={() => {
+          view.setListFilters(DEFAULT_SESSION_LIST_FILTERS);
+          view.clearLabelFilters?.();
+        }}
         testIdPrefix={testIdPrefix}
       />
     );

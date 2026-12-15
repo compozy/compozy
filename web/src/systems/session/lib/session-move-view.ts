@@ -104,6 +104,7 @@ export type SessionMoveNote =
   | { kind: "clone"; originUrl: string; path: string }
   | { kind: "pull-request"; label: string }
   | { kind: "monitors-cancelled"; count: number }
+  | { kind: "labels-stay" }
   | { kind: "after-turn" };
 
 export type SessionMoveNoteTone = "neutral" | "warning";
@@ -134,6 +135,8 @@ export function sessionMoveNoteText(note: SessionMoveNote, source: string, targe
       return `${note.label} is watched again on ${target}.`;
     case "monitors-cancelled":
       return `${note.count} monitors are cancelled. The agent is told.`;
+    case "labels-stay":
+      return `Labels stay on ${source}.`;
     case "after-turn":
       return "The agent is working. The session moves after this turn.";
   }

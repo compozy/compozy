@@ -94,11 +94,11 @@ export interface SessionListRowProps {
   descendantsRunning?: boolean;
   /** A folded annotated branch below needs you or failed: the leading mark escalates (US-018). */
   descendantsEscalation?: SessionDescendantsEscalation | null;
+  /** Optional control in the space left after the identity and runtime text (e.g. labels or parent link). */
+  modelAccessory?: ReactNode;
 }
 
 export interface SessionListRowViewProps extends SessionListRowProps {
-  /** Optional control in the space left after the identity and runtime text. */
-  modelAccessory?: ReactNode;
   /** The live runtime label the provider mark and meta line read. */
   runtime: SessionRuntimeLabel;
   /** Session-entry intent preload on the row target. */

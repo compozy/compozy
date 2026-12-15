@@ -60,6 +60,12 @@ import {
   workspaceLayoutOptions,
 } from "../session-catalog-options";
 import { sessionKeys } from "../query-keys";
+import {
+  sessionArchivedLabelsOptions,
+  sessionLabelCatalogOptions,
+  sessionRootLabelsOptions,
+} from "../session-labels-query-options";
+import { normalizeSessionListFilters } from "../session-list-query";
 import { sessionProcessesOptions } from "../session-processes-query-options";
 import {
   createSessionLiveQueryInvalidator,
@@ -1062,5 +1068,49 @@ describe("session detail cache deduplication, delta coalescing, bounds, and memo
       },
     ];
     expect(indexTranscriptSequences(entries)).toBe(indexTranscriptSequences(entries));
+  });
+
+  // UT-003: Distinct base identities only for stable label query inputs; preserve label_sort_order
+  // sequence without sorting; cursor stays outside the base key.
+  it("Should key label catalogs, root labels, and label list queries by owner, bucket, order, and revision without sorting label_sort_order (UT-003)", () => {
+    const localDefault = sessionLabelCatalogOptions("default", "local").queryKey;
+    const localWork = sessionLabelCatalogOptions("work", "local").queryKey;
+    const remoteDefault = sessionLabelCatalogOptions("default", "cmp_omarchy").queryKey;
+    const archivedDefault = sessionArchivedLabelsOptions("default", "local").queryKey;
+    expect(localDefault).not.toEqual(localWork);
+    expect(localDefault).not.toEqual(remoteDefault);
+    expect(localDefault).not.toEqual(archivedDefault);
+
+    const rootA = sessionRootLabelsOptions(
+      { workspaceId: "ws-1", sessionId: "s-1", profile: "default" },
+      "local"
+    ).queryKey;
+    const rootB = sessionRootLabelsOptions(
+      { workspaceId: "ws-1", sessionId: "s-1", profile: "default" },
+      "cmp_omarchy"
+    ).queryKey;
+    expect(rootA).not.toEqual(rootB);
+
+    const orderAB = normalizeSessionListFilters({
+      label_sort_group: "g-prio",
+      label_sort_order: ["l-urgent", "l-high"],
+      label_catalog_revision: "c2",
+      label_group_by: "g-prio",
+      label_bucket: "l-urgent",
+      label_view: "threads",
+    });
+    const orderBA = normalizeSessionListFilters({
+      label_sort_group: "g-prio",
+      label_sort_order: ["l-high", "l-urgent"],
+      label_catalog_revision: "c2",
+      label_group_by: "g-prio",
+      label_bucket: "l-urgent",
+      label_view: "threads",
+    });
+    const otherBucket = normalizeSessionListFilters({ ...orderAB, label_bucket: "none" });
+    expect(orderAB.label_sort_order).toEqual(["l-urgent", "l-high"]);
+    expect(orderBA.label_sort_order).toEqual(["l-high", "l-urgent"]);
+    expect(sessionKeys.list(orderAB)).not.toEqual(sessionKeys.list(orderBA));
+    expect(sessionKeys.list(orderAB)).not.toEqual(sessionKeys.list(otherBucket));
   });
 });

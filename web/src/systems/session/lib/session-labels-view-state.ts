@@ -173,6 +173,13 @@ export function sessionLabelViewKey(computerScope: string, profileLens: string):
 }
 
 /** Fold key inside `labelViews[key].folds`, qualified by axis, group ref and bucket. */
+export function activeLabelFilterCount(view: SessionLabelViewState): number {
+  return (
+    view.include.length + view.exclude.length + view.withoutGroups.length + (view.unlabeled ? 1 : 0)
+  );
+}
+
+/** Fold key inside `labelViews[key].folds`, qualified by axis, group ref and bucket. */
 export function sessionLabelFoldKey(
   axis: "list" | "board-column" | "board-lane",
   groupRef: Pick<SessionLabelRef, "computerId" | "profileId" | "id">,

@@ -358,6 +358,7 @@ function SessionLabelPickerList({
                         size="xs"
                         variant="quiet"
                         className="ml-auto"
+                        aria-label={`Clear ${section.name}`}
                         disabled={picker.mutations.isPending}
                         onClick={() =>
                           picker.handleToggle(selectedInGroup.map(label => ({ label, add: false })))
