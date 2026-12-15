@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   Button,
   Empty,
@@ -12,6 +13,7 @@ import {
 import { Archive, Layers, Plus, Tag } from "@compozy/ui/icons";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { computerCanOperateSessions } from "@/systems/computers";
 import { SettingsPageFrame } from "@/systems/settings/components/settings-page-frame";
 import { SettingsGroupSkeleton } from "@/systems/settings/components/settings-page-skeleton";
 
@@ -59,6 +61,36 @@ function SessionLabelSettingsContent({
 }: SessionLabelSettingsProps) {
   const vm = useSessionLabelSettings({ initialComputerId, initialProfile });
   const sections: Array<SessionLabelGroupPayload | null> = [...vm.catalog.groups, null];
+  const selectedRemote = vm.remoteComputers.find(computer => computer.id === vm.selectedComputer);
+  const remoteDenied =
+    vm.selectedComputer !== LOCAL_COMPUTER_ID &&
+    selectedRemote !== undefined &&
+    (selectedRemote.diagnosis?.code === "device_revoked" ||
+      selectedRemote.status === "needs_attention" ||
+      (selectedRemote.status === "connected" &&
+        !computerCanOperateSessions(selectedRemote.scopes, false)));
+  const denied = vm.catalog.forbidden || remoteDenied;
+  const showOfflineBanner = vm.isRemoteOffline && !denied;
+  const effectiveReadonly = vm.readonly || denied;
+
+  const wasUnavailableRef = useRef<{ computerId: ComputerId; unavailable: boolean }>({
+    computerId: vm.selectedComputer,
+    unavailable: showOfflineBanner || denied,
+  });
+  const refetchCatalog = vm.catalog.refetch;
+  useEffect(() => {
+    const unavailable = showOfflineBanner || denied;
+    const prev = wasUnavailableRef.current;
+    if (
+      prev.computerId === vm.selectedComputer &&
+      prev.unavailable &&
+      !unavailable &&
+      vm.selectedComputer !== LOCAL_COMPUTER_ID
+    ) {
+      void refetchCatalog();
+    }
+    wasUnavailableRef.current = { computerId: vm.selectedComputer, unavailable };
+  }, [denied, refetchCatalog, showOfflineBanner, vm.selectedComputer]);
 
   return (
     <SettingsPageFrame slug="labels" width="form">
@@ -70,6 +102,9 @@ function SessionLabelSettingsContent({
           onChange={event => vm.selectOwnerComputer(event.target.value)}
         >
           <option value={LOCAL_COMPUTER_ID}>This computer</option>
+          {vm.selectedComputer !== LOCAL_COMPUTER_ID && !selectedRemote ? (
+            <option value={vm.selectedComputer}>{vm.computerName}</option>
+          ) : null}
           {vm.remoteComputers.map(computer => (
             <option key={computer.id} value={computer.id}>
               {computer.name}
@@ -94,7 +129,7 @@ function SessionLabelSettingsContent({
           Labels are shared across projects in this profile. Each computer has its own labels.
         </HelpTip>
 
-        {!vm.readonly && !vm.catalog.error && !vm.catalog.isLoading ? (
+        {!effectiveReadonly && !vm.catalog.error && !vm.catalog.isLoading ? (
           <div className="ml-auto flex items-center gap-2">
             <Button
               variant="outline"
@@ -119,7 +154,7 @@ function SessionLabelSettingsContent({
         ) : null}
       </div>
 
-      {vm.isRemoteOffline ? (
+      {showOfflineBanner ? (
         <div
           role="status"
           className="rounded-md bg-surface-2 px-3 py-2 text-small-body text-subtle"
@@ -128,7 +163,13 @@ function SessionLabelSettingsContent({
         </div>
       ) : null}
 
-      <SessionLabelSettingsBody vm={vm} sections={sections} onOpenSession={onOpenSession} />
+      <SessionLabelSettingsBody
+        vm={vm}
+        sections={sections}
+        denied={denied}
+        effectiveReadonly={effectiveReadonly}
+        onOpenSession={onOpenSession}
+      />
     </SettingsPageFrame>
   );
 }
@@ -136,10 +177,14 @@ function SessionLabelSettingsContent({
 function SessionLabelSettingsBody({
   vm,
   sections,
+  denied,
+  effectiveReadonly,
   onOpenSession,
 }: {
   vm: ReturnType<typeof useSessionLabelSettings>;
   sections: readonly (SessionLabelGroupPayload | null)[];
+  denied: boolean;
+  effectiveReadonly: boolean;
   onOpenSession?: (sessionId: string, owner: { computerId: ComputerId; profile: string }) => void;
 }) {
   if (vm.catalog.unsupported) {
@@ -152,7 +197,7 @@ function SessionLabelSettingsBody({
       />
     );
   }
-  if (vm.catalog.forbidden) {
+  if (denied) {
     return (
       <Empty
         icon={Tag}
@@ -274,7 +319,7 @@ function SessionLabelSettingsBody({
           }
         />
       ) : (
-        <div className={cn("flex flex-col gap-4", vm.readonly && "opacity-80")}>
+        <div className={cn("flex flex-col gap-4", effectiveReadonly && "opacity-80")}>
           {sections.map((group, index) => {
             const groupKey = group?.id ?? "ungrouped";
             const sectionLabels = vm.displayedLabels.filter(
@@ -289,7 +334,7 @@ function SessionLabelSettingsBody({
                 labels={sectionLabels}
                 archivedView={vm.archivedView}
                 searching={Boolean(vm.normalizedQuery)}
-                readonly={vm.readonly}
+                readonly={effectiveReadonly}
                 saving={vm.catalog.isEditing}
                 stale={vm.stale}
                 collapsed={vm.foldedSet.has(groupKey)}
@@ -359,7 +404,7 @@ function SessionLabelSettingsBody({
         labels={[...vm.catalog.labels, ...vm.catalog.archivedLabels]}
         computerName={vm.computerName}
         profileName={vm.selectedProfile}
-        readonly={vm.readonly}
+        readonly={effectiveReadonly}
         saving={vm.catalog.isEditing}
         stale={vm.stale}
         error={vm.error}
