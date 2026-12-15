@@ -27,7 +27,11 @@ var sseBufferPool = sync.Pool{
 }
 
 func acquireSSEBuffer(minCap int) *[]byte {
-	bufPtr := sseBufferPool.Get().(*[]byte)
+	bufPtr, ok := sseBufferPool.Get().(*[]byte)
+	if !ok || bufPtr == nil {
+		buf := make([]byte, 0, max(defaultSSEBufferCap, minCap))
+		return &buf
+	}
 	buf := (*bufPtr)[:0]
 	if cap(buf) < minCap {
 		buf = make([]byte, 0, minCap)

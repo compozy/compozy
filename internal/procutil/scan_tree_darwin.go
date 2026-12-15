@@ -139,6 +139,13 @@ func scanDarwinWatchedOnly(ctx context.Context, watched []int) ([]ScannedProcess
 	return result, true, nil
 }
 
+const (
+	darwinDescendantUnknown uint8 = iota
+	darwinDescendantOutside
+	darwinDescendantMatch
+	darwinDescendantVisiting
+)
+
 func filterDarwinDescendants(rows []unix.KinfoProc, roots, watched []int) []ScannedProcess {
 	rootSet := make(map[int]struct{}, len(roots))
 	wantSet := make(map[int]struct{}, len(roots)+len(watched))
@@ -157,62 +164,18 @@ func filterDarwinDescendants(rows []unix.KinfoProc, roots, watched []int) []Scan
 	for i := range rows {
 		indexByPID[int(rows[i].Proc.P_pid)] = i
 	}
-	const (
-		stateUnknown uint8 = iota
-		stateOutside
-		stateDescendant
-		stateVisiting
-	)
 	state := make([]uint8, len(rows))
 	var trail []int
 	for i := range rows {
-		if state[i] != stateUnknown {
-			continue
-		}
-		trail = trail[:0]
-		cur := i
-		outcome := stateOutside
-		for {
-			if state[cur] == stateDescendant {
-				outcome = stateDescendant
-				break
-			}
-			if state[cur] == stateOutside || state[cur] == stateVisiting {
-				outcome = stateOutside
-				break
-			}
-			pid := int(rows[cur].Proc.P_pid)
-			if _, isRoot := rootSet[pid]; isRoot {
-				outcome = stateDescendant
-				break
-			}
-			state[cur] = stateVisiting
-			trail = append(trail, cur)
-			ppid := int(rows[cur].Eproc.Ppid)
-			if ppid <= 1 {
-				outcome = stateOutside
-				break
-			}
-			parentIdx, ok := indexByPID[ppid]
-			if !ok || darwinStartedAfter(&rows[parentIdx], &rows[cur]) {
-				outcome = stateOutside
-				break
-			}
-			if _, isRoot := rootSet[ppid]; isRoot {
-				outcome = stateDescendant
-				break
-			}
-			cur = parentIdx
-		}
-		for _, idx := range trail {
-			state[idx] = outcome
+		if state[i] == darwinDescendantUnknown {
+			trail = markDarwinDescendantChain(i, rows, rootSet, indexByPID, state, trail[:0])
 		}
 	}
 
 	result := make([]ScannedProcess, 0, len(wantSet)+8)
 	for i := range rows {
 		pid := int(rows[i].Proc.P_pid)
-		if state[i] == stateDescendant {
+		if state[i] == darwinDescendantMatch {
 			result = append(result, darwinProcess(&rows[i]))
 			continue
 		}
@@ -221,6 +184,46 @@ func filterDarwinDescendants(rows []unix.KinfoProc, roots, watched []int) []Scan
 		}
 	}
 	return result
+}
+
+func markDarwinDescendantChain(
+	start int,
+	rows []unix.KinfoProc,
+	rootSet map[int]struct{},
+	indexByPID map[int]int,
+	state []uint8,
+	trail []int,
+) []int {
+	cur := start
+	outcome := darwinDescendantOutside
+	for {
+		if s := state[cur]; s != darwinDescendantUnknown {
+			if s == darwinDescendantMatch {
+				outcome = darwinDescendantMatch
+			}
+			break
+		}
+		if _, isRoot := rootSet[int(rows[cur].Proc.P_pid)]; isRoot {
+			outcome = darwinDescendantMatch
+			break
+		}
+		state[cur] = darwinDescendantVisiting
+		trail = append(trail, cur)
+		ppid := int(rows[cur].Eproc.Ppid)
+		parentIdx, ok := indexByPID[ppid]
+		if ppid <= 1 || !ok || darwinStartedAfter(&rows[parentIdx], &rows[cur]) {
+			break
+		}
+		if _, isRoot := rootSet[ppid]; isRoot {
+			outcome = darwinDescendantMatch
+			break
+		}
+		cur = parentIdx
+	}
+	for _, idx := range trail {
+		state[idx] = outcome
+	}
+	return trail
 }
 
 func darwinStartedAfter(a, b *unix.KinfoProc) bool {

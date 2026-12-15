@@ -80,12 +80,9 @@ type failingFlusher struct {
 	writes int
 }
 
-func (f *failingFlusher) Write(p []byte) (int, error) {
+func (f *failingFlusher) Write([]byte) (int, error) {
 	f.writes++
-	if f.writes > 1 {
-		return 0, io.ErrClosedPipe
-	}
-	return len(p), nil
+	return 0, io.ErrClosedPipe
 }
 
 func (*failingFlusher) Flush() {}

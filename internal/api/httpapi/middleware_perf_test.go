@@ -90,7 +90,12 @@ func BenchmarkAppTokenMiddlewareNoOrigin(b *testing.B) {
 		c.Status(http.StatusNoContent)
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:2123/api/status/identity", http.NoBody)
+	req := httptest.NewRequestWithContext(
+		b.Context(),
+		http.MethodGet,
+		"http://127.0.0.1:2123/api/status/identity",
+		http.NoBody,
+	)
 	req.Host = "127.0.0.1:2123"
 	writer := &benchMiddlewareWriter{header: make(http.Header)}
 	b.ReportAllocs()
@@ -114,7 +119,12 @@ func BenchmarkAppTokenMiddlewareOwnOrigin(b *testing.B) {
 		c.Status(http.StatusNoContent)
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:2123/api/sessions", http.NoBody)
+	req := httptest.NewRequestWithContext(
+		b.Context(),
+		http.MethodGet,
+		"http://127.0.0.1:2123/api/sessions",
+		http.NoBody,
+	)
 	req.Host = "127.0.0.1:2123"
 	req.Header.Set("Origin", "http://127.0.0.1:2123")
 	writer := &benchMiddlewareWriter{header: make(http.Header)}
