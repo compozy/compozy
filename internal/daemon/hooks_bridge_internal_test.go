@@ -113,13 +113,15 @@ func TestRegisteredWorkspacesSkipsArchivedAndDeduplicatesMissingRootWarnings(t *
 			case "ws_active":
 				resolveActiveCalls.Add(1)
 				return workspacepkg.ResolvedWorkspace{
-					Workspace: workspacepkg.Workspace{ID: "ws_active", RootDir: activeRoot},
+					ID:      "ws_active",
+					RootDir: activeRoot,
 				}, nil
 			case "ws_missing":
 				return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceRootMissing
 			case "ws_archived":
 				return workspacepkg.ResolvedWorkspace{
-					Workspace: workspacepkg.Workspace{ID: "ws_archived", RootDir: archivedRoot},
+					ID:      "ws_archived",
+					RootDir: archivedRoot,
 				}, nil
 			default:
 				return workspacepkg.ResolvedWorkspace{}, workspacepkg.ErrWorkspaceNotFound

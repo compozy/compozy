@@ -55,14 +55,6 @@ func (s *watcherRootState) sidecarsUnchanged() (bool, error) {
 	return true, nil
 }
 
-func (w *Watcher) snapshotRoots(ctx context.Context) (map[string]filesnap.Snapshot, error) {
-	roots, agentRoots, err := w.currentRoots(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return w.snapshotRootsFor(ctx, roots, agentRoots)
-}
-
 // allRootsUnchanged validates cached discovery and sidecar state across all roots without cloning maps.
 func (w *Watcher) allRootsUnchanged(
 	ctx context.Context,

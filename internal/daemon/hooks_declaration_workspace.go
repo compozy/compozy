@@ -57,7 +57,10 @@ func registeredWorkspaces(
 		return strings.Compare(strings.TrimSpace(left.ID), strings.TrimSpace(right.ID))
 	})
 
-	skipWarnConsumer, _ := workspaceResolver.(missingRootSkipWarningConsumer)
+	var skipWarnConsumer missingRootSkipWarningConsumer
+	if consumer, ok := workspaceResolver.(missingRootSkipWarningConsumer); ok {
+		skipWarnConsumer = consumer
+	}
 	resolvedWorkspaces := make([]workspacepkg.ResolvedWorkspace, 0, len(workspaces))
 	for _, workspace := range workspaces {
 		if workspace.ArchivedAt != nil {

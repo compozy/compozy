@@ -292,23 +292,30 @@ func TestDirectoryResultUnchanged(t *testing.T) {
 		}
 	})
 
-	t.Run("Should avoid pre-allocating MaxCandidates capacity or retaining walk listings for small roots", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"Should avoid pre-allocating MaxCandidates capacity or retaining walk listings for small roots",
+		func(t *testing.T) {
+			t.Parallel()
 
-		root := t.TempDir()
-		writeDefinition(t, root, filepath.Join("alpha", SkillFileName))
-		writeDefinition(t, root, filepath.Join("alpha", "README.md"))
-		result, err := ScanDirectory(root)
-		if err != nil {
-			t.Fatalf("ScanDirectory() error = %v", err)
-		}
-		if cap(result.Paths) >= MaxCandidates {
-			t.Fatalf("cap(result.Paths) = %d, want smaller than MaxCandidates (%d)", cap(result.Paths), MaxCandidates)
-		}
-		if result.discovery == nil || result.discovery.directories != nil {
-			t.Fatalf("result.discovery.directories = %#v, want released after scan", result.discovery)
-		}
-	})
+			root := t.TempDir()
+			writeDefinition(t, root, filepath.Join("alpha", SkillFileName))
+			writeDefinition(t, root, filepath.Join("alpha", "README.md"))
+			result, err := ScanDirectory(root)
+			if err != nil {
+				t.Fatalf("ScanDirectory() error = %v", err)
+			}
+			if cap(result.Paths) >= MaxCandidates {
+				t.Fatalf(
+					"cap(result.Paths) = %d, want smaller than MaxCandidates (%d)",
+					cap(result.Paths),
+					MaxCandidates,
+				)
+			}
+			if result.discovery == nil || result.discovery.directories != nil {
+				t.Fatalf("result.discovery.directories = %#v, want released after scan", result.discovery)
+			}
+		},
+	)
 
 	for _, fileTarget := range []bool{false, true} {
 		name := "Should discover a dangling first-level link when its target appears"

@@ -101,7 +101,11 @@ func (r *Resolver) configForSkillScan(
 	}
 	loaded, err := r.loadWorkspaceConfig(ws.RootDir, profileName)
 	if err != nil {
-		return compozyconfig.Config{}, compozyconfig.SkillsConfig{}, false, fmt.Errorf("workspace: load config for %q: %w", ws.RootDir, err)
+		return compozyconfig.Config{}, compozyconfig.SkillsConfig{}, false, fmt.Errorf(
+			"workspace: load config for %q: %w",
+			ws.RootDir,
+			err,
+		)
 	}
 	return loaded, loaded.Skills, false, nil
 }

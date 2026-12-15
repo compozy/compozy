@@ -267,7 +267,11 @@ func TestPollAgentConfigInvalidatesOnlyAffectedWorkspace(t *testing.T) {
 		t.Fatalf("Resolve(B after A edit) error = %v", err)
 	}
 	if !afterB.ResolvedAt.Equal(firstB.ResolvedAt) {
-		t.Fatalf("workspace B ResolvedAt changed from %v to %v, want warm cache reuse", firstB.ResolvedAt, afterB.ResolvedAt)
+		t.Fatalf(
+			"workspace B ResolvedAt changed from %v to %v, want warm cache reuse",
+			firstB.ResolvedAt,
+			afterB.ResolvedAt,
+		)
 	}
 }
 
@@ -344,9 +348,7 @@ func TestResolveMissingRootConcurrentSafety(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 10 {
 				_, err := resolver.Resolve(ctx, ws.ID)
 				if !errors.Is(err, ErrWorkspaceRootMissing) {
@@ -354,7 +356,7 @@ func TestResolveMissingRootConcurrentSafety(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
