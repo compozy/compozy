@@ -35,6 +35,7 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		permissions = append(permissions, string(method))
 	}
 
+	events := normalizeDescribeHookEvents(e.definition.SupportedHookEvents)
 	inputs := normalizeDescribeInputs(e.definition.Inputs)
 	floor := describeTranscriptFloor(
 		describeInputsFloor(e.describeMinCompozyVersion(), inputs), e.definition.Resources.Transcript,
@@ -43,6 +44,11 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		func(tool contracts.ExtensionToolRuntimeDescriptor) bool { return tool.OperatorOnly },
 	) {
 		floor = contracts.OperatorOnlyFloor
+	}
+	if versionCoreLess(floor, contracts.ScopedHookFloor) && slices.ContainsFunc(events,
+		func(event contracts.DescribeHookEvent) bool { return event.OwnSessionAnnotation || event.Required },
+	) {
+		floor = contracts.ScopedHookFloor
 	}
 	return contracts.DescribePayload{
 		Name:        strings.TrimSpace(e.definition.Name),
@@ -70,7 +76,7 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		},
 		Tools:                tools,
 		CommandGroups:        e.commandGroupsLocked(),
-		HookEvents:           normalizeDescribeHookEvents(e.definition.SupportedHookEvents),
+		HookEvents:           events,
 		HeartbeatSourceKinds: e.heartbeatSourceKindsLocked(),
 		WatchSourceKinds:     e.watchSourceKindsLocked(),
 		CmdPaletteViews:      cmdPaletteViewIDs(e.definition.Resources.CmdPalette),

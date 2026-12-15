@@ -9,6 +9,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func (d *Daemon) bootHooks(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -93,8 +94,26 @@ func (d *Daemon) hookRuntimeOptions(
 	state *bootState,
 	nativeExecutors map[string]hookspkg.Executor,
 ) []hookspkg.Option {
+	reader, _ := state.registry.(store.SessionAnnotationReader)
 	return []hookspkg.Option{
 		hookspkg.WithLogger(state.logger),
+		hookspkg.WithAnnotationOwner(func(ctx context.Context, session hookspkg.SessionContext) (string, error) {
+			if reader == nil {
+				return "", errors.New("daemon: session annotation store is unavailable")
+			}
+			entries, err := reader.SessionAnnotationsByIDs(ctx, []string{session.SessionID})
+			if err != nil {
+				return "", err
+			}
+			entry, ok := entries[session.SessionID]
+			if !ok {
+				return "", nil
+			}
+			if entry.WorkspaceID != session.WorkspaceID || entry.ProfileID != session.ProfileID {
+				return "", errors.New("daemon: session annotation scope changed")
+			}
+			return entry.Annotation.Namespace, nil
+		}),
 		hookspkg.WithNow(d.now),
 		hookspkg.WithDebugPatchAudit(strings.EqualFold(state.cfg.Log.Level, "debug")),
 		hookspkg.WithExecutorResolver(daemonExecutorResolverWithSecrets(

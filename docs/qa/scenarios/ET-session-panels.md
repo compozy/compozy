@@ -66,6 +66,16 @@ can use to exercise unavailable bound rows.
 7. List annotations for a bundled extension with its exact key and workspace. Compare the checkout path with the bound worktree.
 8. Omit the key or workspace. Confirm the response omits `execution_root`.
 
+## Annotation-scoped hooks
+
+1. Register a required `tool.pre_call` hook with `own_session_annotation` on the extension. Configure it to deny a test tool call.
+2. Inspect the effective hook and confirm the extension source, matcher and synchronous mode.
+3. Invoke the tool through the host with no annotation, then with a foreign annotation. Verify that the hook skips both calls.
+4. Attach the extension's annotation and retry in the same session. Verify refusal before the tool runs.
+5. Inspect the subprocess input. Confirm that it contains no annotation data.
+6. Clear the annotation through the owning extension. Retry without restarting the session and verify that the hook skips the call.
+7. Record only the calls that reached the host before execution. Observed provider events cannot prove a veto.
+
 ## SDK development loop
 
 1. Run `compozy extension dev activity --watch` and confirm the generated manifest

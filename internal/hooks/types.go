@@ -195,23 +195,26 @@ type CompactionMatcher struct {
 
 // HookMatcher narrows when a hook is eligible to run.
 type HookMatcher struct {
-	AgentName          string `json:"agent_name,omitempty"         yaml:"agent_name,omitempty"`
-	AgentType          string `json:"agent_type,omitempty"         yaml:"agent_type,omitempty"`
-	WorkspaceID        string `json:"workspace_id,omitempty"       yaml:"workspace_id,omitempty"`
-	WorktreeID         string `json:"worktree_id,omitempty"        yaml:"worktree_id,omitempty"`
-	WorkspaceRoot      string `json:"workspace_root,omitempty"     yaml:"workspace_root,omitempty"`
-	SessionType        string `json:"session_type,omitempty"       yaml:"session_type,omitempty"`
-	InputClass         string `json:"input_class,omitempty"        yaml:"input_class,omitempty"`
-	ACPEventType       string `json:"acp_event_type,omitempty"     yaml:"acp_event_type,omitempty"`
-	TurnID             string `json:"turn_id,omitempty"            yaml:"turn_id,omitempty"`
-	ToolID             string `json:"tool_id,omitempty"            yaml:"tool_id,omitempty"`
-	ToolName           string `json:"tool_name,omitempty"          yaml:"tool_name,omitempty"`
-	ToolReadOnly       *bool  `json:"tool_read_only,omitempty"     yaml:"tool_read_only,omitempty"`
-	DecisionClass      string `json:"decision_class,omitempty"     yaml:"decision_class,omitempty"`
-	MessageRole        string `json:"message_role,omitempty"       yaml:"message_role,omitempty"`
-	MessageDeltaType   string `json:"message_delta_type,omitempty" yaml:"message_delta_type,omitempty"`
-	*CompactionMatcher `                                                     yaml:",inline,omitempty"`
-	Autonomy           *AutonomyMatcher `json:"autonomy,omitempty"           yaml:"autonomy,omitempty"`
+	// The host derives the owner from the extension declaration on each load.
+	annotationOwner      string
+	OwnSessionAnnotation bool   `json:"own_session_annotation,omitempty" yaml:"-"`
+	AgentName            string `json:"agent_name,omitempty"             yaml:"agent_name,omitempty"`
+	AgentType            string `json:"agent_type,omitempty"             yaml:"agent_type,omitempty"`
+	WorkspaceID          string `json:"workspace_id,omitempty"           yaml:"workspace_id,omitempty"`
+	WorktreeID           string `json:"worktree_id,omitempty"            yaml:"worktree_id,omitempty"`
+	WorkspaceRoot        string `json:"workspace_root,omitempty"         yaml:"workspace_root,omitempty"`
+	SessionType          string `json:"session_type,omitempty"           yaml:"session_type,omitempty"`
+	InputClass           string `json:"input_class,omitempty"            yaml:"input_class,omitempty"`
+	ACPEventType         string `json:"acp_event_type,omitempty"         yaml:"acp_event_type,omitempty"`
+	TurnID               string `json:"turn_id,omitempty"                yaml:"turn_id,omitempty"`
+	ToolID               string `json:"tool_id,omitempty"                yaml:"tool_id,omitempty"`
+	ToolName             string `json:"tool_name,omitempty"              yaml:"tool_name,omitempty"`
+	ToolReadOnly         *bool  `json:"tool_read_only,omitempty"         yaml:"tool_read_only,omitempty"`
+	DecisionClass        string `json:"decision_class,omitempty"         yaml:"decision_class,omitempty"`
+	MessageRole          string `json:"message_role,omitempty"           yaml:"message_role,omitempty"`
+	MessageDeltaType     string `json:"message_delta_type,omitempty"     yaml:"message_delta_type,omitempty"`
+	*CompactionMatcher   `                                                         yaml:",inline,omitempty"`
+	Autonomy             *AutonomyMatcher `json:"autonomy,omitempty"               yaml:"autonomy,omitempty"`
 }
 
 // AutonomyMatcher narrows autonomy hooks by task, coordinator, and spawn correlation fields.

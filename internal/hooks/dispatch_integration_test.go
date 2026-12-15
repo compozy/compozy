@@ -4,6 +4,8 @@ package hooks
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +56,56 @@ func TestDispatchInputPreSubmitOrdersNativeBeforeSubprocess(t *testing.T) {
 	if result.Message != "native-shell" {
 		t.Fatalf("result.Message = %q, want %q", result.Message, "native-shell")
 	}
+}
+
+func TestDispatchExtensionAnnotationScope(t *testing.T) {
+	t.Run("Should refresh ownership before each required tool hook", func(t *testing.T) {
+		t.Parallel()
+		var owner string
+		var readErr error
+		hooks := newTestHooks(t, WithAnnotationOwner(func(_ context.Context, scope SessionContext) (string, error) {
+			if scope.SessionID != "session" || scope.WorkspaceID != "ws" || scope.ProfileID != "profile" {
+				return "", errors.New("unexpected lookup scope")
+			}
+			return owner, readErr
+		}))
+		decl := testSubprocessDecl("check-owner", HookToolPreCall)
+		decl.Source, decl.Mode, decl.Required = HookSourceExtension, HookModeSync, true
+		decl.Matcher.OwnSessionAnnotation = true
+		if _, err := hooks.BuildBindingState([]HookDecl{decl}); err == nil {
+			t.Fatal("registered an annotation matcher without an owner")
+		}
+		decl.Metadata = map[string]string{"extension": "reviews"}
+		decl.Args = []string{"-c", `if grep -q 'reviews'; then exit 1; fi
+printf '{"deny":true,"deny_reason":"decision required"}'`}
+		state, err := hooks.BuildBindingState([]HookDecl{decl})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := hooks.ApplyBindingState(state, 1); err != nil {
+			t.Fatal(err)
+		}
+		payload := ToolPreCallPayload{
+			PayloadBase:    PayloadBase{Event: HookToolPreCall},
+			SessionContext: SessionContext{SessionID: "session", WorkspaceID: "ws", ProfileID: "profile"},
+			ToolCallRef:    ToolCallRef{ToolID: "write"},
+		}
+		for _, current := range []string{"", "foreign", "reviews", ""} {
+			owner = current
+			_, err := hooks.DispatchToolPreCall(t.Context(), payload)
+			if owner == "reviews" {
+				if err == nil || !strings.Contains(err.Error(), "denied: decision required") {
+					t.Fatalf("owner dispatch = %v", err)
+				}
+			} else if err != nil {
+				t.Fatalf("dispatch for %q = %v", current, err)
+			}
+		}
+		readErr = errors.New("annotation unavailable")
+		if _, err := hooks.DispatchToolPreCall(t.Context(), payload); !errors.Is(err, readErr) {
+			t.Fatalf("missing annotation lookup error = %v", err)
+		}
+	})
 }
 
 func TestDispatchPermissionRequestBlocksEscalationFromSubprocess(t *testing.T) {

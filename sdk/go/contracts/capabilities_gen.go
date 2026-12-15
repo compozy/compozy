@@ -2,6 +2,7 @@
 
 package contracts
 
+const ScopedHookFloor = "0.9.0"
 const OperatorOnlyFloor = "0.9.0"
 const TranscriptComponentsFloor = "0.8.5"
 

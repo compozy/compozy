@@ -82,6 +82,13 @@ TypeScript uses `new Extension({...})`, `extension.tool<TInput>(name, options, h
 `extension.start()`. Hook resources run through their declared one-shot subprocess executor; the
 persistent extension protocol has no hook-execution method.
 
+To scope `tool.pre_call`, `tool.post_call` or `turn.end` to the extension's annotated sessions, set
+`OwnSessionAnnotation` in Go or `own_session_annotation` in TypeScript on the supported hook event.
+Set `Required` or `required` for a synchronous hook that must succeed.
+These SDK declarations require CompozyOS 0.9.0 or later.
+The host reads the current owner before dispatch. It does not send the annotation to the hook.
+Only calls that reach the host before execution support a veto. An observed provider event cannot stop a completed operation.
+
 Registering a tool adds `tool.provider` to `capabilities.provides` automatically; do not declare it.
 The handler name plus the extension name produce the tool ID `ext__<extension>__<tool>`: each segment
 lowercased, `[a-z0-9]` kept, every other run of characters collapsed to a single `_`, and `__`

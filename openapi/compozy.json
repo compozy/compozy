@@ -17123,6 +17123,9 @@
           "message_role": {
             "type": "string"
           },
+          "own_session_annotation": {
+            "type": "boolean"
+          },
           "session_type": {
             "type": "string"
           },

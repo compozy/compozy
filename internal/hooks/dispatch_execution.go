@@ -22,7 +22,7 @@ func (h *Hooks) executeDispatch[P any, R any](
 		return payload, errors.New("hooks: dispatch context is nil")
 	}
 
-	syncHooks, asyncHooks, err := h.matchingDispatchHooks(event, payload, cfg.match)
+	syncHooks, asyncHooks, err := h.matchingDispatchHooks(ctx, event, payload, cfg.match)
 	if err != nil {
 		return payload, err
 	}
@@ -83,6 +83,7 @@ func (h *Hooks) executeDispatch[P any, R any](
 }
 
 func (h *Hooks) matchingDispatchHooks[P any](
+	ctx context.Context,
 	event HookEvent,
 	payload P,
 	match matcherFunc[P],
@@ -91,8 +92,54 @@ func (h *Hooks) matchingDispatchHooks[P any](
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := h.bindAnnotationOwner(ctx, snapshot, &payload, match); err != nil {
+		return nil, nil, err
+	}
 	syncHooks, asyncHooks := selectMatchingHooks(snapshot, payload, match)
 	return syncHooks, asyncHooks, nil
+}
+
+// Read once for this dispatch. A successful annotation change must affect the next call.
+func (h *Hooks) bindAnnotationOwner[P any](
+	ctx context.Context, snapshot []*ResolvedHook, payload *P, match matcherFunc[P],
+) error {
+	for _, hook := range snapshot {
+		if hook == nil || !hook.Matcher.OwnSessionAnnotation ||
+			(hook.ProfileID != "" && hook.ProfileID != hookPayloadProfileID(*payload)) {
+			continue
+		}
+		filter := hook.Matcher
+		filter.OwnSessionAnnotation = false
+		if match != nil && (!match(filter, *payload) || hookWorkspaceShadowed(hook.Decl, *payload, match)) {
+			continue
+		}
+		return h.refreshAnnotationOwner(ctx, hook.Event, payload)
+	}
+	return nil
+}
+
+func (h *Hooks) refreshAnnotationOwner(ctx context.Context, event HookEvent, payload any) error {
+	scoped, ok := payload.(interface{ annotationScope() *SessionContext })
+	if !ok {
+		return errors.New("hooks: an annotation matcher requires a session event")
+	}
+	session := scoped.annotationScope()
+	if session.SessionID == "" {
+		session.AnnotationNamespace = ""
+		return nil
+	}
+	if h.annotationOwner == nil {
+		return errors.New("hooks: session annotation lookup is unavailable")
+	}
+	owner, err := h.annotationOwner(ctx, *session)
+	if err != nil {
+		return fmt.Errorf("hooks: read session annotation owner: %w", err)
+	}
+	if event == HookToolPreCall && session.AnnotationNamespace != "" && owner != session.AnnotationNamespace {
+		return errors.New("hooks: session annotation owner changed before the tool call")
+	}
+	session.AnnotationNamespace = owner
+	return nil
 }
 
 func (h *Hooks) reportDispatchResult(

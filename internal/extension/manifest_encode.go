@@ -199,6 +199,12 @@ func hookTOMLTable(hook *HookConfig) map[string]any {
 	putNonEmptyStrings(executor, manifestArgsKey, hook.Executor.Args)
 	putNonEmptyMap(executor, manifestEnvKey, hook.Executor.Env)
 	putNonEmpty(table, "profile", hook.Profile)
+	if hook.Required {
+		table["required"] = true
+	}
+	if hook.Matcher != (HookMatcherConfig{}) {
+		table["matcher"] = hook.Matcher
+	}
 	return table
 }
 

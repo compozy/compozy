@@ -11,6 +11,7 @@ func (g *generator) emitCapabilityContracts() {
 	contracts := extensioncontract.ProvideCapabilityContracts()
 	g.blocks = append(
 		g.blocks,
+		"export const SCOPED_HOOK_FLOOR = "+strconv.Quote(extensioncontract.ScopedHookFloor)+";\n",
 		"export const OPERATOR_ONLY_FLOOR = "+strconv.Quote(extensioncontract.OperatorOnlyFloor)+";\n",
 		"export const TRANSCRIPT_COMPONENTS_FLOOR = "+strconv.Quote(extensioncontract.TranscriptComponentsFloor)+";\n",
 	)

@@ -153,6 +153,9 @@ func ValidateMatcherForEvent(event HookEvent, matcher HookMatcher) error {
 		return err
 	}
 
+	if matcher.OwnSessionAnnotation && !MatcherFieldAllowedForEvent(event, "own_session_annotation") {
+		return fmt.Errorf("hooks: own_session_annotation is unavailable for %q", event)
+	}
 	fields := matcherFieldNames(matcher)
 	if len(fields) == 0 {
 		return nil
@@ -178,6 +181,9 @@ func ValidateMatcherForEvent(event HookEvent, matcher HookMatcher) error {
 func MatcherFieldAllowedForEvent(event HookEvent, field string) bool {
 	if err := event.Validate(); err != nil {
 		return false
+	}
+	if strings.TrimSpace(field) == "own_session_annotation" {
+		return event == HookToolPreCall || event == HookToolPostCall || event == HookTurnEnd
 	}
 	allowed := allowedMatcherFieldsForEvent(event)
 	_, ok := allowed[strings.TrimSpace(field)]

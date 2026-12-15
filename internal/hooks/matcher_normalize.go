@@ -3,6 +3,9 @@ package hooks
 import "strings"
 
 func (m HookMatcher) matchSessionContext(payload SessionContext, includeSessionType bool) bool {
+	if m.OwnSessionAnnotation && (m.annotationOwner == "" || m.annotationOwner != payload.AnnotationNamespace) {
+		return false
+	}
 	if !matchStringField(m.AgentName, payload.AgentName) {
 		return false
 	}
@@ -38,20 +41,21 @@ func (m HookMatcher) matchPermission(toolName string, decisionClass string) bool
 
 func normalizeHookMatcher(matcher HookMatcher) HookMatcher {
 	normalized := HookMatcher{
-		AgentName:        strings.TrimSpace(matcher.AgentName),
-		AgentType:        strings.TrimSpace(matcher.AgentType),
-		WorkspaceID:      strings.TrimSpace(matcher.WorkspaceID),
-		WorktreeID:       strings.TrimSpace(matcher.WorktreeID),
-		WorkspaceRoot:    strings.TrimSpace(matcher.WorkspaceRoot),
-		SessionType:      strings.TrimSpace(matcher.SessionType),
-		InputClass:       strings.TrimSpace(matcher.InputClass),
-		ACPEventType:     strings.TrimSpace(matcher.ACPEventType),
-		TurnID:           strings.TrimSpace(matcher.TurnID),
-		ToolID:           strings.TrimSpace(matcher.ToolID),
-		ToolName:         strings.TrimSpace(matcher.ToolName),
-		DecisionClass:    strings.TrimSpace(matcher.DecisionClass),
-		MessageRole:      strings.TrimSpace(matcher.MessageRole),
-		MessageDeltaType: strings.TrimSpace(matcher.MessageDeltaType),
+		OwnSessionAnnotation: matcher.OwnSessionAnnotation,
+		AgentName:            strings.TrimSpace(matcher.AgentName),
+		AgentType:            strings.TrimSpace(matcher.AgentType),
+		WorkspaceID:          strings.TrimSpace(matcher.WorkspaceID),
+		WorktreeID:           strings.TrimSpace(matcher.WorktreeID),
+		WorkspaceRoot:        strings.TrimSpace(matcher.WorkspaceRoot),
+		SessionType:          strings.TrimSpace(matcher.SessionType),
+		InputClass:           strings.TrimSpace(matcher.InputClass),
+		ACPEventType:         strings.TrimSpace(matcher.ACPEventType),
+		TurnID:               strings.TrimSpace(matcher.TurnID),
+		ToolID:               strings.TrimSpace(matcher.ToolID),
+		ToolName:             strings.TrimSpace(matcher.ToolName),
+		DecisionClass:        strings.TrimSpace(matcher.DecisionClass),
+		MessageRole:          strings.TrimSpace(matcher.MessageRole),
+		MessageDeltaType:     strings.TrimSpace(matcher.MessageDeltaType),
 
 		CompactionMatcher: normalizeCompactionMatcher(matcher.CompactionMatcher),
 		Autonomy:          normalizeAutonomyMatcher(matcher.Autonomy)}

@@ -38,6 +38,7 @@ type Hooks struct {
 	logger          *slog.Logger
 	now             func() time.Time
 	resolveExecutor ExecutorResolver
+	annotationOwner func(context.Context, SessionContext) (string, error)
 	telemetrySink   TelemetrySink
 	dispatchTracer  DispatchTracer
 	metrics         *hookMetrics
@@ -76,6 +77,11 @@ type resolvedHookFingerprint struct {
 	Env                map[string]string `json:"env"`
 	SecretEnv          map[string]string `json:"secret_env"`
 	SkillSource        HookSkillSource   `json:"skill_source"`
+}
+
+// WithAnnotationOwner resolves the current owner for an extension hook before dispatch.
+func WithAnnotationOwner(resolve func(context.Context, SessionContext) (string, error)) Option {
+	return func(h *Hooks) { h.annotationOwner = resolve }
 }
 
 // WithLogger injects the logger used for hook diagnostics.

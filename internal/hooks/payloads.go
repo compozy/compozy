@@ -21,21 +21,25 @@ type PayloadBase struct {
 
 // SessionContext carries the common session-scoped hook attributes.
 type SessionContext struct {
-	LineageKind     string `json:"lineage_kind,omitempty"`
-	ParentSessionID string `json:"parent_session_id,omitempty"`
-	ProfileID       string `json:"profile_id,omitempty"`
-	SessionID       string `json:"session_id,omitempty"`
-	SessionName     string `json:"session_name,omitempty"`
-	SessionType     string `json:"session_type,omitempty"`
-	AgentName       string `json:"agent_name,omitempty"`
-	WorkspaceID     string `json:"workspace_id,omitempty"`
-	Workspace       string `json:"workspace,omitempty"`
+	// AnnotationNamespace is host-only. Hook programs never receive annotation data.
+	AnnotationNamespace string `json:"-"`
+	LineageKind         string `json:"lineage_kind,omitempty"`
+	ParentSessionID     string `json:"parent_session_id,omitempty"`
+	ProfileID           string `json:"profile_id,omitempty"`
+	SessionID           string `json:"session_id,omitempty"`
+	SessionName         string `json:"session_name,omitempty"`
+	SessionType         string `json:"session_type,omitempty"`
+	AgentName           string `json:"agent_name,omitempty"`
+	WorkspaceID         string `json:"workspace_id,omitempty"`
+	Workspace           string `json:"workspace,omitempty"`
 	*SessionRuntimeContext
 	State string `json:"state,omitempty"`
 	*SessionSoulContext
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
+
+func (c *SessionContext) annotationScope() *SessionContext { return c }
 
 // HookProfileID returns the durable owner used to isolate profile-scoped declarations.
 func (c SessionContext) HookProfileID() string { return strings.TrimSpace(c.ProfileID) }

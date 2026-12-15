@@ -179,6 +179,13 @@ func sanitizedHookDecl(decl HookDecl) (HookDecl, error) {
 	}
 	normalized.ExecutorKind = kind
 
+	if normalized.Matcher.OwnSessionAnnotation {
+		owner := strings.TrimSpace(normalized.Metadata["extension"])
+		if normalized.Source != HookSourceExtension || owner == "" {
+			return HookDecl{}, errors.New("hooks: own_session_annotation requires an extension owner")
+		}
+		normalized.Matcher.annotationOwner = owner
+	}
 	if err := ValidateMatcherForEvent(normalized.Event, normalized.Matcher); err != nil {
 		return HookDecl{}, err
 	}

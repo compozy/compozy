@@ -22,6 +22,9 @@ const (
 	CapabilityProvideTranscriptComponentProvider = "transcript.component_provider"
 )
 
+// ScopedHookFloor is the minimum host version for annotation matching and required SDK hooks.
+const ScopedHookFloor = "0.9.0"
+
 // OperatorOnlyFloor is the minimum host version for local operator enforcement.
 const OperatorOnlyFloor = "0.9.0"
 

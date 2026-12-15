@@ -1582,6 +1582,8 @@ export interface ExtensionToolRuntimeDescriptor {
 }
 
 export interface DescribeHookEvent {
+  own_session_annotation?: boolean;
+  required?: boolean;
   event: HookEvent;
   profile?: string;
 }
@@ -2327,6 +2329,7 @@ export interface HeartbeatWakeResponse {
 export type HookMode = "sync" | "async";
 
 export interface HookMatcher {
+  own_session_annotation?: boolean;
   agent_name?: string;
   agent_type?: string;
   workspace_id?: string;
@@ -7390,6 +7393,8 @@ export interface HostAPIMethodMap {
     result: ClarifyAnswer;
   };
 }
+
+export const SCOPED_HOOK_FLOOR = "0.9.0";
 
 export const OPERATOR_ONLY_FLOOR = "0.9.0";
 

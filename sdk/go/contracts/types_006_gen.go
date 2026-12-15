@@ -82,8 +82,10 @@ type CountedCursorPagePayload struct {
 }
 
 type DescribeHookEvent struct {
-	Event   HookEvent `json:"event"`
-	Profile string    `json:"profile,omitempty"`
+	OwnSessionAnnotation bool      `json:"own_session_annotation,omitempty"`
+	Required             bool      `json:"required,omitempty"`
+	Event                HookEvent `json:"event"`
+	Profile              string    `json:"profile,omitempty"`
 }
 
 type DescribeInput struct {

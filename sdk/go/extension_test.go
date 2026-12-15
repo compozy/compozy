@@ -35,6 +35,21 @@ type digestFixture struct {
 func TestToolRegistrationValidation(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve owner matching and synchronous hook requirements", func(t *testing.T) {
+		t.Parallel()
+		event := compozysdk.DescribeHookEvent{Event: "tool.pre_call", OwnSessionAnnotation: true, Required: true}
+		extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+			Name: "reviews", Version: "1.0.0",
+			Subprocess:          compozysdk.DescribeSubprocess{Command: "./bin"},
+			SupportedHookEvents: []compozysdk.DescribeHookEvent{event},
+		}, compozysdk.WithStderr(io.Discard))
+		payload, err := extension.Describe()
+		if err != nil || len(payload.HookEvents) != 1 || payload.HookEvents[0] != event ||
+			payload.SDK.MinCompozyVersion != contracts.ScopedHookFloor {
+			t.Fatalf("Describe() = %+v, %v", payload, err)
+		}
+	})
+
 	t.Run("Should require a host that enforces operator-only tools", func(t *testing.T) {
 		t.Parallel()
 		extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{

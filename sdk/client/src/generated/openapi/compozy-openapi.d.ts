@@ -13828,6 +13828,7 @@ export interface components {
       input_class?: string;
       message_delta_type?: string;
       message_role?: string;
+      own_session_annotation?: boolean;
       session_type?: string;
       tool_id?: string;
       tool_name?: string;

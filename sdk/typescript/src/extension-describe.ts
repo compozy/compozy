@@ -5,7 +5,11 @@ import {
   type ExtensionDescribeProcess,
 } from "./extension-contract.js";
 import { validateTranscriptArgs } from "./extension-components.js";
-import { OPERATOR_ONLY_FLOOR, TRANSCRIPT_COMPONENTS_FLOOR } from "./generated/contracts.js";
+import {
+  OPERATOR_ONLY_FLOOR,
+  SCOPED_HOOK_FLOOR,
+  TRANSCRIPT_COMPONENTS_FLOOR,
+} from "./generated/contracts.js";
 import { normalizeHostMethodList, normalizeStringList } from "./extension-runtime.js";
 import type {
   CmdPaletteConfig,
@@ -95,11 +99,17 @@ export function buildExtensionDescribePayload(input: ExtensionDescribeInput): De
     transcript !== undefined && versionCoreLess(inputsFloor, TRANSCRIPT_COMPONENTS_FLOOR)
       ? TRANSCRIPT_COMPONENTS_FLOOR
       : inputsFloor;
-  const floor =
+  const toolsFloor =
     input.tools.some(tool => tool.operator_only) &&
     versionCoreLess(transcriptFloor, OPERATOR_ONLY_FLOOR)
       ? OPERATOR_ONLY_FLOOR
       : transcriptFloor;
+  const events = normalizeDescribeHookEvents(input.definition.supported_hook_events);
+  const floor =
+    events.some(event => event.own_session_annotation || event.required) &&
+    versionCoreLess(toolsFloor, SCOPED_HOOK_FLOOR)
+      ? SCOPED_HOOK_FLOOR
+      : toolsFloor;
 
   return {
     name: input.definition.name.trim(),
@@ -133,7 +143,7 @@ export function buildExtensionDescribePayload(input: ExtensionDescribeInput): De
     },
     tools: [...input.tools].sort((left, right) => left.handler.localeCompare(right.handler)),
     command_groups: input.commandGroups.map(group => ({ ...group })),
-    hook_events: normalizeDescribeHookEvents(input.definition.supported_hook_events),
+    hook_events: events,
     watch_source_kinds: input.watchSourceKinds,
     ...(input.heartbeatSourceKinds === undefined
       ? {}
@@ -211,7 +221,18 @@ function normalizeDescribeHookEvents(events: DescribeHookEvent[] | undefined): D
   for (const item of events ?? []) {
     const event = item.event.trim() as DescribeHookEvent["event"];
     const profile = item.profile?.trim();
-    unique.set(`${event}\u0000${profile ?? ""}`, { event, ...(profile ? { profile } : {}) });
+    const key = [
+      event,
+      profile ?? "",
+      Boolean(item.own_session_annotation),
+      Boolean(item.required),
+    ].join("\u0000");
+    unique.set(key, {
+      event,
+      ...(profile ? { profile } : {}),
+      ...(item.own_session_annotation ? { own_session_annotation: true } : {}),
+      ...(item.required ? { required: true } : {}),
+    });
   }
   return [...unique.values()].sort(
     (left, right) =>

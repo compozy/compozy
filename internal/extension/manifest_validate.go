@@ -5,6 +5,7 @@ import (
 
 	"github.com/compozy/compozy/internal/extension/surfaces"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
 func validateManifestIdentity(manifest *Manifest) error {
@@ -70,6 +71,9 @@ func validateManifestResources(manifest *Manifest) error {
 	if err := validateManifestMCPPolicies(manifest.Resources.MCPServers); err != nil {
 		return err
 	}
+	if err := validateScopedHooks(manifest); err != nil {
+		return err
+	}
 	if err := validateManifestHookEnv(manifest.Resources.Hooks); err != nil {
 		return err
 	}
@@ -86,6 +90,27 @@ func validateManifestResources(manifest *Manifest) error {
 		return err
 	}
 	return validateManifestSessionPanels(manifest)
+}
+
+func validateScopedHooks(manifest *Manifest) error {
+	for i := range manifest.Resources.Hooks {
+		hook := &manifest.Resources.Hooks[i]
+		if !hook.Matcher.OwnSessionAnnotation {
+			continue
+		}
+		if err := validateFeatureFloor(
+			manifest.MinCompozyVersion, "annotation-scoped hooks", extensionprotocol.ScopedHookFloor,
+		); err != nil {
+			return err
+		}
+		if !hookspkg.MatcherFieldAllowedForEvent(hookspkg.HookEvent(hook.Event), "own_session_annotation") {
+			return &ManifestValidationError{
+				Field: "resources.hooks.matcher.own_session_annotation",
+				Value: hook.Event, Message: "requires tool.pre_call, tool.post_call or turn.end",
+			}
+		}
+	}
+	return nil
 }
 
 func validateManifestCapabilities(manifest *Manifest) error {

@@ -112,6 +112,9 @@ func hookSessionInfoContext(info *session.Info) hookspkg.SessionContext {
 		CreatedAt: info.CreatedAt,
 		UpdatedAt: info.UpdatedAt,
 	}
+	if info.Annotation != nil {
+		value.AnnotationNamespace = info.Annotation.Namespace
+	}
 	if info.Lineage != nil {
 		value.LineageKind = string(info.Lineage.Kind)
 		value.ParentSessionID = info.Lineage.ParentSessionID

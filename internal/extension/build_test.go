@@ -706,6 +706,37 @@ min_compozy_version = "9.9.9"
 
 func TestManifestFromDescribeResources(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve required annotation matchers across a generated manifest", func(t *testing.T) {
+		t.Parallel()
+		payload := validDescribePayload()
+		payload.SDK.MinCompozyVersion = extensionprotocol.ScopedHookFloor
+		payload.HookEvents = []extensioncontract.DescribeHookEvent{{
+			Event: "tool.pre_call", OwnSessionAnnotation: true, Required: true,
+		}}
+		manifest, err := manifestFromDescribe(&payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := encodeManifestTOML(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, manifestTOMLFileName), string(encoded))
+		loaded, err := LoadManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hooks := loaded.Resources.Hooks
+		if len(hooks) != 1 || !hooks[0].Matcher.OwnSessionAnnotation || !hooks[0].Required || hooks[0].Mode != "sync" {
+			t.Fatalf("generated hooks = %+v", hooks)
+		}
+		payload.HookEvents[0].Event = "session.post_create"
+		payload.HookEvents[0].Required = false
+		if _, err := manifestFromDescribe(&payload); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("unsupported annotation event = %v", err)
+		}
+	})
 
 	fixture := unicodeSeparatorSchemaFixture(t)
 	for _, tc := range []struct {

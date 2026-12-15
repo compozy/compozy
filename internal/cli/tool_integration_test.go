@@ -208,7 +208,8 @@ func TestCLIToolCommandsMatchUDSContractsIntegration(t *testing.T) {
 		}
 		registry.mu.Lock()
 		defer registry.mu.Unlock()
-		if registry.lastScope.LocalOperator || !registry.lastScope.Operator || registry.lastScope.SessionID != "subject" ||
+		if registry.lastScope.LocalOperator || !registry.lastScope.Operator ||
+			registry.lastScope.SessionID != "subject" ||
 			registry.lastOrigin.Kind != workspaceaccess.ActorAgentSession ||
 			registry.lastOrigin.ID != "managed" {
 			t.Fatalf("managed scope = %+v, origin = %+v", registry.lastScope, registry.lastOrigin)

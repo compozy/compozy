@@ -8,6 +8,8 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const ScopedHookFloor = extensionprotocol.ScopedHookFloor
+
 const OperatorOnlyFloor = extensionprotocol.OperatorOnlyFloor
 
 // DescribePayload is the build-time contract emitted by an SDK describe process.
@@ -77,8 +79,10 @@ type DescribeResourcePath struct {
 
 // DescribeHookEvent binds one supported hook event to every profile or one named profile.
 type DescribeHookEvent struct {
-	Event   hookspkg.HookEvent `json:"event"`
-	Profile string             `json:"profile,omitempty"`
+	OwnSessionAnnotation bool               `json:"own_session_annotation,omitempty"`
+	Required             bool               `json:"required,omitempty"`
+	Event                hookspkg.HookEvent `json:"event"`
+	Profile              string             `json:"profile,omitempty"`
 }
 
 // DescribeResources declares source-relative static resource paths copied into a generation.

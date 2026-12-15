@@ -323,20 +323,28 @@ func manifestHooksFromDescribe(
 		return nil, nil
 	}
 	hooks := make([]HookConfig, 0, len(normalized))
-	for _, described := range normalized {
+	for index, described := range normalized {
 		event := described.Event
+		if index > 0 && event == normalized[index-1].Event && described.Profile == normalized[index-1].Profile {
+			return nil, fmt.Errorf("extension: conflicting hook declarations for %q", event)
+		}
 		if err := event.Validate(); err != nil {
 			return nil, err
+		}
+		if described.Required && !event.SyncEligible() {
+			return nil, fmt.Errorf("extension: required hook %q must support synchronous execution", event)
 		}
 		mode := string(hookspkg.HookModeAsync)
 		if event.SyncEligible() {
 			mode = string(hookspkg.HookModeSync)
 		}
 		hooks = append(hooks, HookConfig{
-			Profile: described.Profile,
-			Name:    strings.ReplaceAll(string(described.Event), ".", "-"),
-			Event:   string(described.Event),
-			Mode:    mode,
+			Profile:  described.Profile,
+			Required: described.Required,
+			Matcher:  HookMatcherConfig{OwnSessionAnnotation: described.OwnSessionAnnotation},
+			Name:     strings.ReplaceAll(string(described.Event), ".", "-"),
+			Event:    string(described.Event),
+			Mode:     mode,
 			Executor: HookExecutorConfig{
 				Kind:    describeSubprocessKey,
 				Command: strings.TrimSpace(process.Command),
@@ -352,8 +360,10 @@ func normalizeDescribeHookEvents(events []extensioncontract.DescribeHookEvent) [
 	normalized := make([]extensioncontract.DescribeHookEvent, 0, len(events))
 	for _, event := range events {
 		normalized = append(normalized, extensioncontract.DescribeHookEvent{
-			Event:   hookspkg.HookEvent(strings.TrimSpace(string(event.Event))),
-			Profile: strings.TrimSpace(event.Profile),
+			Event:                hookspkg.HookEvent(strings.TrimSpace(string(event.Event))),
+			Profile:              strings.TrimSpace(event.Profile),
+			OwnSessionAnnotation: event.OwnSessionAnnotation,
+			Required:             event.Required,
 		})
 	}
 	slices.SortFunc(normalized, func(left, right extensioncontract.DescribeHookEvent) int {

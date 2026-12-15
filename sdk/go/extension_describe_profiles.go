@@ -27,8 +27,10 @@ func normalizeDescribeHookEvents(events []contracts.DescribeHookEvent) []contrac
 	normalized := make([]contracts.DescribeHookEvent, 0, len(events))
 	for _, event := range events {
 		normalized = append(normalized, contracts.DescribeHookEvent{
-			Event:   contracts.HookEvent(strings.TrimSpace(string(event.Event))),
-			Profile: strings.TrimSpace(event.Profile),
+			Event:                contracts.HookEvent(strings.TrimSpace(string(event.Event))),
+			Profile:              strings.TrimSpace(event.Profile),
+			OwnSessionAnnotation: event.OwnSessionAnnotation,
+			Required:             event.Required,
 		})
 	}
 	slices.SortFunc(normalized, func(left, right contracts.DescribeHookEvent) int {

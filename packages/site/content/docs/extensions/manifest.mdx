@@ -342,6 +342,15 @@ args = ["bash", "{{config_dir}}/hooks/session-ready.sh"]
 Extension hooks carry source `extension` and default priority `300`. See
 [Hook Declaration Format](/docs/hooks/declaration).
 
+To match sessions that your extension annotated, use `matcher.own_session_annotation = true`.
+This option accepts `tool.pre_call`, `tool.post_call` and `turn.end`.
+The host selects the namespace from the extension and reads the current owner for each matching dispatch.
+The subprocess receives no annotation data. A lookup error blocks admission at a synchronous pre-call boundary.
+
+In the SDK hook event declaration, set `OwnSessionAnnotation` in Go or `own_session_annotation` in TypeScript.
+For a mandatory synchronous hook, also set `Required` or `required`. The SDK requires CompozyOS 0.9.0 or later for these options.
+An observed provider event cannot veto an operation that the provider already executed.
+
 ### `[resources.publish]`
 
 ```toml
