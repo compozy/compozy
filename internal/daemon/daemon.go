@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/admission"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/computers/sshsetup"
 
@@ -225,45 +226,48 @@ type Daemon struct {
 	sessionMonitorOptions []monitor.Option
 	observeTerminal       func(terminal.Manager)
 
-	accountOptions       []account.Option
-	remoteAuthNow        func() time.Time
-	remoteHostClock      clockwork.Clock
-	automationClock      clockwork.Clock
-	computersOptions     []computers.Option
-	worktreeOptions      []worktree.Option
-	wrapRemoteTunnel     func(http.Handler) http.Handler
-	sshSetupOptions      sshsetup.Options
-	installCloudflared   func(context.Context, string) (string, error)
-	hostedRouteTransport http.RoundTripper
-	homePaths            compozyconfig.HomePaths
-	loadConfig           ConfigLoader
-	logger               *slog.Logger
-	closeLogger          func() error
-	now                  func() time.Time
-	pid                  func() int
-	processStartedAt     func(int) (time.Time, error)
-	processToken         func(int) (string, error)
-	acquireLock          func(path string, pid int) (*Lock, error)
-	openRegistry         registryOpener
-	newSessionManager    sessionManagerFactory
-	newObserver          observerFactory
-	initTelemetry        telemetryInitializer
-	newExtensionManager  extensionManagerFactory
-	newAutomationManager automationManagerFactory
-	newResourceReconcile resourceReconcileDriverFactory
-	httpFactory          ServerFactory
-	udsFactory           ServerFactory
-	signalProcess        func(int, syscall.Signal) error
-	processAlive         func(int) bool
-	executable           func() (string, error)
-	runtimeInstall       *runtimeInstall
-	exitProcess          func(int)
-	startDetached        detachedStartFunc
-	preflightReplacement restartPreflightFunc
-	signalCh             <-chan os.Signal
-	verifyBoundaries     bool
-	boundaryRoot         string
-	getenv               func(string) string
+	accountOptions                       []account.Option
+	cloudClientOptions                   []cloudclient.Option
+	remoteAuthNow                        func() time.Time
+	remoteHostClock                      clockwork.Clock
+	automationClock                      clockwork.Clock
+	computersOptions                     []computers.Option
+	worktreeOptions                      []worktree.Option
+	wrapRemoteTunnel                     func(http.Handler) http.Handler
+	sshSetupOptions                      sshsetup.Options
+	installCloudflared                   func(context.Context, string) (string, error)
+	hostedRouteTransport                 http.RoundTripper
+	hostedWebDistDir                     string
+	disableModelCatalogBackgroundRefresh bool
+	homePaths                            compozyconfig.HomePaths
+	loadConfig                           ConfigLoader
+	logger                               *slog.Logger
+	closeLogger                          func() error
+	now                                  func() time.Time
+	pid                                  func() int
+	processStartedAt                     func(int) (time.Time, error)
+	processToken                         func(int) (string, error)
+	acquireLock                          func(path string, pid int) (*Lock, error)
+	openRegistry                         registryOpener
+	newSessionManager                    sessionManagerFactory
+	newObserver                          observerFactory
+	initTelemetry                        telemetryInitializer
+	newExtensionManager                  extensionManagerFactory
+	newAutomationManager                 automationManagerFactory
+	newResourceReconcile                 resourceReconcileDriverFactory
+	httpFactory                          ServerFactory
+	udsFactory                           ServerFactory
+	signalProcess                        func(int, syscall.Signal) error
+	processAlive                         func(int) bool
+	executable                           func() (string, error)
+	runtimeInstall                       *runtimeInstall
+	exitProcess                          func(int)
+	startDetached                        detachedStartFunc
+	preflightReplacement                 restartPreflightFunc
+	signalCh                             <-chan os.Signal
+	verifyBoundaries                     bool
+	boundaryRoot                         string
+	getenv                               func(string) string
 
 	readyCh          chan struct{}
 	readyClosed      bool

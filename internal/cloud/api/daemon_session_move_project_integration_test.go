@@ -20,6 +20,7 @@ import (
 
 // IT-010: clone and register through the target peer before admitting the source move.
 func TestDaemonSessionMoveAddProject(t *testing.T) {
+	t.Parallel()
 	t.Run("Should require consent and move main into a newly cloned project", func(t *testing.T) {
 		cloneRoot := filepath.Join(t.TempDir(), "Code")
 		lab := newMoveDaemonLab(t, t.TempDir(), nil, moveLabOptions{
@@ -49,7 +50,7 @@ func TestDaemonSessionMoveAddProject(t *testing.T) {
 		}
 
 		var move contract.ComputerMoveStatusResponse
-		readMoveCLI(t, &move, id, "--to", string(lab.targetID), "--add-project", "--yes")
+		readMoveCLI(t, lab.source.home, &move, id, "--to", string(lab.targetID), "--add-project", "--yes")
 		if move.Phase != "moved" || move.TargetBranch != "main" {
 			t.Fatalf("expected a completed move on main: %+v", move)
 		}

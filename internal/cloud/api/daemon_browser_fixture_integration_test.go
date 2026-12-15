@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 )
@@ -51,7 +52,7 @@ type browserStreamState struct {
 	Code   int      `json:"code"`
 }
 
-func useHostedBundle(t *testing.T) {
+func useHostedBundle(t *testing.T) daemon.Option {
 	t.Helper()
 	dist, err := filepath.Abs("../../../web/dist")
 	if err != nil {
@@ -60,7 +61,7 @@ func useHostedBundle(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dist, "index.html")); err != nil {
 		t.Fatalf("read the browser integration bundle: %v", err)
 	}
-	t.Setenv("COMPOZY_WEB_DIST_DIR", dist)
+	return daemon.WithHostedWebDistDir(dist)
 }
 
 func enableHostedBrowser(t *testing.T, host daemonAccountFixture, requireApproval bool) string {
@@ -71,14 +72,16 @@ func enableHostedBrowser(t *testing.T, host daemonAccountFixture, requireApprova
 	return *waitHostedRouteReady(t, host).CloudRoute.Hostname
 }
 
-func startAdditionalHostedDaemon(t *testing.T, f authFixture, home, email string, pro bool) (
+func startAdditionalHostedDaemon(
+	t *testing.T, f authFixture, home, email string, pro bool, options ...daemon.Option,
+) (
 	daemonAccountFixture, remoteproto.ComputerID,
 ) {
 	t.Helper()
 	installHostedConnectorFixture(t, home)
 	configureHostedDaemon(t, home, "")
 	host, _ := startConfiguredDaemonAccount(t, f, home, daemonAccountBoot{
-		options: hostedRouteOptions(t, home),
+		options: append(hostedRouteOptions(t, home), options...),
 	})
 	progress := host.stream(t, contract.AccountSignInEventsPath, "")
 	signInAccountDevice(t, f, host, progress, email)

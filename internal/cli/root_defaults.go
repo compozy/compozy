@@ -31,7 +31,17 @@ func (d commandDeps) withDefaults() commandDeps {
 // A later client default would leave the MCP runner holding a nil factory.
 func (d commandDeps) withClientTimeoutDefaults() commandDeps {
 	if d.getenv == nil {
-		d.getenv = os.Getenv
+		if d.homeOverride != "" {
+			home := d.homeOverride
+			d.getenv = func(key string) string {
+				if key == "COMPOZY_HOME" {
+					return home
+				}
+				return os.Getenv(key)
+			}
+		} else {
+			d.getenv = os.Getenv
+		}
 	}
 	if d.newClient == nil {
 		d.defaultNewClient = true
@@ -47,6 +57,29 @@ func (d commandDeps) withClientTimeoutDefaults() commandDeps {
 }
 
 func (d commandDeps) withRegistryDefaults() commandDeps {
+	if d.homeOverride != "" {
+		home := d.homeOverride
+		if d.resolveHome == nil {
+			d.resolveHome = func() (compozyconfig.HomePaths, error) {
+				return compozyconfig.ResolveHomePathsFrom(home)
+			}
+		}
+		if d.resolveHomeForWorkspace == nil {
+			d.resolveHomeForWorkspace = func(string) (compozyconfig.HomePaths, error) {
+				return compozyconfig.ResolveHomePathsFrom(home)
+			}
+		}
+		if d.loadConfig == nil {
+			d.defaultLoadConfig = true
+			d.loadConfig = func() (compozyconfig.Config, error) {
+				homePaths, err := d.resolveHome()
+				if err != nil {
+					return compozyconfig.Config{}, err
+				}
+				return compozyconfig.LoadForHome(homePaths, d.windowManagerWarning)
+			}
+		}
+	}
 	if d.loadConfig == nil {
 		d.defaultLoadConfig = true
 		d.loadConfig = func() (compozyconfig.Config, error) {

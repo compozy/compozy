@@ -136,6 +136,26 @@ func TestCloudOrigin(t *testing.T) {
 	}
 }
 
+func TestCloudClientWithBaseURL(t *testing.T) {
+	t.Parallel()
+	t.Run("Should override origin explicitly without mutating environment", func(t *testing.T) {
+		t.Parallel()
+		client, err := newClient(true, WithBaseURL("http://127.0.0.1:48481"))
+		if err != nil {
+			t.Fatalf("newClient(WithBaseURL) error = %v", err)
+		}
+		if got := client.Origin(); got != "http://127.0.0.1:48481" {
+			t.Fatalf("client.Origin() = %q, want %q", got, "http://127.0.0.1:48481")
+		}
+	})
+	t.Run("Should reject invalid explicit base URLs", func(t *testing.T) {
+		t.Parallel()
+		if _, err := newClient(false, WithBaseURL("https://cloud.test/path?q=1")); err == nil {
+			t.Fatal("expected error for base URL with path and query")
+		}
+	})
+}
+
 func TestCloudBackoff(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

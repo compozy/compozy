@@ -117,6 +117,7 @@ type commandDeps struct {
 	// closures, so shell completion can rebuild them with warning output suppressed.
 	defaultLoadConfig bool
 	defaultNewClient  bool
+	homeOverride      string
 }
 
 // NewRootCommand constructs the CompozyOS v1 CLI command tree.
@@ -193,7 +194,29 @@ func newVersionCommand() *cobra.Command {
 }
 
 func ExecuteContext(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) int {
-	cmd := NewRootCommand()
+	return executeContextWithDeps(ctx, commandDeps{}, args, stdout, stderr)
+}
+
+// ExecuteContextInHome runs the CLI command tree against an explicit Compozy home
+// directory without mutating process-wide COMPOZY_HOME.
+func ExecuteContextInHome(
+	ctx context.Context,
+	home string,
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	return executeContextWithDeps(ctx, commandDeps{homeOverride: home}, args, stdout, stderr)
+}
+
+func executeContextWithDeps(
+	ctx context.Context,
+	deps commandDeps,
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
+	cmd := newRootCommand(deps)
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)

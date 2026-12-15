@@ -65,8 +65,12 @@ type Option func(*Client)
 
 func WithClock(now func() time.Time) Option { return func(c *Client) { c.now = now } }
 
+// WithBaseURL overrides the Compozy Cloud origin for this client without reading COMPOZY_CLOUD_URL.
+func WithBaseURL(raw string) Option { return func(c *Client) { c.baseRaw = raw } }
+
 type Client struct {
 	base    *url.URL
+	baseRaw string
 	http    *http.Client
 	now     func() time.Time
 	mu      sync.Mutex
@@ -78,16 +82,6 @@ func New(opts ...Option) (*Client, error) {
 }
 
 func newClient(signInRequired bool, opts ...Option) (*Client, error) {
-	raw := productionURL
-	if !signInRequired {
-		raw = cmp.Or(strings.TrimSpace(os.Getenv("COMPOZY_CLOUD_URL")), raw)
-	}
-	base, err := url.Parse(raw)
-	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.ForceQuery ||
-		base.Fragment != "" || (base.Path != "" && base.Path != "/") ||
-		(base.Scheme != "https" && base.Scheme != "http") {
-		return nil, errors.New("COMPOZY_CLOUD_URL must be an HTTP or HTTPS origin")
-	}
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		return nil, errors.New("default HTTP transport has an unexpected type")
@@ -96,7 +90,7 @@ func newClient(signInRequired bool, opts ...Option) (*Client, error) {
 	transport.Proxy = http.ProxyFromEnvironment
 	transport.ResponseHeaderTimeout = hostedTunnelRequestTimeout
 	client := &Client{
-		base: base, now: time.Now,
+		now: time.Now,
 		http: &http.Client{
 			Transport:     transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -105,6 +99,19 @@ func newClient(signInRequired bool, opts ...Option) (*Client, error) {
 	for _, opt := range opts {
 		opt(client)
 	}
+	raw := productionURL
+	if override := strings.TrimSpace(client.baseRaw); override != "" {
+		raw = override
+	} else if !signInRequired {
+		raw = cmp.Or(strings.TrimSpace(os.Getenv("COMPOZY_CLOUD_URL")), raw)
+	}
+	base, err := url.Parse(raw)
+	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.ForceQuery ||
+		base.Fragment != "" || (base.Path != "" && base.Path != "/") ||
+		(base.Scheme != "https" && base.Scheme != "http") {
+		return nil, errors.New("COMPOZY_CLOUD_URL must be an HTTP or HTTPS origin")
+	}
+	client.base = base
 	return client, nil
 }
 

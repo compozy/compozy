@@ -34,8 +34,10 @@ import (
 )
 
 func TestDaemonComputerBridge(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should close a revoked device's bridge stream with its policy close code", func(t *testing.T) {
+		t.Parallel()
 		f, lab := newControllerHost(t, filepath.Join(root, "revoke"))
 		var closed atomic.Bool
 		lab.startHost(t, lab.db, remoteScopeFixture(&closed), directRemoteFixture())
@@ -62,6 +64,7 @@ func TestDaemonComputerBridge(t *testing.T) {
 	})
 
 	t.Run("Should fail closed on a route to a different computer before asking the cloud", func(t *testing.T) {
+		t.Parallel()
 		f, lab := newControllerHost(t, filepath.Join(root, "different"))
 		cfg := directRemoteFixture()
 		cfg.Direct.Enabled = false
@@ -89,6 +92,7 @@ func TestDaemonComputerBridge(t *testing.T) {
 	})
 
 	t.Run("Should forward the lease close and surface the cloud diagnosis after the outage", func(t *testing.T) {
+		t.Parallel()
 		f, lab := newControllerHost(t, filepath.Join(root, "lease"))
 		var closed atomic.Bool
 		lab.startHost(t, lab.db, remoteScopeFixture(&closed), directRemoteFixture())

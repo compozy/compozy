@@ -19,7 +19,9 @@ import (
 )
 
 func TestCloudRemoteHostEpochs(t *testing.T) {
+	t.Parallel()
 	t.Run("Should discard a stale snapshot and stop mints behind an incremental gap", func(t *testing.T) {
+		t.Parallel()
 		// IT-081. Safety Invariants 6, 22 and 23.
 		f, first, second, relay := remoteFailoverFixture(t)
 		lab := newRemoteHostLab(t, f, t.TempDir())

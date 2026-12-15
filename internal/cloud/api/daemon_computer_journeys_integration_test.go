@@ -36,9 +36,11 @@ const (
 )
 
 func TestDaemonComputerJourneys(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should operate a live remote component with only sessions:operate [IT-032]", remoteLiveComponentJourney)
 	t.Run("Should switch the CLI and resume a session stream when direct connectivity drops", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		host, _ := startSessionComputer(t, f, filepath.Join(root, "route-host"), true)
 		id := linkSessionComputer(t, host)
@@ -51,7 +53,7 @@ func TestDaemonComputerJourneys(t *testing.T) {
 			expect(t, http.StatusOK, controllerTestName)
 		waitComputerRoute(t, controller, id, remoteproto.RouteDirect)
 		// E2E-005. This command uses the controller's actual Unix socket and route state.
-		assertCLIComputerRoute(t, remoteproto.RouteDirect)
+		assertCLIComputerRoute(t, controller.home, remoteproto.RouteDirect)
 		session := makeFixtureSession(t, host, "")
 		path := controllerSessions + "/" + session + "/stream?frames=raw&limit=100"
 		original := controller.stream(t, bridgeAPI(id, path), "")
@@ -61,7 +63,7 @@ func TestDaemonComputerJourneys(t *testing.T) {
 		host.uds(t, http.MethodPatch, contract.RemotePath, contract.RemotePatchRequest{Direct: new(false)}).
 			expect(t, http.StatusOK, `"enabled":false`)
 		testutil.Eventually(t, "CLI reports SSH within ten seconds", 10*time.Second, func() bool {
-			row := cliComputerStatus(t)
+			row := cliComputerStatus(t, controller.home)
 			return row.RouteInUse != nil && row.RouteInUse.Kind == remoteproto.RouteSSH &&
 				hasCurrentComputerRoute(row.Routes, remoteproto.RouteSSH)
 		})
@@ -85,6 +87,7 @@ func TestDaemonComputerJourneys(t *testing.T) {
 	})
 
 	t.Run("Should finish a session turn while the controller is stopped", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		host, _ := startSessionComputer(t, f, filepath.Join(root, "turn-host"), true)
 		id := linkSessionComputer(t, host)
@@ -116,6 +119,7 @@ func TestDaemonComputerJourneys(t *testing.T) {
 
 	// IT-090. Rule 14 blocks new sessions while preserving durable history.
 	t.Run("Should keep local sessions readable when this computer becomes a controller", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		host, _ := startSessionComputer(t, f, filepath.Join(root, "settings-host"), false)
 		id := linkSessionComputer(t, host)
@@ -145,6 +149,7 @@ func TestDaemonComputerJourneys(t *testing.T) {
 	// IT-091. Rules 13 and 16, Safety Invariants 5, 11 and 16. Auto operates on
 	// the winning computer in the workspace that owns the project there.
 	t.Run("Should place a session using live resources and the matching repository", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		host, _ := startSessionComputer(t, f, filepath.Join(root, "placement-host"), true)
 		id := linkSessionComputer(t, host)
@@ -223,7 +228,7 @@ func assertTargetedSessionCLI(
 	t.Helper()
 	// IT-092. Safety Invariant 11. The CLI selects through the same account-scoped UDS bridge.
 	var list, stderr bytes.Buffer
-	code := cli.ExecuteContext(t.Context(), []string{
+	code := cli.ExecuteContextInHome(t.Context(), controller.home, []string{
 		"session", "list", "--computer", controllerTestName, "--json",
 	}, &list, &stderr)
 	var sessions []struct {
@@ -246,7 +251,7 @@ func assertTargetedSessionCLI(
 	}
 	list.Reset()
 	stderr.Reset()
-	code = cli.ExecuteContext(t.Context(), []string{
+	code = cli.ExecuteContextInHome(t.Context(), controller.home, []string{
 		"daemon", "start", "--computer", controllerTestName, "--json",
 	}, &list, &stderr)
 	if code != 2 || !bytes.Contains(append(list.Bytes(), stderr.Bytes()...), []byte(`"flag_not_applicable"`)) {
@@ -435,9 +440,9 @@ func awaitNumberedComputerEvent(t *testing.T, stream accountIntegrationStream) s
 	})
 }
 
-func assertCLIComputerRoute(t *testing.T, expected remoteproto.RouteKind) {
+func assertCLIComputerRoute(t *testing.T, home string, expected remoteproto.RouteKind) {
 	t.Helper()
-	status := cliComputerStatus(t)
+	status := cliComputerStatus(t, home)
 	if status.RouteInUse == nil || status.RouteInUse.Kind != expected ||
 		!hasCurrentComputerRoute(status.Routes, expected) {
 		t.Fatalf("CLI computer status = %+v, want in_use on %s", status, expected)
@@ -453,10 +458,10 @@ func hasCurrentComputerRoute(routes []contract.ComputerRoute, expected remotepro
 	return false
 }
 
-func cliComputerStatus(t *testing.T) contract.Computer {
+func cliComputerStatus(t *testing.T, home string) contract.Computer {
 	t.Helper()
 	var output, stderr bytes.Buffer
-	if code := cli.ExecuteContext(t.Context(), []string{"computer", "status", controllerTestName, "--json"},
+	if code := cli.ExecuteContextInHome(t.Context(), home, []string{"computer", "status", controllerTestName, "--json"},
 		&output, &stderr); code != 0 {
 		t.Fatalf("computer status exit %d: %s", code, stderr.Bytes())
 	}
