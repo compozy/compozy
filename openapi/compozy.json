@@ -6209,15 +6209,15 @@
           "description": {
             "type": "string"
           },
+          "multiple": {
+            "type": "boolean"
+          },
           "question": {
             "type": "string"
           },
           "recommended": {
             "nullable": true,
             "type": "integer"
-          },
-          "multiple": {
-            "type": "boolean"
           },
           "truncated_choices": {
             "type": "integer"
@@ -6234,14 +6234,14 @@
             "nullable": true,
             "type": "integer"
           },
-          "text": {
-            "type": "string"
-          },
           "choice_indices": {
             "items": {
               "type": "integer"
             },
             "type": "array"
+          },
+          "text": {
+            "type": "string"
           }
         },
         "required": [
@@ -6256,6 +6256,12 @@
           "choice_index": {
             "nullable": true,
             "type": "integer"
+          },
+          "choice_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
           },
           "text": {
             "type": "string"
@@ -91830,7 +91836,7 @@
             }
           },
           {
-            "description": "Select manual or extension:<name>; omitted owner selects manual servers only",
+            "description": "Select manual or extension:\u003cname\u003e; omitted owner selects manual servers only",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -91965,7 +91971,7 @@
             }
           },
           {
-            "description": "Select manual or extension:<name>; omitted owner selects manual servers only",
+            "description": "Select manual or extension:\u003cname\u003e; omitted owner selects manual servers only",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92067,7 +92073,7 @@
             }
           },
           {
-            "description": "Select manual or extension:<name>; omitted owner selects manual servers only",
+            "description": "Select manual or extension:\u003cname\u003e; omitted owner selects manual servers only",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92399,7 +92405,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92545,7 +92551,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92691,7 +92697,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92826,7 +92832,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92961,7 +92967,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -93096,7 +93102,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {

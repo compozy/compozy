@@ -56,14 +56,6 @@
   for a choices-only multi-select question. Stories add `Multiple`, `MultipleWithText`
   and `Truncated`; `RT-session-clarification-roundtrip.md` owns the walk.
 - **Merge state (delivery note, not a defect).** `origin/main` advanced during the delivery with
-  `475b37a44` (#2302), which reworked the same clarification surfaces: the clarification dock, its
-  hook and its stories were replaced by a questionnaire dock and panel, the durable payload lost
-  `multiple`/`answer_indices`/`answer_text`, and the choice cap returned to 4. Merging the branch
-  with that rework is a textual conflict (38 conflicting files, the same count and files before this
-  round's corrections); rebasing onto the rework is separate work outside this change's mandate.
-  The corrections this change landed are verified against the design it implements and are
-  independent of that conflict.
-- **Merge state (delivery note, not a defect).** `origin/main` advanced during the delivery with
   `475b37a44` (#2302), which reworked the same clarification surfaces. This branch was reconciled
   with that rework by merging `origin/main` and resolving the 38 conflicting paths by hand, so
   both intents survive: the questionnaire of #2302 (ordered `questions` batches, `mode`,
