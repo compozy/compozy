@@ -345,9 +345,38 @@ func TestGoTestObservation(t *testing.T) {
 			} {
 				observed.recordEvent(event)
 			}
-			wantSlash := 16.0 / goUnitTestParallelism
+			wantSlash := 26.0 / goUnitTestParallelism
 			if got := observed.splitTests["TestSlash"]; got != wantSlash {
 				t.Fatalf("slash-name parallel timing = %v, want %v", got, wantSlash)
+			}
+
+			// Sequential slash-named children under a nonzero parent must roll into
+			// the intermediate parent (max(10, 16) = 16), not flatten to root (26).
+			for _, event := range []gotestsumEvent{
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSlashSeq"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSlashSeq/group"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSlashSeq/group/Should_classify_sdk/go/main.go"},
+				{
+					Action:  "pass",
+					Package: goSplitTestPackage,
+					Test:    "TestSlashSeq/group/Should_classify_sdk/go/main.go",
+					Elapsed: 6,
+				},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSlashSeq/group/Should_classify_magefiles/main.go"},
+				{
+					Action:  "pass",
+					Package: goSplitTestPackage,
+					Test:    "TestSlashSeq/group/Should_classify_magefiles/main.go",
+					Elapsed: 10,
+				},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestSlashSeq/group", Elapsed: 10},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestSlashSeq", Elapsed: 0},
+			} {
+				observed.recordEvent(event)
+			}
+			wantSlashSeq := 16.0 / goUnitTestParallelism
+			if got := observed.splitTests["TestSlashSeq"]; got != wantSlashSeq {
+				t.Fatalf("slash-name sequential rollup timing = %v, want %v", got, wantSlashSeq)
 			}
 
 			// A paused parallel sibling whose name is a slash prefix of a later
@@ -382,7 +411,7 @@ func TestGoTestObservation(t *testing.T) {
 				finishTail []gotestsumEvent
 			}{
 				{
-					name: "sibling completes before child",
+					name: "Should preserve weight when colliding sibling completes before child",
 					finishTail: []gotestsumEvent{
 						{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf", Elapsed: 8},
 						{
@@ -395,7 +424,7 @@ func TestGoTestObservation(t *testing.T) {
 					},
 				},
 				{
-					name: "child completes before sibling",
+					name: "Should preserve weight when parallel child completes before colliding sibling",
 					finishTail: []gotestsumEvent{
 						{
 							Action:  "pass",
@@ -404,36 +433,72 @@ func TestGoTestObservation(t *testing.T) {
 							Elapsed: 12,
 						},
 						{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf", Elapsed: 8},
-						{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous/group", Elapsed: 0},
+						{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous/group", Elapsed: 4},
 					},
 				},
 			} {
-				observed := newGoTestObservation()
-				prefix := []gotestsumEvent{
-					{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous"},
-					{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
-					{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
-					{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
-					{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
-					{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
-					{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
-					{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
-					{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
-					{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
-				}
-				for _, event := range prefix {
-					observed.recordEvent(event)
-				}
-				for _, event := range tc.finishTail {
-					observed.recordEvent(event)
-				}
-				observed.recordEvent(
-					gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous", Elapsed: 0},
-				)
-				want := 20.0 / goUnitTestParallelism
-				if got := observed.splitTests["TestAmbiguous"]; got != want {
-					t.Fatalf("%s: ambiguous timing = %v, want %v", tc.name, got, want)
-				}
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					observed := newGoTestObservation()
+					prefix := []gotestsumEvent{
+						{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous"},
+						{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
+						{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
+						{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
+						{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
+						{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
+						{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
+						{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
+						{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
+						{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
+					}
+					for _, event := range prefix {
+						observed.recordEvent(event)
+					}
+					for _, event := range tc.finishTail {
+						observed.recordEvent(event)
+					}
+					observed.recordEvent(
+						gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous", Elapsed: 0},
+					)
+					want := 24.0 / goUnitTestParallelism
+					if got := observed.splitTests["TestAmbiguous"]; got != want {
+						t.Fatalf("ambiguous timing = %v, want %v", got, want)
+					}
+				})
+			}
+		},
+	)
+
+	t.Run(
+		"Should forward completed parallel child work when a nested wrapper skips without creating weight for empty skips",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
+			for _, event := range []gotestsumEvent{
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSkippedWrapper"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper/child"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper/child"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper/child"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper/child", Elapsed: 16},
+				{Action: "skip", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper", Elapsed: 0.05},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestSkippedWrapper", Elapsed: 1},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestEmptySkip"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestEmptySkip/wrapper"},
+				{Action: "skip", Package: goSplitTestPackage, Test: "TestEmptySkip/wrapper", Elapsed: 0.05},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestEmptySkip", Elapsed: 0},
+			} {
+				observed.recordEvent(event)
+			}
+			want := 16.0 / goUnitTestParallelism
+			if got := observed.splitTests["TestSkippedWrapper"]; got != want {
+				t.Fatalf("skipped wrapper timing = %v, want %v", got, want)
+			}
+			if _, exists := observed.splitTests["TestEmptySkip"]; exists {
+				t.Fatalf("empty skipped wrapper unexpectedly recorded weight: %+v", observed.splitTests)
 			}
 		},
 	)
@@ -631,18 +696,54 @@ func TestIntegrationObservationIdentity(t *testing.T) {
 			t.Fatalf("TestNested integration parallel weight = %v, want %v", got, want)
 		}
 	})
-	t.Run("Should ignore cached integration packages while retaining uncached weights", func(t *testing.T) {
-		t.Parallel()
-		pkg := compozyModulePath + "internal/cli"
-		observed := newGoTestObservation()
-		observed.lane = "integration"
-		observed.recordEvent(gotestsumEvent{Action: "start", Package: pkg})
-		observed.recordEvent(gotestsumEvent{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t(cached)\n"})
-		observed.recordEvent(gotestsumEvent{Action: "pass", Package: pkg, Elapsed: 0.01})
-		if len(observed.packages) != 0 {
-			t.Fatalf("cached integration package recorded: %+v", observed.packages)
-		}
-	})
+	t.Run(
+		"Should ignore cached integration packages and replayed split tests while retaining prior uncached weights",
+		func(t *testing.T) {
+			t.Parallel()
+			pkg := compozyModulePath + "internal/cli"
+			observed := newGoTestObservation()
+			observed.lane = "integration"
+			// Cache-only replay with named test events emitted before ok (cached).
+			for _, event := range []gotestsumEvent{
+				{Action: "start", Package: pkg},
+				{Action: "run", Package: pkg, Test: "TestCached"},
+				{Action: "run", Package: pkg, Test: "TestCached/child"},
+				{Action: "pause", Package: pkg, Test: "TestCached/child"},
+				{Action: "cont", Package: pkg, Test: "TestCached/child"},
+				{Action: "pass", Package: pkg, Test: "TestCached/child", Elapsed: 12},
+				{Action: "pass", Package: pkg, Test: "TestCached", Elapsed: 0},
+				{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t(cached)\n"},
+				{Action: "pass", Package: pkg, Elapsed: 0.01},
+			} {
+				observed.recordEvent(event)
+			}
+			if len(observed.packages) != 0 || len(observed.splitTests) != 0 {
+				t.Fatalf("cached integration replay recorded weights: pkgs=%+v splits=%+v",
+					observed.packages, observed.splitTests)
+			}
+			// Earlier uncached attempt followed by a later cached replay must retain the uncached weight.
+			for _, event := range []gotestsumEvent{
+				{Action: "start", Package: pkg},
+				{Action: "run", Package: pkg, Test: "TestUncached"},
+				{Action: "pass", Package: pkg, Test: "TestUncached", Elapsed: 10},
+				{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t10.000s\n"},
+				{Action: "pass", Package: pkg, Elapsed: 10},
+				{Action: "start", Package: pkg},
+				{Action: "run", Package: pkg, Test: "TestUncached"},
+				{Action: "pass", Package: pkg, Test: "TestUncached", Elapsed: 3},
+				{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t(cached)\n"},
+				{Action: "pass", Package: pkg, Elapsed: 0.01},
+			} {
+				observed.recordEvent(event)
+			}
+			if got := observed.splitTests[pkg+"#TestUncached"]; got != 10 {
+				t.Fatalf("uncached split-test weight overwritten by cached replay: got %v, want 10", got)
+			}
+			if got := observed.packages[pkg]; got != 10 {
+				t.Fatalf("uncached package weight = %v, want 10", got)
+			}
+		},
+	)
 	t.Run("Should roll up slash-named parallel integration subtests to their real parent", func(t *testing.T) {
 		t.Parallel()
 		pkg := compozyModulePath + "scripts"
