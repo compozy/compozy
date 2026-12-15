@@ -13,8 +13,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -27,9 +29,15 @@ import (
 )
 
 const (
-	windowsSleepHelperEnv   = "COMPOZY_WINDOWS_PTY_SLEEP_HELPER"
-	windowsSleepTestRunArg  = "-test.run=^TestWindowsPTYSleepHelper$"
-	windowsSleepReadyMarker = "COMPOZY_WINDOWS_PTY_READY"
+	windowsSleepHelperEnv       = "COMPOZY_WINDOWS_PTY_SLEEP_HELPER"
+	windowsSleepTestRunArg      = "-test.run=^TestWindowsPTYSleepHelper$"
+	windowsSleepReadyMarker     = "COMPOZY_WINDOWS_PTY_READY"
+	windowsPromptHelperEnv      = "COMPOZY_WINDOWS_PTY_PROMPT_HELPER"
+	windowsPromptTestRunArg     = "-test.run=^TestWindowsPTYPromptHelper$"
+	windowsPromptModeVisible    = "visible"
+	windowsPromptModeHidden     = "hidden"
+	windowsGrandchildHelperEnv  = "COMPOZY_WINDOWS_PTY_GRANDCHILD_HELPER"
+	windowsGrandchildTestRunArg = "-test.run=^TestWindowsPTYGrandchildHelper$"
 )
 
 func TestWindowsPTYSleepHelper(t *testing.T) {
@@ -46,6 +54,84 @@ func TestWindowsPTYSleepHelper(t *testing.T) {
 			t.Fatalf("readiness marker bytes = %d, want %d", written, len(windowsSleepReadyMarker))
 		}
 		time.Sleep(5 * time.Minute)
+	})
+}
+
+func TestWindowsPTYPromptHelper(t *testing.T) {
+	t.Run("Should prompt on ConPTY with configured echo visibility", func(t *testing.T) {
+		t.Parallel()
+		mode := os.Getenv(windowsPromptHelperEnv)
+		if mode == "" {
+			return
+		}
+		if mode == windowsPromptModeHidden {
+			input, err := windows.GetStdHandle(windows.STD_INPUT_HANDLE)
+			if err != nil {
+				t.Fatalf("GetStdHandle(STD_INPUT_HANDLE) error = %v", err)
+			}
+			var prior uint32
+			if err := windows.GetConsoleMode(input, &prior); err != nil {
+				t.Fatalf("GetConsoleMode() error = %v", err)
+			}
+			if err := windows.SetConsoleMode(input, prior&^windows.ENABLE_ECHO_INPUT); err != nil {
+				t.Fatalf("SetConsoleMode(disable echo) error = %v", err)
+			}
+			defer func() {
+				// Best-effort restore of ConPTY console mode before the helper exits.
+				_ = windows.SetConsoleMode(input, prior)
+			}()
+		} else if mode != windowsPromptModeVisible {
+			t.Fatalf("unsupported prompt helper mode %q", mode)
+		}
+		const prompt = "Password:"
+		written, err := os.Stdout.WriteString(prompt)
+		if err != nil {
+			t.Fatalf("write prompt: %v", err)
+		}
+		if written != len(prompt) {
+			t.Fatalf("prompt bytes = %d, want %d", written, len(prompt))
+		}
+		reader := bufio.NewReader(os.Stdin)
+		var received []byte
+		for {
+			value, readErr := reader.ReadByte()
+			if readErr != nil {
+				if errors.Is(readErr, io.EOF) {
+					return
+				}
+				t.Fatalf("read prompt input: %v", readErr)
+			}
+			if value == '\r' || value == '\n' {
+				break
+			}
+			received = append(received, value)
+		}
+		if len(received) == 0 {
+			t.Fatal("received empty prompt input")
+		}
+		if _, err := os.Stdout.WriteString("accepted\r\n"); err != nil {
+			t.Fatalf("write accepted marker: %v", err)
+		}
+		time.Sleep(2 * time.Second)
+	})
+}
+
+func TestWindowsPTYGrandchildHelper(t *testing.T) {
+	t.Run("Should spawn a sleeping grandchild and print its PID", func(t *testing.T) {
+		t.Parallel()
+		if os.Getenv(windowsGrandchildHelperEnv) != "1" {
+			return
+		}
+		cmd := exec.CommandContext(t.Context(), os.Args[0], windowsSleepTestRunArg)
+		cmd.Env = append(os.Environ(), windowsSleepHelperEnv+"=1", windowsGrandchildHelperEnv+"=0")
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("start grandchild sleep helper: %v", err)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "CHILD_PID=%d\r\n", cmd.Process.Pid); err != nil {
+			t.Fatalf("write child PID: %v", err)
+		}
+		// Block until the parent terminates the owning Job Object or the grandchild exits.
+		_ = cmd.Wait()
 	})
 }
 
@@ -67,14 +153,7 @@ func TestWindowsPTYHardening(t *testing.T) { // IT-038
 	})
 
 	t.Run("Should refuse redacted input while ConPTY input is visible [UT-092]", func(t *testing.T) {
-		proc := startWindowsTestProc(t, ModePTY, []string{
-			"powershell.exe",
-			"-NoLogo",
-			"-NoProfile",
-			"-NonInteractive",
-			"-Command",
-			`[Console]::Out.Write('Password:'); [Console]::Out.Flush(); $secret = [Console]::ReadLine(); [Console]::Out.WriteLine('accepted'); [Console]::Out.Flush(); Start-Sleep -Seconds 2`,
-		})
+		proc := startWindowsPromptTestProc(t, windowsPromptModeVisible)
 		visibilityProc, ok := proc.(interface {
 			InputVisible() (bool, error)
 			WriteRedacted([]byte) (RedactedWriteResult, error)
@@ -103,16 +182,13 @@ func TestWindowsPTYHardening(t *testing.T) { // IT-038
 	})
 
 	t.Run("Should deliver redacted input after a ConPTY program hides input", func(t *testing.T) {
-		proc := startWindowsTestProc(t, ModePTY, []string{
-			"powershell.exe", "-NoLogo", "-NoProfile", "-Command",
-			`$secret = Read-Host -AsSecureString -Prompt 'Password'; Write-Output 'accepted'; Start-Sleep -Seconds 2`,
-		})
+		proc := startWindowsPromptTestProc(t, windowsPromptModeHidden)
 		visibilityProc := proc.(interface {
 			InputVisible() (bool, error)
 			WriteRedacted([]byte) (RedactedWriteResult, error)
 		})
 		reader := bufio.NewReader(proc.Reader())
-		output := readWindowsUntil(t, proc, reader, "Password")
+		output := readWindowsUntil(t, proc, reader, "Password:")
 		visible, err := visibilityProc.InputVisible()
 		if err != nil || visible {
 			t.Fatalf("InputVisible(hidden prompt) = %t error=%v, want hidden", visible, err)
@@ -240,7 +316,7 @@ func TestWindowsPTYHardening(t *testing.T) { // IT-038
 	})
 
 	t.Run("Should terminate a grandchild through the owning Job Object", func(t *testing.T) {
-		proc := startWindowsTestProc(t, ModePTY, windowsGrandchildCommand())
+		proc := startWindowsGrandchildTestProc(t, ModePTY)
 		childPID := readWindowsChildPID(t, proc)
 		if err := proc.Kill(SignalKILL); err != nil {
 			t.Fatalf("Kill(KILL) error = %v", err)
@@ -304,7 +380,7 @@ func TestWindowsPipeRuntime(t *testing.T) { // IT-038
 	})
 
 	t.Run("Should terminate a pipe-mode grandchild through the owning Job Object", func(t *testing.T) {
-		proc := startWindowsTestProc(t, ModePipe, windowsGrandchildCommand())
+		proc := startWindowsGrandchildTestProc(t, ModePipe)
 		childPID := readWindowsChildPID(t, proc)
 		if err := proc.Kill(SignalKILL); err != nil {
 			t.Fatalf("Kill(KILL) error = %v", err)
@@ -331,6 +407,26 @@ func startWindowsSleepTestProc(t *testing.T, mode Mode) Proc {
 		mode,
 		windowsSleepCommand(),
 		map[string]string{windowsSleepHelperEnv: "1"},
+	)
+}
+
+func startWindowsPromptTestProc(t *testing.T, promptMode string) Proc {
+	t.Helper()
+	return startWindowsTestProcWithEnv(
+		t,
+		ModePTY,
+		[]string{os.Args[0], windowsPromptTestRunArg},
+		map[string]string{windowsPromptHelperEnv: promptMode},
+	)
+}
+
+func startWindowsGrandchildTestProc(t *testing.T, mode Mode) Proc {
+	t.Helper()
+	return startWindowsTestProcWithEnv(
+		t,
+		mode,
+		[]string{os.Args[0], windowsGrandchildTestRunArg},
+		map[string]string{windowsGrandchildHelperEnv: "1"},
 	)
 }
 
@@ -430,17 +526,6 @@ func assertWindowsSignaledExit(t *testing.T, proc Proc, want Signal) {
 
 func windowsSleepCommand() []string {
 	return []string{os.Args[0], windowsSleepTestRunArg}
-}
-
-func windowsGrandchildCommand() []string {
-	return []string{
-		"powershell.exe",
-		"-NoLogo",
-		"-NoProfile",
-		"-NonInteractive",
-		"-Command",
-		`$child = Start-Process powershell.exe -ArgumentList @('-NoLogo','-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 300') -PassThru; [Console]::Out.WriteLine("CHILD_PID=$($child.Id)"); [Console]::Out.Flush(); Wait-Process -Id $child.Id`,
-	}
 }
 
 func readWindowsChildPID(t *testing.T, proc Proc) int {
