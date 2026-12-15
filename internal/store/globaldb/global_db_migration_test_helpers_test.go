@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
+	"github.com/compozy/compozy/internal/testutil"
 )
 
 const globalMigrationTestTimeout = 5 * time.Minute
@@ -23,7 +26,13 @@ var globalMigrationTestUpgradeSlots = make(chan struct{}, 2)
 func globalMigrationTestContext(t *testing.T) context.Context {
 	t.Helper()
 
-	ctx, cancel := context.WithTimeout(t.Context(), globalMigrationTestTimeout)
+	return globalMigrationTestContextFrom(t.Context(), t)
+}
+
+func globalMigrationTestContextFrom(parent context.Context, t *testing.T) context.Context {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(parent, globalMigrationTestTimeout)
 	t.Cleanup(cancel)
 	return ctx
 }
@@ -87,12 +96,12 @@ func defaultTestDaemonUpgradeAuthority(path string) OpenOption {
 	return WithDaemonUpgradeAuthority(paths)
 }
 
-func needsGlobalMigrationUpgradeSlot(t *testing.T, path string) bool {
+func needsGlobalMigrationUpgradeSlot(ctx context.Context, t *testing.T, path string) bool {
 	t.Helper()
 	// Probe strictly read-only via store.PlanMigrationsAtPath (never the mutable
 	// test hook var) so empty fresh DBs, at-head reopens, and preflight refusal
 	// cases do not occupy or block behind heavy migration upgrade slots.
-	plan, err := store.PlanMigrationsAtPath(t.Context(), path, MigrationStream())
+	plan, err := store.PlanMigrationsAtPath(ctx, path, MigrationStream())
 	if err != nil {
 		return false
 	}
@@ -116,7 +125,7 @@ func acquireGlobalMigrationUpgradeSlot(
 			})
 		}, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("wait for global migration upgrade slot: %w", ctx.Err())
 	}
 }
 
@@ -131,14 +140,16 @@ func openGlobalMigrationUpgradeWithOptions(
 ) (*GlobalDB, error) {
 	t.Helper()
 	return openGlobalMigrationUpgradeWithSlot(
+		t.Context(),
 		t,
 		path,
-		needsGlobalMigrationUpgradeSlot(t, path),
+		needsGlobalMigrationUpgradeSlot(t.Context(), t, path),
 		options...,
 	)
 }
 
 func openGlobalMigrationUpgradeWithSlot(
+	ctx context.Context,
 	t *testing.T,
 	path string,
 	needsSlot bool,
@@ -146,7 +157,7 @@ func openGlobalMigrationUpgradeWithSlot(
 ) (*GlobalDB, error) {
 	t.Helper()
 	release, err := acquireGlobalMigrationUpgradeSlot(
-		t.Context(),
+		ctx,
 		globalMigrationTestUpgradeSlots,
 		needsSlot,
 	)
@@ -158,10 +169,11 @@ func openGlobalMigrationUpgradeWithSlot(
 	merged := make([]OpenOption, 0, len(options)+1)
 	merged = append(merged, defaultTestDaemonUpgradeAuthority(path))
 	merged = append(merged, options...)
-	return OpenGlobalDB(globalMigrationTestContext(t), path, merged...)
+	return OpenGlobalDB(globalMigrationTestContextFrom(ctx, t), path, merged...)
 }
 
 func reopenGlobalMigrationDB(
+	ctx context.Context,
 	t *testing.T,
 	path string,
 	options ...OpenOption,
@@ -170,7 +182,7 @@ func reopenGlobalMigrationDB(
 	merged := make([]OpenOption, 0, len(options)+1)
 	merged = append(merged, defaultTestDaemonUpgradeAuthority(path))
 	merged = append(merged, options...)
-	return OpenGlobalDB(globalMigrationTestContext(t), path, merged...)
+	return OpenGlobalDB(globalMigrationTestContextFrom(ctx, t), path, merged...)
 }
 
 func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
@@ -180,13 +192,13 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 		t.Parallel()
 
 		absentPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		if needsGlobalMigrationUpgradeSlot(t, absentPath) {
+		if needsGlobalMigrationUpgradeSlot(t.Context(), t, absentPath) {
 			t.Fatal("needsGlobalMigrationUpgradeSlot(absent) = true, want false")
 		}
 
 		currentPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		copyCurrentSchemaGlobalDBSeed(t, currentPath)
-		if needsGlobalMigrationUpgradeSlot(t, currentPath) {
+		if needsGlobalMigrationUpgradeSlot(t.Context(), t, currentPath) {
 			t.Fatal("needsGlobalMigrationUpgradeSlot(at-head) = true, want false")
 		}
 
@@ -194,7 +206,7 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 		if err := os.WriteFile(invalidPath, []byte("not-a-sqlite-database"), 0o600); err != nil {
 			t.Fatalf("write invalid database: %v", err)
 		}
-		if needsGlobalMigrationUpgradeSlot(t, invalidPath) {
+		if needsGlobalMigrationUpgradeSlot(t.Context(), t, invalidPath) {
 			t.Fatal("needsGlobalMigrationUpgradeSlot(invalid) = true, want false")
 		}
 
@@ -205,14 +217,16 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 		); err != nil {
 			t.Fatalf("copy historical prefix template: %v", err)
 		}
-		if !needsGlobalMigrationUpgradeSlot(t, historicalPath) {
+		if !needsGlobalMigrationUpgradeSlot(t.Context(), t, historicalPath) {
 			t.Fatal("needsGlobalMigrationUpgradeSlot(historical) = false, want true")
 		}
 
 		fullSlots := make(chan struct{}, 2)
 		fullSlots <- struct{}{}
 		fullSlots <- struct{}{}
-		release, err := acquireGlobalMigrationUpgradeSlot(t.Context(), fullSlots, false)
+		bypassCtx, cancelBypass := context.WithTimeout(t.Context(), testutil.Scaled(t, time.Second))
+		defer cancelBypass()
+		release, err := acquireGlobalMigrationUpgradeSlot(bypassCtx, fullSlots, false)
 		if err != nil {
 			t.Fatalf("acquireGlobalMigrationUpgradeSlot(needsSlot=false) error = %v", err)
 		}
@@ -236,8 +250,10 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 
 		canceledCtx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := acquireGlobalMigrationUpgradeSlot(canceledCtx, slots, true); !errors.Is(err, context.Canceled) {
-			t.Fatalf("acquireGlobalMigrationUpgradeSlot(canceled) error = %v, want context.Canceled", err)
+		_, err = acquireGlobalMigrationUpgradeSlot(canceledCtx, slots, true)
+		if !errors.Is(err, context.Canceled) ||
+			!strings.Contains(err.Error(), "wait for global migration upgrade slot") {
+			t.Fatalf("acquireGlobalMigrationUpgradeSlot(canceled) error = %v, want wrapped context.Canceled", err)
 		}
 
 		release()

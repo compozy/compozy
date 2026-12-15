@@ -91,6 +91,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			}
 
 			reopened, err := reopenGlobalMigrationDB(
+				t.Context(),
 				t,
 				fixture.DBPath,
 				WithDaemonUpgradeAuthority(paths),

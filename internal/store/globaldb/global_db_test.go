@@ -933,9 +933,9 @@ func TestGlobalDBInstallationIdentityMigration(t *testing.T) {
 	})
 }
 
-func assertPreserveNativeSubagentMigration(t *testing.T, migration string) {
+func assertPreserveNativeSubagentMigration(parentCtx context.Context, t *testing.T, migration string) {
 	t.Helper()
-	ctx := globalMigrationTestContext(t)
+	ctx := globalMigrationTestContextFrom(parentCtx, t)
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, migration))
 	if err != nil {
@@ -966,7 +966,7 @@ func assertPreserveNativeSubagentMigration(t *testing.T, migration string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := target.Close(context.WithoutCancel(ctx)); err != nil {
+		if err := target.Close(testutil.Context(t)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -979,13 +979,18 @@ func assertPreserveNativeSubagentMigration(t *testing.T, migration string) {
 	if err := prior.Close(); err != nil {
 		t.Fatal(err)
 	}
-	upgraded, err := openGlobalMigrationUpgrade(t, path)
+	upgraded, err := openGlobalMigrationUpgradeWithSlot(
+		parentCtx,
+		t,
+		path,
+		needsGlobalMigrationUpgradeSlot(parentCtx, t, path),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx = globalMigrationTestContext(t)
+	ctx = globalMigrationTestContextFrom(parentCtx, t)
 	t.Cleanup(func() {
-		if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
+		if err := upgraded.Close(testutil.Context(t)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -1023,12 +1028,12 @@ func assertPreserveNativeSubagentMigration(t *testing.T, migration string) {
 	if err := upgraded.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := reopenGlobalMigrationDB(t, path)
+	reopened, err := reopenGlobalMigrationDB(parentCtx, t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := reopened.Close(context.WithoutCancel(ctx)); err != nil {
+		if err := reopened.Close(testutil.Context(t)); err != nil {
 			t.Error(err)
 		}
 	})
@@ -1044,7 +1049,7 @@ func TestGlobalDBNativeSubagentRunIdentityMigration(t *testing.T) {
 
 	t.Run("Should preserve native subagent usage through the run identity migration", func(t *testing.T) {
 		t.Parallel()
-		assertPreserveNativeSubagentMigration(t, "00218_schema.sql")
+		assertPreserveNativeSubagentMigration(t.Context(), t, "00218_schema.sql")
 	})
 }
 
@@ -1053,7 +1058,7 @@ func TestGlobalDBNativeSubagentResumeMigration(t *testing.T) {
 
 	t.Run("Should preserve native answers and persist the next resume across upgrade and reopen", func(t *testing.T) {
 		t.Parallel()
-		assertPreserveNativeSubagentMigration(t, "00251_schema.sql")
+		assertPreserveNativeSubagentMigration(t.Context(), t, "00251_schema.sql")
 	})
 }
 
@@ -1139,8 +1144,6 @@ func TestGlobalDBBoundaryDeliveryMigration(t *testing.T) {
 	})
 }
 
-// IT-024: v0.4.8 ends at migration 163. Preserve its heartbeat wake state,
-// permission history and automation trigger through the real upgrade and reopen.
 func TestGlobalDBScriptApprovalsCascadeMigration(t *testing.T) {
 	t.Parallel()
 
@@ -1179,6 +1182,8 @@ func TestGlobalDBScriptApprovalsCascadeMigration(t *testing.T) {
 	})
 }
 
+// IT-024: v0.4.8 ends at migration 163. Preserve its heartbeat wake state,
+// permission history and automation trigger through the real upgrade and reopen.
 func TestGlobalDBV048HardeningMigration(t *testing.T) {
 	t.Parallel()
 
@@ -3507,7 +3512,7 @@ func TestGlobalDBTerminalRunCommandMigrationPreservesRowsAcrossReopen(t *testing
 			t.Fatalf("Close(first migration upgrade) error = %v", err)
 		}
 
-		second, err := reopenGlobalMigrationDB(t, path)
+		second, err := reopenGlobalMigrationDB(t.Context(), t, path)
 		if err != nil {
 			t.Fatalf("OpenGlobalDB(reopen migration upgrade) error = %v", err)
 		}
@@ -7253,21 +7258,21 @@ func openTestGlobalDB(t *testing.T) *GlobalDB {
 
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	copyCurrentSchemaGlobalDBSeed(t, path)
-	return openCurrentSchemaGlobalDBForTest(t, path)
+	return openCurrentSchemaGlobalDBForTest(testutil.Context(t), t, path)
 }
 
 func openFreshTestGlobalDB(t *testing.T) *GlobalDB {
 	t.Helper()
 
-	return openCurrentSchemaGlobalDBForTest(t, filepath.Join(t.TempDir(), GlobalDatabaseName))
+	return openCurrentSchemaGlobalDBForTest(testutil.Context(t), t, filepath.Join(t.TempDir(), GlobalDatabaseName))
 }
 
-func openCurrentSchemaGlobalDBForTest(t *testing.T, path string) *GlobalDB {
+func openCurrentSchemaGlobalDBForTest(ctx context.Context, t *testing.T, path string) *GlobalDB {
 	t.Helper()
 
 	sessionsDir := filepath.Join(filepath.Dir(path), "sessions")
 	globalDB, err := OpenGlobalDB(
-		testutil.Context(t),
+		ctx,
 		path,
 		defaultTestDaemonUpgradeAuthority(path),
 		WithSessionEventMetadataOpener(sessiondb.NewEventMetadataOpener(sessionsDir)),
@@ -7286,11 +7291,12 @@ func openCurrentSchemaGlobalDBForTest(t *testing.T, path string) *GlobalDB {
 func openGlobalDBForTest(t *testing.T, path string) *GlobalDB {
 	t.Helper()
 
-	if !needsGlobalMigrationUpgradeSlot(t, path) {
-		return openCurrentSchemaGlobalDBForTest(t, path)
+	if !needsGlobalMigrationUpgradeSlot(t.Context(), t, path) {
+		return openCurrentSchemaGlobalDBForTest(testutil.Context(t), t, path)
 	}
 	sessionsDir := filepath.Join(filepath.Dir(path), "sessions")
 	globalDB, err := openGlobalMigrationUpgradeWithSlot(
+		t.Context(),
 		t,
 		path,
 		true,

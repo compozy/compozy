@@ -186,7 +186,7 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		}
 		upgradedClosed = true
 
-		reopened, err := reopenGlobalMigrationDB(t, path)
+		reopened, err := reopenGlobalMigrationDB(t.Context(), t, path)
 		if err != nil {
 			t.Fatalf("reopen migrated database error = %v", err)
 		}

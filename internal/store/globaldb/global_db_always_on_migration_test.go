@@ -49,7 +49,7 @@ func TestGlobalDBAlwaysOnMigration(t *testing.T) {
 			t.Fatalf("close upgraded database error = %v", err)
 		}
 
-		reopened, err := reopenGlobalMigrationDB(t, path)
+		reopened, err := reopenGlobalMigrationDB(t.Context(), t, path)
 		if err != nil {
 			t.Fatalf("reopen migrated database error = %v", err)
 		}
@@ -88,7 +88,7 @@ func TestGlobalDBAlwaysOnMigration(t *testing.T) {
 		t.Parallel()
 
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		db, err := reopenGlobalMigrationDB(t, path)
+		db, err := reopenGlobalMigrationDB(t.Context(), t, path)
 		if err != nil {
 			t.Fatalf("open empty database error = %v", err)
 		}
@@ -96,7 +96,7 @@ func TestGlobalDBAlwaysOnMigration(t *testing.T) {
 		if err := db.Close(ctx); err != nil {
 			t.Fatalf("close empty database error = %v", err)
 		}
-		reopened, err := reopenGlobalMigrationDB(t, path)
+		reopened, err := reopenGlobalMigrationDB(t.Context(), t, path)
 		if err != nil {
 			t.Fatalf("reopen empty database error = %v", err)
 		}

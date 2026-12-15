@@ -661,6 +661,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		}
 
 		reopened, err := reopenGlobalMigrationDB(
+			t.Context(),
 			t,
 			paths.DatabaseFile,
 			WithDaemonUpgradeAuthority(paths),
@@ -750,6 +751,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		}
 
 		_, err = reopenGlobalMigrationDB(
+			t.Context(),
 			t,
 			paths.DatabaseFile,
 			WithDaemonUpgradeAuthority(paths),
