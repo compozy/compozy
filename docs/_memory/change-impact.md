@@ -10,9 +10,12 @@
   `truncated_choices`.
 - **HTTP / UDS & OpenAPI contracts (additive only).** `ClarificationAnswerRequest` accepts
   `choice_indices`; `ClarificationPendingPayload` always carries `multiple`, `choices_only` and
-  `truncated_choices`; `ClarifyAnswer` always carries `choice_indices`. Generated Go/TypeScript
-  SDKs and `openapi/compozy.json` co-ship via `make codegen`. The durable `ClarifyEvent` does not
-  gain `multiple` or `truncated_choices`.
+  `truncated_choices`; `ClarifyAnswer` always carries `choice_indices`. The advertised field is an
+  array, so the answer keeps it an array on every path: a pending, canceled or batched answer
+  carries an empty set and never `null`, because a nil slice would encode as `null` and break a
+  consumer that reads the field as the marked set. Generated Go/TypeScript SDKs and
+  `openapi/compozy.json` co-ship via `make codegen`. The durable `ClarifyEvent` does not gain
+  `multiple` or `truncated_choices`.
 - **ACP elicitation.** `items.anyOf` arrays render as multi-select and return the marked provider
   consts in the provider's declared order; the `_custom` companion still carries free text. The
   declared property type owns the dispatch, so a string property stays on the free-text path. A
@@ -33,7 +36,10 @@
   `choice_indices`. `compozy session clarify answer --choices 1,3,5` answers a multiple question
   with one-based presentation converted to zero-based indices, and `--choices` accepts a `--text`
   companion for a question that allows free text; `--choice` stays mutually exclusive with both.
-  `make cli-docs` regenerates the CLI reference.
+  A questionnaire answer carries the same set in `--answers`, as
+  `[{"choice_indices":[0,2]}]` with an optional `"text"` companion, so a choices-only multi-select
+  question is answerable from the CLI. `--choices` is refused beside `--cancel` and beside
+  `--answers`, like every other mixed answer form. `make cli-docs` regenerates the CLI reference.
 - **Workspace isolation, config, and storage.** No config key, hook, or SQLite schema changes. The
   restart-durable attention payload gains optional `choices_only`/`multiple` flags so a rebuilt
   orphan request validates the same answer shape, and optional `answer_indices`/`answer_text` so
@@ -48,13 +54,18 @@
   the `answer_text` key and the companion's floor — is reserved before the companion is sized. An
   accepted question therefore stays answerable, and an operator's answer never fails its own
   commit.
-- **Web, docs and QA.** The clarification dock marks choices and confirms explicitly
-  (`aria-pressed`, disabled submit without a mark or allowed text), keeps digit keys as toggles on
-  multi-select, shows the truncation warning linked through `aria-describedby`, and sends
-  `{choice_indices}` (with optional text, or text alone when the question allows it) through the
-  existing adapter. Selection lives in the dock's XState store. The composer does not offer text
-  for a choices-only multi-select question. Stories add `Multiple`, `MultipleWithText`
-  and `Truncated`; `RT-session-clarification-roundtrip.md` owns the walk.
+- **Web, docs and QA.** The multi-select rides the questionnaire of #2302: a questionnaire question
+  carries `multiple`, and the operator marks a set of choices in the dock or the Questions panel.
+  The marked set is confirmed explicitly (`aria-pressed`, disabled submit without a mark or allowed
+  text), digit keys toggle instead of submitting, the truncation warning is linked through
+  `aria-describedby`, and the dock sends `{choice_indices}` (with optional text, or text alone when
+  the question allows it) through the existing adapter. The note and the marked set are two halves
+  of one answer: each update merges with the draft's own state in the questionnaire store, so a fast
+  typist never loses a character and a mark never drops the note. The composer does not offer text
+  for a choices-only multi-select question. The resolved receipt shows the marked labels and the
+  note that arrived with them, so an answer sent through the CLI or the API is not shown truncated.
+  The survey's choice cap returns to 4 with #2302; this change's own contract is the raised cap of
+  8, which the reconciled tool schema keeps. `RT-session-clarification-roundtrip.md` owns the walk.
 - **Merge state (delivery note, not a defect).** `origin/main` advanced during the delivery with
   `475b37a44` (#2302), which reworked the same clarification surfaces, and then with `20a10be96`
   (#2305), which touched the Swarm wake delivery. This branch was reconciled with both by
@@ -72,6 +83,12 @@
   companion-of-note correction stayed where it was: it is ACP-side, not dock-side, and the release
   pass in `internal/acp/elicitation_companion.go` still carries it. The multi-select choice cap
   stays at 8, above #2302's 4, because the raised cap is this change's own contract.
+- **Corrections from the reconciliation review.** The review after the reconciliation surfaced
+  three answer-surface defects, each now closed: the answer contract carries `choice_indices` as an
+  array on every path (a pending or canceled answer no longer encodes `null`); the CLI accepts a
+  marked set in a questionnaire answer, with its optional note, and refuses `--choices` beside
+  `--cancel` or `--answers`; and the resolved receipt shows the note that arrived beside the marked
+  set.
 
 ## Session questionnaires — 2026-12-15
 

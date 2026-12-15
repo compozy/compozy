@@ -247,11 +247,12 @@ native orchestration tool is a separate surface and stays out of this SPEC's sco
 
 Reconciliation 2026-12-15 (merge state resolved, not a defect): `origin/main` advanced during this
 round with `475b37a44` (#2302, "pause for required decisions and collect session questionnaires"),
-which reworked the same clarification surfaces. This branch was reconciled with that rework by
-merging `origin/main` and resolving the 38 conflicting paths by hand, so both intents survive: the
-questionnaire of #2302 (ordered `questions` batches, `mode`, `description`, `recommended`,
-`choice_descriptions`, explicit cancellation) and the multi-select of #2238 (`multiple`,
-`choice_indices`, `truncated_choices`).
+which reworked the same clarification surfaces, and then with `20a10be96` (#2305, the Swarm wake
+delivery). This branch was reconciled with both by merging `origin/main` and resolving the
+conflicting paths by hand, so both intents survive: the questionnaire of #2302 (ordered `questions`
+batches, `mode`, `description`, `recommended`, `choice_descriptions`, explicit cancellation) and
+the multi-select of #2238 (`multiple`, `choice_indices`, `truncated_choices`). #2305 touched only
+the Swarm surfaces and this file; its own change-impact entry coexists with this one.
 
 Scope the reconciliation changed (operator observation, not a defect):
 
@@ -274,6 +275,23 @@ Scope the reconciliation changed (operator observation, not a defect):
 Walk a provider `items.anyOf` multi-select through the questionnaire dock: mark two choices, confirm
 the pending projection carries `multiple`/`truncated_choices`, send the set with its optional note,
 and confirm the provider receives the marked consts in its declared order.
+
+Reconciliation review 2026-12-15 (multi-select answer surfaces): three answer surfaces carried a
+defect that the reconciliation review surfaced, and each is now covered by an automated check.
+
+- **The answer contract carries an array.** `choice_indices` is advertised as a required array on
+  the native tool output, the answer endpoint and the SDKs. A pending, canceled or batched answer
+  carries no marked set, so the field must still be `[]` and never `null`. Read the raw payload of a
+  pending and a canceled answer and confirm `choice_indices` is an empty array in both, and that a
+  marked answer still carries its indices.
+- **The CLI accepts a marked set in a questionnaire.** `--answers '[{"choice_indices":[0,2]}]'`
+  reaches the daemon, and a choices-only multi-select question can only be answered that way.
+  Confirm the marked set arrives at the daemon, that `--answers '[{"choice_indices":[0,2],"text":"and
+  more"}]'` carries the note beside the set, and that `--cancel --choices 1,3` and `--answers ... --
+  choices 1` are both refused as mixed answer forms instead of canceling or ignoring the set.
+- **The receipt shows the note.** A resolved single-question multi-select answer whose note arrived
+  through the CLI or the API shows the marked labels *and* the note. A competing answer to the same
+  request returns the winning set and its note.
 
 QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
 issuing turn ends. The card stays answerable once the original turn has finished; answering it
