@@ -2350,7 +2350,7 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 			if marshalErr != nil {
 				t.Fatalf("json.Marshal(%d) error = %v", id, marshalErr)
 			}
-			return &jsonrpc.Response{ID: jsonrpc.Int64ID(id), Result: raw}
+			return &jsonrpc.Response{ID: req.ID, Result: raw}
 		}
 		decodeWrittenList := func(msg jsonrpc.Message) sdkmcp.ListToolsResult {
 			t.Helper()
