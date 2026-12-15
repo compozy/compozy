@@ -205,12 +205,11 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
     profile,
     enabled: input.canPrompt && inventoryReady && catalogProviders.length > 0,
   });
+  // Keep the selector interactive while a runtime save is in flight: follow-up
+  // picks (such as adjusting reasoning immediately after selecting a model) queue
+  // in `queuedSelection` and persist sequentially against the updated revision.
   const canSelectRuntime =
-    input.canPrompt &&
-    !runtimeSelection.isPending &&
-    !workspaceLoading &&
-    inventoryReady &&
-    providers.length > 0;
+    input.canPrompt && !workspaceLoading && inventoryReady && providers.length > 0;
 
   const persistRuntimeSelection = (nextValue: RuntimeSelectorValue, nextSpeed: RuntimeSpeed) => {
     if (persistDraft) {
@@ -257,11 +256,6 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
             sessionId: input.sessionId,
             workspaceId: input.workspaceId,
           });
-          const queued = queuedSelection.current;
-          if (queued) {
-            store.trigger.runtimeSelected({ value: queued.value });
-            store.trigger.speedSelected({ speed: queued.speed });
-          }
         },
         onError: error => {
           if (controller.signal.aborted) return;
@@ -281,6 +275,8 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
             const queued = queuedSelection.current;
             queuedSelection.current = null;
             if (queued && !controller.signal.aborted) {
+              store.trigger.runtimeSelected({ value: queued.value });
+              store.trigger.speedSelected({ speed: queued.speed });
               persistRuntimeSelection(queued.value, queued.speed);
             }
           }

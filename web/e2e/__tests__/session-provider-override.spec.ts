@@ -475,6 +475,7 @@ test("operator selects an exact AGY catalog model and keeps agy session attribut
     // Argon reannounces three levels only: switching models re-evaluates the new
     // model's supported set instead of borrowing Hydrogen's fourth.
     await appPage.locator(`[data-provider="agy"][data-model="${agyArgonModel}"]`).click();
+    await expect(reasoningSlider).toBeEnabled();
     await expect(reasoningSlider).toHaveAttribute("aria-valuemax", "2");
     await reasoningSlider.press("End");
     await expect(reasoningSlider).toHaveAttribute("aria-valuetext", "High");
@@ -487,6 +488,7 @@ test("operator selects an exact AGY catalog model and keeps agy session attribut
     await expect(appPage.getByTestId("runtime-selector-advanced-toggle")).toHaveCount(0);
 
     await agyRow.click();
+    await expect(reasoningSlider).toBeEnabled();
     await expect(reasoningSlider).toHaveAttribute("aria-valuemax", "3");
     await reasoningSlider.press("End");
     await expect(reasoningSlider).toHaveAttribute("aria-valuetext", "Extra high");

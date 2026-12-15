@@ -8670,6 +8670,22 @@ describe("SessionThread composer activation focus", () => {
     dialog.remove();
     await waitFor(() => expect(editable).toHaveFocus());
   });
+
+  it("leaves focus alone while a resize separator holds focus", async () => {
+    renderComposer({ isSessionRunning: false });
+    await findComposerEditable();
+    const handle = document.createElement("div");
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("tabindex", "0");
+    document.body.append(handle);
+    onTestFinished(() => handle.remove());
+    handle.focus();
+    expect(handle).toHaveFocus();
+
+    act(() => requestSessionComposerFocus(primarySessionFixture.id));
+    await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+    expect(handle).toHaveFocus();
+  });
 });
 
 // Invariant: a process-global pending quote is never consumed by an arbitrary
