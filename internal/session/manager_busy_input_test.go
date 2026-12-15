@@ -3748,8 +3748,12 @@ func TestManagerBusyInputManagedLifecycle(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("recordEvent(late) error = %v", err)
 		}
-		if _, err := h.manager.managedInputTerminal(ctx, sess, submission); err == nil {
-			t.Fatal("managedInputTerminal(late agent_message) error = nil, want error")
+		if _, err := h.manager.managedInputTerminal(ctx, sess, submission); err == nil ||
+			!strings.Contains(err.Error(), "managed input requires one final terminal event: agent_message") {
+			t.Fatalf(
+				"managedInputTerminal(late agent_message) error = %v, want final terminal event error",
+				err,
+			)
 		}
 	})
 

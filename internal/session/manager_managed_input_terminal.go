@@ -166,7 +166,7 @@ func DecodeManagedInputProofEvent(event store.SessionEvent) (acp.AgentEvent, boo
 	}
 	agentEvent, err := transcript.UnmarshalAgentEvent(event.Content)
 	if err != nil {
-		return acp.AgentEvent{}, false, err
+		return acp.AgentEvent{}, false, fmt.Errorf("session: decode managed input proof event: %w", err)
 	}
 	if IsManagedInputProofAuxiliaryEvent(agentEvent.Type) {
 		return acp.AgentEvent{}, false, nil
