@@ -2,7 +2,6 @@ package profile
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 )
@@ -55,19 +54,16 @@ func (m *Manager) SettleRememberedProfile(ctx context.Context) error {
 
 // pendingOperation returns the unfinished lifecycle operation that reserves one profile.
 // The oldest reservation wins, matching the availability check that guards the profile.
+//
+// The reservation read belongs to the store package that owns the profile_lifecycle_ops table,
+// so this calls its generated mapping instead of carrying its own SQL.
 func (m *Manager) pendingOperation(ctx context.Context, profileID string) (LifecycleOp, bool, error) {
-	var opID string
-	err := m.store.ReadDB().QueryRowContext(
-		ctx,
-		`SELECT id FROM profile_lifecycle_ops
-		 WHERE profile_id = ? AND status <> 'done' ORDER BY created_at LIMIT 1`,
-		profileID,
-	).Scan(&opID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return LifecycleOp{}, false, nil
-	}
+	opID, err := m.store.PendingProfileLifecycleOp(ctx, profileID)
 	if err != nil {
 		return LifecycleOp{}, false, fmt.Errorf("profile: read pending operation for %q: %w", profileID, err)
+	}
+	if opID == "" {
+		return LifecycleOp{}, false, nil
 	}
 	op, err := m.getOperation(ctx, opID)
 	if err != nil {
