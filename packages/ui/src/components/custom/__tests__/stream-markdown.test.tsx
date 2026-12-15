@@ -432,4 +432,30 @@ describe("StreamMarkdown", () => {
       ["Blocked URL: undefined", "j [blocked]"],
     ]);
   });
+
+  it("Should keep unchanged earlier local links from re-rendering across streaming chunks", () => {
+    let linkRenders = 0;
+    function CountingLocalLink({ href, children }: { href: string; children: React.ReactNode }) {
+      linkRenders += 1;
+      return (
+        <button type="button" data-href={href}>
+          {children}
+        </button>
+      );
+    }
+    const firstBlock = "Inspect [config](internal/config.go:10).";
+    const { rerender } = render(
+      <StreamMarkdown streaming localLinkComponent={CountingLocalLink}>
+        {`${firstBlock}\n\nStreaming chunk 1`}
+      </StreamMarkdown>
+    );
+    expect(linkRenders).toBe(1);
+
+    rerender(
+      <StreamMarkdown streaming localLinkComponent={CountingLocalLink}>
+        {`${firstBlock}\n\nStreaming chunk 1 and chunk 2`}
+      </StreamMarkdown>
+    );
+    expect(linkRenders).toBe(1);
+  });
 });

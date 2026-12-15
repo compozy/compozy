@@ -1,7 +1,7 @@
 import { sessionStore } from "../stores/session-store";
 import { AgentIdentityScopeContext } from "@/systems/agent";
 import type { UIMessage } from "ai";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AssistantRuntimeProvider,
   DataRenderers,
@@ -18,9 +18,14 @@ import {
   sessionPromptDispatchLogic,
   type SessionPromptDispatchStore,
 } from "@/components/assistant-ui/session-prompt-dispatch-store";
+import { useFilePathLinks } from "@/systems/session/hooks/use-file-path-links";
 import { useSessionChatRuntime } from "@/systems/session/hooks/use-session-chat-runtime";
 import type { SessionStreamEventSourceFactory } from "@/systems/session/hooks/use-session-live-tail";
 import { useSessionRuntimeExtensions } from "@/systems/session/hooks/use-session-runtime-extensions";
+import {
+  FilePathLinksContext,
+  FilePathLinksProvidedContext,
+} from "@/systems/session/lib/file-path-links-context";
 import { CompozyEventDataUI, CompozyPermissionDataUI } from "@/systems/session/lib/session-data-ui";
 import { sessionToolkit } from "@/systems/session/lib/session-toolkit";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
@@ -33,6 +38,7 @@ import {
 import { stageChosenSessionTerminalQuote } from "@/systems/session/lib/session-terminal-quote";
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
+import type { SessionPayload } from "../types";
 
 /** Returns false, touching nothing, when the composer already holds another draft. */
 async function restoreRejectedPromptDraft(
@@ -130,8 +136,18 @@ function SessionPromptRecoveryBridge({
   return null;
 }
 
+function SessionFilePathLinksProvider({ children }: { children: ReactNode }) {
+  const links = useFilePathLinks();
+  return (
+    <FilePathLinksProvidedContext value={true}>
+      <FilePathLinksContext value={links}>{children}</FilePathLinksContext>
+    </FilePathLinksProvidedContext>
+  );
+}
+
 function SessionRuntimeExtensions({
   sendDetachedPrompt,
+  session,
   sessionId,
   workspaceId,
   promptDispatch,
@@ -139,6 +155,7 @@ function SessionRuntimeExtensions({
   liveTailEnabled,
   children,
 }: {
+  session?: SessionPayload;
   sessionId: string;
   workspaceId: string;
   promptDispatch: SessionPromptDispatchStore;
@@ -155,24 +172,34 @@ function SessionRuntimeExtensions({
     rewindBlocked,
     sessionRunning,
     profileName,
+    sessionArchived,
+    sessionResolved,
     transcript,
   } = useSessionRuntimeExtensions({
     eventSourceFactory,
     liveTailEnabled,
     promptDispatch,
+    session,
     sessionId,
     workspaceId,
   });
 
+  const agentIdentityScope = useMemo(
+    () => ({
+      computerId,
+      workspace: workspaceId || null,
+      profile: profileName,
+      enabled: Boolean(profileName),
+    }),
+    [computerId, profileName, workspaceId]
+  );
+  const transportWithRetry = useMemo(
+    () => ({ ...transcript.transport, retry: transcript.retry }),
+    [transcript.retry, transcript.transport]
+  );
+
   return (
-    <AgentIdentityScopeContext
-      value={{
-        computerId,
-        workspace: workspaceId || null,
-        profile: profileName,
-        enabled: Boolean(profileName),
-      }}
-    >
+    <AgentIdentityScopeContext value={agentIdentityScope}>
       <SessionRuntimeRenderProvider
         durableMessageIds={transcript.durableMessageIds}
         expiredInteractions={expiredInteractions}
@@ -181,24 +208,29 @@ function SessionRuntimeExtensions({
         sendDetachedPrompt={sendDetachedPrompt}
         rewindBlocked={rewindBlocked}
         sessionRunning={sessionRunning}
+        sessionProfileName={profileName}
+        sessionArchived={sessionArchived}
+        sessionResolved={sessionResolved}
         sessionId={sessionId}
         workspaceId={workspaceId}
       >
-        <SessionTranscriptThreadProvider
-          liveMessages={transcript.liveMessages}
-          messages={transcript.messages}
-          status={transcript.status}
-          error={transcript.error}
-          hasOlder={transcript.hasOlder}
-          isFetchingOlder={transcript.isFetchingOlder}
-          loadOlder={transcript.loadOlder}
-          retry={transcript.retry}
-          transport={{ ...transcript.transport, retry: transcript.retry }}
-        >
-          <CompozyPermissionDataUI />
-          <CompozyEventDataUI />
-          {children}
-        </SessionTranscriptThreadProvider>
+        <SessionFilePathLinksProvider>
+          <SessionTranscriptThreadProvider
+            liveMessages={transcript.liveMessages}
+            messages={transcript.messages}
+            status={transcript.status}
+            error={transcript.error}
+            hasOlder={transcript.hasOlder}
+            isFetchingOlder={transcript.isFetchingOlder}
+            loadOlder={transcript.loadOlder}
+            retry={transcript.retry}
+            transport={transportWithRetry}
+          >
+            <CompozyPermissionDataUI />
+            <CompozyEventDataUI />
+            {children}
+          </SessionTranscriptThreadProvider>
+        </SessionFilePathLinksProvider>
       </SessionRuntimeRenderProvider>
     </AgentIdentityScopeContext>
   );
@@ -213,6 +245,8 @@ function requireWorkspaceId(workspaceId: string, readOnly: boolean): string {
 }
 
 export interface SessionChatRuntimeProviderProps {
+  /** Session detail already owned by the caller, avoiding a redundant workspace detail fetch. */
+  session?: SessionPayload;
   sessionId: string;
   workspaceId: string;
   eventSourceFactory?: SessionStreamEventSourceFactory;
@@ -223,6 +257,7 @@ export interface SessionChatRuntimeProviderProps {
 }
 
 function SessionChatRuntimeBinding({
+  session,
   sessionId,
   workspaceId,
   promptDispatch,
@@ -255,6 +290,7 @@ function SessionChatRuntimeBinding({
         <SessionPromptRecoveryBridge recovery={promptRecovery} scope={scope} />
         <SessionRuntimeExtensions
           sendDetachedPrompt={sendDetachedPrompt}
+          session={session}
           sessionId={sessionId}
           workspaceId={resolvedWorkspaceId}
           promptDispatch={promptDispatch}

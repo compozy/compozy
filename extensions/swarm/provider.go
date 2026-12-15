@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -30,11 +31,14 @@ type sessionHost interface {
 }
 
 type provider struct {
-	stores      *stores
-	intents     swarmLocks
-	background  backgroundWork
-	panelViews  sync.Map
-	panelBadges map[string]contracts.PanelsBadgeParams
+	stores              *stores
+	intents             swarmLocks
+	background          backgroundWork
+	panelViews          sync.Map
+	panelBadges         map[string]contracts.PanelsBadgeParams
+	quiescentMu         sync.Mutex
+	quiescentWorkspaces map[string]time.Time
+	nowFunc             func() time.Time
 }
 
 type call struct {
@@ -167,6 +171,7 @@ func register[I, O any](
 			invocation: req.InvocationID, caller: req.Caller, subject: req.SubjectSessionID, sessionID: req.SessionID,
 		}, req.Input)
 		if !readOnly {
+			p.markWorkspaceActive(workspace)
 			p.queuePanelRefresh(workspace)
 		}
 		if err != nil {

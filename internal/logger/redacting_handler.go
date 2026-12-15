@@ -40,7 +40,7 @@ func newRedactingHandler(next slog.Handler) slog.Handler {
 }
 
 func (h *redactingHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return h.handler().Enabled(ctx, level)
+	return h.next.Enabled(ctx, level)
 }
 
 func (h *redactingHandler) Handle(ctx context.Context, record slog.Record) error {

@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"errors"
-	"fmt"
 	"iter"
 	"slices"
 	"strings"
@@ -212,10 +211,23 @@ func (r *RuntimeRegistry) nativeAvailabilityGroups(shared bool) iter.Seq[*Native
 }
 
 func appendProjectionAvailability(stamp *strings.Builder, availability Availability) {
-	fmt.Fprintf(stamp, "%t/%t/%t/%t/%t/%t/", availability.Registered, availability.Enabled,
-		availability.Available, availability.Authorized, availability.Executable, availability.Conflicted)
+	stamp.Grow(37)
+	writeBoolSlash(stamp, availability.Registered)
+	writeBoolSlash(stamp, availability.Enabled)
+	writeBoolSlash(stamp, availability.Available)
+	writeBoolSlash(stamp, availability.Authorized)
+	writeBoolSlash(stamp, availability.Executable)
+	writeBoolSlash(stamp, availability.Conflicted)
 	for _, reason := range availability.ReasonCodes {
 		appendProjectionGenerationPart(stamp, "", string(reason))
 	}
 	stamp.WriteByte(';')
+}
+
+func writeBoolSlash(b *strings.Builder, v bool) {
+	if v {
+		b.WriteString("true/")
+	} else {
+		b.WriteString("false/")
+	}
 }

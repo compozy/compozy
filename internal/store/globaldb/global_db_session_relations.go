@@ -194,11 +194,11 @@ const sessionCatalogDisplayChildrenCTE = `WITH RECURSIVE display_parents(display
  JOIN session_replacements AS replacement ON replacement.child_session_id = parents.member
 ), catalog_children(display_parent, member) AS (
  SELECT parents.display_parent, child.id FROM display_parents AS parents
- JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parents.member
+ CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = parents.member
  WHERE child.lineage_kind NOT IN ('continue', 'fork')
  UNION
  SELECT children.display_parent, child.id FROM catalog_children AS children
- JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = children.member
+ CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = children.member
  WHERE child.lineage_kind = 'continue'
 ) `
 
@@ -237,7 +237,7 @@ var sessionContinuedTreeParentsQuery = fmt.Sprintf(`WITH RECURSIVE continuation_
  UNION ALL
  SELECT chain.source_id, COALESCE(predecessor.parent_session_id, receipt.source_session_id), chain.hops + 1
  FROM continuation_chain AS chain
- LEFT JOIN sessions AS predecessor ON predecessor.id = chain.current_id
+ LEFT JOIN sessions AS predecessor INDEXED BY sqlite_autoindex_sessions_1 ON predecessor.id = chain.current_id
  LEFT JOIN session_derivations AS receipt
   ON predecessor.id IS NULL AND receipt.child_session_id = chain.current_id AND receipt.kind = '%[1]s'
  WHERE chain.hops < %[3]d
@@ -246,7 +246,7 @@ var sessionContinuedTreeParentsQuery = fmt.Sprintf(`WITH RECURSIVE continuation_
 )
 SELECT chain.source_id, origin.parent_session_id
 FROM continuation_chain AS chain
-JOIN sessions AS origin ON origin.id = chain.current_id
+CROSS JOIN sessions AS origin INDEXED BY sqlite_autoindex_sessions_1 ON origin.id = chain.current_id
 WHERE COALESCE(origin.parent_session_id, '') <> ''
  AND origin.lineage_kind NOT IN ('%[1]s', '%[2]s')`,
 	store.LineageKindContinue, store.LineageKindFork, sessionContinuationChainLimit)

@@ -40,14 +40,18 @@ function isSettledForeignByIdRead(queryClient: QueryClient, query: Query): boole
 export function invalidateSessionByIdReads(
   queryClient: QueryClient,
   sessionId: string,
-  { computerId, ...options }: { cancelRefetch?: boolean; computerId?: ComputerId } = {}
+  {
+    computerId,
+    cancelRefetch = false,
+    ...options
+  }: { cancelRefetch?: boolean; computerId?: ComputerId } = {}
 ): Promise<void> {
   return queryClient.invalidateQueries(
     {
       queryKey: sessionKeys.forComputer(computerId).byIdRoot(sessionId),
       predicate: query => !isSettledForeignByIdRead(queryClient, query),
     },
-    options
+    { cancelRefetch, ...options }
   );
 }
 
@@ -70,7 +74,7 @@ export function invalidateWorkspaceSessionCatalog(
 ): Promise<void> {
   return Promise.all(
     sessionCatalogScopes(workspaceId, computerId).map(queryKey =>
-      queryClient.invalidateQueries({ queryKey })
+      queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false })
     )
   ).then(() => undefined);
 }
@@ -96,6 +100,13 @@ export function invalidateSessionMutationQueries(
 // Sharing its window across tails avoids rereading the same sidebar on each session switch.
 const activeCatalogRefreshes = new WeakMap<Query, number>();
 
+/**
+ * Shortest gap between session detail/history rereads driven by rapid transcript delta bursts.
+ * Non-delta wakes (snapshots, terminal events) remain immediate, and `cancelRefetch: false`
+ * ensures an in-flight detail read is never aborted into an HTTP 499 storm.
+ */
+export const SESSION_DELTA_DETAIL_REFRESH_MS = 2_000;
+
 export function createSessionLiveQueryInvalidator(
   queryClient: QueryClient,
   workspaceId: string,
@@ -106,38 +117,57 @@ export function createSessionLiveQueryInvalidator(
   const keys = sessionKeys.forComputer(computerId);
   const catalogs = sessionCatalogScopes(workspaceId, computerId);
   const byId = keys.byIdRoot(sessionId);
-  const own = [
-    keys.detail(workspaceId, sessionId),
-    keys.history(workspaceId, sessionId),
-    keys.inputQueue(workspaceId, sessionId),
-  ];
+  const inputQueueKey = keys.inputQueue(workspaceId, sessionId);
+  const throttledOwn = [keys.detail(workspaceId, sessionId), keys.history(workspaceId, sessionId)];
+  const detailDeltaIntervalMs =
+    intervalMs > 0 ? Math.min(intervalMs, SESSION_DELTA_DETAIL_REFRESH_MS) : 0;
   // Inactive, failed and cancelled reads keep their original per-tail cadence. A new
   // tail must still mark them stale or retry them, even inside the shared window.
   const tailRefreshes = new WeakMap<Query, number>();
+  const detailRefreshes = new WeakMap<Query, number>();
   return (reason?: "delta") => {
     const now = Date.now();
     // TanStack matches twice, first to invalidate and then to refetch active queries.
     const selected = new Set<Query>();
-    return queryClient.invalidateQueries({
-      predicate: query => {
-        if (own.some(key => sameSessionReadKey(query.queryKey, key))) return true;
-        if (queryKeyHasScope(query.queryKey, byId)) {
-          return !isSettledForeignByIdRead(queryClient, query);
+    const allowThrottledOwn = (query: Query): boolean => {
+      if (selected.has(query)) return true;
+      if (reason === "delta" && detailDeltaIntervalMs > 0) {
+        const last = detailRefreshes.get(query);
+        if (last !== undefined && now >= last && now - last < detailDeltaIntervalMs) {
+          return false;
         }
-        if (!catalogs.some(key => queryKeyHasScope(query.queryKey, key))) return false;
-        if (selected.has(query)) return true;
-        const active = query.isActive();
-        if (reason === "delta") {
-          const stale = query.state.fetchStatus === "idle" && query.state.isInvalidated;
-          const last = (active && !stale ? activeCatalogRefreshes : tailRefreshes).get(query);
-          if (last !== undefined && now >= last && now - last < intervalMs) return false;
-        }
-        tailRefreshes.set(query, now);
-        if (active) activeCatalogRefreshes.set(query, now);
-        selected.add(query);
-        return true;
+      }
+      detailRefreshes.set(query, now);
+      selected.add(query);
+      return true;
+    };
+    return queryClient.invalidateQueries(
+      {
+        predicate: query => {
+          if (sameSessionReadKey(query.queryKey, inputQueueKey)) return true;
+          if (throttledOwn.some(key => sameSessionReadKey(query.queryKey, key))) {
+            return allowThrottledOwn(query);
+          }
+          if (queryKeyHasScope(query.queryKey, byId)) {
+            if (isSettledForeignByIdRead(queryClient, query)) return false;
+            return allowThrottledOwn(query);
+          }
+          if (!catalogs.some(key => queryKeyHasScope(query.queryKey, key))) return false;
+          if (selected.has(query)) return true;
+          const active = query.isActive();
+          if (reason === "delta") {
+            const stale = query.state.fetchStatus === "idle" && query.state.isInvalidated;
+            const last = (active && !stale ? activeCatalogRefreshes : tailRefreshes).get(query);
+            if (last !== undefined && now >= last && now - last < intervalMs) return false;
+          }
+          tailRefreshes.set(query, now);
+          if (active) activeCatalogRefreshes.set(query, now);
+          selected.add(query);
+          return true;
+        },
       },
-    });
+      { cancelRefetch: false }
+    );
   };
 }
 
@@ -161,7 +191,8 @@ export function invalidateSessionUsageQueries(
   return invalidateSessionReads(
     queryClient,
     [],
-    [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)]
+    [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)],
+    { cancelRefetch: true }
   );
 }
 
@@ -174,7 +205,8 @@ export function invalidateSessionMonitorsQueries(
   return invalidateSessionReads(
     queryClient,
     [],
-    [sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId)]
+    [sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId)],
+    { cancelRefetch: true }
   );
 }
 
@@ -239,7 +271,7 @@ export function invalidateSessionReads(
           prefixes.some(key => queryKeyHasScope(query.queryKey, key))) &&
         !isSettledForeignByIdRead(queryClient, query),
     },
-    options
+    { cancelRefetch: false, ...options }
   );
 }
 

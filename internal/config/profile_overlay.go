@@ -23,14 +23,21 @@ var profileOverlayDeniedPaths = [][]string{
 }
 
 func applyProfileConfigOverlayFile(path string, dst *Config, source string) error {
+	return applyProfileConfigOverlayFileTracked(path, dst, source, nil)
+}
+
+func applyProfileConfigOverlayFileTracked(path string, dst *Config, source string, cacheable *bool) error {
 	if dst == nil {
 		return errors.New("config: destination config is required")
 	}
-	overlay, err := loadPersistedConfigOverlay(path, loadProfileConfigOverlayBytes)
+	overlay, migrated, err := loadPersistedConfigOverlayTracked(path, loadProfileConfigOverlayBytes, false)
 	if err != nil {
 		return err
 	}
-	return applyConfigOverlay(dst, &overlay, source)
+	if migrated && cacheable != nil {
+		*cacheable = false
+	}
+	return applyConfigOverlayTracked(dst, &overlay, source, cacheable)
 }
 
 func loadProfileConfigOverlayForWrite(path string, target WriteTarget, rendered []byte) (configOverlay, error) {

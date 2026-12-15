@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,12 @@ const defaultCleanupBatchSize = 256
 
 // Reclaim burst allocation off the durable ingestion path; this is not a cap on live reader snapshots.
 const walTruncationThreshold = 16 << 20
+
+const (
+	sqliteAutoVacuumIncremental = 2
+	incrementalVacuumBatchPages = 1024
+	maxIncrementalVacuumBatches = 64
+)
 
 // Store acknowledges telemetry only after its own WAL commits.
 type Store struct {
@@ -44,9 +51,7 @@ func Open(ctx context.Context, path string, options ...OpenOption) (*Store, erro
 		ctx,
 		path,
 		[]string{"synchronous(FULL)", "wal_autocheckpoint(0)"},
-		func(ctx context.Context, db *sql.DB) error {
-			return store.Apply(ctx, db, MigrationStream())
-		},
+		initializeTelemetryDB,
 	)
 	if err != nil {
 		return nil, err
@@ -151,8 +156,70 @@ func (s *Store) deleteBatches(
 		}
 		total += deleted
 		if deleted < s.cleanupBatchSize {
+			if total > 0 {
+				s.reclaimFreelist(ctx)
+			}
 			return total, nil
 		}
+	}
+}
+
+func initializeTelemetryDB(ctx context.Context, db *sql.DB) error {
+	var prevAutoVacuum, pageCount int
+	if err := db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&prevAutoVacuum); err != nil {
+		return fmt.Errorf("store: read telemetry auto_vacuum: %w", err)
+	}
+	if err := db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pageCount); err != nil {
+		return fmt.Errorf("store: read telemetry page_count: %w", err)
+	}
+	if prevAutoVacuum != sqliteAutoVacuumIncremental {
+		if _, err := db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+			return fmt.Errorf("store: set telemetry auto_vacuum=INCREMENTAL: %w", err)
+		}
+	}
+	if err := store.Apply(ctx, db, MigrationStream()); err != nil {
+		return err
+	}
+	// Existing databases created under auto_vacuum=NONE require a one-time VACUUM for
+	// INCREMENTAL auto_vacuum to take effect and to reclaim existing freelist/dropped-index pages.
+	if prevAutoVacuum != sqliteAutoVacuumIncremental && pageCount > 0 {
+		if _, err := db.ExecContext(ctx, "VACUUM"); err != nil {
+			slog.Warn("store: telemetry one-time vacuum failed; incremental vacuum deferred", "error", err)
+		}
+	}
+	return nil
+}
+
+func (s *Store) reclaimFreelist(ctx context.Context) {
+	if s == nil || s.db == nil || ctx.Err() != nil {
+		return
+	}
+	var mode int
+	err := s.db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode)
+	if err != nil || mode != sqliteAutoVacuumIncremental {
+		return
+	}
+	var prevFree int64
+	if err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&prevFree); err != nil || prevFree <= 0 {
+		return
+	}
+	vacuumSQL := fmt.Sprintf("PRAGMA incremental_vacuum(%d)", incrementalVacuumBatchPages)
+	for range maxIncrementalVacuumBatches {
+		if ctx.Err() != nil {
+			return
+		}
+		if _, err := s.db.ExecContext(ctx, vacuumSQL); err != nil {
+			if !store.IsSQLiteBusy(err) && ctx.Err() == nil {
+				slog.Warn("store: telemetry incremental vacuum failed", "error", err)
+			}
+			return
+		}
+		var nextFree int64
+		err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&nextFree)
+		if err != nil || nextFree <= 0 || nextFree >= prevFree {
+			return
+		}
+		prevFree = nextFree
 	}
 }
 

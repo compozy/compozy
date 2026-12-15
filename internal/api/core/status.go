@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -300,11 +302,65 @@ func (h *BaseHandlers) profileLayerDiagnostics(
 	return payloads, nil
 }
 
+type logTailStatusCacheEntry struct {
+	service SettingsService
+	payload contract.LogTailStatusPayload
+}
+
+// logTailStatusCache memoizes the immutable per-service log-tail capability flag so
+// repeated /status polls do not re-load config and re-run Observer.Health via Settings.GetSection.
+var logTailStatusCache struct {
+	mu      sync.RWMutex
+	entries [32]logTailStatusCacheEntry
+	next    int
+}
+
+func settingsServiceComparable(service SettingsService) bool {
+	if service == nil {
+		return false
+	}
+	typ := reflect.TypeOf(service)
+	return typ != nil && typ.Comparable()
+}
+
+func lookupCachedLogTailStatus(service SettingsService) (contract.LogTailStatusPayload, bool) {
+	logTailStatusCache.mu.RLock()
+	defer logTailStatusCache.mu.RUnlock()
+	for i := range logTailStatusCache.entries {
+		if logTailStatusCache.entries[i].service == service {
+			return logTailStatusCache.entries[i].payload, true
+		}
+	}
+	return contract.LogTailStatusPayload{}, false
+}
+
+func storeCachedLogTailStatus(service SettingsService, payload contract.LogTailStatusPayload) {
+	logTailStatusCache.mu.Lock()
+	defer logTailStatusCache.mu.Unlock()
+	for i := range logTailStatusCache.entries {
+		if logTailStatusCache.entries[i].service == service {
+			logTailStatusCache.entries[i].payload = payload
+			return
+		}
+	}
+	logTailStatusCache.entries[logTailStatusCache.next] = logTailStatusCacheEntry{
+		service: service,
+		payload: payload,
+	}
+	logTailStatusCache.next = (logTailStatusCache.next + 1) % len(logTailStatusCache.entries)
+}
+
 func (h *BaseHandlers) logTailStatusPayload(ctx context.Context) contract.LogTailStatusPayload {
 	if h.Settings == nil {
 		return contract.LogTailStatusPayload{
 			Available: false,
 			Status:    statusStateUnavailable,
+		}
+	}
+	canCache := settingsServiceComparable(h.Settings)
+	if canCache {
+		if cached, ok := lookupCachedLogTailStatus(h.Settings); ok {
+			return cached
 		}
 	}
 	envelope, err := h.Settings.GetSection(ctx, settingspkg.SectionRequest{
@@ -317,14 +373,18 @@ func (h *BaseHandlers) logTailStatusPayload(ctx context.Context) contract.LogTai
 			Status:    "unavailable",
 		}
 	}
+	payload := contract.LogTailStatusPayload{
+		Available: false,
+		Status:    "disabled",
+	}
 	if envelope.Observability.LogTailSupport.Available {
-		return contract.LogTailStatusPayload{
+		payload = contract.LogTailStatusPayload{
 			Available: true,
 			Status:    statusStateAvailable,
 		}
 	}
-	return contract.LogTailStatusPayload{
-		Available: false,
-		Status:    "disabled",
+	if canCache {
+		storeCachedLogTailStatus(h.Settings, payload)
 	}
+	return payload
 }

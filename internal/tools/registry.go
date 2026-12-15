@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -17,8 +18,14 @@ type RegistryOption func(*RuntimeRegistry)
 type RuntimeRegistry struct {
 	checkInRecorder       CheckInRecorder
 	providers             []Provider
+	nativeBase            nativeBaseIndex
 	descriptorMetadata    descriptorMetadataIndex
 	validatedListings     validatedProviderListings
+	indexCache            registryIndexCache
+	evaluatorCache        registryEvaluatorCache
+	policyCache           registryPolicyCache
+	hostedCache           registryHostedCache
+	nextIndexVersion      atomic.Uint64
 	evaluator             PolicyEvaluator
 	policyInputs          PolicyInputs
 	policyResolver        PolicyInputResolver
@@ -60,6 +67,8 @@ func NewRegistry(opts ...RegistryOption) (*RuntimeRegistry, error) {
 	slices.SortFunc(registry.providers, func(a Provider, b Provider) int {
 		return strings.Compare(sourceKey(a.ID()), sourceKey(b.ID()))
 	})
+	registry.nativeBase = buildNativeBaseIndex(registry.providers)
+	registry.nextIndexVersion.Store(1)
 	return registry, nil
 }
 
@@ -237,7 +246,7 @@ func (r *RuntimeRegistry) DiagnosticGet(ctx context.Context, scope Scope, id Too
 			ReasonToolUnknown,
 		)
 	}
-	evaluator, err := r.evaluatorFor(ctx, scope, index.ids())
+	evaluator, err := r.evaluatorForIndex(ctx, scope, index)
 	if err != nil {
 		return ToolView{}, err
 	}

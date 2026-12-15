@@ -63,7 +63,7 @@ func (r *Resolver) scanWorkspace(
 		r.homePaths,
 		profileName,
 	)
-	globalConfig, err := compozyconfig.LoadForHome(r.homePaths)
+	globalSkills, err := compozyconfig.LoadSkillsForHome(r.homePaths)
 	if err != nil {
 		return workspaceScan{}, fmt.Errorf("workspace: load user skill sources: %w", err)
 	}
@@ -76,7 +76,7 @@ func (r *Resolver) scanWorkspace(
 
 		rootSkillsConfig := skillsConfig
 		if root.Source == compozyconfig.WorkspaceDiscoverySourceGlobal {
-			rootSkillsConfig = &globalConfig.Skills
+			rootSkillsConfig = &globalSkills
 		}
 		for _, skillRoot := range root.SkillsDirs(rootSkillsConfig) {
 			identity := canonicalWorkspaceSkillRoot(skillRoot.Dir)
@@ -196,6 +196,9 @@ func (r *Resolver) addProfileDependencySnapshots(
 }
 
 func canonicalWorkspaceSkillRoot(path string) string {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) && filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
 	canonical, err := filepath.EvalSymlinks(path)
 	if err == nil {
 		return filepath.Clean(canonical)

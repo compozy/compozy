@@ -6,13 +6,37 @@
 // Boundary IN: TanStack session detail query options.
 // Boundary OUT: HTTP transport and lifecycle persistence, owned by their adapter/runtime suites.
 import { QueryClient, QueryObserver, type QueryKey } from "@tanstack/react-query";
+import type { ThreadMessage } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
+import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import type { SessionInteractionRecord, SessionPayload } from "../../types";
+import type {
+  NormalizedSessionTranscriptEntry,
+  SessionInteractionRecord,
+  SessionPayload,
+} from "../../types";
+import { derivePendingClarifyRequestIds } from "../clarify-event";
+import {
+  deriveDecidedPermissionRequestIds,
+  derivePendingPermissions,
+} from "../pending-permissions";
+import {
+  MAX_INACTIVE_ARTIFACT_CACHES,
+  MAX_INACTIVE_TRANSCRIPT_CACHES,
+  pruneInactiveSessionTranscripts,
+  pruneInactiveToolArtifacts,
+} from "../session-cache-bounds";
+import { mirrorSessionDetailToScoped, mirrorSessionScopedToDetail } from "../session-detail-sync";
+import { indexTranscriptSequences } from "../session-navigation-transcript";
+import {
+  expiredInteractionsByRequest,
+  resolvedInteractionsByRequest,
+} from "../session-pending-interactions";
+import { transcriptMessageIDs } from "../session-thread-read-model";
 import {
   sessionAcrossProfilesOptions,
   sessionCommandsOptions,
@@ -38,6 +62,7 @@ import {
 import { sessionKeys } from "../query-keys";
 import { sessionProcessesOptions } from "../session-processes-query-options";
 import {
+  createSessionLiveQueryInvalidator,
   invalidateSessionLiveQueries,
   invalidateSessionMonitorsQueries,
   invalidateSessionProcessesQueries,
@@ -45,6 +70,7 @@ import {
   invalidateSessionOwnerLabelReads,
   invalidateSessionUsageQueries,
   invalidateWorkspaceSessionCatalog,
+  SESSION_DELTA_DETAIL_REFRESH_MS,
 } from "../session-query-invalidation";
 import {
   rescheduleSessionStreamBackedReads,
@@ -804,5 +830,237 @@ describe("computer-scoped catalog, facets, folder and layout keys (T-F1)", () =>
 
     const descendants = sessionDescendantsOptions(primarySessionFixture, "cmp_dev");
     expect(descendants.queryKey.slice(0, 2)).toEqual(["computer", "cmp_dev"]);
+  });
+});
+
+describe("session detail cache deduplication, delta coalescing, bounds, and memoized derivations (#2295)", () => {
+  it("Should mirror scoped and workspace detail payloads without breaching profile or computer isolation", () => {
+    const client = new QueryClient();
+    const marketingSession: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess_mirror",
+      workspace_id: "ws_alpha",
+      profile_name: "marketing",
+    };
+
+    mirrorSessionDetailToScoped(client, marketingSession);
+    expect(client.getQueryData(sessionKeys.byId("sess_mirror", "marketing"))).toEqual(
+      marketingSession
+    );
+    // Foreign profile and aggregate lenses must remain empty so 404 deep-link checks still run.
+    expect(client.getQueryData(sessionKeys.byId("sess_mirror", "default"))).toBeUndefined();
+    expect(client.getQueryData(sessionKeys.byId("sess_mirror", PROFILE_AGGREGATE))).toBeUndefined();
+
+    const userSession: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess_user_mirror",
+      workspace_id: "",
+      scope: "user",
+      profile_name: "default",
+    };
+    mirrorSessionScopedToDetail(client, userSession);
+    expect(
+      client.getQueryData(sessionKeys.detail(USER_SCOPE_SELECTOR, "sess_user_mirror"))
+    ).toEqual(userSession);
+    expect(client.getQueryData(sessionKeys.detail("ws_alpha", "sess_user_mirror"))).toBeUndefined();
+
+    mirrorSessionDetailToScoped(client, marketingSession, "cmp_remote");
+    expect(
+      client.getQueryData(
+        sessionKeys.forComputer("cmp_remote").byId("sess_mirror", PROFILE_AGGREGATE)
+      )
+    ).toEqual(marketingSession);
+    expect(client.getQueryData(sessionKeys.byId("sess_mirror", PROFILE_AGGREGATE))).toBeUndefined();
+
+    // An out-of-order response whose fetch started before a newer sibling write (or was aborted)
+    // must not overwrite the newer sibling cache entry.
+    const newerSession: SessionPayload = {
+      ...marketingSession,
+      name: "Newer Session Title",
+      state: "stopped",
+    };
+    const olderSession: SessionPayload = {
+      ...marketingSession,
+      name: "Stale Session Title",
+      state: "active",
+    };
+    const detailKey = sessionKeys.detail("ws_alpha", "sess_mirror");
+    client.setQueryData(detailKey, newerSession, { updatedAt: 20_000 });
+    mirrorSessionScopedToDetail(client, olderSession, undefined, { startedAt: 19_000 });
+    expect(client.getQueryData(detailKey)).toEqual(newerSession);
+
+    const abortedController = new AbortController();
+    abortedController.abort();
+    mirrorSessionScopedToDetail(client, olderSession, undefined, {
+      signal: abortedController.signal,
+      startedAt: 25_000,
+    });
+    expect(client.getQueryData(detailKey)).toEqual(newerSession);
+
+    client.clear();
+  });
+
+  it("Should coalesce rapid delta detail invalidations and never abort in-flight session fetches", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
+    const byIdKey = sessionKeys.byId("sess_live", "default");
+    let resolveFirst!: (value: string) => void;
+    const signals: AbortSignal[] = [];
+    const read = vi.fn(({ signal }: { signal: AbortSignal }) => {
+      signals.push(signal);
+      if (signals.length === 1) {
+        return new Promise<string>(resolve => {
+          resolveFirst = resolve;
+        });
+      }
+      return Promise.resolve("fresh");
+    });
+    const observer = new QueryObserver(client, {
+      queryKey: byIdKey,
+      queryFn: read,
+      initialData: "initial",
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      const invalidate = createSessionLiveQueryInvalidator(
+        client,
+        "ws_alpha",
+        "sess_live",
+        undefined,
+        5_000
+      );
+      const first = invalidate("delta");
+      expect(read).toHaveBeenCalledTimes(1);
+
+      // A rapid delta inside the coalesce window neither aborts nor refetches again.
+      now.mockReturnValue(10_000 + SESSION_DELTA_DETAIL_REFRESH_MS - 1);
+      await invalidate("delta");
+      expect(signals[0]?.aborted).toBe(false);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      // Even a non-delta wake while the first read is still in flight preserves the in-flight read.
+      const nonDelta = invalidate();
+      expect(signals[0]?.aborted).toBe(false);
+
+      resolveFirst("first-done");
+      await Promise.all([first, nonDelta]);
+
+      // Once the delta window elapses, the next delta triggers a fresh read cleanly.
+      now.mockReturnValue(10_000 + SESSION_DELTA_DETAIL_REFRESH_MS * 2);
+      await invalidate("delta");
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(signals.every(signal => !signal.aborted)).toBe(true);
+    } finally {
+      unsubscribe();
+      now.mockRestore();
+      client.clear();
+    }
+  });
+
+  it("Should cap inactive transcript and tool-artifact caches while retaining active and excluded entries", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const activeKey = sessionKeys.transcript("ws_alpha", "sess_active");
+    client.setQueryData(activeKey, { pages: [], pageParams: [] }, { updatedAt: 1 });
+    const observer = new QueryObserver(client, {
+      queryKey: activeKey,
+      queryFn: async () => ({ pages: [], pageParams: [] }),
+      enabled: false,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      const totalInactive = MAX_INACTIVE_TRANSCRIPT_CACHES + 4;
+      for (let i = 0; i < totalInactive; i++) {
+        client.setQueryData(
+          sessionKeys.transcript("ws_alpha", `sess_${i}`),
+          { pages: [], pageParams: [] },
+          { updatedAt: 100 + i }
+        );
+      }
+      const excludedKey = sessionKeys.transcript("ws_alpha", "sess_0");
+      const evicted = pruneInactiveSessionTranscripts(client, excludedKey);
+      expect(evicted).toBe(3);
+      expect(client.getQueryData(activeKey)).toBeDefined();
+      expect(client.getQueryData(excludedKey)).toBeDefined();
+      expect(client.getQueryData(sessionKeys.transcript("ws_alpha", "sess_1"))).toBeUndefined();
+      expect(
+        client.getQueryData(sessionKeys.transcript("ws_alpha", `sess_${totalInactive - 1}`))
+      ).toBeDefined();
+
+      const totalArtifacts = MAX_INACTIVE_ARTIFACT_CACHES + 3;
+      for (let i = 0; i < totalArtifacts; i++) {
+        client.setQueryData(
+          sessionKeys.toolArtifact("ws_alpha", `artifact://item-${i}`),
+          { pages: [], pageParams: [] },
+          { updatedAt: 200 + i }
+        );
+      }
+      expect(pruneInactiveToolArtifacts(client)).toBe(3);
+      expect(
+        client.getQueryData(sessionKeys.toolArtifact("ws_alpha", "artifact://item-0"))
+      ).toBeUndefined();
+      expect(
+        client.getQueryData(
+          sessionKeys.toolArtifact("ws_alpha", `artifact://item-${totalArtifacts - 1}`)
+        )
+      ).toBeDefined();
+    } finally {
+      unsubscribe();
+      client.clear();
+    }
+  });
+
+  it("Should return referentially stable memoized results for transcript, interaction, and sequence derivations", () => {
+    const messages: ThreadMessage[] = [
+      {
+        id: "m-1",
+        role: "assistant",
+        createdAt: new Date(0),
+        content: [{ type: "text", text: "Hello" }],
+        status: { type: "complete", reason: "stop" },
+        metadata: {
+          unstable_state: null,
+          unstable_annotations: [],
+          unstable_data: [],
+          steps: [],
+          custom: {},
+        },
+      },
+    ];
+    expect(transcriptMessageIDs(messages)).toBe(transcriptMessageIDs(messages));
+    expect(derivePendingPermissions(messages)).toBe(derivePendingPermissions(messages));
+    expect(deriveDecidedPermissionRequestIds(messages)).toBe(
+      deriveDecidedPermissionRequestIds(messages)
+    );
+    expect(derivePendingClarifyRequestIds(messages)).toBe(derivePendingClarifyRequestIds(messages));
+
+    const rows: SessionInteractionRecord[] = [
+      {
+        interaction_id: "int-1",
+        session_id: "sess-1",
+        kind: "permission",
+        provider_request_id: "req-1",
+        status: "resolved",
+        resolved_by: "operator",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    expect(expiredInteractionsByRequest(rows)).toBe(expiredInteractionsByRequest(rows));
+    expect(resolvedInteractionsByRequest(rows)).toBe(resolvedInteractionsByRequest(rows));
+
+    const entries: NormalizedSessionTranscriptEntry[] = [
+      {
+        sequence: 1,
+        start_sequence: 1,
+        message: {
+          id: "m-1",
+          role: "assistant",
+          parts: [{ type: "text", text: "Hello", state: "done" }],
+        },
+      },
+    ];
+    expect(indexTranscriptSequences(entries)).toBe(indexTranscriptSequences(entries));
   });
 });

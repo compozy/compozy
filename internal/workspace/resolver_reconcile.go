@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 )
 
 func (r *Resolver) reconcileWorkspaceList(ctx context.Context, workspaces []Workspace) ([]Workspace, error) {
@@ -22,6 +24,16 @@ func (r *Resolver) reconcileWorkspaceList(ctx context.Context, workspaces []Work
 }
 
 func workspaceRootMissing(ws Workspace) (bool, error) {
+	trimmed := strings.TrimSpace(ws.RootDir)
+	if trimmed != "" {
+		info, err := os.Stat(trimmed)
+		if errors.Is(err, os.ErrNotExist) {
+			return true, nil
+		}
+		if err == nil && info.IsDir() {
+			return false, nil
+		}
+	}
 	if _, err := canonicalRoot(ws.RootDir); err != nil {
 		if errors.Is(err, ErrWorkspaceRootMissing) {
 			return true, nil
@@ -37,6 +49,9 @@ func (r *Resolver) withRootAvailability(ctx context.Context, ws Workspace) Works
 	if err != nil {
 		r.logger.WarnContext(ctx, "workspace.root_inspection_failed", "workspace_id", ws.ID, "error", err)
 		return ws
+	}
+	if !missing {
+		r.clearMissingRoot(ws.ID, true, ws.RootDir)
 	}
 	ws.RootMissing = missing
 	return ws

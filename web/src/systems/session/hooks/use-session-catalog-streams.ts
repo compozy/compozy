@@ -221,7 +221,9 @@ function openSessionCatalogStream(
     // A cleanup's progress and its end can fall outside the replay window too.
     void queryClient.invalidateQueries({ queryKey: sessionKeys.historyCleanup() });
     // So can a side chat change: every side list rereads.
-    void queryClient.invalidateQueries({ predicate: query => isSessionSidesQuery(query.queryKey) });
+    void queryClient.invalidateQueries({
+      predicate: query => isSessionSidesQuery(query.queryKey),
+    });
     // A location-change event can fall outside the bounded replay window.
     const base = sessionKeys.all.length;
     const files = {

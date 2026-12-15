@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -117,11 +116,3 @@ func EnrichProcesses(ctx context.Context, rows []ScannedProcess) {
 }
 
 func InspectProcess(pid int) (ScannedProcess, error) { return scanProcessIdentity(pid) }
-
-func processArguments(p *ScannedProcess, args []string) {
-	if len(args) == 0 {
-		return
-	}
-	p.Argv0 = args[0]
-	p.Command = strings.Join(args, " ")
-}

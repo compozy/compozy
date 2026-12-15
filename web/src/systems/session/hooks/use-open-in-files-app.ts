@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -18,17 +19,20 @@ export function useOpenInFilesApp(scope: SessionScope): OpenInFilesApp | null {
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId(scope.computerId);
   const openFiles = useOpenProjectFiles();
-  if (openFiles === null) return null;
-  const scoped = { ...scope, computerId };
-  return target => {
-    void readFilePathResolutionBase(queryClient, scoped).then(({ worktreeId }) => {
-      requestFilesAppPlace(
-        scope.workspaceId,
-        { worktreeId, path: target.kind === "file" ? target.path : null },
-        target,
-        computerId
-      );
-      openFiles(scope.workspaceId, computerId);
-    });
-  };
+  const { sessionId, workspaceId } = scope;
+  return useMemo(() => {
+    if (openFiles === null) return null;
+    const scoped = { sessionId, workspaceId, computerId };
+    return (target: FileViewerTarget) => {
+      void readFilePathResolutionBase(queryClient, scoped).then(({ worktreeId }) => {
+        requestFilesAppPlace(
+          workspaceId,
+          { worktreeId, path: target.kind === "file" ? target.path : null },
+          target,
+          computerId
+        );
+        openFiles(workspaceId, computerId);
+      });
+    };
+  }, [computerId, openFiles, queryClient, sessionId, workspaceId]);
 }

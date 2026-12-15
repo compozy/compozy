@@ -91,6 +91,14 @@ func LoadMCPServersJSONFile(path string) ([]MCPServer, error) {
 	if trimmed == "" {
 		return nil, nil
 	}
+	if cached, ok := defaultMCPJSONCache.get(trimmed); ok {
+		return cached, nil
+	}
+	state, cacheable := captureRegularFileState(trimmed)
+	if cacheable && !state.exists {
+		defaultMCPJSONCache.put(trimmed, state, nil)
+		return nil, nil
+	}
 
 	content, exists, err := readOptionalRegularFile(trimmed, "MCP JSON")
 	if err != nil {
@@ -100,7 +108,14 @@ func LoadMCPServersJSONFile(path string) ([]MCPServer, error) {
 		return nil, nil
 	}
 
-	return ParseMCPServersJSON(content, trimmed)
+	servers, err := ParseMCPServersJSON(content, trimmed)
+	if err != nil {
+		return nil, err
+	}
+	if cacheable && state.matches() {
+		defaultMCPJSONCache.put(trimmed, state, servers)
+	}
+	return servers, nil
 }
 
 func loadMCPServersJSONFromDirectory(directory *fileutil.Directory, path string) ([]MCPServer, error) {

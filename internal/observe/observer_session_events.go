@@ -14,12 +14,14 @@ import (
 func (o *Observer) OnSessionCreated(ctx context.Context, sess *session.Session) {
 	info := sess.Info()
 	o.trackLiveSession(ctx, info)
+	o.invalidateSessionDBSizeCache()
 }
 
 // OnSessionStopped removes the live snapshot after the manager persists lifecycle state.
 func (o *Observer) OnSessionStopped(_ context.Context, sess *session.Session) {
 	info := sess.Info()
 	o.untrackSession(info.ID)
+	o.invalidateSessionDBSizeCache()
 }
 
 // OnAgentEvent records one lightweight cross-session event summary and any derived aggregates.

@@ -266,6 +266,7 @@ type Session struct {
 	ACPCaps                acp.Caps
 	ACPCapsKnown           bool
 	AdvertisedCommands     []store.SessionAdvertisedCommand
+	advertisedCommandsGen  uint64
 	Liveness               *store.SessionLivenessMeta
 	SoulSnapshotID         string
 	SoulDigest             string

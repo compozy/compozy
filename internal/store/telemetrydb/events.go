@@ -42,11 +42,15 @@ func (s *Store) WriteOutbox(ctx context.Context, summaries []store.EventSummary)
 			Run: func(ctx context.Context, tx *store.WriteTx) error {
 				queries := sqlcgen.New(tx)
 				params := eventSummaryParams(summary)
-				if err := queries.InsertEventSummaryIfAbsent(
+				inserted, err := queries.InsertEventSummaryIfAbsent(
 					ctx,
 					sqlcgen.InsertEventSummaryIfAbsentParams(params),
-				); err != nil {
+				)
+				if err != nil {
 					return err
+				}
+				if inserted > 0 {
+					return nil
 				}
 				identical, err := queries.CountIdenticalEventSummary(
 					ctx,

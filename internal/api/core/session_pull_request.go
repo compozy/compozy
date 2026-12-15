@@ -64,6 +64,21 @@ func DecorateSessionPullRequests(
 	infos []*session.Info,
 	payloads []contract.SessionPayload,
 ) error {
+	if combined, ok := reader.(interface {
+		SessionDisplayedPullRequestsAndLinkedWork(
+			context.Context, []*session.Info,
+		) (map[string]session.PullRequestProjection, map[string]session.LinkedWorkProjection, error)
+	}); ok {
+		prViews, linkedViews, err := combined.SessionDisplayedPullRequestsAndLinkedWork(ctx, infos)
+		if err != nil {
+			return err
+		}
+		applyPullRequestProjections(payloads, prViews)
+		if linkedViews != nil {
+			applyLinkedWorkProjections(payloads, linkedViews)
+		}
+		return nil
+	}
 	projection, ok := reader.(interface {
 		SessionPullRequests(context.Context, []*session.Info) (map[string]session.PullRequestProjection, error)
 	})
@@ -74,6 +89,14 @@ func DecorateSessionPullRequests(
 	if err != nil {
 		return err
 	}
+	applyPullRequestProjections(payloads, views)
+	return DecorateSessionLinkedWork(ctx, reader, infos, payloads)
+}
+
+func applyPullRequestProjections(
+	payloads []contract.SessionPayload,
+	views map[string]session.PullRequestProjection,
+) {
 	for i := range payloads {
 		view := views[payloads[i].ID]
 		payloads[i].Branch = view.Branch
@@ -87,7 +110,6 @@ func DecorateSessionPullRequests(
 		}
 		payloads[i].BoardColumn = session.BoardColumnFor(payloads[i].Badge, state)
 	}
-	return DecorateSessionLinkedWork(ctx, reader, infos, payloads)
 }
 
 // SessionPullRequestPayloadFor projects a resolved pull request view onto the

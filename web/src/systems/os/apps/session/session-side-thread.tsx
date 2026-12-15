@@ -93,6 +93,7 @@ export function SessionSideThread({
         <SessionPromptRuntimeProvider canPrompt={canPromptSession(side)} session={side}>
           <SessionChatRuntimeProvider
             key={side.id}
+            session={side}
             sessionId={side.id}
             workspaceId={workspaceId}
             liveTailEnabled

@@ -31,9 +31,16 @@ const externalRetirementReason = "session_archived_or_deleted"
 func (p *provider) reconcileWorkspace(
 	ctx context.Context, workspace string, host sessionHost, now time.Time, frames ...*sdk.SessionChangedNotification,
 ) error {
+	_, _, err := p.reconcileWorkspaceWithCatalog(ctx, workspace, host, now, frames...)
+	return err
+}
+
+func (p *provider) reconcileWorkspaceWithCatalog(
+	ctx context.Context, workspace string, host sessionHost, now time.Time, frames ...*sdk.SessionChangedNotification,
+) (map[string]contracts.AnnotatedSessionSummary, bool, error) {
 	db, err := p.stores.open(ctx, workspace)
 	if err != nil || db.readOnly {
-		return err
+		return nil, false, err
 	}
 	c := call{
 		db:        db,
@@ -47,11 +54,11 @@ func (p *provider) reconcileWorkspace(
 	var result error
 	swarms, err := loadSwarmChecks(ctx, db, id)
 	if err != nil {
-		return errors.Join(result, err)
+		return nil, false, errors.Join(result, err)
 	}
 	catalog, err := annotatedSessions(ctx, c, id)
 	if err != nil {
-		return errors.Join(result, err)
+		return nil, false, errors.Join(result, err)
 	}
 	for _, frame := range frames {
 		observePushedStop(catalog, frame)
@@ -59,7 +66,7 @@ func (p *provider) reconcileWorkspace(
 	for _, s := range swarms {
 		result = errors.Join(result, p.reconcileSwarm(ctx, c, s, catalog, now))
 		if ctx.Err() != nil {
-			return errors.Join(result, ctx.Err())
+			return nil, false, errors.Join(result, ctx.Err())
 		}
 	}
 	if id == "" {
@@ -71,7 +78,25 @@ func (p *provider) reconcileWorkspace(
 		defer cancel()
 		result = errors.Join(result, sweepFinishedSwarms(historyCtx, db, now), backfillFinishedUsage(historyCtx, c))
 	}
-	return result
+	if id != "" {
+		return nil, false, result
+	}
+	quiescent := false
+	if result == nil {
+		active, activeErr := workspaceHasActiveWork(ctx, db)
+		quiescent = activeErr == nil && !active
+	}
+	return catalog, quiescent, result
+}
+
+func workspaceHasActiveWork(ctx context.Context, db *swarmStore) (bool, error) {
+	var active bool
+	err := db.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM swarms WHERE state <> 'finished' OR usage_finalized = 0)
+		OR EXISTS (SELECT 1 FROM members WHERE worktree_kept_reason IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM orphan_checkout_cleanup WHERE disposition = '')
+		OR EXISTS (SELECT 1 FROM capture_asset_deletes)`).Scan(&active)
+	return active, err
 }
 
 func observePushedStop(catalog map[string]contracts.AnnotatedSessionSummary, frame *sdk.SessionChangedNotification) {

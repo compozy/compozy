@@ -53,10 +53,24 @@ function permissionParts(content: readonly unknown[]): readonly CompozyPermissio
   return permissions;
 }
 
+const EMPTY_PERMISSION_MAP: ReadonlyMap<string, CompozyPermissionData> = new Map();
+const EMPTY_PENDING_PERMISSIONS: PermissionRequest[] = [];
+const EMPTY_DECIDED_IDS: ReadonlySet<string> = new Set();
+
+const latestPermissionsByMessages = new WeakMap<
+  readonly MessageLike[],
+  ReadonlyMap<string, CompozyPermissionData>
+>();
+const pendingPermissionsByMessages = new WeakMap<readonly MessageLike[], PermissionRequest[]>();
+const decidedIdsByMessages = new WeakMap<readonly MessageLike[], ReadonlySet<string>>();
+
 /** The latest permission part per `request_id`, in first-seen order. */
 function latestPermissionParts(
   messages: readonly MessageLike[]
 ): ReadonlyMap<string, CompozyPermissionData> {
+  if (messages.length === 0) return EMPTY_PERMISSION_MAP;
+  const cached = latestPermissionsByMessages.get(messages);
+  if (cached) return cached;
   const byRequest = new Map<string, CompozyPermissionData>();
   for (const message of messages) {
     if (!Array.isArray(message.content)) continue;
@@ -64,7 +78,9 @@ function latestPermissionParts(
       byRequest.set(data.request_id, data);
     }
   }
-  return byRequest;
+  const result = byRequest.size === 0 ? EMPTY_PERMISSION_MAP : byRequest;
+  latestPermissionsByMessages.set(messages, result);
+  return result;
 }
 
 /**
@@ -72,8 +88,16 @@ function latestPermissionParts(
  * same `request_id` supersedes the earlier one, so a decided request drops out.
  */
 export function derivePendingPermissions(messages: readonly MessageLike[]): PermissionRequest[] {
+  if (messages.length === 0) return EMPTY_PENDING_PERMISSIONS;
+  const cached = pendingPermissionsByMessages.get(messages);
+  if (cached) return cached;
+  const latest = latestPermissionParts(messages);
+  if (latest.size === 0) {
+    pendingPermissionsByMessages.set(messages, EMPTY_PENDING_PERMISSIONS);
+    return EMPTY_PENDING_PERMISSIONS;
+  }
   const pending: PermissionRequest[] = [];
-  for (const data of latestPermissionParts(messages).values()) {
+  for (const data of latest.values()) {
     if (
       normalizePermissionDecision(data.decision) !== null ||
       permissionCancellationStatus(data) !== null
@@ -81,7 +105,9 @@ export function derivePendingPermissions(messages: readonly MessageLike[]): Perm
       continue;
     pending.push(toPermissionRequest(data));
   }
-  return pending;
+  const result = pending.length === 0 ? EMPTY_PENDING_PERMISSIONS : pending;
+  pendingPermissionsByMessages.set(messages, result);
+  return result;
 }
 
 /**
@@ -91,11 +117,21 @@ export function derivePendingPermissions(messages: readonly MessageLike[]): Perm
 export function deriveDecidedPermissionRequestIds(
   messages: readonly MessageLike[]
 ): ReadonlySet<string> {
+  if (messages.length === 0) return EMPTY_DECIDED_IDS;
+  const cached = decidedIdsByMessages.get(messages);
+  if (cached) return cached;
+  const latest = latestPermissionParts(messages);
+  if (latest.size === 0) {
+    decidedIdsByMessages.set(messages, EMPTY_DECIDED_IDS);
+    return EMPTY_DECIDED_IDS;
+  }
   const decided = new Set<string>();
-  for (const [requestId, data] of latestPermissionParts(messages)) {
+  for (const [requestId, data] of latest) {
     if (normalizePermissionDecision(data.decision) !== null) decided.add(requestId);
   }
-  return decided;
+  const result = decided.size === 0 ? EMPTY_DECIDED_IDS : decided;
+  decidedIdsByMessages.set(messages, result);
+  return result;
 }
 
 /**

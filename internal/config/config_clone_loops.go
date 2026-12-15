@@ -1,6 +1,11 @@
 package config
 
-import "github.com/compozy/compozy/internal/loop/dsl"
+import (
+	"maps"
+	"slices"
+
+	"github.com/compozy/compozy/internal/loop/dsl"
+)
 
 func cloneLoopsConfig(source *LoopsConfig) LoopsConfig {
 	cloned := *source
@@ -53,7 +58,7 @@ func cloneLoopInputSources(source LoopInputDefaultSources) LoopInputDefaultSourc
 	}
 	cloned := make(LoopInputDefaultSources, len(source))
 	for loopName, values := range source {
-		cloned[loopName] = mergeStringMaps(nil, values)
+		cloned[loopName] = maps.Clone(values)
 	}
 	return cloned
 }
@@ -80,11 +85,11 @@ func cloneConfigAnyValue(source any) any {
 		}
 		return cloned
 	case map[string]string:
-		return mergeStringMaps(nil, value)
+		return maps.Clone(value)
 	case []string:
-		return cloneStrings(value)
+		return slices.Clone(value)
 	case []byte:
-		return append([]byte(nil), value...)
+		return slices.Clone(value)
 	case []map[string]any:
 		cloned := make([]map[string]any, len(value))
 		for index, item := range value {
@@ -94,7 +99,7 @@ func cloneConfigAnyValue(source any) any {
 	case []map[string]string:
 		cloned := make([]map[string]string, len(value))
 		for index, item := range value {
-			cloned[index] = mergeStringMaps(nil, item)
+			cloned[index] = maps.Clone(item)
 		}
 		return cloned
 	default:

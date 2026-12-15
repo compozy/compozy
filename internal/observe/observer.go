@@ -132,6 +132,8 @@ type Observer struct {
 	usageWindowPageSize   int
 	eventMetrics          EventMetrics
 	toolCalls             toolCallDedup
+	sessionDBSizeMu       sync.Mutex
+	sessionDBSizeCache    sessionDBSizeCacheEntry
 }
 
 var _ session.Notifier = (*Observer)(nil)

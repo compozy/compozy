@@ -148,8 +148,41 @@ type hostedProjectionDigestMemo struct {
 
 // Only an exact match after policy and availability evaluation can reuse the immutable snapshot.
 func (m *hostedProjectionDigestMemo) snapshot(views []tools.ToolView) HostedProjectionResponse {
+	return m.snapshotMode(views, false)
+}
+
+// snapshotImmutable borrows already-immutable sorted views from RuntimeRegistry.HostedSessionProjection,
+// reusing cached AdvertisedCatalog and digest metadata when available.
+func (m *hostedProjectionDigestMemo) snapshotImmutable(views []tools.ToolView) HostedProjectionResponse {
+	return m.snapshotMode(views, true)
+}
+
+func (m *hostedProjectionDigestMemo) snapshotMode(views []tools.ToolView, immutable bool) HostedProjectionResponse {
 	if len(views) == 0 {
 		views = nil
+	}
+	if immutable && len(views) > 0 {
+		if catalog, digest, ok := tools.CachedHostedProjectionMetadata(views); ok && digest != "" {
+			if m != nil {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				if m.previous.Digest == digest && len(m.previous.Tools) == len(views) {
+					return m.previous
+				}
+				response := HostedProjectionResponse{
+					Catalog: catalog,
+					Tools:   views,
+					Digest:  digest,
+				}
+				m.previous = response
+				return response
+			}
+			return HostedProjectionResponse{
+				Catalog: catalog,
+				Tools:   views,
+				Digest:  digest,
+			}
+		}
 	}
 	if m != nil {
 		m.mu.Lock()
@@ -305,12 +338,11 @@ func (r *hostedBindRecord) validatePeerExecutable(peer PeerInfo) error {
 }
 
 func hostedProjectionDigest(views []tools.ToolView) string {
-	payload, err := tools.MarshalToolViews(views)
+	digest, err := tools.DigestToolViews(views)
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(payload)
-	return hex.EncodeToString(sum[:])
+	return digest
 }
 
 func tokenHash(token string) string {

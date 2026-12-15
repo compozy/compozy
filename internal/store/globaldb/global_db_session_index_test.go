@@ -4682,7 +4682,7 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 			explainQueryPlan(t, db.readDB, annotated, annotationArgs...),
 		} {
 			t.Log(plan)
-			if !strings.Contains(plan, "SEARCH child USING INDEX idx_sessions_parent (parent_session_id=?)") ||
+			if !strings.Contains(plan, "SEARCH child USING COVERING INDEX idx_sessions_parent (parent_session_id=?") ||
 				!strings.Contains(plan, "SEARCH sessions USING INDEX sqlite_autoindex_sessions_1 (id=?)") ||
 				strings.Contains(plan, "SCAN sessions USING INDEX sqlite_autoindex_sessions_1") {
 				t.Fatalf("expected parent and member seeks, got %s", plan)
@@ -5432,8 +5432,11 @@ func TestSessionLinkedWorkCatalogReview(t *testing.T) {
 		}
 		plan := explainQueryPlan(t, db.readDB, recorder.query, ids)
 		t.Log(plan)
-		if !strings.Contains(plan, "SEARCH s USING INDEX idx_sessions_parent (parent_session_id=?)") {
-			t.Fatalf("family recursion does not seek the parent index: %s", plan)
+		if !strings.Contains(
+			plan,
+			"SEARCH s USING COVERING INDEX idx_sessions_parent (parent_session_id=? AND workspace_id=? AND profile_id=?)",
+		) {
+			t.Fatalf("family recursion does not seek the covering parent index: %s", plan)
 		}
 	})
 	t.Run("Should fence stale facts and use the session index", func(t *testing.T) {
