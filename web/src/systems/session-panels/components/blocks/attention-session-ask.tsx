@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 
 // Deep imports: the session barrel reaches this system through the window, so a barrel edge
 // here would close a cycle.
-import { ClarificationDock } from "@/systems/session/components/clarification-dock";
 import { PermissionDock } from "@/systems/session/components/permission-dock";
+import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
 import { sessionClarificationsOptions } from "@/systems/session/lib/query-options";
 import { pendingInteractionPermission } from "@/systems/session/lib/session-pending-interactions";
 import type { SessionPendingInteraction } from "@/systems/session/types";
@@ -56,12 +56,14 @@ function AttentionQuestion({ ask, workspaceId, countLabel, onResolved }: AskCont
   const clarification = data?.find(row => row.request_id === requestId);
   if (!clarification) return <Skeleton className="h-24 w-full rounded-lg" />;
   return (
-    <ClarificationDock
+    <SessionQuestionnaireDock
       clarification={clarification}
       countLabel={countLabel}
       // Digit keys stay with the focused session's own dock; the panel answers by pointer.
       enabled={false}
       onResolved={onResolved}
+      // The asking session's Questions panel is not on screen here.
+      panelAvailable={false}
       sessionId={ask.session_id}
       workspaceId={workspaceId}
     />

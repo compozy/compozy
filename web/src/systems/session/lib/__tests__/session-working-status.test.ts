@@ -7,6 +7,7 @@ import {
   formatFrozenDuration,
   formatWorkingElapsed,
   runningAgentCount,
+  runningTurnStart,
   stopAttributionDetail,
 } from "../session-working-status";
 import type { SubagentView } from "../../components/subagents/types";
@@ -139,8 +140,15 @@ describe("working status", () => {
     });
     expect(status).toMatchObject({ kind: "working", activity: null });
 
+    const pending = {
+      created_at: "2026-09-06T12:00:00Z",
+      session_id: "s1",
+      interaction_id: "i1",
+      provider_request_id: "r1",
+      status: "pending",
+    };
     const waiting = session({
-      pending_interactions: [{ kind: "permission" }] as never,
+      pending_interactions: [{ ...pending, kind: "permission" }],
     });
     expect(
       deriveWorkingStatus({
@@ -151,6 +159,42 @@ describe("working status", () => {
         nowMs: NOW,
       })
     ).toMatchObject({ activity: "Waiting for your decision" });
+
+    const blocking = session({
+      pending_interactions: [{ ...pending, kind: "clarify", mode: "blocking" }],
+    });
+    for (const thinking of [true, false]) {
+      expect(
+        deriveWorkingStatus({
+          session: blocking,
+          running: true,
+          thinking,
+          lastTurn: null,
+          nowMs: NOW,
+        })
+      ).toEqual({ kind: "hidden" });
+    }
+    const work = {
+      active_duration_ms: 7_200_000,
+      turn_count: 20,
+      last_completed_turn_id: "previous",
+    };
+    expect(
+      describeTotalWork(work, blocking.activity?.turn_id, runningTurnStart(blocking, true), NOW)
+    ).toBe("Total work 2h 2m across 21 turns");
+    expect(runningTurnStart(blocking, false)).toBeNull();
+    const optional = session({
+      pending_interactions: [{ ...pending, kind: "clarify", mode: "nonblocking" }],
+    });
+    expect(
+      deriveWorkingStatus({
+        session: optional,
+        running: true,
+        thinking: false,
+        lastTurn: null,
+        nowMs: NOW,
+      })
+    ).toMatchObject({ kind: "working", activity: null });
   });
 
   it("Should stay working with the children count while spawned agents run", () => {

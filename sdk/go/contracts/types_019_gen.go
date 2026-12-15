@@ -4,6 +4,17 @@ package contracts
 
 import "time"
 
+type ScheduleMode string
+
+type ScheduleSpec struct {
+	Mode                ScheduleMode           `json:"mode"`
+	Expr                string                 `json:"expr,omitempty"`
+	Interval            string                 `json:"interval,omitempty"`
+	Time                string                 `json:"time,omitempty"`
+	CatchUpPolicy       SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
+	MisfireGraceSeconds int                    `json:"misfire_grace_seconds,omitempty"`
+}
+
 type SchedulerCatchUpPolicy string
 
 type SchedulerPauseHealth struct {
@@ -195,26 +206,4 @@ type SessionDerivationPayload struct {
 	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
 	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
 	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
-}
-
-type SessionEvent struct {
-	Sequence  int64     `json:"sequence,omitempty"`
-	TurnID    string    `json:"turn_id,omitempty"`
-	Type      string    `json:"type"`
-	Timestamp time.Time `json:"timestamp"`
-	Data      any       `json:"data,omitempty"`
-}
-
-type SessionEventsParams struct {
-	WorkspaceID  string    `json:"workspace_id"`
-	SessionID    string    `json:"session_id"`
-	Type         string    `json:"type,omitempty"`
-	Types        []string  `json:"types,omitempty"`
-	AgentName    string    `json:"agent_name,omitempty"`
-	TurnID       string    `json:"turn_id,omitempty"`
-	Limit        int       `json:"limit,omitempty"`
-	Offset       int64     `json:"offset,omitempty"`
-	Forward      bool      `json:"forward,omitempty"`
-	TopLevelOnly bool      `json:"top_level_only,omitempty"`
-	Since        time.Time `json:"since,omitzero"`
 }

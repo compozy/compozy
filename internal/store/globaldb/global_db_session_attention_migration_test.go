@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,75 @@ import (
 func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve pending requests and allow large forms only for clarification records", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00254_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		now := store.FormatTimestamp(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+		if _, err := prior.ExecContext(
+			ctx,
+			`INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES ('ws-form',?,'[]','form',?,?)`,
+			t.TempDir(),
+			now,
+			now,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := prior.ExecContext(
+			ctx,
+			`INSERT INTO sessions(profile_id,id,name,agent_name,workspace_id,session_type,state,created_at,updated_at) VALUES (?,'s-form','Form','coder','ws-form','user','active',?,?)`,
+			store.DefaultProfileID,
+			now,
+			now,
+		); err != nil {
+			t.Fatal(err)
+		}
+		const insert = `INSERT INTO session_pending_interactions(interaction_id,session_id,kind,provider_request_id,payload_json,status,created_at) VALUES (?,'s-form',?,?,?,'pending',?)`
+		const original = `{"choices":["A","B"]}`
+		if _, err := prior.ExecContext(ctx, insert, "one", "clarify", "r1", original, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		var payload string
+		if err := upgraded.DB().
+			QueryRowContext(ctx, `SELECT payload_json FROM session_pending_interactions WHERE interaction_id='one' AND status='pending'`).
+			Scan(&payload); err != nil ||
+			payload != original {
+			t.Fatalf("preserved payload = %q, %v", payload, err)
+		}
+		large := `{"questions":[` + strings.Repeat(
+			`{"question":"Where?","description":"`+strings.Repeat("a", 500)+`"},`,
+			9,
+		) + `{"question":"When?"}]}`
+		if _, err := upgraded.DB().ExecContext(ctx, insert, "two", "clarify", "r2", large, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := upgraded.DB().ExecContext(ctx, insert, "three", "permission", "r3", large, now); err == nil ||
+			!strings.Contains(
+				err.Error(),
+				"CHECK constraint failed: json_valid(payload_json) AND length(CAST(payload_json AS BLOB))",
+			) {
+			t.Fatalf("oversized permission error = %v, want the payload size constraint", err)
+		}
+	})
 	t.Run("Should add canonical attention state and preserve it across reopen", func(t *testing.T) {
 		t.Parallel()
 

@@ -103,7 +103,7 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 		if err != nil {
 			return err
 		}
-		if len(interactions) > 0 {
+		if HasBlockingInteraction(interactions) {
 			checkpoint.Reason = "pending_interaction"
 		}
 	}

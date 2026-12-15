@@ -31,6 +31,7 @@ import {
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type {
   ClarificationPending,
   NormalizedSessionTranscriptResponse,
@@ -172,6 +173,7 @@ beforeEach(() => {
   io.clarifications.mockResolvedValue([]);
   io.answer.mockReset();
   openSession.mockReset();
+  sessionQuestionnaireStore.trigger.reset();
 });
 
 describe("list block session-bound rows [UT-045]", () => {
@@ -635,15 +637,23 @@ describe("attention block [UT-051]", () => {
 
     const [first] = await screen.findAllByTestId("clarification-dock-choice");
     await userEvent.click(first!);
+    // A choice is a draft; the explicit send answers.
+    expect(io.answer).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("clarification-dock-submit"));
 
     expect(await screen.findByTestId("clarification-dock-error")).toHaveTextContent(
       "Couldn't send your answer. Try again."
     );
     expect(screen.getByTestId("panel-attention-ask-int-1")).toBeInTheDocument();
+    // The draft survives the failure: the retry sends the same choice.
+    expect(screen.getAllByTestId("clarification-dock-choice")[0]).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
 
-    const [retry] = screen.getAllByTestId("clarification-dock-choice");
+    const retry = screen.getByTestId("clarification-dock-submit");
     await waitFor(() => expect(retry).toBeEnabled());
-    await userEvent.click(retry!);
+    await userEvent.click(retry);
 
     await waitFor(() => expect(screen.queryByTestId("panel-attention-ask-int-1")).toBeNull());
     expect(io.answer).toHaveBeenCalledTimes(2);

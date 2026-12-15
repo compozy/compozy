@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -172,8 +173,8 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 			schema:  agySingleSchema,
 			answers: []toolspkg.ClarifyAnswer{{Choice: new(0)}, {Text: "A note"}},
 			wantAsked: []toolspkg.ClarifyQuestion{
-				{Question: "Deployment target", Choices: []string{"Staging"}, ChoicesOnly: true},
-				{Question: "Optional free-form answer"},
+				{Question: "Which target?", Choices: []string{"Staging"}, ChoicesOnly: true},
+				{Question: "Other"},
 			},
 			want: map[string]any{"q1": "1", "q1_other": "A note"},
 		},
@@ -185,8 +186,8 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				{Choice: new(1)},
 			},
 			wantAsked: []toolspkg.ClarifyQuestion{{
-				Question: "Which approach should I take?",
-				Choices:  []string{"Fast path", "Safe path"},
+				Question: "Approach", Description: "Which approach should I take?",
+				Choices: []string{"Fast path", "Safe path"},
 			}},
 			want: map[string]any{"q0": "safe"},
 		},
@@ -197,8 +198,8 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				{Text: "measure first"},
 			},
 			wantAsked: []toolspkg.ClarifyQuestion{{
-				Question: "Which approach should I take?",
-				Choices:  []string{"Fast path", "Safe path"},
+				Question: "Approach", Description: "Which approach should I take?",
+				Choices: []string{"Fast path", "Safe path"},
 			}},
 			want: map[string]any{"q0_custom": "measure first"},
 		},
@@ -209,7 +210,7 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				{Text: "ledger"},
 			},
 			wantAsked: []toolspkg.ClarifyQuestion{{
-				Question: "What should I call the module?",
+				Question: "Name", Description: "What should I call the module?",
 			}},
 			want: map[string]any{"q0": "ledger"},
 		},
@@ -233,8 +234,8 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				{Choice: new(0)},
 			},
 			wantAsked: []toolspkg.ClarifyQuestion{{
-				Question: "Which database should the worker use?",
-				Choices:  []string{"Postgres", "SQLite"},
+				Question: "Database", Description: "Which database should the worker use?",
+				Choices: []string{"Postgres", "SQLite"},
 			}},
 			want: map[string]any{"question_0": "Postgres"},
 		},
@@ -279,11 +280,35 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				_ context.Context,
 				question toolspkg.ClarifyQuestion,
 			) (toolspkg.ClarifyAnswer, error) {
-				asked = append(asked, question)
-				if len(asked) > len(tt.answers) {
-					t.Fatalf("unexpected extra question %+v", question)
+				if len(asked) != 0 {
+					t.Fatal("form must be delivered in one call")
 				}
-				return tt.answers[len(asked)-1], nil
+				if question.Mode != toolspkg.ClarifyModeBlocking {
+					t.Fatalf("mode = %q", question.Mode)
+				}
+				if len(question.Questions) == 0 {
+					asked = append(asked, question)
+					return tt.answers[0], nil
+				}
+				answer := toolspkg.ClarifyAnswer{}
+				for _, item := range question.Questions {
+					asked = append(
+						asked,
+						toolspkg.ClarifyQuestion{
+							Question:    item.Question,
+							Description: item.Description,
+							Choices:     item.Choices,
+							ChoicesOnly: item.ChoicesOnly,
+						},
+					)
+				}
+				for _, item := range tt.answers {
+					answer.Answers = append(
+						answer.Answers,
+						toolspkg.ClarifyItemAnswer{Choice: item.Choice, Text: item.Text},
+					)
+				}
+				return answer, nil
 			}
 
 			result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(tt.schema))
@@ -301,6 +326,9 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				t.Fatalf("asked %d questions, want %d", len(asked), len(tt.wantAsked))
 			}
 			for index, want := range tt.wantAsked {
+				if want.Description != "" && asked[index].Description != want.Description {
+					t.Fatalf("description = %q, want %q", asked[index].Description, want.Description)
+				}
 				if asked[index].Question != want.Question {
 					t.Fatalf("question[%d] = %q, want %q", index, asked[index].Question, want.Question)
 				}
@@ -710,7 +738,7 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 			t.Fatalf("custom text result = %#v (asked=%d)", accept, asked)
 		}
 
-		// Selecting "None of the above" prompts once for the optional note.
+		// The catch-all choice collects its optional note after the main form.
 		proc2 := newElicitationTestProcess(t)
 		var prompts []string
 		proc2.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
@@ -758,17 +786,17 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		var prompts []toolspkg.ClarifyQuestion
 		proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
 			prompts = append(prompts, q)
-			if len(prompts) == 1 {
-				return toolspkg.ClarifyAnswer{Choice: new(0)}, nil
-			}
-			return toolspkg.ClarifyAnswer{Text: "All checks green"}, nil
+			return toolspkg.ClarifyAnswer{
+				Answers: []toolspkg.ClarifyItemAnswer{{Choice: new(0)}, {Text: "All checks green"}},
+			}, nil
 		}
 		res, reqErr := proc.handleCreateElicitation(t.Context(), genericParams)
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
 		accept := res.(acpsdk.UnstableCreateElicitationResponse).Accept
-		if accept == nil || len(prompts) != 2 || !prompts[0].ChoicesOnly ||
+		if accept == nil || len(prompts) != 1 || len(prompts[0].Questions) != 2 ||
+			!prompts[0].Questions[0].ChoicesOnly ||
 			accept.Content["decision"] != "approve" ||
 			accept.Content["decision_note"] != "All checks green" {
 			t.Fatalf("generic form result = %#v prompts=%#v", accept, prompts)
@@ -1214,4 +1242,92 @@ func TestAgyInteractionPermissionAsksOperator(t *testing.T) {
 			t.Fatal("isAgyInteractionQuestion(gemini) = true, want the permission policy")
 		}
 	})
+}
+
+func TestElicitationTenQuestions(t *testing.T) {
+	t.Run("Should deliver ten questions in order in one call", func(t *testing.T) {
+		t.Parallel()
+		proc := newElicitationTestProcess(t)
+		questions := make([]elicitationQuestion, 10)
+		for i := range questions {
+			questions[i] = elicitationQuestion{
+				key:      fmt.Sprintf("q%d", i),
+				question: toolspkg.ClarifyQuestion{Question: fmt.Sprintf("Question %d", i)},
+			}
+		}
+		calls := 0
+		proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			calls++
+			if q.Mode != toolspkg.ClarifyModeBlocking || len(q.Questions) != 10 {
+				t.Fatalf("question = %+v", q)
+			}
+			answer := toolspkg.ClarifyAnswer{}
+			for i, item := range q.Questions {
+				if item.Question != questions[i].question.Question {
+					t.Fatalf("item %d = %+v", i, item)
+				}
+				answer.Answers = append(answer.Answers, toolspkg.ClarifyItemAnswer{Text: fmt.Sprintf("Answer %d", i)})
+			}
+			return answer, nil
+		}
+		answers, outcome := proc.askElicitationQuestions(t.Context(), questions, false)
+		if calls != 1 || outcome != "" {
+			t.Fatalf("calls = %d outcome = %q", calls, outcome)
+		}
+		content, err := elicitationContent(questions, answers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range questions {
+			if content[questions[i].key] != fmt.Sprintf("Answer %d", i) {
+				t.Fatalf("content = %+v", content)
+			}
+		}
+	})
+}
+
+func TestElicitationConditionalNoteOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		answer  toolspkg.ClarifyAnswer
+		err     error
+		outcome string
+	}{
+		{name: "Should cancel the form when its note is canceled", answer: toolspkg.ClarifyAnswer{Canceled: true}, outcome: elicitationOutcomeCancel},
+		{name: "Should decline the form when its note times out", answer: toolspkg.ClarifyAnswer{Fallback: true}, outcome: elicitationOutcomeDecline},
+		{name: "Should cancel the form when its note transport stops", err: context.Canceled, outcome: elicitationOutcomeCancel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			proc := newElicitationTestProcess(t)
+			calls := 0
+			proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+				calls++
+				if q.Mode != toolspkg.ClarifyModeNonblocking {
+					t.Fatalf("mode = %q", q.Mode)
+				}
+				if calls == 1 {
+					return toolspkg.ClarifyAnswer{Choice: new(0)}, nil
+				}
+				if q.Question != "Note" {
+					t.Fatalf("question = %+v", q)
+				}
+				return tc.answer, tc.err
+			}
+			answers, outcome := proc.askElicitationQuestions(
+				t.Context(),
+				[]elicitationQuestion{
+					{
+						question:        toolspkg.ClarifyQuestion{Question: "Pick", Choices: []string{"None"}},
+						notePrompt:      "Note",
+						noneOptionIndex: 0,
+					},
+				},
+				true,
+			)
+			if calls != 2 || outcome != tc.outcome || len(answers) != 0 {
+				t.Fatalf("calls=%d outcome=%q answers=%+v", calls, outcome, answers)
+			}
+		})
+	}
 }

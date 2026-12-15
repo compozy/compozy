@@ -1,3 +1,24 @@
+## Session questionnaires — 2026-12-15
+
+- **Native tools and transports.** `compozy__clarify` accepts one question or an ordered batch
+  of up to 20 items. Blocking is the default. A nonblocking native call on a live run returns
+  a pending ID and delivers the answer through the existing session input queue.
+  `compozy__session_clarify_answer`, HTTP, UDS and the CLI support ordered answers and explicit
+  cancellation. Existing single-answer shapes and index conventions remain valid.
+- **Extensibility.** ACP forms preserve provider values and selection constraints. Extension
+  `clarify/ask` and the Go and TypeScript SDKs support descriptions, batches and cancellation.
+  Extension calls still wait. No new IDs, config keys, hooks or grants. The existing timeout
+  policy and event statuses apply.
+- **Persistence and isolation.** Global migration 254 retains pending rows and indexes and
+  increases the payload limit only for clarifications. Sanitized answers preserve the winner
+  on retries. Only blocking questions count toward waiting for input. Requests stay bound to
+  their session, profile and workspace. Cross-session actions retain target access checks.
+  Pending interactions still prevent transfer to another computer.
+- **Web and guidance.** The carousel and Questions panel share a draft. Cancellation discards
+  the entire request. The sessions, tools, extensions and CLI guides and the official
+  `compozy` native tools reference describe mode selection and answer ordering.
+  See `RT-session-clarification-roundtrip` for the interaction and transport scenarios.
+
 ## Goal tool projection follows the active prompt
 
 - **Native tools and hosted MCP.** The Goal work prompt claim invalidates the callable projection after the durable claim and before provider submission. Settlement and cancellation invalidate it again. The provider rebind decision fingerprints the callable native views alongside the external advertised catalog, so a builtin such as `compozy__goal_report` entering the projection forces the cached provider to re-list without reloading on unchanged turns. `compozy__goal_report` is prompt-scoped; `compozy__goal_get` remains available while the Goal is visible until clear.

@@ -545,7 +545,9 @@ session's active prompt and returns `canceled` or `nothing-in-flight` without st
 
 `compozy__session_approve` resolves another session's permission request with `allow-once`,
 `allow-always`, `reject-once`, or `reject-always`. `compozy__session_clarify_answer` resolves another
-session's pending question with either a one-based `choice` or text. Both preserve durable
+session's pending question with a one-based `choice` or `text`. For a batch, send `answers` in
+question order with a zero-based `choice_index` or `text` per entry. Send `cancel: true` alone
+to dismiss the request without answering. Both tools preserve durable
 post-restart interactions and can return `already-resolved`, `resolved-after-restart`, or
 `queue-full`; self-action is denied. Expired permissions are retained as `timed_out`; stopping or losing
 their runtime cancels remaining requests. Late responses to expired/canceled permissions are
@@ -637,10 +639,23 @@ configured tool-policy ceiling. List and revoke use the acting session's immutab
 root `--profile` selection outside a session. CLI:
 `compozy --profile <profile> tool approvals set|list|revoke --workspace <workspace>`.
 
-Clarification: `compozy__clarify` asks one active-session question with at most four choices and returns
-zero-based `{choice,text,fallback}`. It is not approval. A provider select question without a custom-text field (ACP
-`elicitation/create`) accepts only a choice; a text answer to it is refused as invalid. CLI: `compozy session clarify pending|answer`
-(choice presentation is one-based).
+Use `compozy__clarify` for a decision. Use the approval flow for permissions. Choose the mode
+before asking.
+
+- Use `mode: "blocking"` (default) when work depends on the decision. Wait for the result.
+- Use `mode: "nonblocking"` when you have independent work. A live run receives `pending: true`
+  and a `pending_request_id` immediately. Continue only independent work. An answer arrives
+  as input in the same session. Keep at most one request open.
+
+Send one `question` or a `questions` array of 1–20 items. Keep each `question` short and put
+the reason in `description`. Each item accepts up to four unique `choices`, an optional
+zero-based `recommended` index and matching `choice_descriptions`. Respect `choices_only`.
+The result contains a zero-based `choice` or `text` for one question, or ordered `answers` for
+a batch. A cancellation (`canceled: true`) or timeout (`fallback: true`) provides no answer.
+Do not assume a choice or repeat a canceled question.
+
+Use `compozy session clarify pending|answer` to inspect or resolve requests. The CLI takes a
+one-based `--choice`, `--text`, ordered JSON `--answers` with zero-based indices, or `--cancel`.
 If a hosted `compozy__clarify` card is still pending after its turn ends, answering it queues the
 question and answer in the same session so the agent can continue. If `compozy__session_clarify_answer`
 reports a retryable `queue_full` error, the card is still pending. Retry when the queue has capacity.

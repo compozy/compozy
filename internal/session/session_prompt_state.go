@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // beginExclusivePromptSetupForRequest claims a turn and starts its tool set under the session lock.
@@ -112,7 +114,21 @@ func (s *Session) isPromptingLocked() bool {
 // turnAwaitsAgentLocked reports a turn in flight that waits on the agent, not on the
 // operator's answer to a pending permission or clarify request. The caller holds s.mu.
 func (s *Session) turnAwaitsAgentLocked() bool {
-	return s.isPromptingLocked() && len(s.PendingInteractions) == 0
+	if !s.isPromptingLocked() {
+		return false
+	}
+	return !HasBlockingInteraction(s.PendingInteractions)
+}
+
+// HasBlockingInteraction reports whether an operator decision prevents the turn from continuing.
+func HasBlockingInteraction(interactions []store.PendingInteraction) bool {
+	for _, interaction := range interactions {
+		if interaction.Kind != store.PendingInteractionKindClarify ||
+			interaction.Payload.Mode != toolspkg.ClarifyModeNonblocking {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Session) isCurrentPromptAgentWaiting() bool {

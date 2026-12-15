@@ -1,17 +1,24 @@
 import { useSecondClock } from "@/hooks/use-second-clock";
 import { lastSettledTurn } from "@/systems/session/lib/session-thread-status";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
-import { useSessionTranscriptThreadMessages } from "./use-session-transcript-thread-messages";
-import { useSubagentRoster } from "./use-subagent-roster";
-import { deriveWorkingStatus } from "../lib/session-working-status";
+import { useSessionTranscriptThreadMessages } from "@/systems/session/hooks/use-session-transcript-thread-messages";
+import { useSubagentRoster } from "@/systems/session/hooks/use-subagent-roster";
+import {
+  deriveWorkingStatus,
+  runningTurnStart,
+} from "@/systems/session/lib/session-working-status";
 import {
   deriveSessionActivityView,
   describeTotalWork,
   type SessionActivityView,
-} from "../lib/session-activity-view";
-import { isAgentEventPayload } from "../lib/message-parts";
+} from "@/systems/session/lib/session-activity-view";
+import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
 import { isRuntimeActivityEvent } from "@/systems/session/lib/runtime-activity-notice";
-import type { SessionGoalSnapshot, SessionPayload, SessionUsagePayload } from "../types";
+import type {
+  SessionGoalSnapshot,
+  SessionPayload,
+  SessionUsagePayload,
+} from "@/systems/session/types";
 
 export interface SessionContextActivitySource {
   session: SessionPayload;
@@ -56,7 +63,7 @@ export function useSessionContextActivity(
     totalWork: describeTotalWork(
       workTime,
       session.activity?.turn_id,
-      status.kind === "working" ? status.startedAtMs : null,
+      runningTurnStart(session, running),
       nowMs
     ),
   };

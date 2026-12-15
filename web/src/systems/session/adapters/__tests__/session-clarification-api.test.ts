@@ -73,6 +73,21 @@ describe("fetchSessionClarifications", () => {
 });
 
 describe("answerSessionClarification", () => {
+  it("keeps a full continuation queue retryable after a restart", async () => {
+    mockJsonResponse({
+      request_id: "req-1",
+      outcome: "queue-full",
+      choice: null,
+      text: "",
+      fallback: false,
+    });
+    await expect(
+      answerSessionClarification(WORKSPACE_ID, SESSION_ID, "req-1", {
+        answers: [{ choice_index: 0 }, { text: "main" }],
+      })
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
   it("posts a zero-based choice_index to the request path and returns the structured answer", async () => {
     mockJsonResponse({ choice: 1, fallback: false, text: "" });
 

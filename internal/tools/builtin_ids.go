@@ -18,7 +18,7 @@ const (
 	ToolIDToolApprovalsList ToolID = "compozy__tool_approvals_list"
 	// ToolIDToolApprovalsRevoke revokes one durable native-tool approval decision.
 	ToolIDToolApprovalsRevoke ToolID = "compozy__tool_approvals_revoke"
-	// ToolIDClarify asks the user one bounded session-scoped question.
+	// ToolIDClarify asks the operator a session-scoped question or questionnaire.
 	ToolIDClarify ToolID = "compozy__clarify"
 	// ToolIDSkillList lists skills through the existing skill registry.
 	ToolIDSkillList ToolID = "compozy__skill_list"

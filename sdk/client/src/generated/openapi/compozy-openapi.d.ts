@@ -6945,7 +6945,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Answer a live session clarification */
+    /** Answer or cancel a live session questionnaire */
     post: operations["answerSessionClarification"];
     delete?: never;
     options?: never;
@@ -10717,6 +10717,8 @@ export interface components {
       };
     };
     ClarificationAnswerRequest: {
+      answers?: components["schemas"]["ClarifyItemAnswerRequest"][];
+      cancel?: boolean;
       choice_index?: number | null;
       text?: string;
     };
@@ -10724,11 +10726,16 @@ export interface components {
       agent_name: string;
       /** Format: date-time */
       asked_at: string;
+      choice_descriptions?: string[];
       choices?: string[];
       choices_only: boolean;
       /** Format: date-time */
       deadline: string | null;
+      description?: string;
+      mode?: string;
       question: string;
+      questions?: components["schemas"]["ClarifyItem"][];
+      recommended?: number | null;
       request_id: string;
       session_id: string;
     };
@@ -10736,9 +10743,31 @@ export interface components {
       clarifications: components["schemas"]["ClarificationPendingPayload"][];
     };
     ClarifyAnswer: {
+      answers?: components["schemas"]["ClarifyItemAnswer"][];
+      canceled?: boolean;
       choice: number | null;
       fallback: boolean;
+      interaction_id?: string;
+      outcome?: string;
+      request_id?: string;
+      resolved_answer?: string;
       text: string;
+    };
+    ClarifyItem: {
+      choice_descriptions?: string[];
+      choices?: string[];
+      choices_only?: boolean;
+      description?: string;
+      question: string;
+      recommended?: number | null;
+    };
+    ClarifyItemAnswer: {
+      choice: number | null;
+      text: string;
+    };
+    ClarifyItemAnswerRequest: {
+      choice_index?: number | null;
+      text?: string;
     };
     CloseSessionComponentLiveResponse: {
       closed: boolean;
@@ -16681,15 +16710,21 @@ export interface components {
       value?: unknown;
     };
     PendingInteractionPayload: {
+      choice_descriptions?: string[];
       choices?: string[];
+      choices_only?: boolean;
       /** Format: date-time */
       created_at: string;
       decisions?: string[];
+      description?: string;
       /** Format: date-time */
       expires_at?: string | null;
       interaction_id: string;
       kind: string;
+      mode?: string;
       provider_request_id: string;
+      questions?: components["schemas"]["ClarifyItem"][];
+      recommended?: number | null;
       resolution?: string;
       /** Format: date-time */
       resolved_at?: string | null;

@@ -645,7 +645,15 @@ export const sessionClarifyTestIds = {
   submit: "clarification-dock-submit",
   receipt: "clarification-receipt",
   receiptAnswer: "clarification-receipt-answer",
+  receiptToggle: "clarification-receipt-toggle",
+  receiptDetails: "clarification-receipt-details",
   error: "clarification-dock-error",
+  progress: "clarification-dock-progress",
+  cancel: "clarification-dock-cancel",
+  openPanel: "clarification-dock-open-panel",
+  panelSlot: "session-questions-panel-slot",
+  panelRow: "session-questions-panel-row",
+  panelProgress: "session-questions-panel-progress",
 } as const;
 
 export interface SessionClarifySelectors {
@@ -655,7 +663,15 @@ export interface SessionClarifySelectors {
   submit: Locator;
   receipt: Locator;
   receiptAnswer: Locator;
+  receiptToggle: Locator;
+  receiptDetails: Locator;
   error: Locator;
+  progress: Locator;
+  cancel: Locator;
+  openPanel: Locator;
+  panelSlot: Locator;
+  panelRows: Locator;
+  panelProgress: Locator;
   choice(index: number): Locator;
 }
 
@@ -669,7 +685,15 @@ export function sessionClarifySelectors(
     submit: page.getByTestId(sessionClarifyTestIds.submit),
     receipt: page.getByTestId(sessionClarifyTestIds.receipt),
     receiptAnswer: page.getByTestId(sessionClarifyTestIds.receiptAnswer),
+    receiptToggle: page.getByTestId(sessionClarifyTestIds.receiptToggle),
+    receiptDetails: page.getByTestId(sessionClarifyTestIds.receiptDetails),
     error: page.getByTestId(sessionClarifyTestIds.error),
+    progress: page.getByTestId(sessionClarifyTestIds.progress),
+    cancel: page.getByTestId(sessionClarifyTestIds.cancel),
+    openPanel: page.getByTestId(sessionClarifyTestIds.openPanel),
+    panelSlot: page.getByTestId(sessionClarifyTestIds.panelSlot),
+    panelRows: page.getByTestId(sessionClarifyTestIds.panelRow),
+    panelProgress: page.getByTestId(sessionClarifyTestIds.panelProgress),
     choice: (index: number) =>
       page.locator(`[data-testid="${sessionClarifyTestIds.choice}"][data-choice-index="${index}"]`),
   };
