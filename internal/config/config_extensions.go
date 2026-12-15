@@ -19,15 +19,11 @@ type SkillsConfig struct {
 	// loaded marks a section that came from a real configuration layer. A zero-value section
 	// belongs to a scope that carries no layer of its own, and its Enabled field says
 	// nothing about that scope — only a loaded section states a choice.
+	//
+	// The built-in default layer marks the section loaded, and every layer application
+	// inherits that mark, so a configuration read from disk always states a choice. A scope
+	// that never carried a layer keeps the zero value and reads as "no choice stated".
 	loaded bool
-}
-
-// MarkSkillsLoaded records that the section came from a real configuration layer.
-func (c *SkillsConfig) MarkSkillsLoaded() {
-	if c == nil {
-		return
-	}
-	c.loaded = true
 }
 
 // SkillsLoaded reports whether the section came from a real configuration layer.
