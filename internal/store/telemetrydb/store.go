@@ -195,25 +195,28 @@ func (s *Store) reclaimFreelist(ctx context.Context) {
 		return
 	}
 	var mode int
-	if err := s.db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil || mode != sqliteAutoVacuumIncremental {
+	err := s.db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode)
+	if err != nil || mode != sqliteAutoVacuumIncremental {
 		return
 	}
 	var prevFree int64
 	if err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&prevFree); err != nil || prevFree <= 0 {
 		return
 	}
+	vacuumSQL := fmt.Sprintf("PRAGMA incremental_vacuum(%d)", incrementalVacuumBatchPages)
 	for range maxIncrementalVacuumBatches {
 		if ctx.Err() != nil {
 			return
 		}
-		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", incrementalVacuumBatchPages)); err != nil {
+		if _, err := s.db.ExecContext(ctx, vacuumSQL); err != nil {
 			if !store.IsSQLiteBusy(err) && ctx.Err() == nil {
 				slog.Warn("store: telemetry incremental vacuum failed", "error", err)
 			}
 			return
 		}
 		var nextFree int64
-		if err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&nextFree); err != nil || nextFree <= 0 || nextFree >= prevFree {
+		err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&nextFree)
+		if err != nil || nextFree <= 0 || nextFree >= prevFree {
 			return
 		}
 		prevFree = nextFree

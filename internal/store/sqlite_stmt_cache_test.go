@@ -337,7 +337,10 @@ func BenchmarkSQLiteStatementCache(b *testing.B) {
 	})
 
 	ctx := b.Context()
-	if _, err := db.ExecContext(ctx, `CREATE TABLE bench_items (id INTEGER PRIMARY KEY, val TEXT NOT NULL)`); err != nil {
+	if _, err := db.ExecContext(
+		ctx,
+		`CREATE TABLE bench_items (id INTEGER PRIMARY KEY, val TEXT NOT NULL)`,
+	); err != nil {
 		b.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO bench_items (id, val) VALUES (1, 'hello')`); err != nil {

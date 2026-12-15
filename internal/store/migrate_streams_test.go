@@ -1619,17 +1619,19 @@ UPDATE sessions SET created_at='2026-11-01T00:00:00.500Z' WHERE id='same-second'
 func TestPerfIndexMigrationsUpgradeFromPriorHeads(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should upgrade globaldb from 00252 to latest preserving rows and creating performance indexes", func(t *testing.T) {
-		t.Parallel()
-		ctx := migrationTestContext(t)
-		db := openStreamTestDB(t, "global-perf-indexes.db")
-		stream := globaldb.MigrationStream()
-		// Bootstrap quickly, roll back only migration 00253's index DDL and version row to
-		// reach the exact 00252 state without replaying 252 historical migrations under -race.
-		if err := store.Apply(ctx, db, stream); err != nil {
-			t.Fatalf("Apply(global bootstrap) error = %v", err)
-		}
-		if _, err := db.ExecContext(ctx, `
+	t.Run(
+		"Should upgrade globaldb from 00252 to latest preserving rows and creating performance indexes",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := migrationTestContext(t)
+			db := openStreamTestDB(t, "global-perf-indexes.db")
+			stream := globaldb.MigrationStream()
+			// Bootstrap quickly, roll back only migration 00253's index DDL and version row to
+			// reach the exact 00252 state without replaying 252 historical migrations under -race.
+			if err := store.Apply(ctx, db, stream); err != nil {
+				t.Fatalf("Apply(global bootstrap) error = %v", err)
+			}
+			if _, err := db.ExecContext(ctx, `
 			DROP INDEX idx_tool_processes_extension;
 			CREATE INDEX idx_tool_processes_extension ON tool_processes(extension_name);
 			DROP INDEX idx_tool_processes_hook;
@@ -1652,69 +1654,71 @@ func TestPerfIndexMigrationsUpgradeFromPriorHeads(t *testing.T) {
 			DROP INDEX idx_sessions_failure_summary;
 			DELETE FROM goose_db_version_global WHERE version_id >= 253;
 		`); err != nil {
-			t.Fatalf("prepare 00252 state: %v", err)
-		}
-		if _, err := db.ExecContext(
-			ctx,
-			`INSERT INTO workspaces(id, root_dir, name, created_at, updated_at)
-			 VALUES ('ws-mig', '/tmp/ws-mig', 'Mig', '2026-05-01T00:00:00Z', '2026-05-01T00:00:00Z')`,
-		); err != nil {
-			t.Fatalf("seed workspace: %v", err)
-		}
-		if _, err := db.ExecContext(
-			ctx,
-			`INSERT INTO sessions(id, profile_id, workspace_id, name, agent_name, provider, state, failure_kind, created_at, updated_at)
-			 VALUES ('sess-parent', '00000000000000000000000000', 'ws-mig', 'Parent', 'coder', 'claude', 'stopped', 'process', '2026-05-01T00:00:00Z', '2026-05-01T00:00:00Z')`,
-		); err != nil {
-			t.Fatalf("seed parent session: %v", err)
-		}
-		if _, err := db.ExecContext(
-			ctx,
-			`INSERT INTO sessions(id, profile_id, workspace_id, name, agent_name, provider, state, parent_session_id, lineage_kind, created_at, updated_at)
-			 VALUES ('sess-child', '00000000000000000000000000', 'ws-mig', 'Child', 'coder', 'claude', 'active', 'sess-parent', 'spawn', '2026-05-01T00:00:00Z', '2026-05-01T00:00:00Z')`,
-		); err != nil {
-			t.Fatalf("seed child session: %v", err)
-		}
-
-		stream.Bootstrap = nil
-		if err := store.Apply(ctx, db, stream); err != nil {
-			t.Fatalf("Apply(global latest) error = %v", err)
-		}
-
-		var sessionCount int
-		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE workspace_id = 'ws-mig'`).Scan(&sessionCount); err != nil {
-			t.Fatal(err)
-		}
-		if sessionCount != 2 {
-			t.Fatalf("sessions count after upgrade = %d, want 2", sessionCount)
-		}
-		for _, wantIndex := range []string{
-			"idx_sessions_parent",
-			"idx_sessions_failure_summary",
-			"idx_session_subagents_live",
-			"idx_session_subagents_delivery_pending",
-			"idx_reply_watches_pending",
-			"idx_reply_watches_target_pending",
-			"idx_reply_watches_rearm",
-			"idx_session_input_queue_dispatching",
-			"idx_session_input_queue_session_message",
-			"idx_session_input_queue_human_turn",
-			"idx_loop_executions_open",
-		} {
-			var found int
-			if err := db.QueryRowContext(
+				t.Fatalf("prepare 00252 state: %v", err)
+			}
+			if _, err := db.ExecContext(
 				ctx,
-				`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`,
-				wantIndex,
-			).Scan(&found); err != nil {
-				t.Fatalf("inspect index %q: %v", wantIndex, err)
+				`INSERT INTO workspaces(id, root_dir, name, created_at, updated_at)
+			 VALUES ('ws-mig', '/tmp/ws-mig', 'Mig', '2026-05-01T00:00:00Z', '2026-05-01T00:00:00Z')`,
+			); err != nil {
+				t.Fatalf("seed workspace: %v", err)
 			}
-			if found != 1 {
-				t.Fatalf("index %q missing after globaldb upgrade", wantIndex)
+			if _, err := db.ExecContext(
+				ctx,
+				`INSERT INTO sessions(id, profile_id, workspace_id, name, agent_name, provider, state, failure_kind, created_at, updated_at)
+			 VALUES ('sess-parent', '00000000000000000000000000', 'ws-mig', 'Parent', 'coder', 'claude', 'stopped', 'process', '2026-05-01T00:00:00Z', '2026-05-01T00:00:00Z')`,
+			); err != nil {
+				t.Fatalf("seed parent session: %v", err)
 			}
-		}
-		assertSQLiteIntegrity(t, "global perf index upgrade", db)
-	})
+			if _, err := db.ExecContext(
+				ctx,
+				`INSERT INTO sessions(id, profile_id, workspace_id, name, agent_name, provider, state, parent_session_id, lineage_kind, created_at, updated_at)
+			 VALUES ('sess-child', '00000000000000000000000000', 'ws-mig', 'Child', 'coder', 'claude', 'active', 'sess-parent', 'spawn', '2026-05-01T00:00:00Z', '2026-05-01T00:00:00Z')`,
+			); err != nil {
+				t.Fatalf("seed child session: %v", err)
+			}
+
+			stream.Bootstrap = nil
+			if err := store.Apply(ctx, db, stream); err != nil {
+				t.Fatalf("Apply(global latest) error = %v", err)
+			}
+
+			var sessionCount int
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE workspace_id = 'ws-mig'`).
+				Scan(&sessionCount); err != nil {
+				t.Fatal(err)
+			}
+			if sessionCount != 2 {
+				t.Fatalf("sessions count after upgrade = %d, want 2", sessionCount)
+			}
+			for _, wantIndex := range []string{
+				"idx_sessions_parent",
+				"idx_sessions_failure_summary",
+				"idx_session_subagents_live",
+				"idx_session_subagents_delivery_pending",
+				"idx_reply_watches_pending",
+				"idx_reply_watches_target_pending",
+				"idx_reply_watches_rearm",
+				"idx_session_input_queue_dispatching",
+				"idx_session_input_queue_session_message",
+				"idx_session_input_queue_human_turn",
+				"idx_loop_executions_open",
+			} {
+				var found int
+				if err := db.QueryRowContext(
+					ctx,
+					`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`,
+					wantIndex,
+				).Scan(&found); err != nil {
+					t.Fatalf("inspect index %q: %v", wantIndex, err)
+				}
+				if found != 1 {
+					t.Fatalf("index %q missing after globaldb upgrade", wantIndex)
+				}
+			}
+			assertSQLiteIntegrity(t, "global perf index upgrade", db)
+		},
+	)
 
 	t.Run("Should upgrade telemetrydb from 00005 to latest preserving rows and compacting indexes", func(t *testing.T) {
 		t.Parallel()
@@ -1738,7 +1742,8 @@ func TestPerfIndexMigrationsUpgradeFromPriorHeads(t *testing.T) {
 		}
 
 		var count int
-		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM event_summaries WHERE id = 'ev-1'`).Scan(&count); err != nil {
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM event_summaries WHERE id = 'ev-1'`).
+			Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != 1 {

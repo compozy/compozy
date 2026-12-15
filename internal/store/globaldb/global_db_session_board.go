@@ -124,8 +124,8 @@ func sessionCatalogBoardSourceMultiRepo(
 		if err != nil {
 			return "", nil, fmt.Errorf("store: encode default branches: %w", err)
 		}
-		defaultClause = "\n AND NOT EXISTS (SELECT 1 FROM json_each(?, '$.' || json_quote(sessions.workspace_id)) AS default_branch" +
-			"\n WHERE default_branch.value = board_pr.branch)"
+		defaultClause = "\n AND NOT EXISTS (SELECT 1 FROM json_each(?, '$.' || json_quote(sessions.workspace_id))" +
+			" AS default_branch\n WHERE default_branch.value = board_pr.branch)"
 		args = append(args, string(defaults))
 	}
 	query := `(SELECT sessions.*, ` + sessionCatalogQualifiedBadgeExpression +

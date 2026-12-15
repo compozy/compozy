@@ -87,59 +87,62 @@ func TestTelemetryCleanupOptions(t *testing.T) {
 func TestTelemetryIncrementalAutoVacuumAndOutbox(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should enable incremental auto_vacuum on fresh telemetry DB and reclaim freed pages on sweep", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		db, err := Open(ctx, filepath.Join(t.TempDir(), "telemetry-vacuum.db"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := db.Close(context.Background()); err != nil {
-				t.Error(err)
+	t.Run(
+		"Should enable incremental auto_vacuum on fresh telemetry DB and reclaim freed pages on sweep",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, err := Open(ctx, filepath.Join(t.TempDir(), "telemetry-vacuum.db"))
+			if err != nil {
+				t.Fatal(err)
 			}
-		})
-
-		var mode int
-		if err := db.DB().QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil {
-			t.Fatal(err)
-		}
-		if mode != sqliteAutoVacuumIncremental {
-			t.Fatalf("auto_vacuum = %d, want %d (INCREMENTAL)", mode, sqliteAutoVacuumIncremental)
-		}
-
-		cutoff := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
-		payload := strings.Repeat("x", 2048)
-		summaries := make([]store.EventSummary, 0, 200)
-		for i := range 200 {
-			summaries = append(summaries, store.EventSummary{
-				ID: fmt.Sprintf("bulk-%03d", i), ProfileID: "p1", WorkspaceID: "ws1",
-				Type: "agent.message", Summary: payload, Timestamp: cutoff.Add(-time.Hour),
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
 			})
-		}
-		if err := db.Write(ctx, summaries, func(context.Context) error { return nil }); err != nil {
-			t.Fatal(err)
-		}
-		var pagesBefore int64
-		if err := db.DB().QueryRowContext(ctx, "PRAGMA page_count").Scan(&pagesBefore); err != nil {
-			t.Fatal(err)
-		}
-		deleted, err := db.Sweep(ctx, cutoff)
-		if err != nil || deleted != 200 {
-			t.Fatalf("Sweep() = (%d, %v), want (200, nil)", deleted, err)
-		}
-		var pagesAfter, freelistAfter int64
-		if err := db.DB().QueryRowContext(ctx, "PRAGMA page_count").Scan(&pagesAfter); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.DB().QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&freelistAfter); err != nil {
-			t.Fatal(err)
-		}
-		if pagesAfter >= pagesBefore || freelistAfter != 0 {
-			t.Fatalf("page_count before=%d after=%d freelist=%d; want reclaimed pages and 0 freelist",
-				pagesBefore, pagesAfter, freelistAfter)
-		}
-	})
+
+			var mode int
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil {
+				t.Fatal(err)
+			}
+			if mode != sqliteAutoVacuumIncremental {
+				t.Fatalf("auto_vacuum = %d, want %d (INCREMENTAL)", mode, sqliteAutoVacuumIncremental)
+			}
+
+			cutoff := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+			payload := strings.Repeat("x", 2048)
+			summaries := make([]store.EventSummary, 0, 200)
+			for i := range 200 {
+				summaries = append(summaries, store.EventSummary{
+					ID: fmt.Sprintf("bulk-%03d", i), ProfileID: "p1", WorkspaceID: "ws1",
+					Type: "agent.message", Summary: payload, Timestamp: cutoff.Add(-time.Hour),
+				})
+			}
+			if err := db.Write(ctx, summaries, func(context.Context) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			var pagesBefore int64
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA page_count").Scan(&pagesBefore); err != nil {
+				t.Fatal(err)
+			}
+			deleted, err := db.Sweep(ctx, cutoff)
+			if err != nil || deleted != 200 {
+				t.Fatalf("Sweep() = (%d, %v), want (200, nil)", deleted, err)
+			}
+			var pagesAfter, freelistAfter int64
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA page_count").Scan(&pagesAfter); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&freelistAfter); err != nil {
+				t.Fatal(err)
+			}
+			if pagesAfter >= pagesBefore || freelistAfter != 0 {
+				t.Fatalf("page_count before=%d after=%d freelist=%d; want reclaimed pages and 0 freelist",
+					pagesBefore, pagesAfter, freelistAfter)
+			}
+		},
+	)
 
 	t.Run("Should upgrade existing auto_vacuum=NONE telemetry DB to INCREMENTAL without data loss", func(t *testing.T) {
 		t.Parallel()
@@ -201,7 +204,8 @@ func TestTelemetryIncrementalAutoVacuumAndOutbox(t *testing.T) {
 			t.Fatalf("upgraded auto_vacuum = %d, want %d", upgradedMode, sqliteAutoVacuumIncremental)
 		}
 		var summary string
-		if err := reopened.readDB.QueryRowContext(ctx, "SELECT summary FROM event_summaries WHERE id = 'keep-1'").Scan(&summary); err != nil {
+		if err := reopened.readDB.QueryRowContext(ctx, "SELECT summary FROM event_summaries WHERE id = 'keep-1'").
+			Scan(&summary); err != nil {
 			t.Fatal(err)
 		}
 		if summary != "preserved" {

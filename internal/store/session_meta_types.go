@@ -335,18 +335,7 @@ func (m *SessionMeta) validate(lineageNormalized bool) error {
 			return err
 		}
 	}
-	if m.Lineage != nil {
-		var err error
-		if lineageNormalized {
-			err = validateNormalizedSessionLineage(m.ID, m.Lineage)
-		} else {
-			err = ValidateSessionLineage(m.ID, m.Lineage)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	if err := ValidateSessionLineageForType(m.SessionType, m.Lineage); err != nil {
+	if err := validateSessionMetaLineage(m.ID, m.SessionType, m.Lineage, lineageNormalized); err != nil {
 		return err
 	}
 	if m.Failure != nil {
@@ -380,6 +369,26 @@ func (m *SessionMeta) validate(lineageNormalized bool) error {
 		return err
 	}
 	return nil
+}
+
+func validateSessionMetaLineage(
+	sessionID string,
+	sessionType string,
+	lineage *SessionLineage,
+	lineageNormalized bool,
+) error {
+	if lineage != nil {
+		var err error
+		if lineageNormalized {
+			err = validateNormalizedSessionLineage(sessionID, lineage)
+		} else {
+			err = ValidateSessionLineage(sessionID, lineage)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return ValidateSessionLineageForType(sessionType, lineage)
 }
 
 // validateSessionAdvertisedCommands rejects invalid or duplicate advertised commands.
