@@ -19,8 +19,15 @@ import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListSortParam } from "../lib/session-list-preferences";
 import { normalizeSessionListFilters } from "../lib/session-list-query";
 import { readCachedOfflineThreadsForComputer } from "../lib/session-offline-catalog";
-import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
-import { mergeTogetherLabelThreads } from "../lib/session-list-together-labels";
+import {
+  mergeTogetherFlatRows,
+  mergeTogetherThreadUnits,
+  type TogetherFlatPageEntry,
+} from "../lib/session-list-together";
+import {
+  isValidTogetherLabelPage,
+  mergeTogetherLabelThreads,
+} from "../lib/session-list-together-labels";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import type { SessionListViewModel } from "./session-list-view-types";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
@@ -145,15 +152,7 @@ function togetherFlatPages(
       else initialLoading = true;
     }
     const page = query?.data;
-    if (!page) continue;
-    const expectedRevision = slot.filters.label_catalog_revision;
-    if (
-      expectedRevision &&
-      page.label_catalog_revision &&
-      page.label_catalog_revision !== expectedRevision
-    ) {
-      continue;
-    }
+    if (!page || !isValidTogetherLabelPage(slot.filters, page)) continue;
     for (const session of page.sessions) {
       if (bucket.seen.has(session.id)) continue;
       bucket.seen.add(session.id);
@@ -193,6 +192,12 @@ function togetherFlatPages(
   return { entries, loadingMore, initialLoading };
 }
 
+function isFailedTogetherQuery(slot: TogetherPageSlot, query: TogetherPageResult | undefined) {
+  if (!query) return false;
+  if (query.isError) return true;
+  return Boolean(query.data && !isValidTogetherLabelPage(slot.filters, query.data));
+}
+
 function togetherFlatFailures(
   sources: readonly ComputerSessionsSource[],
   slots: readonly TogetherPageSlot[],
@@ -208,7 +213,7 @@ function togetherFlatFailures(
       source.read === "ok" &&
       scope !== null &&
       !slot.emptyRemoteMatch &&
-      queries[index]?.isError
+      isFailedTogetherQuery(slot, queries[index])
         ? [queries[index]!]
         : []
     );
@@ -434,13 +439,14 @@ export function useSessionListTogetherFlatPages({
     });
   const initialLoading = pagesInitialLoading || catalogsLoading;
 
-  const { rows, next: nextToLoad } =
-    hasLabelConstraints && labelView.sortGroup
+  const { rows, next: nextToLoad } = hasLabelConstraints
+    ? labelView.sortGroup
       ? mergeTogetherLabelThreads(entries, {
           facet: labelSortFacet,
           sourceOrder: querySpecs.map(spec => spec.specKey),
         })
-      : mergeTogetherFlatRows(entries, view.sort);
+      : mergeTogetherThreadUnits(entries, view.sort)
+    : mergeTogetherFlatRows(entries, view.sort);
   const handleLoadMore = () => {
     if (!enabled || !nextToLoad?.nextCursor || loadingMore) return;
     const cursorKey = nextToLoad.sourceKey;
@@ -448,7 +454,7 @@ export function useSessionListTogetherFlatPages({
     const continuation = slots.findIndex(
       slot => slot.specKey === cursorKey && slot.cursor === nextToLoad.nextCursor
     );
-    if (continuation !== -1 && queries[continuation]?.isError) {
+    if (continuation !== -1 && isFailedTogetherQuery(slots[continuation]!, queries[continuation])) {
       void queries[continuation]?.refetch();
       return;
     }

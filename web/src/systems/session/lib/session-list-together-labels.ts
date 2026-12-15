@@ -14,7 +14,36 @@ import {
   type TogetherFlatPageEntry,
   type TogetherMergedRow,
 } from "./session-list-together";
-import type { SessionPayload } from "../types";
+import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
+
+/**
+ * Verifies a live Together page satisfies the requested label projection contract before
+ * admission into the merge (`_dx.md:104`, IT-010). Returns `false` when a legacy or stale
+ * response omits or mismatches the requested catalog revision, thread unit, root ownership,
+ * or label sort key.
+ */
+export function isValidTogetherLabelPage(
+  filters: SessionListFilters,
+  page: SessionCatalogPageResponse
+): boolean {
+  const expectedRevision = filters.label_catalog_revision?.trim();
+  if (expectedRevision && page.label_catalog_revision?.trim() !== expectedRevision) {
+    return false;
+  }
+  if (
+    (filters.label_view === "threads" || filters.sort === "label") &&
+    page.page.unit !== undefined &&
+    page.page.unit !== "thread"
+  ) {
+    return false;
+  }
+  const requiresSortKey = filters.sort === "label" || Boolean(filters.label_sort_group);
+  for (const session of page.sessions) {
+    if (expectedRevision && !session.label_root_id?.trim()) return false;
+    if (requiresSortKey && !session.label_sort_key?.root_id?.trim()) return false;
+  }
+  return true;
+}
 
 export interface TogetherLabelThreadUnit {
   rootKey: string;
@@ -103,8 +132,11 @@ export function mergeTogetherLabelThreads(
         bucket.rootSession.id === rootId
           ? bucket.rootSession
           : (ancestorsById.get(rootId) ?? bucket.rootSession);
+      // Live label-sorted rows must carry the server's `label_sort_key`; only cached offline rows
+      // may fall back to `session_labels` because offline reads reuse prior non-sorted pages.
+      if (!offline && !sortKey?.root_id?.trim()) continue;
       const fallbackLabel =
-        !sortKey && localGroupId
+        offline && !sortKey && localGroupId
           ? (labelSource.session_labels ?? []).find(label => label.group_id === localGroupId)
           : undefined;
       const derivedSortKey =
