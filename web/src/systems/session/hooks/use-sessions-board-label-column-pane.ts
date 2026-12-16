@@ -145,7 +145,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       src.status === "ok" &&
       !compiled.impossible &&
       !compiled.blockedByCatalog &&
-      !scoped.emptyRemoteMatch &&
+      scoped.workspaceMatchState === "matched" &&
       (column.bucketId === null || localBucketId !== null) &&
       !headConfirmedZero &&
       !waitingForHead &&
@@ -418,7 +418,11 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     sortFacet: sortContext.sortFacet,
     boardSort,
   });
-  const hasPendingDiscovery = sourcePlans.some(plan => plan.src.status === "loading");
+  const hasPendingDiscovery = sourcePlans.some(
+    plan =>
+      !plan.scoped.emptyRemoteMatch &&
+      (plan.src.status === "loading" || plan.scoped.workspaceMatchState === "pending")
+  );
   const totalCount =
     !hasPendingDiscovery && (allFrontiersKnown || column.count !== undefined)
       ? resolveBoardLabelColumnPaneTotalCount({

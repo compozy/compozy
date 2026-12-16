@@ -40,6 +40,7 @@ import {
 } from "../use-sessions-board-multi-pages";
 import { buildTogetherColumnSlots } from "../../lib/session-board-multi-specs";
 import { resolveBoardLabelActiveSources } from "../../lib/session-board-label-owners";
+import { resolveTogetherWorkspaceMatchState } from "../../lib/session-together-frontier";
 import { useBoardLabelColumnPaneData } from "../use-sessions-board-label-column-pane";
 import { useSessionsBoardStatusLane, useTogetherBoardColumns } from "../use-together-board-columns";
 import { SessionsBoardLabelColumns } from "../../components/session-board/sessions-board-label-columns";
@@ -5554,5 +5555,494 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     });
     shelfHook.unmount();
     shelfQc.clear();
+  });
+
+  it("distinguishes pending remote workspace discovery from confirmed-empty matches in project-scoped Together Label Columns, Status, and Shelves (#489, #494)", async () => {
+    const localCat = mkCatalog("rl-1", {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "Default",
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        { id: "lg-stage", name: "Stage", name_key: "stage", mode: "single", position: 1 },
+      ],
+      labels: [
+        {
+          id: "ll-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "l-open",
+          name: "Open",
+          name_key: "open",
+          color: "#2563EB",
+          group_id: "lg-stage",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const peerLoadingCat: SessionLabelSourceCatalog = {
+      computerId: "cmp_peer_proj",
+      computerName: "Peer",
+      profileId: "default",
+      profileName: "Default",
+      revision: "",
+      groups: [],
+      labels: [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: "loading",
+      canManage: false,
+    };
+    const peerReadyCat = mkCatalog("rp-1", {
+      computerId: "cmp_peer_proj",
+      computerName: "Peer",
+      profileId: "default",
+      profileName: "Default",
+      groups: [
+        { id: "pg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        { id: "pg-stage", name: "Stage", name_key: "stage", mode: "single", position: 1 },
+      ],
+      labels: [
+        {
+          id: "pl-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "p-open",
+          name: "Open",
+          name_key: "open",
+          color: "#2563EB",
+          group_id: "pg-stage",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const prioRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-prio",
+      fallbackGroupName: "Priority",
+      fallbackGroupNameKey: "priority",
+      fallbackGroupMode: "single" as const,
+    };
+    const stageRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-stage",
+      fallbackGroupName: "Stage",
+      fallbackGroupNameKey: "stage",
+      fallbackGroupMode: "single" as const,
+    };
+    const projectScope: DataScope = { kind: "project", workspaceId: "ws_local_1" };
+
+    const local10h = {
+      ...makeSession("local-10h", "2026-12-15T10:00:00Z"),
+      workspace_id: "ws_local_1",
+      profile_id: "default",
+      profile_name: "default",
+      board_column: "working" as const,
+      label_root_id: "local-10h",
+      label_sort_key: {
+        root_id: "local-10h",
+        value_id: "ll-high",
+        archived: false,
+        position: 0,
+        created_at: "2026-12-15T10:00:00Z",
+      },
+    };
+    const peer11h = {
+      ...makeSession("peer-11h", "2026-12-15T11:00:00Z"),
+      workspace_id: "ws_peer_1",
+      profile_id: "default",
+      profile_name: "default",
+      board_column: "working" as const,
+      label_root_id: "peer-11h",
+      label_sort_key: {
+        root_id: "peer-11h",
+        value_id: "pl-high",
+        archived: false,
+        position: 0,
+        created_at: "2026-12-15T11:00:00Z",
+      },
+    };
+
+    const remoteCalls: Array<readonly string[] | undefined> = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const f = filters ?? {};
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      const col = f.board_column?.[0];
+      const unit = f.label_view === "threads" ? "thread" : "row";
+      if (col && col !== "working") {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: cid === LOCAL_COMPUTER_ID ? "rl-1" : "rp-1",
+          page: { has_more: false, limit: 10, total: 0, unit },
+        };
+      }
+      if (cid === LOCAL_COMPUTER_ID) {
+        return {
+          sessions: [local10h],
+          ancestors: [],
+          label_catalog_revision: "rl-1",
+          ...(f.label_group_by
+            ? {
+                label_buckets: [
+                  { label_id: "l-open", total: 1 },
+                  { label_id: null, total: 0 },
+                ],
+              }
+            : {}),
+          page: { has_more: false, limit: 10, total: 1, unit },
+        };
+      }
+      remoteCalls.push(f.workspace_ids);
+      return {
+        sessions: [peer11h],
+        ancestors: [],
+        label_catalog_revision: "rp-1",
+        ...(f.label_group_by
+          ? {
+              label_buckets: [
+                { label_id: "p-open", total: 1 },
+                { label_id: null, total: 0 },
+              ],
+            }
+          : {}),
+        page: { has_more: false, limit: 10, total: 1, unit },
+      };
+    });
+
+    const mkLabelSources = (catalogs: SessionLabelSourceCatalog[]) => ({
+      sources: catalogs,
+      facets: buildSharedLabelFacets(catalogs),
+      bySourceKey: new Map(
+        catalogs.map(src => [sourceCatalogKey(src.computerId, src.profileId), src])
+      ),
+      isLoading: catalogs.some(src => src.status === "loading"),
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      retrySource: () => undefined,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    });
+    const mkOpenCol = (catalogs: SessionLabelSourceCatalog[]) => ({
+      kind: "label" as const,
+      groupRef: stageRef,
+      key: `${LOCAL_COMPUTER_ID}:default:l-open`,
+      bucketId: "l-open",
+      label: "Open",
+      nameKey: "open",
+      color: "#2563EB",
+      archived: false,
+      count: catalogs.some(c => c.computerId === "cmp_peer_proj" && c.status === "ok") ? 2 : 1,
+      sourceLabelId: new Map<string, string | null>([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), "l-open"],
+        ...(catalogs.some(c => c.computerId === "cmp_peer_proj" && c.status === "ok")
+          ? ([[sourceCatalogKey("cmp_peer_proj", "default"), "p-open"]] as const)
+          : []),
+      ]),
+    });
+
+    // 1. #489 Label column, project scope, pending remote workspace discovery -> later match:
+    //    local-10h is held back AND zero remote calls fire until matched workspace IDs arrive.
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const pendingHook = renderHook(
+      ({
+        catalogs,
+        matched,
+      }: {
+        catalogs: SessionLabelSourceCatalog[];
+        matched: ReadonlyMap<string, readonly string[] | undefined>;
+      }) =>
+        useBoardLabelColumnPaneData({
+          column: mkOpenCol(catalogs),
+          collapsed: false,
+          scope: projectScope,
+          sourceCatalog: localCat,
+          activeSources: resolveBoardLabelActiveSources({
+            sources: catalogs,
+            computerId: LOCAL_COMPUTER_ID,
+            lens: { profile: "default" },
+            together: true,
+          }),
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: stageRef },
+          labelSources: mkLabelSources(catalogs),
+          baseFilters: {},
+          matchedWorkspaceIdsByComputer: matched,
+          boardSort: "created",
+          together: true,
+        }),
+      {
+        initialProps: {
+          catalogs: [localCat, peerLoadingCat],
+          matched: new Map<string, readonly string[] | undefined>([["cmp_peer_proj", undefined]]),
+        },
+        wrapper: wrap(qc1),
+      }
+    );
+
+    await waitFor(() => {
+      expect(pendingHook.result.current.isLoading).toBe(true);
+    });
+    expect(pendingHook.result.current.roots).toEqual([]);
+    expect(pendingHook.result.current.totalCount).toBeUndefined();
+    expect(remoteCalls).toHaveLength(0);
+
+    // Peer workspaces settle with a match -> remote read fires with workspace_ids and peer-11h lands above local-10h.
+    pendingHook.rerender({
+      catalogs: [localCat, peerReadyCat],
+      matched: new Map<string, readonly string[] | undefined>([["cmp_peer_proj", ["ws_peer_1"]]]),
+    });
+    await waitFor(() => {
+      expect(pendingHook.result.current.roots.map(s => s.id)).toEqual(["peer-11h", "local-10h"]);
+      expect(pendingHook.result.current.totalCount).toBe(2);
+      expect(pendingHook.result.current.isLoading).toBe(false);
+    });
+    expect(remoteCalls).toEqual([["ws_peer_1"]]);
+    pendingHook.unmount();
+    qc1.clear();
+
+    // 2. #489 / #494 Confirmed-empty workspace match ([]):
+    //    even while peer catalog is still loading, confirmed-empty leaves the merge immediately
+    //    so local-10h renders at once with zero remote reads!
+    remoteCalls.length = 0;
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const confirmedEmptyCol = renderHook(
+      () =>
+        useBoardLabelColumnPaneData({
+          column: mkOpenCol([localCat, peerLoadingCat]),
+          collapsed: false,
+          scope: projectScope,
+          sourceCatalog: localCat,
+          activeSources: resolveBoardLabelActiveSources({
+            sources: [localCat, peerLoadingCat],
+            computerId: LOCAL_COMPUTER_ID,
+            lens: { profile: "default" },
+            together: true,
+          }),
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: stageRef },
+          labelSources: mkLabelSources([localCat, peerLoadingCat]),
+          baseFilters: {},
+          matchedWorkspaceIdsByComputer: new Map<string, readonly string[] | undefined>([
+            ["cmp_peer_proj", []],
+          ]),
+          boardSort: "created",
+          together: true,
+        }),
+      { wrapper: wrap(qc2) }
+    );
+    await waitFor(() => {
+      expect(confirmedEmptyCol.result.current.roots.map(s => s.id)).toEqual(["local-10h"]);
+      expect(confirmedEmptyCol.result.current.isLoading).toBe(false);
+    });
+    expect(remoteCalls).toHaveLength(0);
+    confirmedEmptyCol.unmount();
+    qc2.clear();
+
+    // 3. #494 Status Together & Archive shelf with label sort under project scope:
+    //    confirmed-empty peer with pending profiles/catalog does NOT hold back local-10h,
+    //    while pending workspace discovery DOES hold back local-10h.
+    const localSrc = makeSource({
+      key: LOCAL_COMPUTER_ID,
+      name: "This computer",
+      read: "ok",
+      matchedWorkspaceIds: ["ws_local_1"],
+    });
+    const peerConfirmedEmptySrc = makeSource({
+      key: "cmp_peer_proj",
+      name: "Peer",
+      read: "ok",
+      matchedWorkspaceIds: [],
+      workspacesLoading: false,
+      workspacesError: false,
+      profilesStatus: "loading",
+    });
+    const peerWsPendingSrc = makeSource({
+      key: "cmp_peer_proj",
+      name: "Peer",
+      read: "connecting",
+      matchedWorkspaceIds: [],
+      workspacesLoading: true,
+      workspacesError: false,
+      profilesStatus: "loading",
+    });
+    expect(resolveTogetherWorkspaceMatchState(peerConfirmedEmptySrc, true)).toBe("confirmed_empty");
+    expect(resolveTogetherWorkspaceMatchState(peerWsPendingSrc, true)).toBe("pending");
+
+    const qc3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const statusHook = renderHook(
+      ({ sources }: { sources: ComputerSessionsSource[] }) =>
+        useTogetherBoardColumns({
+          sources,
+          scope: projectScope,
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, sortGroup: prioRef },
+          labelSources: mkLabelSources([localCat, peerLoadingCat]),
+        }),
+      { initialProps: { sources: [localSrc, peerWsPendingSrc] }, wrapper: wrap(qc3) }
+    );
+    await waitFor(() => {
+      expect(vi.mocked(fetchSessionCatalogPage)).toHaveBeenCalled();
+    });
+    expect(statusHook.result.current.columns?.find(c => c.id === "working")?.sessions).toEqual([]);
+    expect(statusHook.result.current.columns?.find(c => c.id === "working")?.loading).toBe(true);
+
+    // Workspaces settle with zero matches while profiles & catalog stay pending -> local shows at once!
+    statusHook.rerender({ sources: [localSrc, peerConfirmedEmptySrc] });
+    await waitFor(() => {
+      const working = statusHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-10h"]);
+      expect(working?.loading).toBe(false);
+    });
+    statusHook.unmount();
+    qc3.clear();
+
+    const qc4 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const shelfHook = renderHook(
+      ({ sources }: { sources: ComputerSessionsSource[] }) =>
+        useMultiComputerBoardShelf(
+          sources,
+          projectScope,
+          { sort: "last_activity" },
+          { profile: "default" },
+          "archive",
+          true,
+          { ...DEFAULT_SESSION_LABEL_VIEW_STATE, sortGroup: prioRef },
+          mkLabelSources([localCat, peerLoadingCat])
+        ),
+      { initialProps: { sources: [localSrc, peerWsPendingSrc] }, wrapper: wrap(qc4) }
+    );
+    expect(shelfHook.result.current?.sessions).toEqual([]);
+    shelfHook.rerender({ sources: [localSrc, peerConfirmedEmptySrc] });
+    await waitFor(() => {
+      expect(shelfHook.result.current?.sessions.map(s => s.id)).toEqual(["local-10h"]);
+    });
+    shelfHook.unmount();
+    qc4.clear();
+  });
+
+  it("skips cursor-chain truncation for ordinary unfiltered Together Kanban reads when head refetch shifts next_cursor (R12/#493)", async () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const peerSrc = makeSource({ key: "cmp_peer_r12", name: "Peer", read: "ok" });
+    const mkBoardRow = (id: string, ts: string) => ({
+      ...makeSession(id, ts),
+      board_column: "working" as const,
+    });
+    const local10 = mkBoardRow("local-10", "2026-12-15T10:00:00Z");
+    const peer0 = mkBoardRow("peer-0", "2026-12-15T16:00:00Z");
+    const peer1 = mkBoardRow("peer-1", "2026-12-15T15:00:00Z");
+    const peer2 = mkBoardRow("peer-2", "2026-12-15T14:00:00Z");
+    const peer3 = mkBoardRow("peer-3", "2026-12-15T13:00:00Z");
+
+    let headShifted = false;
+    const peerCursorsRequested: Array<string | undefined> = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const f = filters ?? {};
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      const col = f.board_column?.[0];
+      if (col && col !== "working") {
+        return { sessions: [], ancestors: [], page: { has_more: false, limit: 1, total: 0 } };
+      }
+      if (cid === LOCAL_COMPUTER_ID) {
+        return {
+          sessions: [local10],
+          ancestors: [],
+          page: { has_more: false, limit: 1, total: 1 },
+        };
+      }
+      peerCursorsRequested.push(f.cursor);
+      if (f.cursor === "cur-2") {
+        return {
+          sessions: [peer2],
+          ancestors: [],
+          page: { has_more: true, next_cursor: "cur-3", limit: 1, total: 3 },
+        };
+      }
+      if (f.cursor === "cur-3") {
+        return {
+          sessions: [peer3],
+          ancestors: [],
+          page: { has_more: false, limit: 1, total: 3 },
+        };
+      }
+      if (headShifted) {
+        return {
+          sessions: [peer0, peer1],
+          ancestors: [],
+          page: { has_more: true, next_cursor: "cur-2-shifted", limit: 2, total: 4 },
+        };
+      }
+      return {
+        sessions: [peer1],
+        ancestors: [],
+        page: { has_more: true, next_cursor: "cur-2", limit: 1, total: 3 },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const hook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [localSrc, peerSrc],
+          scope: { kind: "all" },
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+        }),
+      { wrapper: wrap(qc) }
+    );
+
+    await waitFor(() => {
+      expect(
+        hook.result.current.columns?.find(c => c.id === "working")?.sessions.map(s => s.id)
+      ).toEqual(["peer-1"]);
+    });
+    act(() => hook.result.current.columns?.find(c => c.id === "working")?.loadMore());
+    await waitFor(() => {
+      expect(
+        hook.result.current.columns?.find(c => c.id === "working")?.sessions.map(s => s.id)
+      ).toEqual(["peer-1", "peer-2"]);
+    });
+    act(() => hook.result.current.columns?.find(c => c.id === "working")?.loadMore());
+    await waitFor(() => {
+      expect(
+        hook.result.current.columns?.find(c => c.id === "working")?.sessions.map(s => s.id)
+      ).toEqual(["peer-1", "peer-2", "peer-3", "local-10"]);
+    });
+
+    // Head refetches with a shifted next_cursor: ordinary unfiltered read keeps pages 2 & 3 visible
+    // without truncating or auto-requesting cur-2-shifted!
+    headShifted = true;
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(
+        hook.result.current.columns?.find(c => c.id === "working")?.sessions.map(s => s.id)
+      ).toEqual(["peer-0", "peer-1", "peer-2", "peer-3", "local-10"]);
+    });
+    expect(peerCursorsRequested).not.toContain("cur-2-shifted");
+
+    hook.unmount();
+    qc.clear();
   });
 });

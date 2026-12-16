@@ -285,17 +285,20 @@ export function summarizeMultiQuerySlots(
   }
 
   for (const [specKey, specPages] of validPagesBySpec) {
-    const chain = validateTogetherCursorChain(
-      specPages.map(item => ({
-        cursor: item.slot.cursor,
-        settled: item.settled,
-        hasMore: Boolean(item.page?.page.has_more && item.page.page.next_cursor),
-        nextCursor: item.page?.page.next_cursor?.trim() || null,
-      }))
-    );
+    const isConstrained = specPages.some(item => isLabelConstrainedBoardFilters(item.slot.filters));
+    const validPageCount = isConstrained
+      ? validateTogetherCursorChain(
+          specPages.map(item => ({
+            cursor: item.slot.cursor,
+            settled: item.settled,
+            hasMore: Boolean(item.page?.page.has_more && item.page.page.next_cursor),
+            nextCursor: item.page?.page.next_cursor?.trim() || null,
+          }))
+        ).validPageCount
+      : specPages.length;
     const specBucket = sessionsBySpec.get(specKey) ?? [];
     const specSeen = seenBySpec.get(specKey) ?? new Set<string>();
-    for (let pageIndex = 0; pageIndex < chain.validPageCount; pageIndex++) {
+    for (let pageIndex = 0; pageIndex < validPageCount; pageIndex++) {
       const item = specPages[pageIndex]!;
       const page = item.page;
       if (!page) continue;
@@ -311,7 +314,7 @@ export function summarizeMultiQuerySlots(
         }
       }
     }
-    if (chain.validPageCount > 0) {
+    if (specBucket.length > 0 || lastPageBySpec.has(specKey)) {
       sessionsBySpec.set(specKey, specBucket);
       seenBySpec.set(specKey, specSeen);
     }

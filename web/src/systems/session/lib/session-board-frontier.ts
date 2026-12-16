@@ -84,9 +84,11 @@ export function reconcileBoardCursorChains(options: {
 } {
   const { slots, queries, previousCursors, activeFailed } = options;
   const pagesByKey = new Map<string, TogetherCursorChainPage[]>();
+  const constrainedByKey = new Map<string, boolean>();
   for (let index = 0; index < slots.length; index++) {
     const slot = slots[index]!;
     if (!slot.active || slot.key in activeFailed) continue;
+    if (slot.labelConstrained) constrainedByKey.set(slot.key, true);
     const query = queries[index];
     const page = query && (!query.isError || !slot.labelConstrained) ? query.data : undefined;
     const valid =
@@ -105,6 +107,10 @@ export function reconcileBoardCursorChains(options: {
   let nextCursors: Record<string, string[]> | null = null;
   const validCountByKey = new Map<string, number>();
   for (const [key, pages] of pagesByKey) {
+    if (!constrainedByKey.get(key)) {
+      validCountByKey.set(key, pages.length);
+      continue;
+    }
     const validation = validateTogetherCursorChain(pages);
     validCountByKey.set(key, validation.validPageCount);
     if (pages.length <= 1 || !validation.mismatched) continue;
@@ -183,7 +189,10 @@ export function buildBoardLabelColumnMergeEntries(options: {
     src: SessionLabelSourceCatalog;
     localBucketId: string | null;
     compiled: { impossible: boolean; blockedByCatalog: boolean };
-    scoped: { emptyRemoteMatch: boolean };
+    scoped: {
+      emptyRemoteMatch: boolean;
+      workspaceMatchState?: "pending" | "matched" | "confirmed_empty";
+    };
   }[];
   scope: DataScope | null;
   collapsed: boolean;
@@ -221,13 +230,17 @@ export function buildBoardLabelColumnMergeEntries(options: {
       plan.localBucketId,
       columnBucketId === null
     );
+    const pendingWorkspace = plan.scoped.workspaceMatchState === "pending";
     const online =
       scope !== null &&
       !collapsed &&
       (plan.src.status === "ok" || plan.src.status === "loading") &&
       !plan.compiled.impossible &&
       !plan.scoped.emptyRemoteMatch &&
-      (columnBucketId === null || plan.localBucketId !== null || plan.src.status === "loading") &&
+      (columnBucketId === null ||
+        plan.localBucketId !== null ||
+        plan.src.status === "loading" ||
+        pendingWorkspace) &&
       !headConfirmedZero;
     const failed =
       sk in activeFailed ||
@@ -236,7 +249,7 @@ export function buildBoardLabelColumnMergeEntries(options: {
     const frontierKnown = isTogetherSourceFrontierKnown({
       online,
       failed,
-      discoveryPending: plan.src.status === "loading",
+      discoveryPending: plan.src.status === "loading" || pendingWorkspace,
       hasSettledHead: pagingBySource.has(sk),
     });
     if (!frontierKnown) {

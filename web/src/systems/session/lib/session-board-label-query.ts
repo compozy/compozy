@@ -20,6 +20,7 @@ import type {
 } from "./session-labels-types";
 import { isBoardForbiddenError, type BoardSpecFailureState } from "./session-board-label-retry";
 import type { SessionListSort } from "./session-list-preferences";
+import type { TogetherWorkspaceMatchState } from "./session-together-frontier";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
 export {
@@ -55,6 +56,7 @@ export {
 export interface ScopedLabelBoardQuery {
   filters: SessionListFilters;
   emptyRemoteMatch: boolean;
+  workspaceMatchState: TogetherWorkspaceMatchState;
 }
 
 export interface SessionsBoardLabelReadContext {
@@ -69,7 +71,9 @@ export interface SessionsBoardLabelReadContext {
  * board source. Never widens a project-scoped remote read to all workspaces.
  */
 export function scopeLabelBoardFilters(options: {
-  source: Pick<SessionLabelSourceCatalog, "computerId" | "profileId">;
+  source: Pick<SessionLabelSourceCatalog, "computerId" | "profileId"> & {
+    status?: SessionLabelSourceCatalog["status"];
+  };
   scope: DataScope | null;
   matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
   baseFilters: SessionListFilters;
@@ -88,30 +92,44 @@ export function scopeLabelBoardFilters(options: {
     return {
       filters: sessionCatalogScopedFilters(scope, merged, { profile: source.profileId }),
       emptyRemoteMatch: false,
+      workspaceMatchState: "matched",
     };
   }
   if (scope?.kind === "project") {
+    const hasEntry = matchedWorkspaceIdsByComputer?.has(cid) ?? false;
     const matched = matchedWorkspaceIdsByComputer?.get(cid);
-    if (!matched || matched.length === 0) {
+    if (matched && matched.length > 0) {
+      return {
+        filters: {
+          ...merged,
+          all_workspaces: true,
+          workspace_ids: [...matched],
+          profile: source.profileId,
+        },
+        emptyRemoteMatch: false,
+        workspaceMatchState: "matched",
+      };
+    }
+    const isPending =
+      (hasEntry && matched === undefined) || (matched === undefined && source.status === "loading");
+    if (isPending) {
       return {
         filters: { ...merged, all_workspaces: true, profile: source.profileId },
-        emptyRemoteMatch: true,
+        emptyRemoteMatch: false,
+        workspaceMatchState: "pending",
       };
     }
     return {
-      filters: {
-        ...merged,
-        all_workspaces: true,
-        workspace_ids: [...matched],
-        profile: source.profileId,
-      },
-      emptyRemoteMatch: false,
+      filters: { ...merged, all_workspaces: true, profile: source.profileId },
+      emptyRemoteMatch: true,
+      workspaceMatchState: "confirmed_empty",
     };
   }
   const remoteScope: DataScope | null = scope?.kind === "user" ? scope : { kind: "all" };
   return {
     filters: sessionCatalogScopedFilters(remoteScope, merged, { profile: source.profileId }),
     emptyRemoteMatch: false,
+    workspaceMatchState: "matched",
   };
 }
 
@@ -331,7 +349,7 @@ export function buildBoardLabelHeadSpecs(options: {
         src.status === "ok" &&
         !compiled.blockedByCatalog &&
         !compiled.impossible &&
-        !scoped.emptyRemoteMatch &&
+        scoped.workspaceMatchState === "matched" &&
         scope !== null,
     };
   });
