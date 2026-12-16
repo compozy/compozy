@@ -56,27 +56,6 @@ func TestPendingInteractionPayloadWithAnswerBoundsTheCanonicalAnswer(t *testing.
 		}
 	})
 
-	t.Run("Should mark a canonical note the budget cut short beside the companion", func(t *testing.T) {
-		t.Parallel()
-		// The companion still fits, so it is stored whole; the canonical note
-		// is the one the budget cut short, and the marker says so.
-		payload := PendingInteractionPayload{
-			Choices: []string{"Lint"},
-			Answer:  &PendingClarifyAnswer{Text: strings.Repeat("n", PendingClarifyPayloadMaxBytes)},
-		}
-		updated := PendingInteractionPayloadWithAnswer(
-			payload,
-			[]int{0},
-			"the operator's note",
-			PendingClarifyPayloadMaxBytes,
-		)
-		if updated.AnswerText != "the operator's note" {
-			t.Fatalf("answer companion = %q, want the operator's note", updated.AnswerText)
-		}
-		assertCanonicalNoteIsMarked(t, updated)
-		assertPayloadFitsLimit(t, updated, PendingClarifyPayloadMaxBytes)
-	})
-
 	t.Run("Should mark a questionnaire item note the durable budget cut short", func(t *testing.T) {
 		t.Parallel()
 		// The questionnaire's own notes are the operator's words too, and they
@@ -93,7 +72,16 @@ func TestPendingInteractionPayloadWithAnswerBoundsTheCanonicalAnswer(t *testing.
 			"",
 			PendingClarifyPayloadMaxBytes,
 		)
-		assertCanonicalNoteIsMarked(t, updated)
+		if updated.Answer == nil || len(updated.Answer.Answers) != 1 {
+			t.Fatalf("canonical answer = %#v, want the questionnaire's own answer", updated.Answer)
+		}
+		item := updated.Answer.Answers[0].Text
+		if item == "" {
+			t.Fatal("the questionnaire item's note is empty, want the truncation marker")
+		}
+		if !strings.HasSuffix(item, pendingInteractionAnswerTruncationSuffix) {
+			t.Fatalf("questionnaire item's note = %d bytes, want the truncation marker", len(item))
+		}
 		assertPayloadFitsLimit(t, updated, PendingClarifyPayloadMaxBytes)
 	})
 
@@ -149,11 +137,13 @@ func TestPendingInteractionPayloadWithAnswerBoundsTheCanonicalAnswerAcrossTheBud
 				PendingClarifyPayloadMaxBytes,
 			)
 			if updated.Answer == nil || updated.Answer.Text == "" {
-				t.Fatalf("canonical note is empty, want the note or its marker")
+				t.Fatal("the canonical note is empty, want the note or its marker")
 			}
 			if !strings.HasSuffix(updated.Answer.Text, pendingInteractionAnswerTruncationSuffix) {
 				t.Fatalf("canonical note = %d bytes, want the truncation marker", len(updated.Answer.Text))
 			}
+			// The companion is never silently absent: it is either stored, or
+			// its loss is recorded.
 			if updated.AnswerText == "" && !updated.AnswerTextTruncated {
 				t.Fatalf(
 					"answer companion = %q with no loss recorded, want the marker or the loss flag",

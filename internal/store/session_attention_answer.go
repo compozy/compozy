@@ -206,11 +206,16 @@ func PendingInteractionPayloadWithAnswer(
 		return final
 	}
 	// The payload's own content leaves no room for the record either. The
-	// canonical answer gives up its room, so the record fits: no text of the
-	// operator's disappears from the mirror without the reader being able to
-	// see it.
+	// canonical answer gives up its room too, so the record fits: no text of
+	// the operator's disappears from the mirror without the reader being able
+	// to see it. The canonical note keeps the truncation marker, so a
+	// shortened copy never reads as a complete one.
 	canonical := squeezePendingInteractionPayload(dropped)
-	canonical = trimPendingInteractionCanonical(canonical, limit, limit)
+	canonical = trimPendingInteractionCanonical(
+		canonical,
+		limit-pendingInteractionLossOverhead(canonical, limit),
+		limit,
+	)
 	canonical.AnswerText = ""
 	canonical.AnswerTextTruncated = strings.TrimSpace(answerText) != ""
 	if pendingInteractionPayloadSize(canonical, limit) <= limit {
