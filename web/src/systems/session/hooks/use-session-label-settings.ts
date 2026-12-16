@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { useComputers } from "@/systems/computers";
+import { computerCanOperateSessions, useComputers } from "@/systems/computers";
 import { useProfileReadScope, useProfiles } from "@/systems/profiles";
 
 import { SessionLabelApiError } from "../adapters/session-labels-api";
@@ -50,18 +50,23 @@ export function useSessionLabelSettings({
 }: UseSessionLabelSettingsOptions) {
   const { computers: remoteComputers } = useComputers();
   const profileScope = useProfileReadScope();
-  const { data: localProfiles = [] } = useProfiles();
 
+  const initialComputer = normalizeComputerId(initialComputerId);
+  const explicitInitialProfile = initialProfile?.trim() ?? "";
   const defaultProfile =
-    initialProfile?.trim() ||
+    explicitInitialProfile ||
     profileScope.scopeLabel?.trim() ||
     profileScope.destination?.trim() ||
     "default";
 
-  const [selectedComputer, setSelectedComputer] = useState<ComputerId>(() =>
-    normalizeComputerId(initialComputerId)
-  );
-  const [selectedProfile, setSelectedProfile] = useState<string>(defaultProfile);
+  const [selectedComputer, setSelectedComputer] = useState<ComputerId>(() => initialComputer);
+  const [profileSelection, setProfileSelection] = useState<{
+    profile: string;
+    explicit: boolean;
+  }>(() => ({
+    profile: defaultProfile,
+    explicit: explicitInitialProfile !== "",
+  }));
   const [archivedView, setArchivedView] = useState(false);
   const [query, setQuery] = useState("");
   const [foldedSet, setFoldedSet] = useState<ReadonlySet<string>>(() => new Set());
@@ -82,31 +87,71 @@ export function useSessionLabelSettings({
       ? "This computer"
       : (selectedRemote?.name ?? selectedComputer);
 
+  const remoteDenied =
+    selectedComputer !== LOCAL_COMPUTER_ID &&
+    selectedRemote !== undefined &&
+    (selectedRemote.diagnosis?.code === "device_revoked" ||
+      selectedRemote.status === "needs_attention" ||
+      (selectedRemote.status === "connected" &&
+        !computerCanOperateSessions(selectedRemote.scopes, false)));
+
   const isRemoteOffline =
     selectedComputer !== LOCAL_COMPUTER_ID &&
     selectedRemote !== undefined &&
     selectedRemote.status !== "connected";
 
-  const profileChoices = useMemo(() => {
-    const names = new Set<string>();
-    if (selectedComputer === LOCAL_COMPUTER_ID) {
-      for (const profile of localProfiles) {
-        if (!profile.archived_at) names.add(profile.name);
-      }
+  const isRemoteSelected = selectedComputer !== LOCAL_COMPUTER_ID;
+  const ownerProfilesEnabled =
+    !isRemoteSelected || (selectedRemote?.status === "connected" && !remoteDenied);
+  const ownerProfilesQuery = useProfiles(
+    ownerProfilesEnabled,
+    isRemoteSelected ? selectedComputer : undefined
+  );
+
+  const activeOwnerProfiles = useMemo(() => {
+    const names: string[] = [];
+    for (const profile of ownerProfilesQuery.data ?? []) {
+      if (!profile.archived_at) names.push(profile.name);
     }
+    return names;
+  }, [ownerProfilesQuery.data]);
+
+  const pendingOwnerProfile =
+    !profileSelection.explicit &&
+    profileSelection.profile === "" &&
+    ownerProfilesEnabled &&
+    ownerProfilesQuery.isPending;
+
+  const selectedProfile = useMemo(() => {
+    if (profileSelection.explicit && profileSelection.profile) {
+      return profileSelection.profile;
+    }
+    if (activeOwnerProfiles.length > 0) {
+      if (profileSelection.profile && activeOwnerProfiles.includes(profileSelection.profile)) {
+        return profileSelection.profile;
+      }
+      if (activeOwnerProfiles.includes("default")) return "default";
+      return activeOwnerProfiles[0]!;
+    }
+    return profileSelection.profile || "default";
+  }, [activeOwnerProfiles, profileSelection]);
+
+  const profileChoices = useMemo(() => {
+    const names = new Set<string>(activeOwnerProfiles);
     if (selectedProfile) names.add(selectedProfile);
     if (names.size === 0) names.add("default");
     return [...names];
-  }, [localProfiles, selectedComputer, selectedProfile]);
+  }, [activeOwnerProfiles, selectedProfile]);
 
   const catalog = useSessionLabelCatalog({
     profile: selectedProfile,
     computerId: selectedComputer,
-    enabled: !isRemoteOffline,
+    enabled: !isRemoteOffline && !remoteDenied && !pendingOwnerProfile,
     includeArchived: archivedView,
   });
 
-  const readonly = isRemoteOffline || catalog.forbidden || catalog.unsupported;
+  const denied = catalog.forbidden || remoteDenied;
+  const readonly = isRemoteOffline || denied || catalog.unsupported;
   const activeCount = catalog.labels.filter(label => !label.archived).length;
   const normalizedQuery = normalizeLabelDraftKey(query);
 
@@ -148,6 +193,7 @@ export function useSessionLabelSettings({
 
   const selectOwnerComputer = useCallback((computer: string) => {
     setSelectedComputer(normalizeComputerId(computer));
+    setProfileSelection({ profile: "", explicit: false });
     setStale(false);
     setError("");
     setConflict(null);
@@ -155,7 +201,7 @@ export function useSessionLabelSettings({
   }, []);
 
   const selectOwnerProfile = useCallback((profile: string) => {
-    setSelectedProfile(profile);
+    setProfileSelection({ profile, explicit: true });
     setStale(false);
     setError("");
     setConflict(null);
@@ -252,6 +298,7 @@ export function useSessionLabelSettings({
 
   const handleArchiveOrRestore = useCallback(
     async (label: SessionLabelPayload) => {
+      if (readonly || stale) return;
       setError("");
       setConflict(null);
       try {
@@ -264,11 +311,12 @@ export function useSessionLabelSettings({
         handleApiError(err);
       }
     },
-    [catalog, handleApiError]
+    [catalog, handleApiError, readonly, stale]
   );
 
   const handleStepOrder = useCallback(
     async (item: SettingsDragItem, delta: -1 | 1, groupId: string | null) => {
+      if (readonly || stale) return;
       setError("");
       setConflict(null);
       try {
@@ -298,11 +346,12 @@ export function useSessionLabelSettings({
         handleApiError(err);
       }
     },
-    [catalog, handleApiError]
+    [catalog, handleApiError, readonly, stale]
   );
 
   const handleDropItem = useCallback(
     async (item: SettingsDragItem, targetGroupId: string | null, beforeId?: string) => {
+      if (readonly || stale) return;
       setError("");
       setConflict(null);
       try {
@@ -327,6 +376,7 @@ export function useSessionLabelSettings({
         if (!moving) return;
 
         let latestRevision = catalog.revision;
+        let movedGroups = false;
         if (moving.group_id !== targetGroupId) {
           const updated = await catalog.editCatalog({
             op: "update_label",
@@ -335,6 +385,7 @@ export function useSessionLabelSettings({
             group_id: targetGroupId,
           });
           latestRevision = updated.revision;
+          movedGroups = true;
         }
 
         const targetPeers = activePeerIds(catalog.labels, targetGroupId, moving.id);
@@ -344,24 +395,51 @@ export function useSessionLabelSettings({
 
         const currentOrder = activePeerIds(catalog.labels, targetGroupId);
         if (
-          moving.group_id === targetGroupId &&
+          !movedGroups &&
           nextOrder.length === currentOrder.length &&
           nextOrder.every((id, idx) => id === currentOrder[idx])
         ) {
           return;
         }
 
-        await catalog.editCatalog({
-          op: "order_labels",
-          expected_revision: latestRevision,
-          group_id: targetGroupId,
-          label_ids: nextOrder,
-        });
+        try {
+          await catalog.editCatalog({
+            op: "order_labels",
+            expected_revision: latestRevision,
+            group_id: targetGroupId,
+            label_ids: nextOrder,
+          });
+        } catch (orderErr) {
+          if (movedGroups) {
+            const targetGroupName =
+              targetGroupId === null
+                ? "Ungrouped"
+                : (catalog.groups.find(g => g.id === targetGroupId)?.name ?? "the target group");
+            void catalog.refetch();
+            if (
+              orderErr instanceof SessionLabelApiError &&
+              orderErr.labelCode === "session_label_stale"
+            ) {
+              setStale(true);
+              setError(
+                `Moved “${moving.name}” to ${targetGroupName}, but labels changed before saving its new order. Reload before editing.`
+              );
+              return;
+            }
+            const reason =
+              orderErr instanceof Error ? orderErr.message : "Failed to save label order.";
+            setError(
+              `Moved “${moving.name}” to ${targetGroupName}, but couldn’t save its new order: ${reason}`
+            );
+            return;
+          }
+          throw orderErr;
+        }
       } catch (err) {
         handleApiError(err);
       }
     },
-    [catalog, handleApiError]
+    [catalog, handleApiError, readonly, stale]
   );
 
   return {
@@ -369,7 +447,9 @@ export function useSessionLabelSettings({
     selectedComputer,
     selectedProfile,
     computerName,
+    denied,
     isRemoteOffline,
+    pendingOwnerProfile,
     profileChoices,
     catalog,
     readonly,

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { fetchSessionRootLabels, SessionLabelApiError } from "../adapters/session-labels-api";
+import { SessionLabelApiError } from "../adapters/session-labels-api";
 import { getSessionDisplayTitle } from "../lib/session-display-title";
 import {
   normalizeLabelDraftKey,
@@ -10,12 +10,14 @@ import {
 } from "../lib/session-labels-model";
 import {
   SESSION_LABEL_SWATCHES,
+  type SessionLabelGroupPayload,
   type SessionLabelPayload,
-  type SessionRootLabelsPatchRequest,
 } from "../lib/session-labels-types";
 import {
   buildRootLabelsPatchBody,
+  prepareBulkPatchRequests,
   previewLabelIds,
+  reconcileRetrySnapshot,
   type LabelApplyFailure,
   type LabelPendingChange,
 } from "../lib/session-label-picker-model";
@@ -162,7 +164,7 @@ export function useSessionLabelPicker({
     options?: { refetchBeforeApply?: boolean }
   ) => {
     if (!first) return;
-    let before = currentTargetIds[0] ?? [];
+    let before: readonly string[] = currentTargetIds[0] ?? [];
     let expectedRevision =
       activeSingleOverride?.revision ??
       singleRootQuery.data?.revision ??
@@ -170,30 +172,62 @@ export function useSessionLabelPicker({
       "r0";
     let catalogRevision =
       overrideCatalogRevision ?? singleRootQuery.data?.catalog_revision ?? catalog.revision;
+    let effectiveGroups: readonly SessionLabelGroupPayload[] = catalog.groups;
+    let effectiveLabels = [...allLabels];
+    let effectiveEdits = edits;
     if (options?.refetchBeforeApply) {
       setSingleOverride(null);
-      const [freshRoot] = await Promise.all([singleRootQuery.refetch(), catalog.refetch()]);
-      if (freshRoot.data) {
-        before = freshRoot.data.label_ids;
-        expectedRevision = freshRoot.data.revision;
-        catalogRevision =
-          freshRoot.data.catalog_revision ?? overrideCatalogRevision ?? catalog.revision;
+      const [freshRoot, initialCatalog] = await Promise.all([
+        singleRootQuery.refetch(),
+        catalog.refetch(),
+      ]);
+      const freshCatalog =
+        !freshRoot.isError &&
+        freshRoot.data?.catalog_revision &&
+        !initialCatalog.isError &&
+        initialCatalog.data &&
+        initialCatalog.data.revision !== freshRoot.data.catalog_revision
+          ? await catalog.refetch()
+          : initialCatalog;
+      const reconciled = reconcileRetrySnapshot({
+        root: freshRoot.data,
+        rootFailed: freshRoot.isError,
+        rootError: freshRoot.error,
+        catalog: freshCatalog.data,
+        catalogFailed: freshCatalog.isError,
+        catalogError: freshCatalog.error,
+        edits,
+        fallbackAttachedLabels: first.session_labels ?? [],
+      });
+      if (!reconciled.ok) {
+        setApplyFailure({
+          message: reconciled.message,
+          retryPatch: edits,
+          retryCatalogRevision: undefined,
+        });
+        return;
       }
-    }
-    const effectiveLabels = [...allLabels];
-    for (const edit of edits) {
-      if (!effectiveLabels.some(item => item.id === edit.label.id)) {
-        effectiveLabels.push(edit.label);
+      before = reconciled.before;
+      expectedRevision = reconciled.expectedRevision;
+      catalogRevision = reconciled.catalogRevision;
+      effectiveGroups = reconciled.groups;
+      effectiveLabels = reconciled.labels;
+      effectiveEdits = reconciled.edits;
+    } else {
+      for (const edit of edits) {
+        if (!effectiveLabels.some(item => item.id === edit.label.id)) {
+          effectiveLabels.push(edit.label);
+        }
       }
     }
     const beforeSet = new Set(before);
-    const after = previewLabelIds(before, edits, catalog.groups, effectiveLabels);
+    const after = previewLabelIds(before, effectiveEdits, effectiveGroups, effectiveLabels);
     const body = buildRootLabelsPatchBody(
       before,
       after,
       expectedRevision,
       catalogRevision,
-      catalog.groups,
+      effectiveGroups,
       effectiveLabels
     );
     if (!body) {
@@ -212,9 +246,9 @@ export function useSessionLabelPicker({
         revision: result.revision,
         baseUpdatedAt: singleRootQuery.dataUpdatedAt,
       });
-      const last = edits.at(-1);
+      const last = effectiveEdits.at(-1);
       if (last) {
-        const singleGroup = catalog.groups.find(
+        const singleGroup = effectiveGroups.find(
           g => g.id === last.label.group_id && g.mode === "single"
         );
         const previous = singleGroup
@@ -260,53 +294,17 @@ export function useSessionLabelPicker({
   ) => {
     const subsetSet = subsetSessionIds ? new Set(subsetSessionIds) : null;
     const activeTargets = subsetSet ? targets.filter(target => subsetSet.has(target.id)) : targets;
-    const isRetry = Boolean(subsetSet);
-    const requests: {
-      scope: { workspaceId: string; sessionId: string; profile: string };
-      title: string;
-      body: SessionRootLabelsPatchRequest;
-    }[] = [];
-    const preFailures: BulkRootLabelFailure[] = [];
-
-    for (const target of activeTargets) {
-      const scope = {
-        workspaceId: target.workspace_id ?? "",
-        sessionId: target.id,
-        profile: resolvedProfile,
-      };
-      const title = getSessionDisplayTitle(target);
-      let before = (target.session_labels ?? []).map(l => l.id);
-      let expectedRevision = target.label_revision ?? "r0";
-      let catalogRevision = catalog.revision;
-      if (isRetry) {
-        try {
-          const fresh = await fetchSessionRootLabels(scope, undefined, resolvedComputer);
-          before = fresh.label_ids;
-          expectedRevision = fresh.revision;
-          if (fresh.catalog_revision) catalogRevision = fresh.catalog_revision;
-        } catch (err) {
-          preFailures.push({
-            sessionId: target.id,
-            workspaceId: scope.workspaceId,
-            sessionTitle: title,
-            message: err instanceof Error ? err.message : "Failed to refresh session labels.",
-            code: err instanceof SessionLabelApiError ? err.labelCode : null,
-          });
-          continue;
-        }
-      }
-      const after = previewLabelIds(before, changesToApply, catalog.groups, allLabels);
-      const body = buildRootLabelsPatchBody(
-        before,
-        after,
-        expectedRevision,
-        catalogRevision,
-        catalog.groups,
-        allLabels
-      );
-      if (!body) continue;
-      requests.push({ scope, title, body });
-    }
+    const { requests, preFailures } = await prepareBulkPatchRequests({
+      activeTargets,
+      resolvedProfile,
+      resolvedComputer,
+      isRetry: Boolean(subsetSet),
+      changesToApply,
+      catalogGroups: catalog.groups,
+      catalogRevision: catalog.revision,
+      allLabels,
+      refetchCatalog: catalog.refetch,
+    });
 
     if (requests.length === 0 && preFailures.length === 0) {
       setBulkFailures([]);

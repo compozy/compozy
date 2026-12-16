@@ -23,6 +23,8 @@ import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sou
 import { useSessionListSelection } from "../../hooks/use-session-list-selection";
 import type { LabelSourcesWithRetry } from "../../lib/session-label-source-health";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import { sessionKeys } from "../../lib/query-keys";
+import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import type {
   SessionLabelSourceCatalog,
   SessionLabelViewState,
@@ -203,6 +205,7 @@ function makePage(
   sessions: SessionCatalogPageResponse["sessions"],
   overrides: Partial<SessionCatalogPageResponse> = {}
 ): SessionCatalogPageResponse {
+  const { page: pageOverrides, ...rest } = overrides;
   return {
     sessions,
     page: {
@@ -211,13 +214,15 @@ function makePage(
       total: sessions.length,
       working: 0,
       needs_you: 0,
+      unit: "thread",
+      ...pageOverrides,
     },
-    ...overrides,
+    ...rest,
   };
 }
 
 function makeSession(id: string, name: string) {
-  return { ...primarySessionFixture, id, name };
+  return { ...primarySessionFixture, id, name, label_root_id: id };
 }
 
 function renderMultiBody(options: {
@@ -315,6 +320,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         headRequests.push({ computerId: cid, filters: req });
         if (cid === LOCAL_COMPUTER_ID) {
           return makePage([localUrgent], {
+            label_catalog_revision: "c3",
             label_buckets: [
               { label_id: "ll-urgent", total: 2 },
               { label_id: "ll-high", total: 0 },
@@ -325,6 +331,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
           });
         }
         return makePage([remoteUrgent], {
+          label_catalog_revision: "c7",
           label_buckets: [
             { label_id: "ol-urgent", total: 1 },
             { label_id: "ol-high", total: 0 },
@@ -347,7 +354,16 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
           page: { has_more: true, limit: 1, total: 5, working: 0, needs_you: 0 },
         });
       }
-      return makePage(cid === LOCAL_COMPUTER_ID ? [localUrgent] : [remoteUrgent]);
+      if (cid === LOCAL_COMPUTER_ID) {
+        return makePage([localUrgent], {
+          label_catalog_revision: "c3",
+          label_buckets: [{ label_id: "ll-urgent", total: 2 }],
+        });
+      }
+      return makePage([remoteUrgent], {
+        label_catalog_revision: "c7",
+        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+      });
     });
 
     // Fold Normal, Low, Old Sev0, and No Priority so we verify folded headers keep exact server counts.
@@ -453,10 +469,12 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         if (computerId === "cmp_plain") {
           remoteHeads.push(req);
           return makePage([makeSession("s-p1", "Plain 1")], {
+            label_catalog_revision: "c1",
             page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
           });
         }
         return makePage([makeSession("s-u1", "Local Urgent")], {
+          label_catalog_revision: "c3",
           label_buckets: [
             { label_id: "ll-urgent", total: 1 },
             { label_id: null, total: 1 },
@@ -500,6 +518,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
 
     vi.mocked(fetchSessionCatalogPage).mockResolvedValue(
       makePage([], {
+        label_catalog_revision: "c3",
         label_buckets: [
           { label_id: "ll-urgent", total: 1 },
           { label_id: "ll-normal", total: 1 },
@@ -679,6 +698,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         if (!req.cursor) {
           return makePage([localUrgent1], {
             label_catalog_revision: "c3",
+            label_buckets: [{ label_id: "ll-urgent", total: 2 }],
             page: {
               has_more: true,
               next_cursor: "cur-lu-2",
@@ -691,18 +711,21 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         }
         return makePage([localUrgent2], {
           label_catalog_revision: "c3",
+          label_buckets: [{ label_id: "ll-urgent", total: 2 }],
           page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
         });
       }
       if (cid === "cmp_omarchy" && req.label_bucket === "ol-urgent") {
         return makePage([remoteUrgent1], {
           label_catalog_revision: "c7",
+          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
           page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
         });
       }
       if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "none") {
         return makePage([localNone1], {
           label_catalog_revision: "c3",
+          label_buckets: [{ label_id: null, total: 1 }],
           page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
         });
       }
@@ -797,5 +820,589 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     expect(
       pageRequests.some(r => r.computerId === "cmp_plain" && r.filters.label_bucket === "ll-urgent")
     ).toBe(false);
+  });
+
+  it("Should stop counting and reading a profile whose head refetch fails or is denied despite cached data, keep healthy siblings visible, and recover on head Retry", async () => {
+    const user = userEvent.setup();
+    const devboxCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_devbox",
+      computerName: "devbox",
+      profileId: "default",
+      profileName: "default",
+      revision: "c5",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "db-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "db-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "db-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const omarchyWorkCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      profileId: "work",
+      profileName: "work",
+      revision: "c9",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [],
+    };
+
+    const localUrgent = {
+      ...makeSession("s-lu-1", "Local Urgent"),
+      label_root_id: "s-lu-1",
+    };
+    const devboxUrgent = {
+      ...makeSession("s-du-1", "Devbox Urgent"),
+      computerId: "cmp_devbox",
+      profile_name: "default",
+      label_root_id: "s-du-1",
+    };
+    const omarchyDefaultUrgent = {
+      ...makeSession("s-od-1", "Omarchy Default Urgent"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      label_root_id: "s-od-1",
+    };
+    const omarchyWorkPlain = {
+      ...makeSession("s-ow-1", "Omarchy Work Plain"),
+      computerId: "cmp_omarchy",
+      profile_name: "work",
+      label_root_id: "s-ow-1",
+    };
+
+    let omarchyDefaultHeadMode: "ok" | "error" | "denied" = "ok";
+    const sectionReadsAfterFailure: Array<{ computerId: string; profile?: string }> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+
+      if (req.limit === 1 && !req.label_bucket && req.skip_total === false) {
+        if (cid === LOCAL_COMPUTER_ID) {
+          return makePage([localUrgent], {
+            label_catalog_revision: "c3",
+            label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+            page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+          });
+        }
+        if (cid === "cmp_devbox") {
+          return makePage([devboxUrgent], {
+            label_catalog_revision: "c5",
+            label_buckets: [{ label_id: "db-urgent", total: 1 }],
+            page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+          });
+        }
+        if (cid === "cmp_omarchy" && req.profile === "work") {
+          return makePage([omarchyWorkPlain], {
+            label_catalog_revision: "c9",
+            page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+          });
+        }
+        if (omarchyDefaultHeadMode === "error") {
+          throw new Error("503 temporary head outage");
+        }
+        if (omarchyDefaultHeadMode === "denied") {
+          throw Object.assign(new Error("403 scope denied"), {
+            status: 403,
+            code: "remote_scope_denied",
+          });
+        }
+        return makePage([omarchyDefaultUrgent], {
+          label_catalog_revision: "c7",
+          label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+          page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+
+      if (omarchyDefaultHeadMode !== "ok") {
+        sectionReadsAfterFailure.push({ computerId: cid, profile: req.profile });
+      }
+      if (cid === LOCAL_COMPUTER_ID) {
+        return makePage([localUrgent], {
+          label_catalog_revision: "c3",
+          label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+        });
+      }
+      if (cid === "cmp_devbox") {
+        return makePage([devboxUrgent], {
+          label_catalog_revision: "c5",
+          label_buckets: [{ label_id: "db-urgent", total: 1 }],
+        });
+      }
+      if (req.profile === "work") {
+        return makePage([omarchyWorkPlain], { label_catalog_revision: "c9" });
+      }
+      return makePage([omarchyDefaultUrgent], {
+        label_catalog_revision: "c7",
+        label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+      });
+    });
+
+    const { client } = renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+        makeComputerSource({ key: "cmp_devbox", name: "devbox" }),
+      ],
+      labelSources: makeLabelSources([
+        LOCAL_CATALOG,
+        OMARCHY_CATALOG,
+        omarchyWorkCatalog,
+        devboxCatalog,
+      ]),
+      folds: {},
+    });
+
+    // Initial load: all 4 profiles succeed -> Urgent total = 1 + 2 + 1 = 4, No Priority = 1.
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    const noneSection = await screen.findByTestId("session-sidebar-label-section-none");
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "4"
+      );
+      expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("1");
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-od-1")
+      ).toBeInTheDocument();
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-du-1")
+      ).toBeInTheDocument();
+      expect(within(noneSection).getByTestId("session-sidebar-session-s-ow-1")).toBeInTheDocument();
+    });
+
+    const isHeadQuery = (query: { queryKey: readonly unknown[] }) =>
+      query.queryKey.some(part => {
+        if (!part || typeof part !== "object") return false;
+        const filters = part as SessionListFilters;
+        return filters.limit === 1 && filters.skip_total === false && !filters.label_bucket;
+      });
+
+    // Refetch failure on omarchy/default head (with cached data still present in QueryClient):
+    // must immediately drop omarchy/default from Urgent (4 -> 2) and from section reads,
+    // keep healthy devbox/default in Urgent and healthy omarchy/work in No Priority,
+    // and show partial counts + Retry.
+    omarchyDefaultHeadMode = "error";
+    await client.refetchQueries({
+      queryKey: sessionKeys.forComputer("cmp_omarchy").lists(),
+      predicate: isHeadQuery,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "2"
+      );
+      expect(
+        within(urgentSection).queryByTestId("session-sidebar-session-s-od-1")
+      ).not.toBeInTheDocument();
+    });
+    expect(within(urgentSection).getByTestId("session-sidebar-session-s-du-1")).toBeInTheDocument();
+    expect(within(noneSection).getByTestId("session-sidebar-session-s-ow-1")).toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-label-head-uncounted")).toHaveTextContent(
+      "Partial counts · Not counted: omarchy · default"
+    );
+    expect(
+      sectionReadsAfterFailure.some(r => r.computerId === "cmp_omarchy" && r.profile === "default")
+    ).toBe(false);
+
+    // Retry from the head recovers omarchy/default back to total=4 and restores its row.
+    omarchyDefaultHeadMode = "ok";
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "4"
+      );
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-od-1")
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("session-sidebar-label-head-uncounted")).not.toBeInTheDocument();
+
+    // 403 denial on omarchy/default head refetch hides its count and rows and renders distinct denied notice.
+    sectionReadsAfterFailure.length = 0;
+    omarchyDefaultHeadMode = "denied";
+    await client.refetchQueries({
+      queryKey: sessionKeys.forComputer("cmp_omarchy").lists(),
+      predicate: isHeadQuery,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "2"
+      );
+      expect(
+        within(urgentSection).queryByTestId("session-sidebar-session-s-od-1")
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-label-head-denied")).toHaveTextContent(
+        /Access to sessions on omarchy · default was denied/i
+      );
+    });
+    expect(within(urgentSection).getByTestId("session-sidebar-session-s-du-1")).toBeInTheDocument();
+    expect(within(noneSection).getByTestId("session-sidebar-session-s-ow-1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(
+      sectionReadsAfterFailure.some(r => r.computerId === "cmp_omarchy" && r.profile === "default")
+    ).toBe(false);
+  });
+
+  it("Should ignore offline owners with unknown session_labels when Priority exists, keep known-empty and proven-absent-axis offline rows visible with live total 0", async () => {
+    const offlineWithPriority: SessionLabelSourceCatalog = {
+      ...OMARCHY_CATALOG,
+      status: "offline",
+      canManage: false,
+    };
+    const offlineNoAxis: SessionLabelSourceCatalog = {
+      computerId: "cmp_plain",
+      computerName: "plain-box",
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "offline",
+      canManage: false,
+      groups: [],
+      labels: [],
+    };
+
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue(
+      makePage([], {
+        label_catalog_revision: "c3",
+        label_buckets: [
+          { label_id: "ll-urgent", total: 1 },
+          { label_id: null, total: 0 },
+        ],
+        page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+      })
+    );
+
+    const unknownMembershipRoot = {
+      ...makeSession("off-unknown", "Offline Unknown Labels"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      label_root_id: "off-unknown",
+      session_labels: undefined,
+    };
+    const orphanChild = {
+      ...makeSession("off-orphan", "Offline Unpermitted Child"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      tree_parent_session_id: "missing-root",
+      label_root_id: "missing-root",
+      session_labels: [],
+    };
+
+    // Case 1: Offline source WITH Priority has only an unknown-membership root + orphan child.
+    // Must NOT create a phantom No Priority section!
+    const client1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const offlinePageFilters: SessionListFilters = {
+      all_workspaces: true,
+      profile: "default",
+      pinned: "exclude",
+    };
+    client1.setQueryData(
+      sessionCatalogPageQueryOptions(offlinePageFilters, undefined, "cmp_omarchy").queryKey,
+      makePage([unknownMembershipRoot, orphanChild])
+    );
+
+    const view1 = sessionListViewFixture({
+      sort: "created",
+      groupBy: "project",
+      allProjects: true,
+      groupFilters: { pinned: "exclude" },
+      labelView: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        groupBy: GROUP_REF,
+        folds: {
+          [sessionLabelFoldKey("list", GROUP_REF, `${LOCAL_COMPUTER_ID}:default:ll-urgent`)]: true,
+        },
+      },
+      labelSources: makeLabelSources([LOCAL_CATALOG, offlineWithPriority]),
+    });
+    const sessionActions = sessionLifecycleActionsFixture();
+
+    function CaseHarness({
+      sources,
+      view,
+    }: {
+      sources: ComputerSessionsSource[];
+      view: typeof view1;
+    }) {
+      const { bulk, groupSelection } = useSessionListSelection({
+        grouped: true,
+        selectionKey: "offline-test",
+        shelf: "active",
+        sessions: [],
+        visibleThreads: [],
+        collapsedThreads: EMPTY_SET,
+        sessionActions,
+      });
+      return (
+        <SessionListMultiComputerBody
+          bulk={bulk}
+          collapsedThreads={EMPTY_SET}
+          computersLayout="together"
+          filtering={false}
+          groupSelection={groupSelection}
+          localLens={{ profile: "default" }}
+          onNewSession={vi.fn()}
+          onProjectFolderDialog={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          pinnedSection={null}
+          scope={{ kind: "all" }}
+          scopedSource={null}
+          search=""
+          sessionActions={sessionActions}
+          sources={sources}
+          subagentThreads={{ has: () => false }}
+          testIdPrefix="session-sidebar"
+          view={view}
+        />
+      );
+    }
+
+    const { unmount } = render(
+      <QueryClientProvider client={client1}>
+        <CaseHarness
+          sources={[
+            makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+            makeComputerSource({
+              key: "cmp_omarchy",
+              name: "omarchy",
+              read: "offline",
+              canOperate: false,
+            }),
+          ]}
+          view={view1}
+        />
+      </QueryClientProvider>
+    );
+
+    await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    expect(screen.queryByTestId("session-sidebar-label-section-none")).not.toBeInTheDocument();
+    unmount();
+
+    // Case 1b: Offline source WITH Priority and known-empty session_labels: [] DOES surface No Priority
+    // while keeping live total 0.
+    const client1b = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const knownEmptyRoot = {
+      ...makeSession("off-empty", "Offline Known Empty"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      label_root_id: "off-empty",
+      session_labels: [],
+    };
+    client1b.setQueryData(
+      sessionCatalogPageQueryOptions(offlinePageFilters, undefined, "cmp_omarchy").queryKey,
+      makePage([knownEmptyRoot])
+    );
+
+    const view1b = sessionListViewFixture({
+      sort: "created",
+      groupBy: "project",
+      allProjects: true,
+      groupFilters: { pinned: "exclude" },
+      labelView: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        groupBy: GROUP_REF,
+        folds: {
+          [sessionLabelFoldKey("list", GROUP_REF, `${LOCAL_COMPUTER_ID}:default:ll-urgent`)]: true,
+          [sessionLabelFoldKey("list", GROUP_REF, null)]: true,
+        },
+      },
+      labelSources: makeLabelSources([LOCAL_CATALOG, offlineWithPriority]),
+    });
+
+    const { unmount: unmount1b } = render(
+      <QueryClientProvider client={client1b}>
+        <CaseHarness
+          sources={[
+            makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+            makeComputerSource({
+              key: "cmp_omarchy",
+              name: "omarchy",
+              read: "offline",
+              canOperate: false,
+            }),
+          ]}
+          view={view1b}
+        />
+      </QueryClientProvider>
+    );
+
+    await screen.findByTestId("session-sidebar-label-section-none");
+    expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("0");
+    unmount1b();
+
+    // Case 2: Proven absent axis on offline plain-box DOES surface No Priority while keeping live total 0.
+    const client2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const plainOfflineRoot = {
+      ...makeSession("off-plain", "Offline NoAxis Root"),
+      computerId: "cmp_plain",
+      profile_name: "default",
+      label_root_id: "off-plain",
+      session_labels: undefined,
+    };
+    client2.setQueryData(
+      sessionCatalogPageQueryOptions(offlinePageFilters, undefined, "cmp_plain").queryKey,
+      makePage([plainOfflineRoot])
+    );
+
+    const view2 = sessionListViewFixture({
+      sort: "created",
+      groupBy: "project",
+      allProjects: true,
+      groupFilters: { pinned: "exclude" },
+      labelView: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        groupBy: GROUP_REF,
+        folds: {
+          [sessionLabelFoldKey("list", GROUP_REF, `${LOCAL_COMPUTER_ID}:default:ll-urgent`)]: true,
+          [sessionLabelFoldKey("list", GROUP_REF, null)]: true,
+        },
+      },
+      labelSources: makeLabelSources([LOCAL_CATALOG, offlineNoAxis]),
+    });
+
+    render(
+      <QueryClientProvider client={client2}>
+        <CaseHarness
+          sources={[
+            makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+            makeComputerSource({
+              key: "cmp_plain",
+              name: "plain-box",
+              read: "offline",
+              canOperate: false,
+            }),
+          ]}
+          view={view2}
+        />
+      </QueryClientProvider>
+    );
+
+    await screen.findByTestId("session-sidebar-label-section-none");
+    // Offline cached match keeps No Priority visible, while live total stays strictly 0.
+    expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("0");
+  });
+
+  it("Should preserve explicit 403 denial alongside 503 failure with zero healthy responses, show no empty state, and retry only the retryable source", async () => {
+    const user = userEvent.setup();
+    const localUrgent = { ...makeSession("s-lu-1", "Local Urgent"), label_root_id: "s-lu-1" };
+    const omarchyUrgent = {
+      ...makeSession("s-ou-1", "Omarchy Urgent"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      label_root_id: "s-ou-1",
+    };
+
+    let omarchyMode: "error" | "ok" = "error";
+    let localCalls = 0;
+    let omarchyCalls = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        localCalls += 1;
+        throw Object.assign(new Error("403 scope denied"), {
+          status: 403,
+          code: "remote_scope_denied",
+        });
+      }
+      omarchyCalls += 1;
+      if (omarchyMode === "error") {
+        throw new Error("503 temporary head outage");
+      }
+      if (req.limit === 1 && !req.label_bucket) {
+        return makePage([omarchyUrgent], {
+          label_catalog_revision: "c7",
+          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([omarchyUrgent], {
+        label_catalog_revision: "c7",
+        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+      });
+    });
+
+    renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+      folds: {},
+    });
+
+    // Mixed 403 + 503 with zero healthy responses must NOT collapse into generic GroupLoadFailure
+    // or show a misleading empty state; both explicit denial and retryable failure render.
+    const deniedNote = await screen.findByTestId("session-sidebar-label-head-denied");
+    expect(deniedNote).toHaveTextContent(/Access to sessions on This computer was denied/i);
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No matching sessions/i)).not.toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: "Retry" });
+
+    const localCallsBeforeRetry = localCalls;
+    const omarchyCallsBeforeRetry = omarchyCalls;
+    omarchyMode = "ok";
+    await user.click(retryBtn);
+
+    // Retry must refetch ONLY the retryable 503 source and send zero requests to the 403 denied source.
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "1"
+      );
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-ou-1")
+      ).toBeInTheDocument();
+    });
+    expect(localCalls).toBe(localCallsBeforeRetry);
+    expect(omarchyCalls).toBeGreaterThan(omarchyCallsBeforeRetry);
+    expect(screen.getByTestId("session-sidebar-label-head-denied")).toHaveTextContent(
+      /Access to sessions on This computer was denied/i
+    );
+    expect(screen.getByTestId("session-sidebar-label-head-uncounted")).toHaveTextContent(
+      "Partial counts · Not counted: This computer"
+    );
+    expect(within(urgentSection).queryByTestId(localUrgent.id)).not.toBeInTheDocument();
+  });
+
+  it("Should render explicit denial notes with no Retry button and no misleading empty state when all heads are denied", async () => {
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async () => {
+      throw Object.assign(new Error("403 forbidden"), {
+        status: 403,
+        code: "session_label_forbidden",
+      });
+    });
+
+    renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+      folds: {},
+    });
+
+    const deniedNotes = await screen.findAllByTestId("session-sidebar-label-head-denied");
+    expect(deniedNotes).toHaveLength(2);
+    expect(deniedNotes[0]).toHaveTextContent(/Access to sessions on This computer was denied/i);
+    expect(deniedNotes[1]).toHaveTextContent(/Access to sessions on omarchy was denied/i);
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No matching sessions/i)).not.toBeInTheDocument();
   });
 });

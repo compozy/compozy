@@ -14,35 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// Only scoped identifiers, ranks and live signals take part in the population sort.
-type labelRank struct {
-	ID, Root, Tie, Bucket string
-	Class, Rank           int
-}
-
-func (f *labelFilter) ranks(ids []string) []labelRank {
-	ranks := make([]labelRank, 0, len(ids))
-	for _, id := range ids {
-		root := f.graph[id].root
-		r := labelRank{ID: id, Root: root}
-		if f.query.GroupBy != "" {
-			r.Bucket = f.bucket(f.values[root])
-		}
-		if k := f.winners[root]; k != nil {
-			if k.Position == nil {
-				r.Class = 2
-			} else {
-				r.Rank = *k.Position
-				if k.Archived {
-					r.Class = 1
-					r.Tie = *k.ValueID
-				}
-			}
-		}
-		ranks = append(ranks, r)
-	}
-	return ranks
-}
 func labelRankOrder(sort string) string {
 	switch sort {
 	case "label":
@@ -82,22 +53,54 @@ func labelSortColumns(sort string) string {
 	return band + " AS disk_band," + primary + " AS disk_primary," + title + " AS disk_title," + folder + " AS folder_rank," + manual + " AS manual_rank"
 }
 
+func labelFolderPartition(q store.SessionCatalogPageQuery) (string, []any) {
+	if q.Folder == "" {
+		return "", nil
+	}
+	// Projecting owner metadata leaves ordinary row placement intact, including
+	// a child's own folder override. Label layouts place the whole thread.
+	if q.Labels.View != "threads" && q.Sort != "label" && q.Labels.GroupBy == "" {
+		predicate, args := sessionCatalogFolderPredicate(q, "member")
+		return " WHERE " + predicate, args
+	}
+	if q.Folder == store.SessionCatalogRootFolder {
+		return " WHERE NOT EXISTS (SELECT 1 FROM session_placements WHERE session_id=owner AND folder_id IS NOT NULL)", nil
+	}
+	return " WHERE owner IN (SELECT session_id FROM session_placements WHERE folder_id=?)", []any{q.Folder}
+}
+
+const labelBucketSummary = `(SELECT json_object('counts',json_group_object(bucket,size),
+ 'archived',json_group_array(json_object('id',l.id,'group_id',l.group_id,'name',l.name,'name_key',l.name_key,
+ 'color',l.color,'position',l.position,'archived',json('true'))) FILTER(WHERE l.archived_at IS NOT NULL))
+ FROM buckets LEFT JOIN session_labels l ON l.id=bucket)`
+
+func (f *labelFilter) decodeBuckets(raw string) ([]store.SessionLabelBucket, error) {
+	var sizes struct {
+		Counts   map[string]int
+		Archived []store.SessionLabel
+	}
+	if err := json.Unmarshal([]byte(raw), &sizes); err != nil {
+		return nil, err
+	}
+	return f.buckets(sizes.Counts, sizes.Archived), nil
+}
+
 func (f *labelFilter) matchingRows(
 	ctx context.Context,
 	tx sessionCatalogRowQuerier,
 	q store.SessionCatalogPageQuery,
 	now string,
 ) (*sql.Rows, error) {
-	ranks, err := json.Marshal(f.ranks(q.LabelEligible))
-	if err != nil {
-		return nil, err
-	}
 	live, err := json.Marshal(q.LabelLive)
 	if err != nil {
 		return nil, err
 	}
-	q.LabelEligible = nil
-	folder := q.Folder
+	if f.projectRows {
+		q.ExcludeIDs = append(slices.Clone(q.ExcludeIDs), q.LabelHidden...)
+		q.ExcludeVerdictOnly = true
+	}
+	// Apply one partition to both durable hits and their live replacements.
+	partition, folderArgs := labelFolderPartition(q)
 	q.Folder = ""
 	where, args, err := sessionCatalogPageFilters(q, now)
 	if err != nil {
@@ -110,6 +113,12 @@ func (f *labelFilter) matchingRows(
 	badge := sessionCatalogBadgeExpression
 	if len(q.Columns) > 0 {
 		badge = "board_badge"
+	}
+	if f.projectRows {
+		where = append(where, "lower(trim(COALESCE(spawn_role,''))) <> 'auto-title'")
+	} else if f.candidates != "" {
+		where = append(where, "id IN (SELECT value FROM json_each(?))")
+		args = append(args, f.candidates)
 	}
 	matches := store.AppendWhere("SELECT id AS member,"+badge+" AS signal FROM "+source, where)
 	args = append(sourceArgs, args...)
@@ -125,15 +134,7 @@ func (f *labelFilter) matchingRows(
 		pin = "pin_root AS pin_id,pin_root_position AS pin_position"
 		unit = "pin_root"
 	}
-	partition := ""
-	if folder != "" {
-		if folder == store.SessionCatalogRootFolder {
-			partition = " WHERE NOT EXISTS (SELECT 1 FROM session_placements WHERE session_id=owner AND folder_id IS NOT NULL)"
-		} else {
-			partition = " WHERE owner IN (SELECT session_id FROM session_placements WHERE folder_id=?)"
-			args = append(args, folder)
-		}
-	}
+	args = append(args, folderArgs...)
 	order := labelRankOrder(q.Sort)
 	if q.Sort == "label" && q.Labels.View == "rows" {
 		order += ", member=owner DESC, member DESC"
@@ -144,16 +145,29 @@ func (f *labelFilter) matchingRows(
 		anchor = q.After.ID
 	}
 	args = append(args, anchor, q.Limit)
-	statement := `WITH membership AS MATERIALIZED (
- SELECT value->>'ID' AS mid,value->>'Root' AS owner,value->>'Bucket' AS bucket,value->>'Class' AS class,value->>'Rank' AS rank,value->>'Tie' AS tie FROM json_each(?)
- ),live AS MATERIALIZED (
+	membership := "hits JOIN membership ON mid=member"
+	if f.projectRows {
+		membership = "(SELECT member,signal,member AS owner,'' AS bucket,0 AS class,0 AS rank,'' AS tie FROM hits)"
+	}
+	var relation string
+	var bindings []any
+	cycle := "0"
+	if !f.projectRows {
+		cycle = labelCycleSQL
+		relation, bindings, err = f.ownerRelation(q)
+		if err != nil {
+			return nil, err
+		}
+		relation += ","
+	}
+	statement := "WITH RECURSIVE " + relation + `live AS MATERIALIZED (
  SELECT value->>'ID' AS lid,value->>'Badge' AS signal,value->>'Match' AS matched,
  value->>'Created' AS created,value->>'Primary' AS pri,value->>'Secondary' AS sec,
  value->>'Band' AS live_band,value->>'Title' AS live_title FROM json_each(?)
  ), hits AS (` + matches + `
  UNION ALL SELECT lid,signal FROM live WHERE matched=1),
  units AS (SELECT member,signal,owner,bucket,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
- FROM hits JOIN membership ON mid=member` + pinJoin + partition + `),
+ FROM ` + membership + pinJoin + partition + `),
  keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q.Sort) + ` FROM sessions),
  ranked AS (
  SELECT units.*,COALESCE(created,created_at) AS stamp,COALESCE(pri,disk_primary) AS primary_at,
@@ -176,12 +190,12 @@ func (f *labelFilter) matchingRows(
  row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
  FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
  )
- SELECT '', '', '', '', 0, previous,start,total,working,needs,(SELECT json_group_object(bucket,size) FROM buckets),0 AS member_order
+ SELECT '', '', '', '', 0, previous,start,total,working,needs,` + labelBucketSummary + `,` + cycle + ` AS cyclic,0 AS member_order
  FROM boundary,counts
- UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',member_order FROM selected
+ UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',0,member_order FROM selected
  ORDER BY member_order`
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
-	return tx.QueryContext(ctx, statement, append([]any{string(ranks), string(live)}, args...)...)
+	return tx.QueryContext(ctx, statement, slices.Concat(bindings, []any{string(live)}, args)...)
 }
 
 func (g *SessionRepo) pageLabels(
@@ -222,7 +236,10 @@ func readLabelPage(
 	if err != nil {
 		return page, err
 	}
-	if err = hydrateLabelPage(ctx, tx, ids, &page); err != nil {
+	if err = f.projectPageRows(ctx, tx, q, ids, &page); err != nil {
+		return page, err
+	}
+	if err = f.hydrateLabelPage(ctx, tx, ids, &page); err != nil {
 		return page, err
 	}
 	clearExpiredSessionAttaches(page.Sessions, now)
@@ -246,6 +263,7 @@ func (f *labelFilter) cut(
 	for rows.Next() {
 		var id, root, unit, stamp, tuple, buckets string
 		var pin, ordinal, total, working, needs, memberOrder int
+		var cyclic bool
 		if err = rows.Scan(
 			&id,
 			&root,
@@ -258,20 +276,23 @@ func (f *labelFilter) cut(
 			&working,
 			&needs,
 			&buckets,
+			&cyclic,
 			&memberOrder,
 		); err != nil {
 			return nil, err
 		}
 		if memberOrder == 0 {
+			if cyclic {
+				return nil, errLabelCycle
+			}
 			if q.After != nil && (ordinal == 0 || q.After.LabelAnchor != labelTupleDigest(tuple)) {
 				return nil, listcursor.ErrInvalid
 			}
 			page.Total, page.Working, page.NeedsYou = total, working, needs
-			var sizes map[string]int
-			if err := json.Unmarshal([]byte(buckets), &sizes); err != nil {
+			p.Buckets, err = f.decodeBuckets(buckets)
+			if err != nil {
 				return nil, err
 			}
-			p.Buckets = f.buckets(sizes)
 			cursorUnit = ordinal + q.Limit
 			continue
 		}
@@ -293,17 +314,17 @@ func (f *labelFilter) cut(
 				anchor.PinPosition = new(pin)
 			}
 		}
-		v := f.projection(id)
-		if key := f.winners[root]; key != nil {
-			key.CreatedAt = created
-			anchor.LabelKey = key
-		}
-		p.Members[id] = v
-		for e := f.graph[id]; e != nil && e.parent != "" && e.root != ""; e = f.graph[e.parent] {
-			if _, ok := p.Members[e.parent]; ok {
-				break
+		if !f.projectRows {
+			p.Members[id] = store.LabelProjection{RootID: root}
+			if q.Sort == "label" {
+				if f.winners[root] == nil {
+					f.winners[root] = &store.SessionLabelSortKey{RootID: root, CreatedAt: created}
+				}
+				anchor.LabelKey = f.winners[root]
 			}
-			p.Members[e.parent] = f.projection(e.parent)
+		}
+		if q.Sort == "pinned" {
+			f.pins = append(f.pins, store.SessionPinScope{RootID: unit, Position: pin})
 		}
 		ids = append(ids, id)
 	}
@@ -319,7 +340,7 @@ func (f *labelFilter) cut(
 // Keep names and other sort data out of the cursor. A changed anchor invalidates the page.
 func labelTupleDigest(tuple string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(tuple))) }
 
-func hydrateLabelPage(
+func (f *labelFilter) hydrateLabelPage(
 	ctx context.Context,
 	tx sessionCatalogRowQuerier,
 	ids []string,
@@ -345,8 +366,11 @@ func hydrateLabelPage(
 			byID[rows[i].ID] = rows[i]
 		}
 	}
-	for _, id := range ids {
+	for i, id := range ids {
 		row := byID[id]
+		if len(f.pins) > 0 {
+			row.PinScope = &f.pins[i]
+		}
 		row.ID = id
 		page.Sessions = append(page.Sessions, row)
 	}

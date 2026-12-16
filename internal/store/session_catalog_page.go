@@ -70,7 +70,6 @@ type SessionCatalogPageQuery struct {
 	Labels           LabelQuery
 	LabelLive        []LabelLiveRow
 	LabelHidden      []string
-	LabelEligible    []string
 	AnnotationFilter *SessionAnnotationFilter
 	Facets           *SessionListFacets
 	// FacetOverlayIDs removes durable copies of live sessions while retaining their pending approvals.

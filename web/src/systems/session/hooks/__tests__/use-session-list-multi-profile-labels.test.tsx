@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
+import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type {
@@ -904,5 +905,409 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
       "sess-def-healthy",
       "sess-per-rebuilt",
     ]);
+  });
+
+  it("Should permanently invalidate cursors when a profile disappears and returns at the same revision", async () => {
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+      ownerOf: () => undefined,
+    };
+    const defaultSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const personalSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "personal",
+      profileName: "Personal",
+      revision: "c4",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    setWindowLabelView("all", "all-profiles", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    });
+
+    let curA2Calls = 0;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      if (req.pinned === "only") return makePage([]);
+      if (req.profile === "default") {
+        if (req.cursor === "cur-a2") {
+          curA2Calls += 1;
+          return makePage([
+            makeSession("sess-a2", "Default A2", { updated_at: "2026-12-15T10:00:00Z" }),
+          ]);
+        }
+        return makePage(
+          [makeSession("sess-a1", "Default A1", { updated_at: "2026-12-15T12:00:00Z" })],
+          {
+            page: {
+              has_more: true,
+              next_cursor: "cur-a2",
+              limit: 1,
+              total: 2,
+              working: 0,
+              needs_you: 0,
+            },
+          }
+        );
+      }
+      return makePage([
+        makeSession("sess-b1", "Personal B1", { updated_at: "2026-12-15T11:00:00Z" }),
+      ]);
+    });
+    vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(2, 0, 0, 2));
+
+    const bothSources = makeSources([defaultSource, personalSource]);
+    const withoutDefault = makeSources([
+      { ...defaultSource, status: "error", error: "transiently gone" },
+      personalSource,
+    ]);
+
+    const { result, rerender } = renderHook(
+      ({ sources }: { sources: SessionLabelSourcesModel }) =>
+        useSessionListView({ labelSourcesOverride: sources }),
+      { wrapper: createWrapper(), initialProps: { sources: bothSources } }
+    );
+
+    await waitFor(() => expect(result.current.catalog?.hasMore).toBe(true));
+    act(() => {
+      result.current.catalog?.loadMore();
+    });
+    await waitFor(() => expect(curA2Calls).toBe(1));
+    await waitFor(() =>
+      expect(result.current.catalog?.sessions.map(s => s.id)).toEqual([
+        "sess-a1",
+        "sess-b1",
+        "sess-a2",
+      ])
+    );
+
+    // Profile default disappears -> signature changes, permanently wiping cur-a2.
+    rerender({ sources: withoutDefault });
+    await waitFor(() =>
+      expect(result.current.catalog?.sessions.map(s => s.id)).toEqual(["sess-b1"])
+    );
+
+    // Profile default returns at the EXACT same revision c2 -> cur-a2 MUST NOT resurrect.
+    rerender({ sources: bothSources });
+    await waitFor(() =>
+      expect(result.current.catalog?.sessions.map(s => s.id)).toEqual(["sess-a1"])
+    );
+    expect(curA2Calls).toBe(1);
+    expect(result.current.catalog?.hasMore).toBe(true);
+  });
+
+  it("Should flag middle-page (2 of 3) errors, keep failed profile out until fresh page 1 settles, exclude 403 on Retry, and expose mixed zero-healthy facets recovery", async () => {
+    mockWindowGroupBy = "project";
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+      ownerOf: () => undefined,
+    };
+    const profA: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-a",
+      profileName: "Prof A",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const profB: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-b",
+      profileName: "Prof B",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const profDenied: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-denied",
+      profileName: "Denied",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    setWindowLabelView("all", "all-profiles", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    let failA2 = false;
+    let deniedPageCalls = 0;
+    let deniedFacetCalls = 0;
+    let failBFacets = true;
+    let bFacetCalls = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      if (req.pinned === "only") return makePage([]);
+      if (req.profile === "prof-denied") {
+        deniedPageCalls += 1;
+        throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
+      }
+      if (req.profile === "prof-b") {
+        return makePage([]);
+      }
+      if (req.profile === "prof-a") {
+        if (req.cursor === "cur-2") {
+          if (failA2) throw new Error("503 page 2 refresh error");
+          return makePage(
+            [makeSession("a-p2", "A Page 2", { updated_at: "2026-12-15T11:00:00Z" })],
+            {
+              page: {
+                has_more: true,
+                next_cursor: "cur-3",
+                limit: 1,
+                total: 3,
+                working: 0,
+                needs_you: 0,
+              },
+            }
+          );
+        }
+        if (req.cursor === "cur-3") {
+          return makePage([
+            makeSession("a-p3", "A Page 3", { updated_at: "2026-12-15T10:00:00Z" }),
+          ]);
+        }
+        return makePage([makeSession("a-p1", "A Page 1", { updated_at: "2026-12-15T12:00:00Z" })], {
+          page: {
+            has_more: true,
+            next_cursor: "cur-2",
+            limit: 1,
+            total: 3,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      return makePage([]);
+    });
+
+    vi.mocked(fetchSessionFacets).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      if (req.profile === "prof-denied") {
+        deniedFacetCalls += 1;
+        throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
+      }
+      if (req.profile === "prof-b") {
+        bFacetCalls += 1;
+        if (failBFacets) throw new Error("503 prof-b facets");
+        return makeFacets(1, 0, 0, 1, "ws-alpha");
+      }
+      // Healthy prof-a returns 0 sessions.
+      return makeFacets(0, 0, 0, 0);
+    });
+
+    const { result } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([profA, profB, profDenied]),
+        }),
+      { wrapper }
+    );
+
+    // Mixed facets failure where healthy prof-a returns 0 MUST expose groupsError (never silent empty).
+    await waitFor(() => expect(result.current.groupsError).toBeDefined());
+    const deniedFacetsBeforeRetry = deniedFacetCalls;
+    failBFacets = false;
+    act(() => {
+      result.current.groupsError?.retry();
+    });
+    await waitFor(() => expect(result.current.groupsError).toBeUndefined());
+    expect(bFacetCalls).toBeGreaterThanOrEqual(2);
+    // Retry must NOT refetch denied 403 prof-denied.
+    expect(deniedFacetCalls).toBe(deniedFacetsBeforeRetry);
+
+    // Now test middle-page (2 of 3) failure on flat multi-profile catalog.
+    mockWindowGroupBy = "none";
+    const { result: flatResult } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([profA, profB, profDenied]),
+        }),
+      { wrapper }
+    );
+    await waitFor(() =>
+      expect(flatResult.current.catalog?.sessions.map(s => s.id)).toEqual(["a-p1"])
+    );
+    act(() => {
+      flatResult.current.catalog?.loadMore();
+    });
+    await waitFor(() =>
+      expect(flatResult.current.catalog?.sessions.map(s => s.id)).toEqual(["a-p1", "a-p2"])
+    );
+    act(() => {
+      flatResult.current.catalog?.loadMore();
+    });
+    await waitFor(() =>
+      expect(flatResult.current.catalog?.sessions.map(s => s.id)).toEqual(["a-p1", "a-p2", "a-p3"])
+    );
+
+    // Page 2 of 3 fails on background refetch: removes prof-a AND sets failed + loadMoreFailed!
+    failA2 = true;
+    await act(async () => {
+      await client.refetchQueries({
+        predicate: query => JSON.stringify(query.queryKey).includes("cursor:cur-2"),
+      });
+    });
+    await waitFor(() => expect(flatResult.current.catalog?.failed).toBe(true));
+    expect(flatResult.current.catalog?.loadMoreFailed).toBe(true);
+    expect(flatResult.current.catalog?.sessions).toEqual([]);
+
+    // Retry rebuilds prof-a cleanly from page 1 and NEVER refetches denied 403 prof-denied.
+    const deniedPagesBeforeRetry = deniedPageCalls;
+    failA2 = false;
+    act(() => {
+      flatResult.current.catalog?.retry();
+    });
+    await waitFor(() => expect(flatResult.current.catalog?.failed).toBe(false));
+    await waitFor(() =>
+      expect(flatResult.current.catalog?.sessions.map(s => s.id)).toEqual(["a-p1"])
+    );
+    expect(deniedPageCalls).toBe(deniedPagesBeforeRetry);
+  });
+
+  it("Should wire multi-profile Pinned catalog navigation for 101 pins with carried subtrees, sibling failure, exact cursor, and recovery", async () => {
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+      ownerOf: () => undefined,
+    };
+    const defaultSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const personalSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "personal",
+      profileName: "Personal",
+      revision: "c4",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    setWindowLabelView("all", "all-profiles", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    });
+
+    const page1Pins: SessionPayload[] = Array.from({ length: 100 }, (_, i) =>
+      makeSession(`pin-def-${i + 1}`, `Default Pin ${i + 1}`)
+    );
+    const carriedChild = makeSession("pin-def-1-child", "Child under Pin 1", {
+      tree_parent_session_id: "pin-def-1",
+      label_root_id: "pin-def-1",
+    });
+    const pin101 = makeSession("pin-def-101", "Default Pin 101");
+    const personalPin = makeSession("pin-per-1", "Personal Pin 1");
+
+    let failPersonalPin = true;
+    const pinCalls: (SessionListFilters & { cursor?: string })[] = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      if (req.pinned !== "only") return makePage([]);
+      pinCalls.push(req);
+      if (req.profile === "default") {
+        if (req.cursor === "cur-pin-101") {
+          return makePage([pin101], {
+            page: { has_more: false, limit: 100, total: 101, working: 0, needs_you: 0 },
+          });
+        }
+        return makePage([...page1Pins, carriedChild], {
+          page: {
+            has_more: true,
+            next_cursor: "cur-pin-101",
+            limit: 100,
+            total: 101,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      if (req.profile === "personal") {
+        if (failPersonalPin) throw new Error("503 personal pinned error");
+        return makePage([personalPin]);
+      }
+      return makePage([]);
+    });
+    vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(0, 0, 0, 0));
+
+    const { result } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([defaultSource, personalSource]),
+        }),
+      { wrapper: createWrapper() }
+    );
+
+    // Partial pinned state: default's 100 pins + carried child visible, catalog exposes hasMore + failed!
+    await waitFor(() => expect(result.current.pinned?.sessions).toHaveLength(101));
+    expect(result.current.pinned?.catalog).toBeDefined();
+    expect(result.current.pinned?.catalog?.hasMore).toBe(true);
+    expect(result.current.pinned?.catalog?.failed).toBe(true);
+    expect(result.current.pinned?.sessions.some(s => s.id === "pin-def-1-child")).toBe(true);
+
+    // Retry recovers ONLY failed personal pinned read without refetching default.
+    const defaultPinCallsBeforeRetry = pinCalls.filter(c => c.profile === "default").length;
+    failPersonalPin = false;
+    act(() => {
+      result.current.pinned?.catalog?.retry();
+    });
+    await waitFor(() => expect(result.current.pinned?.catalog?.failed).toBe(false));
+    await waitFor(() => expect(result.current.pinned?.sessions).toHaveLength(102));
+    expect(result.current.pinned?.sessions.some(s => s.id === "pin-per-1")).toBe(true);
+    expect(pinCalls.filter(c => c.profile === "default")).toHaveLength(defaultPinCallsBeforeRetry);
+
+    // Load more sends exact cursor "cur-pin-101" ONLY to default and appends pin 101.
+    act(() => {
+      result.current.pinned?.catalog?.loadMore();
+    });
+    await waitFor(() => expect(result.current.pinned?.sessions).toHaveLength(103));
+    expect(result.current.pinned?.sessions.some(s => s.id === "pin-def-101")).toBe(true);
+    expect(result.current.pinned?.catalog?.hasMore).toBe(false);
+    expect(pinCalls.some(c => c.profile === "default" && c.cursor === "cur-pin-101")).toBe(true);
+    expect(pinCalls.some(c => c.all_profiles === true)).toBe(false);
   });
 });

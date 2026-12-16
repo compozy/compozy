@@ -40,7 +40,14 @@ export function useSessionListLabelRead({
   labelSourcesOverride,
 }: UseSessionListLabelReadInput) {
   const labelState = useSessionLabelViewState(computerScope, profileKey);
-  const ownSources = useSessionLabelSources({ enabled: enabled && !labelSourcesOverride });
+  const ownSources = useSessionLabelSources({
+    enabled: enabled && !labelSourcesOverride,
+    labelView: {
+      include: labelState.view.include,
+      exclude: labelState.view.exclude,
+      columnGroup: null,
+    },
+  });
   const labelSources = labelSourcesOverride ?? ownSources;
 
   const {

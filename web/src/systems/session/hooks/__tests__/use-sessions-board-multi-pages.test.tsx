@@ -33,7 +33,9 @@ import { sessionRowKey } from "../../lib/session-row-ref";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
 import {
+  boardFilterSpecsForSource,
   boardFiltersForSource,
+  summarizeMultiQuerySlots,
   useMultiComputerBoardShelf,
 } from "../use-sessions-board-multi-pages";
 import { useTogetherBoardColumns } from "../use-together-board-columns";
@@ -357,8 +359,9 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     );
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const rev = filters?.label_catalog_revision ?? "c1";
       // Simulate slow/stale c1 response for High column that resolves AFTER c2 reorder.
-      if (filters?.label_catalog_revision === "c1" && filters.label_bucket === "ll-high") {
+      if (rev === "c1" && filters?.label_bucket === "ll-high") {
         return staleC1Promise;
       }
       if (filters?.label_bucket === "ll-urgent" && !filters.cursor) {
@@ -373,7 +376,8 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
             },
           ],
           ancestors: [],
-          page: { has_more: true, next_cursor: "cur-u2", limit: 50, total: 2 },
+          label_catalog_revision: rev,
+          page: { has_more: true, next_cursor: "cur-u2", limit: 50, total: 2, unit: "thread" },
           label_buckets: [
             { label_id: "ll-urgent", total: 2 },
             { label_id: "ll-high", total: 1 },
@@ -392,14 +396,15 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
             },
           ],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 50, total: 2 },
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 2, unit: "thread" },
           label_buckets: [
             { label_id: "ll-urgent", total: 2 },
             { label_id: "ll-high", total: 1 },
           ],
         };
       }
-      if (filters?.label_catalog_revision === "c2" && filters.label_bucket === "ll-high") {
+      if (rev === "c2" && filters?.label_bucket === "ll-high") {
         return {
           sessions: [
             {
@@ -411,7 +416,8 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
             },
           ],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_catalog_revision: "c2",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
           label_buckets: [
             { label_id: "ll-urgent", total: 2 },
             { label_id: "ll-high", total: 1 },
@@ -421,7 +427,8 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
       return {
         sessions: [],
         ancestors: [],
-        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_catalog_revision: rev,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
         label_buckets: [
           { label_id: "ll-urgent", total: 2 },
           { label_id: "ll-high", total: 1 },
@@ -551,5 +558,244 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     });
     expect(compiledRemote.impossible).toBe(true);
     expect(compiledRemote.params.label ?? []).not.toContain("ll-urgent");
+  });
+
+  it("Should send sort=label with per-source permutations in Status Together mode and advance only the limiting cursor (UT-009)", () => {
+    const localCat = mkCatalog("lc3", {
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#DC2626",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+    });
+    const remoteCat = mkCatalog("rc3", {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      groups: [
+        { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ol-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "og-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ol-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#DC2626",
+          group_id: "og-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+    });
+    const facets = buildSharedLabelFacets([localCat, remoteCat]);
+    const labelSources = {
+      sources: [localCat, remoteCat],
+      facets,
+      bySourceKey: new Map([
+        [sourceCatalogKey("local", "default"), localCat],
+        [sourceCatalogKey("cmp_omarchy", "default"), remoteCat],
+      ]),
+      hasAnySupportedSource: true,
+    };
+    const labelView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+    };
+
+    const localSource = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remoteSource = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+    const localSpecs = boardFilterSpecsForSource(
+      localSource,
+      { kind: "all" },
+      { sort: "last_activity" },
+      { profile: "default" },
+      labelView,
+      labelSources,
+      true
+    );
+    const remoteSpecs = boardFilterSpecsForSource(
+      remoteSource,
+      { kind: "all" },
+      { sort: "last_activity" },
+      { profile: "default" },
+      labelView,
+      labelSources,
+      true
+    );
+
+    expect(localSpecs).toHaveLength(1);
+    expect(remoteSpecs).toHaveLength(1);
+    expect(localSpecs[0]?.filters.sort).toBe("label");
+    expect(localSpecs[0]?.filters.label_sort_group).toBe("lg-prio");
+    expect(localSpecs[0]?.filters.label_sort_order).toEqual(["ll-urgent", "ll-high"]);
+    expect(remoteSpecs[0]?.filters.sort).toBe("label");
+    expect(remoteSpecs[0]?.filters.label_sort_group).toBe("og-prio");
+    // Remote's opposing stored order [High, Urgent] is permuted to common order [Urgent, High].
+    expect(remoteSpecs[0]?.filters.label_sort_order).toEqual(["ol-urgent", "ol-high"]);
+  });
+
+  it("Should drop failed label profiles from merge/counts, rebuild from page 1 on retry, and never retry denied/excluded slots", () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const peerTransient = makeSource({ key: "cmp_peer_a", name: "peer-a" });
+    const peerDenied = makeSource({ key: "cmp_peer_b", name: "peer-b" });
+    const peerExcluded = makeSource({ key: "cmp_peer_c", name: "peer-c", matchedWorkspaceIds: [] });
+
+    const mkPage = (
+      id: string,
+      rev: string,
+      unit = "thread",
+      hasMore = false,
+      nextCursor = ""
+    ) => ({
+      sessions: [{ ...primarySessionFixture, id, label_root_id: id }],
+      ancestors: [],
+      label_catalog_revision: rev,
+      page: { has_more: hasMore, next_cursor: nextCursor, limit: 1, total: 2, unit },
+    });
+
+    const slots = [
+      // 0: local healthy
+      {
+        specKey: "local:default",
+        source: localSrc,
+        sourceIndex: 0,
+        filters: { label_view: "threads" as const, label_catalog_revision: "c1" },
+        emptyRemoteMatch: false,
+        cursor: undefined,
+      },
+      // 1: peer-a page 1 healthy
+      {
+        specKey: "peer-a:default",
+        source: peerTransient,
+        sourceIndex: 1,
+        filters: { label_view: "threads" as const, label_catalog_revision: "c1" },
+        emptyRemoteMatch: false,
+        cursor: undefined,
+      },
+      // 2: peer-a page 2 transient 503 with stale cached data -> preserve page 1 prefix, retry index 2 ONLY
+      {
+        specKey: "peer-a:default",
+        source: peerTransient,
+        sourceIndex: 1,
+        filters: { label_view: "threads" as const, label_catalog_revision: "c1" },
+        emptyRemoteMatch: false,
+        cursor: "cur-a2",
+      },
+      // 3: peer-b page 1 succeeded earlier
+      {
+        specKey: "peer-b:default",
+        source: peerDenied,
+        sourceIndex: 2,
+        filters: { label_view: "threads" as const, label_catalog_revision: "c1" },
+        emptyRemoteMatch: false,
+        cursor: undefined,
+      },
+      // 4: peer-b page 2 returned 403 -> purge peer-b page 1 rows and never retry
+      {
+        specKey: "peer-b:default",
+        source: peerDenied,
+        sourceIndex: 2,
+        filters: { label_view: "threads" as const, label_catalog_revision: "c1" },
+        emptyRemoteMatch: false,
+        cursor: "cur-b2",
+      },
+      // 5: peer-c unmatched project workspace -> disabled, never retried
+      {
+        specKey: "peer-c:default",
+        source: peerExcluded,
+        sourceIndex: 3,
+        filters: { label_view: "threads" as const, label_catalog_revision: "c1" },
+        emptyRemoteMatch: true,
+        cursor: undefined,
+      },
+    ];
+
+    const refetch = vi.fn(async () => ({}));
+    const summary = summarizeMultiQuerySlots(slots, [
+      {
+        data: mkPage("local-1", "c1"),
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch,
+      },
+      {
+        data: mkPage("peer-a-1", "c1", "thread", true, "cur-a2"),
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch,
+      },
+      {
+        data: mkPage("stale-a-2", "c1"),
+        error: Object.assign(new Error("503"), { status: 503 }),
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        refetch,
+      },
+      {
+        data: mkPage("peer-b-1", "c1", "thread", true, "cur-b2"),
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        refetch,
+      },
+      {
+        data: mkPage("stale-b-2", "c1"),
+        error: Object.assign(new Error("Forbidden"), { status: 403 }),
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        refetch,
+      },
+      {
+        data: undefined,
+        error: new Error("should not retry"),
+        isLoading: false,
+        isFetching: false,
+        isError: true,
+        refetch,
+      },
+    ]);
+
+    expect(summary.sessionsBySpec.get("local:default")?.map(s => s.id)).toEqual(["local-1"]);
+    // Failed label continuation removes peer-a from live merge & counts and rebuilds from page 1 (index 1).
+    expect(summary.sessionsBySpec.has("peer-a:default")).toBe(false);
+    expect(summary.lastPageBySpec.has("peer-a:default")).toBe(false);
+    expect(summary.firstPageTotal).toBe(2);
+    expect(summary.resetSpecsOnRetry.has("peer-a:default")).toBe(true);
+    // Peer-b (403) has ALL rows purged (including earlier page-1 row!) and is marked denied.
+    expect(summary.sessionsBySpec.has("peer-b:default")).toBe(false);
+    expect(summary.sessionsBySource.has("cmp_peer_b")).toBe(false);
+    expect(summary.deniedSpecs.has("peer-b:default")).toBe(true);
+    // ONLY the failed retryable profile's page-1 slot (index 1) is retried — never the failed cursor (index 2) or denied/excluded slots.
+    expect(summary.retryableSlotIndices).toEqual([1]);
   });
 });

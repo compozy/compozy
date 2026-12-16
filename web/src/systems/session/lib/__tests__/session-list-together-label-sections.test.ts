@@ -17,8 +17,10 @@ import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-s
 import { buildSharedLabelFacets, sourceCatalogKey } from "../session-labels-model";
 import type { SessionLabelSourceCatalog } from "../session-labels-types";
 import {
+  formatTogetherBucketAriaLabel,
   resolveTogetherLabelBuckets,
   stripSingleSourceLabelParams,
+  togetherBucketEffectiveTotal,
   togetherLabelScopedFilters,
 } from "../session-list-together-label-sections";
 
@@ -244,6 +246,132 @@ describe("Together List label section helpers (UT-009)", () => {
       ["Urgent", 1, 0],
       ["Low", 0, 2],
     ]);
+  });
+
+  it("Should exclude ineligible source keys from labelIdBySource for both named and No-group buckets", () => {
+    const plainCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_plain",
+      computerName: "plain-box",
+      profileId: "work",
+      profileName: "work",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [],
+    };
+    const facets = buildSharedLabelFacets([LOCAL_CATALOG, OMARCHY_CATALOG, plainCatalog]);
+    const prioFacet = facets.find(facet => facet.group?.name_key === "priority")!;
+    const localKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const omarchyKey = sourceCatalogKey("cmp_omarchy", "default");
+    const plainKey = sourceCatalogKey("cmp_plain", "work");
+
+    const sections = resolveTogetherLabelBuckets({
+      facet: prioFacet,
+      multiSource: true,
+      eligibleSourceKeys: new Set([localKey, plainKey]),
+      sources: [
+        {
+          computerId: LOCAL_COMPUTER_ID,
+          computerName: "This computer",
+          profileId: "default",
+          profileName: "default",
+          hasGroup: true,
+          buckets: [
+            { label_id: "ll-urgent", total: 1 },
+            { label_id: null, total: 1 },
+          ],
+        },
+        {
+          computerId: "cmp_plain",
+          computerName: "plain-box",
+          profileId: "work",
+          profileName: "work",
+          hasGroup: false,
+          buckets: [],
+          missingAxisTotal: 2,
+        },
+      ],
+    });
+
+    const urgent = sections.find(s => s.name === "Urgent")!;
+    const none = sections.find(s => s.isMissing)!;
+    expect(urgent.labelIdBySource.get(localKey)).toBe("ll-urgent");
+    expect(urgent.labelIdBySource.has(omarchyKey)).toBe(false);
+    expect(none.labelIdBySource.get(localKey)).toBeNull();
+    expect(none.labelIdBySource.get(plainKey)).toBeNull();
+    expect(none.labelIdBySource.has(omarchyKey)).toBe(false);
+  });
+
+  it("Should track per-source totals and compute exact partial effective totals and aria-labels when a section profile becomes unavailable", () => {
+    const plainCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_plain",
+      computerName: "plain-box",
+      profileId: "work",
+      profileName: "work",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [],
+    };
+    const facets = buildSharedLabelFacets([LOCAL_CATALOG, OMARCHY_CATALOG, plainCatalog]);
+    const prioFacet = facets.find(facet => facet.group?.name_key === "priority")!;
+    const localKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const omarchyKey = sourceCatalogKey("cmp_omarchy", "default");
+    const plainKey = sourceCatalogKey("cmp_plain", "work");
+
+    const sections = resolveTogetherLabelBuckets({
+      facet: prioFacet,
+      multiSource: true,
+      sources: [
+        {
+          computerId: LOCAL_COMPUTER_ID,
+          computerName: "This computer",
+          profileId: "default",
+          profileName: "default",
+          hasGroup: true,
+          buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: null, total: 1 },
+          ],
+        },
+        {
+          computerId: "cmp_omarchy",
+          computerName: "omarchy",
+          profileId: "default",
+          profileName: "default",
+          hasGroup: true,
+          buckets: [
+            { label_id: "ol-urgent", total: 3 },
+            { label_id: null, total: 2 },
+          ],
+        },
+        {
+          computerId: "cmp_plain",
+          computerName: "plain-box",
+          profileId: "work",
+          profileName: "work",
+          hasGroup: false,
+          missingAxisTotal: 4,
+        },
+      ],
+    });
+
+    const urgent = sections.find(s => s.name === "Urgent")!;
+    const none = sections.find(s => s.isMissing)!;
+    expect(urgent.total).toBe(5);
+    expect(urgent.totalBySource.get(localKey)).toBe(2);
+    expect(urgent.totalBySource.get(omarchyKey)).toBe(3);
+    expect(togetherBucketEffectiveTotal(urgent, new Set([omarchyKey]))).toBe(2);
+    expect(formatTogetherBucketAriaLabel(urgent, prioFacet, true, 2)).toBe("Urgent, 2");
+
+    expect(none.total).toBe(7);
+    expect(none.totalBySource.get(localKey)).toBe(1);
+    expect(none.totalBySource.get(omarchyKey)).toBe(2);
+    expect(none.totalBySource.get(plainKey)).toBe(4);
+    expect(togetherBucketEffectiveTotal(none, new Set([plainKey]))).toBe(3);
+    expect(formatTogetherBucketAriaLabel(none, prioFacet, true, 3)).toBe("No Priority, 3");
   });
 
   it("Should scope remote project queries to matchedWorkspaceIds, flag emptyRemoteMatch, and never set all_profiles", () => {

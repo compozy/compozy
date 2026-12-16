@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from "@compozy/ui/icons";
+import { Ban, ChevronDown, ChevronRight, TriangleAlert } from "@compozy/ui/icons";
 import { use } from "react";
 
 import { Button, Pill, cn } from "@compozy/ui";
@@ -15,7 +15,7 @@ import { useSessionListTogetherLabelSections } from "../../hooks/use-session-lis
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
-import type { SharedLabelFacet } from "../../lib/session-labels-model";
+import { sourceCatalogKey, type SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import { SessionListComputerContext } from "../../lib/session-list-computer";
@@ -33,6 +33,7 @@ import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionSubagentFolds, SessionThreadFoldSet } from "../../lib/session-sidebar-scope";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import type { SessionListTarget, SessionPayload } from "../../types";
+import { SessionListComputerNote } from "./session-list-computer-note";
 import { GroupLoadFailure } from "./session-list-group-note";
 import { SessionListRemoteFooter } from "./session-list-remote-body";
 import { SessionListSkeleton } from "./session-list-skeleton";
@@ -71,6 +72,7 @@ function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[
 function SessionListTogetherLabelSectionBody({
   bucket,
   sectionIndex,
+  failedSpecKeys,
   sources,
   scope,
   view,
@@ -85,7 +87,20 @@ function SessionListTogetherLabelSectionBody({
 }: SessionListTogetherLabelSectionsBodyProps & {
   bucket: TogetherLabelSectionBucket;
   sectionIndex: number;
+  failedSpecKeys: ReadonlySet<string>;
 }) {
+  const sectionView =
+    failedSpecKeys.size > 0 && view.labelSources
+      ? {
+          ...view,
+          labelSources: {
+            ...view.labelSources,
+            sources: view.labelSources.sources.filter(
+              item => !failedSpecKeys.has(sourceCatalogKey(item.computerId, item.profileId))
+            ),
+          },
+        }
+      : view;
   const {
     answeredSources,
     entries,
@@ -98,7 +113,7 @@ function SessionListTogetherLabelSectionBody({
   } = useSessionListTogetherFlatPages({
     sources,
     scope,
-    view,
+    view: sectionView,
     labelBucket: {
       key: bucket.key,
       isMissing: bucket.isMissing,
@@ -177,12 +192,14 @@ function SessionListTogetherLabelSection({
   sectionIndex,
   groupRef,
   facet,
+  failedSpecKeys,
   props,
 }: {
   bucket: TogetherLabelSectionBucket;
   sectionIndex: number;
   groupRef: SessionLabelRef;
   facet: SharedLabelFacet | undefined;
+  failedSpecKeys: ReadonlySet<string>;
   props: SessionListTogetherLabelSectionsBodyProps;
 }) {
   const { view, testIdPrefix, sources } = props;
@@ -231,6 +248,7 @@ function SessionListTogetherLabelSection({
           <SessionListTogetherLabelSectionBody
             {...props}
             bucket={bucket}
+            failedSpecKeys={failedSpecKeys}
             sectionIndex={sectionIndex}
           />
         </div>
@@ -291,6 +309,8 @@ export function SessionListTogetherLabelSectionsBody(
     state.buckets.length === 0 &&
     state.connectingComputers.length === 0 &&
     state.failedComputers.length === 0 &&
+    state.deniedHeadNames.length === 0 &&
+    state.failedHeadNames.length === 0 &&
     !sessionListHasPinnedRows(view);
 
   return (
@@ -312,10 +332,29 @@ export function SessionListTogetherLabelSectionsBody(
             sectionIndex={index}
             groupRef={state.groupRef!}
             facet={state.facet}
+            failedSpecKeys={state.failedSpecKeys}
             props={props}
           />
         ))
       )}
+      {state.deniedHeadNames.map(name => (
+        <SessionListComputerNote
+          key={`denied:${name}`}
+          icon={Ban}
+          testId={`${testIdPrefix}-label-head-denied`}
+          tone="warning"
+        >
+          Access to sessions on {name} was denied. Its rows are hidden from this view.
+        </SessionListComputerNote>
+      ))}
+      {state.failedHeadNames.length > 0 && state.buckets.length > 0 ? (
+        <SessionListComputerNote
+          icon={TriangleAlert}
+          testId={`${testIdPrefix}-label-head-uncounted`}
+        >
+          Partial counts · Not counted: {state.failedHeadNames.join(", ")}
+        </SessionListComputerNote>
+      ) : null}
       <SessionListRemoteFooter
         failedComputers={state.failedComputers}
         hasMore={false}

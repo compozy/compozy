@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
+import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
@@ -771,5 +772,123 @@ describe("SessionListLabelSectionsBody", () => {
     expect(calls.some(c => c.all_profiles === true)).toBe(false);
     expect(calls.some(c => c.profile === "default")).toBe(true);
     expect(calls.some(c => c.profile === "personal")).toBe(true);
+  });
+
+  it("Should suppress misleading empty text on mixed multi-profile head failure with healthy-zero and skip denied 403 profiles on Retry", async () => {
+    const user = userEvent.setup();
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+    };
+
+    const healthyZero: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok",
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const flakySource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "flaky",
+      profileName: "Flaky",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const deniedSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "denied",
+      profileName: "Denied",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const sources: SessionLabelSourcesModel = {
+      sources: [healthyZero, flakySource, deniedSource],
+      bySourceKey: new Map([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), healthyZero],
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "flaky"), flakySource],
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "denied"), deniedSource],
+      ]),
+      facets: buildSharedLabelFacets([healthyZero, flakySource, deniedSource]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    let flakyAttempts = 0;
+    let deniedAttempts = 0;
+    const recoveredFlaky = makeSession("sess-flaky-1", "Recovered Flaky");
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      if (req.profile === "default") {
+        return pageResponse([], {
+          label_buckets: [
+            { label_id: "ll-urgent", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 0, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.profile === "denied") {
+        deniedAttempts += 1;
+        throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
+      }
+      if (req.profile === "flaky") {
+        flakyAttempts += 1;
+        if (flakyAttempts === 1) throw new Error("503 flaky head error");
+        return pageResponse([recoveredFlaky], {
+          page: { has_more: false, limit: req.limit ?? 50, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return pageResponse([]);
+    });
+
+    renderBody({
+      view: {
+        aggregate: true,
+        groupFilters: { pinned: "exclude", include_labels: true },
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          groupBy: GROUP_REF,
+        },
+        labelSources: sources,
+      },
+    });
+
+    const retryBtn = await screen.findByTestId("session-sidebar-label-groups-retry");
+    expect(screen.queryByText(/No matching sessions in Priority/i)).not.toBeInTheDocument();
+    const deniedBeforeRetry = deniedAttempts;
+
+    await user.click(retryBtn);
+    const noneSection = await screen.findByTestId("session-sidebar-label-section-none");
+    expect(noneSection).toHaveTextContent("No Priority1");
+    await screen.findByTestId("session-sidebar-session-sess-flaky-1");
+    expect(deniedAttempts).toBe(deniedBeforeRetry);
   });
 });

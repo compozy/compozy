@@ -30,16 +30,6 @@ const sessionCatalogModelPredicate = `(
 func appendSessionCatalogListFacets(
 	where []string, args []any, query *store.SessionCatalogPageQuery,
 ) ([]string, []any, error) {
-	if query.LabelEligible != nil {
-		var filterErr error
-		where, args, filterErr = appendSessionFacetSet(where, args, "id", query.LabelEligible, store.SessionFacetIs)
-		if filterErr != nil {
-			return nil, nil, filterErr
-		}
-		if len(query.LabelEligible) == 0 {
-			where = append(where, "0")
-		}
-	}
 	facets := query.Facets
 	if facets == nil {
 		return appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)

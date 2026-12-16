@@ -5,6 +5,7 @@ import type { DataScope } from "@/systems/workspace";
 
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
+import { isDeniedLabelQueryError } from "../../hooks/use-multi-profile-cursor-pages";
 import {
   computerProfileCatalogs,
   useMultiProfileLabelCatalog,
@@ -164,12 +165,14 @@ export function MultiProfileLabelSectionsBody({
 
   const healthyEntries: MultiProfileHeadEntry[] = [];
   let anyLoading = false;
-  let anyFailed = false;
+  let anyRetryableFailed = false;
+  let anyDenied = false;
   headSpecs.forEach((spec, index) => {
     const q = queries[index]!;
     if (q.isLoading) anyLoading = true;
     if (q.isError) {
-      anyFailed = true;
+      if (isDeniedLabelQueryError(q.error)) anyDenied = true;
+      else anyRetryableFailed = true;
       return;
     }
     if (q.data) {
@@ -196,11 +199,11 @@ export function MultiProfileLabelSectionsBody({
 
   const retryFailed = () => {
     for (const q of queries) {
-      if (q.isError) void q.refetch();
+      if (q.isError && !isDeniedLabelQueryError(q.error)) void q.refetch();
     }
   };
 
-  if (anyFailed && healthyEntries.length === 0 && headSpecs.length > 0) {
+  if (anyRetryableFailed && healthyEntries.length === 0 && headSpecs.length > 0) {
     return (
       <div className={containerClass}>
         {pinnedSection}
@@ -230,14 +233,14 @@ export function MultiProfileLabelSectionsBody({
       aria-label={`Sessions grouped by ${groupTitle}`}
     >
       {pinnedSection}
-      {anyFailed ? (
+      {anyRetryableFailed ? (
         <GroupLoadFailure
           retryTestId={`${testIdPrefix}-label-groups-retry`}
           onRetry={retryFailed}
         />
       ) : null}
       {buckets.length === 0 ? (
-        sessionListHasPinnedRows(view) ? null : (
+        anyRetryableFailed || anyDenied || sessionListHasPinnedRows(view) ? null : (
           <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
             No matching sessions in {groupTitle}.
           </p>
