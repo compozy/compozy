@@ -20,6 +20,7 @@ import {
 import { evictDeniedProfileSessionRows } from "../../lib/computer-sessions-source-helpers";
 import { sessionKeys } from "../../lib/query-keys";
 import {
+  sessionBoardPageOptions,
   sessionCatalogPageQueryOptions,
   sessionFacetsOptions,
 } from "../../lib/session-catalog-options";
@@ -815,13 +816,39 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
       "cmp_studio"
     ).queryKey;
 
-    // Seed unrelated non-List-row queries for the SAME computer and profile: ALL MUST SURVIVE!
+    // Seed genuine production Kanban queries (both `"board"` and `"page"` with `board_column` / `label_view: "rows"`)
+    // plus unrelated non-List-row queries for the SAME computer and profile: ALL MUST SURVIVE List-specific 403!
     const launchPreviewKey = keys.launchPreview({ profile: "work" });
     const detailKey = keys.detail("ws-1", "sess-work-1");
     const byIdKey = keys.byId("sess-work-1", "work");
     const labelCatalogKey = keys.labelCatalog("work", false);
     const foldersKey = keys.folders("ws-1", "work");
-    const boardKey = [...keys.workspaceLists("ws-1"), "board", { profile: "work" }] as const;
+    const boardInfiniteKey = sessionBoardPageOptions(
+      { workspace_id: "ws-1", profile: "work", board_column: ["needs_you"] },
+      "cmp_studio"
+    ).queryKey;
+    const kanbanStatusPageKey = sessionCatalogPageQueryOptions(
+      {
+        workspace_id: "ws-1",
+        profile: "work",
+        board_column: ["needs_you"],
+        label_view: "rows",
+        limit: 50,
+      },
+      undefined,
+      "cmp_studio"
+    ).queryKey;
+    const kanbanStatusLaneHeadKey = sessionCatalogPageQueryOptions(
+      {
+        workspace_id: "ws-1",
+        profile: "work",
+        label_group_by: "wg-prio",
+        label_view: "rows",
+        limit: 1,
+      },
+      undefined,
+      "cmp_studio"
+    ).queryKey;
     const workFacetsKey = sessionFacetsOptions({ profile: "work" }, "cmp_studio").queryKey;
 
     const seedAll = () => {
@@ -839,11 +866,17 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
       qc.setQueryData<unknown>(byIdKey, { id: "sess-work-1" });
       qc.setQueryData<unknown>(labelCatalogKey, { revision: "c1", groups: [], labels: [] });
       qc.setQueryData<unknown>(foldersKey, [{ id: "f-1" }]);
-      qc.setQueryData<unknown>(boardKey, { columns: [] });
+      qc.setQueryData<unknown>(boardInfiniteKey, {
+        pages: [{ sessions: [{ id: "b-1" }] }],
+        pageParams: [undefined],
+      });
+      qc.setQueryData<unknown>(kanbanStatusPageKey, { sessions: [{ id: "kb-status-1" }] });
+      qc.setQueryData<unknown>(kanbanStatusLaneHeadKey, { sessions: [{ id: "kb-lane-head" }] });
       qc.setQueryData<unknown>(workFacetsKey, makeFacetsPayload(1, { profileId: "work" }));
     };
 
-    // 1. Unknown-profile computer-wide eviction removes ONLY List row queries under lists(); unrelated survive.
+    // 1. Computer-wide loss of access (`cmp_studio\u0000` / `computerWide`) evicts catalog page/list
+    //    caches on that revoked computer (including `board_column` pages), while unrelated caches survive.
     seedAll();
     evictDeniedProfileSessionRows(qc, "cmp_studio\u0000");
     expect(qc.getQueryData(workInfiniteKey)).toBeUndefined();
@@ -852,16 +885,19 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
     expect(qc.getQueryData(workPlainListKey)).toBeUndefined();
     expect(qc.getQueryData(allProfilesPageKey)).toBeUndefined();
     expect(qc.getQueryData(defaultPageKey)).toBeUndefined();
+    expect(qc.getQueryData(kanbanStatusPageKey)).toBeUndefined();
+    expect(qc.getQueryData(kanbanStatusLaneHeadKey)).toBeUndefined();
     expect(qc.getQueryData(launchPreviewKey)).toEqual({ sessions: [{ id: "launch-1" }] });
     expect(qc.getQueryData(detailKey)).toEqual({ id: "sess-work-1" });
     expect(qc.getQueryData(byIdKey)).toEqual({ id: "sess-work-1" });
     expect(qc.getQueryData(labelCatalogKey)).toEqual({ revision: "c1", groups: [], labels: [] });
     expect(qc.getQueryData(foldersKey)).toEqual([{ id: "f-1" }]);
-    expect(qc.getQueryData(boardKey)).toEqual({ columns: [] });
+    expect(qc.getQueryData(boardInfiniteKey)).toBeDefined();
     expect(qc.getQueryData(workFacetsKey)).toBeDefined();
 
-    // 2. Live hook: 403 on work facets evicts ONLY work + all_profiles List rows, guards late writes,
-    //    preserves healthy default + all unrelated caches, and releases the guard on reauthorization.
+    // 2. Live hook: List-specific 403 on work facets evicts ONLY unobserved work + all_profiles List rows,
+    //    never evicts Kanban Status (`board_column` / `label_view: "rows"`) or `boardInfiniteKey`,
+    //    preserves healthy default + all unrelated caches, guards late List writes, and releases on reauth.
     seedAll();
     let workMode: "403" | "503" | "ok" = "403";
     vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
@@ -915,14 +951,18 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
     expect(qc.getQueryData(workCursorKey)).toBeUndefined();
     expect(qc.getQueryData(workPlainListKey)).toBeUndefined();
     expect(qc.getQueryData(allProfilesPageKey)).toBeUndefined();
-    // Healthy sibling & every unrelated query survive untouched.
+    // Healthy sibling, genuine Kanban queries under "page" & "board", and unrelated caches survive untouched.
     expect(qc.getQueryData(defaultPageKey)).toEqual({ sessions: [{ id: "d-1" }] });
+    expect(qc.getQueryData(kanbanStatusPageKey)).toEqual({ sessions: [{ id: "kb-status-1" }] });
+    expect(qc.getQueryData(kanbanStatusLaneHeadKey)).toEqual({
+      sessions: [{ id: "kb-lane-head" }],
+    });
+    expect(qc.getQueryData(boardInfiniteKey)).toBeDefined();
     expect(qc.getQueryData(launchPreviewKey)).toEqual({ sessions: [{ id: "launch-1" }] });
     expect(qc.getQueryData(detailKey)).toEqual({ id: "sess-work-1" });
     expect(qc.getQueryData(byIdKey)).toEqual({ id: "sess-work-1" });
     expect(qc.getQueryData(labelCatalogKey)).toEqual({ revision: "c1", groups: [], labels: [] });
     expect(qc.getQueryData(foldersKey)).toEqual([{ id: "f-1" }]);
-    expect(qc.getQueryData(boardKey)).toEqual({ columns: [] });
 
     // Late write to denied profile List rows while still denied is immediately evicted!
     act(() => {
