@@ -233,8 +233,9 @@ export function SessionsBoardComputerBandView({
     band.source,
     { ...band.baseFilters, limit: 1 },
     {
-      probeAllowed: !band.emptyRemoteMatch,
+      probeAllowed: band.probeAllowed ?? !band.emptyRemoteMatch,
       emptyRemoteMatch: band.emptyRemoteMatch === true,
+      probeFiltersList: band.labelProbeFilters,
     }
   );
   const effectiveBand = source === band.source ? band : { ...band, source, boardCounts: undefined };
