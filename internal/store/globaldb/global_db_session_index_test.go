@@ -6439,6 +6439,61 @@ func TestSessionLabelPopulation(t *testing.T) {
 
 func TestSessionLabelBucketsAndOrder(t *testing.T) {
 	t.Parallel()
+	for _, limit := range []int{1, 2} {
+		t.Run(fmt.Sprintf("Should reject a displaced earlier root at limit %d", limit), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			f := newSessionLabelFixture(t)
+			g := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+			urgent, high := f.label("Urgent", &g.ID), f.label("High", &g.ID)
+			a := f.seed("A", urgent)
+			for _, id := range []string{"B", "C", "D"} {
+				f.seed(id, high)
+			}
+			q := store.SessionCatalogPageQuery{
+				ReadScope: store.ReadScope{ProfileID: f.scope.ProfileID}, WorkspaceID: f.scope.WorkspaceID,
+				Sort: "label", Limit: limit, Labels: store.LabelQuery{View: "threads", SortGroup: g.ID},
+			}
+			want := []string{"A", "D", "C", "B"}
+			for i := 0; i < 2; i += limit {
+				page, err := f.db.PageSessions(ctx, q)
+				got := sessionIDsFromInfos(page.Sessions)
+				if err != nil || page.Total != 4 || page.Labels.Next == nil || !slices.Equal(got, want[i:i+limit]) {
+					t.Fatalf("offset %d: got %v total %d err %v", i, got, page.Total, err)
+				}
+				q.After = page.Labels.Next
+			}
+			if _, err := f.db.ChangeRootLabels(ctx, a, store.RootLabelChange{
+				ExpectedRevision: "r1", CatalogRevision: f.revision, ClearGroup: g.ID,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			page, err := f.db.PageSessions(ctx, q)
+			assertLabelFailure(t, err, "stale")
+			if len(page.Sessions) != 0 || page.Labels.Next != nil {
+				t.Fatal("a stale page must not emit rows or another cursor")
+			}
+			// Move B before D to replace A in the consumed prefix without changing its size.
+			if _, err := f.db.ChangeRootLabels(ctx, f.owner("B"), store.RootLabelChange{
+				ExpectedRevision: "r1", CatalogRevision: f.revision, Add: []string{urgent},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.db.PageSessions(ctx, q)
+			assertLabelFailure(t, err, "stale")
+			q.After = nil
+			want = []string{"B", "D", "C", "A"}
+			for i := 0; i < len(want); i += limit {
+				page, err := f.db.PageSessions(ctx, q)
+				got := sessionIDsFromInfos(page.Sessions)
+				if err != nil || page.Total != 4 || !slices.Equal(got, want[i:i+limit]) ||
+					(page.Labels.Next != nil) != (i+limit < len(want)) {
+					t.Fatalf("restart at %d: got %v total %d err %v", i, got, page.Total, err)
+				}
+				q.After = page.Labels.Next
+			}
+		})
+	}
 	t.Run("Should reject a continuation when displaced roots exhaust the cursor budget", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

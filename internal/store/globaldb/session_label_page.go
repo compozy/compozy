@@ -123,7 +123,7 @@ func (f *labelFilter) matchingRows(
 	}
 	args = append(args, folderArgs...)
 	order := labelRankOrder(q.Sort, q.Labels.View)
-	window, windowArgs, err := order.window(q.After)
+	window, windowArgs, err := order.window(q.After, q.Sort == sessionCatalogSortLabel)
 	if err != nil {
 		return nil, err
 	}
@@ -178,11 +178,11 @@ func labelPageCut(cycle string) string {
  primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
  FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
  )
- SELECT '', '', '', '', '', 0, previous,start,total,working,needs,displaced,
+ SELECT '', '', '', '', '', 0, previous,start,total,working,needs,displaced,prefix,
  ` + labelBucketSummary + `,` + cycle + ` AS cyclic,0 AS member_order
  FROM boundary,counts
  UNION ALL
- SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,0,0,0,'','',0,member_order FROM selected
+ SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,0,0,0,'',NULL,'',0,member_order FROM selected
  ORDER BY member_order`
 }
 
@@ -251,11 +251,13 @@ func (f *labelFilter) cut(
 	}
 	var anchor *store.SessionCatalogPosition
 	var cursorUnit int
-	var displaced string
+	var prefix labelPrefix
+	var displaced []string
 	for rows.Next() {
 		var id, root, unit, stamp, primary, tuple, pending, buckets string
 		var pin, ordinal, total, working, needs, memberOrder int
 		var cyclic bool
+		var rawPrefix []byte
 		if err = rows.Scan(
 			&id,
 			&root,
@@ -269,6 +271,7 @@ func (f *labelFilter) cut(
 			&working,
 			&needs,
 			&pending,
+			&rawPrefix,
 			&buckets,
 			&cyclic,
 			&memberOrder,
@@ -280,7 +283,7 @@ func (f *labelFilter) cut(
 				return nil, errLabelCycle
 			}
 			if q.After != nil &&
-				(tuple == "" || q.After.LabelAnchor != labelTupleDigest(tuple, q.After.LabelDisplaced)) {
+				(tuple == "" || q.After.LabelAnchor != labelTupleDigest(tuple, q.After)) {
 				return nil, listcursor.ErrInvalid
 			}
 			page.Total, page.Working, page.NeedsYou = total, working, needs
@@ -288,11 +291,17 @@ func (f *labelFilter) cut(
 			if err != nil {
 				return nil, err
 			}
-			displaced = pending
+			displaced, err = prefix.resume(q.After, rawPrefix, pending, q.Sort == sessionCatalogSortLabel)
+			if err != nil {
+				return nil, err
+			}
 			cursorUnit = ordinal + q.Limit
 			continue
 		}
 		if anchor == nil || anchor.ID != unit {
+			if anchor != nil && q.Sort == sessionCatalogSortLabel {
+				prefix.add(anchor.ID)
+			}
 			anchor, err = f.pageAnchor(p, q.Sort, unit, stamp, primary, tuple, pin)
 			if err != nil {
 				return nil, err
@@ -316,16 +325,17 @@ func (f *labelFilter) cut(
 		return nil, err
 	}
 	if page.Total > cursorUnit {
-		p.Next, err = nextLabelAnchor(anchor, displaced)
+		p.Next, err = nextLabelAnchor(anchor, displaced, &prefix)
 	}
 	return ids, err
 }
 
-func nextLabelAnchor(anchor *store.SessionCatalogPosition, displaced string) (*store.SessionCatalogPosition, error) {
-	if displaced != "[]" {
-		if err := json.Unmarshal([]byte(displaced), &anchor.LabelDisplaced); err != nil {
-			return nil, err
-		}
+func nextLabelAnchor(
+	anchor *store.SessionCatalogPosition, displaced []string, prefix *labelPrefix,
+) (*store.SessionCatalogPosition, error) {
+	anchor.LabelDisplaced = displaced
+	if anchor.LabelKey != nil {
+		anchor.LabelPrefix = prefix.signature()
 	}
 	// Reserve space for the tuple, label key and envelope. The session encoder
 	// also checks the exact wire size because IDs and sort values can vary.
@@ -333,7 +343,7 @@ func nextLabelAnchor(anchor *store.SessionCatalogPosition, displaced string) (*s
 	if len(anchor.LabelDisplaced) > maxDisplacedUnits {
 		return nil, store.LabelFailure("stale", nil)
 	}
-	anchor.LabelAnchor = labelTupleDigest(anchor.LabelTuple, anchor.LabelDisplaced)
+	anchor.LabelAnchor = labelTupleDigest(anchor.LabelTuple, anchor)
 	return anchor, nil
 }
 
@@ -363,10 +373,11 @@ func (f *labelFilter) pageAnchor(
 	return anchor, nil
 }
 
-func labelTupleDigest(tuple string, displaced []string) string {
-	if len(displaced) != 0 {
-		tuple += fmt.Sprintf("%q", displaced)
+func labelTupleDigest(tuple string, anchor *store.SessionCatalogPosition) string {
+	if len(anchor.LabelDisplaced) != 0 {
+		tuple += fmt.Sprintf("%q", anchor.LabelDisplaced)
 	}
+	tuple += anchor.LabelPrefix
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(tuple)))
 }
 
