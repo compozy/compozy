@@ -12,6 +12,7 @@ import {
 import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
 import { isLabeledCatalogDeniedForOfflineFallback } from "./session-labeled-catalog-gate";
+import { isUnlabeledCatalogDenied } from "./session-unlabeled-catalog-denial";
 import type { LabelSourcesLookup } from "./session-labels-query-model";
 import type { SessionRowComputerInfo } from "./session-list-computer";
 import type { TogetherFlatPageEntry } from "./session-list-together";
@@ -416,7 +417,10 @@ export function collectBoardShelfEntries(options: {
     seenSpecs.add(specKey);
     const source = slot.source;
     if (source.read === "offline") {
-      if (isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key)) {
+      if (
+        isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key) ||
+        isUnlabeledCatalogDenied(queryClient, source.key)
+      ) {
         continue;
       }
       const cached =

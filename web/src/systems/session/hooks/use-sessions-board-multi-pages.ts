@@ -58,6 +58,7 @@ import {
   useBoardLabelGatedHeadRecovery,
 } from "./use-board-label-gated-recovery";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
 import type { SessionsBoardShelf } from "./use-sessions-board";
 
@@ -142,6 +143,7 @@ export function useMultiComputerBoardShelf(
 ): SessionsBoardShelf | undefined {
   const queryClient = useContext(QueryClientContext);
   const gateStore = useLabeledCatalogGateStore(queryClient);
+  const unlabeledDenialStore = useUnlabeledCatalogDenialStore(queryClient, enabled);
   const shelfFilters = sessionListShelfFilters(shelf);
   const answered =
     enabled && scope !== null
@@ -208,6 +210,7 @@ export function useMultiComputerBoardShelf(
     previousFailed: activePaging.failed,
     previousCursors: activeCursors,
     gateStore,
+    unlabeledDenialStore,
   });
   if (paging.changed && pagingState.resetKey === resetKey) {
     setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });

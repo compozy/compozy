@@ -194,7 +194,7 @@ export function useSessionsBoardStatusLabelLanes({
             src.status === "ok" &&
             !compiled.blockedByCatalog &&
             !compiled.impossible &&
-            !scoped.emptyRemoteMatch &&
+            scoped.workspaceMatchState === "matched" &&
             scope !== null,
         };
       });

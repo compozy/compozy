@@ -198,7 +198,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     sk: string;
     src: SessionLabelSourceCatalog;
     compiled: CompiledSourceLabelRead;
-    emptyRemoteMatch: boolean;
+    workspaceMatched: boolean;
     localBucketId: string | null;
     filters: SessionListFilters;
     cursor: string | undefined;
@@ -210,7 +210,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       sk: plan.sk,
       src: plan.src,
       compiled: plan.compiled,
-      emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
+      workspaceMatched: plan.scoped.workspaceMatchState === "matched",
       localBucketId: plan.localBucketId,
       filters: plan.scoped.filters,
       enabled: plan.enabled,
@@ -240,7 +240,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     filters: slot.filters,
     active: slot.enabled,
     paused: slot.paused,
-    offline: slot.src.status === "offline" && !slot.emptyRemoteMatch && scope !== null,
+    offline: slot.src.status === "offline" && slot.workspaceMatched && scope !== null,
     labelConstrained: true,
   }));
   const paging = reconcileBoardPagingAndChains({
@@ -308,7 +308,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       slot.src.revision !== "" &&
       !slot.compiled.impossible &&
       !slot.compiled.blockedByCatalog &&
-      !slot.emptyRemoteMatch &&
+      slot.workspaceMatched &&
       !slot.cursor &&
       !collapsed &&
       scope !== null &&
@@ -420,6 +420,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   });
   const hasPendingDiscovery = sourcePlans.some(
     plan =>
+      (plan.src.status === "ok" || plan.src.status === "loading") &&
       !plan.scoped.emptyRemoteMatch &&
       (plan.src.status === "loading" || plan.scoped.workspaceMatchState === "pending")
   );

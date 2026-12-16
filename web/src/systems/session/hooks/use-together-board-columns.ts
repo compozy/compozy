@@ -58,6 +58,7 @@ import {
   useBoardLabelGatedHeadRecovery,
 } from "./use-board-label-gated-recovery";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
 import type { SessionsBoardColumnView } from "./use-sessions-board";
 import {
@@ -266,6 +267,7 @@ export function useTogetherBoardColumns(options: {
     options;
   const queryClient = useContext(QueryClientContext);
   const gateStore = useLabeledCatalogGateStore(queryClient);
+  const unlabeledDenialStore = useUnlabeledCatalogDenialStore(queryClient, enabled);
   const answered =
     scope !== null
       ? sources.filter(source => source.read === "ok" || source.read === "offline")
@@ -351,6 +353,7 @@ export function useTogetherBoardColumns(options: {
     previousFailed: activePaging.failed,
     previousCursors: activeCursors,
     gateStore,
+    unlabeledDenialStore,
   });
   if (paging.changed && pagingState.resetKey === resetKey) {
     setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });
