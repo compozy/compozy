@@ -252,9 +252,7 @@ export class UnlabeledCatalogDenialStore {
     const listPrefix = sessionKeys.forComputer(computerId).lists();
     let released = false;
     for (const query of this.queryClient.getQueryCache().findAll({ queryKey: listPrefix })) {
-      if (query === recoveredQuery) continue;
-      const kind = query.queryKey[5];
-      if (kind !== "page" && kind !== "board" && kind !== "facets") continue;
+      if (query === recoveredQuery || query.queryKey[5] !== "facets") continue;
       if (query.state.status !== "error" || query.state.error !== deniedError) continue;
       query.setState({
         status: "pending",
@@ -269,9 +267,7 @@ export class UnlabeledCatalogDenialStore {
         queryKey: listPrefix,
         predicate: query =>
           query !== recoveredQuery &&
-          (query.queryKey[5] === "page" ||
-            query.queryKey[5] === "board" ||
-            query.queryKey[5] === "facets") &&
+          query.queryKey[5] === "facets" &&
           query.state.status === "pending" &&
           query.state.isInvalidated,
       });
