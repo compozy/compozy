@@ -392,7 +392,7 @@ export function buildBoardLabelLaneRead(options: {
         retrySource: NOOP,
         confirmedGroupInvalidation: () => ({ invalid: false }),
       },
-      gate: { kind: "blocked", retry: NOOP },
+      gate: { kind: "blocked" },
     };
   }
 
@@ -409,7 +409,7 @@ export function buildBoardLabelLaneRead(options: {
         sort: effectiveSort,
         labelView,
         labelSources: scopedLabelSourcesForComputer(labelSources, source.key, ""),
-        gate: { kind: "blocked", retry: NOOP },
+        gate: { kind: "blocked" },
       };
     }
     const laneSources = scopedLabelSourcesForComputer(labelSources, source.key, profileId);
