@@ -15,7 +15,9 @@ import (
 )
 
 func TestDailyBudgetProjectionUpgradeSeedsOlderReceiptsExactlyOnce(t *testing.T) {
+	t.Parallel()
 	t.Run("Should seed prior receipts and preserve the exact projection across reopen", func(t *testing.T) {
+		t.Parallel()
 		ctx := globalMigrationTestContext(t)
 		at := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
 		stamp := store.FormatTimestamp(at)

@@ -2246,6 +2246,7 @@ func TestGlobalDBMemoryRetirementMigration(t *testing.T) {
 }
 
 func TestUserScopeMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should reopen a home workspace upgrade after telemetry relocation", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
@@ -2495,6 +2496,7 @@ func TestUserScopeMigration(t *testing.T) {
 }
 
 func TestUserScopeMigrationNamesAndKeepProject(t *testing.T) {
+	t.Parallel()
 	t.Run(
 		"Should rename reserved names deterministically and resolve aliases through the boundary",
 		func(t *testing.T) {
@@ -2631,6 +2633,7 @@ func TestUserScopeMigrationNamesAndKeepProject(t *testing.T) {
 }
 
 func TestReleasedSpecCycleReferenceUpgrade(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve v0.4.8 references through the current migration stream", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
@@ -2871,6 +2874,7 @@ func TestGlobalAgentSnapshotProfileMigrationConvergesUniqueKeyShapes(t *testing.
 // Invariant: widening Goal phases preserves every existing checkpoint across upgrade and reopen.
 // Owner: global user-state migration; canonical open/reopen suite.
 func TestGlobalDBGoalWaitMigration(t *testing.T) {
+	t.Parallel()
 	for _, migration := range []string{"00176_schema.sql"} {
 		t.Run("Should preserve in-flight Goal checkpoints through "+migration, func(t *testing.T) {
 			t.Parallel()
@@ -2964,6 +2968,7 @@ func TestGlobalDBGoalWaitMigration(t *testing.T) {
 }
 
 func TestCheckInMigrationPreservesReports(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve report delivery state across the reports rebuild [IT-001]", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)

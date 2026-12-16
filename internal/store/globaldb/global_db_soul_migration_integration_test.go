@@ -10,6 +10,7 @@ import (
 )
 
 func TestAuthoringProfileMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve authoring bodies and references across profile ownership migration", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

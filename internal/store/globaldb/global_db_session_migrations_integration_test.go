@@ -68,6 +68,7 @@ func TestGlobalDBSessionCascadeMigration(t *testing.T) {
 }
 
 func TestGlobalDBUserFolderMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve project folder placements while admitting User folders", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)

@@ -211,6 +211,7 @@ func TestGoalJudgeAttemptLifecycleIntegration(t *testing.T) {
 }
 
 func TestGoalJudgeAmbiguityIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should terminalize one running attempt and its open turn without evaluator replay", func(t *testing.T) {
 		t.Parallel()
 

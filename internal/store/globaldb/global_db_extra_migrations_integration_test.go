@@ -100,10 +100,12 @@ func TestGlobalDBEventSummarySequenceMigration(t *testing.T) {
 // Invariant: relocation preserves every persisted value and the cursor high-water
 // mark across a failed acknowledgement. Owner: global migration/open suite.
 func TestGlobalDBTelemetryRelocation(t *testing.T) {
-	ctx := t.Context()
+	t.Parallel()
 	// Fresh bootstrap and cross-file recovery share this migration/open owner.
 	for _, stage := range []string{"before sibling creation", "after sibling binding", "with a foreign sibling"} {
 		t.Run("Should resume fresh telemetry initialization "+stage, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 			source, err := store.OpenSQLiteDatabase(ctx, path, nil)
 			if err != nil {
@@ -176,6 +178,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		})
 	}
 	t.Run("Should resume committed copies without loss or duplicate cursors", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		source, err := openGlobalMigrationPrefixDatabase(
 			t,
@@ -284,6 +288,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 	})
 	t.Run("Should report completion only after the relocation schema steps", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		source, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00189_schema.sql"))
 		if err != nil {
@@ -337,6 +343,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 	})
 	t.Run("Should bound each export batch by payload bytes while always advancing", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		source, err := openGlobalMigrationPrefixDatabase(
 			t,
@@ -373,6 +381,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 	})
 	t.Run("Should refuse a lost destination after acknowledging an export batch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		source, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00189_schema.sql"))
 		if err != nil {
@@ -499,6 +509,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 	})
 	t.Run("Should preserve a retired cursor when every source row was deleted", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		source, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00189_schema.sql"))
 		if err != nil {
@@ -541,6 +553,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 	})
 	t.Run("Should refuse a missing relocated file without replacing retained telemetry", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		db := openTestGlobalDB(t)
 		path := db.Path()
 		if err := db.Close(ctx); err != nil {
@@ -562,6 +576,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 	})
 	t.Run("Should refuse a conflicting destination without deleting the source", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		source, err := openGlobalMigrationPrefixDatabase(
 			t,
@@ -609,6 +625,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 	})
 	t.Run("Should refuse telemetry belonging to another core after a completed upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		db := openTestGlobalDB(t)
 		if err := db.WriteEventSummary(ctx, store.EventSummary{
 			ID: "retained", ProfileID: store.DefaultProfileID, Type: "settings.changed", Summary: "original",
@@ -667,6 +685,8 @@ func TestGlobalDBTelemetryRelocation(t *testing.T) {
 		}
 	})
 	t.Run("Should resume binding before freezing or deleting the source", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		source, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00189_schema.sql"))
 		if err != nil {

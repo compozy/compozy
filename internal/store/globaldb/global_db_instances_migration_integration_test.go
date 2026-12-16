@@ -13,6 +13,7 @@ import (
 
 // TestInstanceWakeMigration owns upgrade preservation and opt-in safety in the global store.
 func TestInstanceWakeMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve inflight wake state when adding the spend brake", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -545,6 +545,7 @@ func TestGlobalDBSessionAttachmentsMigration(t *testing.T) {
 
 // IT-021: upgrading 00130 preserves existing queue entries, including shared user message IDs.
 func TestGlobalDBSubagentMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should upgrade populated 00130 without changing user queue identity or order", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -795,6 +796,7 @@ func TestGlobalDBSessionOriginMigration(t *testing.T) {
 
 // Invariant: pre-follow-up watches preserve their identity and state through the global DB migration.
 func TestGlobalDBReplyWatchMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve every existing lifecycle state and its original handoff identity", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
