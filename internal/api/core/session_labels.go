@@ -49,13 +49,6 @@ func (h *BaseHandlers) requireLabelListGrant(c *gin.Context) bool {
 	return h.requireLabelGrant(c, toolspkg.ToolIDSessionList)
 }
 
-func RegisterSessionLabelRoutes(api gin.IRouter, h *BaseHandlers) {
-	api.GET("/session-labels", h.sessionLabelDefinitions)
-	api.POST("/session-labels/edits", h.sessionLabelDefinitions)
-	const path = "/workspaces/:workspace_id/sessions/:session_id/labels"
-	api.GET(path, h.sessionRootLabels)
-	api.PATCH(path, h.sessionRootLabels)
-}
 func respondLabelError(c *gin.Context, err error) {
 	if errors.Is(err, listcursor.ErrInvalid) {
 		c.JSON(400, contract.ErrorPayload{Error: listcursor.ErrInvalid.Error()})
