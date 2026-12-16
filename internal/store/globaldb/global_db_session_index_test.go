@@ -6439,6 +6439,42 @@ func TestSessionLabelPopulation(t *testing.T) {
 
 func TestSessionLabelBucketsAndOrder(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject a continuation when displaced roots exhaust the cursor budget", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := f.label("High", &group.ID)
+		// Leave two unread roots so the overflowing page would require a cursor.
+		const total = 67
+		for i := range total {
+			f.seed(fmt.Sprintf("sess-%016x", i), high)
+		}
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: f.scope.ProfileID}, WorkspaceID: f.scope.WorkspaceID,
+			Sort: "label", Limit: 1, Labels: store.LabelQuery{View: "threads", SortGroup: group.ID},
+		}
+		for i := range total - 2 {
+			page, err := f.db.PageSessions(ctx, q)
+			want := fmt.Sprintf("sess-%016x", total-1-i)
+			if err != nil || page.Total != total || len(page.Sessions) != 1 || page.Sessions[0].ID != want ||
+				page.Labels.Next == nil || len(page.Labels.Next.LabelDisplaced) != i {
+				t.Fatalf("page %d: want %s and %d pending roots, got %v, err %v",
+					i, want, i, sessionIDsFromInfos(page.Sessions), err)
+			}
+			q.After = page.Labels.Next
+			if _, err := f.db.ChangeRootLabels(ctx, f.owner(want), store.RootLabelChange{
+				ExpectedRevision: "r1", CatalogRevision: f.revision, ClearGroup: group.ID,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page, err := f.db.PageSessions(ctx, q)
+		assertLabelFailure(t, err, "stale")
+		if page.Labels.Next != nil || len(page.Sessions) != 0 {
+			t.Fatal("overflow returned a partial page")
+		}
+	})
 	t.Run("Should continue after a page boundary leaves Active without skipping tied rows", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

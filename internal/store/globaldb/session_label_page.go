@@ -327,6 +327,12 @@ func nextLabelAnchor(anchor *store.SessionCatalogPosition, displaced string) (*s
 			return nil, err
 		}
 	}
+	// Reserve space for the tuple, label key and envelope. The session encoder
+	// also checks the exact wire size because IDs and sort values can vary.
+	const maxDisplacedUnits = 64
+	if len(anchor.LabelDisplaced) > maxDisplacedUnits {
+		return nil, store.LabelFailure("stale", nil)
+	}
 	anchor.LabelAnchor = labelTupleDigest(anchor.LabelTuple, anchor.LabelDisplaced)
 	return anchor, nil
 }
