@@ -20,6 +20,7 @@ import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
+import { isDeniedLabelQueryError } from "./use-multi-profile-cursor-pages";
 
 export function scopedCatalogFilters(
   scope: DataScope | null,
@@ -218,6 +219,9 @@ export function useSessionCatalog(
     facets: withFacets ? facets.data?.facets : undefined,
     total: (withFacets ? facets.data?.facets.all : undefined) ?? catalog.total,
     failed: autoFill.hasError || (withFacets && facets.isError),
+    ...(catalog.denied || (withFacets && facets.isError && isDeniedLabelQueryError(facets.error))
+      ? { denied: true as boolean }
+      : {}),
     loadMore: autoFill.loadMore,
     retry: () => {
       autoFill.resetBudget();
@@ -248,6 +252,7 @@ export function sessionCatalogPageView(
     /** Appending another page beneath already-visible rows. */
     loadingMore: page.isFetchingNextPage,
     failed: page.isError || page.isFetchNextPageError,
+    ...(page.isError && isDeniedLabelQueryError(page.error) ? { denied: true as boolean } : {}),
     /** True specifically when a continuation (`fetchNextPage`) failed, vs an initial/refresh failure. */
     loadMoreFailed: page.isFetchNextPageError,
     hasMore: !page.isPlaceholderData && page.hasNextPage,

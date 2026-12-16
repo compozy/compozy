@@ -230,11 +230,9 @@ function SingleProfileLabelSectionsBody({
     );
   }
 
-  const headDenied =
-    view.catalog === undefined &&
-    needsBucketHead &&
-    bucketHead.isError &&
-    isDeniedLabelQueryError(bucketHead.error);
+  const headDenied = view.catalog
+    ? Boolean(view.catalog.denied)
+    : needsBucketHead && bucketHead.isError && isDeniedLabelQueryError(bucketHead.error);
   if (headDenied) {
     return (
       <div className={containerClass}>
@@ -266,7 +264,9 @@ function SingleProfileLabelSectionsBody({
     !view.labelCompiled?.impossible &&
     headActive &&
     missingAxis &&
-    typeof missingAxisTotal !== "number";
+    (typeof missingAxisTotal !== "number" ||
+      !Number.isSafeInteger(missingAxisTotal) ||
+      missingAxisTotal < 0);
   const headFailed =
     (view.catalog ? view.catalog.failed : needsBucketHead && bucketHead.isError) ||
     headInvalidBuckets ||

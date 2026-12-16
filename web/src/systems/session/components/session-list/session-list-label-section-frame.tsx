@@ -66,17 +66,17 @@ export function SessionListLabelSectionFrame({
   const hasMultiIssues = partialTotal || (unavailableSpecKeys?.size ?? 0) > 0;
   const displayCount = isOfflineBucket
     ? undefined
-    : collapsed
-      ? bucket.count
-      : hasMultiIssues
-        ? labelBucketEffectiveCount(bucket, unavailableSpecKeys, healthyTotal)
+    : hasMultiIssues
+      ? labelBucketEffectiveCount(bucket, unavailableSpecKeys, collapsed ? undefined : healthyTotal)
+      : collapsed
+        ? bucket.count
         : !catalog.loading && !catalog.failed && catalog.total !== undefined
           ? catalog.total
           : bucket.count;
   const ariaLabel = formatLabelBucketAriaLabel(
     bucket,
     displayCount,
-    !collapsed && hasMultiIssues && displayCount !== undefined
+    hasMultiIssues && displayCount !== undefined
   );
   const sectionPrefix = `${testIdPrefix}-label-section-${bucket.testIdSuffix}`;
   const uncountedNames = [
@@ -120,6 +120,10 @@ export function SessionListLabelSectionFrame({
         <div className="flex flex-col gap-0.5 pl-1">
           {catalog.loading && catalog.sessions.length === 0 ? (
             <SessionListSkeleton />
+          ) : catalog.denied && catalog.sessions.length === 0 && !hasProfileDenials ? (
+            <SessionListComputerNote icon={Ban} testId={`${sectionPrefix}-denied`} tone="warning">
+              Access to sessions in this section was denied.
+            </SessionListComputerNote>
           ) : catalog.failed &&
             catalog.sessions.length === 0 &&
             !hasProfileDenials &&
