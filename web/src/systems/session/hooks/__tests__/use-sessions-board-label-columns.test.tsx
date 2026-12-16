@@ -12,11 +12,12 @@ import { act, render, renderHook, screen, waitFor } from "@testing-library/react
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import {
   LOCAL_COMPUTER,
   makeComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
+import type { DataScope } from "@/systems/workspace";
 import { primaryWorkspaceFixture } from "@/systems/workspace/mocks/fixtures";
 
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
@@ -917,5 +918,277 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
     expect(patchCalls).toHaveLength(0);
     expect(result.current.remoteCreate).toBeNull();
     expect(result.current.pendingCardId).toBeNull();
+  });
+
+  it("Should permanently invalidate Create and move when target leaves effective workspace scope or unmounts while tolerating equivalent scope rerenders", async () => {
+    const peerNormalOnly: SessionLabelSourceCatalog = {
+      computerId: "cmp_peer",
+      computerName: "peer-box",
+      profileId: "work",
+      profileName: "work",
+      revision: "c5",
+      status: "ok",
+      canManage: true,
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c5",
+      groups: [
+        { id: "pw-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "pw-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "pw-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, computerId) => {
+      if (computerId === "cmp_peer") {
+        return makePage([], {
+          label_catalog_revision: "c5",
+          label_buckets: [
+            { label_id: "pw-normal", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([], {
+        label_catalog_revision: "c3",
+        label_buckets: [
+          { label_id: "ll-urgent", total: 0 },
+          { label_id: "ll-high", total: 1 },
+          { label_id: null, total: 0 },
+        ],
+        page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+      });
+    });
+
+    const peerCard = {
+      ...primarySessionFixture,
+      id: "sess-peer-scope",
+      name: "Scoped Peer Session",
+      workspace_id: "ws-peer-a",
+      computerId: "cmp_peer",
+      profile_name: "work",
+      label_root_id: "sess-peer-scope",
+      label_revision: "r2",
+      session_labels: [peerNormalOnly.labels[0]!],
+    };
+
+    const createCalls: string[] = [];
+    const patchCalls: string[] = [];
+    let handleCreate: () => Promise<Response> = async () => jsonResponse({}, 500);
+    let handlePatch: () => Promise<Response> = async () =>
+      jsonResponse({
+        root_id: "sess-peer-scope",
+        revision: "r3",
+        catalog_revision: "c6",
+        label_ids: ["pw-high-scope"],
+      });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "POST" && url.includes("/api/session-labels/edits")) {
+          createCalls.push(url);
+          return handleCreate();
+        }
+        if (method === "PATCH" && url.includes("/sessions/sess-peer-scope/labels")) {
+          patchCalls.push(url);
+          return handlePatch();
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const sources = makeLabelSources([LOCAL_DEFAULT_PRIO, peerNormalOnly]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const initialProps: {
+      scope: DataScope;
+      matched: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+    } = {
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    };
+
+    const { result, rerender, unmount } = renderHook(
+      ({ scope, matched }) =>
+        useSessionsBoardLabelColumns({
+          scope,
+          lens: { profile: "default" },
+          computerId: LOCAL_COMPUTER_ID,
+          together: true,
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: LOCAL_GROUP_REF },
+          labelSources: sources,
+          baseFilters: {},
+          matchedWorkspaceIdsByComputer: matched,
+          offline: false,
+          canOperate: true,
+        }),
+      { wrapper: wrap(client), initialProps }
+    );
+
+    const highCol = result.current.columns.find(c => c.label === "High")!;
+    const plan = result.current.planFor(peerCard, highCol);
+    expect(plan.kind).toBe("remote_create");
+
+    // 1. Equivalent scope rerenders (fresh object + Map containing same workspace) must NOT cancel
+    // a pending dialog OR an in-flight create+PATCH.
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    expect(result.current.remoteCreate?.workspaceId).toBe("ws-peer-a");
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    });
+    expect(result.current.remoteCreate?.workspaceId).toBe("ws-peer-a");
+
+    let resolveEquivalentCreate!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveEquivalentCreate = resolve;
+      });
+    let confirmPromise!: Promise<void>;
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    });
+    resolveEquivalentCreate(
+      jsonResponse({
+        revision: "c6",
+        label: {
+          id: "pw-high-scope",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
+    );
+    await act(async () => {
+      await confirmPromise;
+    });
+    expect(patchCalls).toHaveLength(1);
+    expect(result.current.remoteCreate).toBeNull();
+
+    // 2. Pending dialog clears immediately when switching to another project (same 2 profiles in Together)
+    // and never resurrects when switching back.
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    expect(result.current.remoteCreate).not.toBeNull();
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-b" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-b"]]]),
+    });
+    expect(result.current.remoteCreate).toBeNull();
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    });
+    expect(result.current.remoteCreate).toBeNull();
+
+    // 3. In-flight create: peer matchedWorkspaceIds drops to [] (emptyRemoteMatch), then restores
+    // before create settles -> permanently invalidated, zero PATCH.
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    let resolveEmptyMatchCreate!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveEmptyMatchCreate = resolve;
+      });
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(result.current.pendingCardId).toBe("sess-peer-scope");
+
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", []]]),
+    });
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    // Restore matched workspace before create resolves: must NOT resurrect or issue PATCH.
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    });
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    resolveEmptyMatchCreate(
+      jsonResponse({
+        revision: "c7",
+        label: {
+          id: "pw-high-empty-match",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
+    );
+    await act(async () => {
+      await confirmPromise;
+    });
+    expect(patchCalls).toHaveLength(0);
+
+    // 4. Owner unmount while create is in flight -> layout cleanup invalidates permanently -> zero PATCH.
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    let resolveUnmountCreate!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveUnmountCreate = resolve;
+      });
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+
+    unmount();
+
+    resolveUnmountCreate(
+      jsonResponse({
+        revision: "c8",
+        label: {
+          id: "pw-high-unmount",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
+    );
+    await confirmPromise;
+    expect(patchCalls).toHaveLength(0);
   });
 });

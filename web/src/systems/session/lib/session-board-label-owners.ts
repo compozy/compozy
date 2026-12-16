@@ -5,13 +5,16 @@ import {
   type ComputerId,
 } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
+import { USER_SCOPE_SELECTOR, type DataScope } from "@/systems/workspace";
 
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { useSessionRootLabelsMutation } from "../hooks/use-session-label-catalog";
-import type {
-  BoardLabelDropPlan,
-  SessionBoardLabelColumnIdentity,
+import {
+  planBoardLabelDrop,
+  type BoardLabelDropPlan,
+  type SessionBoardLabelColumnIdentity,
 } from "./session-board-label-columns";
+import { sessionComputerOf } from "./session-row-ref";
 import {
   reconcileRemoteCreateRetry,
   resolveBoardSourceBucketId,
@@ -171,19 +174,70 @@ export function resolveBoardLabelFacet(options: {
 }
 
 /**
- * Verifies live authorization and online availability for the owner targeted by a Kanban
- * `Create and move` confirmation dialog (initial confirmation, retry, and async transitions).
+ * True while the target card's workspace remains inside the active Kanban scope (including
+ * remote project `matchedWorkspaceIdsByComputer` so `emptyRemoteMatch` / project switches
+ * invalidate pending or in-flight `Create and move` transitions immediately).
+ */
+export function isRemoteCreateWorkspaceInScope(options: {
+  computerId: ComputerId;
+  workspaceId: string;
+  scope: DataScope | null;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+}): boolean {
+  const { computerId, workspaceId, scope, matchedWorkspaceIdsByComputer } = options;
+  if (!scope) return false;
+  if (scope.kind === "all") return true;
+  const targetWorkspace = workspaceId.trim();
+  if (scope.kind === "user") {
+    return targetWorkspace === "" || targetWorkspace === USER_SCOPE_SELECTOR;
+  }
+  if (!targetWorkspace) return false;
+  const normalized = normalizeComputerId(computerId);
+  if (isRemoteComputerId(normalized)) {
+    const matched = matchedWorkspaceIdsByComputer?.get(normalized);
+    if (matched !== undefined) return matched.includes(targetWorkspace);
+    if (matchedWorkspaceIdsByComputer !== undefined) return false;
+  }
+  return targetWorkspace === scope.workspaceId;
+}
+
+/**
+ * Verifies live authorization, workspace scope membership, and online availability for the owner
+ * targeted by a Kanban `Create and move` confirmation dialog (initial, retry, and async steps).
  */
 export function isRemoteCreateOwnerAccessible(options: {
   plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
+  workspaceId: string;
+  scope: DataScope | null;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
   labelSources: SessionLabelSourcesModel;
   activeSources: readonly SessionLabelSourceCatalog[];
   headStatusBySource: ReadonlyMap<string, HeadBucketStatus>;
   offline: boolean;
   canOperate: boolean;
 }): boolean {
-  const { plan, labelSources, activeSources, headStatusBySource, offline, canOperate } = options;
+  const {
+    plan,
+    workspaceId,
+    scope,
+    matchedWorkspaceIdsByComputer,
+    labelSources,
+    activeSources,
+    headStatusBySource,
+    offline,
+    canOperate,
+  } = options;
   if (offline || !canOperate) return false;
+  if (
+    !isRemoteCreateWorkspaceInScope({
+      computerId: plan.computerId,
+      workspaceId,
+      scope,
+      matchedWorkspaceIdsByComputer,
+    })
+  ) {
+    return false;
+  }
   const ownerSk = sourceCatalogKey(plan.computerId, plan.profileId);
   const catalog = labelSources.bySourceKey.get(ownerSk);
   if (!catalog || catalog.status !== "ok" || catalog.canManage === false) return false;
@@ -205,7 +259,10 @@ export async function runRemoteCreateConfirmation(options: {
   columns: readonly SessionBoardLabelColumnIdentity[];
   mutations: ReturnType<typeof useSessionRootLabelsMutation>;
   isStillCurrent: () => boolean;
-  isOwnerStillAccessible: (plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>) => boolean;
+  isOwnerStillAccessible: (
+    plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>,
+    workspaceId: string
+  ) => boolean;
   refetchComputer: (computerId: ComputerId, includeCatalogs?: boolean) => Promise<void>;
   updateUi: (patch: Partial<BoardOwnerUiState>) => void;
   setRemoteCreate: (
@@ -239,7 +296,7 @@ export async function runRemoteCreateConfirmation(options: {
   } = options;
   const { card, rootId, workspaceId, plan, createdLabelId, createdCatalogRevision } =
     activeRemoteCreate;
-  const canContinue = () => isStillCurrent() && isOwnerStillAccessible(plan);
+  const canContinue = () => isStillCurrent() && isOwnerStillAccessible(plan, workspaceId);
   if (!canContinue()) {
     if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
     return;
@@ -357,4 +414,51 @@ export async function runRemoteCreateConfirmation(options: {
   } finally {
     if (isStillCurrent()) updateUi({ pendingCardId: null });
   }
+}
+
+/** Plans a Kanban label-column drop for one card using its live resolved owner catalog. */
+export function planBoardLabelDropForCard(options: {
+  card: SessionPayload;
+  column: SessionBoardLabelColumnIdentity;
+  normalizedComputer: ComputerId;
+  bandComputerId?: ComputerId;
+  facet: SharedLabelFacet | undefined;
+  activeSources: readonly SessionLabelSourceCatalog[];
+  labelSources: SessionLabelSourcesModel;
+  offline: boolean;
+  canOperate: boolean;
+}): BoardLabelDropPlan {
+  const {
+    card,
+    column,
+    normalizedComputer,
+    bandComputerId,
+    facet,
+    activeSources,
+    labelSources,
+    offline,
+    canOperate,
+  } = options;
+  if (!facet) return { kind: "noop" };
+  const cardComputer = sessionComputerOf(card, normalizedComputer);
+  const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
+  if (!cardProfile) {
+    return { kind: "refuse", reason: "Session profile owner is unavailable." };
+  }
+  const cardSk = sourceCatalogKey(cardComputer, cardProfile);
+  const cardCatalog = labelSources.bySourceKey.get(cardSk);
+  const inScope = activeSources.some(
+    src => sourceCatalogKey(src.computerId, src.profileId) === cardSk
+  );
+  return planBoardLabelDrop({
+    card,
+    cardComputerId: cardComputer,
+    cardProfileId: cardProfile,
+    sourceCatalog: inScope ? cardCatalog : undefined,
+    destinationGroupFacet: facet,
+    targetColumn: column,
+    targetBandComputerId: bandComputerId,
+    offline: offline || cardCatalog?.status === "offline",
+    canOperate: canOperate && cardCatalog?.canManage !== false,
+  });
 }
