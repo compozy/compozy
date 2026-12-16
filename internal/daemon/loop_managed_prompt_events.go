@@ -2,14 +2,15 @@ package daemon
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
-	eventspkg "github.com/compozy/compozy/internal/events"
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -34,17 +35,15 @@ func readManagedGoalPromptOutput(
 	firstSequence := int64(0)
 	terminalSequence := int64(0)
 	for _, event := range events {
-		if event.TurnID != entry.PromptID ||
-			event.Sequence <= 0 ||
-			(previousSequence > 0 && event.Sequence <= previousSequence) {
+		if !isOrderedManagedGoalEvent(event, entry.PromptID, previousSequence) {
 			return "", nil, fmt.Errorf("%w: managed Goal event correlation changed", looppkg.ErrTransitionConflict)
 		}
 		previousSequence = event.Sequence
-		agentEvent, decodeErr := transcript.UnmarshalAgentEvent(event.Content)
+		agentEvent, included, decodeErr := session.DecodeManagedInputProofEvent(event)
 		if decodeErr != nil {
 			return "", nil, fmt.Errorf("daemon: decode managed Goal prompt event %d: %w", event.Sequence, decodeErr)
 		}
-		if isManagedGoalProofAuxiliaryEvent(agentEvent.Type) {
+		if !included {
 			continue
 		}
 		if terminalCount > 0 {
@@ -52,7 +51,7 @@ func readManagedGoalPromptOutput(
 				continue
 			}
 			return "", nil, fmt.Errorf("%w: managed Goal terminal event is not final: %s at sequence %d",
-				looppkg.ErrTransitionConflict, agentEvent.Type, event.Sequence)
+				looppkg.ErrTransitionConflict, cmp.Or(agentEvent.Type, event.Type), event.Sequence)
 		}
 		if firstSequence == 0 {
 			firstSequence = event.Sequence
@@ -78,6 +77,11 @@ func readManagedGoalPromptOutput(
 	return text.String(), structured, nil
 }
 
+func isOrderedManagedGoalEvent(event store.SessionEvent, promptID string, previousSequence int64) bool {
+	return event.TurnID == promptID && event.Sequence > 0 &&
+		(previousSequence == 0 || event.Sequence > previousSequence)
+}
+
 func isManagedGoalTerminalEvent(eventType string) bool {
 	return eventType == acp.EventTypeDone || eventType == acp.EventTypeError
 }
@@ -85,13 +89,6 @@ func isManagedGoalTerminalEvent(eventType string) bool {
 func isManagedGoalTrailingMetadata(eventType string) bool {
 	return eventType == acp.EventTypeUsage || eventType == acp.EventTypeSystem ||
 		eventType == acp.EventTypeAvailableCommands
-}
-
-func isManagedGoalProofAuxiliaryEvent(eventType string) bool {
-	return eventType == eventspkg.TranscriptMarkerCreated || eventType == eventspkg.TranscriptMarkerRedacted ||
-		eventType == eventspkg.SessionTurnQuiesced ||
-		eventType == eventspkg.SessionCompactionFired ||
-		eventType == "session.compaction.requested"
 }
 
 func readManagedGoalCompaction(
