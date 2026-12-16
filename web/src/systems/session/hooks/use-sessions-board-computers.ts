@@ -22,6 +22,7 @@ import {
   type SessionsBoardLabelLaneRead,
 } from "../lib/session-board-label-status";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
+import { resolveTogetherWorkspaceMatchState } from "../lib/session-together-frontier";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import {
   sessionBoardSort,
@@ -397,11 +398,22 @@ export function useSessionsBoardComputers(options: {
     matchedWorkspaceIdsByComputer: isLocalOnlyScope
       ? new Map()
       : scopedRemoteSource
-        ? new Map([[scopedRemoteSource.key, scopedRemoteSource.matchedWorkspaceIds ?? undefined]])
+        ? new Map([
+            [
+              scopedRemoteSource.key,
+              scope?.kind === "project" &&
+              resolveTogetherWorkspaceMatchState(scopedRemoteSource, true) === "pending"
+                ? undefined
+                : (scopedRemoteSource.matchedWorkspaceIds ?? undefined),
+            ],
+          ])
         : new Map(
             sourcesResult.sources.map(source => [
               source.key,
-              source.matchedWorkspaceIds ?? undefined,
+              scope?.kind === "project" &&
+              resolveTogetherWorkspaceMatchState(source, true) === "pending"
+                ? undefined
+                : (source.matchedWorkspaceIds ?? undefined),
             ])
           ),
   };

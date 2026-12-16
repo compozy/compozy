@@ -86,7 +86,9 @@ export function useBoardLabelGatedHeadRecovery(options: {
     (queryHash: string, data: SessionCatalogPageResponse | undefined) => {
       const matches = headsByHash.get(queryHash);
       if (!matches || !data) return;
+      const gateStore = getLabeledCatalogGateStore(queryClient);
       for (const match of matches) {
+        if (gateStore?.getForFilters(match.filters, match.computerId)?.kind === "denied") continue;
         if (!isValidSessionCatalogPageLabelContract(match.filters, data)) continue;
         onNetworkSuccess(match, data);
       }

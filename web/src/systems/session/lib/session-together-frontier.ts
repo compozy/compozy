@@ -73,12 +73,24 @@ export function isLabelConstrainedTogetherRead(options: {
   );
 }
 
+/**
+ * Three-value project-scope workspace match state for a remote computer (`#489`, `#494`):
+ * - `"pending"`: initial workspace discovery has not settled yet -> hold label-constrained merge
+ *   and do not enable remote session reads before matched IDs are known.
+ * - `"confirmed_empty"`: workspaces settled with zero `repository_key` matches -> exclude this
+ *   source immediately and ignore any other pending queries on it (profiles, definitions, catalog).
+ * - `"matched"`: non-project scope, local computer, or settled remote with `>= 1` matched workspace.
+ */
+export type TogetherWorkspaceMatchState = "pending" | "matched" | "confirmed_empty";
+
 export interface TogetherDiscoverySourceLike {
   key: ComputerId;
   isLocal: boolean;
   read: ComputerRead;
   profilesStatus?: "ok" | "loading" | "error" | "forbidden";
   workspacesLoading?: boolean;
+  workspacesError?: boolean;
+  matchedWorkspaceIds?: readonly string[] | null;
 }
 
 export interface TogetherDiscoveryCatalogLike {
@@ -88,10 +100,37 @@ export interface TogetherDiscoveryCatalogLike {
 }
 
 /**
+ * Classifies one source's project-scope workspace match state into `"pending"`, `"matched"`, or
+ * `"confirmed_empty"` (`#489`, `#494`).
+ */
+export function resolveTogetherWorkspaceMatchState(
+  source: Pick<
+    TogetherDiscoverySourceLike,
+    "isLocal" | "read" | "workspacesLoading" | "workspacesError" | "matchedWorkspaceIds"
+  >,
+  projectScoped: boolean
+): TogetherWorkspaceMatchState {
+  if (!projectScoped || source.isLocal) return "matched";
+  if (source.workspacesLoading) return "pending";
+  if (source.matchedWorkspaceIds && source.matchedWorkspaceIds.length > 0) return "matched";
+  if (source.read === "connecting") return "pending";
+  if (
+    source.matchedWorkspaceIds !== undefined &&
+    source.matchedWorkspaceIds !== null &&
+    source.matchedWorkspaceIds.length === 0 &&
+    !source.workspacesError
+  ) {
+    return "confirmed_empty";
+  }
+  return "pending";
+}
+
+/**
  * Returns `true` when any in-scope online source still has pending discovery (initial facets /
  * `read === "connecting"`, profiles discovery, project workspace discovery, or a `"loading"`
  * label catalog), meaning its frontier is unknown and label-constrained Together merges must wait
- * (`#462`, `#463`, `_spec.md:224`).
+ * (`#462`, `#463`, `#489`, `#494`, `_spec.md:224`). Sources with `"confirmed_empty"` workspace
+ * match are excluded immediately and their irrelevant pending queries never hold local rows.
  */
 export function hasPendingTogetherDiscovery(options: {
   sources: readonly TogetherDiscoverySourceLike[];
@@ -103,23 +142,26 @@ export function hasPendingTogetherDiscovery(options: {
   const concreteLocalProfile =
     localLens && "profile" in localLens && localLens.profile ? localLens.profile : null;
   return sources.some(src => {
+    const online = src.read === "ok" || src.read === "connecting";
+    if (!online) return false;
+    const matchState = resolveTogetherWorkspaceMatchState(src, projectScoped);
+    if (matchState === "confirmed_empty") return false;
     const discoveryPending =
+      matchState === "pending" ||
       src.read === "connecting" ||
-      (src.read === "ok" &&
-        (src.profilesStatus === "loading" ||
-          (projectScoped && Boolean(src.workspacesLoading)) ||
-          Boolean(
-            labelCatalogs?.some(
-              cat =>
-                cat.computerId === src.key &&
-                (!src.isLocal ||
-                  concreteLocalProfile === null ||
-                  cat.profileId === concreteLocalProfile) &&
-                cat.status === "loading"
-            )
-          )));
+      src.profilesStatus === "loading" ||
+      Boolean(
+        labelCatalogs?.some(
+          cat =>
+            cat.computerId === src.key &&
+            (!src.isLocal ||
+              concreteLocalProfile === null ||
+              cat.profileId === concreteLocalProfile) &&
+            cat.status === "loading"
+        )
+      );
     return !isTogetherSourceFrontierKnown({
-      online: src.read === "ok" || src.read === "connecting",
+      online,
       failed: false,
       discoveryPending,
       hasSettledHead: !discoveryPending,
