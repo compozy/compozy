@@ -1897,7 +1897,10 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
           bucket: {
             key: "none",
             isMissing: true,
-            labelIdBySource: new Map([[sourceCatalogKey("local", "default"), null]]),
+            labelIdBySource: new Map([
+              [sourceCatalogKey("local", "default"), null],
+              [sourceCatalogKey("cmp_peer", "default"), null],
+            ]),
           },
           enabled: true,
         }),

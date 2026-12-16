@@ -64,6 +64,8 @@ export interface SessionsBoardStatusLabelLanesModel {
   facet: ReturnType<typeof resolveBoardLabelFacet>;
   lanes: BoardStatusLabelLane[];
   laneSources: ComputerSessionsSource[];
+  /** Label sources restricted to settled healthy discovery heads (excludes loading/failed/denied). */
+  laneLabelSources: SessionLabelSourcesModel;
   loading: boolean;
   sourceStatus: ReturnType<typeof boardSourceStatusSummary>;
   headFailedSources: SessionLabelSourceCatalog[];
@@ -170,6 +172,7 @@ export function useSessionsBoardStatusLabelLanes({
 
   const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
   const missingAxisTotals = new Map<string, number>();
+  const healthySourceKeys = new Set<string>();
   const headFailedSources: SessionLabelSourceCatalog[] = [];
   const headDeniedSources: SessionLabelSourceCatalog[] = [];
   const retryableHeadIndices: number[] = [];
@@ -179,6 +182,7 @@ export function useSessionsBoardStatusLabelLanes({
   headSpecs.forEach((spec, index) => {
     if (spec.emptyRemoteMatch || spec.compiled.impossible) {
       settledHealthyHeads += 1;
+      healthySourceKeys.add(spec.sk);
       if (spec.compiled.missingGroupingAxis) missingAxisTotals.set(spec.sk, 0);
       else sourceBuckets.set(spec.sk, []);
       return;
@@ -228,6 +232,7 @@ export function useSessionsBoardStatusLabelLanes({
       return;
     }
     settledHealthyHeads += 1;
+    healthySourceKeys.add(spec.sk);
     if (spec.compiled.missingGroupingAxis) {
       missingAxisTotals.set(spec.sk, query.data.page.total!);
     } else if (query.data.label_buckets !== undefined) {
@@ -268,12 +273,29 @@ export function useSessionsBoardStatusLabelLanes({
         })
       : undefined;
 
+  const eligibleActiveSources = isOffline
+    ? activeSources
+    : activeSources.filter(src => {
+        const sourceKey = sourceCatalogKey(src.computerId, src.profileId);
+        return src.status === "ok" && healthySourceKeys.has(sourceKey);
+      });
+
+  const laneLabelSources: SessionLabelSourcesModel = isOffline
+    ? labelSources
+    : {
+        ...labelSources,
+        sources: eligibleActiveSources,
+        bySourceKey: new Map(
+          eligibleActiveSources.map(src => [sourceCatalogKey(src.computerId, src.profileId), src])
+        ),
+      };
+
   const lanes = groupRef
     ? buildBoardStatusLabelLanes({
         groupRef,
         facet,
         sharedFacet,
-        activeSources,
+        activeSources: eligibleActiveSources,
         sourceBuckets,
         missingAxisTotals,
         multiSource,
@@ -282,7 +304,7 @@ export function useSessionsBoardStatusLabelLanes({
     : [];
 
   const laneSources = buildBoardStatusLaneSources({
-    activeSources,
+    activeSources: eligibleActiveSources,
     bandSource,
     matchedWorkspaceIdsByComputer,
     writableComputers,
@@ -323,6 +345,7 @@ export function useSessionsBoardStatusLabelLanes({
     facet,
     lanes,
     laneSources,
+    laneLabelSources,
     loading,
     sourceStatus,
     headFailedSources,

@@ -274,14 +274,25 @@ export function useTogetherBoardColumns(options: {
     options;
   const queryClient = useContext(QueryClientContext);
   const answered =
-    enabled && scope !== null
+    scope !== null
       ? sources.filter(source => source.read === "ok" || source.read === "offline")
       : [];
+  const labelViewKey = labelView
+    ? [
+        labelView.include,
+        labelView.exclude,
+        labelView.withoutGroups,
+        labelView.unlabeled,
+        labelView.groupBy,
+        labelView.columnGroup,
+        labelView.sortGroup,
+      ]
+    : null;
   const resetKey = JSON.stringify([
     scope,
     shared,
     localLens,
-    labelView,
+    labelViewKey,
     bucket ? [bucket.key, bucket.isMissing, [...bucket.labelIdBySource.entries()]] : null,
     answered.map(s => [s.key, s.read, s.matchedWorkspaceIds]),
     labelSources?.sources.map(
@@ -319,13 +330,17 @@ export function useTogetherBoardColumns(options: {
   });
 
   const reconciled = reconcileBoardLabelPagingFailures({
-    slots: slots.map(slot => ({
-      key: `${slot.columnId}:${slot.specKey ?? slot.source.key}`,
-      cursor: slot.cursor,
-      filters: slot.filters,
-      active: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
-      labelConstrained: isLabelConstrainedBoardFilters(slot.filters),
-    })),
+    slots: slots.map(slot => {
+      const eligible = slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null;
+      return {
+        key: `${slot.columnId}:${slot.specKey ?? slot.source.key}`,
+        cursor: slot.cursor,
+        filters: slot.filters,
+        active: enabled && eligible,
+        paused: !enabled && eligible,
+        labelConstrained: isLabelConstrainedBoardFilters(slot.filters),
+      };
+    }),
     queries: queries.map(q => ({
       data: q.data,
       isError: q.isError,
