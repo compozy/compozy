@@ -17,6 +17,7 @@ vi.mock("../../adapters/session-catalog-api", () => ({
 }));
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { ScopedComputerBoardFailureStrip } from "@/systems/computers";
 import {
   LOCAL_COMPUTER,
   makeComputerFixture,
@@ -46,6 +47,7 @@ import {
   hasPendingTogetherDiscovery,
   resolveTogetherWorkspaceMatchState,
 } from "../../lib/session-together-frontier";
+import { resolveTogetherBoardFailures } from "../use-sessions-board-computers";
 import { useBoardLabelColumnPaneData } from "../use-sessions-board-label-column-pane";
 import { useSessionsBoardStatusLane, useTogetherBoardColumns } from "../use-together-board-columns";
 import { SessionsBoardLabelColumns } from "../../components/session-board/sessions-board-label-columns";
@@ -5642,6 +5644,239 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     });
     shelfHook.unmount();
     shelfQc.clear();
+  });
+
+  it("excludes denied remote sources from unlabeled Status and Later totals and renders a denial notice without Retry (#540)", async () => {
+    const localSrc = makeSource({
+      key: LOCAL_COMPUTER_ID,
+      isLocal: true,
+      name: "This computer",
+      read: "ok",
+      laterCount: 0,
+      facets: {
+        facets: {
+          all: 10,
+          working: 10,
+          needs_you: 0,
+          board: { needs_you: 0, working: 10, waiting: 0, in_review: 0, done: 0 },
+        },
+        later: 0,
+      } as ComputerSessionsSource["facets"],
+    });
+    const peerFacets = {
+      facets: {
+        all: 5,
+        working: 5,
+        needs_you: 0,
+        board: { needs_you: 0, working: 5, waiting: 0, in_review: 0, done: 0 },
+      },
+      later: 7,
+    } as ComputerSessionsSource["facets"];
+    const peerSrc = makeSource({
+      key: "cmp_peer_totals",
+      isLocal: false,
+      name: "Peer",
+      read: "ok",
+      laterCount: 7,
+      facets: peerFacets,
+    });
+    const peerOfflineSrc = makeSource({
+      key: "cmp_peer_totals",
+      isLocal: false,
+      name: "Peer",
+      read: "offline",
+      laterCount: 7,
+      facets: peerFacets,
+    });
+    const localWorkingRow = {
+      ...makeSession("local-working-540", "2026-12-15T10:00:00Z"),
+      board_column: "working" as const,
+    };
+    const peerWorkingRow = {
+      ...makeSession("peer-working-540", "2026-12-15T12:00:00Z"),
+      board_column: "working" as const,
+    };
+    const peerLaterRow = {
+      ...makeSession("peer-later-540", "2026-12-15T11:00:00Z"),
+      board_column: "waiting" as const,
+    };
+
+    let peerMode: "ok" | "403" | "503" = "ok";
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const f = filters ?? {};
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid !== LOCAL_COMPUTER_ID && peerMode === "403") {
+        throw new SessionApiError("forbidden", 403, "remote_scope_denied");
+      }
+      if (cid !== LOCAL_COMPUTER_ID && peerMode === "503") {
+        throw new SessionApiError("unavailable", 503, "unavailable");
+      }
+      if (f.later === "only") {
+        if (cid === LOCAL_COMPUTER_ID) {
+          return {
+            sessions: [],
+            ancestors: [],
+            page: { has_more: false, limit: 10, total: 0 },
+          };
+        }
+        return {
+          sessions: [peerLaterRow],
+          ancestors: [],
+          page: { has_more: false, limit: 10, total: 7 },
+        };
+      }
+      if (f.board_column?.[0] === "working") {
+        if (cid === LOCAL_COMPUTER_ID) {
+          return {
+            sessions: [localWorkingRow],
+            ancestors: [],
+            page: { has_more: false, limit: 10, total: 10 },
+          };
+        }
+        return {
+          sessions: [peerWorkingRow],
+          ancestors: [],
+          page: { has_more: false, limit: 10, total: 5 },
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, limit: 10, total: 0 },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const hook = renderHook(
+      ({ sources }: { sources: ComputerSessionsSource[] }) => ({
+        status: useTogetherBoardColumns({
+          sources,
+          scope: { kind: "all" },
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+        }),
+        later: useMultiComputerBoardShelf(
+          sources,
+          { kind: "all" },
+          { sort: "last_activity" },
+          { profile: "default" },
+          "later",
+          true
+        ),
+      }),
+      { initialProps: { sources: [localSrc, peerSrc] }, wrapper: wrap(qc) }
+    );
+
+    // 1. Authorized baseline: Status Working sums 10 + 5 = 15, Later sums 0 + 7 = 7.
+    await waitFor(() => {
+      const working = hook.result.current.status.columns?.find(c => c.id === "working");
+      expect(working?.count).toBe(15);
+      expect(working?.sessions.map(s => s.id)).toEqual(["peer-working-540", "local-working-540"]);
+      expect(hook.result.current.later?.count).toBe(7);
+      expect(hook.result.current.later?.sessions.map(s => s.id)).toEqual(["peer-later-540"]);
+      expect(hook.result.current.status.deniedSpecs.size).toBe(0);
+    });
+
+    // 2. Deny /api/sessions on remote (403) while registry and facets remain ok:
+    //    Working must drop to 10, Later must drop to 0, no Retry failure, deniedSpecs marks peer.
+    peerMode = "403";
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => {
+      const working = hook.result.current.status.columns?.find(c => c.id === "working");
+      expect(working?.count).toBe(10);
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-working-540"]);
+      expect(working?.failure).toBeNull();
+      expect(hook.result.current.status.deniedSpecs.has("cmp_peer_totals")).toBe(true);
+      expect(hook.result.current.later?.count).toBe(0);
+      expect(hook.result.current.later?.sessions).toEqual([]);
+      expect(hook.result.current.later?.failure).toBeNull();
+      expect(hook.result.current.later?.deniedSpecs?.has("cmp_peer_totals")).toBe(true);
+    });
+
+    // 3. Subsequent 503 must NOT re-add stale facet totals (5 or 7) or surface Retry.
+    peerMode = "503";
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => {
+      const working = hook.result.current.status.columns?.find(c => c.id === "working");
+      expect(working?.count).toBe(10);
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-working-540"]);
+      expect(working?.failure).toBeNull();
+      expect(hook.result.current.status.deniedSpecs.has("cmp_peer_totals")).toBe(true);
+      expect(hook.result.current.later?.count).toBe(0);
+      expect(hook.result.current.later?.sessions).toEqual([]);
+      expect(hook.result.current.later?.failure).toBeNull();
+      expect(hook.result.current.later?.deniedSpecs?.has("cmp_peer_totals")).toBe(true);
+    });
+
+    // 4. Offline fallback after 403 must also keep remote facet/later totals excluded.
+    hook.rerender({ sources: [localSrc, peerOfflineSrc] });
+    await waitFor(() => {
+      const working = hook.result.current.status.columns?.find(c => c.id === "working");
+      expect(working?.count).toBe(10);
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-working-540"]);
+      expect(hook.result.current.later?.count).toBe(0);
+      expect(hook.result.current.later?.sessions).toEqual([]);
+    });
+
+    // 5. Board unavailability strip receives denied peer from resolveTogetherBoardFailures
+    //    (without Retry) while transient read:"failed" sources keep Retry.
+    const transientSrc = makeSource({
+      key: "cmp_peer_transient",
+      isLocal: false,
+      name: "Transient",
+      read: "failed",
+    });
+    const boardFailures = resolveTogetherBoardFailures({
+      together: true,
+      sources: [localSrc, peerSrc, transientSrc],
+      deniedSpecSets: [
+        hook.result.current.status.deniedSpecs,
+        hook.result.current.later?.deniedSpecs,
+      ],
+    });
+    expect(boardFailures.map(f => ({ id: f.id, denied: Boolean(f.denied) }))).toEqual([
+      { id: "cmp_peer_totals", denied: true },
+      { id: "cmp_peer_transient", denied: false },
+    ]);
+    const strip = render(
+      <UIProvider>
+        <ScopedComputerBoardFailureStrip failures={boardFailures} />
+      </UIProvider>
+    );
+    const deniedRow = screen.getByTestId("computer-load-denied-cmp_peer_totals");
+    expect(deniedRow).toHaveAttribute("role", "status");
+    expect(deniedRow).toHaveTextContent("Access denied for Peer");
+    expect(deniedRow.querySelector("button")).toBeNull();
+    const transientRow = screen.getByTestId("computer-load-error-cmp_peer_transient");
+    expect(transientRow).toHaveAttribute("role", "alert");
+    expect(transientRow).toHaveTextContent("Couldn't load sessions from Transient");
+    expect(transientRow.querySelector("button")).toHaveTextContent("Retry");
+    strip.unmount();
+
+    // 6. Authorized 200 restores full totals (Working = 15, Later = 7) and clears deniedSpecs.
+    peerMode = "ok";
+    hook.rerender({ sources: [localSrc, peerSrc] });
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => {
+      const working = hook.result.current.status.columns?.find(c => c.id === "working");
+      expect(working?.count).toBe(15);
+      expect(working?.sessions.map(s => s.id)).toEqual(["peer-working-540", "local-working-540"]);
+      expect(hook.result.current.status.deniedSpecs.has("cmp_peer_totals")).toBe(false);
+      expect(hook.result.current.later?.count).toBe(7);
+      expect(hook.result.current.later?.sessions.map(s => s.id)).toEqual(["peer-later-540"]);
+      expect(hook.result.current.later?.deniedSpecs?.has("cmp_peer_totals")).toBe(false);
+    });
+
+    hook.unmount();
+    qc.clear();
   });
 
   it("distinguishes pending remote workspace discovery from confirmed-empty matches in project-scoped Together Label Columns, Status, and Shelves (#489, #494)", async () => {

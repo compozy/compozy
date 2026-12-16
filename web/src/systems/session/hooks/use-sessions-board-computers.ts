@@ -365,11 +365,14 @@ export function useSessionsBoardComputers(options: {
     labelSources: activeLabelSources,
   });
 
-  const failedComputers: ScopedComputerFailureItem[] = together
-    ? sourcesResult.sources.flatMap(source =>
-        source.read === "failed" ? [{ id: source.key, name: source.name, retry: source.retry }] : []
-      )
-    : [];
+  const failedComputers = resolveTogetherBoardFailures({
+    together,
+    sources: sourcesResult.sources,
+    deniedSpecSets:
+      !labelColumnsActive && !labelGroupByActive
+        ? [togetherBoard.deniedSpecs, multiArchiveRaw?.deniedSpecs, multiLaterRaw?.deniedSpecs]
+        : [],
+  });
 
   const workspaceNameOf = boardWorkspaceNameResolver(sourcesResult.sources, allProjects);
 
@@ -417,6 +420,30 @@ export function useSessionsBoardComputers(options: {
             ])
           ),
   };
+}
+
+export function resolveTogetherBoardFailures(options: {
+  together: boolean;
+  sources: readonly ComputerSessionsSource[];
+  deniedSpecSets: readonly (ReadonlySet<string> | undefined)[];
+}): ScopedComputerFailureItem[] {
+  if (!options.together) return [];
+  const deniedComputers = new Set<string>();
+  for (const specs of options.deniedSpecSets) {
+    if (!specs) continue;
+    for (const spec of specs) {
+      const sep = spec.indexOf("\u0000");
+      deniedComputers.add(sep >= 0 ? spec.slice(0, sep) : spec);
+    }
+  }
+  return options.sources.flatMap(source => {
+    if (deniedComputers.has(source.key)) {
+      return [{ id: source.key, name: source.name, retry: source.retry, denied: true }];
+    }
+    return source.read === "failed"
+      ? [{ id: source.key, name: source.name, retry: source.retry }]
+      : [];
+  });
 }
 
 function scopedRemoteBoardSource(
