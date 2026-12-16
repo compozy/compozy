@@ -87,13 +87,18 @@ describe("web E2E duration-weighted shard planner", () => {
     expect(reversed).toEqual(forward);
   });
 
-  it("Should record durations for every currently present spec file", () => {
+  it("Should record durations for every currently present spec file without stale entries", () => {
     const discovered = discoverWebE2ESpecFiles(e2eDir);
+    const discoveredBases = new Set(discovered.map(file => path.posix.basename(file)));
     const unrecorded = discovered.filter(file => {
       const base = path.posix.basename(file);
       return !(base in WEB_E2E_SPEC_DURATIONS_SECONDS);
     });
+    const stale = Object.keys(WEB_E2E_SPEC_DURATIONS_SECONDS).filter(
+      base => !discoveredBases.has(base)
+    );
     expect(unrecorded).toEqual([]);
+    expect(stale).toEqual([]);
   });
 
   it("Should reject malformed or out-of-range shard specifications", () => {

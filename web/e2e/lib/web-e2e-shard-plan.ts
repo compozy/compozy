@@ -21,10 +21,8 @@ export const DEFAULT_UNRECORDED_SPEC_SECONDS = 30;
 
 /**
  * Recorded per-spec wall durations (seconds) from CI run `49660252902`
- * (adjusted for the `os-shell.spec.ts` 6-way split and pyramid cleanups).
- * Entries for both consolidated Storybook specs (`storybook-web.spec.ts`,
- * `storybook-ui.spec.ts`) and their predecessors are kept so rebases across
- * sibling branches stay balanced without drift.
+ * (adjusted for the `os-shell.spec.ts` 6-way split, `#2317` Storybook
+ * consolidation, and pyramid cleanups).
  */
 export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = {
   "marketplace.spec.ts": 180,
@@ -39,13 +37,10 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "loops.spec.ts": 116,
   "terminal-agent.spec.ts": 101,
   "subagents.spec.ts": 92,
-  "storybook-bootstrap.spec.ts": 90,
-  "session-pinned-location.spec.ts": 90,
+  "storybook-web.spec.ts": 88,
   "os-shell-navigation.spec.ts": 85,
   "os-shell-palette-menubar.spec.ts": 85,
   "os-shell-tabs.spec.ts": 85,
-  "menubar-narrow-fit.spec.ts": 83,
-  "storybook-web.spec.ts": 83,
   "agents.spec.ts": 80,
   "os-shell-desktops-peers.spec.ts": 78,
   "os-shell-splits.spec.ts": 78,
@@ -81,13 +76,11 @@ export const WEB_E2E_SPEC_DURATIONS_SECONDS: Readonly<Record<string, number>> = 
   "vault.spec.ts": 13,
   "session-bulk-actions.spec.ts": 12,
   "tool-approval-grants.spec.ts": 11,
-  "packages-ui-storybook-overlays.spec.ts": 9,
   "session-transcript-whitespace.spec.ts": 8,
+  "storybook-ui.spec.ts": 8,
   "agent-categories.spec.ts": 7,
   "harness-smoke.spec.ts": 7,
   "settings-transport.spec.ts": 6,
-  "storybook-ui.spec.ts": 6,
-  "tool-call-row-glyph.spec.ts": 5,
   "os-shell-perf.spec.ts": 1,
 };
 
