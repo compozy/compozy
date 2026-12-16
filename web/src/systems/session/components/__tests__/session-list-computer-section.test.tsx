@@ -53,6 +53,7 @@ import {
 } from "../../hooks/use-computer-sessions-sources";
 import { useMultiComputerLabelFacets } from "../../hooks/use-multi-computer-label-facets";
 import { useSessionLabelSources } from "../../hooks/use-session-label-sources";
+import { useDeniedComputerSource } from "../../hooks/use-unlabeled-catalog-denial";
 import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import { useSessionListDnd } from "../../hooks/use-session-list-dnd";
 import { buildComputerPopulationFilters } from "../../lib/session-list-computer-filter";
@@ -1339,6 +1340,222 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       client.clear();
     } finally {
       fetchSpy.mockRestore();
+    }
+  });
+
+  it("Should veto Separate List and Kanban probes when registry drops sessions:operate after a 403, preserve q + workspace_ids on valid-scope probes, and keep denial visible without wider probing while project workspaces are pending (#639/#647)", async () => {
+    vi.useFakeTimers();
+    const peerId = "cmp_peer_639_probe";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const makeRegistry = (scopes: string[]) => ({
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "Peer639",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes,
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+    let currentRegistry = makeRegistry(["sessions:operate", "settings:write"]);
+    client.setQueryData(computersListOptions(true).queryKey, currentRegistry);
+
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    let resolvePeerWorkspaces: ((resp: Response) => void) | null = null;
+    const peerProbeUrls: URL[] = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      if (url.pathname === "/api/computers") {
+        return jsonResp(currentRegistry);
+      }
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({
+          workspaces: [{ id: "ws_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/workspaces`) {
+        return new Promise<Response>(resolve => {
+          resolvePeerWorkspaces = resolve;
+        });
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp({
+          facets: { all: 1, needs_you: 0, working: 1, idle: 0, archived: 0 },
+          later: 0,
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions/facets`) {
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions`) {
+        peerProbeUrls.push(url);
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    // Seed a prior 403 denial in the shared store before mounting the project-scoped searched section.
+    getUnlabeledCatalogDenialStore(client)?.recordDenied(
+      peerId,
+      new SessionApiError("Scope denied", 403, undefined, { code: "remote_scope_denied" })
+    );
+
+    const localWorkspaces = [
+      {
+        id: "ws_focus",
+        name: "Focus",
+        root_dir: "/tmp/focus",
+        add_dirs: [] as string[],
+        repository_key: "repo:focus",
+        created_at: "2026-12-15T00:00:00Z",
+        updated_at: "2026-12-15T00:00:00Z",
+      },
+    ];
+    const projectScope: DataScope = { kind: "project", workspaceId: "ws_focus" };
+    function SearchedProbeHarness({ includeKanbanProbe }: { includeKanbanProbe: boolean }) {
+      const sources = useComputerSessionsSources({
+        scope: projectScope,
+        lens: { profile: "default" },
+        shelf: "active",
+        showAutomation: false,
+        search: "ABC",
+        workspaces: localWorkspaces,
+      });
+      const peer = sources.sources.find(s => s.key === peerId);
+      if (!peer) return null;
+      return (
+        <>
+          <SessionListComputerSection
+            collapsedThreads={EMPTY_SET}
+            groupBy="none"
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            scope={projectScope}
+            search="ABC"
+            sessionActions={sessionLifecycleActionsFixture()}
+            source={peer}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+          />
+          {includeKanbanProbe ? <KanbanProbeMirror source={peer} /> : null}
+        </>
+      );
+    }
+
+    function KanbanProbeMirror({ source }: { source: ComputerSessionsSource }) {
+      const effective = useDeniedComputerSource(
+        source,
+        {
+          all_workspaces: true,
+          all_profiles: true,
+          workspace_ids: ["ws_peer_focus"],
+          limit: 1,
+        },
+        { probeAllowed: true, emptyRemoteMatch: false }
+      );
+      return <div data-testid="kanban-probe-read">{effective.read}</div>;
+    }
+
+    const flush = async (ms = 0) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+      for (let step = 0; step < 3; step += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      }
+    };
+
+    try {
+      let rendered!: ReturnType<typeof render>;
+      await act(async () => {
+        rendered = render(
+          <QueryClientProvider client={client}>
+            <SearchedProbeHarness includeKanbanProbe={false} />
+          </QueryClientProvider>
+        );
+      });
+      await flush(50);
+
+      // 1. Pending workspaces window (#647): denial stays visible and ZERO wider session probes fire.
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+        "Access to sessions on Peer639 was denied."
+      );
+      expect(peerProbeUrls).toEqual([]);
+
+      // 2. Once peer workspaces resolve with a matching repo under valid sessions:operate scope (#639):
+      //    the probe MUST include both q=ABC and workspace_ids=ws_peer_focus (never wider than the view).
+      expect(resolvePeerWorkspaces).not.toBeNull();
+      await act(async () => {
+        resolvePeerWorkspaces?.(
+          jsonResp({
+            workspaces: [{ id: "ws_peer_focus", name: "Focus", repository_key: "repo:focus" }],
+          })
+        );
+      });
+      await flush(50);
+
+      expect(peerProbeUrls.length).toBeGreaterThanOrEqual(1);
+      for (const probeUrl of peerProbeUrls) {
+        expect(probeUrl.searchParams.get("limit")).toBe("1");
+        expect(probeUrl.searchParams.get("q")).toBe("ABC");
+        expect(probeUrl.searchParams.getAll("workspace_ids")).toEqual(["ws_peer_focus"]);
+      }
+
+      // 3. Registry drops sessions:operate (peer stays connected with only settings:write) after 403 (#639):
+      //    BOTH Separate List and Kanban probes MUST send ZERO requests across multiple 15s cadences.
+      currentRegistry = makeRegistry(["settings:write"]);
+      const probesBeforeVeto = peerProbeUrls.length;
+      await act(async () => {
+        client.setQueryData(computersListOptions(true).queryKey, currentRegistry);
+        rendered.rerender(
+          <QueryClientProvider client={client}>
+            <SearchedProbeHarness includeKanbanProbe={true} />
+          </QueryClientProvider>
+        );
+      });
+      await flush(50);
+      await flush(15_000);
+      await flush(15_000);
+      await flush(15_000);
+
+      expect(peerProbeUrls.slice(probesBeforeVeto)).toEqual([]);
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+        "Access to sessions on Peer639 was denied."
+      );
+      expect(screen.getByTestId("kanban-probe-read")).toHaveTextContent("denied");
+
+      rendered.unmount();
+    } finally {
+      vi.useRealTimers();
+      fetchSpy.mockRestore();
+      client.clear();
     }
   });
 });

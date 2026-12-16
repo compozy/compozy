@@ -4,6 +4,7 @@ import { useContext, useSyncExternalStore } from "react";
 import { computerReadDetail } from "@/systems/computers";
 
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import { isRemoteSessionScopeDenied } from "../lib/session-list-computer-filter";
 import {
   getUnlabeledCatalogDenialStore,
   isUnlabeledCatalogDenied,
@@ -50,12 +51,15 @@ export function useDeniedComputerSource(
     !rawSource.isLocal && !emptyRemoteMatch && isUnlabeledCatalogDenied(queryClient, rawSource.key);
   const probeReady = store ? store.canProbeRecovery(rawSource.key) : true;
   const isConnected = "status" in rawSource.computer && rawSource.computer.status === "connected";
+  const registryScopeDenied =
+    "status" in rawSource.computer && isRemoteSessionScopeDenied(rawSource.computer);
   const canProbe =
     queryClient !== undefined &&
     storeDenied &&
     probeAllowed &&
     probeReady &&
     isConnected &&
+    !registryScopeDenied &&
     rawSource.read !== "offline";
   useQuery(
     {
