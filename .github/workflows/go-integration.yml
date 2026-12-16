@@ -58,6 +58,7 @@ jobs:
           --health-retries 10
     env:
       COMPOZY_GO_INTEGRATION_GROUP: ${{ matrix.group }}
+      COMPOZY_GO_INTEGRATION_PROCESSES: ${{ matrix.group == 'globaldb' && '2' || '1' }}
       COMPOZY_GO_TEST_P: "1"
       COMPOZY_GO_TEST_SHARD_INDEX: ${{ matrix.shard_index }}
       COMPOZY_GO_TEST_SHARD_TOTAL: ${{ matrix.shard_total }}
@@ -150,6 +151,18 @@ jobs:
           CGO_ENABLED: 0
           GOTMPDIR: ${{ runner.temp }}/go-tmp
         run: make test-integration
+
+      - name: Log runner memory usage
+        if: always() && matrix.group == 'globaldb'
+        run: |
+          free -m || true
+          grep -E '^(MemTotal|MemAvailable|Committed_AS|CommitLimit):' /proc/meminfo || true
+          cg="$(cut -d: -f3 /proc/self/cgroup 2>/dev/null | head -n 1 || true)"
+          for f in "/sys/fs/cgroup${cg}/memory.peak" /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memory.max_usage_in_bytes; do
+            if [[ -r "$f" ]]; then
+              echo "${f}=$(cat "$f")"
+            fi
+          done
 
       - uses: ./.github/actions/report-flakes
         if: always()

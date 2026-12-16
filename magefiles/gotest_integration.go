@@ -4,14 +4,19 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
 	goIntegrationGroupEnvVar         = "COMPOZY_GO_INTEGRATION_GROUP"
+	goIntegrationProcessesEnvVar     = "COMPOZY_GO_INTEGRATION_PROCESSES"
 	goIntegrationCloudAPIPackage     = compozyModulePath + "internal/cloud/api"
 	goIntegrationStorePackage        = compozyModulePath + "internal/store"
 	goIntegrationSplitShareThreshold = 0.5
@@ -20,29 +25,54 @@ const (
 // Integration selects only tests introduced by the integration build tag. Unit
 // tests retain their race lane; the E2E plan owns runtime and credentialed tests.
 func goIntegrationTestInvocations(ctx context.Context) ([]goUnitTestInvocation, error) {
-	shard, enabled, err := parseGoTestShard(os.Getenv(goTestShardIndexEnvVar), os.Getenv(goTestShardTotalEnvVar))
+	shard, group, err := goIntegrationShardAndGroup()
 	if err != nil {
 		return nil, err
+	}
+	tests, census, err := discoverIntegrationInputs(ctx, group)
+	if err != nil {
+		return nil, err
+	}
+	return goIntegrationTestInvocationsForShard(group, shard, tests, census), nil
+}
+
+func goIntegrationShardAndGroup() (goTestShard, string, error) {
+	shard, enabled, err := parseGoTestShard(os.Getenv(goTestShardIndexEnvVar), os.Getenv(goTestShardTotalEnvVar))
+	if err != nil {
+		return goTestShard{}, "", err
 	}
 	if !enabled {
 		shard = goTestShard{total: 1}
 	}
 	group := os.Getenv(goIntegrationGroupEnvVar)
 	if group != "" && group != "daemon" && group != "globaldb" && group != "other" {
-		return nil, fmt.Errorf("unknown integration shard group %q", group)
+		return goTestShard{}, "", fmt.Errorf("unknown integration shard group %q", group)
 	}
+	return shard, group, nil
+}
+
+func discoverIntegrationInputs(ctx context.Context, group string) (map[string][]string, *goTestCensus, error) {
 	tests, err := listIntegrationTests(ctx, group)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	census, err := loadGoTestCensus(goTestCensusPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if census != nil {
 		census = census.Integration
 	}
-	var packages []string
+	return tests, census, nil
+}
+
+func goIntegrationTestInvocationsForShard(
+	group string,
+	shard goTestShard,
+	tests map[string][]string,
+	census *goTestCensus,
+) []goUnitTestInvocation {
+	packages := make([]string, 0, len(tests))
 	for pkg := range tests {
 		packages = append(packages, pkg)
 	}
@@ -51,7 +81,96 @@ func goIntegrationTestInvocations(ctx context.Context) ([]goUnitTestInvocation, 
 		"Go integration group %q shard %d/%d selected %d invocations\n",
 		group, shard.index+1, shard.total, len(invocations),
 	)
-	return invocations, nil
+	return invocations
+}
+
+func parseGoIntegrationProcesses(raw string) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 1, nil
+	}
+	count, err := strconv.Atoi(trimmed)
+	if err != nil || count < 1 {
+		return 0, fmt.Errorf("%s must be a positive integer, got %q", goIntegrationProcessesEnvVar, raw)
+	}
+	return count, nil
+}
+
+func integrationSubShardSpecs(shard goTestShard, processes int) []goTestShard {
+	if processes <= 1 {
+		return []goTestShard{shard}
+	}
+	specs := make([]goTestShard, processes)
+	total := shard.total * processes
+	for proc := range processes {
+		specs[proc] = goTestShard{
+			index: shard.index + proc*shard.total,
+			total: total,
+		}
+	}
+	return specs
+}
+
+// integrationSubShardEnv isolates temporary and home roots per concurrent
+// sub-shard OS process while sharing only GOCACHE (which holds Go build objects
+// and the flock-guarded, content-hashed globaldb migration seed cache) and
+// GOMODCACHE.
+func integrationSubShardEnv(
+	baseDir string,
+	subShard goTestShard,
+	goCache string,
+	goModCache string,
+) (map[string]string, error) {
+	root := filepath.Join(baseDir, fmt.Sprintf("subshard-%d", subShard.index))
+	dirs := map[string]string{
+		"HOME":            filepath.Join(root, "home"),
+		"TMPDIR":          filepath.Join(root, "tmp"),
+		"GOTMPDIR":        filepath.Join(root, "gotmp"),
+		"XDG_CONFIG_HOME": filepath.Join(root, "xdg-config"),
+		"XDG_DATA_HOME":   filepath.Join(root, "xdg-data"),
+		"XDG_CACHE_HOME":  filepath.Join(root, "xdg-cache"),
+		"XDG_STATE_HOME":  filepath.Join(root, "xdg-state"),
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("create integration sub-shard directory %q: %w", dir, err)
+		}
+	}
+	env := make(map[string]string, len(dirs)+5)
+	for key, dir := range dirs {
+		env[key] = dir
+	}
+	if goCache != "" {
+		env["GOCACHE"] = goCache
+	}
+	if goModCache != "" {
+		env["GOMODCACHE"] = goModCache
+	}
+	env[goTestShardIndexEnvVar] = strconv.Itoa(subShard.index)
+	env[goTestShardTotalEnvVar] = strconv.Itoa(subShard.total)
+	env[goIntegrationProcessesEnvVar] = "1"
+	return env, nil
+}
+
+// runIntegrationSubShards runs every sub-shard concurrently, waits for all
+// processes to finish so timing and flake receipts flush, and fails closed if
+// any sub-shard exits non-zero.
+func runIntegrationSubShards(
+	ctx context.Context,
+	specs []goTestShard,
+	run func(context.Context, goTestShard) error,
+) error {
+	errs := make([]error, len(specs))
+	var wg sync.WaitGroup
+	for idx, spec := range specs {
+		wg.Go(func() {
+			if err := run(ctx, spec); err != nil {
+				errs[idx] = fmt.Errorf("integration sub-shard %d/%d: %w", spec.index+1, spec.total, err)
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
 }
 
 func integrationPackageGroup(packagePath string) string {

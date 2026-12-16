@@ -10,10 +10,15 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/compozy/compozy/internal/e2elane"
@@ -1072,6 +1077,158 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 						shardIndex,
 						gdbLoad,
 					)
+				}
+			}
+		},
+	)
+
+	t.Run(
+		"Should fail closed when any concurrent integration sub-shard fails and wait for all receipts",
+		func(t *testing.T) {
+			t.Parallel()
+			if got, err := parseGoIntegrationProcesses(""); err != nil || got != 1 {
+				t.Fatalf("parseGoIntegrationProcesses(\"\") = (%d, %v), want (1, nil)", got, err)
+			}
+			if got, err := parseGoIntegrationProcesses("2"); err != nil || got != 2 {
+				t.Fatalf("parseGoIntegrationProcesses(\"2\") = (%d, %v), want (2, nil)", got, err)
+			}
+			for _, bad := range []string{"0", "-1", "two"} {
+				if _, err := parseGoIntegrationProcesses(bad); err == nil {
+					t.Fatalf("parseGoIntegrationProcesses(%q) succeeded, want error", bad)
+				}
+			}
+
+			specs := integrationSubShardSpecs(goTestShard{index: 1, total: 6}, 2)
+			wantSpecs := []goTestShard{{index: 1, total: 12}, {index: 7, total: 12}}
+			if !slices.Equal(specs, wantSpecs) {
+				t.Fatalf("integrationSubShardSpecs = %+v, want %+v", specs, wantSpecs)
+			}
+
+			for _, tc := range []struct {
+				name       string
+				failIndex  int
+				wantSubstr string
+			}{
+				{name: "first sub-shard fails", failIndex: 1, wantSubstr: "sub-shard 2/12"},
+				{name: "second sub-shard fails", failIndex: 7, wantSubstr: "sub-shard 8/12"},
+				{name: "both sub-shards fail", failIndex: -1, wantSubstr: "sub-shard 8/12"},
+			} {
+				var ran atomic.Int32
+				err := runIntegrationSubShards(t.Context(), specs, func(_ context.Context, sub goTestShard) error {
+					ran.Add(1)
+					if tc.failIndex == -1 || sub.index == tc.failIndex {
+						return errors.New("boom")
+					}
+					return nil
+				})
+				if ran.Load() != 2 {
+					t.Fatalf("%s: ran %d sub-shards, want 2", tc.name, ran.Load())
+				}
+				if err == nil || !strings.Contains(err.Error(), tc.wantSubstr) {
+					t.Fatalf("%s: err = %v, want substring %q", tc.name, err, tc.wantSubstr)
+				}
+			}
+			if err := runIntegrationSubShards(t.Context(), specs, func(context.Context, goTestShard) error {
+				return nil
+			}); err != nil {
+				t.Fatalf("passing sub-shards returned unexpected error: %v", err)
+			}
+		},
+	)
+
+	t.Run(
+		"Should cover globaldb and store tests exactly once across 12 sub-shards with isolated env and receipts",
+		func(t *testing.T) {
+			t.Parallel()
+			tests := map[string][]string{
+				goSplitTestPackage:        make([]string, 0, 24),
+				goIntegrationStorePackage: {"TestStore0", "TestStore1", "TestStore2", "TestStore3", "TestStore4"},
+			}
+			for i := range 24 {
+				tests[goSplitTestPackage] = append(tests[goSplitTestPackage], "TestMig"+strconv.Itoa(i))
+			}
+			seenSubShards := map[int]int{}
+			seenTests := map[string]int{}
+			seenReceipts := map[string]int{}
+			isoRoot := t.TempDir()
+			receiptDir := t.TempDir()
+			seenHomes := map[string]int{}
+			seenTmp := map[string]int{}
+			for runner := range 6 {
+				for _, sub := range integrationSubShardSpecs(goTestShard{index: runner, total: 6}, 2) {
+					seenSubShards[sub.index]++
+					env, err := integrationSubShardEnv(isoRoot, sub, "/shared/gocache", "/shared/gomodcache")
+					if err != nil {
+						t.Fatalf("integrationSubShardEnv(%+v): %v", sub, err)
+					}
+					if env["GOCACHE"] != "/shared/gocache" || env["GOMODCACHE"] != "/shared/gomodcache" {
+						t.Fatalf("sub-shard %d did not preserve shared Go caches: %+v", sub.index, env)
+					}
+					if env[goIntegrationProcessesEnvVar] != "1" {
+						t.Fatalf(
+							"sub-shard %d process guard = %q, want 1",
+							sub.index,
+							env[goIntegrationProcessesEnvVar],
+						)
+					}
+					for _, dirKey := range []string{"HOME", "TMPDIR", "GOTMPDIR"} {
+						if info, statErr := os.Stat(env[dirKey]); statErr != nil || !info.IsDir() {
+							t.Fatalf("sub-shard %d %s=%q missing: %v", sub.index, dirKey, env[dirKey], statErr)
+						}
+					}
+					seenHomes[env["HOME"]]++
+					seenTmp[env["TMPDIR"]]++
+					invs := partitionIntegrationInvocations(
+						[]string{goSplitTestPackage, goIntegrationStorePackage},
+						tests,
+						nil,
+						sub,
+					)
+					for invIdx, inv := range invs {
+						args := gotestsumInvocationArgsForStamp(
+							receiptDir,
+							strconv.Itoa(sub.index),
+							invIdx,
+							inv.packages...,
+						)
+						jsonFlag := slices.Index(args, "--jsonfile")
+						if jsonFlag < 0 || jsonFlag+1 >= len(args) {
+							t.Fatalf("missing --jsonfile in args: %v", args)
+						}
+						receiptPath := args[jsonFlag+1]
+						if !strings.HasPrefix(receiptPath, receiptDir+string(filepath.Separator)) {
+							t.Fatalf("receipt %q outside %q", receiptPath, receiptDir)
+						}
+						seenReceipts[receiptPath]++
+						for _, testName := range inv.tests {
+							seenTests[inv.packages[0]+"#"+testName]++
+						}
+					}
+				}
+			}
+			if len(seenSubShards) != 12 || len(seenHomes) != 12 || len(seenTmp) != 12 {
+				t.Fatalf(
+					"unique sub-shards=%d homes=%d tmp=%d, want 12 each",
+					len(seenSubShards),
+					len(seenHomes),
+					len(seenTmp),
+				)
+			}
+			for path, count := range seenReceipts {
+				if count != 1 {
+					t.Fatalf("receipt path %q written %d times, want 1", path, count)
+				}
+			}
+			for pkg, names := range tests {
+				for _, testName := range names {
+					key := pkg + "#" + testName
+					if seenTests[key] != 1 {
+						t.Fatalf(
+							"integration test %s executed %d times across 12 sub-shards, want 1",
+							key,
+							seenTests[key],
+						)
+					}
 				}
 			}
 		},
