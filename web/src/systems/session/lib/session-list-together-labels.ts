@@ -1,5 +1,7 @@
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import type { DataScope } from "@/systems/workspace";
 
+import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import { asListContext, withCatalogAncestors } from "./session-catalog-ancestors";
 import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model";
 import {
@@ -8,6 +10,7 @@ import {
   compareCommonLabelSortTuples,
   type CommonLabelSortTuple,
 } from "./session-labels-query-model";
+import { normalizeSessionListFilters } from "./session-list-query";
 import {
   togetherPageTarget,
   type NextTogetherComputer,
@@ -16,33 +19,72 @@ import {
 } from "./session-list-together";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 
-/**
- * Verifies a live Together page satisfies the requested label projection contract before
- * admission into the merge (`_dx.md:104`, IT-010). Returns `false` when a legacy or stale
- * response omits or mismatches the requested catalog revision, thread unit, root ownership,
- * or label sort key.
- */
+/** Re-exports the single shared catalog page label contract check for wire and cached reads. */
 export function isValidTogetherLabelPage(
   filters: SessionListFilters,
   page: SessionCatalogPageResponse
 ): boolean {
-  const expectedRevision = filters.label_catalog_revision?.trim();
-  if (expectedRevision && page.label_catalog_revision?.trim() !== expectedRevision) {
-    return false;
+  return isValidSessionCatalogPageLabelContract(filters, page);
+}
+
+export {
+  buildTogetherFlatAvailability,
+  isDeniedLabelReadError,
+  isFailedTogetherLabelSlot,
+  reconcileTogetherLabelFailures,
+  type TogetherDeniedFailure,
+  type TogetherLabelQueryResultState,
+  type TogetherLabelQuerySlotState,
+  type TogetherLabelSpecFailure,
+  type TogetherRetryableFailure,
+} from "./session-list-together-availability";
+
+/** Builds a stable signature over translated per-source specs, revisions, order, and readiness. */
+export function buildTogetherContinuationSignature(input: {
+  scope: DataScope | null;
+  shelf: string;
+  sort: string;
+  hasLabelConstraints: boolean;
+  labelBucketKey: string | null;
+  querySpecs: readonly {
+    specKey: string;
+    source: { read: string };
+    emptyRemoteMatch: boolean;
+    filters: SessionListFilters;
+  }[];
+  labelSortFacet: SharedLabelFacet | undefined;
+}): string {
+  const specs = input.querySpecs.map(spec => ({
+    key: spec.specKey,
+    read: spec.source.read,
+    empty: spec.emptyRemoteMatch,
+    filters: normalizeSessionListFilters({
+      ...spec.filters,
+      skip_total: spec.filters.skip_total ?? true,
+    }),
+  }));
+  let labelOrder: string[][] | null = null;
+  if (input.hasLabelConstraints && input.labelSortFacet) {
+    labelOrder = [];
+    for (const choice of input.labelSortFacet.options) {
+      if (choice.archived) continue;
+      const entries: string[] = [];
+      for (const [sk, entry] of choice.bySource) {
+        entries.push(`${sk}\u0000${entry.label.id}`);
+      }
+      entries.sort();
+      labelOrder.push(entries);
+    }
   }
-  if (
-    (filters.label_view === "threads" || filters.sort === "label") &&
-    page.page.unit !== undefined &&
-    page.page.unit !== "thread"
-  ) {
-    return false;
-  }
-  const requiresSortKey = filters.sort === "label" || Boolean(filters.label_sort_group);
-  for (const session of page.sessions) {
-    if (expectedRevision && !session.label_root_id?.trim()) return false;
-    if (requiresSortKey && !session.label_sort_key?.root_id?.trim()) return false;
-  }
-  return true;
+  return JSON.stringify([
+    input.scope,
+    input.shelf,
+    input.sort,
+    input.hasLabelConstraints,
+    input.labelBucketKey,
+    specs,
+    labelOrder,
+  ]);
 }
 
 export interface TogetherLabelThreadUnit {
@@ -125,13 +167,14 @@ export function mergeTogetherLabelThreads(
       const sk = sourceCatalogKey(computerId, bucket.profileId);
       const localGroupId = options.facet?.bySource.get(sk)?.group?.id ?? null;
       const rootId = bucket.rootSession.label_root_id || bucket.rootSession.id;
-      const sortKey =
-        bucket.rootSession.label_sort_key ??
-        bucket.rows.find(item => item.session.label_sort_key)?.session.label_sort_key;
       const labelSource =
         bucket.rootSession.id === rootId
           ? bucket.rootSession
           : (ancestorsById.get(rootId) ?? bucket.rootSession);
+      const sortKey =
+        labelSource.label_sort_key ??
+        bucket.rootSession.label_sort_key ??
+        bucket.rows.find(item => item.session.label_sort_key)?.session.label_sort_key;
       // Live label-sorted rows must carry the server's `label_sort_key`; only cached offline rows
       // may fall back to `session_labels` because offline reads reuse prior non-sorted pages.
       if (!offline && !sortKey?.root_id?.trim()) continue;

@@ -23,6 +23,7 @@ import {
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { primaryWorkspaceFixture } from "@/systems/workspace/mocks/fixtures";
 
+import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type {
@@ -228,6 +229,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     // Real backend (`internal/session/catalog_page.go`) binds cursors to profile + query fingerprint.
     const cursorOwners = new Map<string, string>();
     let failProfBPage2Once = true;
+    let profBHeadGeneration = 0;
 
     const profAMissing = makeSession({
       id: "sess-a-missing",
@@ -284,16 +286,18 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
           return {
             sessions: [profAMissing],
             label_catalog_revision: "c1",
-            page: { has_more: false, next_cursor: "", limit: 1 },
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
           };
         }
         if (filters?.profile === "prof-b") {
           if (!filters.cursor) {
-            cursorOwners.set("cur-b-2", fp);
+            profBHeadGeneration += 1;
+            const nextCursor = profBHeadGeneration === 1 ? "cur-b-2" : "cur-b-2-fresh";
+            cursorOwners.set(nextCursor, fp);
             return {
               sessions: [profBUrgent],
               label_catalog_revision: "c2",
-              page: { has_more: true, next_cursor: "cur-b-2", limit: 1 },
+              page: { has_more: true, next_cursor: nextCursor, limit: 1, unit: "thread" },
             };
           }
           if (filters.cursor === "cur-b-2") {
@@ -301,10 +305,13 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               failProfBPage2Once = false;
               throw new Error("transient network error on prof-b page 2");
             }
+            throw new Error("failed cursor cur-b-2 must never be replayed");
+          }
+          if (filters.cursor === "cur-b-2-fresh") {
             return {
               sessions: [profBHigh],
               label_catalog_revision: "c2",
-              page: { has_more: false, next_cursor: "", limit: 1 },
+              page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
             };
           }
         }
@@ -346,15 +353,49 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     );
 
     // First Load More hits prof-b (NOT prof-a!) and experiences a transient error.
+    // Per combined-read failure isolation, prof-b is removed immediately from the live merge
+    // while healthy sibling prof-a stays visible, and Retry is scoped to prof-b alone.
+    const profACallsBeforeFailure = vi
+      .mocked(fetchSessionCatalogPage)
+      .mock.calls.filter(([req]) => req?.profile === "prof-a").length;
     act(() => result.current.handleLoadMore());
-    await waitFor(() => expect(result.current.failed).toHaveLength(1));
+    await waitFor(() => {
+      expect(result.current.failed).toHaveLength(1);
+      expect(result.current.failed[0]).toMatchObject({
+        id: sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"),
+        specKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"),
+        name: "MacBook Pro · prof-b",
+      });
+      expect(result.current.denied).toEqual([]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([
+        sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"),
+      ]);
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-missing"]);
+      expect(result.current.nextToLoad).toBeNull();
+    });
     const cursorCallsAfterFirst = vi
       .mocked(fetchSessionCatalogPage)
       .mock.calls.filter(([req]) => req?.cursor === "cur-b-2");
     expect(cursorCallsAfterFirst).toHaveLength(1);
     expect(cursorCallsAfterFirst[0]?.[0]?.profile).toBe("prof-b");
 
-    // Retry via handleLoadMore retries the exact failed prof-b slot and completes global order.
+    // Retry rebuilds ONLY prof-b from fresh page 1 (never replaying failed cur-b-2 and never refetching prof-a).
+    act(() => result.current.failed[0]!.retry());
+    await waitFor(() => {
+      expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-urgent"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-2-fresh");
+    });
+    expect(
+      vi.mocked(fetchSessionCatalogPage).mock.calls.filter(([req]) => req?.cursor === "cur-b-2")
+    ).toHaveLength(1);
+    expect(
+      vi.mocked(fetchSessionCatalogPage).mock.calls.filter(([req]) => req?.profile === "prof-a")
+    ).toHaveLength(profACallsBeforeFailure);
+
+    // Advancing with the fresh page-1 cursor completes the global order cleanly.
     act(() => result.current.handleLoadMore());
     await waitFor(() => {
       expect(result.current.rows.map(row => row.session.id)).toEqual([
@@ -611,14 +652,14 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
           return {
             sessions: [localUrgent],
             label_catalog_revision: filters?.label_catalog_revision,
-            page: { has_more: false, next_cursor: "", limit: 1 },
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
           };
         }
         if (computerId === "cmp_omarchy" && filters?.profile === "prof-a") {
           return {
             sessions: [omarchyAUntagged],
             label_catalog_revision: "c1",
-            page: { has_more: false, next_cursor: "", limit: 1 },
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
           };
         }
         if (computerId === "cmp_omarchy" && filters?.profile === "prof-b") {
@@ -629,13 +670,13 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               return {
                 sessions: [omarchyBUrgent],
                 label_catalog_revision: "c7",
-                page: { has_more: true, next_cursor: "cur-ob-v1-p2", limit: 1 },
+                page: { has_more: true, next_cursor: "cur-ob-v1-p2", limit: 1, unit: "thread" },
               };
             }
             return {
               sessions: [omarchyBHigh],
               label_catalog_revision: "c7",
-              page: { has_more: false, next_cursor: "", limit: 1 },
+              page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
             };
           }
           // After reorder (High before Urgent), page 1 starts with High and issues a fresh v2 cursor.
@@ -649,7 +690,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
                 },
               ],
               label_catalog_revision: "c7",
-              page: { has_more: true, next_cursor: "cur-ob-v2-p2", limit: 1 },
+              page: { has_more: true, next_cursor: "cur-ob-v2-p2", limit: 1, unit: "thread" },
             };
           }
           return {
@@ -660,7 +701,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               },
             ],
             label_catalog_revision: "c7",
-            page: { has_more: false, next_cursor: "", limit: 1 },
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
           };
         }
         throw new Error(`unexpected call ${fp}`);
@@ -811,7 +852,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c1",
-            page: { has_more: false, next_cursor: "", limit: 1 },
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
           };
         }
         cursorCalls.push({ gen: reconnectGeneration, cursor: filters?.cursor });
@@ -833,7 +874,12 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c7",
-            page: { has_more: true, next_cursor: `cur-gen-${reconnectGeneration}`, limit: 1 },
+            page: {
+              has_more: true,
+              next_cursor: `cur-gen-${reconnectGeneration}`,
+              limit: 1,
+              unit: "thread",
+            },
           };
         }
         return {
@@ -853,7 +899,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
             }),
           ],
           label_catalog_revision: "c7",
-          page: { has_more: false, next_cursor: "", limit: 1 },
+          page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
         };
       }
     );
@@ -1415,7 +1461,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c3",
-            page: { has_more: false, next_cursor: "", limit: 1, total: 1 },
+            label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+            page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
           };
         }
         if (cid === omarchy.key && req.label_bucket === "ol-urgent") {
@@ -1430,7 +1477,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
                 }),
               ],
               label_catalog_revision: "c7",
-              page: { has_more: true, next_cursor: "cur-ru-2", limit: 1, total: 2 },
+              label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+              page: { has_more: true, next_cursor: "cur-ru-2", limit: 1, total: 2, unit: "thread" },
             };
           }
           return {
@@ -1443,7 +1491,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c7",
-            page: { has_more: false, next_cursor: "", limit: 1, total: 2 },
+            label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+            page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
           };
         }
         if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "none") {
@@ -1456,7 +1505,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c3",
-            page: { has_more: false, next_cursor: "", limit: 1, total: 1 },
+            label_buckets: [{ label_id: null, total: 1 }],
+            page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
           };
         }
         if (cid === plain.key && !req.label_group_by && !req.label_bucket) {
@@ -1470,10 +1520,13 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c1",
-            page: { has_more: false, next_cursor: "", limit: 1, total: 1 },
+            page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
           };
         }
-        return { sessions: [], page: { has_more: false, next_cursor: "", limit: 1, total: 0 } };
+        return {
+          sessions: [],
+          page: { has_more: false, next_cursor: "", limit: 1, total: 0, unit: "thread" },
+        };
       }
     );
 
@@ -1573,5 +1626,471 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     expect(plainCall.filters.label_bucket).toBeUndefined();
     expect(plainCall.filters.label_catalog_revision).toBe("c1");
     expect(plainCall.filters.all_profiles).toBeUndefined();
+  });
+
+  it("Should drop stale cached rows immediately on 403 during head or continuation refresh, keep healthy same-computer siblings intact, exclude 403 from retryable failures, and recover on fresh page 1", async () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "MacBook Pro" });
+    const profACat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "prof-a",
+      revision: "c1",
+      groupId: "ag-prio",
+      labels: [{ id: "al-urgent", name: "Urgent", position: 0 }],
+    });
+    const profBCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "prof-b",
+      revision: "c2",
+      groupId: "bg-prio",
+      labels: [
+        { id: "bl-urgent", name: "Urgent", position: 0 },
+        { id: "bl-high", name: "High", position: 1 },
+      ],
+    });
+    const labelSources = makeLabelSources([profACat, profBCat]);
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "prof-b", id: "bg-prio" },
+    };
+
+    let profBHeadMode: "ok" | "deny" = "ok";
+    let profBPage2Mode: "ok" | "deny" = "deny";
+    let profBHeadGeneration = 0;
+
+    const profARow = makeSession({
+      id: "sess-a-u",
+      profile_name: "prof-a",
+      created_at: "2026-12-10T10:00:00.000Z",
+      label_root_id: "sess-a-u",
+      label_sort_key: {
+        value_id: "al-urgent",
+        position: 0,
+        archived: false,
+        root_id: "sess-a-u",
+        created_at: "2026-12-10T10:00:00.000Z",
+      },
+    });
+    const profBPage1 = makeSession({
+      id: "sess-b-u",
+      profile_name: "prof-b",
+      created_at: "2026-12-10T11:00:00.000Z",
+      label_root_id: "sess-b-u",
+      label_sort_key: {
+        value_id: "bl-urgent",
+        position: 0,
+        archived: false,
+        root_id: "sess-b-u",
+        created_at: "2026-12-10T11:00:00.000Z",
+      },
+    });
+    const profBPage2 = makeSession({
+      id: "sess-b-h",
+      profile_name: "prof-b",
+      created_at: "2026-12-10T09:00:00.000Z",
+      label_root_id: "sess-b-h",
+      label_sort_key: {
+        value_id: "bl-high",
+        position: 1,
+        archived: false,
+        root_id: "sess-b-h",
+        created_at: "2026-12-10T09:00:00.000Z",
+      },
+    });
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters): Promise<SessionCatalogPageResponse> => {
+        if (filters?.profile === "prof-a") {
+          return makeCatalogPage([profARow], { revision: "c1", unit: "thread" });
+        }
+        if (filters?.profile === "prof-b") {
+          if (!filters.cursor) {
+            if (profBHeadMode === "deny") {
+              throw new SessionApiError("Forbidden", 403, undefined, {
+                code: "session_label_forbidden",
+              });
+            }
+            profBHeadGeneration += 1;
+            return makeCatalogPage([profBPage1], {
+              revision: "c2",
+              hasMore: true,
+              nextCursor: `cur-b-gen-${profBHeadGeneration}`,
+              unit: "thread",
+            });
+          }
+          if (profBPage2Mode === "deny") {
+            throw new SessionApiError("Forbidden", 403, undefined, {
+              code: "session_label_forbidden",
+            });
+          }
+          if (filters.cursor === "cur-b-gen-2") {
+            throw new Error("denied cursor cur-b-gen-2 must never be replayed");
+          }
+          return makeCatalogPage([profBPage2], { revision: "c2", unit: "thread" });
+        }
+        throw new Error(`unexpected profile ${filters?.profile}`);
+      }
+    );
+
+    const client = createTestClient();
+    const { result } = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [local],
+          scope: { kind: "all" },
+          view: {
+            sort: "last_activity",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+            labelView,
+            labelSources,
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    // Initial page 1 succeeds for both profiles (prof-b holds frontier ahead of prof-a).
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-gen-1");
+    });
+
+    // Phase 1: 403 during head refresh with cached query.data drops prof-b immediately,
+    // keeps prof-a intact, reports prof-b in denied + unavailableSpecKeys, and omits it from failed.
+    const profBSpecKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    profBHeadMode = "deny";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-u"]);
+      expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([
+        { id: profBSpecKey, specKey: profBSpecKey, name: "MacBook Pro · prof-b" },
+      ]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+      expect(result.current.nextToLoad).toBeNull();
+    });
+
+    // Access returns -> head refetch recovers prof-b on fresh page 1 (gen-2).
+    profBHeadMode = "ok";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-gen-2");
+    });
+
+    // Phase 2: 403 during page-2 continuation removes ALL of prof-b (including cached page-1 rows),
+    // keeps prof-a visible, reports prof-b in denied + unavailableSpecKeys, and drops cur-b-gen-2 permanently.
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-u"]);
+      expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([
+        { id: profBSpecKey, specKey: profBSpecKey, name: "MacBook Pro · prof-b" },
+      ]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+      expect(result.current.nextToLoad).toBeNull();
+    });
+
+    // When access returns later, head refresh recovers prof-b on fresh page 1 (gen-3) without replaying cur-b-gen-2.
+    profBPage2Mode = "ok";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-gen-3");
+    });
+    expect(
+      vi.mocked(fetchSessionCatalogPage).mock.calls.filter(([req]) => req?.cursor === "cur-b-gen-2")
+    ).toHaveLength(1);
+
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual([
+        "sess-b-u",
+        "sess-a-u",
+        "sess-b-h",
+      ]);
+      expect(result.current.nextToLoad).toBeNull();
+    });
+  });
+
+  it("Should isolate transient failure and 403 denial per profile inside a labelBucket section read and retry only the failed profile from fresh page 1", async () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "MacBook Pro" });
+    const profACat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "prof-a",
+      revision: "c1",
+      groupId: "ag-prio",
+      labels: [{ id: "al-urgent", name: "Urgent", position: 0 }],
+    });
+    const profBCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "prof-b",
+      revision: "c2",
+      groupId: "bg-prio",
+      labels: [],
+    });
+    const labelSources = makeLabelSources([profACat, profBCat]);
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      groupBy: { computerId: LOCAL_COMPUTER_ID, profileId: "prof-a", id: "ag-prio" },
+    };
+    // Both same-computer profiles participate in the Missing ("No Priority") bucket:
+    // prof-a reads label_bucket="none", while prof-b lacks Priority and contributes all threads.
+    const missingBucket = {
+      key: "none",
+      isMissing: true,
+      labelIdBySource: new Map<string, string | null>([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-a"), null],
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"), null],
+      ]),
+    };
+
+    let profBMode: "ok" | "fail-page2" | "deny-head" = "fail-page2";
+    let profBGeneration = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters): Promise<SessionCatalogPageResponse> => {
+        if (filters?.profile === "prof-a") {
+          return {
+            sessions: [
+              makeSession({
+                id: "bucket-a-1",
+                profile_name: "prof-a",
+                updated_at: "2026-12-10T10:00:00.000Z",
+                label_root_id: "bucket-a-1",
+              }),
+            ],
+            label_catalog_revision: "c1",
+            label_buckets: [{ label_id: null, total: 1 }],
+            page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
+          };
+        }
+        if (filters?.profile === "prof-b") {
+          if (!filters.cursor) {
+            if (profBMode === "deny-head") {
+              throw new SessionApiError("Forbidden", 403, undefined, {
+                code: "session_label_forbidden",
+              });
+            }
+            profBGeneration += 1;
+            return {
+              sessions: [
+                makeSession({
+                  id: "bucket-b-1",
+                  profile_name: "prof-b",
+                  updated_at: "2026-12-10T12:00:00.000Z",
+                  label_root_id: "bucket-b-1",
+                }),
+              ],
+              label_catalog_revision: "c2",
+              page: {
+                has_more: true,
+                next_cursor: `cur-bucket-b-${profBGeneration}`,
+                limit: 1,
+                total: 2,
+                unit: "thread",
+              },
+            };
+          }
+          if (profBMode === "fail-page2") {
+            profBMode = "ok";
+            throw new Error("transient bucket page-2 failure");
+          }
+          if (filters.cursor === "cur-bucket-b-1") {
+            throw new Error("failed bucket cursor cur-bucket-b-1 must never be replayed");
+          }
+          return {
+            sessions: [
+              makeSession({
+                id: "bucket-b-2",
+                profile_name: "prof-b",
+                updated_at: "2026-12-10T09:00:00.000Z",
+                label_root_id: "bucket-b-2",
+              }),
+            ],
+            label_catalog_revision: "c2",
+            page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
+          };
+        }
+        throw new Error(`unexpected profile ${filters?.profile}`);
+      }
+    );
+
+    const client = createTestClient();
+    const { result } = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [local],
+          scope: { kind: "all" },
+          view: {
+            sort: "last_activity",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+            labelView,
+            labelSources,
+          },
+          labelBucket: missingBucket,
+          enabled: true,
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["bucket-b-1"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-bucket-b-1");
+    });
+
+    // Transient page-2 failure removes prof-b from the bucket while prof-a stays visible.
+    const profBSpecKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const profACallsBefore = vi
+      .mocked(fetchSessionCatalogPage)
+      .mock.calls.filter(([req]) => req?.profile === "prof-a").length;
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["bucket-a-1"]);
+      expect(result.current.failed).toHaveLength(1);
+      expect(result.current.failed[0]).toMatchObject({
+        id: profBSpecKey,
+        specKey: profBSpecKey,
+        name: "MacBook Pro · prof-b",
+      });
+      expect(result.current.denied).toEqual([]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    });
+
+    // Retry rebuilds ONLY prof-b from fresh page 1 without touching prof-a or replaying cur-bucket-b-1.
+    act(() => result.current.failed[0]!.retry());
+    await waitFor(() => {
+      expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["bucket-b-1"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-bucket-b-2");
+    });
+    expect(
+      vi.mocked(fetchSessionCatalogPage).mock.calls.filter(([req]) => req?.profile === "prof-a")
+    ).toHaveLength(profACallsBefore);
+
+    // 403 on head refresh hides prof-b cleanly with denied + unavailableSpecKeys and no Retry entry.
+    profBMode = "deny-head";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["bucket-a-1"]);
+      expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([
+        { id: profBSpecKey, specKey: profBSpecKey, name: "MacBook Pro · prof-b" },
+      ]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    });
+  });
+
+  it("Should validate contextual root sort keys on a child-only search sorted by label and accept the thread once valid", async () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const localCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "default",
+      revision: "c4",
+      groupId: "lg-prio",
+      labels: [{ id: "ll-urgent", name: "Urgent", position: 0 }],
+    });
+    const labelSources = makeLabelSources([localCat]);
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+    };
+
+    const childSession = makeSession({
+      id: "sess-child-hit",
+      lineage: { kind: "spawn", parent_session_id: "sess-root-ctx" } as SessionPayload["lineage"],
+      created_at: "2026-12-10T10:00:00.000Z",
+      label_root_id: "sess-root-ctx",
+      label_sort_key: {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "sess-root-ctx",
+        created_at: "2026-12-10T11:00:00.000Z",
+      },
+    });
+    const rootWithoutSortKey = makeSession({
+      id: "sess-root-ctx",
+      created_at: "2026-12-10T11:00:00.000Z",
+      label_root_id: "sess-root-ctx",
+    });
+    const rootWithSortKey = {
+      ...rootWithoutSortKey,
+      label_sort_key: {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "sess-root-ctx",
+        created_at: "2026-12-10T11:00:00.000Z",
+      },
+    };
+
+    let returnValidOwner = false;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async () => ({
+      sessions: [childSession],
+      ancestors: [returnValidOwner ? rootWithSortKey : rootWithoutSortKey],
+      label_catalog_revision: "c4",
+      page: { has_more: false, next_cursor: "", limit: 10, unit: "thread" },
+    }));
+
+    const searchGroupFilters = sessionListGroupFiltersFor(
+      "child-hit",
+      undefined,
+      "active",
+      DEFAULT_SESSION_LIST_FILTERS
+    );
+    const client = createTestClient();
+    const { result } = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [local],
+          scope: { kind: "all" },
+          view: {
+            sort: "last_activity",
+            shelf: "active",
+            groupFilters: searchGroupFilters,
+            labelView,
+            labelSources,
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    // Contextual root missing label_sort_key fails closed and exposes Retry.
+    await waitFor(() => {
+      expect(result.current.rows).toEqual([]);
+      expect(result.current.failed).toHaveLength(1);
+    });
+
+    // Once the server returns the valid contextual root with label_sort_key, Retry renders root + child.
+    returnValidOwner = true;
+    act(() => result.current.failed[0]!.retry());
+    await waitFor(() => {
+      expect(result.current.failed).toEqual([]);
+      expect(result.current.rows.map(row => row.session.id)).toEqual([
+        "sess-root-ctx",
+        "sess-child-hit",
+      ]);
+      expect(result.current.rows[0]?.session.listContext).toBe(true);
+    });
   });
 });
