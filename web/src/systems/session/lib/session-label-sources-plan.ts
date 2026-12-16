@@ -120,7 +120,7 @@ export function buildLabelCatalogSourcePlans(
   multiSources: readonly ComputerSessionsSource[] | null,
   profileScope: ProfileReadScope,
   localProfiles: readonly ProfilePayload[],
-  localProfilesState?: LocalProfilesDiscoveryState
+  localProfilesState: LocalProfilesDiscoveryState
 ): LabelCatalogSourcePlan[] {
   const activeLocal = localProfiles.filter(profile => !profile.archived_at);
 
@@ -135,9 +135,9 @@ export function buildLabelCatalogSourcePlans(
       return;
     }
 
-    const discoveryStatus = localSource?.profilesStatus ?? localProfilesState?.status;
-    const discoveryError = localSource?.profilesError ?? localProfilesState?.error;
-    const discoveryRetry = localSource?.retryProfiles ?? localProfilesState?.retry;
+    const discoveryStatus = localSource?.profilesStatus ?? localProfilesState.status;
+    const discoveryError = localSource?.profilesError ?? localProfilesState.error;
+    const discoveryRetry = localSource?.retryProfiles ?? localProfilesState.retry;
 
     if (
       discoveryStatus === "forbidden" ||
@@ -162,17 +162,8 @@ export function buildLabelCatalogSourcePlans(
     } else {
       for (const profile of activeLocal) discovered.push(profile.name);
     }
-    if (discovered.length > 0) {
-      for (const name of discovered) {
-        list.push(makeActivePlan(LOCAL_COMPUTER_ID, computerName, name, true));
-      }
-      return;
-    }
-    // Only fall back to remembered default when discovery was not tracked (legacy fixtures).
-    if (discoveryStatus === undefined) {
-      list.push(
-        makeActivePlan(LOCAL_COMPUTER_ID, computerName, profileScope.destination || "default", true)
-      );
+    for (const name of discovered) {
+      list.push(makeActivePlan(LOCAL_COMPUTER_ID, computerName, name, true));
     }
   };
 
