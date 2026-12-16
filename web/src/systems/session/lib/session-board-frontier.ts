@@ -33,6 +33,10 @@ import {
   validateTogetherCursorChain,
   type TogetherCursorChainPage,
 } from "./session-together-frontier";
+import {
+  isUnlabeledCatalogDenied,
+  type UnlabeledCatalogDenialStore,
+} from "./session-unlabeled-catalog-denial";
 
 /**
  * Returns true when any in-scope online computer still has pending discovery (initial facets /
@@ -140,8 +144,10 @@ export function reconcileBoardPagingAndChains(options: {
   previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
   previousCursors: Readonly<Record<string, string[]>>;
   gateStore: LabeledCatalogGateStore | null;
+  unlabeledDenialStore?: UnlabeledCatalogDenialStore | null;
 }) {
-  const { slotEntries, queries, previousFailed, previousCursors, gateStore } = options;
+  const { slotEntries, queries, previousFailed, previousCursors, gateStore, unlabeledDenialStore } =
+    options;
   const headEntries = slotEntries.filter(entry => entry.cursor === undefined);
   const { gatedKeys } = mergeBoardGateStoreFailures({
     localFailed: previousFailed,
@@ -160,12 +166,27 @@ export function reconcileBoardPagingAndChains(options: {
     gateStore,
     heads: headEntries,
   });
-  const effectiveFailed = effectiveMerged.failed;
+  const effectiveFailed: Record<string, BoardSpecFailureState> = { ...effectiveMerged.failed };
+  let cursorsAfterDenial = reconciled.cursors;
+  let denialPrunedCursors = false;
+  if (unlabeledDenialStore) {
+    for (const head of headEntries) {
+      if (head.labelConstrained || !unlabeledDenialStore.isDenied(head.computerId)) continue;
+      effectiveFailed[head.key] = { kind: "denied", page1WasFailed: true };
+      if (head.key in cursorsAfterDenial) {
+        if (!denialPrunedCursors) {
+          cursorsAfterDenial = { ...cursorsAfterDenial };
+          denialPrunedCursors = true;
+        }
+        delete cursorsAfterDenial[head.key];
+      }
+    }
+  }
   const restartingKeys = effectiveMerged.restartingKeys;
   const chain = reconcileBoardCursorChains({
     slots: slotEntries,
     queries,
-    previousCursors: reconciled.cursors,
+    previousCursors: cursorsAfterDenial,
     activeFailed: effectiveFailed,
   });
   return {
@@ -175,7 +196,7 @@ export function reconcileBoardPagingAndChains(options: {
     restartingKeys,
     cursors: chain.cursors,
     validCountByKey: chain.validCountByKey,
-    changed: reconciled.changed || chain.changed,
+    changed: reconciled.changed || denialPrunedCursors || chain.changed,
   };
 }
 
@@ -366,7 +387,8 @@ export function collectTogetherColumnEntries(options: {
     if (!slot) continue;
     if (
       source.read === "offline" &&
-      isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key)
+      (isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key) ||
+        isUnlabeledCatalogDenied(queryClient, source.key))
     ) {
       continue;
     }

@@ -23,6 +23,7 @@ import {
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 
 import type { DataScope } from "@/systems/workspace";
+import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import { sessionKeys } from "../../lib/query-keys";
 import {
@@ -5451,11 +5452,17 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     };
 
     let releasePeerFirst: (() => void) | null = null;
-    let failPeerRefetch = false;
+    let peerMode: "ok" | "503" | "403" = "ok";
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
       const f = filters ?? {};
       const cid = computerId ?? LOCAL_COMPUTER_ID;
       const col = f.board_column?.[0];
+      if (cid !== LOCAL_COMPUTER_ID && peerMode === "403") {
+        throw new SessionApiError("forbidden", 403, "remote_scope_denied");
+      }
+      if (cid !== LOCAL_COMPUTER_ID && peerMode === "503") {
+        throw new SessionApiError("unavailable", 503, "unavailable");
+      }
       if (col && col !== "working") {
         return {
           sessions: [],
@@ -5470,9 +5477,6 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
           page: { has_more: false, limit: 10, total: 1 },
         };
       }
-      if (failPeerRefetch) {
-        throw new Error("transient peer poll error");
-      }
       if (releasePeerFirst === null) {
         await new Promise<void>(resolve => {
           releasePeerFirst = resolve;
@@ -5485,18 +5489,19 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
       };
     });
 
+    const peerOfflineSrc = makeSource({ key: "cmp_peer_plain", name: "Peer", read: "offline" });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const statusHook = renderHook(
-      () =>
+      ({ sources }: { sources: ComputerSessionsSource[] }) =>
         useTogetherBoardColumns({
-          sources: [localSrc, peerSrc],
+          sources,
           scope: { kind: "all" },
           shared: { exclude_instance_main: true },
           localLens: { profile: "default" },
           sort: "last_activity",
           enabled: true,
         }),
-      { wrapper: wrap(qc) }
+      { initialProps: { sources: [localSrc, peerSrc] }, wrapper: wrap(qc) }
     );
 
     // 1. Peer page 1 is pending, yet ordinary unfiltered Together shows local rows immediately!
@@ -5515,34 +5520,77 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
       expect(working?.sessions.map(s => s.id)).toEqual(["peer-plain-1", "local-plain-1"]);
     });
 
-    // 2. Transient head refetch error with cached peer data -> peer row stays visible!
-    failPeerRefetch = true;
+    // 2. Plain 200 -> 503 (no intermediate 403): peer row stays visible with Retry!
+    peerMode = "503";
     await act(async () => {
       await qc.invalidateQueries();
     });
     await waitFor(() => {
       const working = statusHook.result.current.columns?.find(c => c.id === "working");
       expect(working?.sessions.map(s => s.id)).toEqual(["peer-plain-1", "local-plain-1"]);
+      expect(working?.failure).toBe("refresh");
+    });
+
+    // 2b. #519 Unlabeled 200 -> 403 -> 503 -> offline -> 200 on Status Together:
+    //     403 purges cached peer rows, later 503 and offline MUST NOT bring peer back,
+    //     no Retry for the denied peer, local stays, and only a new authorized 200 restores it.
+    peerMode = "403";
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => {
+      const working = statusHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-plain-1"]);
+      expect(working?.failure).toBeNull();
+      expect(statusHook.result.current.deniedSpecs.has("cmp_peer_plain")).toBe(true);
+    });
+
+    peerMode = "503";
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => {
+      const working = statusHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-plain-1"]);
+      expect(working?.failure).toBeNull();
+      expect(statusHook.result.current.deniedSpecs.has("cmp_peer_plain")).toBe(true);
+    });
+
+    statusHook.rerender({ sources: [localSrc, peerOfflineSrc] });
+    await waitFor(() => {
+      const working = statusHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-plain-1"]);
+    });
+
+    peerMode = "ok";
+    statusHook.rerender({ sources: [localSrc, peerSrc] });
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => {
+      const working = statusHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["peer-plain-1", "local-plain-1"]);
+      expect(statusHook.result.current.deniedSpecs.has("cmp_peer_plain")).toBe(false);
     });
 
     statusHook.unmount();
     qc.clear();
 
-    // 3. Ordinary unfiltered Archive shelf also shows local rows immediately while peer page 1 is pending.
-    failPeerRefetch = false;
+    // 3. Ordinary unfiltered Archive shelf: immediate local rows + #519 200 -> 403 -> 503 -> offline -> 200.
+    peerMode = "ok";
     releasePeerFirst = null;
     const shelfQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const shelfHook = renderHook(
-      () =>
+      ({ sources }: { sources: ComputerSessionsSource[] }) =>
         useMultiComputerBoardShelf(
-          [localSrc, peerSrc],
+          sources,
           { kind: "all" },
           { sort: "last_activity" },
           { profile: "default" },
           "archive",
           true
         ),
-      { wrapper: wrap(shelfQc) }
+      { initialProps: { sources: [localSrc, peerSrc] }, wrapper: wrap(shelfQc) }
     );
     await waitFor(() => {
       expect(releasePeerFirst).not.toBeNull();
@@ -5550,6 +5598,41 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     });
     await act(async () => {
       releasePeerFirst?.();
+    });
+    await waitFor(() => {
+      expect(shelfHook.result.current?.sessions.map(s => s.id)).toEqual([
+        "peer-plain-1",
+        "local-plain-1",
+      ]);
+    });
+
+    peerMode = "403";
+    await act(async () => {
+      await shelfQc.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(shelfHook.result.current?.sessions.map(s => s.id)).toEqual(["local-plain-1"]);
+      expect(shelfHook.result.current?.failure).toBeNull();
+    });
+
+    peerMode = "503";
+    await act(async () => {
+      await shelfQc.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(shelfHook.result.current?.sessions.map(s => s.id)).toEqual(["local-plain-1"]);
+      expect(shelfHook.result.current?.failure).toBeNull();
+    });
+
+    shelfHook.rerender({ sources: [localSrc, peerOfflineSrc] });
+    await waitFor(() => {
+      expect(shelfHook.result.current?.sessions.map(s => s.id)).toEqual(["local-plain-1"]);
+    });
+
+    peerMode = "ok";
+    shelfHook.rerender({ sources: [localSrc, peerSrc] });
+    await act(async () => {
+      await shelfQc.invalidateQueries();
     });
     await waitFor(() => {
       expect(shelfHook.result.current?.sessions.map(s => s.id)).toEqual([
