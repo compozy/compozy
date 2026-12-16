@@ -6,7 +6,6 @@ import {
   classifyLabeledCatalogKey,
   DENIED_HEAD_GATE_ENTRY,
   findLabeledCatalogQueryByGateHash,
-  hasRemainingDeniedSelectorQuery,
   isEqualGateEntry,
   isLabeledCatalogDeniedError,
   purgeDeniedSelectorQueries,
@@ -33,6 +32,10 @@ export interface LabeledGateState {
   settledSuccessFetchEpoch: Map<string, number>;
   verifiedFetchEpoch: Map<string, number>;
   lastHeadFetchEpoch: Map<string, number>;
+  /** O(1) query-hash index per `gateHash` so removals never scan `QueryCache` (`#831-(1)`). */
+  trackedHashesByGate: Map<string, Set<string>>;
+  /** O(1) query-hash index per `denialSelectorHash` so removals never scan `QueryCache` (`#831-(1)`). */
+  trackedHashesBySelector: Map<string, Set<string>>;
 }
 
 export function createLabeledGateState(): LabeledGateState {
@@ -46,7 +49,46 @@ export function createLabeledGateState(): LabeledGateState {
     settledSuccessFetchEpoch: new Map(),
     verifiedFetchEpoch: new Map(),
     lastHeadFetchEpoch: new Map(),
+    trackedHashesByGate: new Map(),
+    trackedHashesBySelector: new Map(),
   };
+}
+
+function addIndexedHash(
+  index: Map<string, Set<string>>,
+  bucketKey: string,
+  queryHash: string
+): void {
+  let set = index.get(bucketKey);
+  if (!set) {
+    set = new Set();
+    index.set(bucketKey, set);
+  }
+  set.add(queryHash);
+}
+
+function removeIndexedHash(
+  index: Map<string, Set<string>>,
+  bucketKey: string,
+  queryHash: string
+): boolean {
+  const set = index.get(bucketKey);
+  if (!set) return true;
+  set.delete(queryHash);
+  if (set.size === 0) {
+    index.delete(bucketKey);
+    return true;
+  }
+  return false;
+}
+
+export function trackLabeledQueryHash(
+  state: LabeledGateState,
+  queryHash: string,
+  info: LabeledCatalogKeyInfo
+): void {
+  addIndexedHash(state.trackedHashesByGate, info.gateHash, queryHash);
+  addIndexedHash(state.trackedHashesBySelector, info.denialSelectorHash, queryHash);
 }
 
 export function recordLabeledGatePrefix(
@@ -266,18 +308,8 @@ export function classifyMultiPageSuccess(input: {
   return info.isHead ? { kind: "head_ok" } : { kind: "ignore_continuation" };
 }
 
-function hasRemainingGateQuery(queryClient: QueryClient, gateHash: string): boolean {
-  return (
-    queryClient.getQueryCache().findAll({
-      predicate: q =>
-        q.queryHash === gateHash || classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
-    }).length > 0
-  );
-}
-
-/** Cleans up epoch, prefix, and transient retryable bookkeeping when a labeled query leaves cache (`#789`). */
+/** Cleans up epoch, prefix, and transient retryable bookkeeping in O(1) when a labeled query leaves cache (`#789`, `#831-(1)`). */
 export function pruneRemovedLabeledQueryState(
-  queryClient: QueryClient,
   query: {
     queryHash: string;
     queryKey: readonly unknown[];
@@ -289,16 +321,23 @@ export function pruneRemovedLabeledQueryState(
   state.settledSuccessFetchEpoch.delete(query.queryHash);
   state.verifiedFetchEpoch.delete(query.queryHash);
   const removed = classifyLabeledCatalogKey(query.queryKey);
-  if (removed?.isHead) state.lastHeadFetchEpoch.delete(removed.gateHash);
-  if (!removed || query.state.fetchStatus === "fetching") return;
+  if (!removed) return;
+  const gateEmpty = removeIndexedHash(state.trackedHashesByGate, removed.gateHash, query.queryHash);
+  const selectorEmpty = removeIndexedHash(
+    state.trackedHashesBySelector,
+    removed.denialSelectorHash,
+    query.queryHash
+  );
+  if (removed.isHead) state.lastHeadFetchEpoch.delete(removed.gateHash);
+  if (query.state.fetchStatus === "fetching") return;
   if (state.deniedSelectors.has(removed.denialSelectorHash)) return;
   const entry = state.entries.get(removed.gateHash);
-  if (entry?.kind !== "denied" && !hasRemainingGateQuery(queryClient, removed.gateHash)) {
+  if (entry?.kind !== "denied" && gateEmpty) {
     state.entries.delete(removed.gateHash);
     state.errors.delete(removed.gateHash);
     state.prefixes.delete(removed.gateHash);
   }
-  if (!hasRemainingDeniedSelectorQuery(queryClient, removed)) {
+  if (selectorEmpty) {
     state.lastDenialEpoch.delete(removed.denialSelectorHash);
     if (!state.entries.has(removed.gateHash)) state.prefixes.delete(removed.gateHash);
   }

@@ -150,6 +150,7 @@ export function useSessionListContainerCatalog(
       computerId,
       matchedWorkspaceIds: group.matchedWorkspaceIds,
       minThreads: searchUnsettled || labelBucketHeadOnly ? undefined : SESSION_LIST_MIN_THREADS,
+      labelHead: labelBucketHeadOnly,
     }
   );
   const multiProfileCatalog = useMultiProfileLabelCatalog({

@@ -1,4 +1,4 @@
-import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { hashKey, QueryClientContext, useQuery } from "@tanstack/react-query";
 import { Ban } from "@compozy/ui/icons";
 import { useContext } from "react";
 import { Button } from "@compozy/ui";
@@ -14,7 +14,10 @@ import { scopedCatalogFilters, useSessionCatalog } from "../../hooks/use-session
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import { computerProfileCatalogs } from "../../hooks/use-session-list-multi-profile-labels";
 import { isValidSourceGroupedBuckets } from "../../lib/session-catalog-label-contract";
-import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
+import {
+  sessionCatalogOptions,
+  sessionCatalogPageQueryOptions,
+} from "../../lib/session-catalog-options";
 import {
   labeledHeadRecoveryQueryOptions,
   type LabeledHeadAcceptanceTarget,
@@ -172,12 +175,18 @@ function SingleProfileLabelSectionsBody({
     enabled: needsBucketHead,
   });
 
+  // `#827`: strictly consume ONE head response (`view.catalog` OR `bucketHead`), never combining
+  // fields across a disabled `bucketHead` cache entry and `view.catalog`.
   const serverBuckets = view.labelCompiled?.impossible
     ? []
-    : (view.catalog?.labelBuckets ?? bucketHead.data?.label_buckets);
+    : view.catalog !== undefined
+      ? view.catalog.labelBuckets
+      : bucketHead.data?.label_buckets;
   const missingAxisTotal = view.labelCompiled?.impossible
     ? 0
-    : (view.catalog?.total ?? bucketHead.data?.page.total ?? undefined);
+    : view.catalog !== undefined
+      ? view.catalog.total
+      : (bucketHead.data?.page.total ?? undefined);
   const headActive = view.catalog !== undefined || needsBucketHead;
   const headInvalidBuckets =
     !view.labelCompiled?.impossible &&
@@ -237,7 +246,14 @@ function SingleProfileLabelSectionsBody({
     : missingGroupDisplayName(facet, groupRef);
 
   if (isOffline) {
-    if (gateStore?.isHeadQueryDenied(headScoped, computerId, profileId)) {
+    // `#824`: check offline denial against the exact head query hash consumed when online
+    // (7-segment infinite hash when `view.catalog` owns the head; 8-segment first-page otherwise).
+    const consumedHeadHash =
+      view.catalog !== undefined
+        ? (view.catalog.headQueryHash ??
+          hashKey(sessionCatalogOptions(headScoped, computerId).queryKey))
+        : undefined;
+    if (gateStore?.isHeadQueryDenied(headScoped, computerId, profileId, consumedHeadHash)) {
       return (
         <div className={containerClass}>
           {pinnedSection}

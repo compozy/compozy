@@ -433,7 +433,6 @@ export function useSessionListTogetherLabelSections({
       : (groupRef?.fallbackGroupName ?? "Labels");
 
   const connectingComputers: Array<{ id: ComputerId; name: string }> = [];
-  useAcceptValidatedLabeledHeads(gateStore, acceptedHeads);
 
   for (const source of sources) {
     if (source.read === "connecting") {

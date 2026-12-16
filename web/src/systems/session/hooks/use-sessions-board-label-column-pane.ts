@@ -347,9 +347,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     if (q.isFetching && slot.cursor) isFetchingNextPage = true;
     if (pageIndex >= (validCountByKey.get(slot.sk) ?? 0)) return;
     const page = q.data;
-    if (!page || !isValidSessionCatalogPageLabelContract(slot.filters, page)) {
-      return;
-    }
+    if (!page || !isValidSessionCatalogPageLabelContract(slot.filters, page)) return;
     if (slot.cursor) {
       let validatedCursors = validatedCursorsBySource.get(slot.sk);
       if (!validatedCursors) {

@@ -1,16 +1,15 @@
-import { hashKey, type QueryClient } from "@tanstack/react-query";
+import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
 import type { SessionListFilters } from "../types";
-import { sessionCatalogOptions, sessionCatalogPageQueryOptions } from "./session-catalog-options";
+import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
 import {
   classifyLabeledCatalogKey,
   isLabeledCatalogDeniedError,
   isLabeledCatalogQuery,
   type LabeledCatalogKeyInfo,
 } from "./session-labeled-catalog-gate-keys";
-import { normalizeSessionListFilters } from "./session-list-query";
 import { isComputerLinkDeniedError } from "./session-unlabeled-catalog-denial";
 
 export type LabeledHeadGateDecision = "denied" | "validate_candidate" | "ok";
@@ -22,53 +21,48 @@ export interface LabeledHeadAcceptanceTarget {
   queryHash?: string;
 }
 
+/** Explicit TanStack Query `meta` tag marking the `#785` head readers that can validate & accept heads (`#828`). */
+export const LABELED_HEAD_QUERY_META = {
+  labeledHeadReader: true,
+} as const;
+
 export const LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS = {
   staleTime: 0,
   refetchOnMount: "always" as const,
 } as const;
 
+export function isLabeledHeadQuery(query: { meta?: Record<string, unknown> } | undefined): boolean {
+  return query?.meta?.labeledHeadReader === true;
+}
+
 /**
- * Query option overrides for grouped `limit: 1` head queries: forces a fresh recovery fetch on
- * mount while the profile or selector is head-denied or barrier-blocked so a pre-denial cached
- * 200 within `staleTime` cannot stall recovery (`#759`, `#776`, `#784`).
+ * Query option overrides for explicit `#785` grouped head readers: always stamps
+ * `LABELED_HEAD_QUERY_META` (`#828`) and forces a fresh recovery fetch on mount while denied or
+ * barrier-blocked (`#759`, `#776`, `#784`).
  */
 export function labeledHeadRecoveryQueryOptions(needsRecovery: boolean) {
-  return needsRecovery ? LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS : {};
-}
-
-/**
- * Bounded per-`(computer, profile)` tracker for `403` denials on labeled head reads (`limit === 1`)
- * across Together List label sections, Separate List label sections, Kanban Label columns, and
- * Kanban Status label swimlanes (`#714`, `#721`, `#749`, `#776`, `#783`, `#786`, `#807`).
- */
-export function isLabeledHeadFilters(filters: SessionListFilters): boolean {
-  return (
-    filters.limit === 1 &&
-    !filters.all_profiles &&
-    typeof filters.profile === "string" &&
-    filters.profile.trim() !== ""
-  );
-}
-
-export function isLabeledHeadReadInfo(info: LabeledCatalogKeyInfo): boolean {
-  return info.isHead && isLabeledHeadFilters(info.filters);
+  return needsRecovery
+    ? { meta: LABELED_HEAD_QUERY_META, ...LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS }
+    : { meta: LABELED_HEAD_QUERY_META };
 }
 
 export function labeledHeadDenialKey(computerId: ComputerId, profileId: string): string {
   return `${normalizeComputerId(computerId)}\u0000${profileId.trim()}`;
 }
 
+/**
+ * Bounded per-`(computer, profile)` tracker for `403` denials on explicit labeled head readers
+ * (`#714`, `#721`, `#749`, `#776`, `#783`, `#786`, `#807`, `#825`, `#828`, `#838`).
+ */
 export class LabeledHeadDenialTracker {
   private readonly deniedEpoch = new Map<string, number>();
   /**
-   * Persistent per-`(computer, profile)` barrier recording the latest head-403 epoch (`#776/#777`).
-   * Releasing the active denial (`clear`) deletes `deniedEpoch` but keeps `barrierEpoch` so
-   * pre-barrier cached or in-flight reads on other selectors still require their own post-barrier 200.
+   * Persistent per-`(computer, profile)` reset epoch (`#776`, `#825`): retained across denial
+   * release to drop late pre-reset `200`s and require each head reader to validate a post-reset `200`.
    */
   private readonly barrierEpoch = new Map<string, number>();
   /**
-   * Latest release epoch per `(computer, profile)` (`#807-(1)`): mirror of `barrierEpoch` so a
-   * stale 403 whose fetch started before the latest release cannot re-record a profile denial.
+   * Latest release epoch stamped with the fetch-start epoch of the accepted head (`#807`, `#838-(1)`).
    */
   private readonly releasedEpoch = new Map<string, number>();
 
@@ -118,23 +112,24 @@ export class LabeledHeadDenialTracker {
     return this.getBarrierEpochForFilters(info.computerId, info.filters);
   }
 
-  getEpochForInfo(info: LabeledCatalogKeyInfo): number {
-    return isLabeledHeadReadInfo(info)
-      ? this.getDeniedEpoch(info.computerId, info.filters.profile)
-      : 0;
+  getDeniedEpochForInfo(
+    info: LabeledCatalogKeyInfo,
+    query?: { meta?: Record<string, unknown> }
+  ): number {
+    if (!info.isHead || info.filters.all_profiles) return 0;
+    if (query !== undefined && !isLabeledHeadQuery(query)) return 0;
+    return this.getDeniedEpoch(info.computerId, info.filters.profile);
   }
 
   isDenied(computerId: ComputerId, profileId: string | undefined): boolean {
     return this.getDeniedEpoch(computerId, profileId) > 0;
   }
 
-  isDeniedForInfo(info: LabeledCatalogKeyInfo): boolean {
-    return this.getEpochForInfo(info) > 0;
-  }
-
-  recordIfHead(info: LabeledCatalogKeyInfo | null, epoch: number): boolean {
-    if (!info || !isLabeledHeadReadInfo(info)) return false;
-    return this.recordDenied(info.computerId, info.filters.profile, epoch);
+  isDeniedForInfo(
+    info: LabeledCatalogKeyInfo,
+    query?: { meta?: Record<string, unknown> }
+  ): boolean {
+    return this.getDeniedEpochForInfo(info, query) > 0;
   }
 
   clear(computerId: ComputerId, profileId: string | undefined, releaseEpoch?: number): boolean {
@@ -176,30 +171,100 @@ export function resolveHeadQueryHash(
   );
 }
 
-/** True when a specific labeled page/head query has not yet verified a post-barrier 200 (`#776/#777`). */
-export function isPageBlockedByHeadBarrier(
-  tracker: LabeledHeadDenialTracker,
-  verifiedFetchEpoch: ReadonlyMap<string, number>,
-  filters: SessionListFilters,
-  cursor: string | undefined,
-  computerId: ComputerId = LOCAL_COMPUTER_ID,
-  profileId?: string,
-  queryHash?: string
+function matchesProfileLabeledResetTarget(
+  query: Query,
+  normalizedComputer: string,
+  targetProfile: string,
+  triggeringQueryHash: string,
+  deniedSelectors: ReadonlyMap<string, unknown>
 ): boolean {
-  if (filters.all_profiles) return false;
-  const barrier = tracker.getBarrierEpoch(computerId, profileId ?? filters.profile);
-  if (barrier === 0) return false;
-  const targetHash =
-    queryHash ?? hashKey(sessionCatalogPageQueryOptions(filters, cursor, computerId).queryKey);
-  return (verifiedFetchEpoch.get(targetHash) ?? 0) <= barrier;
+  if (query.queryHash === triggeringQueryHash) return false;
+  const key = query.queryKey;
+  if (
+    key.length < 7 ||
+    key[0] !== "computer" ||
+    typeof key[1] !== "string" ||
+    key[2] !== "sessions" ||
+    key[3] !== "list" ||
+    (key[5] !== "page" && key[5] !== "board" && key[5] !== "facets")
+  ) {
+    return false;
+  }
+  if (normalizeComputerId(key[1]) !== normalizedComputer) return false;
+  const filters = key[6];
+  if (!filters || typeof filters !== "object") return false;
+  const typed = filters as SessionListFilters;
+  if (!isLabeledCatalogQuery(typed)) return false;
+  const queryProfile = typed.profile?.trim() ?? "";
+  if (targetProfile) {
+    if (queryProfile !== targetProfile && !typed.all_profiles) return false;
+  } else if (queryProfile !== "") {
+    return false;
+  }
+  const info = classifyLabeledCatalogKey(key);
+  if (info && deniedSelectors.has(info.denialSelectorHash)) return false;
+  return true;
 }
 
 /**
- * Shared decision helper used by every labeled head reader (`#759`, `#776`, `#783`, `#785`):
- * - `"denied"`: blocked with no fresh post-barrier 200 candidate yet (hide rows/counts, 0 Retry).
- * - `"validate_candidate"`: fresh post-barrier 200 arrived while denied/barrier-blocked; consumer
- *   must run source-specific validation and either accept (releasing the denial) or keep denied.
- * - `"ok"`: no active denial or barrier block.
+ * `#825` Rule 1 + `#835` Rule 1: on transition into head denial for `(computer, profile)`, cancels
+ * and resets every label-constrained query of that `(computer, profile)` (active and inactive, list,
+ * continuations, pinned, board, partitions, facets) without touching unlabeled queries (`#823`) or
+ * already-denied selectors. Clears stale pre-denial retryable gate state (`#820`).
+ */
+export function resetProfileLabeledQueries(input: {
+  queryClient: QueryClient;
+  computerId: ComputerId;
+  profileId: string | undefined;
+  triggeringQueryHash: string;
+  deniedSelectors: ReadonlyMap<string, unknown>;
+  onResetQuery?: (info: LabeledCatalogKeyInfo) => void;
+}): number {
+  const { queryClient, computerId, profileId, triggeringQueryHash, deniedSelectors, onResetQuery } =
+    input;
+  const normalizedComputer = normalizeComputerId(computerId);
+  const targetProfile = profileId?.trim() ?? "";
+  const matching = queryClient.getQueryCache().findAll({
+    predicate: q =>
+      matchesProfileLabeledResetTarget(
+        q,
+        normalizedComputer,
+        targetProfile,
+        triggeringQueryHash,
+        deniedSelectors
+      ),
+  });
+  if (matching.length === 0) return 0;
+  const hashes = new Set<string>();
+  for (const query of matching) {
+    hashes.add(query.queryHash);
+    if (onResetQuery) {
+      const info = classifyLabeledCatalogKey(query.queryKey);
+      if (info) onResetQuery(info);
+    }
+  }
+  const exactPredicate = (q: Query) => hashes.has(q.queryHash);
+  void queryClient.cancelQueries({ predicate: exactPredicate });
+  for (const query of matching) {
+    query.reset();
+  }
+  // Defer active-query refetch by one turn so React commits the head-denial render first:
+  // child reads gated on the denied head disable/unmount (`isActive() === false`) with zero
+  // spurious fetches, while independent active surfaces (Window B `#835`, Pinned/Board `#822`,
+  // partitions `#828`) refetch automatically at an epoch strictly after the recorded denial.
+  setTimeout(() => {
+    void queryClient.refetchQueries({
+      type: "active",
+      predicate: q =>
+        hashes.has(q.queryHash) && q.state.status === "pending" && q.state.fetchStatus === "idle",
+    });
+  }, 0);
+  return hashes.size;
+}
+
+/**
+ * Evaluates a head read against profile head denial, persistent head-403 reset epoch, and selector
+ * denial (`#759`, `#776`, `#783`, `#785`, `#824`, `#825`).
  */
 export function evaluateLabeledHeadRead(input: {
   tracker: LabeledHeadDenialTracker;
@@ -243,63 +308,6 @@ export function evaluateLabeledHeadRead(input: {
   return "denied";
 }
 
-function sameStringList(
-  left: readonly string[] | undefined,
-  right: readonly string[] | undefined
-): boolean {
-  const a = left ?? [];
-  const b = right ?? [];
-  return a.length === b.length && a.every((value, index) => value === b[index]);
-}
-
-function matchesVerifiedOfflineScope(
-  verified: SessionListFilters,
-  wanted: SessionListFilters
-): boolean {
-  if ((verified.profile?.trim() ?? "") !== (wanted.profile?.trim() ?? "")) return false;
-  if ((verified.workspace_id ?? "") !== (wanted.workspace_id ?? "")) return false;
-  if (Boolean(verified.all_workspaces) !== Boolean(wanted.all_workspaces)) return false;
-  if (!sameStringList(verified.workspace_ids, wanted.workspace_ids)) return false;
-  if ((verified.label_group_by ?? "") !== (wanted.label_group_by ?? "")) return false;
-  if ((verified.label_sort_group ?? "") !== (wanted.label_sort_group ?? "")) return false;
-  if (Boolean(verified.unlabeled) !== Boolean(wanted.unlabeled)) return false;
-  if (!sameStringList(verified.label, wanted.label)) return false;
-  if (!sameStringList(verified.exclude_label, wanted.exclude_label)) return false;
-  if (!sameStringList(verified.without_label_group, wanted.without_label_group)) return false;
-  if (wanted.label_bucket !== undefined && verified.label_bucket !== wanted.label_bucket) {
-    return false;
-  }
-  return true;
-}
-
-/** True when offline fallback for `filters` is blocked by an unverified per-profile head-403 barrier (`#776/#777`). */
-export function isOfflineBlockedByHeadBarrier(
-  queryClient: QueryClient,
-  tracker: LabeledHeadDenialTracker,
-  verifiedFetchEpoch: ReadonlyMap<string, number>,
-  filters: SessionListFilters,
-  computerId: ComputerId = LOCAL_COMPUTER_ID
-): boolean {
-  if (filters.all_profiles) return false;
-  const barrier = tracker.getBarrierEpoch(computerId, filters.profile);
-  if (barrier === 0) return false;
-  const pageHeadHash = hashKey(
-    sessionCatalogPageQueryOptions(filters, undefined, computerId).queryKey
-  );
-  if ((verifiedFetchEpoch.get(pageHeadHash) ?? 0) > barrier) return false;
-  const infiniteHeadHash = hashKey(sessionCatalogOptions(filters, computerId).queryKey);
-  if ((verifiedFetchEpoch.get(infiniteHeadHash) ?? 0) > barrier) return false;
-  const normalizedComputer = normalizeComputerId(computerId);
-  const wanted = normalizeSessionListFilters(filters);
-  for (const query of queryClient.getQueryCache().getAll()) {
-    if ((verifiedFetchEpoch.get(query.queryHash) ?? 0) <= barrier) continue;
-    const info = classifyLabeledCatalogKey(query.queryKey);
-    if (!info || normalizeComputerId(info.computerId) !== normalizedComputer) continue;
-    if (matchesVerifiedOfflineScope(info.filters, wanted)) return false;
-  }
-  return true;
-}
-
 export function resolveLabeledHeadKeyInfo(
   queryClient: QueryClient,
   filters: SessionListFilters,
@@ -307,9 +315,8 @@ export function resolveLabeledHeadKeyInfo(
   queryHash?: string
 ): LabeledCatalogKeyInfo | null {
   if (queryHash) {
-    const found = queryClient.getQueryCache().findAll({
-      predicate: q => q.queryHash === queryHash,
-    })[0];
+    // `#831-(1)`: O(1) QueryCache hash lookup instead of scanning all queries per render.
+    const found = queryClient.getQueryCache().get(queryHash);
     if (found) return classifyLabeledCatalogKey(found.queryKey);
   }
   return isLabeledCatalogQuery(filters)
@@ -361,7 +368,7 @@ export function evaluateStoreHeadRead(input: {
   });
 }
 
-/** Seeds denied `(computer, profile)` head reads already present in `queryClient` at store creation. */
+/** Seeds denied `(computer, profile)` explicit head reads already present in `queryClient` at store creation. */
 export function seedPreexistingDeniedHeads(
   queryClient: QueryClient,
   onDeniedHead: (computerId: ComputerId, profileId: string | undefined) => void
@@ -371,7 +378,7 @@ export function seedPreexistingDeniedHeads(
     if (
       info &&
       query.state.status === "error" &&
-      isLabeledHeadReadInfo(info) &&
+      isLabeledHeadQuery(query) &&
       !isComputerLinkDeniedError(query.state.error) &&
       isLabeledCatalogDeniedError(query.state.error)
     ) {

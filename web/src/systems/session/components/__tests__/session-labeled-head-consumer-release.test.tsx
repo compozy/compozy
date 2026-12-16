@@ -8,7 +8,7 @@
 //            non-denied retryable gate entries release on GC.
 // Owning layer: component (systems/session/components)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -1158,7 +1158,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     ];
 
     let workPrioMode: "ok" | "held-then-503" | "recovered" = "ok";
-    let rejectHeld: ((err: Error) => void) | null = null;
+    const heldRejects: Array<(err: Error) => void> = [];
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, _computerId) => {
       const f = query as SessionListFilters;
@@ -1177,7 +1177,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       if (f.label_group_by === "pw-prio" && f.limit === 1) {
         if (workPrioMode === "held-then-503") {
           return await new Promise<SessionCatalogPageResponse>((_resolve, reject) => {
-            rejectHeld = reject;
+            heldRejects.push(reject);
           });
         }
         return makePageResponse([workUrgent], "c5", { label_buckets: workPrioBuckets });
@@ -1214,10 +1214,11 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       fallbackGroupMode: "single",
     };
 
-    const buildTwoWin = (listGroup: SessionLabelRef) => (
+    const buildTwoWin = (listGroup: SessionLabelRef, mountKey = 1) => (
       <QueryClientProvider client={qc1}>
         <div data-testid="win-784-list">
           <SingleProfileListWithGroupCatalogHarness
+            key={`list-${mountKey}`}
             computerId={PEER_ID}
             profileId="work"
             groupRef={listGroup}
@@ -1227,6 +1228,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
         </div>
         <div data-testid="win-784-kanban">
           <SessionsBoardLabelColumns
+            key={`kanban-${mountKey}`}
             baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
             computerId={PEER_ID}
             labelSources={sources1}
@@ -1253,7 +1255,9 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       ).toBeTruthy();
     });
 
-    // Switch List to Scope -> 403 denies (PEER_ID, work): BOTH List and Kanban hide work with 0 Retry.
+    // Switch List to Scope -> 403 denies (PEER_ID, work) and `#825` resets Kanban's active Priority
+    // head (held): BOTH List and Kanban hide work with 0 Retry.
+    workPrioMode = "held-then-503";
     r1.rerender(buildTwoWin(workScopeRef));
     await waitFor(() => {
       expect(
@@ -1268,11 +1272,11 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
-    // Return List to Priority within 5s with recovery held -> then 503 -> then 200.
-    workPrioMode = "held-then-503";
+    // Return List to Priority within 5s with recovery held -> then 503 -> then remount 200.
+    const heldBeforeListReturn = heldRejects.length;
     r1.rerender(buildTwoWin(workPrioRef));
     await waitFor(() => {
-      expect(rejectHeld).not.toBeNull();
+      expect(heldRejects.length).toBeGreaterThan(heldBeforeListReturn);
     });
     expect(
       within(screen.getByTestId("win-784-list")).getByTestId("s784-one-label-groups-denied")
@@ -1286,7 +1290,11 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
     await act(async () => {
-      rejectHeld!(new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" }));
+      while (heldRejects.length > 0) {
+        heldRejects.shift()!(
+          new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" })
+        );
+      }
     });
     await waitFor(() => {
       expect(
@@ -1298,15 +1306,9 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
+    // Production remount recovery trigger (zero queryClient.refetchQueries):
     workPrioMode = "recovered";
-    await act(async () => {
-      await qc1.refetchQueries({
-        predicate: q => {
-          const f = q.queryKey[6] as SessionListFilters | undefined;
-          return q.queryKey[1] === PEER_ID && f?.label_group_by === "pw-prio" && f.limit === 1;
-        },
-      });
-    });
+    r1.rerender(buildTwoWin(workPrioRef, 2));
     await waitFor(() => {
       expect(
         within(screen.getByTestId("win-784-list")).getByText("Peer Work Urgent 784")
@@ -1319,7 +1321,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
 
     // --- Part B: 2-profile Separate List (MultiProfileLabelSectionsBody) ---
     workPrioMode = "ok";
-    rejectHeld = null;
+    heldRejects.length = 0;
     const qc2 = makeQueryClient();
     const defCat = makeNoPriorityCatalog({
       computerId: PEER_ID,
@@ -1328,7 +1330,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       revision: "c3",
     });
     const sources2 = makeLabelSources([defCat, workCat]);
-    const buildMulti = (groupRef: SessionLabelRef) => {
+    const buildMulti = (groupRef: SessionLabelRef, mountKey = 1) => {
       const facet = sources2.facets.find(f => f.anchor?.id === groupRef.id);
       const view = sessionListViewFixture({
         aggregate: true,
@@ -1340,6 +1342,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       return (
         <QueryClientProvider client={qc2}>
           <MultiProfileLabelSectionsBody
+            key={mountKey}
             props={{
               view,
               threads: [],
@@ -1378,14 +1381,18 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     workPrioMode = "held-then-503";
     r2.rerender(buildMulti(workPrioRef));
     await waitFor(() => {
-      expect(rejectHeld).not.toBeNull();
+      expect(heldRejects.length).toBeGreaterThan(0);
     });
     expect(screen.queryByText("Peer Work Urgent 784")).toBeNull();
     expect(screen.getByTestId("s784-multi-label-groups-denied")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
     await act(async () => {
-      rejectHeld!(new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" }));
+      while (heldRejects.length > 0) {
+        heldRejects.shift()!(
+          new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" })
+        );
+      }
     });
     await waitFor(() => {
       expect(screen.getByTestId("s784-multi-label-groups-denied")).toBeTruthy();
@@ -1394,14 +1401,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
     workPrioMode = "recovered";
-    await act(async () => {
-      await qc2.refetchQueries({
-        predicate: q => {
-          const f = q.queryKey[6] as SessionListFilters | undefined;
-          return q.queryKey[1] === PEER_ID && f?.profile === "work" && f.limit === 1;
-        },
-      });
-    });
+    r2.rerender(buildMulti(workPrioRef, 2));
     await waitFor(() => {
       expect(screen.getByText("Peer Work Urgent 784")).toBeTruthy();
       expect(screen.queryByTestId("s784-multi-label-groups-denied")).toBeNull();
@@ -2083,15 +2083,14 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     expect(getLabeledCatalogGateStore(qcCols)!.trackedDeniedHeadCount).toBe(1);
     expect(screen.queryByText("Peer Work NoAxis 790")).toBeNull();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
-    workHeadMode = "ok-0";
-    await act(async () => {
-      await qcCols.refetchQueries({
-        predicate: q => {
-          const f = q.queryKey[6] as SessionListFilters | undefined;
-          return q.queryKey[1] === PEER_ID && f?.profile === "work" && f.limit === 1;
-        },
-      });
+    // Offline while denied -> stays hidden with 0 Retry, then reconnect online with ok-0 (production trigger).
+    colsRender.rerender(buildCols("offline"));
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
     });
+    expect(screen.queryByText("Peer Work NoAxis 790")).toBeNull();
+    workHeadMode = "ok-0";
+    colsRender.rerender(buildCols("ok"));
     await waitFor(() => {
       expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
     });
@@ -2101,7 +2100,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     // --- Surface 3: Kanban Status label swimlanes missing-total ---
     workHeadMode = "ok-1";
     const qcLanes = makeQueryClient();
-    const buildLanes = () => {
+    const buildLanes = (peerStatus: "ok" | "offline" = "ok") => {
       const sources = makeLabelSources([
         makeTwoGroupCatalog({
           computerId: LOCAL_COMPUTER_ID,
@@ -2115,6 +2114,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
           computerName: "peer-box",
           profileId: "work",
           revision: "c5",
+          status: peerStatus,
         }),
       ]);
       const labelBoard: SessionsBoardLabelConfig = {
@@ -2162,15 +2162,12 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     });
     expect(getLabeledCatalogGateStore(qcLanes)!.trackedDeniedHeadCount).toBe(1);
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
-    workHeadMode = "ok-0";
-    await act(async () => {
-      await qcLanes.refetchQueries({
-        predicate: q => {
-          const f = q.queryKey[6] as SessionListFilters | undefined;
-          return q.queryKey[1] === PEER_ID && f?.profile === "work" && f.limit === 1;
-        },
-      });
+    lanesRender.rerender(buildLanes("offline"));
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-lanes-denied")).toBeTruthy();
     });
+    workHeadMode = "ok-0";
+    lanesRender.rerender(buildLanes("ok"));
     await waitFor(() => {
       expect(screen.queryByTestId("board-label-lanes-denied")).toBeNull();
     });
@@ -2282,9 +2279,10 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       makeComputerSource({ computerId: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" }),
       makeComputerSource({ computerId: PEER_ID, name: "peer-box", read: "ok" }),
     ];
-    const buildTogether = (groupBy: SessionLabelRef) => (
+    const buildTogether = (groupBy: SessionLabelRef, mountKey = 1) => (
       <QueryClientProvider client={qcList}>
         <SessionListTogetherLabelSectionsBody
+          key={mountKey}
           sources={compSources}
           scope={{ kind: "all" }}
           view={sessionListViewFixture({
@@ -2330,27 +2328,21 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
     workPrioMode = "recovered";
-    await act(async () => {
-      await qcList.refetchQueries({
-        predicate: q => {
-          const f = q.queryKey[6] as SessionListFilters | undefined;
-          return q.queryKey[1] === PEER_ID && f?.label_group_by === "pw-prio" && f.limit === 1;
-        },
-      });
-    });
+    listR.rerender(buildTogether(PRIO_REF, 2));
     await waitFor(() => {
       expect(screen.getByText("Peer Work Urgent 808")).toBeTruthy();
       expect(screen.getByTestId("s808-list-label-section-count-lg-urgent").textContent).toBe("2");
     });
     listR.unmount();
 
-    // --- Kanban Status label swimlanes ---
+    // --- Kanban Status label swimlanes (`#831-(4)`: assert work card visible/absent/restored) ---
     workPrioMode = "ok";
     rejectHeld = null;
     const qcLanes = makeQueryClient();
-    const buildLanes = (groupBy: SessionLabelRef) => (
+    const buildLanes = (groupBy: SessionLabelRef, mountKey = 1) => (
       <QueryClientProvider client={qcLanes}>
         <SessionsBoard
+          key={mountKey}
           board={makeBoardModel({ labelSources, together: true })}
           labelBoard={{
             scope: { kind: "all" },
@@ -2373,17 +2365,20 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
     const lanesR = render(buildLanes(PRIO_REF));
     await waitFor(() => {
       expect(urgentLaneCount()).toBe("2");
+      expect(screen.getByText("Peer Work Urgent 808")).toBeTruthy();
     });
     lanesR.rerender(buildLanes(SCOPE_REF));
     await waitFor(() => {
       expect(screen.getByTestId("board-label-lanes-denied")).toBeTruthy();
     });
+    expect(screen.queryByText("Peer Work Urgent 808")).toBeNull();
     workPrioMode = "held-then-503";
     lanesR.rerender(buildLanes(PRIO_REF));
     await waitFor(() => {
       expect(rejectHeld).not.toBeNull();
     });
     expect(urgentLaneCount()).toBe("1");
+    expect(screen.queryByText("Peer Work Urgent 808")).toBeNull();
     expect(screen.getByTestId("board-label-lanes-denied")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
@@ -2391,20 +2386,605 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       rejectHeld!(new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" }));
     });
     expect(urgentLaneCount()).toBe("1");
+    expect(screen.queryByText("Peer Work Urgent 808")).toBeNull();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
     workPrioMode = "recovered";
+    lanesR.rerender(buildLanes(PRIO_REF, 2));
+    await waitFor(() => {
+      expect(urgentLaneCount()).toBe("2");
+      expect(screen.getByText("Peer Work Urgent 808")).toBeTruthy();
+      expect(screen.queryByTestId("board-label-lanes-denied")).toBeNull();
+    });
+  });
+
+  it("Should exclude pre-barrier cached pages offline even after a post-barrier head validates with High=0 on Multi-profile Separate List and Together List (#814, #816)", async () => {
+    const defUnlabeled = makeLabeledSession({
+      id: "s814-def-none",
+      name: "Default NoAxis 814",
+      profileName: "default",
+    });
+    const localUrgent = makeLabeledSession({
+      id: "s814-loc-urgent",
+      name: "Local Urgent 814",
+      profileName: "default",
+      groupId: "lg-prio",
+      labelId: "lg-urgent",
+      labelName: "Urgent",
+    });
+    const workUrgent = makeLabeledSession({
+      id: "s814-work-urgent",
+      name: "Peer Work Urgent 814",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-urgent",
+      labelName: "Urgent",
+    });
+    // Exclusive to pre-barrier High page: absent from EVERY response after the 403!
+    const workHighPreBarrierOnly = makeLabeledSession({
+      id: "s814-work-high-pre-only",
+      name: "Peer Work High PreBarrier 814",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-high",
+      labelName: "High",
+    });
+
+    const localBuckets = [
+      { label_id: "lg-urgent", total: 1 },
+      { label_id: "lg-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const preBuckets = [
+      { label_id: "pw-urgent", total: 1 },
+      { label_id: "pw-high", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const postBucketsHighZero = [
+      { label_id: "pw-urgent", total: 1 },
+      { label_id: "pw-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+
+    let workPhase: "pre" | "403" | "post-head-hold-pages" = "pre";
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, computerId) => {
+      const f = query as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        return makePageResponse(
+          f.limit === 1 || matchesLabel(f, "lg-urgent") ? [localUrgent] : [],
+          "c3",
+          { label_buckets: localBuckets }
+        );
+      }
+      if (f.profile === "default") {
+        return makePageResponse([defUnlabeled], "c3", {
+          page: {
+            has_more: false,
+            limit: f.limit ?? 50,
+            total: 1,
+            working: 1,
+            needs_you: 0,
+            unit: "thread",
+          },
+        });
+      }
+      if (f.limit === 1) {
+        if (workPhase === "403") {
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        if (workPhase === "post-head-hold-pages") {
+          return makePageResponse([], "c5", { label_buckets: postBucketsHighZero });
+        }
+        return makePageResponse([workUrgent], "c5", { label_buckets: preBuckets });
+      }
+      if (workPhase === "post-head-hold-pages") {
+        // Hold page refetches so we go offline BEFORE any work page refetches post-barrier.
+        return await new Promise<SessionCatalogPageResponse>(() => undefined);
+      }
+      if (matchesLabel(f, "pw-urgent")) {
+        return makePageResponse([workUrgent], "c5", { label_buckets: preBuckets });
+      }
+      if (matchesLabel(f, "pw-high")) {
+        return makePageResponse([workHighPreBarrierOnly], "c5", { label_buckets: preBuckets });
+      }
+      return makePageResponse([], "c5", { label_buckets: preBuckets });
+    });
+
+    // --- Part A: Multi-profile Separate List (adapting #780) ---
+    const qcMulti = makeQueryClient();
+    const peerDefaultCat = makeNoPriorityCatalog({
+      computerId: PEER_ID,
+      computerName: "peer-box",
+      profileId: "default",
+      revision: "c3",
+    });
+    const peerWorkCat = makeTwoGroupCatalog({
+      computerId: PEER_ID,
+      computerName: "peer-box",
+      profileId: "work",
+      revision: "c5",
+      prefix: "pw",
+    });
+    qcMulti.setQueryData(sessionLabelCatalogOptions("work", PEER_ID).queryKey, {
+      revision: peerWorkCat.revision,
+      groups: [...peerWorkCat.groups],
+      labels: [...peerWorkCat.labels],
+    });
+    const peerPrioRef: SessionLabelRef = {
+      computerId: PEER_ID,
+      profileId: "work",
+      id: "pw-prio",
+      fallbackGroupName: "Priority",
+      fallbackGroupNameKey: "priority",
+      fallbackGroupMode: "single",
+    };
+    const buildMulti = (peerStatus: "ok" | "offline", mountKey = 1) => {
+      const sources = makeLabelSources([
+        { ...peerDefaultCat, status: peerStatus },
+        { ...peerWorkCat, status: peerStatus },
+      ]);
+      const facet = sources.facets.find(f => f.anchor?.id === "pw-prio");
+      return (
+        <QueryClientProvider client={qcMulti}>
+          <MultiProfileLabelSectionsBody
+            key={mountKey}
+            props={{
+              view: sessionListViewFixture({
+                aggregate: true,
+                sort: "created",
+                groupFilters: { pinned: "exclude" },
+                labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: peerPrioRef },
+                labelSources: sources,
+              }),
+              threads: [],
+              folders: FOLDERS_STUB,
+              pinnedSection: null,
+              filtering: false,
+              normalizedFilter: "",
+              collapsedThreads: EMPTY_SET,
+              subagentThreads: new Map(),
+              onThreadBranchChange: vi.fn(),
+              onSelectSession: vi.fn(),
+              onNewSession: vi.fn(),
+              onProjectFolderDialog: vi.fn(),
+              sessionActions: sessionLifecycleActionsFixture(),
+              testIdPrefix: "s814-multi",
+            }}
+            dataScope={{ kind: "all" }}
+            computerId={PEER_ID}
+            groupRef={peerPrioRef}
+            labelSources={sources}
+            facet={facet}
+            containerClass="flex flex-col"
+          />
+        </QueryClientProvider>
+      );
+    };
+
+    const rMulti = render(buildMulti("ok"));
+    await waitFor(() => {
+      expect(screen.getByText("Default NoAxis 814")).toBeTruthy();
+      expect(screen.getByText("Peer Work Urgent 814")).toBeTruthy();
+      expect(screen.getByText("Peer Work High PreBarrier 814")).toBeTruthy();
+    });
+
+    // Priority head gets 403 -> barrier advances.
+    workPhase = "403";
     await act(async () => {
-      await qcLanes.refetchQueries({
+      await qcMulti.refetchQueries({
         predicate: q => {
           const f = q.queryKey[6] as SessionListFilters | undefined;
-          return q.queryKey[1] === PEER_ID && f?.label_group_by === "pw-prio" && f.limit === 1;
+          return q.queryKey[1] === PEER_ID && f?.profile === "work" && f.limit === 1;
         },
       });
     });
+    const multiGate = getLabeledCatalogGateStore(qcMulti)!;
     await waitFor(() => {
-      expect(urgentLaneCount()).toBe("2");
-      expect(screen.queryByTestId("board-label-lanes-denied")).toBeNull();
+      expect(multiGate.trackedDeniedHeadCount).toBe(1);
     });
+
+    // Valid post-barrier Priority head returns High=0 via production remount (zero refetchQueries); pages stay held.
+    workPhase = "post-head-hold-pages";
+    rMulti.rerender(buildMulti("ok", 2));
+    await waitFor(() => {
+      expect(multiGate.trackedDeniedHeadCount).toBe(0);
+    });
+
+    // Go offline BEFORE pages refetch: pre-barrier High row and High section MUST NOT resurface!
+    rMulti.rerender(buildMulti("offline"));
+    await waitFor(() => {
+      expect(screen.getByText("Default NoAxis 814")).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work High PreBarrier 814")).toBeNull();
+    expect(screen.queryByTestId("s814-multi-label-section-pw-high")).toBeNull();
+    expect(screen.queryByText("Peer Work Urgent 814")).toBeNull();
+    rMulti.unmount();
+
+    // --- Part B: Together List (hooks/use-session-list-together-label-sections.ts) ---
+    workPhase = "pre";
+    const qcTogether = makeQueryClient();
+    const localCat = makeTwoGroupCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      revision: "c3",
+      prefix: "lg",
+    });
+    const buildTogether = (peerStatus: "ok" | "offline", mountKey = 1) => {
+      const sources = makeLabelSources([localCat, { ...peerWorkCat, status: peerStatus }]);
+      return (
+        <QueryClientProvider client={qcTogether}>
+          <SessionListTogetherLabelSectionsBody
+            key={mountKey}
+            sources={[
+              makeComputerSource({
+                computerId: LOCAL_COMPUTER_ID,
+                name: "This computer",
+                read: "ok",
+              }),
+              makeComputerSource({ computerId: PEER_ID, name: "peer-box", read: peerStatus }),
+            ]}
+            scope={{ kind: "all" }}
+            view={sessionListViewFixture({
+              sort: "created",
+              groupFilters: { pinned: "exclude" },
+              labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: PRIO_REF },
+              labelSources: sources,
+            })}
+            selection={undefined}
+            collapsedThreads={EMPTY_SET}
+            subagentThreads={new Map()}
+            onThreadBranchChange={vi.fn()}
+            onSelectSession={vi.fn()}
+            sessionActions={sessionLifecycleActionsFixture()}
+            testIdPrefix="s814-together"
+          />
+        </QueryClientProvider>
+      );
+    };
+
+    const rTogether = render(buildTogether("ok"));
+    await waitFor(() => {
+      expect(screen.getByText("Local Urgent 814")).toBeTruthy();
+      expect(screen.getByText("Peer Work Urgent 814")).toBeTruthy();
+      expect(screen.getByText("Peer Work High PreBarrier 814")).toBeTruthy();
+    });
+
+    workPhase = "403";
+    await act(async () => {
+      await qcTogether.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as SessionListFilters | undefined;
+          return q.queryKey[1] === PEER_ID && f?.profile === "work" && f.limit === 1;
+        },
+      });
+    });
+    const togetherGate = getLabeledCatalogGateStore(qcTogether)!;
+    await waitFor(() => {
+      expect(togetherGate.trackedDeniedHeadCount).toBe(1);
+    });
+
+    workPhase = "post-head-hold-pages";
+    rTogether.rerender(buildTogether("ok", 2));
+    await waitFor(() => {
+      expect(togetherGate.trackedDeniedHeadCount).toBe(0);
+    });
+
+    rTogether.rerender(buildTogether("offline"));
+    await waitFor(() => {
+      expect(screen.getByText("Local Urgent 814")).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work High PreBarrier 814")).toBeNull();
+    expect(screen.queryByTestId("s814-together-label-section-count-lg-high")).toBeNull();
+    expect(screen.queryByText("Peer Work Urgent 814")).toBeNull();
+    rTogether.unmount();
+  });
+
+  it("Should hide pre-barrier continuation cursor X rows during Load more refetch after Scope 403 and stay absent when fresh X arrives on Separate Multi-profile List and Kanban Label columns (#815, #817)", async () => {
+    const defUnlabeled = makeLabeledSession({
+      id: "s815-def-none",
+      name: "Default NoAxis 815",
+      profileName: "default",
+    });
+    const workUrgentP1 = makeLabeledSession({
+      id: "s815-work-urgent-p1",
+      name: "Peer Work Urgent P1 815",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-urgent",
+      labelName: "Urgent",
+    });
+    // Exclusive to pre-403 second page (cursor X)!
+    const workUrgentP2OldOnly = makeLabeledSession({
+      id: "s815-work-urgent-p2-old",
+      name: "Peer Work Urgent P2 OldOnly 815",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-urgent",
+      labelName: "Urgent",
+    });
+    const workUrgentP2Fresh = makeLabeledSession({
+      id: "s815-work-urgent-p2-fresh",
+      name: "Peer Work Urgent P2 Fresh 815",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-urgent",
+      labelName: "Urgent",
+    });
+
+    const workPrioBuckets = [
+      { label_id: "pw-urgent", total: 2 },
+      { label_id: "pw-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+
+    let phase: "pre" | "post-hold-x" = "pre";
+    let resolveHeldX: ((res: SessionCatalogPageResponse) => void) | null = null;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, _computerId) => {
+      const f = query as SessionListFilters & { cursor?: string };
+      if (f.profile === "default") {
+        return makePageResponse([defUnlabeled], "c3", {
+          page: {
+            has_more: false,
+            limit: f.limit ?? 50,
+            total: 1,
+            working: 1,
+            needs_you: 0,
+            unit: "thread",
+          },
+        });
+      }
+      if (f.label_group_by === "pw-scope" && f.limit === 1) {
+        throw new SessionApiError("Forbidden", 403, undefined, {
+          code: "session_label_forbidden",
+        });
+      }
+      if (f.label_group_by === "pw-prio" && f.limit === 1) {
+        return makePageResponse([workUrgentP1], "c5", { label_buckets: workPrioBuckets });
+      }
+      if (matchesLabel(f, "pw-urgent")) {
+        if (f.cursor === "cursor-X") {
+          if (phase === "post-hold-x") {
+            return await new Promise<SessionCatalogPageResponse>(resolve => {
+              resolveHeldX = resolve;
+            });
+          }
+          return makePageResponse([workUrgentP2OldOnly], "c5", {
+            label_buckets: workPrioBuckets,
+            page: {
+              has_more: false,
+              limit: 50,
+              total: 2,
+              working: 2,
+              needs_you: 0,
+              unit: "thread",
+            },
+          });
+        }
+        return makePageResponse([workUrgentP1], "c5", {
+          label_buckets: workPrioBuckets,
+          page: {
+            has_more: true,
+            next_cursor: "cursor-X",
+            limit: 50,
+            total: 2,
+            working: 2,
+            needs_you: 0,
+            unit: "thread",
+          },
+        });
+      }
+      return makePageResponse([], "c5", { label_buckets: workPrioBuckets });
+    });
+
+    const workPrioRef: SessionLabelRef = {
+      computerId: PEER_ID,
+      profileId: "work",
+      id: "pw-prio",
+      fallbackGroupName: "Priority",
+      fallbackGroupNameKey: "priority",
+      fallbackGroupMode: "single",
+    };
+    const workScopeRef: SessionLabelRef = {
+      computerId: PEER_ID,
+      profileId: "work",
+      id: "pw-scope",
+      fallbackGroupName: "Scope",
+      fallbackGroupNameKey: "scope",
+      fallbackGroupMode: "single",
+    };
+
+    // --- Part A: Separate Multi-profile List ---
+    const qcMulti = makeQueryClient();
+    const defCat = makeNoPriorityCatalog({
+      computerId: PEER_ID,
+      computerName: "peer-box",
+      profileId: "default",
+      revision: "c3",
+    });
+    const workCat = makeTwoGroupCatalog({
+      computerId: PEER_ID,
+      computerName: "peer-box",
+      profileId: "work",
+      revision: "c5",
+      prefix: "pw",
+    });
+    const multiSources = makeLabelSources([defCat, workCat]);
+    const buildMulti = (groupRef: SessionLabelRef) => {
+      const facet = multiSources.facets.find(f => f.anchor?.id === groupRef.id);
+      return (
+        <QueryClientProvider client={qcMulti}>
+          <MultiProfileLabelSectionsBody
+            props={{
+              view: sessionListViewFixture({
+                aggregate: true,
+                sort: "created",
+                groupFilters: { pinned: "exclude" },
+                labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: groupRef },
+                labelSources: multiSources,
+              }),
+              threads: [],
+              folders: FOLDERS_STUB,
+              pinnedSection: null,
+              filtering: false,
+              normalizedFilter: "",
+              collapsedThreads: EMPTY_SET,
+              subagentThreads: new Map(),
+              onThreadBranchChange: vi.fn(),
+              onSelectSession: vi.fn(),
+              onNewSession: vi.fn(),
+              onProjectFolderDialog: vi.fn(),
+              sessionActions: sessionLifecycleActionsFixture(),
+              testIdPrefix: "s815-multi",
+            }}
+            dataScope={{ kind: "all" }}
+            computerId={PEER_ID}
+            groupRef={groupRef}
+            labelSources={multiSources}
+            facet={facet}
+            containerClass="flex flex-col"
+          />
+        </QueryClientProvider>
+      );
+    };
+
+    const rMulti = render(buildMulti(workPrioRef));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent P1 815")).toBeTruthy();
+    });
+    // Load page 2 (cursor-X) pre-403.
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent P2 OldOnly 815")).toBeTruthy();
+    });
+
+    // Switch to Scope -> head 403 sets barrier.
+    rMulti.rerender(buildMulti(workScopeRef));
+    await waitFor(() => {
+      expect(screen.getByTestId("s815-multi-label-groups-denied")).toBeTruthy();
+    });
+
+    // Return to Priority: valid 200 head + page 1 with the SAME next_cursor "cursor-X".
+    phase = "post-hold-x";
+    resolveHeldX = null;
+    rMulti.rerender(buildMulti(workPrioRef));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent P1 815")).toBeTruthy();
+      expect(screen.getByRole("button", { name: /load more/i })).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work Urgent P2 OldOnly 815")).toBeNull();
+
+    // Click Load more and HOLD the new 200 for cursor-X: old page-2 row MUST NOT leak while held!
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await waitFor(() => {
+      expect(resolveHeldX).not.toBeNull();
+    });
+    expect(screen.getByText("Peer Work Urgent P1 815")).toBeTruthy();
+    expect(screen.queryByText("Peer Work Urgent P2 OldOnly 815")).toBeNull();
+
+    // Resolve cursor-X with fresh page without the old row -> fresh row renders, old row stays absent.
+    await act(async () => {
+      resolveHeldX!(
+        makePageResponse([workUrgentP2Fresh], "c5", {
+          label_buckets: workPrioBuckets,
+          page: {
+            has_more: false,
+            limit: 50,
+            total: 2,
+            working: 2,
+            needs_you: 0,
+            unit: "thread",
+          },
+        })
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent P2 Fresh 815")).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work Urgent P2 OldOnly 815")).toBeNull();
+    rMulti.unmount();
+
+    // --- Part B: Kanban Label Columns ---
+    phase = "pre";
+    resolveHeldX = null;
+    const qcBoard = makeQueryClient();
+    const boardSources = makeLabelSources([workCat]);
+    const buildBoard = (columnGroup: SessionLabelRef) => (
+      <QueryClientProvider client={qcBoard}>
+        <SessionsBoardLabelColumns
+          baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
+          computerId={PEER_ID}
+          labelSources={boardSources}
+          labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup }}
+          lens={{ profile: "work" }}
+          onLabelViewChange={vi.fn()}
+          onOpen={vi.fn()}
+          onToggleFold={vi.fn()}
+          scope={{ kind: "all" }}
+          together={false}
+          workspaceNameOf={() => null}
+        />
+      </QueryClientProvider>
+    );
+
+    const rBoard = render(buildBoard(workPrioRef));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent P1 815")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent P2 OldOnly 815")).toBeTruthy();
+    });
+
+    // Switch to Scope -> head 403 sets barrier.
+    rBoard.rerender(buildBoard(workScopeRef));
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+    });
+
+    // Return to Priority: valid 200 head + page 1 with the SAME next_cursor "cursor-X".
+    phase = "post-hold-x";
+    resolveHeldX = null;
+    rBoard.rerender(buildBoard(workPrioRef));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent P1 815")).toBeTruthy();
+      expect(screen.getByRole("button", { name: /load more/i })).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work Urgent P2 OldOnly 815")).toBeNull();
+
+    // Click Load more and HOLD the new 200 for cursor-X: old page-2 card MUST NOT leak while held!
+    fireEvent.click(screen.getByRole("button", { name: /load more/i }));
+    await waitFor(() => {
+      expect(resolveHeldX).not.toBeNull();
+    });
+    expect(screen.getByText("Peer Work Urgent P1 815")).toBeTruthy();
+    expect(screen.queryByText("Peer Work Urgent P2 OldOnly 815")).toBeNull();
+
+    // Resolve cursor-X with fresh page without the old card -> fresh card renders, old card stays absent.
+    await act(async () => {
+      resolveHeldX!(
+        makePageResponse([workUrgentP2Fresh], "c5", {
+          label_buckets: workPrioBuckets,
+          page: {
+            has_more: false,
+            limit: 50,
+            total: 2,
+            working: 2,
+            needs_you: 0,
+            unit: "thread",
+          },
+        })
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent P2 Fresh 815")).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work Urgent P2 OldOnly 815")).toBeNull();
+    rBoard.unmount();
   });
 });

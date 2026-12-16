@@ -10,7 +10,6 @@ import {
   labeledCatalogPageHeadHash,
   type LabeledCatalogGateEntry,
 } from "../lib/session-labeled-catalog-gate";
-import { LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS } from "../lib/session-labeled-head-denial";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 
@@ -117,38 +116,25 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
     const extraCursors = gateEntry !== null ? [] : (activeCursors[spec.sk] ?? []);
     return [
       { spec, cursor: undefined as string | undefined, gateEntry },
-      ...extraCursors.map(cursor => ({
-        spec,
-        cursor,
-        gateEntry: null as LabeledCatalogGateEntry | null,
-      })),
+      ...extraCursors.map(cursor => ({ spec, cursor, gateEntry: null })),
     ];
   });
 
   const queries = useQueries({
-    queries: slotDefs.map(slot => {
-      const barrierBlocked =
-        slot.gateEntry === null &&
-        Boolean(gateStore?.isPageBlockedByHeadBarrier(slot.spec.filters, slot.cursor, computerId));
-      return {
-        ...sessionCatalogPageQueryOptions(slot.spec.filters, slot.cursor, computerId),
-        ...(slot.gateEntry !== null
-          ? LABELED_CATALOG_GATED_QUERY_OPTIONS
-          : barrierBlocked
-            ? LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS
-            : {}),
-        enabled: !enabled
-          ? false
-          : slot.gateEntry === null
-            ? true
-            : slot.gateEntry.kind === "denied"
-              ? (query: { state: { isInvalidated: boolean } }) => query.state.isInvalidated
-              : false,
-      };
-    }),
+    queries: slotDefs.map(slot => ({
+      ...sessionCatalogPageQueryOptions(slot.spec.filters, slot.cursor, computerId),
+      ...(slot.gateEntry !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
+      enabled: !enabled
+        ? false
+        : slot.gateEntry === null
+          ? true
+          : slot.gateEntry.kind === "denied"
+            ? (query: { state: { isInvalidated: boolean } }) => query.state.isInvalidated
+            : false,
+    })),
   });
 
-  const queryBySource = new Map<string, (typeof queries)[number][]>();
+  const queryBySource = new Map<string, Array<(typeof queries)[number]>>();
   slotDefs.forEach((slot, index) => {
     const list = queryBySource.get(slot.spec.sk) ?? [];
     list.push(queries[index]!);
@@ -197,27 +183,6 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
         denied,
         retryable,
         loading: entryLoading,
-        loadingMore: false,
-        pages: [],
-        nextCursor: undefined,
-      });
-      continue;
-    }
-
-    if (
-      storedGate === null &&
-      gateStore?.isPageBlockedByHeadBarrier(spec.filters, undefined, computerId)
-    ) {
-      if ((activeCursors[spec.sk]?.length ?? 0) > 0) {
-        cursorsToPrune.push(spec.sk);
-      }
-      hasAnyFailure = true;
-      entries.push({
-        spec,
-        status: "unavailable",
-        denied: true,
-        retryable: false,
-        loading: false,
         loadingMore: false,
         pages: [],
         nextCursor: undefined,
