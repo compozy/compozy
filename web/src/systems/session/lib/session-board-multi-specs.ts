@@ -1,3 +1,4 @@
+import { normalizeComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
@@ -6,14 +7,21 @@ import { SESSION_BOARD_COLUMNS, type SessionBoardColumnId } from "./session-boar
 import type { BoardSpecFailureState } from "./session-board-label-retry";
 import { SESSION_BOARD_PAGE_SIZE } from "./session-catalog-options";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
-import { sourceCatalogKey } from "./session-labels-model";
+import {
+  buildSharedLabelFacets,
+  findFacetByGroupRef,
+  sourceCatalogKey,
+  type SharedLabelFacet,
+} from "./session-labels-model";
 import {
   compileLabelReadForSource,
+  projectSortOrderForSource,
   stripLabelQueryParams,
   type LabelSourcesLookup,
 } from "./session-labels-query-model";
-import type { SessionLabelViewState } from "./session-labels-types";
+import type { SessionLabelSourceCatalog, SessionLabelViewState } from "./session-labels-types";
 import { hasActiveLabelFilters } from "./session-labels-view-state";
+import { resolveMultiProfileSortContext } from "./session-list-multi-profile-merge";
 import type { SessionListFilters } from "../types";
 
 export interface BoardSourceFilterSpec {
@@ -43,25 +51,116 @@ export function hasBoardLabelConstraints(
   );
 }
 
-export function countParticipatingBoardLabelSources(
+export interface BoardLabelSortContext {
+  facets: SharedLabelFacet[];
+  sortFacet: SharedLabelFacet | undefined;
+  useCommonSortOrder: boolean;
+}
+
+export function participatingBoardLabelCatalogs(
   answered: readonly ComputerSessionsSource[],
   localLens: ProfileScopeParams,
   labelSources?: LabelSourcesLookup
-): number {
-  if (!labelSources) return 0;
+): SessionLabelSourceCatalog[] {
+  if (!labelSources) return [];
   const concreteLocalProfile =
     "profile" in localLens && localLens.profile ? localLens.profile : null;
-  let total = 0;
+  const catalogs: SessionLabelSourceCatalog[] = [];
   for (const source of answered) {
     for (const catalog of labelSources.sources) {
       if (catalog.computerId !== source.key) continue;
       if (source.isLocal && concreteLocalProfile && catalog.profileId !== concreteLocalProfile) {
         continue;
       }
-      total += 1;
+      catalogs.push(catalog);
     }
   }
-  return total;
+  return catalogs;
+}
+
+/**
+ * Resolves the effective label sort facet and whether a common `label_sort_order` permutation is
+ * required across `catalogs`:
+ * - Single computer (peer-scoped, Separate band, or multi-profile local): delegates directly to
+ *   `resolveMultiProfileSortContext` so profiles without the sort group never contribute and the
+ *   computer never inherits another computer's order (`_spec.md:223`).
+ * - Multiple computers (Together): builds shared facets strictly from `catalogs` and enables common
+ *   sort order only when more than one participating catalog actually defines `sortGroup`.
+ */
+export function resolveBoardLabelSortContextForCatalogs(
+  catalogs: readonly SessionLabelSourceCatalog[],
+  allFacets: readonly SharedLabelFacet[],
+  sortGroup: SessionLabelViewState["sortGroup"] | undefined
+): BoardLabelSortContext {
+  if (!sortGroup || catalogs.length === 0) {
+    return { facets: [...allFacets], sortFacet: undefined, useCommonSortOrder: false };
+  }
+  const computers = new Set(catalogs.map(catalog => normalizeComputerId(catalog.computerId)));
+  if (computers.size === 1) {
+    const [onlyComputer] = computers;
+    const ctx = resolveMultiProfileSortContext(catalogs, allFacets, onlyComputer!, sortGroup);
+    return {
+      facets: ctx.computerFacets,
+      sortFacet: ctx.computerSortFacet,
+      useCommonSortOrder: ctx.useCommonSortOrder,
+    };
+  }
+  const scopedFacets = buildSharedLabelFacets(catalogs);
+  const directFacet = findFacetByGroupRef(scopedFacets, sortGroup);
+  const fallbackAll = findFacetByGroupRef(allFacets, sortGroup);
+  const sortFacet =
+    directFacet ??
+    (fallbackAll?.group && !fallbackAll.ambiguousOnComputer
+      ? scopedFacets.find(
+          facet =>
+            !facet.ambiguousOnComputer &&
+            facet.group?.name_key === fallbackAll.group?.name_key &&
+            facet.group?.mode === fallbackAll.group?.mode
+        )
+      : undefined);
+  const sourcesWithSortGroup = sortFacet
+    ? catalogs.filter(src =>
+        sortFacet.bySource.has(sourceCatalogKey(normalizeComputerId(src.computerId), src.profileId))
+      ).length
+    : 0;
+  return {
+    facets: scopedFacets,
+    sortFacet,
+    useCommonSortOrder: sourcesWithSortGroup > 1,
+  };
+}
+
+export function resolveBoardLabelSortContext(
+  answered: readonly ComputerSessionsSource[],
+  localLens: ProfileScopeParams,
+  labelView?: SessionLabelViewState,
+  labelSources?: LabelSourcesLookup
+): BoardLabelSortContext {
+  const catalogs = participatingBoardLabelCatalogs(answered, localLens, labelSources);
+  return resolveBoardLabelSortContextForCatalogs(
+    catalogs,
+    labelSources?.facets ?? [],
+    labelView?.sortGroup
+  );
+}
+
+export function countParticipatingBoardLabelSources(
+  answered: readonly ComputerSessionsSource[],
+  localLens: ProfileScopeParams,
+  labelSources?: LabelSourcesLookup,
+  sortGroup?: SessionLabelViewState["sortGroup"]
+): number {
+  const catalogs = participatingBoardLabelCatalogs(answered, localLens, labelSources);
+  if (!sortGroup || !labelSources) return catalogs.length;
+  const { sortFacet } = resolveBoardLabelSortContextForCatalogs(
+    catalogs,
+    labelSources.facets,
+    sortGroup
+  );
+  if (!sortFacet) return 0;
+  return catalogs.filter(src =>
+    sortFacet.bySource.has(sourceCatalogKey(normalizeComputerId(src.computerId), src.profileId))
+  ).length;
 }
 
 export function boardFiltersForSource(
@@ -125,7 +224,8 @@ export function boardFilterSpecsForSource(
   labelView?: SessionLabelViewState,
   labelSources?: LabelSourcesLookup,
   useCommonSortOrder = false,
-  bucket?: BoardStatusLaneBucket
+  bucket?: BoardStatusLaneBucket,
+  sortContext?: BoardLabelSortContext
 ): BoardSourceFilterSpec[] {
   const hasLabelSort = labelView !== undefined && labelView.sortGroup !== null;
   const hasLabelConstraints = hasBoardLabelConstraints(labelView, bucket);
@@ -139,6 +239,17 @@ export function boardFilterSpecsForSource(
     return [boardFiltersForSource(source, scope, baseWithInclude, localLens)];
   }
   if (!labelSources) return [];
+
+  const resolvedSort: BoardLabelSortContext = hasLabelSort
+    ? (sortContext ??
+      (useCommonSortOrder
+        ? {
+            facets: [...labelSources.facets],
+            sortFacet: findFacetByGroupRef(labelSources.facets, labelView.sortGroup),
+            useCommonSortOrder: true,
+          }
+        : resolveBoardLabelSortContext([source], localLens, labelView, labelSources)))
+    : { facets: [...labelSources.facets], sortFacet: undefined, useCommonSortOrder: false };
 
   const catalogs = labelSources.sources.filter(item => item.computerId === source.key);
   const specs: BoardSourceFilterSpec[] = [];
@@ -170,10 +281,17 @@ export function boardFilterSpecsForSource(
       facets: labelSources.facets,
       source: catalog,
       mode: bucket ? "list" : "board",
-      useCommonSortOrder: hasLabelSort && useCommonSortOrder,
+      useCommonSortOrder: false,
       bucketId: localBucketId,
     });
     if (compiled.impossible || compiled.blockedByCatalog) continue;
+    const sortOrder =
+      hasLabelSort &&
+      resolvedSort.useCommonSortOrder &&
+      resolvedSort.sortFacet &&
+      compiled.sourceSortGroupId
+        ? projectSortOrderForSource(resolvedSort.sortFacet, catalog, compiled.sourceSortGroupId)
+        : [];
     const base = boardFiltersForSource(source, scope, strippedShared, {
       profile: catalog.profileId,
     });
@@ -187,6 +305,7 @@ export function boardFilterSpecsForSource(
         all_profiles: undefined,
         profile: catalog.profileId,
         ...compiled.params,
+        ...(sortOrder.length > 0 ? { label_sort_order: sortOrder } : {}),
         label_view: "rows",
         ...(compiled.params.label_sort_group ? { sort: "label" as const } : {}),
       },
@@ -230,8 +349,7 @@ export function buildTogetherColumnSlots(input: {
     activeFailed,
   } = input;
   const labelConstrained = hasBoardLabelConstraints(labelView, bucket);
-  const useCommonSortOrder =
-    countParticipatingBoardLabelSources(answered, localLens, labelSources) > 1;
+  const sortContext = resolveBoardLabelSortContext(answered, localLens, labelView, labelSources);
   const slots: TogetherColumnSlot[] = [];
   for (const column of SESSION_BOARD_COLUMNS) {
     for (let index = 0; index < answered.length; index++) {
@@ -243,8 +361,9 @@ export function buildTogetherColumnSlots(input: {
         localLens,
         labelView,
         labelSources,
-        useCommonSortOrder,
-        bucket
+        sortContext.useCommonSortOrder,
+        bucket,
+        sortContext
       );
       for (const spec of specs) {
         const filters: SessionListFilters = {

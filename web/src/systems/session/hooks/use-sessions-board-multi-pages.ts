@@ -24,8 +24,8 @@ import {
   boardFilterSpecsForSource,
   boardFiltersForSource,
   collectBoardShelfEntries,
-  countParticipatingBoardLabelSources,
   hasBoardLabelConstraints,
+  resolveBoardLabelSortContext,
   resolveScopedBoardTotal,
   summarizeMultiQuerySlots,
   type BoardSourceFilterSpec,
@@ -74,8 +74,7 @@ function buildShelfSlots(
   labelView?: SessionLabelViewState,
   labelSources?: LabelSourcesLookup
 ) {
-  const useCommonSortOrder =
-    countParticipatingBoardLabelSources(answered, localLens, labelSources) > 1;
+  const sortContext = resolveBoardLabelSortContext(answered, localLens, labelView, labelSources);
   const slots: MultiPageSlot[] = [];
   for (let index = 0; index < answered.length; index++) {
     const source = answered[index]!;
@@ -86,7 +85,9 @@ function buildShelfSlots(
       localLens,
       labelView,
       labelSources,
-      useCommonSortOrder
+      sortContext.useCommonSortOrder,
+      undefined,
+      sortContext
     );
     for (const spec of specs) {
       const filters: SessionListFilters = {

@@ -90,6 +90,42 @@ function boardRootSortKey(
   );
 }
 
+function scopeSortFacetToEntries(
+  facet: SharedLabelFacet | undefined,
+  sourceOrder: readonly string[]
+): SharedLabelFacet | undefined {
+  if (!facet || sourceOrder.length === 0) return facet;
+  const sourceIndexOf = new Map(sourceOrder.map((key, index) => [key, index]));
+  const activeChoices = facet.options.filter(choice => !choice.archived);
+  const archivedChoices = facet.options.filter(choice => choice.archived);
+  const ranked = activeChoices.map((choice, originalIndex) => {
+    let firstSourceIndex = Number.MAX_SAFE_INTEGER;
+    let firstPosition = Number.MAX_SAFE_INTEGER;
+    for (const [sk, entry] of choice.bySource) {
+      const idx = sourceIndexOf.get(sk);
+      if (idx === undefined) continue;
+      if (
+        idx < firstSourceIndex ||
+        (idx === firstSourceIndex && entry.label.position < firstPosition)
+      ) {
+        firstSourceIndex = idx;
+        firstPosition = entry.label.position;
+      }
+    }
+    return { choice, originalIndex, firstSourceIndex, firstPosition };
+  });
+  ranked.sort(
+    (a, b) =>
+      a.firstSourceIndex - b.firstSourceIndex ||
+      a.firstPosition - b.firstPosition ||
+      a.originalIndex - b.originalIndex
+  );
+  return {
+    ...facet,
+    options: [...ranked.map(item => item.choice), ...archivedChoices],
+  };
+}
+
 /**
  * Merges root cards across multiple `(computerId, profileId)` sources in common label sort order
  * (when `sortGroup` is active) or window board sort, truncating past the earliest incomplete source
@@ -99,6 +135,7 @@ export function mergeBoardOrderedEntries(options: {
   entries: readonly BoardMergeSourceEntry[];
   sortGroup: SessionLabelRef | null;
   facets: readonly SharedLabelFacet[];
+  sortFacet?: SharedLabelFacet;
   boardSort: SessionListSort;
 }): {
   sessions: SessionBoardPayload[];
@@ -124,8 +161,10 @@ export function mergeBoardOrderedEntries(options: {
           : null,
     };
   }
-  const sortFacet = sortGroup ? findFacetByGroupRef(facets, sortGroup) : undefined;
   const sourceOrder = entries.map(entry => entry.specKey);
+  const rawSortFacet =
+    options.sortFacet ?? (sortGroup ? findFacetByGroupRef(facets, sortGroup) : undefined);
+  const sortFacet = scopeSortFacetToEntries(rawSortFacet, sourceOrder);
   const rankMap = sortGroup ? buildCommonLabelRankMap(sortFacet, sourceOrder) : new Map();
 
   interface KeyedRow {
