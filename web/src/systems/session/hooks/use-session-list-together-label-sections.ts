@@ -4,6 +4,7 @@ import { useContext } from "react";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
+import { isValidSessionCatalogPageLabelContract } from "../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import {
   findFacetByGroupRef,
@@ -264,8 +265,11 @@ export function useSessionListTogetherLabelSections({
     }
     if (!spec.enabled) continue;
     enabledCount += 1;
-    // A failed or denied refetch MUST NOT reuse stale cached head data or feed section reads (_spec.md:225).
-    if (query?.isError) {
+    // A failed, denied, or contract-invalid refetch MUST NOT reuse stale cached head data or feed section reads (_spec.md:225).
+    const invalidHead = Boolean(
+      query?.data && !isValidSessionCatalogPageLabelContract(spec.filters, query.data)
+    );
+    if (query?.isError || invalidHead) {
       failedCount += 1;
       failedSpecKeys.add(spec.specKey);
       const cid = normalizeComputerId(spec.source.key);
@@ -275,14 +279,14 @@ export function useSessionListTogetherLabelSections({
           ? `${spec.source.name} · ${spec.catalog.profileName}`
           : spec.source.name;
       failedHeadNames.push(label);
-      if (isHeadDenialError(query.error)) {
+      if (query?.isError && isHeadDenialError(query.error)) {
         deniedHeadNames.push(label);
       } else {
         failedComputers.push({
           id: multiProfile ? `${spec.source.key}:${spec.catalog.profileId}` : spec.source.key,
           name: label,
           retry: () => {
-            void query.refetch();
+            void query?.refetch();
           },
         });
       }
@@ -358,7 +362,11 @@ export function useSessionListTogetherLabelSections({
     for (let index = 0; index < headSpecs.length; index++) {
       const spec = headSpecs[index];
       const query = headQueries[index];
-      if (spec?.enabled && query?.isError && !isHeadDenialError(query.error)) {
+      if (!spec?.enabled || !query) continue;
+      const invalidHead = Boolean(
+        query.data && !isValidSessionCatalogPageLabelContract(spec.filters, query.data)
+      );
+      if ((query.isError && !isHeadDenialError(query.error)) || invalidHead) {
         void query.refetch();
       }
     }
