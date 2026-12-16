@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -6438,6 +6439,99 @@ func TestSessionLabelPopulation(t *testing.T) {
 
 func TestSessionLabelBucketsAndOrder(t *testing.T) {
 	t.Parallel()
+	t.Run("Should continue after a page boundary leaves Active without skipping tied rows", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := f.label("High", &group.ID)
+		for _, id := range []string{"A", "B", "C", "D", "E"} {
+			f.seed(id, high)
+		}
+		sorts := []string{"created", "recent", "last_activity", "attention", "navigator", "name", "manual", "label"}
+		for _, sort := range sorts {
+			q := store.SessionCatalogPageQuery{
+				ReadScope: store.ReadScope{ProfileID: f.scope.ProfileID}, WorkspaceID: f.scope.WorkspaceID,
+				Pinned: store.SessionPinnedExclude, Sort: sort, Limit: 5, Labels: store.LabelQuery{Include: true},
+			}
+			if sort == "label" {
+				q.Labels = store.LabelQuery{SortGroup: group.ID, View: "threads", GroupBy: group.ID, Bucket: high}
+			}
+			all, err := f.db.PageSessions(ctx, q)
+			if err != nil || len(all.Sessions) != 5 {
+				t.Fatalf("%s full page: %v, %v", sort, sessionIDsFromInfos(all.Sessions), err)
+			}
+			q.Limit = 2
+			head, err := f.db.PageSessions(ctx, q)
+			if err != nil || head.Labels.Next == nil || head.Labels.Next.ID != all.Sessions[1].ID {
+				t.Fatalf("%s boundary: %v, %v", sort, head.Labels.Next, err)
+			}
+			boundary := head.Labels.Next.ID
+			if _, err := f.db.PinSession(ctx, q.WorkspaceID, boundary); err != nil {
+				t.Fatal(err)
+			}
+			q.After = head.Labels.Next
+			for i := 2; i < 5; i += q.Limit {
+				page, err := f.db.PageSessions(ctx, q)
+				want := sessionIDsFromInfos(all.Sessions[i:min(i+q.Limit, 5)])
+				if got := sessionIDsFromInfos(page.Sessions); err != nil || !slices.Equal(got, want) ||
+					page.Total != 4 || (page.Labels.Next != nil) != (i == 2) {
+					t.Fatalf(
+						"%s after pinning %s: got %v total %d, err %v, want %v total 4",
+						sort,
+						boundary,
+						got,
+						page.Total,
+						err,
+						want,
+					)
+				}
+				q.After = page.Labels.Next
+			}
+			if _, _, err := f.db.UnpinSession(ctx, q.WorkspaceID, boundary); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	t.Run("Should seek past a removed bucket winner but reject a stale catalog", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := f.label("High", &group.ID)
+		f.seed("A", high)
+		b := f.seed("B", high)
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: b.ProfileID}, WorkspaceID: b.WorkspaceID, Sort: "label", Limit: 1,
+			Labels: store.LabelQuery{SortGroup: group.ID, View: "rows", GroupBy: group.ID, Bucket: high},
+		}
+		head, err := f.db.PageSessions(ctx, q)
+		if err != nil || head.Labels.Next == nil || head.Labels.Next.ID != b.SessionID {
+			t.Fatalf("bucket boundary %v, err %v", head.Labels.Next, err)
+		}
+		legacy := *head.Labels.Next
+		legacy.LabelTuple = ""
+		q.After = &legacy
+		if page, err := f.db.PageSessions(ctx, q); err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != "A" {
+			t.Fatalf("digest-only continuation %v, err %v", sessionIDsFromInfos(page.Sessions), err)
+		}
+		if _, err := f.db.ChangeRootLabels(ctx, b, store.RootLabelChange{
+			ExpectedRevision: "r1", CatalogRevision: f.revision, Remove: []string{high},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		q.After = head.Labels.Next
+		tail, err := f.db.PageSessions(ctx, q)
+		if err != nil || tail.Total != 1 || len(tail.Sessions) != 1 || tail.Sessions[0].ID != "A" ||
+			tail.Labels.Next != nil || len(tail.Labels.Buckets) != 2 || tail.Labels.Buckets[0].Total != 1 {
+			t.Fatalf("bucket tail %v, total %d buckets %v, err %v", sessionIDsFromInfos(tail.Sessions),
+				tail.Total, tail.Labels.Buckets, err)
+		}
+		f.label("Low", &group.ID)
+		if _, err := f.db.PageSessions(ctx, q); !errors.Is(err, listcursor.ErrInvalid) {
+			t.Fatalf("changed catalog: %v, want invalid cursor", err)
+		}
+	})
 	t.Run("Should expose only the selected activity timestamp at nanosecond page boundaries", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

@@ -28,6 +28,7 @@ const SessionManualUnplacedPosition = -1
 
 // SessionCatalogPosition is the stable keyset anchor used by bounded catalog reads.
 type SessionCatalogPosition struct {
+	LabelTuple    string               `json:"label_tuple,omitempty"`
 	LabelAnchor   string               `json:"label_anchor,omitempty"`
 	LabelVersion  string               `json:"label_version,omitempty"`
 	LabelKey      *SessionLabelSortKey `json:"label_key,omitempty"`
