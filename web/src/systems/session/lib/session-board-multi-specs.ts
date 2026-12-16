@@ -20,8 +20,8 @@ import {
   type LabelSourcesLookup,
 } from "./session-labels-query-model";
 import type { SessionLabelSourceCatalog, SessionLabelViewState } from "./session-labels-types";
-import { hasActiveLabelFilters } from "./session-labels-view-state";
 import { resolveMultiProfileSortContext } from "./session-list-multi-profile-merge";
+import { isLabelConstrainedTogetherRead } from "./session-together-frontier";
 import type { SessionListFilters } from "../types";
 
 export interface BoardSourceFilterSpec {
@@ -45,10 +45,7 @@ export function hasBoardLabelConstraints(
   labelView?: SessionLabelViewState,
   bucket?: BoardStatusLaneBucket
 ): boolean {
-  return Boolean(
-    bucket !== undefined ||
-    (labelView && (hasActiveLabelFilters(labelView) || labelView.sortGroup !== null))
-  );
+  return isLabelConstrainedTogetherRead({ labelView, hasLabelBucket: bucket !== undefined });
 }
 
 export interface BoardLabelSortContext {

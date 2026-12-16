@@ -260,8 +260,9 @@ export function useMultiComputerBoardShelf(
       })
     : { total: collected.total, hasTotal: collected.hasTotal };
   const frontiersKnown =
-    summary.allFrontiersKnown &&
-    (!labelConstrained || !hasLoadingBoardLabelCatalog(answered, localLens, labelSources));
+    !labelConstrained ||
+    (summary.allFrontiersKnown &&
+      !hasLoadingBoardLabelCatalog(sources, localLens, labelSources, scope?.kind === "project"));
   const { entries } = collected;
   const total = scopedTotals.total;
   const hasTotal = frontiersKnown && scopedTotals.hasTotal;

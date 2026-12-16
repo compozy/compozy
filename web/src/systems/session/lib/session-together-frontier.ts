@@ -1,11 +1,20 @@
+import type { ComputerId } from "@/lib/computer-scope";
+import type { ComputerRead } from "@/systems/computers";
+import type { ProfileScopeParams } from "@/systems/profiles";
+
+import type { SessionLabelSourceCatalog, SessionLabelViewState } from "./session-labels-types";
+import { hasActiveLabelFilters } from "./session-labels-view-state";
+
 /**
  * Shared frontier-readiness and cursor-chain validation helpers for Together combined reads
  * (`_spec.md:224`, `US-009.AC-2`).
  *
- * - Frontier readiness: a participating online source whose first page has not yet settled has an
+ * - Frontier readiness: a participating online source whose first page or initial discovery
+ *   (facets, profiles, project workspaces, or label catalog) has not yet settled has an
  *   unknown sort frontier and is never treated as exhausted; sibling sources may not emit rows,
  *   cards, totals, or selection past it until it produces a comparable page, confirms exhaustion,
  *   or settles into a real failure/offline state (which releases healthy siblings marked partial).
+ *   Ordinary unfiltered reads without label constraints skip this hold (`_spec.md:220`).
  * - Cursor-chain validation: when already-loaded pages refetch after a membership edit, every
  *   continuation page's request cursor must match the refreshed `next_cursor` of its predecessor.
  *   From the first mismatch onward, stale tail pages are ignored and rebuilt from the refreshed
@@ -16,6 +25,11 @@ export interface TogetherSourceFrontierState {
   online: boolean;
   /** True when the source failed, was denied, or was excluded into partial availability. */
   failed?: boolean;
+  /**
+   * True when the source is online/connected in scope but initial discovery (facets, profiles,
+   * project workspaces, or label definitions/catalog) is still pending (`#462`, `#463`).
+   */
+  discoveryPending?: boolean;
   /** True once the source's first page has settled with a valid payload (including an empty exhausted page). */
   hasSettledHead: boolean;
 }
@@ -23,11 +37,94 @@ export interface TogetherSourceFrontierState {
 /**
  * Returns `true` when one Together source's frontier is known for prefix merging:
  * - Non-online (offline/skipped) and failed/denied sources do not hold back healthy siblings.
- * - An active online source with a pending first page returns `false` (unknown frontier).
+ * - An active online source with pending discovery or a pending first page returns `false`.
  */
 export function isTogetherSourceFrontierKnown(source: TogetherSourceFrontierState): boolean {
   if (!source.online || source.failed) return true;
+  if (source.discoveryPending) return false;
   return source.hasSettledHead;
+}
+
+/**
+ * Shared predicate identifying label-constrained Together reads (`#473`, `#474`, `_spec.md:220`):
+ * a label filter, label sort, label grouping, label column, or label bucket.
+ * Ordinary unfiltered Together reads return `false` and keep immediate local rendering + cached
+ * rows across transient refetch failures.
+ */
+export function isLabelConstrainedTogetherRead(options: {
+  labelView?: SessionLabelViewState;
+  hasLabelBucket?: boolean;
+  includeGroupBy?: boolean;
+  includeColumnGroup?: boolean;
+}): boolean {
+  const {
+    labelView,
+    hasLabelBucket = false,
+    includeGroupBy = false,
+    includeColumnGroup = false,
+  } = options;
+  return Boolean(
+    hasLabelBucket ||
+    (labelView &&
+      (hasActiveLabelFilters(labelView) ||
+        labelView.sortGroup !== null ||
+        (includeGroupBy && labelView.groupBy !== null) ||
+        (includeColumnGroup && labelView.columnGroup !== null)))
+  );
+}
+
+export interface TogetherDiscoverySourceLike {
+  key: ComputerId;
+  isLocal: boolean;
+  read: ComputerRead;
+  profilesStatus?: "ok" | "loading" | "error" | "forbidden";
+  workspacesLoading?: boolean;
+}
+
+export interface TogetherDiscoveryCatalogLike {
+  computerId: ComputerId;
+  profileId: string;
+  status: SessionLabelSourceCatalog["status"];
+}
+
+/**
+ * Returns `true` when any in-scope online source still has pending discovery (initial facets /
+ * `read === "connecting"`, profiles discovery, project workspace discovery, or a `"loading"`
+ * label catalog), meaning its frontier is unknown and label-constrained Together merges must wait
+ * (`#462`, `#463`, `_spec.md:224`).
+ */
+export function hasPendingTogetherDiscovery(options: {
+  sources: readonly TogetherDiscoverySourceLike[];
+  localLens?: ProfileScopeParams;
+  labelCatalogs?: readonly TogetherDiscoveryCatalogLike[];
+  projectScoped?: boolean;
+}): boolean {
+  const { sources, localLens, labelCatalogs, projectScoped = false } = options;
+  const concreteLocalProfile =
+    localLens && "profile" in localLens && localLens.profile ? localLens.profile : null;
+  return sources.some(src => {
+    const discoveryPending =
+      src.read === "connecting" ||
+      (src.read === "ok" &&
+        (src.profilesStatus === "loading" ||
+          (projectScoped && Boolean(src.workspacesLoading)) ||
+          Boolean(
+            labelCatalogs?.some(
+              cat =>
+                cat.computerId === src.key &&
+                (!src.isLocal ||
+                  concreteLocalProfile === null ||
+                  cat.profileId === concreteLocalProfile) &&
+                cat.status === "loading"
+            )
+          )));
+    return !isTogetherSourceFrontierKnown({
+      online: src.read === "ok" || src.read === "connecting",
+      failed: false,
+      discoveryPending,
+      hasSettledHead: !discoveryPending,
+    });
+  });
 }
 
 /**
