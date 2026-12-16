@@ -23,6 +23,7 @@ import { SessionBoardCard } from "./session-board-card";
 import { SessionBoardCardSlot } from "./session-board-card-slot";
 import { SessionsBoardComputerBandView } from "./sessions-board-computer-band";
 import { SessionsBoardLabelColumns } from "./sessions-board-label-columns";
+import { SessionsBoardStatusLabelLanes } from "./sessions-board-status-label-lanes";
 import { SessionsBoardSwimlane } from "./sessions-board-swimlane";
 import { SessionsBoardView } from "./sessions-board-view";
 
@@ -140,6 +141,85 @@ export function SessionsBoard(props: SessionsBoardProps) {
         />
       )
     ) : undefined;
+  const labelSwimlanesNode =
+    labelBoard &&
+    labelBoard.labelView.columnGroup === null &&
+    labelBoard.labelView.groupBy !== null ? (
+      props.board.computerBands && props.board.computerBands.length > 0 ? (
+        <div
+          className="flex min-h-0 flex-1 flex-col gap-4 pb-4"
+          data-testid="sessions-board-label-lanes-computer-bands"
+        >
+          {props.board.computerBands.map((band, bandIndex) => (
+            <section
+              key={band.source.key}
+              className="flex flex-col gap-2"
+              data-testid={`sessions-board-label-lanes-band-${band.source.key}`}
+            >
+              <header className="flex items-center gap-2 px-1 pt-2 text-small-body font-medium text-fg">
+                <span>{band.source.name}</span>
+                {band.source.read === "offline" ? (
+                  <span className="text-micro text-subtle">Offline</span>
+                ) : null}
+              </header>
+              <SessionsBoardStatusLabelLanes
+                actions={props.actions}
+                bandComputerId={band.source.key}
+                bandSource={band.source}
+                baseFilters={props.board.labelReadContext?.baseFilters}
+                boardSort={props.board.labelReadContext?.sort}
+                collapsedColumns={folds.collapsed}
+                computerId={band.source.key}
+                currentSessionId={props.currentSessionId}
+                labelSources={labelBoard.labelSources}
+                labelView={labelBoard.labelView}
+                lens={
+                  isRemoteComputerId(band.source.key) ? { all_profiles: true } : labelBoard.lens
+                }
+                matchedWorkspaceIdsByComputer={
+                  props.board.labelReadContext?.matchedWorkspaceIdsByComputer
+                }
+                offline={band.source.read === "offline"}
+                onColumnCollapsedChange={folds.setCollapsed}
+                onLabelViewChange={labelBoard.onLabelViewChange}
+                onOpen={props.onOpen}
+                onToggleFold={labelBoard.onToggleFold}
+                rankOffset={bandIndex * 100}
+                scope={labelBoard.scope}
+                workspaceNameOf={band.workspaceNameOf}
+              />
+            </section>
+          ))}
+        </div>
+      ) : (
+        <SessionsBoardStatusLabelLanes
+          actions={props.actions}
+          bandComputerId={props.board.scopedComputerId}
+          baseFilters={props.board.labelReadContext?.baseFilters}
+          boardSort={props.board.labelReadContext?.sort}
+          collapsedColumns={folds.collapsed}
+          computerId={props.board.scopedComputerId}
+          currentSessionId={props.currentSessionId}
+          labelSources={labelBoard.labelSources}
+          labelView={labelBoard.labelView}
+          lens={
+            props.board.scopedComputerId && isRemoteComputerId(props.board.scopedComputerId)
+              ? { all_profiles: true }
+              : labelBoard.lens
+          }
+          matchedWorkspaceIdsByComputer={
+            props.board.labelReadContext?.matchedWorkspaceIdsByComputer
+          }
+          onColumnCollapsedChange={folds.setCollapsed}
+          onLabelViewChange={labelBoard.onLabelViewChange}
+          onOpen={props.onOpen}
+          onToggleFold={labelBoard.onToggleFold}
+          scope={labelBoard.scope}
+          together={props.board.hasRemoteComputers === true && !props.board.scopedComputerId}
+          workspaceNameOf={props.board.workspaceNameOf}
+        />
+      )
+    ) : undefined;
   return (
     <SessionLabelGroupsContext value={labelGroupsLookup}>
       <SessionWritableComputersContext value={props.board.writableComputers}>
@@ -149,7 +229,7 @@ export function SessionsBoard(props: SessionsBoardProps) {
               <SessionCatalogMetadataProvider sessions={boardSessions}>
                 <SessionsBoardView
                   {...props}
-                  labelColumns={labelColumnsNode}
+                  labelColumns={labelColumnsNode ?? labelSwimlanesNode}
                   collapsedColumns={folds.collapsed}
                   onColumnCollapsedChange={folds.setCollapsed}
                   header={
