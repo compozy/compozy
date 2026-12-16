@@ -111,34 +111,48 @@ describe("session-board-label-query", () => {
     };
 
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResp(validPayload));
-    const livePage = await fetchSessionCatalogPage({
+    const liveFilters = {
       all_workspaces: true,
-      label_view: "threads",
-      sort: "label",
+      label_view: "threads" as const,
+      sort: "label" as const,
       label_sort_group: "g-area",
       label_group_by: "g-area",
       label_catalog_revision: "c2",
-    });
+    };
+    const livePage = await fetchSessionCatalogPage(liveFilters);
     expect(
-      isValidBoardLabelProjectionPage(livePage, {
-        requestedThreads: true,
-        requestedLabelSort: true,
-        requestedGroupBy: true,
-        expectedCatalogRevision: "c2",
+      isValidBoardLabelProjectionPage(livePage, liveFilters, {
+        expectedActiveLabelIds: ["l-web"],
       })
     ).toBe(true);
+    // Reject omitted active label ID from expectedActiveLabelIds.
+    expect(
+      isValidBoardLabelProjectionPage(livePage, liveFilters, {
+        expectedActiveLabelIds: ["l-web", "l-missing"],
+      })
+    ).toBe(false);
+
+    const threadFilters = {
+      label_view: "threads" as const,
+      label_catalog_revision: "c2",
+    };
+    const sortedThreadFilters = {
+      ...threadFilters,
+      sort: "label" as const,
+      label_sort_group: "g-area",
+    };
 
     // Reject wrong plural unit ("threads") and missing unit.
     expect(
       isValidBoardLabelProjectionPage(
         { ...validPayload, page: { ...validPayload.page, unit: "threads" } },
-        { requestedThreads: true, expectedCatalogRevision: "c2" }
+        threadFilters
       )
     ).toBe(false);
     expect(
       isValidBoardLabelProjectionPage(
         { ...validPayload, page: { has_more: false, next_cursor: "", limit: 50, total: 1 } },
-        { requestedThreads: true, expectedCatalogRevision: "c2" }
+        threadFilters
       )
     ).toBe(false);
 
@@ -146,19 +160,19 @@ describe("session-board-label-query", () => {
     expect(
       isValidBoardLabelProjectionPage(
         { ...validPayload, label_catalog_revision: undefined },
-        { requestedThreads: true, expectedCatalogRevision: "c2" }
+        threadFilters
       )
     ).toBe(false);
     expect(
       isValidBoardLabelProjectionPage(
         { ...validPayload, label_catalog_revision: "c9" },
-        { requestedThreads: true, expectedCatalogRevision: "c2" }
+        threadFilters
       )
     ).toBe(false);
     expect(
       isValidBoardLabelProjectionPage(
         { ...validPayload, label_buckets: undefined },
-        { requestedThreads: true, requestedGroupBy: true, expectedCatalogRevision: "c2" }
+        { ...threadFilters, label_group_by: "g-area" }
       )
     ).toBe(false);
 
@@ -166,22 +180,19 @@ describe("session-board-label-query", () => {
     expect(
       isValidBoardLabelProjectionPage(
         { ...validPayload, sessions: [makeSession({ id: "child-without-root" })], ancestors: [] },
-        { requestedThreads: true, expectedCatalogRevision: "c2" }
+        threadFilters
       )
     ).toBe(false);
-    expect(
-      isValidBoardLabelProjectionPage(
-        { ...validPayload, ancestors: [] },
-        { requestedThreads: true, expectedCatalogRevision: "c2" }
-      )
-    ).toBe(false);
+    expect(isValidBoardLabelProjectionPage({ ...validPayload, ancestors: [] }, threadFilters)).toBe(
+      false
+    );
     expect(
       isValidBoardLabelProjectionPage(
         {
           ...validPayload,
           ancestors: [{ ...validContextualRoot, label_sort_key: undefined }],
         },
-        { requestedThreads: true, requestedLabelSort: true, expectedCatalogRevision: "c2" }
+        sortedThreadFilters
       )
     ).toBe(false);
     expect(
@@ -190,7 +201,7 @@ describe("session-board-label-query", () => {
           ...validPayload,
           sessions: [{ ...validChild, label_sort_key: undefined }],
         },
-        { requestedThreads: true, requestedLabelSort: true, expectedCatalogRevision: "c2" }
+        sortedThreadFilters
       )
     ).toBe(false);
   });
@@ -505,6 +516,13 @@ describe("session-board-label-query", () => {
         missingGroupingAxis: false,
         sourceSortGroupId: null,
       },
+      filters: {
+        include_labels: true,
+        label_catalog_revision: "c5",
+        label_view: "threads" as const,
+        label_group_by: "lg-prio",
+        limit: 1,
+      },
       emptyRemoteMatch: false,
       enabled: true,
     };
@@ -625,6 +643,13 @@ describe("session-board-label-query", () => {
             sourceGroupId: null,
             missingGroupingAxis: true,
             sourceSortGroupId: null,
+          },
+          filters: {
+            include_labels: true,
+            label_catalog_revision: "c5",
+            label_view: "threads" as const,
+            skip_total: false,
+            limit: 1,
           },
           emptyRemoteMatch: false,
           enabled: true,

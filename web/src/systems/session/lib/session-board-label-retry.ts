@@ -81,6 +81,8 @@ export interface BoardReconcileSlotInput {
   cursor: string | undefined;
   filters: SessionListFilters;
   active: boolean;
+  /** True when the slot is temporarily paused (e.g. a folded column) and must preserve existing failure state. */
+  paused?: boolean;
   labelConstrained: boolean;
 }
 
@@ -143,7 +145,7 @@ export function reconcileBoardLabelPagingFailures(options: {
 
   for (const [key, prev] of Object.entries(previousFailed)) {
     const head = headByKey.get(key);
-    if (!head || !head.slot.active || !head.slot.labelConstrained) {
+    if (!head || (!head.slot.active && !head.slot.paused) || !head.slot.labelConstrained) {
       changed = true;
       continue;
     }
@@ -163,26 +165,10 @@ export function reconcileBoardLabelPagingFailures(options: {
       }
       continue;
     }
-    const headQuery = head.query;
-    const headRecoveredFromPage1Error =
-      prev.page1WasFailed &&
-      Boolean(headQuery) &&
-      !headQuery!.isError &&
-      !headQuery!.isFetching &&
-      headQuery!.data !== undefined &&
-      isValidSessionCatalogPageLabelContract(head.slot.filters, headQuery!.data);
-    if (headRecoveredFromPage1Error) {
+    nextFailed[key] = prev;
+    if (key in nextCursors) {
+      delete nextCursors[key];
       changed = true;
-      if (key in nextCursors) {
-        delete nextCursors[key];
-        changed = true;
-      }
-    } else {
-      nextFailed[key] = prev;
-      if (key in nextCursors) {
-        delete nextCursors[key];
-        changed = true;
-      }
     }
   }
 

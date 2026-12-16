@@ -1267,8 +1267,8 @@ test.describe("Together session list", () => {
       expect(localHeadings).toEqual(["Urgent", "High", "Normal", "No Priority"]);
       expect(remoteHeadings).toEqual(["Low", "High", "Urgent", "Normal", "No Priority"]);
 
-      // Step 5b: Switch Kanban to Together + Status columns + Sort by Priority -> verify live
-      // `label_view=rows` wire-to-card projection renders local and remote cards with zero retry error.
+      // Step 5b: Switch Kanban to Together + Status columns (default Group by: Project) + Sort by Priority ->
+      // verify live `label_view=rows` wire-to-card projection renders local and remote cards with zero retry error.
       await win.getByTestId("sessions-board-view-options-trigger").click();
       await page.getByTestId("sessions-board-computers-together").click();
       await page.keyboard.press("Escape");
@@ -1278,6 +1278,16 @@ test.describe("Together session list", () => {
       await win.getByTestId("sessions-board-view-options-trigger").click();
       await page.getByTestId("sessions-board-sort-labels").hover();
       await page.getByTestId("sessions-board-sort-label-priority").click();
+      await page.keyboard.press("Escape");
+
+      await expect(win.getByTestId(`session-board-card-${localUrgent}`)).toBeVisible();
+      await expect(win.getByTestId(`session-board-card-${remoteUrgent}`)).toBeVisible();
+      await expect(win.getByRole("button", { name: /^Retry$/i })).toHaveCount(0);
+
+      // Step 5c: Switch to Group by: None while keeping Together + Status + Sort by Priority ->
+      // also prove the flat Together board reader renders local and remote cards with zero retry error.
+      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await page.getByTestId("sessions-board-group-by-none").click();
       await page.keyboard.press("Escape");
 
       await expect(win.getByTestId(`session-board-card-${localUrgent}`)).toBeVisible();

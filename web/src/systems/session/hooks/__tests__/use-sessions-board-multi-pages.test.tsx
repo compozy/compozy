@@ -395,6 +395,7 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
           label_buckets: [
             { label_id: "ll-urgent", total: 2 },
             { label_id: "ll-high", total: 1 },
+            { label_id: null, total: 0 },
           ],
         };
       }
@@ -415,6 +416,7 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
           label_buckets: [
             { label_id: "ll-urgent", total: 2 },
             { label_id: "ll-high", total: 1 },
+            { label_id: null, total: 0 },
           ],
         };
       }
@@ -435,6 +437,7 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
           label_buckets: [
             { label_id: "ll-urgent", total: 2 },
             { label_id: "ll-high", total: 1 },
+            { label_id: null, total: 0 },
           ],
         };
       }
@@ -446,6 +449,7 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
         label_buckets: [
           { label_id: "ll-urgent", total: 2 },
           { label_id: "ll-high", total: 1 },
+          { label_id: null, total: 0 },
         ],
       };
     });
@@ -1090,6 +1094,7 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     const viewA: SessionLabelViewState = { ...DEFAULT_SESSION_LABEL_VIEW_STATE, unlabeled: true };
     const viewB: SessionLabelViewState = { ...DEFAULT_SESSION_LABEL_VIEW_STATE, unlabeled: false };
 
+    let failPeerPage1 = false;
     let failPeerPage2 = true;
     let deferPeerRetry: (() => void) | null = null;
     let failDeferredRetry = false;
@@ -1134,6 +1139,9 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
           throw Object.assign(new Error("Still failing"), { status: 503 });
         }
       }
+      if (failPeerPage1) {
+        throw Object.assign(new Error("Still unavailable"), { status: 503 });
+      }
       // Return byte-identical JSON so TanStack Query structuralSharing keeps the exact same data reference.
       return JSON.parse(peerPage1Json);
     });
@@ -1173,17 +1181,35 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     });
     const requestsAfterPage2Fail = peerPage2Requests;
 
-    // Background invalidateQueries (active observers) MUST NOT replay the unmounted failed cur-peer-2 cursor!
+    // Manual setQueryData with stale page-1 payload must NEVER clear the gated failure.
+    const peerHeadQuery = qc
+      .getQueryCache()
+      .getAll()
+      .find(
+        q =>
+          JSON.stringify(q.queryKey).includes("cmp_peer") &&
+          !JSON.stringify(q.queryKey).includes("cur-peer-2")
+      );
+    expect(peerHeadQuery).toBeDefined();
+    act(() => {
+      qc.setQueryData(peerHeadQuery!.queryKey, JSON.parse(peerPage1Json));
+    });
+    expect(result.current?.sessions.map(s => s.id)).toEqual(["local-1"]);
+    expect(result.current?.total).toBe(1);
+
+    // Background invalidateQueries while peer is still failing MUST NOT replay unmounted cur-peer-2 or leak peer-1.
+    failPeerPage1 = true;
     await act(async () => {
       await qc.invalidateQueries();
     });
+    failPeerPage1 = false;
     expect(peerPage2Requests).toBe(requestsAfterPage2Fail);
     const failedCursorQueries = qc
       .getQueryCache()
       .getAll()
       .filter(q => JSON.stringify(q.queryKey).includes("cur-peer-2"));
     expect(failedCursorQueries.every(q => q.getObserversCount() === 0)).toBe(true);
-    // Peer must stay excluded (no stale page-1 card leak) until explicit Retry settles.
+    // Peer must stay excluded (no stale page-1 card leak) until Retry settles with a fresh valid page 1.
     expect(result.current?.sessions.map(s => s.id)).toEqual(["local-1"]);
     expect(result.current?.total).toBe(1);
 
@@ -1897,5 +1923,280 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
         .filter(req => req.cid === "cmp_peer")
         .every(req => req.filters.label_group_by === undefined)
     ).toBe(true);
+  });
+
+  it("Should keep page-2-only 403 gated across manual setQueryData, pending, and repeated failures, then recover page 1 only on same-revision network head refetch in Status Together and Shelves", async () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", isLocal: true });
+    const peerSrc = makeSource({ key: "cmp_peer", name: "peer-box", isLocal: false });
+    const localCat: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [
+        {
+          id: "ll-bug",
+          group_id: null,
+          name: "Bug",
+          name_key: "bug",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c1",
+    };
+    const peerCat: SessionLabelSourceCatalog = {
+      ...localCat,
+      computerId: "cmp_peer",
+      computerName: "peer-box",
+      revision: "c7",
+      archivedLabelsRevision: "c7",
+      labels: [{ ...localCat.labels[0]!, id: "pl-bug" }],
+    };
+    const labelSources = {
+      sources: [localCat, peerCat],
+      facets: buildSharedLabelFacets([localCat, peerCat]),
+      bySourceKey: new Map([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localCat],
+        [sourceCatalogKey("cmp_peer", "default"), peerCat],
+      ]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-bug" }],
+    };
+
+    const peerPage1Json = JSON.stringify({
+      sessions: [{ ...makeSession("peer-1", "2026-04-01T11:00:00Z"), label_root_id: "peer-1" }],
+      ancestors: [],
+      label_catalog_revision: "c7",
+      page: { has_more: true, next_cursor: "cur-peer-2", limit: 50, total: 2 },
+    });
+
+    let peerHeadMode: "ok" | "deny403" | "fail503" = "ok";
+    let peerPage2Mode: "deny403" | "ok" = "deny403";
+    let deferPeerHead = false;
+    let releasePeerHead: (() => void) | null = null;
+    let peerPage2Requests = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      const isRemote = cid === "cmp_peer";
+      const rev = isRemote ? "c7" : "c1";
+      const matchesColumn = !filters?.board_column || filters.board_column.includes("working");
+      if (!matchesColumn) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        };
+      }
+      if (!isRemote) {
+        return {
+          sessions: [
+            { ...makeSession("local-1", "2026-04-01T12:00:00Z"), label_root_id: "local-1" },
+          ],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        };
+      }
+      if (filters?.cursor === "cur-peer-2") {
+        peerPage2Requests += 1;
+        if (peerPage2Mode === "deny403") {
+          throw Object.assign(new Error("Forbidden"), {
+            status: 403,
+            code: "session_label_forbidden",
+          });
+        }
+        return {
+          sessions: [{ ...makeSession("peer-2", "2026-04-01T10:00:00Z"), label_root_id: "peer-2" }],
+          ancestors: [],
+          label_catalog_revision: "c7",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 2 },
+        };
+      }
+      if (deferPeerHead) {
+        await new Promise<void>(resolve => {
+          releasePeerHead = resolve;
+        });
+      }
+      if (peerHeadMode === "deny403") {
+        throw Object.assign(new Error("Still forbidden"), {
+          status: 403,
+          code: "session_label_forbidden",
+        });
+      }
+      if (peerHeadMode === "fail503") {
+        throw Object.assign(new Error("Temporary outage"), { status: 503 });
+      }
+      // Byte-identical JSON so TanStack Query structuralSharing preserves referential equality.
+      return JSON.parse(peerPage1Json);
+    });
+
+    // Exercise both Status Together (useTogetherBoardColumns) and Shelf (useMultiComputerBoardShelf).
+    for (const mode of ["columns", "shelf"] as const) {
+      peerHeadMode = "ok";
+      peerPage2Mode = "deny403";
+      deferPeerHead = false;
+      releasePeerHead = null;
+      peerPage2Requests = 0;
+
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { result, unmount } = renderHook(
+        () =>
+          mode === "columns"
+            ? useTogetherBoardColumns({
+                sources: [localSrc, peerSrc],
+                scope: { kind: "all" },
+                shared: { exclude_instance_main: true },
+                localLens: { profile: "default" },
+                sort: "last_activity",
+                enabled: true,
+                labelView,
+                labelSources,
+              })
+            : useMultiComputerBoardShelf(
+                [localSrc, peerSrc],
+                { kind: "all" },
+                { exclude_instance_main: true, sort: "last_activity" },
+                { profile: "default" },
+                "later",
+                true,
+                labelView,
+                labelSources
+              ),
+        { wrapper: wrap(qc) }
+      );
+
+      const currentSlice = () => {
+        if (mode === "columns") {
+          const out = result.current as ReturnType<typeof useTogetherBoardColumns>;
+          const col = out.columns?.find(c => c.id === "working");
+          return {
+            sessions: col?.sessions.map(s => s.id) ?? [],
+            total: col?.total,
+            failure: col?.failure ?? null,
+            hasMore: col?.hasMore ?? false,
+            loadMore: () => col?.loadMore(),
+            denied: out.deniedSpecs.has(sourceCatalogKey("cmp_peer", "default")),
+          };
+        }
+        const shelf = result.current as ReturnType<typeof useMultiComputerBoardShelf>;
+        return {
+          sessions: shelf?.sessions.map(s => s.id) ?? [],
+          total: shelf?.total,
+          failure: shelf?.failure ?? null,
+          hasMore: shelf?.hasMore ?? false,
+          loadMore: () => shelf?.loadMore(),
+          denied: null as boolean | null,
+        };
+      };
+
+      await waitFor(() => {
+        expect(currentSlice().sessions).toEqual(["local-1", "peer-1"]);
+        expect(currentSlice().total).toBe(3);
+        expect(currentSlice().hasMore).toBe(true);
+      });
+
+      // 1. Page 2 returns 403 -> peer excluded from rows & counts, Retry absent (failure === null), healthy sibling stays.
+      act(() => currentSlice().loadMore());
+      await waitFor(() => {
+        if (mode === "columns") expect(currentSlice().denied).toBe(true);
+        expect(currentSlice().failure).toBeNull();
+        expect(currentSlice().sessions).toEqual(["local-1"]);
+        expect(currentSlice().total).toBe(1);
+        expect(currentSlice().hasMore).toBe(false);
+      });
+      const page2CallsAfterDeny = peerPage2Requests;
+      const cursorQueries = qc
+        .getQueryCache()
+        .getAll()
+        .filter(q => JSON.stringify(q.queryKey).includes("cur-peer-2"));
+      expect(cursorQueries.every(q => q.getObserversCount() === 0)).toBe(true);
+
+      // 2. Manual setQueryData with byte-identical page 1 MUST NOT clear the 403 gate.
+      const peerHeadQuery = qc
+        .getQueryCache()
+        .getAll()
+        .find(
+          q =>
+            JSON.stringify(q.queryKey).includes("cmp_peer") &&
+            !JSON.stringify(q.queryKey).includes("cur-peer-2") &&
+            (mode === "shelf" || JSON.stringify(q.queryKey).includes('"working"'))
+        );
+      expect(peerHeadQuery).toBeDefined();
+      act(() => {
+        qc.setQueryData(peerHeadQuery!.queryKey, JSON.parse(peerPage1Json));
+      });
+      if (mode === "columns") expect(currentSlice().denied).toBe(true);
+      expect(currentSlice().sessions).toEqual(["local-1"]);
+      expect(currentSlice().total).toBe(1);
+
+      // 3. Pending network head refetch + repeated 403 / 503 failures keep peer gated with zero page-2 replays.
+      deferPeerHead = true;
+      peerHeadMode = "deny403";
+      let invalidatePromise: Promise<void> | undefined;
+      act(() => {
+        invalidatePromise = qc.invalidateQueries({ queryKey: peerHeadQuery!.queryKey });
+      });
+      await waitFor(() => expect(releasePeerHead).not.toBeNull());
+      expect(currentSlice().sessions).toEqual(["local-1"]);
+      expect(currentSlice().total).toBe(1);
+      await act(async () => {
+        releasePeerHead?.();
+        await invalidatePromise;
+      });
+      if (mode === "columns") expect(currentSlice().denied).toBe(true);
+      expect(currentSlice().sessions).toEqual(["local-1"]);
+      expect(currentSlice().total).toBe(1);
+      expect(peerPage2Requests).toBe(page2CallsAfterDeny);
+
+      deferPeerHead = false;
+      peerHeadMode = "fail503";
+      await act(async () => {
+        await qc.invalidateQueries({ queryKey: peerHeadQuery!.queryKey });
+      });
+      expect(currentSlice().sessions).toEqual(["local-1"]);
+      expect(currentSlice().total).toBe(1);
+      expect(peerPage2Requests).toBe(page2CallsAfterDeny);
+
+      // 4. Same-revision reauthorization + genuine network head refetch with byte-identical JSON
+      // restores page 1 ONLY (no cursor replay) and re-enables continuation!
+      peerHeadMode = "ok";
+      peerPage2Mode = "ok";
+      await act(async () => {
+        await qc.invalidateQueries({ queryKey: peerHeadQuery!.queryKey });
+      });
+      await waitFor(() => {
+        if (mode === "columns") expect(currentSlice().denied).toBe(false);
+        expect(currentSlice().sessions).toEqual(["local-1", "peer-1"]);
+        expect(currentSlice().total).toBe(3);
+        expect(currentSlice().hasMore).toBe(true);
+      });
+      expect(peerPage2Requests).toBe(page2CallsAfterDeny);
+
+      // 5. Continuation works again on demand and loads peer-2.
+      act(() => currentSlice().loadMore());
+      await waitFor(() => {
+        expect(currentSlice().sessions).toEqual(["local-1", "peer-1", "peer-2"]);
+        expect(currentSlice().hasMore).toBe(false);
+      });
+      expect(peerPage2Requests).toBe(page2CallsAfterDeny + 1);
+
+      unmount();
+      qc.clear();
+    }
   });
 });

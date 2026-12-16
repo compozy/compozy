@@ -201,12 +201,12 @@ export function summarizeMultiQuerySlots(
       } else {
         resetSpecsOnRetry.add(specKey);
         retryableSlotSet.add(firstSlotBySpec.get(specKey) ?? index);
-      }
-      if (persistedFailure.page1WasFailed) {
-        anyFirstFailed = true;
-        onlineFirstFailed += 1;
-      } else {
-        anyMoreFailed = true;
+        if (persistedFailure.page1WasFailed) {
+          anyFirstFailed = true;
+          onlineFirstFailed += 1;
+        } else {
+          anyMoreFailed = true;
+        }
       }
       continue;
     }
@@ -232,10 +232,12 @@ export function summarizeMultiQuerySlots(
         lastPageBySpec.delete(specKey);
         retryableSlotSet.add(index);
       }
-      if (isMore) anyMoreFailed = true;
-      else {
-        anyFirstFailed = true;
-        onlineFirstFailed += 1;
+      if (!denied) {
+        if (isMore) anyMoreFailed = true;
+        else {
+          anyFirstFailed = true;
+          onlineFirstFailed += 1;
+        }
       }
       continue;
     }
