@@ -227,25 +227,38 @@ export function useSessionListTogetherFlatPages({
   const queries = useQueries({ queries: slotQueryOptions });
 
   const activeFailed: Record<string, TogetherLabelSpecFailure> = {};
-  if (hasLabelConstraints && scope !== null && view.shelf !== "pinned") {
-    for (const specKey of offlineDeniedSpecs) {
-      activeFailed[specKey] = { kind: "denied" };
-    }
-    for (const [specKey, gate] of gateBySpec) {
-      if (gate.entry) {
-        activeFailed[specKey] = { kind: gate.entry.kind === "denied" ? "denied" : "error" };
+  if (scope !== null && view.shelf !== "pinned") {
+    if (hasLabelConstraints) {
+      for (const specKey of offlineDeniedSpecs) {
+        activeFailed[specKey] = { kind: "denied" };
       }
-    }
-    for (let index = 0; index < slots.length; index++) {
-      const slot = slots[index]!;
-      const query = queries[index];
-      if (slot.source.read !== "ok" || slot.emptyRemoteMatch) continue;
-      if (slot.specKey in activeFailed) continue;
-      if (!enabled && !query?.isError) continue;
-      if (!isFailedTogetherLabelSlot(slot.filters, query)) continue;
-      activeFailed[slot.specKey] = {
-        kind: isDeniedLabelReadError(query?.error) ? "denied" : "error",
-      };
+      for (const [specKey, gate] of gateBySpec) {
+        if (gate.entry) {
+          activeFailed[specKey] = { kind: gate.entry.kind === "denied" ? "denied" : "error" };
+        }
+      }
+      for (let index = 0; index < slots.length; index++) {
+        const slot = slots[index]!;
+        const query = queries[index];
+        if (slot.source.read !== "ok" || slot.emptyRemoteMatch) continue;
+        if (slot.specKey in activeFailed) continue;
+        if (!enabled && !query?.isError) continue;
+        if (!isFailedTogetherLabelSlot(slot.filters, query)) continue;
+        activeFailed[slot.specKey] = {
+          kind: isDeniedLabelReadError(query?.error) ? "denied" : "error",
+        };
+      }
+    } else if (enabled) {
+      // _spec.md:225 & _uiux.md:80: access denial (403) on any page immediately hides that
+      // source's rows and selection without Retry, even for ordinary unfiltered reads.
+      for (let index = 0; index < slots.length; index++) {
+        const slot = slots[index]!;
+        const query = queries[index];
+        if (slot.source.read !== "ok" || slot.emptyRemoteMatch) continue;
+        if (query?.isError && isDeniedLabelReadError(query.error)) {
+          activeFailed[slot.specKey] = { kind: "denied" };
+        }
+      }
     }
   }
 
@@ -278,17 +291,15 @@ export function useSessionListTogetherFlatPages({
     failedSpecs: activeFailed,
   });
 
-  if (cursorState.key === continuationSignature) {
+  if (hasLabelConstraints && cursorState.key === continuationSignature) {
     let nextBySource: Record<string, string[]> | null = null;
-    if (hasLabelConstraints) {
-      for (const specKey of Object.keys(extraCursors)) {
-        if (!(specKey in activeFailed)) continue;
-        nextBySource ??= { ...extraCursors };
-        delete nextBySource[specKey];
-      }
+    for (const specKey of Object.keys(extraCursors)) {
+      if (!(specKey in activeFailed)) continue;
+      nextBySource ??= { ...extraCursors };
+      delete nextBySource[specKey];
     }
     for (const [specKey, nextCursors] of Object.entries(rebuiltCursors)) {
-      if (hasLabelConstraints && specKey in activeFailed) continue;
+      if (specKey in activeFailed) continue;
       const current = (nextBySource ?? extraCursors)[specKey] ?? [];
       if (
         current.length !== nextCursors.length ||
@@ -320,7 +331,7 @@ export function useSessionListTogetherFlatPages({
     if (!enabled || !nextToLoad?.nextCursor || loadingMore) return;
     const cursorKey = nextToLoad.sourceKey;
     if (!querySpecs.some(spec => spec.specKey === cursorKey)) return;
-    if (hasLabelConstraints && cursorKey in activeFailed) return;
+    if (cursorKey in activeFailed) return;
     const continuation = slots.findIndex(
       slot => slot.specKey === cursorKey && slot.cursor === nextToLoad.nextCursor
     );

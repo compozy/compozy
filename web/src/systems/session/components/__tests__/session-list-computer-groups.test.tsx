@@ -890,4 +890,99 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
     });
     rendered.unmount();
   });
+
+  it("Should drop unlabeled peer rows and selection immediately without Retry when /api/sessions returns 403 remote_scope_denied while keeping local rows intact", async () => {
+    const localSession = {
+      ...primarySessionFixture,
+      id: "s-local-plain",
+      name: "Local Plain",
+      created_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T10:00:00Z",
+    };
+    const peerSession = {
+      ...primarySessionFixture,
+      id: "s-peer-plain",
+      name: "Peer Plain",
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T12:00:00Z",
+    };
+
+    let peerDenied = false;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, computerId) => {
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) return makePage([localSession]);
+      if (peerDenied) {
+        throw new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" });
+      }
+      return makePage([peerSession]);
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const rowsStore = sessionListGroupRowsLogic.createStore();
+    const selection: SessionRowSelection = {
+      selectedIds: new Set<string>(),
+      mode: false,
+      toggle: vi.fn(),
+      toggleRange: vi.fn(),
+      selectOnly: vi.fn(),
+    };
+    const sources = [
+      makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" }),
+      makeComputerSource({ key: "cmp_omarchy", name: "omarchy", read: "ok" }),
+    ];
+
+    render(
+      <QueryClientProvider client={client}>
+        <SessionListGroupSelectionContext value={{ rows: rowsStore, selection }}>
+          <SessionListTogetherFlatBody
+            collapsedThreads={EMPTY_SET}
+            emptyMessage="No matching sessions."
+            filtering={false}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            scope={{ kind: "all" }}
+            selection={selection}
+            sessionActions={sessionLifecycleActionsFixture()}
+            sources={sources}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+            view={sessionListViewFixture({
+              sort: "created",
+              groupBy: "none",
+              allProjects: true,
+              groupFilters: { pinned: "exclude" },
+            })}
+          />
+        </SessionListGroupSelectionContext>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-session-s-peer-plain")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-session-s-local-plain")).toBeInTheDocument();
+    });
+    expect(
+      rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
+    ).toEqual(["s-peer-plain", "s-local-plain"]);
+
+    // Registry & facets stay ok, only /api/sessions refetch returns 403 remote_scope_denied.
+    peerDenied = true;
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("session-sidebar-session-s-peer-plain")).not.toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-together-flat-denied")).toHaveTextContent(
+        /Access to sessions on omarchy was denied/i
+      );
+    });
+    expect(screen.getByTestId("session-sidebar-session-s-local-plain")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(
+      rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
+    ).toEqual(["s-local-plain"]);
+  });
 });
