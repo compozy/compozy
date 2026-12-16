@@ -2,6 +2,9 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
+import { SESSION_BOARD_COLUMNS, type SessionBoardColumnId } from "./session-board-contract";
+import type { BoardSpecFailureState } from "./session-board-label-retry";
+import { SESSION_BOARD_PAGE_SIZE } from "./session-catalog-options";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import { sourceCatalogKey } from "./session-labels-model";
 import {
@@ -187,4 +190,96 @@ export function boardFilterSpecsForSource(
     });
   }
   return specs;
+}
+
+export interface TogetherColumnSlot {
+  columnId: SessionBoardColumnId;
+  specKey?: string;
+  profileId?: string;
+  catalogRevision?: string;
+  source: ComputerSessionsSource;
+  sourceIndex: number;
+  filters: SessionListFilters;
+  emptyRemoteMatch: boolean;
+  cursor: string | undefined;
+}
+
+export function buildTogetherColumnSlots(input: {
+  answered: readonly ComputerSessionsSource[];
+  scope: DataScope | null;
+  shared: SessionListFilters;
+  localLens: ProfileScopeParams;
+  labelView?: SessionLabelViewState;
+  labelSources?: LabelSourcesLookup;
+  bucket?: BoardStatusLaneBucket;
+  activeCursors: Readonly<Record<string, readonly string[]>>;
+  activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
+}): TogetherColumnSlot[] {
+  const {
+    answered,
+    scope,
+    shared,
+    localLens,
+    labelView,
+    labelSources,
+    bucket,
+    activeCursors,
+    activeFailed,
+  } = input;
+  const labelConstrained = hasBoardLabelConstraints(labelView, bucket);
+  const useCommonSortOrder =
+    countParticipatingBoardLabelSources(answered, localLens, labelSources) > 1;
+  const slots: TogetherColumnSlot[] = [];
+  for (const column of SESSION_BOARD_COLUMNS) {
+    for (let index = 0; index < answered.length; index++) {
+      const source = answered[index]!;
+      const specs = boardFilterSpecsForSource(
+        source,
+        scope,
+        shared,
+        localLens,
+        labelView,
+        labelSources,
+        useCommonSortOrder,
+        bucket
+      );
+      for (const spec of specs) {
+        const filters: SessionListFilters = {
+          ...spec.filters,
+          board_column: [column.id],
+          limit: SESSION_BOARD_PAGE_SIZE,
+          skip_total: labelConstrained ? false : true,
+        };
+        const cursorKey = spec.specKey ?? source.key;
+        const bucketKey = `${column.id}:${cursorKey}`;
+        slots.push({
+          columnId: column.id,
+          specKey: cursorKey,
+          profileId: spec.profileId,
+          catalogRevision: spec.catalogRevision,
+          source,
+          sourceIndex: index,
+          filters,
+          emptyRemoteMatch: spec.emptyRemoteMatch,
+          cursor: undefined,
+        });
+        if (!(bucketKey in activeFailed)) {
+          for (const cursor of activeCursors[bucketKey] ?? []) {
+            slots.push({
+              columnId: column.id,
+              specKey: cursorKey,
+              profileId: spec.profileId,
+              catalogRevision: spec.catalogRevision,
+              source,
+              sourceIndex: index,
+              filters: { ...filters, skip_total: true },
+              emptyRemoteMatch: spec.emptyRemoteMatch,
+              cursor,
+            });
+          }
+        }
+      }
+    }
+  }
+  return slots;
 }

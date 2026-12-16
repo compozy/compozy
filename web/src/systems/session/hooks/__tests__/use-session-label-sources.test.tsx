@@ -230,7 +230,10 @@ describe("Verified owner archived catalog contract (UT-007)", () => {
             ancestors: [],
             label_catalog_revision: "c7",
             page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
-            label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+            label_buckets: [
+              { label_id: "ol-urgent", total: 1 },
+              { label_id: null, total: 0 },
+            ],
           });
         }
         return jsonResp({
@@ -238,7 +241,10 @@ describe("Verified owner archived catalog contract (UT-007)", () => {
           ancestors: [],
           label_catalog_revision: "c7",
           page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
-          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+          label_buckets: [
+            { label_id: "ol-urgent", total: 1 },
+            { label_id: null, total: 0 },
+          ],
         });
       }
       return jsonResp({});

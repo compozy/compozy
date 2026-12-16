@@ -2,8 +2,9 @@ import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/
 import type { DataScope } from "@/systems/workspace";
 
 import {
+  expectedActiveGroupLabelIds,
   isValidSessionCatalogPageLabelContract,
-  isValidSourceGroupedBuckets,
+  type LabelBucketsValidationOptions,
 } from "./session-catalog-label-contract";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model";
@@ -17,7 +18,7 @@ import type {
   SessionLabelSourceCatalog,
   SessionLabelViewState,
 } from "./session-labels-types";
-import { isBoardForbiddenError } from "./session-board-label-retry";
+import { isBoardForbiddenError, type BoardSpecFailureState } from "./session-board-label-retry";
 import type { SessionListSort } from "./session-list-preferences";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
@@ -114,44 +115,15 @@ export function scopeLabelBoardFilters(options: {
 
 /**
  * Validates that a label-projection page response honors the shared daemon wire contract
- * (`session-catalog-label-contract.ts`). Prefer passing the exact effective `filters` so
- * `label_view: "rows"` vs `"threads"`, `sort`, `label_group_by`, and `label_catalog_revision`
- * are validated directly without constructing a synthetic query.
+ * (`session-catalog-label-contract.ts`) against its exact effective `filters` without constructing
+ * a synthetic query.
  */
 export function isValidBoardLabelProjectionPage(
   page: SessionCatalogPageResponse,
-  options:
-    | SessionListFilters
-    | {
-        filters?: SessionListFilters;
-        requestedThreads?: boolean;
-        requestedLabelSort?: boolean;
-        requestedGroupBy?: boolean;
-        expectedCatalogRevision?: string;
-      }
+  filters: SessionListFilters,
+  options?: LabelBucketsValidationOptions
 ): boolean {
-  if ("filters" in options && options.filters) {
-    return isValidSessionCatalogPageLabelContract(options.filters, page);
-  }
-  if (
-    "requestedThreads" in options ||
-    "requestedLabelSort" in options ||
-    "requestedGroupBy" in options ||
-    "expectedCatalogRevision" in options
-  ) {
-    return isValidSessionCatalogPageLabelContract(
-      {
-        label_view: options.requestedThreads ? "threads" : "rows",
-        ...(options.requestedLabelSort ? { sort: "label" as const } : {}),
-        ...(options.requestedGroupBy ? { label_group_by: "__board_group__" } : {}),
-        ...(options.expectedCatalogRevision
-          ? { label_catalog_revision: options.expectedCatalogRevision }
-          : {}),
-      },
-      page
-    );
-  }
-  return isValidSessionCatalogPageLabelContract(options as SessionListFilters, page);
+  return isValidSessionCatalogPageLabelContract(filters, page, options);
 }
 
 export interface HeadBucketStatus {
@@ -193,6 +165,7 @@ export interface HeadSpecInput {
   src: SessionLabelSourceCatalog;
   sk: string;
   compiled: CompiledSourceLabelRead;
+  filters: SessionListFilters;
   emptyRemoteMatch: boolean;
   enabled: boolean;
 }
@@ -239,9 +212,10 @@ export function evaluateBoardLabelHeadQueries(
       });
       return;
     }
-    const validGroupedBuckets =
-      spec.compiled.missingGroupingAxis ||
-      isValidSourceGroupedBuckets(query.data?.label_buckets, spec.src, spec.compiled.sourceGroupId);
+    const expectedActiveLabelIds =
+      !spec.compiled.missingGroupingAxis && spec.compiled.sourceGroupId
+        ? expectedActiveGroupLabelIds(spec.src, spec.compiled.sourceGroupId)
+        : undefined;
     const validMissingAxisTotal =
       !spec.compiled.missingGroupingAxis ||
       (typeof query.data?.page.total === "number" &&
@@ -250,13 +224,11 @@ export function evaluateBoardLabelHeadQueries(
     if (
       query.isError ||
       !query.data ||
-      !isValidBoardLabelProjectionPage(query.data, {
-        requestedThreads: true,
-        requestedLabelSort: Boolean(spec.compiled.params.label_sort_group),
-        requestedGroupBy: !spec.compiled.missingGroupingAxis,
-        expectedCatalogRevision: spec.compiled.params.label_catalog_revision ?? spec.src.revision,
-      }) ||
-      !validGroupedBuckets ||
+      !isValidSessionCatalogPageLabelContract(
+        spec.filters,
+        query.data,
+        expectedActiveLabelIds ? { expectedActiveLabelIds } : undefined
+      ) ||
       !validMissingAxisTotal
     ) {
       const denied = query.isError && isBoardForbiddenError(query.error);
@@ -361,4 +333,92 @@ export function buildBoardLabelHeadSpecs(options: {
         scope !== null,
     };
   });
+}
+
+export interface BoardLabelColumnPaneTotalPlan {
+  sk: string;
+  srcStatus: SessionLabelSourceCatalog["status"];
+  emptyRemoteMatch: boolean;
+  impossible: boolean;
+  localBucketId: string | null;
+}
+
+/**
+ * Resolves a label-column header count for both open and folded columns, subtracting unavailable
+ * sources from the head sum and returning `undefined` whenever zero healthy sources remain so
+ * unavailable columns never masquerade as a real `0`.
+ */
+export function resolveBoardLabelColumnPaneTotalCount(input: {
+  columnBucketId: string | null;
+  columnCount: number | undefined;
+  plans: readonly BoardLabelColumnPaneTotalPlan[];
+  unavailableSources: ReadonlySet<string>;
+  activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
+  pagingBySource: ReadonlyMap<string, unknown>;
+  headStatusBySource?: ReadonlyMap<string, HeadBucketStatus>;
+  hasTotal: boolean;
+  summedTotal: number;
+}): number | undefined {
+  const {
+    columnBucketId,
+    columnCount,
+    plans,
+    unavailableSources,
+    activeFailed,
+    pagingBySource,
+    headStatusBySource,
+    hasTotal,
+    summedTotal,
+  } = input;
+  let unavailableHeadCount = 0;
+  for (const plan of plans) {
+    if (!unavailableSources.has(plan.sk)) continue;
+    const head = headStatusBySource?.get(plan.sk);
+    if (!head || head.error) continue;
+    if (head.missingAxis) {
+      if (columnBucketId === null) unavailableHeadCount += head.missingAxisTotal ?? 0;
+    } else if (head.buckets) {
+      const targetId = columnBucketId === null ? null : plan.localBucketId;
+      const entry = head.buckets.find(bucket => bucket.label_id === targetId);
+      unavailableHeadCount += entry?.total ?? 0;
+    }
+  }
+  let hasHealthySource = false;
+  let hasUnavailableSource = false;
+  for (const plan of plans) {
+    const head = headStatusBySource?.get(plan.sk);
+    if (plan.emptyRemoteMatch || plan.impossible) {
+      hasHealthySource = true;
+      continue;
+    }
+    if (plan.srcStatus !== "ok") {
+      hasUnavailableSource = true;
+      continue;
+    }
+    if (plan.sk in activeFailed || head?.error || (head && !head.settled)) {
+      hasUnavailableSource = true;
+      continue;
+    }
+    if (columnBucketId !== null && plan.localBucketId === null) {
+      hasHealthySource = true;
+      continue;
+    }
+    if (isHeadConfirmedZeroBucket(head, plan.localBucketId, columnBucketId === null)) {
+      hasHealthySource = true;
+      continue;
+    }
+    if (pagingBySource.has(plan.sk) || (head?.settled && !head.error)) {
+      hasHealthySource = true;
+    } else {
+      hasUnavailableSource = true;
+    }
+  }
+  if (!hasHealthySource && hasUnavailableSource) {
+    return undefined;
+  }
+  if (columnCount !== undefined) {
+    return Math.max(0, columnCount - unavailableHeadCount);
+  }
+  if (hasTotal) return summedTotal;
+  return hasHealthySource && !hasUnavailableSource ? 0 : undefined;
 }

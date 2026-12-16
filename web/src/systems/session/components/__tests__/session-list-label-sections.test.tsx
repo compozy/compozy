@@ -720,9 +720,18 @@ describe("SessionListLabelSectionsBody", () => {
       confirmedGroupInvalidation: () => ({ invalid: false }),
     };
 
-    const defaultUrgent = makeSession("sess-def-u1", "Default Urgent");
-    const defaultUnlabeled = makeSession("sess-def-n1", "Default Unlabeled");
-    const personalRoot = makeSession("sess-per-1", "Personal Unclassified");
+    const defaultUrgent = {
+      ...makeSession("sess-def-u1", "Default Urgent"),
+      label_root_id: "sess-def-u1",
+    };
+    const defaultUnlabeled = {
+      ...makeSession("sess-def-n1", "Default Unlabeled"),
+      label_root_id: "sess-def-n1",
+    };
+    const personalRoot = {
+      ...makeSession("sess-per-1", "Personal Unclassified"),
+      label_root_id: "sess-per-1",
+    };
     const calls: SessionListFilters[] = [];
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
@@ -731,26 +740,44 @@ describe("SessionListLabelSectionsBody", () => {
       if (req.profile === "default") {
         if (req.limit === 1) {
           return pageResponse([defaultUrgent], {
+            label_catalog_revision: "c3",
             label_buckets: [
               { label_id: "ll-urgent", total: 1 },
               { label_id: "ll-high", total: 0 },
               { label_id: null, total: 1 },
             ],
-            page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
+            page: { has_more: true, limit: 1, total: 2, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         if (req.label_bucket === "ll-urgent") {
           return pageResponse([defaultUrgent], {
-            page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+            label_catalog_revision: "c3",
+            page: {
+              has_more: false,
+              limit: 50,
+              total: 1,
+              unit: "thread",
+              working: 0,
+              needs_you: 0,
+            },
           });
         }
         return pageResponse([defaultUnlabeled], {
-          page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+          label_catalog_revision: "c3",
+          page: { has_more: false, limit: 50, total: 1, unit: "thread", working: 0, needs_you: 0 },
         });
       }
       if (req.profile === "personal") {
         return pageResponse([personalRoot], {
-          page: { has_more: false, limit: req.limit ?? 50, total: 2, working: 0, needs_you: 0 },
+          label_catalog_revision: "c1",
+          page: {
+            has_more: false,
+            limit: req.limit ?? 50,
+            total: 2,
+            unit: "thread",
+            working: 0,
+            needs_you: 0,
+          },
         });
       }
       return pageResponse([]);
@@ -854,17 +881,21 @@ describe("SessionListLabelSectionsBody", () => {
 
     let flakyAttempts = 0;
     let deniedAttempts = 0;
-    const recoveredFlaky = makeSession("sess-flaky-1", "Recovered Flaky");
+    const recoveredFlaky = {
+      ...makeSession("sess-flaky-1", "Recovered Flaky"),
+      label_root_id: "sess-flaky-1",
+    };
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters;
       if (req.profile === "default") {
         return pageResponse([], {
+          label_catalog_revision: "c3",
           label_buckets: [
             { label_id: "ll-urgent", total: 0 },
             { label_id: null, total: 0 },
           ],
-          page: { has_more: false, limit: 1, total: 0, working: 0, needs_you: 0 },
+          page: { has_more: false, limit: 1, total: 0, unit: "thread", working: 0, needs_you: 0 },
         });
       }
       if (req.profile === "denied") {
@@ -875,7 +906,15 @@ describe("SessionListLabelSectionsBody", () => {
         flakyAttempts += 1;
         if (flakyAttempts === 1) throw new Error("503 flaky head error");
         return pageResponse([recoveredFlaky], {
-          page: { has_more: false, limit: req.limit ?? 50, total: 1, working: 0, needs_you: 0 },
+          label_catalog_revision: "c1",
+          page: {
+            has_more: false,
+            limit: req.limit ?? 50,
+            total: 1,
+            unit: "thread",
+            working: 0,
+            needs_you: 0,
+          },
         });
       }
       return pageResponse([]);
@@ -1022,22 +1061,27 @@ describe("SessionListLabelSectionsBody", () => {
 
     const defNone1 = {
       ...makeSession("sess-def-n1", "Default None 1"),
+      label_root_id: "sess-def-n1",
       created_at: "2026-06-05T10:00:00Z",
     };
     const defNone2 = {
       ...makeSession("sess-def-n2", "Default None 2"),
+      label_root_id: "sess-def-n2",
       created_at: "2026-06-04T10:00:00Z",
     };
     const perNone1 = {
       ...makeSession("sess-per-n1", "Personal None 1"),
+      label_root_id: "sess-per-n1",
       created_at: "2026-06-03T10:00:00Z",
     };
     const perNone2 = {
       ...makeSession("sess-per-n2", "Personal None 2"),
+      label_root_id: "sess-per-n2",
       created_at: "2026-06-02T10:00:00Z",
     };
     const defUrg1 = {
       ...makeSession("sess-def-u1", "Default Urgent 1"),
+      label_root_id: "sess-def-u1",
       created_at: "2026-06-05T11:00:00Z",
     };
 
@@ -1050,42 +1094,56 @@ describe("SessionListLabelSectionsBody", () => {
       if (req.profile === "default") {
         if (req.limit === 1) {
           return pageResponse([defUrg1], {
+            label_catalog_revision: "c3",
             label_buckets: [
               { label_id: "ll-urgent", total: 1 },
               { label_id: "ll-high", total: 0 },
               { label_id: "ll-normal", total: 1 },
               { label_id: null, total: 2 },
             ],
-            page: { has_more: true, limit: 1, total: 4, working: 0, needs_you: 0 },
+            page: { has_more: true, limit: 1, total: 4, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         if (req.label_bucket === "ll-urgent") {
           return pageResponse([defUrg1], {
-            page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+            label_catalog_revision: "c3",
+            page: {
+              has_more: false,
+              limit: 50,
+              total: 1,
+              unit: "thread",
+              working: 0,
+              needs_you: 0,
+            },
           });
         }
         return pageResponse([defNone1, defNone2], {
-          page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
+          label_catalog_revision: "c3",
+          page: { has_more: false, limit: 50, total: 2, unit: "thread", working: 0, needs_you: 0 },
         });
       }
       if (req.profile === "personal") {
         if (req.limit === 1) {
           return pageResponse([perNone1], {
-            page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
+            label_catalog_revision: "c1",
+            page: { has_more: true, limit: 1, total: 2, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         if (req.cursor === "cur-per-2") {
           if (failPersonalPage2) throw new Error("503 personal page 2");
           return pageResponse([perNone2], {
-            page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+            label_catalog_revision: "c1",
+            page: { has_more: false, limit: 1, total: 2, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         return pageResponse([perNone1], {
+          label_catalog_revision: "c1",
           page: {
             has_more: true,
             next_cursor: "cur-per-2",
             limit: 1,
             total: 2,
+            unit: "thread",
             working: 0,
             needs_you: 0,
           },
@@ -1202,29 +1260,38 @@ describe("SessionListLabelSectionsBody", () => {
       confirmedGroupInvalidation: () => ({ invalid: false }),
     };
 
-    const defNone1 = makeSession("sess-def-n1", "Default None 1");
-    const perNone1 = makeSession("sess-per-n1", "Personal None 1");
+    const defNone1 = {
+      ...makeSession("sess-def-n1", "Default None 1"),
+      label_root_id: "sess-def-n1",
+    };
+    const perNone1 = {
+      ...makeSession("sess-per-n1", "Personal None 1"),
+      label_root_id: "sess-per-n1",
+    };
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
       if (req.profile === "default") {
         if (req.limit === 1) {
           return pageResponse([defNone1], {
+            label_catalog_revision: "c3",
             label_buckets: [
               { label_id: "ll-urgent", total: 0 },
               { label_id: null, total: 2 },
             ],
-            page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
+            page: { has_more: true, limit: 1, total: 2, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         return pageResponse([defNone1], {
-          page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
+          label_catalog_revision: "c3",
+          page: { has_more: false, limit: 50, total: 2, unit: "thread", working: 0, needs_you: 0 },
         });
       }
       if (req.profile === "personal") {
         if (req.limit === 1) {
           return pageResponse([perNone1], {
-            page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
+            label_catalog_revision: "c1",
+            page: { has_more: true, limit: 1, total: 2, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         if (req.cursor === "cur-per-2") {
@@ -1233,11 +1300,13 @@ describe("SessionListLabelSectionsBody", () => {
           });
         }
         return pageResponse([perNone1], {
+          label_catalog_revision: "c1",
           page: {
             has_more: true,
             next_cursor: "cur-per-2",
             limit: 1,
             total: 2,
+            unit: "thread",
             working: 0,
             needs_you: 0,
           },

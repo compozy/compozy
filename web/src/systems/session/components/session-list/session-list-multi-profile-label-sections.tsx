@@ -13,7 +13,7 @@ import {
   useMultiProfileLabelCatalog,
   type MultiProfileLabelSourceIssue,
 } from "../../hooks/use-session-list-multi-profile-labels";
-import { isValidSourceGroupedBuckets } from "../../lib/session-catalog-label-contract";
+import { validateSourceGroupedHeadPage } from "../../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import {
   buildSharedLabelFacets,
@@ -241,10 +241,14 @@ export function MultiProfileLabelSectionsBody({
       return;
     }
     if (q.data) {
-      const validHead = spec.missingGroupingAxis
-        ? typeof q.data.page.total === "number"
-        : isValidSourceGroupedBuckets(q.data.label_buckets, spec.src, spec.sourceGroupId);
-      if (!validHead) {
+      const contractFailure = validateSourceGroupedHeadPage({
+        query: spec.filters,
+        page: q.data,
+        source: spec.src,
+        sourceGroupId: spec.sourceGroupId,
+        missingGroupingAxis: spec.missingGroupingAxis,
+      });
+      if (contractFailure) {
         failedHeadProfiles.push(issue);
         retryableQueryIndices.push(index);
         return;

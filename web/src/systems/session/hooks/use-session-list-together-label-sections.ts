@@ -4,7 +4,7 @@ import { useContext } from "react";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
-import { isValidSessionCatalogPageLabelContract } from "../lib/session-catalog-label-contract";
+import { validateSourceGroupedHeadPage } from "../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import {
   findFacetByGroupRef,
@@ -231,6 +231,7 @@ export function useSessionListTogetherLabelSections({
   const headSummaries: TogetherLabelHeadSourceInput[] = [];
   const eligibleSourceKeys = new Set<string>();
   const failedSpecKeys = new Set<string>();
+  const retryableHeadIndices = new Set<number>();
   const failedComputers: TogetherLabelHeadFailure[] = [];
   const failedHeadNames: string[] = [];
   const deniedHeadNames: string[] = [];
@@ -238,6 +239,35 @@ export function useSessionListTogetherLabelSections({
   let succeededCount = 0;
   let loadingCount = 0;
   let failedCount = 0;
+
+  const recordHeadUnavailable = (
+    index: number,
+    spec: TogetherLabelHeadSpec,
+    refetch: () => Promise<unknown>,
+    denied: boolean
+  ) => {
+    failedCount += 1;
+    failedSpecKeys.add(spec.specKey);
+    const cid = normalizeComputerId(spec.source.key);
+    const multiProfile = (profilesPerComputer.get(cid) ?? 1) > 1;
+    const label =
+      multiProfile && spec.catalog.profileName
+        ? `${spec.source.name} · ${spec.catalog.profileName}`
+        : spec.source.name;
+    failedHeadNames.push(label);
+    if (denied) {
+      deniedHeadNames.push(label);
+    } else {
+      retryableHeadIndices.add(index);
+      failedComputers.push({
+        id: multiProfile ? `${spec.source.key}:${spec.catalog.profileId}` : spec.source.key,
+        name: label,
+        retry: () => {
+          void refetch();
+        },
+      });
+    }
+  };
 
   for (let index = 0; index < headSpecs.length; index++) {
     const spec = headSpecs[index]!;
@@ -265,31 +295,9 @@ export function useSessionListTogetherLabelSections({
     }
     if (!spec.enabled) continue;
     enabledCount += 1;
-    // A failed, denied, or contract-invalid refetch MUST NOT reuse stale cached head data or feed section reads (_spec.md:225).
-    const invalidHead = Boolean(
-      query?.data && !isValidSessionCatalogPageLabelContract(spec.filters, query.data)
-    );
-    if (query?.isError || invalidHead) {
-      failedCount += 1;
-      failedSpecKeys.add(spec.specKey);
-      const cid = normalizeComputerId(spec.source.key);
-      const multiProfile = (profilesPerComputer.get(cid) ?? 1) > 1;
-      const label =
-        multiProfile && spec.catalog.profileName
-          ? `${spec.source.name} · ${spec.catalog.profileName}`
-          : spec.source.name;
-      failedHeadNames.push(label);
-      if (query?.isError && isHeadDenialError(query.error)) {
-        deniedHeadNames.push(label);
-      } else {
-        failedComputers.push({
-          id: multiProfile ? `${spec.source.key}:${spec.catalog.profileId}` : spec.source.key,
-          name: label,
-          retry: () => {
-            void query?.refetch();
-          },
-        });
-      }
+    // A failed, denied, or contract-invalid head MUST NOT reuse stale data, infer zero, or query sections.
+    if (query?.isError) {
+      recordHeadUnavailable(index, spec, query.refetch, isHeadDenialError(query.error));
       continue;
     }
     if (query?.isLoading && !query.data) {
@@ -297,6 +305,17 @@ export function useSessionListTogetherLabelSections({
       continue;
     }
     if (!query?.data) continue;
+    const contractFailure = validateSourceGroupedHeadPage({
+      query: spec.filters,
+      page: query.data,
+      source: spec.catalog,
+      sourceGroupId: spec.compiled.sourceGroupId,
+      missingGroupingAxis: spec.compiled.missingGroupingAxis,
+    });
+    if (contractFailure) {
+      recordHeadUnavailable(index, spec, query.refetch, false);
+      continue;
+    }
     succeededCount += 1;
     eligibleSourceKeys.add(spec.specKey);
     if (spec.compiled.missingGroupingAxis) {
@@ -306,7 +325,7 @@ export function useSessionListTogetherLabelSections({
         profileId: spec.catalog.profileId,
         profileName: spec.catalog.profileName,
         hasGroup: false,
-        missingAxisTotal: query.data.page.total ?? 0,
+        missingAxisTotal: query.data.page.total ?? undefined,
       });
     } else {
       headSummaries.push({
@@ -359,16 +378,8 @@ export function useSessionListTogetherLabelSections({
     offlineBucketCounts.size === 0;
 
   const retryAllHeads = () => {
-    for (let index = 0; index < headSpecs.length; index++) {
-      const spec = headSpecs[index];
-      const query = headQueries[index];
-      if (!spec?.enabled || !query) continue;
-      const invalidHead = Boolean(
-        query.data && !isValidSessionCatalogPageLabelContract(spec.filters, query.data)
-      );
-      if ((query.isError && !isHeadDenialError(query.error)) || invalidHead) {
-        void query.refetch();
-      }
+    for (const index of retryableHeadIndices) {
+      void headQueries[index]?.refetch();
     }
   };
 
