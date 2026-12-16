@@ -1267,14 +1267,33 @@ test.describe("Together session list", () => {
       expect(localHeadings).toEqual(["Urgent", "High", "Normal", "No Priority"]);
       expect(remoteHeadings).toEqual(["Low", "High", "Urgent", "Normal", "No Priority"]);
 
-      // Step 6: Denied source (_uiux.md:80 & #55/#56) -> remove sessions:operate on host UDS.
-      // Verify previously visible remote cards, cached matches, counts, and menu options disappear
-      // and stay gone when status becomes connected without session access, while local stays usable.
+      // Step 5b: Switch Kanban to Together + Status columns + Sort by Priority -> verify live
+      // `label_view=rows` wire-to-card projection renders local and remote cards with zero retry error.
       await win.getByTestId("sessions-board-view-options-trigger").click();
       await page.getByTestId("sessions-board-computers-together").click();
       await page.keyboard.press("Escape");
+      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await page.getByTestId("sessions-board-columns-status").click();
+      await page.keyboard.press("Escape");
+      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await page.getByTestId("sessions-board-sort-labels").hover();
+      await page.getByTestId("sessions-board-sort-label-priority").click();
+      await page.keyboard.press("Escape");
+
+      await expect(win.getByTestId(`session-board-card-${localUrgent}`)).toBeVisible();
+      await expect(win.getByTestId(`session-board-card-${remoteUrgent}`)).toBeVisible();
+      await expect(win.getByRole("button", { name: /^Retry$/i })).toHaveCount(0);
+
+      // Return to Priority columns for Step 6 (denied source).
+      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await page.getByTestId("sessions-board-columns-label-priority").click();
+      await page.keyboard.press("Escape");
       await expect(win.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
       await expect(win.getByTestId(`board-label-card-${remoteLow}`)).toBeVisible();
+
+      // Step 6: Denied source (_uiux.md:80) -> remove sessions:operate on host UDS.
+      // Verify previously visible remote cards, cached matches, counts, and menu options disappear
+      // and stay gone when status becomes connected without session access, while local stays usable.
 
       const deniedScopes = originalDevice.scopes.filter(scope => scope !== "sessions:operate");
       await setHostDeviceScopes(host.socket, originalDevice.deviceId, deniedScopes);

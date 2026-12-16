@@ -2,7 +2,7 @@ import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog
 import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import type { ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
@@ -12,9 +12,24 @@ import {
   type SessionBoardPayload,
 } from "../lib/session-board-contract";
 import {
+  applyBoardLabelRetryResult,
   collectLabelSortedBoardEntries,
+  emptyBoardLabelPagingState,
+  isLabelConstrainedBoardFilters,
   mergeBoardOrderedEntries,
+  reconcileBoardLabelPagingFailures,
+  type BoardLabelPagingState,
+  type BoardSpecFailureState,
 } from "../lib/session-board-label-query";
+import {
+  countParticipatingBoardLabelSources,
+  hasBoardLabelConstraints,
+  recordBoardColumnProvenance,
+  resolveScopedBoardTotal,
+  type BoardStatusLaneBucket,
+} from "../lib/session-board-multi-summary";
+
+export type { BoardStatusLaneBucket };
 import {
   SESSION_BOARD_PAGE_SIZE,
   SESSION_BOARD_REFETCH_MS,
@@ -23,7 +38,6 @@ import {
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import type { SessionListSort } from "../lib/session-list-preferences";
 import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
-import { sessionRowKey } from "../lib/session-row-ref";
 import type { LabelSourcesLookup } from "../lib/session-labels-query-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionListFilters } from "../types";
@@ -32,7 +46,6 @@ import type { SessionsBoardColumnView } from "./use-sessions-board";
 import {
   appendMultiCursor,
   boardFilterSpecsForSource,
-  pruneMultiBoardCursors,
   resolveMultiBoardFailure,
   summarizeMultiQuerySlots,
   type MultiPageSlot,
@@ -43,52 +56,42 @@ interface ColumnSlot extends MultiPageSlot {
   columnId: SessionBoardColumnId;
 }
 
-function recordColumnProvenance(
-  entries: readonly TogetherFlatPageEntry[],
-  computerBySessionId: Map<string, SessionRowComputerInfo>
-): void {
-  for (const entry of entries) {
-    if (!isRemoteComputerId(entry.source.key)) continue;
-    const info: SessionRowComputerInfo = {
-      id: entry.source.key,
-      name: entry.source.name,
-      platform: entry.source.computer.platform,
-      iconKind: entry.source.computer.iconKind,
-      offline: entry.source.read === "offline",
-    };
-    for (const session of entry.sessions) {
-      computerBySessionId.set(
-        sessionRowKey({ computerId: entry.source.key, sessionId: session.id }),
-        info
-      );
-    }
-  }
-}
-
 function buildTogetherColumnView(input: {
   column: { id: SessionBoardColumnId; label: string };
+  allSources: readonly ComputerSessionsSource[];
   answered: readonly ComputerSessionsSource[];
+  localLens: ProfileScopeParams;
   slots: readonly ColumnSlot[];
   queries: readonly MultiQuerySlotResult[];
   queryClient: QueryClient | undefined;
   sort: SessionListSort;
   labelView?: SessionLabelViewState;
   labelSources?: LabelSourcesLookup;
+  bucket?: BoardStatusLaneBucket;
   onLoadMore: (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => void;
-  onResetCursors: (columnId: SessionBoardColumnId, specKeys: ReadonlySet<string>) => void;
+  activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
+  onRetryLabelSpec: (
+    bucketKey: string,
+    filters: SessionListFilters,
+    query: MultiQuerySlotResult
+  ) => void;
   computerBySessionId: Map<string, SessionRowComputerInfo>;
 }): SessionsBoardColumnView {
   const {
     column,
+    allSources,
     answered,
+    localLens,
     slots,
     queries,
     queryClient,
     sort,
     labelView,
     labelSources,
+    bucket,
     onLoadMore,
-    onResetCursors,
+    activeFailed,
+    onRetryLabelSpec,
     computerBySessionId,
   } = input;
   const colSlots: ColumnSlot[] = [];
@@ -104,38 +107,84 @@ function buildTogetherColumnView(input: {
     if (!slot.cursor && !firstSlotsBySpec.has(specKey)) firstSlotsBySpec.set(specKey, slot);
     if (queries[index]) colQueries.push(queries[index]!);
   }
-  const summary = summarizeMultiQuerySlots(colSlots, colQueries);
+  const colFailed: Record<string, BoardSpecFailureState> = {};
+  const prefix = `${column.id}:`;
+  for (const [key, value] of Object.entries(activeFailed)) {
+    if (key.startsWith(prefix)) colFailed[key.slice(prefix.length)] = value;
+  }
+  const summary = summarizeMultiQuerySlots(colSlots, colQueries, colFailed);
 
   let count = 0;
   let hasCount = false;
+  const labelConstrained = hasBoardLabelConstraints(labelView, bucket);
   const entries: TogetherFlatPageEntry[] = [];
-  for (const source of answered) {
-    const slot = firstSlotsByComputer.get(source.key);
-    if (!slot) continue;
-    const facetCount = source.facets?.facets.board?.[column.id];
-    if (facetCount !== undefined) {
-      hasCount = true;
-      count += facetCount;
-    }
-    if (source.read === "offline") {
-      const cached =
-        slot.catalogRevision !== ""
-          ? readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters)
-          : [];
-      entries.push({ source, sessions: cached, hasMore: false, nextCursor: null });
-      continue;
-    }
-    const bucket = summary.sessionsBySource.get(source.key) ?? [];
-    const last = summary.lastPageBySource.get(source.key);
-    entries.push({
-      source,
-      sessions: bucket,
-      hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
-      nextCursor: last?.page.next_cursor ?? null,
+  if (labelConstrained) {
+    const resolvedTotals = resolveScopedBoardTotal({
+      summary,
+      allSources,
+      slots: colSlots,
+      localLens,
+      labelSources,
     });
+    count = resolvedTotals.total;
+    hasCount = resolvedTotals.hasTotal;
+    for (const [specKey, slot] of firstSlotsBySpec) {
+      const source = slot.source;
+      if (source.read === "offline") {
+        const cached =
+          slot.catalogRevision !== ""
+            ? readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters)
+            : [];
+        entries.push({
+          sourceKey: specKey,
+          profileId: slot.profileId,
+          source,
+          sessions: cached,
+          hasMore: false,
+          nextCursor: null,
+        });
+        continue;
+      }
+      const bucketRows = summary.sessionsBySpec.get(specKey) ?? [];
+      const last = summary.lastPageBySpec.get(specKey);
+      entries.push({
+        sourceKey: specKey,
+        profileId: slot.profileId,
+        source,
+        sessions: bucketRows,
+        hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
+        nextCursor: last?.page.next_cursor ?? null,
+      });
+    }
+  } else {
+    for (const source of answered) {
+      const slot = firstSlotsByComputer.get(source.key);
+      if (!slot) continue;
+      const facetCount = source.facets?.facets.board?.[column.id];
+      if (facetCount !== undefined) {
+        hasCount = true;
+        count += facetCount;
+      }
+      if (source.read === "offline") {
+        const cached =
+          slot.catalogRevision !== ""
+            ? readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters)
+            : [];
+        entries.push({ source, sessions: cached, hasMore: false, nextCursor: null });
+        continue;
+      }
+      const bucket = summary.sessionsBySource.get(source.key) ?? [];
+      const last = summary.lastPageBySource.get(source.key);
+      entries.push({
+        source,
+        sessions: bucket,
+        hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
+        nextCursor: last?.page.next_cursor ?? null,
+      });
+    }
   }
 
-  recordColumnProvenance(entries, computerBySessionId);
+  recordBoardColumnProvenance(entries, computerBySessionId);
   const labelSorted =
     labelView?.sortGroup !== null &&
     labelView?.sortGroup !== undefined &&
@@ -161,7 +210,7 @@ function buildTogetherColumnView(input: {
   } else {
     const { rows, next } = mergeTogetherFlatRows(entries, sort);
     sessions = rows.map(row => row.session as SessionBoardPayload);
-    nextKey = next?.computerId ?? null;
+    nextKey = next?.sourceKey ?? next?.computerId ?? null;
     nextCursor = next?.nextCursor ?? null;
   }
   const failure = resolveMultiBoardFailure(summary, sessions.length);
@@ -181,12 +230,17 @@ function buildTogetherColumnView(input: {
       onLoadMore(column.id, nextKey, nextCursor);
     },
     retry: () => {
-      if (summary.resetSpecsOnRetry.size > 0) {
-        onResetCursors(column.id, summary.resetSpecsOnRetry);
-      }
       for (const idx of summary.retryableSlotIndices) {
         const slot = colSlots[idx];
-        if (slot?.source.read === "ok" && !slot.emptyRemoteMatch) void colQueries[idx]?.refetch();
+        const query = colQueries[idx];
+        if (!slot || slot.source.read !== "ok" || slot.emptyRemoteMatch || !query) continue;
+        const specKey = slot.specKey ?? slot.source.key;
+        const bucketKey = `${column.id}:${specKey}`;
+        if (bucketKey in activeFailed) {
+          onRetryLabelSpec(bucketKey, slot.filters, query);
+        } else {
+          void query.refetch();
+        }
       }
     },
     total: hasCount ? count : undefined,
@@ -207,11 +261,15 @@ export function useTogetherBoardColumns(options: {
   enabled: boolean;
   labelView?: SessionLabelViewState;
   labelSources?: LabelSourcesLookup;
+  bucket?: BoardStatusLaneBucket;
 }): {
   columns: SessionsBoardColumnView[] | null;
   computerBySessionId: Map<string, SessionRowComputerInfo>;
+  failedSpecs: ReadonlySet<string>;
+  deniedSpecs: ReadonlySet<string>;
 } {
-  const { sources, scope, shared, localLens, sort, enabled, labelView, labelSources } = options;
+  const { sources, scope, shared, localLens, sort, enabled, labelView, labelSources, bucket } =
+    options;
   const queryClient = useContext(QueryClientContext);
   const answered =
     enabled && scope !== null
@@ -222,16 +280,25 @@ export function useTogetherBoardColumns(options: {
     shared,
     localLens,
     labelView,
+    bucket ? [bucket.key, bucket.isMissing, [...bucket.labelIdBySource.entries()]] : null,
+    answered.map(s => [s.key, s.read, s.matchedWorkspaceIds]),
     labelSources?.sources.map(
       src => `${src.computerId}:${src.profileId}:${src.revision}:${src.status}`
     ),
   ]);
-  const [cursorState, setCursorState] = useState<{
-    resetKey: string;
-    cursors: Record<string, string[]>;
-  }>({ resetKey: "", cursors: {} });
-  const activeCursors = cursorState.resetKey === resetKey ? cursorState.cursors : {};
+  const [pagingState, setPagingState] = useState<BoardLabelPagingState>(() =>
+    emptyBoardLabelPagingState(resetKey)
+  );
+  if (pagingState.resetKey !== resetKey) {
+    setPagingState(emptyBoardLabelPagingState(resetKey));
+  }
+  const activePaging =
+    pagingState.resetKey === resetKey ? pagingState : emptyBoardLabelPagingState(resetKey);
+  const activeCursors = activePaging.cursors;
 
+  const labelConstrained = hasBoardLabelConstraints(labelView, bucket);
+  const useCommonSortOrder =
+    countParticipatingBoardLabelSources(answered, localLens, labelSources) > 1;
   const slots: ColumnSlot[] = [];
   for (const column of SESSION_BOARD_COLUMNS) {
     for (let index = 0; index < answered.length; index++) {
@@ -243,16 +310,18 @@ export function useTogetherBoardColumns(options: {
         localLens,
         labelView,
         labelSources,
-        answered.length > 1
+        useCommonSortOrder,
+        bucket
       );
       for (const spec of specs) {
         const filters: SessionListFilters = {
           ...spec.filters,
           board_column: [column.id],
           limit: SESSION_BOARD_PAGE_SIZE,
-          skip_total: true,
+          skip_total: labelConstrained ? false : true,
         };
         const cursorKey = spec.specKey ?? source.key;
+        const bucketKey = `${column.id}:${cursorKey}`;
         slots.push({
           columnId: column.id,
           specKey: cursorKey,
@@ -264,21 +333,20 @@ export function useTogetherBoardColumns(options: {
           emptyRemoteMatch: spec.emptyRemoteMatch,
           cursor: undefined,
         });
-        const bucketKey = `${column.id}:${cursorKey}`;
-        for (const cursor of activeCursors[bucketKey] ??
-          activeCursors[`${column.id}:${source.key}`] ??
-          []) {
-          slots.push({
-            columnId: column.id,
-            specKey: cursorKey,
-            profileId: spec.profileId,
-            catalogRevision: spec.catalogRevision,
-            source,
-            sourceIndex: index,
-            filters,
-            emptyRemoteMatch: spec.emptyRemoteMatch,
-            cursor,
-          });
+        if (!(bucketKey in activePaging.failed)) {
+          for (const cursor of activeCursors[bucketKey] ?? []) {
+            slots.push({
+              columnId: column.id,
+              specKey: cursorKey,
+              profileId: spec.profileId,
+              catalogRevision: spec.catalogRevision,
+              source,
+              sourceIndex: index,
+              filters: { ...filters, skip_total: true },
+              emptyRemoteMatch: spec.emptyRemoteMatch,
+              cursor,
+            });
+          }
         }
       }
     }
@@ -292,30 +360,113 @@ export function useTogetherBoardColumns(options: {
     })),
   });
 
+  const reconciled = reconcileBoardLabelPagingFailures({
+    slots: slots.map(slot => ({
+      key: `${slot.columnId}:${slot.specKey ?? slot.source.key}`,
+      cursor: slot.cursor,
+      filters: slot.filters,
+      active: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
+      labelConstrained: isLabelConstrainedBoardFilters(slot.filters),
+    })),
+    queries: queries.map(q => ({
+      data: q.data,
+      isError: q.isError,
+      isFetching: q.isFetching,
+      error: q.error,
+    })),
+    previousFailed: activePaging.failed,
+    previousCursors: activeCursors,
+  });
+  if (reconciled.changed && pagingState.resetKey === resetKey) {
+    setPagingState({ resetKey, cursors: reconciled.cursors, failed: reconciled.failed });
+  }
+
   const computerBySessionId = new Map<string, SessionRowComputerInfo>();
-  if (!enabled) return { columns: null, computerBySessionId };
+  const failedSpecs = new Set<string>();
+  const deniedSpecs = new Set<string>();
+  for (const [bucketKey, state] of Object.entries(reconciled.failed)) {
+    const colon = bucketKey.indexOf(":");
+    const specKey = colon >= 0 ? bucketKey.slice(colon + 1) : bucketKey;
+    if (state.kind === "denied") deniedSpecs.add(specKey);
+    else failedSpecs.add(specKey);
+  }
+  if (!enabled) return { columns: null, computerBySessionId, failedSpecs, deniedSpecs };
 
   const onLoadMore = (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => {
-    setCursorState(prev => appendMultiCursor(prev, resetKey, `${columnId}:${targetKey}`, cursor));
+    const bucketKey = `${columnId}:${targetKey}`;
+    setPagingState(prev => {
+      const base = prev.resetKey === resetKey ? prev : emptyBoardLabelPagingState(resetKey);
+      if (bucketKey in base.failed) return base;
+      const next = appendMultiCursor(base, resetKey, bucketKey, cursor);
+      return { ...base, cursors: next.cursors };
+    });
   };
-  const onResetCursors = (columnId: SessionBoardColumnId, specKeys: ReadonlySet<string>) => {
-    const keys = [...specKeys].map(sk => `${columnId}:${sk}`);
-    setCursorState(prev => pruneMultiBoardCursors(prev, resetKey, keys));
+  const onRetryLabelSpec = (
+    bucketKey: string,
+    filters: SessionListFilters,
+    query: MultiQuerySlotResult
+  ) => {
+    const capturedResetKey = resetKey;
+    void query.refetch().then(result => {
+      setPagingState(prev =>
+        applyBoardLabelRetryResult({
+          prev,
+          capturedResetKey,
+          key: bucketKey,
+          filters,
+          result,
+        })
+      );
+    });
   };
   const columns = SESSION_BOARD_COLUMNS.map(column =>
     buildTogetherColumnView({
       column,
+      allSources: sources,
       answered,
+      localLens,
       slots,
       queries,
       queryClient,
       sort,
       labelView,
       labelSources,
+      bucket,
       onLoadMore,
-      onResetCursors,
+      activeFailed: reconciled.failed,
+      onRetryLabelSpec,
       computerBySessionId,
     })
   );
-  return { columns, computerBySessionId };
+  return { columns, computerBySessionId, failedSpecs, deniedSpecs };
+}
+
+/**
+ * Per-lane Status reader for Kanban horizontal label swimlanes (`_uiux.md` §F):
+ * reads the 5 runtime status columns for one Single-group bucket (or `No <Group>`) across
+ * authorized profiles using `label_view: "rows"`, exact filtered per-status totals, independent
+ * per-profile cursors, and healthy-only failure/denial reporting (no local slicing).
+ */
+export function useSessionsBoardStatusLane(options: {
+  sources: readonly ComputerSessionsSource[];
+  scope: DataScope | null;
+  baseFilters: SessionListFilters;
+  localLens: ProfileScopeParams;
+  sort: SessionListSort;
+  labelView: SessionLabelViewState;
+  labelSources: LabelSourcesLookup;
+  bucket: BoardStatusLaneBucket;
+  enabled: boolean;
+}) {
+  return useTogetherBoardColumns({
+    sources: options.sources,
+    scope: options.scope,
+    shared: options.baseFilters,
+    localLens: options.localLens,
+    sort: options.sort,
+    labelView: options.labelView,
+    labelSources: options.labelSources,
+    bucket: options.bucket,
+    enabled: options.enabled,
+  });
 }

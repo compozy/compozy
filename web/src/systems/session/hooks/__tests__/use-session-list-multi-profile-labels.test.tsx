@@ -28,6 +28,7 @@ import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../../types";
 import type { SessionLabelSourcesModel } from "../use-session-label-sources";
+import { useMultiProfileLabelCatalog } from "../use-session-list-multi-profile-labels";
 import { useSessionListView } from "../use-session-list-view";
 
 vi.mock("../../adapters/session-catalog-api", () => ({
@@ -112,20 +113,24 @@ vi.mock("../use-session-window-order", () => ({
   }),
 }));
 
-vi.mock("../use-session-sidebar-state", () => ({
-  useSessionSidebarState: () => ({
-    shelf: "active" as const,
-    setShelf: vi.fn(),
-    filters: { type: null, agent: null, model: null, project: null, automation: false },
-    setFilters: vi.fn(),
-    showEmptyProjects: false,
-    setShowEmptyProjects: vi.fn(),
-    foldAll: false,
-    setFoldAll: vi.fn(),
-    openThreadIds: new Set<string>(),
-    folderFolds: new Set<string>(),
-  }),
-}));
+vi.mock("../use-session-sidebar-state", async importOriginal => {
+  const actual = await importOriginal<typeof import("../use-session-sidebar-state")>();
+  return {
+    ...actual,
+    useSessionSidebarState: () => ({
+      shelf: "active" as const,
+      setShelf: vi.fn(),
+      filters: { type: null, agent: null, model: null, project: null, automation: false },
+      setFilters: vi.fn(),
+      showEmptyProjects: false,
+      setShowEmptyProjects: vi.fn(),
+      foldAll: false,
+      setFoldAll: vi.fn(),
+      openThreadIds: new Set<string>(),
+      folderFolds: new Set<string>(),
+    }),
+  };
+});
 
 vi.mock("../use-session-folders", () => ({
   useSessionFolders: () => ({
@@ -1309,5 +1314,169 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     expect(result.current.pinned?.catalog?.hasMore).toBe(false);
     expect(pinCalls.some(c => c.profile === "default" && c.cursor === "cur-pin-101")).toBe(true);
     expect(pinCalls.some(c => c.all_profiles === true)).toBe(false);
+  });
+
+  it("Should discard failed page-2 cursors immediately against background invalidation, clear busy state on repeated retry failure, recover on equal timestamp, and expose per-profile failures/denials/healthyTotal", async () => {
+    const profA: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-a",
+      profileName: "Prof A",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const profB: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-b",
+      profileName: "Prof B",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const profDenied: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-denied",
+      profileName: "Denied",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    let bPage2Calls = 0;
+    let bPage1Mode: "ok1" | "fail" | "ok2" = "ok1";
+    let bPage2ShouldFail = true;
+    let deniedCalls = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      if (req.profile === "prof-a") {
+        return makePage([makeSession("a-1", "A Root 1", { updated_at: "2026-12-15T12:00:00Z" })], {
+          page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.profile === "prof-denied") {
+        deniedCalls += 1;
+        throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
+      }
+      if (req.profile === "prof-b") {
+        if (req.cursor === "cur-b2") {
+          bPage2Calls += 1;
+          if (bPage2ShouldFail) throw new Error("503 b page 2 error");
+          return makePage([makeSession("b-2", "B Root 2", { updated_at: "2026-12-15T10:00:00Z" })]);
+        }
+        if (bPage1Mode === "fail") throw new Error("503 b page 1 retry failure");
+        // Byte-identical page-1 response (same row, same unchanged cursor "cur-b2", same total)
+        // on both initial load and Retry #2 recovery.
+        return makePage([makeSession("b-1", "B Root 1", { updated_at: "2026-12-15T11:00:00Z" })], {
+          page: {
+            has_more: true,
+            next_cursor: "cur-b2",
+            limit: 1,
+            total: 3,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      return makePage([]);
+    });
+
+    const dateSpy = vi.spyOn(Date, "now").mockReturnValue(1_765_840_000_000);
+    try {
+      const { result } = renderHook(
+        () =>
+          useMultiProfileLabelCatalog({
+            scope: { kind: "all" },
+            computerId: LOCAL_COMPUTER_ID,
+            baseFilters: { pinned: "exclude" },
+            sort: "last_activity",
+            shelf: "active",
+            labelView,
+            labelSources: makeSources([profA, profB, profDenied]),
+            enabled: true,
+            skipTotal: false,
+          }),
+        { wrapper }
+      );
+
+      // Initial state: prof-a (total 2) + prof-b (total 3, hasMore) healthy; prof-denied is denied.
+      await waitFor(() => expect(result.current.sessions.map(s => s.id)).toEqual(["a-1", "b-1"]));
+      expect(result.current.healthyTotal).toBe(5);
+      expect(result.current.partialTotal).toBe(true);
+      expect(result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-denied"]);
+      expect(result.current.failedProfiles).toHaveLength(0);
+
+      // Load page 2 on prof-b -> fails; cursor is discarded IMMEDIATELY (0 active observers).
+      act(() => {
+        result.current.loadMore();
+      });
+      await waitFor(() => expect(result.current.failed).toBe(true));
+      expect(bPage2Calls).toBe(1);
+      expect(result.current.sessions.map(s => s.id)).toEqual(["a-1"]);
+      expect(result.current.healthyTotal).toBe(2);
+      expect(result.current.failedProfiles.map(f => f.id)).toEqual(["prof-b"]);
+      expect(
+        result.current.unavailableSpecKeys.has(sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"))
+      ).toBe(true);
+      expect(
+        result.current.unavailableSpecKeys.has(sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-denied"))
+      ).toBe(true);
+
+      const curB2Query = client
+        .getQueryCache()
+        .findAll({ predicate: q => JSON.stringify(q.queryKey).includes("cursor:cur-b2") })[0];
+      expect(curB2Query?.getObserversCount()).toBe(0);
+
+      // Background invalidation while prof-b is failed MUST NOT replay cur-b2 or restore prof-b.
+      bPage2ShouldFail = false;
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      expect(bPage2Calls).toBe(1);
+      expect(result.current.failed).toBe(true);
+      expect(result.current.sessions.map(s => s.id)).toEqual(["a-1"]);
+
+      // Explicit per-profile Retry #1 fails on page 1 -> loading settles to false, Retry stays exposed!
+      const deniedBeforeRetry = deniedCalls;
+      bPage1Mode = "fail";
+      act(() => {
+        result.current.failedProfiles[0]?.retry();
+      });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await waitFor(() => expect(result.current.failed).toBe(true));
+      expect(result.current.failedProfiles.map(f => f.id)).toEqual(["prof-b"]);
+      expect(deniedCalls).toBe(deniedBeforeRetry);
+
+      // Explicit Retry #2 returns a byte-identical page 1 with unchanged cursor "cur-b2" and equal
+      // Date.now() timestamp -> recovers cleanly without getting stuck!
+      bPage1Mode = "ok2";
+      act(() => {
+        result.current.failedProfiles[0]?.retry();
+      });
+      await waitFor(() => expect(result.current.failed).toBe(false));
+      await waitFor(() => expect(result.current.sessions.map(s => s.id)).toEqual(["a-1", "b-1"]));
+      expect(result.current.healthyTotal).toBe(5);
+      expect(result.current.hasMore).toBe(true);
+      expect(result.current.failedProfiles).toHaveLength(0);
+      expect(result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-denied"]);
+      expect(deniedCalls).toBe(deniedBeforeRetry);
+    } finally {
+      dateSpy.mockRestore();
+    }
   });
 });

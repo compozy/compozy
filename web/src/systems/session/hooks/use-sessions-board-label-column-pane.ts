@@ -7,15 +7,19 @@ import type { DataScope } from "@/systems/workspace";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionBoardLabelColumnIdentity } from "../lib/session-board-label-columns";
 import {
+  applyBoardLabelRetryResult,
+  emptyBoardLabelPagingState,
   groupBoardColumnThreadRows,
-  isBoardForbiddenError,
   isHeadConfirmedZeroBucket,
-  isValidBoardLabelProjectionPage,
   mergeBoardOrderedEntries,
+  reconcileBoardLabelPagingFailures,
   scopeLabelBoardFilters,
+  serializeMatchedWorkspaces,
+  type BoardLabelPagingState,
   type BoardMergeSourceEntry,
   type HeadBucketStatus,
 } from "../lib/session-board-label-query";
+import { isValidSessionCatalogPageLabelContract } from "../lib/session-catalog-label-contract";
 import {
   SESSION_BOARD_PAGE_SIZE,
   sessionCatalogPageQueryOptions,
@@ -26,7 +30,7 @@ import {
   type CompiledSourceLabelRead,
 } from "../lib/session-labels-query-model";
 import type { SessionLabelSourceCatalog, SessionLabelViewState } from "../lib/session-labels-types";
-import type { SessionListSort } from "../lib/session-list-preferences";
+import { sessionBoardSort, type SessionListSort } from "../lib/session-list-preferences";
 import { readCachedOfflineThreadsForComputer } from "../lib/session-offline-catalog";
 import { withSessionsComputer } from "../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../types";
@@ -64,7 +68,6 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     matchedWorkspaceIdsByComputer,
     headStatusBySource,
     boardSort = "last_activity",
-    together = false,
   } = props;
   const queryClient = useContext(QueryClientContext);
   const sources =
@@ -73,36 +76,9 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       : sourceCatalog
         ? [sourceCatalog]
         : [];
-  const useCommonSort = together && sources.length > 1;
-  const resetKey = JSON.stringify([
-    scope,
-    baseFilters,
-    labelView.include,
-    labelView.exclude,
-    labelView.withoutGroups,
-    labelView.unlabeled,
-    labelView.sortGroup,
-    labelView.columnGroup,
-    column.key,
-    sources.map(src => `${src.computerId}:${src.profileId}:${src.revision}:${src.status}`),
-  ]);
-  const [cursorState, setCursorState] = useState<{
-    resetKey: string;
-    bySource: Record<string, string[]>;
-  }>({ resetKey: "", bySource: {} });
-  const extraCursors = cursorState.resetKey === resetKey ? cursorState.bySource : {};
-
-  const slots: Array<{
-    sk: string;
-    src: SessionLabelSourceCatalog;
-    compiled: CompiledSourceLabelRead;
-    emptyRemoteMatch: boolean;
-    localBucketId: string | null;
-    filters: SessionListFilters;
-    cursor: string | undefined;
-    enabled: boolean;
-  }> = [];
-  for (const src of sources) {
+  const useCommonSort = sources.length > 1;
+  const effectiveBoardSort = sessionBoardSort(boardSort);
+  const sourcePlans = sources.map(src => {
     const sk = sourceCatalogKey(src.computerId, src.profileId);
     const localBucketId = column.bucketId === null ? null : (column.sourceLabelId.get(sk) ?? null);
     const compiled = compileLabelReadForSource({
@@ -122,6 +98,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       extra: {
         limit: SESSION_BOARD_PAGE_SIZE,
         label_view: "threads",
+        ...(compiled.params.label_sort_group ? {} : { sort: effectiveBoardSort }),
       },
     });
     const head = headStatusBySource?.get(sk);
@@ -142,27 +119,75 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       !headConfirmedZero &&
       !waitingForHead &&
       !head?.error;
+    return { src, sk, localBucketId, compiled, scoped, enabled };
+  });
+
+  const resetKey = JSON.stringify([
+    scope,
+    baseFilters,
+    effectiveBoardSort,
+    serializeMatchedWorkspaces(matchedWorkspaceIdsByComputer),
+    labelView.include,
+    labelView.exclude,
+    labelView.withoutGroups,
+    labelView.unlabeled,
+    labelView.sortGroup,
+    labelView.columnGroup,
+    column.key,
+    sourcePlans.map(plan => [
+      plan.sk,
+      plan.src.status,
+      plan.src.revision,
+      plan.scoped.emptyRemoteMatch,
+      plan.scoped.filters,
+    ]),
+  ]);
+
+  const [pagingState, setPagingState] = useState<BoardLabelPagingState>(() =>
+    emptyBoardLabelPagingState(resetKey)
+  );
+  if (pagingState.resetKey !== resetKey) {
+    setPagingState(emptyBoardLabelPagingState(resetKey));
+  }
+  const activePaging =
+    pagingState.resetKey === resetKey ? pagingState : emptyBoardLabelPagingState(resetKey);
+  const extraCursors = activePaging.cursors;
+  const previousFailed = activePaging.failed;
+
+  const slots: Array<{
+    sk: string;
+    src: SessionLabelSourceCatalog;
+    compiled: CompiledSourceLabelRead;
+    emptyRemoteMatch: boolean;
+    localBucketId: string | null;
+    filters: SessionListFilters;
+    cursor: string | undefined;
+    enabled: boolean;
+  }> = [];
+  for (const plan of sourcePlans) {
     slots.push({
-      sk,
-      src,
-      compiled,
-      emptyRemoteMatch: scoped.emptyRemoteMatch,
-      localBucketId,
-      filters: scoped.filters,
+      sk: plan.sk,
+      src: plan.src,
+      compiled: plan.compiled,
+      emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
+      localBucketId: plan.localBucketId,
+      filters: plan.scoped.filters,
       cursor: undefined,
-      enabled,
+      enabled: plan.enabled,
     });
-    for (const cursor of extraCursors[sk] ?? []) {
-      slots.push({
-        sk,
-        src,
-        compiled,
-        emptyRemoteMatch: scoped.emptyRemoteMatch,
-        localBucketId,
-        filters: scoped.filters,
-        cursor,
-        enabled,
-      });
+    if (!(plan.sk in previousFailed)) {
+      for (const cursor of extraCursors[plan.sk] ?? []) {
+        slots.push({
+          sk: plan.sk,
+          src: plan.src,
+          compiled: plan.compiled,
+          emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
+          localBucketId: plan.localBucketId,
+          filters: plan.scoped.filters,
+          cursor,
+          enabled: plan.enabled,
+        });
+      }
     }
   }
 
@@ -173,26 +198,50 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     })),
   });
 
+  const reconciled = reconcileBoardLabelPagingFailures({
+    slots: slots.map(slot => ({
+      key: slot.sk,
+      cursor: slot.cursor,
+      filters: slot.filters,
+      active: slot.enabled,
+      labelConstrained: true,
+    })),
+    queries: queries.map(query => ({
+      data: query.data,
+      isError: query.isError,
+      isFetching: query.isFetching,
+      error: query.error,
+    })),
+    previousFailed,
+    previousCursors: extraCursors,
+  });
+  if (reconciled.changed && pagingState.resetKey === resetKey) {
+    setPagingState({
+      resetKey,
+      cursors: reconciled.cursors,
+      failed: reconciled.failed,
+    });
+  }
+  const activeFailed = reconciled.failed;
+
   const rowsBySource = new Map<string, SessionPayload[]>();
   const offlineSourcesSeen = new Set<string>();
   const pagingBySource = new Map<string, { hasMore: boolean; nextCursor: string | null }>();
-  const firstSlotIndexBySource = new Map<string, number>();
+  const firstSlotBySource = new Map<string, { index: number; filters: SessionListFilters }>();
   const localBucketBySource = new Map<string, string | null>();
-  const haltedSources = new Set<string>();
   const unavailableSources = new Set<string>();
   const deniedSources: Array<{ sk: string; name: string }> = [];
   const failedFirstSources: Array<{ sk: string; name: string }> = [];
   const failedMoreSources: Array<{ sk: string; name: string }> = [];
-  const retryableQuerySet = new Set<number>();
-  const resetOnRetrySourceKeys = new Set<string>();
+  const retryTargets: Array<{ sk: string; index: number; filters: SessionListFilters }> = [];
   let summedTotal = 0;
   let hasTotal = false;
   let isLoading = false;
   let isFetchingNextPage = false;
 
   slots.forEach((slot, index) => {
-    if (!slot.cursor && !firstSlotIndexBySource.has(slot.sk)) {
-      firstSlotIndexBySource.set(slot.sk, index);
+    if (!slot.cursor && !firstSlotBySource.has(slot.sk)) {
+      firstSlotBySource.set(slot.sk, { index, filters: slot.filters });
       localBucketBySource.set(slot.sk, slot.localBucketId);
     }
     const offlineEligible =
@@ -221,41 +270,17 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       return;
     }
     const q = queries[index];
-    if (!q || !slot.enabled || haltedSources.has(slot.sk)) return;
-    if (q.isLoading && !slot.cursor) isLoading = true;
-    if (q.isFetching && slot.cursor) isFetchingNextPage = true;
-
-    const projectionValid =
-      !q.isError &&
-      q.data !== undefined &&
-      isValidBoardLabelProjectionPage(q.data, {
-        requestedThreads: true,
-        requestedLabelSort: Boolean(slot.compiled.params.label_sort_group),
-        expectedCatalogRevision: slot.compiled.params.label_catalog_revision ?? slot.src.revision,
-      });
-
-    if (q.isError || (q.data !== undefined && !projectionValid)) {
-      haltedSources.add(slot.sk);
+    if (!q || !slot.enabled) return;
+    if (slot.sk in activeFailed) {
       unavailableSources.add(slot.sk);
-      rowsBySource.delete(slot.sk);
-      pagingBySource.delete(slot.sk);
-      const denied = q.isError && isBoardForbiddenError(q.error);
-      if (denied) {
-        deniedSources.push({ sk: slot.sk, name: slot.src.computerName });
-        return;
-      }
-      if (!slot.cursor) {
-        failedFirstSources.push({ sk: slot.sk, name: slot.src.computerName });
-      } else {
-        failedMoreSources.push({ sk: slot.sk, name: slot.src.computerName });
-      }
-      retryableQuerySet.add(firstSlotIndexBySource.get(slot.sk) ?? index);
-      resetOnRetrySourceKeys.add(slot.sk);
       return;
     }
-
+    if (q.isLoading && !slot.cursor) isLoading = true;
+    if (q.isFetching && slot.cursor) isFetchingNextPage = true;
     const page = q.data;
-    if (!page) return;
+    if (!page || !isValidSessionCatalogPageLabelContract(slot.filters, page)) {
+      return;
+    }
     if (!slot.cursor && page.page.total != null) {
       hasTotal = true;
       summedTotal += page.page.total;
@@ -265,13 +290,32 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       ...withSessionsComputer([...page.sessions, ...(page.ancestors ?? [])], slot.src.computerId)
     );
     rowsBySource.set(slot.sk, list);
-    const seen = extraCursors[slot.sk] ?? [];
+    const seen = reconciled.cursors[slot.sk] ?? [];
     const nextCursor =
       page.page.has_more && page.page.next_cursor && !seen.includes(page.page.next_cursor)
         ? page.page.next_cursor
         : null;
     pagingBySource.set(slot.sk, { hasMore: nextCursor !== null, nextCursor });
   });
+
+  for (const plan of sourcePlans) {
+    const failure = activeFailed[plan.sk];
+    if (!failure || !plan.enabled) continue;
+    unavailableSources.add(plan.sk);
+    if (failure.kind === "denied") {
+      deniedSources.push({ sk: plan.sk, name: plan.src.computerName });
+      continue;
+    }
+    if (failure.page1WasFailed) {
+      failedFirstSources.push({ sk: plan.sk, name: plan.src.computerName });
+    } else {
+      failedMoreSources.push({ sk: plan.sk, name: plan.src.computerName });
+    }
+    const headSlot = firstSlotBySource.get(plan.sk);
+    if (headSlot) {
+      retryTargets.push({ sk: plan.sk, index: headSlot.index, filters: headSlot.filters });
+    }
+  }
 
   const childrenByRoot = new Map<string, SessionPayload[]>();
   const mergeEntries: BoardMergeSourceEntry[] = [];
@@ -318,43 +362,43 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   }
   const adjustedColumnCount =
     column.count !== undefined ? Math.max(0, column.count - unavailableHeadCount) : undefined;
-  const totalCount = adjustedColumnCount ?? (hasTotal ? summedTotal : roots.length);
-  const retryableQueryIndices = [...retryableQuerySet];
+  const totalCount: number | undefined =
+    adjustedColumnCount !== undefined ? adjustedColumnCount : hasTotal ? summedTotal : undefined;
   const isError =
     deniedSources.length > 0 || failedFirstSources.length > 0 || failedMoreSources.length > 0;
-  const canRetry = retryableQueryIndices.length > 0;
+  const canRetry = retryTargets.length > 0;
   const retryFailed = () => {
-    if (retryableQueryIndices.length === 0) return;
-    if (resetOnRetrySourceKeys.size > 0) {
-      setCursorState(prev => {
-        if (prev.resetKey !== resetKey) return prev;
-        const nextBySource = { ...prev.bySource };
-        let changed = false;
-        for (const sk of resetOnRetrySourceKeys) {
-          if (sk in nextBySource) {
-            delete nextBySource[sk];
-            changed = true;
-          }
-        }
-        return changed ? { resetKey, bySource: nextBySource } : prev;
+    if (retryTargets.length === 0) return;
+    const capturedResetKey = resetKey;
+    for (const target of retryTargets) {
+      const slot = slots[target.index];
+      const headQuery = queries[target.index];
+      if (!slot?.enabled || !headQuery) continue;
+      void headQuery.refetch().then(result => {
+        setPagingState(prev =>
+          applyBoardLabelRetryResult({
+            prev,
+            capturedResetKey,
+            key: target.sk,
+            filters: target.filters,
+            result,
+          })
+        );
       });
-    }
-    for (const idx of retryableQueryIndices) {
-      const slot = slots[idx];
-      if (slot?.enabled) void queries[idx]?.refetch();
     }
   };
   const fetchNextPage = () => {
     if (!nextTarget) return;
     const targetSk = nextTarget.specKey;
     const targetCursor = nextTarget.cursor;
-    setCursorState(prev => {
-      const base = prev.resetKey === resetKey ? prev.bySource : {};
-      const existing = base[targetSk] ?? [];
-      if (existing.includes(targetCursor)) return prev;
+    setPagingState(prev => {
+      const base = prev.resetKey === resetKey ? prev : emptyBoardLabelPagingState(resetKey);
+      if (targetSk in base.failed) return base;
+      const existing = base.cursors[targetSk] ?? [];
+      if (existing.includes(targetCursor)) return base;
       return {
-        resetKey,
-        bySource: { ...base, [targetSk]: [...existing, targetCursor] },
+        ...base,
+        cursors: { ...base.cursors, [targetSk]: [...existing, targetCursor] },
       };
     });
   };

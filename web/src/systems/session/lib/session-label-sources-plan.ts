@@ -1,7 +1,10 @@
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfilePayload, ProfileReadScope } from "@/systems/profiles";
 
-import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
+import type {
+  ComputerSessionsSource,
+  ProfilesDiscoveryStatus,
+} from "../hooks/use-computer-sessions-sources";
 import type {
   SessionLabelCatalogResponse,
   SessionLabelSourceCatalog,
@@ -66,90 +69,188 @@ function resolveRemoteReadState(source: ComputerSessionsSource): LabelCatalogPla
   }
 }
 
+export interface LocalProfilesDiscoveryState {
+  status: ProfilesDiscoveryStatus;
+  error?: string;
+  retry?: () => void;
+}
+
+function makePlaceholderPlan(
+  computerId: ComputerId,
+  computerName: string,
+  profileName: string,
+  readState: LabelCatalogPlanReadState,
+  extra: { readError?: string; onRetryComputer?: () => void } = {}
+): LabelCatalogSourcePlan {
+  return {
+    computerId,
+    computerName,
+    profileId: "",
+    profileName,
+    readState,
+    readError: extra.readError,
+    offline: readState === "offline" || readState === "offline_empty",
+    forbidden: readState === "forbidden",
+    canManage: false,
+    onRetryComputer: readState === "error" ? extra.onRetryComputer : undefined,
+  };
+}
+
+function makeActivePlan(
+  computerId: ComputerId,
+  computerName: string,
+  profileName: string,
+  canManage: boolean,
+  onRetryComputer?: () => void
+): LabelCatalogSourcePlan {
+  return {
+    computerId,
+    computerName,
+    profileId: profileName,
+    profileName,
+    readState: "ok",
+    offline: false,
+    forbidden: false,
+    canManage,
+    onRetryComputer,
+  };
+}
+
 export function buildLabelCatalogSourcePlans(
   multiSources: readonly ComputerSessionsSource[] | null,
   profileScope: ProfileReadScope,
-  localProfiles: readonly ProfilePayload[]
+  localProfiles: readonly ProfilePayload[],
+  localProfilesState?: LocalProfilesDiscoveryState
 ): LabelCatalogSourcePlan[] {
   const activeLocal = localProfiles.filter(profile => !profile.archived_at);
 
-  const pushLocalPlans = (computerName: string, list: LabelCatalogSourcePlan[]) => {
-    if (profileScope.aggregate && activeLocal.length > 0) {
-      for (const profile of activeLocal) {
-        list.push({
-          computerId: LOCAL_COMPUTER_ID,
-          computerName,
-          profileId: profile.name,
-          profileName: profile.name,
-          readState: "ok",
-          offline: false,
-          forbidden: false,
-          canManage: true,
-        });
+  const pushLocalPlans = (
+    computerName: string,
+    list: LabelCatalogSourcePlan[],
+    localSource?: ComputerSessionsSource
+  ) => {
+    if (!profileScope.aggregate) {
+      const prof = profileScope.scopeLabel || profileScope.destination || "default";
+      list.push(makeActivePlan(LOCAL_COMPUTER_ID, computerName, prof, true));
+      return;
+    }
+
+    const discoveryStatus = localSource?.profilesStatus ?? localProfilesState?.status;
+    const discoveryError = localSource?.profilesError ?? localProfilesState?.error;
+    const discoveryRetry = localSource?.retryProfiles ?? localProfilesState?.retry;
+
+    if (
+      discoveryStatus === "forbidden" ||
+      discoveryStatus === "error" ||
+      discoveryStatus === "loading"
+    ) {
+      list.push(
+        makePlaceholderPlan(LOCAL_COMPUTER_ID, computerName, "All profiles", discoveryStatus, {
+          readError:
+            discoveryError ?? (discoveryStatus === "error" ? "Failed to load profiles" : undefined),
+          onRetryComputer: discoveryRetry,
+        })
+      );
+      return;
+    }
+
+    const discovered: string[] = [];
+    if (localSource?.profilesStatus === "ok") {
+      for (const profile of localSource.profiles ?? []) {
+        if (!profile.archived) discovered.push(profile.name);
+      }
+    } else {
+      for (const profile of activeLocal) discovered.push(profile.name);
+    }
+    if (discovered.length > 0) {
+      for (const name of discovered) {
+        list.push(makeActivePlan(LOCAL_COMPUTER_ID, computerName, name, true));
       }
       return;
     }
-    const prof = profileScope.aggregate
-      ? profileScope.destination || "default"
-      : profileScope.scopeLabel || profileScope.destination || "default";
-    list.push({
-      computerId: LOCAL_COMPUTER_ID,
-      computerName,
-      profileId: prof,
-      profileName: prof,
-      readState: "ok",
-      offline: false,
-      forbidden: false,
-      canManage: true,
-    });
+    // Only fall back to remembered default when discovery was not tracked (legacy fixtures).
+    if (discoveryStatus === undefined) {
+      list.push(
+        makeActivePlan(LOCAL_COMPUTER_ID, computerName, profileScope.destination || "default", true)
+      );
+    }
   };
 
   const list: LabelCatalogSourcePlan[] = [];
   if (multiSources && multiSources.length > 0) {
     for (const source of multiSources) {
       if (source.isLocal) {
-        pushLocalPlans(source.name, list);
+        pushLocalPlans(source.name, list, source);
         continue;
       }
       const readState = resolveRemoteReadState(source);
-      const offline = readState === "offline" || readState === "offline_empty";
-      const forbidden = readState === "forbidden";
       const canManage = readState === "ok" && source.canOperate;
       const readError =
         readState === "error" ? source.detail || `${source.name} is unavailable` : undefined;
       const remoteProfiles = (source.profiles ?? []).filter(profile => !profile.archived);
 
-      // Unavailable / denied / connecting peers emit one placeholder plan (or per-profile offline cache)
-      // without issuing catalog HTTP requests or leaking stale cached choices.
-      if (remoteProfiles.length > 0 && (readState === "ok" || readState === "offline")) {
-        for (const profile of remoteProfiles) {
-          list.push({
-            computerId: source.key,
-            computerName: source.name,
-            profileId: profile.name,
-            profileName: profile.name,
-            readState,
-            readError,
-            offline,
-            forbidden,
-            canManage,
-            onRetryComputer: source.retry,
-          });
+      if (readState === "ok") {
+        if (
+          source.profilesStatus === "forbidden" ||
+          source.profilesStatus === "error" ||
+          source.profilesStatus === "loading"
+        ) {
+          list.push(
+            makePlaceholderPlan(source.key, source.name, "Profiles", source.profilesStatus, {
+              readError:
+                source.profilesError ??
+                (source.profilesStatus === "error" ? "Failed to load profiles" : undefined),
+              onRetryComputer: source.retryProfiles ?? source.retry,
+            })
+          );
+          continue;
         }
-      } else {
-        list.push({
-          computerId: source.key,
-          computerName: source.name,
-          profileId: "",
-          profileName: "default",
-          readState,
-          readError,
-          offline,
-          forbidden,
-          canManage,
-          onRetryComputer: source.retry,
-        });
+        if (remoteProfiles.length > 0) {
+          for (const profile of remoteProfiles) {
+            list.push(
+              makeActivePlan(source.key, source.name, profile.name, canManage, source.retry)
+            );
+          }
+          continue;
+        }
+        if (source.profilesStatus !== "ok") {
+          list.push(makePlaceholderPlan(source.key, source.name, "Profiles", "loading"));
+        }
+        continue;
       }
+
+      if (readState === "offline") {
+        if (source.profilesStatus === "forbidden") {
+          list.push(
+            makePlaceholderPlan(source.key, source.name, "Profiles", "forbidden", {
+              readError: source.profilesError,
+            })
+          );
+          continue;
+        }
+        if (remoteProfiles.length > 0) {
+          for (const profile of remoteProfiles) {
+            list.push({
+              computerId: source.key,
+              computerName: source.name,
+              profileId: profile.name,
+              profileName: profile.name,
+              readState: "offline",
+              offline: true,
+              forbidden: false,
+              canManage: false,
+            });
+          }
+          continue;
+        }
+      }
+
+      list.push(
+        makePlaceholderPlan(source.key, source.name, "default", readState, {
+          readError,
+          onRetryComputer: source.retry,
+        })
+      );
     }
     return list;
   }
