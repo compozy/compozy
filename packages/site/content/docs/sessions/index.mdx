@@ -157,6 +157,11 @@ If Release already exists, find its ID with `compozy session label list`. Use
 With `--label-view threads`, a page of one can contain several matching sessions.
 The total counts threads. Ancestors outside the filter provide context and take no page slots.
 
+When combining label pages across computers with `--sort last_activity`, compare
+`label_last_activity_at` on each row or, in thread view, on the thread owner. The owner
+can appear in `ancestors` when only a child matches. This timestamp keeps a rename after
+a turn finishes from moving that thread ahead of a more recent conversation.
+
 Repeat `--label` to match any selected value in each group. Selecting Web and API together
 with High finds High threads in either area. Standalone values form their own set.
 Use `--exclude-label` to rule out a value, `--without-label-group` to find threads missing a

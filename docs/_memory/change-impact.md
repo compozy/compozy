@@ -6,6 +6,11 @@ cross-surface details.
 - HTTP and UDS share profile catalog and root assignment routes. The CLI, generated clients
   and OpenAPI expose guarded revisions, thread paging and Single group buckets. Existing
   session list calls retain their page unit and cursor fields.
+- Label-aware lists sorted by last activity add optional `label_last_activity_at` to each
+  ranked row or thread owner, including owners returned only as ancestors. SQLite and
+  live sessions supply the exact timestamp used for the page cut. Web uses it to merge
+  profiles and computers after a turn settles. The CLI, both native result views and
+  generated clients carry the same field. Older hosts can omit it.
 - `compozy__session_label_catalog` and `compozy__session_labels_get` read definitions and
   assignments. `compozy__session_label_manage` and `compozy__session_labels_update` mutate
   them. `compozy__session_list` supports both views. Remote calls require `sessions:operate`.
