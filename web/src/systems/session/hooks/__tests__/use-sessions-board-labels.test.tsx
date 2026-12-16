@@ -1,0 +1,1558 @@
+// Suite: Kanban board label gating, multi-profile/peer Status + Later/Archive reads, sort, Hide children split, and Single-group Status swimlanes
+// Invariant: Kanban Status + Later/Archive never fall back to unfiltered reads or cached ordinary cards when
+//            catalogs are loading/failed/denied/impossible; multi-profile local and isolated remote peers
+//            read per-profile without all_profiles or local-lens leakage; sort propagates on labelReadContext;
+//            Hide children suspends in Label Columns and restores in Status; Single-group Status swimlanes
+//            stay mutually exclusive with conventional grouping and reject Multiple groups.
+// Owning layer: hooks & lib (systems/session/hooks, systems/session/lib)
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { UIProvider } from "@compozy/ui";
+
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { resetProfileViews, setProfileView } from "@/systems/profiles/stores/profile-view-store";
+import { SHELL_WORKTREE_SCOPE, type DataScope } from "@/systems/workspace";
+
+import { SessionBoardCard } from "../../components/session-board/session-board-card";
+import { SessionBoardCardSlot } from "../../components/session-board/session-board-card-slot";
+import { SessionsBoardComputerBandView } from "../../components/session-board/sessions-board-computer-band";
+import { SessionsBoardSwimlane } from "../../components/session-board/sessions-board-swimlane";
+import { sessionKeys } from "../../lib/query-keys";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
+import type { SessionLabelRef, SessionLabelViewState } from "../../lib/session-labels-types";
+import type { SessionListGroupBy, SessionListSort } from "../../lib/session-list-preferences";
+import { sessionSidebarStore } from "../use-session-sidebar-state";
+import { useSessionsBoard } from "../use-sessions-board";
+
+function jsonResp(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function wrap(client: QueryClient) {
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+}
+
+function makeSession(
+  id: string,
+  title: string,
+  opts: {
+    profile?: string;
+    workspaceId?: string;
+    computerId?: string;
+    archived?: boolean;
+    labels?: Array<{
+      id: string;
+      group_id: string | null;
+      name: string;
+      name_key: string;
+      color: string;
+      position: number;
+      archived: boolean;
+    }>;
+  } = {}
+) {
+  return {
+    id,
+    name: title,
+    title,
+    agent_name: "claude",
+    status: "working",
+    board_column: "working",
+    workspace_id: opts.workspaceId ?? "ws_alpha",
+    profile_id: opts.profile ?? "default",
+    profile_name: opts.profile ?? "default",
+    created_at: "2026-12-15T10:00:00Z",
+    updated_at: "2026-12-15T10:00:00Z",
+    last_activity_at: "2026-12-15T10:00:00Z",
+    archived_at: opts.archived ? "2026-12-15T10:00:00Z" : null,
+    label_root_id: id,
+    labels: opts.labels ?? [],
+    ...(opts.computerId ? { computerId: opts.computerId } : {}),
+  };
+}
+
+function makeCatalog(revision: string, prefix: string, includeMultiple = false) {
+  const groups = [
+    {
+      id: `${prefix}-grp-prio`,
+      name: "Priority",
+      name_key: "priority",
+      mode: "single" as const,
+      position: 0,
+    },
+    ...(includeMultiple
+      ? [
+          {
+            id: `${prefix}-grp-area`,
+            name: "Area",
+            name_key: "area",
+            mode: "multiple" as const,
+            position: 1,
+          },
+        ]
+      : []),
+  ];
+  const labels = [
+    {
+      id: `${prefix}-lbl-urgent`,
+      group_id: `${prefix}-grp-prio`,
+      name: "Urgent",
+      name_key: "urgent",
+      color: "#EF4444",
+      position: 0,
+      archived: false,
+    },
+    ...(includeMultiple
+      ? [
+          {
+            id: `${prefix}-lbl-web`,
+            group_id: `${prefix}-grp-area`,
+            name: "Web",
+            name_key: "web",
+            color: "#3B82F6",
+            position: 0,
+            archived: false,
+          },
+        ]
+      : []),
+  ];
+  return { revision, groups, labels };
+}
+
+function makeFacetsBody(working: number, revision?: string) {
+  const counts = {
+    all: working,
+    working,
+    needs_you: 0,
+    idle: 0,
+    finished: 0,
+    terminal_approvals: 0,
+    instances_needing_attention: 0,
+    board: { needs_you: 0, working, waiting: 0, in_review: 0, done: 0 },
+  };
+  return {
+    facets: counts,
+    by_workspace: [{ workspace_id: "ws_alpha", facets: counts }],
+    by_profile: [],
+    later: 0,
+    ...(revision ? { label_catalog_revision: revision } : {}),
+  };
+}
+
+const SCOPE_ALL: DataScope = { kind: "all" };
+
+function defaultShellSettingsResponse(
+  url: URL,
+  computers: "separate" | "together" = "separate"
+): Response | null {
+  if (url.pathname === "/api/settings/shell") {
+    return jsonResp({
+      config: {
+        sessions: { sort: "created", group_by: "project", computers },
+      },
+    });
+  }
+  if (url.pathname.endsWith("/api/agents") || url.pathname.endsWith("/api/agents/instances")) {
+    return jsonResp({ agents: [], instances: [] });
+  }
+  if (
+    url.pathname.endsWith("/api/workspaces/layout") ||
+    url.pathname.endsWith("/api/workspace-folders")
+  ) {
+    return jsonResp({ folders: [], placements: [] });
+  }
+  return null;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetProfileViews();
+  sessionSidebarStore.trigger.computerScopeChanged({
+    scopeId: SHELL_WORKTREE_SCOPE,
+    computerScope: "all",
+  });
+  sessionSidebarStore.trigger.groupByChanged({
+    scopeId: SHELL_WORKTREE_SCOPE,
+    groupBy: "project",
+  });
+});
+
+describe("Kanban board label gating, multi-profile/peer reads, sort, Hide children, and Status swimlanes", () => {
+  it("Should gate single-profile No labels against 503/403 catalog refreshes with zero unfiltered fetches or cached leaks, recover on 503 retry, and return true empty on impossible filters", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+
+    let catalogMode: "ok" | "503" | "403" = "ok";
+    const recordedUrls: string[] = [];
+
+    const labeledSession = makeSession("sess-labeled", "Labeled Root", {
+      labels: [
+        {
+          id: "local-lbl-urgent",
+          group_id: "local-grp-prio",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const unlabeledSession = makeSession("sess-unlabeled", "Unlabeled Root");
+    const laterLabeled = makeSession("sess-later-labeled", "Later Labeled");
+    const laterUnlabeled = makeSession("sess-later-unlabeled", "Later Unlabeled");
+    const archLabeled = makeSession("sess-arch-labeled", "Arch Labeled", { archived: true });
+    const archUnlabeled = makeSession("sess-arch-unlabeled", "Arch Unlabeled", { archived: true });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      recordedUrls.push(url.pathname + url.search);
+
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        if (catalogMode === "503") return jsonResp({ error: "outage" }, 503);
+        if (catalogMode === "403")
+          return jsonResp({ error: "denied", code: "remote_scope_denied" }, 403);
+        return jsonResp(makeCatalog("c1", "local"));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        const unlabeled = url.searchParams.get("unlabeled") === "true";
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        return jsonResp(makeFacetsBody(unlabeled ? 1 : 2, rev));
+      }
+      if (url.pathname === "/api/sessions") {
+        const unlabeled = url.searchParams.get("unlabeled") === "true";
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        const revMeta = rev ? { label_catalog_revision: rev } : {};
+        if (url.searchParams.get("later") === "only") {
+          const rows = unlabeled ? [laterUnlabeled] : [laterLabeled, laterUnlabeled];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 50, total: rows.length },
+            ...revMeta,
+          });
+        }
+        if (url.searchParams.get("archive") === "only") {
+          const rows = unlabeled ? [archUnlabeled] : [archLabeled, archUnlabeled];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 50, total: rows.length },
+            ...revMeta,
+          });
+        }
+        if (url.searchParams.get("board_column") === "working") {
+          const rows = unlabeled ? [unlabeledSession] : [labeledSession, unlabeledSession];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 50, total: rows.length },
+            ...revMeta,
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          page: { has_more: false, limit: 50, total: 0 },
+          ...revMeta,
+        });
+      }
+      return jsonResp({});
+    });
+
+    const { result, rerender } = renderHook(
+      ({ labelView, sort }: { labelView: SessionLabelViewState; sort: SessionListSort }) =>
+        useSessionsBoard({
+          scope: SCOPE_ALL,
+          hideChildren: false,
+          sort,
+          groupBy: "none",
+          labelView,
+        }),
+      {
+        initialProps: {
+          labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+          sort: "name" as SessionListSort,
+        },
+        wrapper: wrap(qc),
+      }
+    );
+
+    const workingCol = () => result.current.columns.find(c => c.id === "working")!;
+
+    // 1. Ordinary browsing primes cache with both labeled + unlabeled cards in Status, Later, and Archive.
+    await waitFor(() => {
+      expect(workingCol().sessions.map(s => s.id)).toEqual(["sess-labeled", "sess-unlabeled"]);
+      expect(result.current.later.sessions.map(s => s.id)).toEqual([
+        "sess-later-labeled",
+        "sess-later-unlabeled",
+      ]);
+      expect(result.current.archive.sessions.map(s => s.id)).toEqual([
+        "sess-arch-labeled",
+        "sess-arch-unlabeled",
+      ]);
+    });
+
+    // 2. Enable `No labels`: Status, Later, and Archive send unlabeled=true + rev=c1 + sort=name.
+    const noLabelsView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    rerender({ labelView: noLabelsView, sort: "name" });
+    await waitFor(() => {
+      expect(workingCol().sessions.map(s => s.id)).toEqual(["sess-unlabeled"]);
+      expect(workingCol().count).toBe(1);
+      expect(result.current.later.sessions.map(s => s.id)).toEqual(["sess-later-unlabeled"]);
+      expect(result.current.archive.sessions.map(s => s.id)).toEqual(["sess-arch-unlabeled"]);
+    });
+    expect(
+      recordedUrls.some(
+        u =>
+          u.startsWith("/api/sessions?") &&
+          u.includes("unlabeled=true") &&
+          u.includes("label_catalog_revision=c1") &&
+          u.includes("sort=name")
+      )
+    ).toBe(true);
+
+    // 3. Catalog refresh fails with 503: zero unfiltered session/facets fetches, zero cached leaks, failure="initial".
+    catalogMode = "503";
+    const before503 = recordedUrls.length;
+    await act(async () => {
+      await qc.invalidateQueries({
+        queryKey: sessionKeys.forComputer(LOCAL_COMPUTER_ID).labelCatalogs(),
+      });
+    });
+    await waitFor(() => {
+      expect(workingCol().failure).toBe("initial");
+      expect(workingCol().sessions).toEqual([]);
+      expect(workingCol().count).toBeUndefined();
+      expect(result.current.later.failure).toBe("initial");
+      expect(result.current.later.sessions).toEqual([]);
+      expect(result.current.archive.failure).toBe("initial");
+      expect(result.current.archive.sessions).toEqual([]);
+    });
+    const during503 = recordedUrls.slice(before503);
+    expect(
+      during503.filter(u => u.startsWith("/api/sessions") && !u.includes("unlabeled=true"))
+    ).toEqual([]);
+
+    // 4. Retry on 503 recovers catalog and restores constrained `No labels` reads.
+    catalogMode = "ok";
+    act(() => {
+      workingCol().retry();
+    });
+    await waitFor(() => {
+      expect(workingCol().failure).toBeNull();
+      expect(workingCol().sessions.map(s => s.id)).toEqual(["sess-unlabeled"]);
+      expect(result.current.later.sessions.map(s => s.id)).toEqual(["sess-later-unlabeled"]);
+    });
+
+    // 5. Catalog refresh fails with 403: zero leaks and retry is a non-retryable NOOP.
+    catalogMode = "403";
+    await act(async () => {
+      await qc.invalidateQueries({
+        queryKey: sessionKeys.forComputer(LOCAL_COMPUTER_ID).labelCatalogs(),
+      });
+    });
+    await waitFor(() => {
+      expect(workingCol().failure).toBe("initial");
+      expect(workingCol().sessions).toEqual([]);
+      expect(result.current.later.failure).toBe("initial");
+    });
+    const beforeDeniedRetry = recordedUrls.length;
+    act(() => {
+      workingCol().retry();
+    });
+    expect(recordedUrls.slice(beforeDeniedRetry)).toEqual([]);
+
+    // 6. Clearing the filter restores ordinary browsing immediately even while catalog stays 403.
+    rerender({ labelView: DEFAULT_SESSION_LABEL_VIEW_STATE, sort: "name" });
+    await waitFor(() => {
+      expect(workingCol().failure).toBeNull();
+      expect(workingCol().sessions.map(s => s.id)).toEqual(["sess-labeled", "sess-unlabeled"]);
+    });
+
+    // 7. Proven impossible positive filter (catalog ok, label from another source): true empty, zero session fetches.
+    catalogMode = "ok";
+    await act(async () => {
+      await qc.invalidateQueries({
+        queryKey: sessionKeys.forComputer(LOCAL_COMPUTER_ID).labelCatalogs(),
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.labelSources?.sources[0]?.status).toBe("ok");
+    });
+    const beforeImpossible = recordedUrls.length;
+    const impossibleView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [
+        {
+          computerId: "cmp_other",
+          profileId: "work",
+          id: "lbl-nonexistent",
+          fallbackName: "Nonexistent",
+          fallbackNameKey: "nonexistent",
+        },
+      ],
+    };
+    rerender({ labelView: impossibleView, sort: "name" });
+    await waitFor(() => {
+      expect(workingCol().failure).toBeNull();
+      expect(workingCol().loading).toBe(false);
+      expect(workingCol().sessions).toEqual([]);
+      expect(workingCol().count).toBe(0);
+      expect(result.current.later.count).toBe(0);
+      expect(result.current.archive.count).toBe(0);
+    });
+    expect(recordedUrls.slice(beforeImpossible).filter(u => u.startsWith("/api/sessions"))).toEqual(
+      []
+    );
+
+    qc.clear();
+  });
+
+  it("Should route 2-profile local All profiles Status + Later/Archive through per-profile reads (zero all_profiles with predicates), isolate 403 partial profile, and gate all-blocked 503 with retry", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "aggregate" });
+
+    let defaultCatStatus: "ok" | "503" = "ok";
+    let workCatStatus: "ok" | "403" | "503" = "ok";
+    const sessionRequests: URL[] = [];
+
+    const defSession = makeSession("sess-def-b", "Beta Default", { profile: "default" });
+    const workSession = makeSession("sess-work-a", "Alpha Work", { profile: "work" });
+    const defLater = makeSession("sess-def-later", "Later Default", { profile: "default" });
+    const workArch = makeSession("sess-work-arch", "Arch Work", {
+      profile: "work",
+      archived: true,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const profile = url.searchParams.get("profile");
+
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+          {
+            id: "work",
+            name: "work",
+            is_default: false,
+            color: "#10B981",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        if (profile === "work") {
+          if (workCatStatus === "403") return jsonResp({ error: "denied" }, 403);
+          if (workCatStatus === "503") return jsonResp({ error: "outage" }, 503);
+          return jsonResp(makeCatalog("c2", "work"));
+        }
+        if (defaultCatStatus === "503") return jsonResp({ error: "outage" }, 503);
+        return jsonResp(makeCatalog("c1", "default"));
+      }
+      if (url.pathname === "/api/sessions") {
+        sessionRequests.push(url);
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        const revMeta = rev ? { label_catalog_revision: rev } : {};
+        if (url.searchParams.get("later") === "only") {
+          const rows = profile === "default" ? [defLater] : [];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 40, total: rows.length },
+            ...revMeta,
+          });
+        }
+        if (url.searchParams.get("archive") === "only") {
+          const rows = profile === "work" ? [workArch] : [];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 40, total: rows.length },
+            ...revMeta,
+          });
+        }
+        if (url.searchParams.get("board_column") === "working") {
+          const rows = profile === "work" ? [workSession] : [defSession];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 40, total: rows.length },
+            ...revMeta,
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          page: { has_more: false, limit: 40, total: 0 },
+          ...revMeta,
+        });
+      }
+      return jsonResp(makeFacetsBody(0));
+    });
+
+    const noLabelsView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    const { result } = renderHook(
+      () =>
+        useSessionsBoard({
+          scope: SCOPE_ALL,
+          hideChildren: false,
+          sort: "name",
+          groupBy: "none",
+          labelView: noLabelsView,
+        }),
+      { wrapper: wrap(qc) }
+    );
+
+    const workingCol = () => result.current.columns.find(c => c.id === "working")!;
+
+    // 1. Merges both local profiles in Name order (Alpha Work before Beta Default) with exact combined totals.
+    await waitFor(() => {
+      expect(workingCol().sessions.map(s => s.id)).toEqual(["sess-work-a", "sess-def-b"]);
+      expect(workingCol().count).toBe(2);
+      expect(result.current.later.sessions.map(s => s.id)).toEqual(["sess-def-later"]);
+      expect(result.current.later.count).toBe(1);
+      expect(result.current.archive.sessions.map(s => s.id)).toEqual(["sess-work-arch"]);
+      expect(result.current.archive.count).toBe(1);
+    });
+
+    // Zero all_profiles=true requests were ever issued; both profiles sent their exact revisions + sort=name.
+    expect(sessionRequests.some(u => u.searchParams.get("all_profiles") === "true")).toBe(false);
+    expect(
+      sessionRequests.some(
+        u =>
+          u.searchParams.get("profile") === "default" &&
+          u.searchParams.get("label_catalog_revision") === "c1" &&
+          u.searchParams.get("sort") === "name"
+      )
+    ).toBe(true);
+    expect(
+      sessionRequests.some(
+        u =>
+          u.searchParams.get("profile") === "work" &&
+          u.searchParams.get("label_catalog_revision") === "c2" &&
+          u.searchParams.get("sort") === "name"
+      )
+    ).toBe(true);
+
+    // 2. Partial denial (work 403, default ok): default stays visible with its accessible partial total (1), work cards never leak.
+    workCatStatus = "403";
+    await act(async () => {
+      await qc.invalidateQueries({
+        queryKey: sessionKeys.forComputer(LOCAL_COMPUTER_ID).labelCatalogs(),
+      });
+    });
+    await waitFor(() => {
+      expect(workingCol().sessions.map(s => s.id)).toEqual(["sess-def-b"]);
+      expect(workingCol().count).toBe(1);
+      expect(result.current.archive.sessions).toEqual([]);
+      expect(result.current.archive.count).toBe(0);
+    });
+
+    // 3. All profiles blocked (503): columns + Later/Archive show failure="initial" and retry recovers both.
+    defaultCatStatus = "503";
+    workCatStatus = "503";
+    await act(async () => {
+      await qc.invalidateQueries({
+        queryKey: sessionKeys.forComputer(LOCAL_COMPUTER_ID).labelCatalogs(),
+      });
+    });
+    await waitFor(() => {
+      expect(workingCol().failure).toBe("initial");
+      expect(workingCol().sessions).toEqual([]);
+      expect(result.current.later.failure).toBe("initial");
+      expect(result.current.archive.failure).toBe("initial");
+    });
+
+    defaultCatStatus = "ok";
+    workCatStatus = "ok";
+    act(() => {
+      workingCol().retry();
+    });
+    await waitFor(() => {
+      expect(workingCol().failure).toBeNull();
+      expect(workingCol().sessions.map(s => s.id)).toEqual(["sess-work-a", "sess-def-b"]);
+      expect(workingCol().count).toBe(2);
+    });
+
+    qc.clear();
+  });
+
+  it("Should scope an isolated single remote peer to the peer's own profiles without local-lens leakage or all_profiles label reads", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Local lens is a profile that does NOT exist on the remote peer!
+    setProfileView({ kind: "profile", profile: "local-only" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "cmp_studio",
+    });
+
+    qc.setQueryData(computersListOptions(true).queryKey, {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: "cmp_studio",
+          name: "Studio",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+
+    const remoteSessionUrls: URL[] = [];
+    const peerDefaultSession = makeSession("sess-peer-def", "Peer Default", {
+      profile: "default",
+      computerId: "cmp_studio",
+    });
+    const peerWorkSession = makeSession("sess-peer-work", "Alpha Peer Work", {
+      profile: "work",
+      computerId: "cmp_studio",
+    });
+    const peerLater = makeSession("sess-peer-later", "Peer Later", {
+      profile: "work",
+      computerId: "cmp_studio",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const profile = url.searchParams.get("profile");
+
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/c/cmp_studio/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/c/cmp_studio/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+          {
+            id: "work",
+            name: "work",
+            is_default: false,
+            color: "#10B981",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "local-only",
+            name: "local-only",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/c/cmp_studio/api/session-labels") {
+        return jsonResp(
+          profile === "work" ? makeCatalog("r2", "peer-work") : makeCatalog("r1", "peer-def")
+        );
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("l1", "local"));
+      }
+      if (url.pathname === "/c/cmp_studio/api/sessions") {
+        remoteSessionUrls.push(url);
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        const revMeta = rev ? { label_catalog_revision: rev } : {};
+        if (url.searchParams.get("later") === "only") {
+          const rows = profile === "work" ? [peerLater] : [];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 40, total: rows.length },
+            ...revMeta,
+          });
+        }
+        if (url.searchParams.get("board_column") === "working") {
+          const rows = profile === "work" ? [peerWorkSession] : [peerDefaultSession];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 40, total: rows.length },
+            ...revMeta,
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          page: { has_more: false, limit: 40, total: 0 },
+          ...revMeta,
+        });
+      }
+      return jsonResp(makeFacetsBody(0));
+    });
+
+    const noLabelsView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    const { result } = renderHook(
+      () =>
+        useSessionsBoard({
+          scope: SCOPE_ALL,
+          hideChildren: false,
+          sort: "name",
+          groupBy: "none",
+          labelView: noLabelsView,
+        }),
+      { wrapper: wrap(qc) }
+    );
+
+    const workingCol = () => result.current.columns.find(c => c.id === "working")!;
+
+    await waitFor(() => {
+      expect(workingCol().sessions.map(s => s.id)).toEqual(["sess-peer-work", "sess-peer-def"]);
+      expect(workingCol().count).toBe(2);
+      expect(result.current.later.sessions.map(s => s.id)).toEqual(["sess-peer-later"]);
+      expect(result.current.later.count).toBe(1);
+    });
+
+    // Never leaks local-only lens or sends all_profiles=true on the peer!
+    expect(remoteSessionUrls.some(u => u.searchParams.get("profile") === "local-only")).toBe(false);
+    expect(remoteSessionUrls.some(u => u.searchParams.get("all_profiles") === "true")).toBe(false);
+    expect(
+      remoteSessionUrls.some(
+        u =>
+          u.searchParams.get("profile") === "default" &&
+          u.searchParams.get("label_catalog_revision") === "r1" &&
+          u.searchParams.get("sort") === "name"
+      )
+    ).toBe(true);
+    expect(
+      remoteSessionUrls.some(
+        u =>
+          u.searchParams.get("profile") === "work" &&
+          u.searchParams.get("label_catalog_revision") === "r2" &&
+          u.searchParams.get("sort") === "name"
+      )
+    ).toBe(true);
+
+    qc.clear();
+  });
+
+  it("Should propagate effective board sort on labelReadContext, suspend Hide children only in Label Columns, and enforce Single-only Status swimlane mutual exclusion", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+
+    const test4Urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      test4Urls.push(url.pathname + url.search);
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("c1", "local", true));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp(makeFacetsBody(0));
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    const priorityGroupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "local-grp-prio",
+      fallbackName: "Priority",
+      fallbackGroupMode: "single",
+    };
+    const areaMultipleRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "local-grp-area",
+      fallbackName: "Area",
+      // Omit fallbackGroupMode intentionally to prove catalog facet mode check still rejects Multiple!
+    };
+
+    const { result, rerender } = renderHook(
+      ({
+        hideChildren,
+        sort,
+        groupBy,
+        labelView,
+      }: {
+        hideChildren: boolean;
+        sort: SessionListSort;
+        groupBy: SessionListGroupBy;
+        labelView: SessionLabelViewState;
+      }) =>
+        useSessionsBoard({
+          scope: SCOPE_ALL,
+          hideChildren,
+          sort,
+          groupBy,
+          labelView,
+        }),
+      {
+        initialProps: {
+          hideChildren: true,
+          sort: "name" as SessionListSort,
+          groupBy: "project" as SessionListGroupBy,
+          labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+        },
+        wrapper: wrap(qc),
+      }
+    );
+
+    // Wait for catalog to load so Area's multiple mode is known.
+    await waitFor(() => {
+      expect({
+        sources: result.current.labelSources?.sources.map(s => [
+          s.profileId,
+          s.status,
+          s.groups.length,
+          s.error,
+        ]),
+        urls: test4Urls.filter(u => u.includes("label") || u.includes("profile")),
+      }).toEqual({
+        sources: [["default", "ok", 2, undefined]],
+        urls: expect.arrayContaining([expect.stringContaining("/api/session-labels")]),
+      });
+      expect(result.current.labelSources?.facets.length).toBeGreaterThanOrEqual(2);
+    });
+
+    // 1. Status + Hide children ON + Sort Name + Group by Project:
+    expect(result.current.groupBy).toBe("project");
+    expect(result.current.labelReadContext?.baseFilters.children).toBe("exclude");
+    expect(result.current.labelReadContext?.baseFilters.sort).toBe("name");
+    expect(result.current.labelReadContext?.sort).toBe("name");
+
+    // 2. Manual sort maps via sessionBoardSort to last_activity on labelReadContext.
+    rerender({
+      hideChildren: true,
+      sort: "manual",
+      groupBy: "project",
+      labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+    });
+    expect(result.current.labelReadContext?.baseFilters.sort).toBe("last_activity");
+
+    // 3. Label Columns (`columnGroup: Priority`): suspends Hide children AND conventional groupBy, keeps sort Name.
+    rerender({
+      hideChildren: true,
+      sort: "name",
+      groupBy: "project",
+      labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: priorityGroupRef },
+    });
+    expect(result.current.groupBy).toBe("none");
+    expect(result.current.columns).toEqual([]);
+    expect(result.current.lanes).toBeNull();
+    expect(result.current.labelReadContext?.baseFilters.children).toBeUndefined();
+    expect(result.current.labelReadContext?.baseFilters.sort).toBe("name");
+
+    // 4. Returning to Status (`columnGroup: null`) restores Hide children AND Project grouping.
+    rerender({
+      hideChildren: true,
+      sort: "name",
+      groupBy: "project",
+      labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+    });
+    expect(result.current.groupBy).toBe("project");
+    expect(result.current.labelReadContext?.baseFilters.children).toBe("exclude");
+
+    // 5. Status Single-group swimlanes (`groupBy: Priority`, `columnGroup: null`): mutually exclusive with Project, keeps Hide children!
+    rerender({
+      hideChildren: true,
+      sort: "name",
+      groupBy: "project",
+      labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: priorityGroupRef },
+    });
+    expect(result.current.groupBy).toBe("none");
+    expect(result.current.columns).toEqual([]);
+    expect(result.current.lanes).toBeNull();
+    expect(result.current.labelReadContext?.baseFilters.children).toBe("exclude");
+    expect(result.current.labelReadContext?.baseFilters.sort).toBe("name");
+
+    // 6. Multiple group (`Area`, even without fallbackGroupMode) is rejected for Status swimlanes: Project grouping stays active.
+    rerender({
+      hideChildren: true,
+      sort: "name",
+      groupBy: "project",
+      labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: areaMultipleRef },
+    });
+    expect(result.current.groupBy).toBe("project");
+    expect(result.current.labelReadContext?.baseFilters.children).toBe("exclude");
+
+    qc.clear();
+  });
+
+  it("Should read remote Project and Profile swimlanes per eligible profile under label sort/filter without all_profiles+label_sort_group 400s, honoring blocked/impossible gates", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "all",
+    });
+    sessionSidebarStore.trigger.computersChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computers: "together",
+    });
+
+    qc.setQueryData(computersListOptions(true).queryKey, {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: "cmp_remote",
+          name: "Studio",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+
+    const remoteLaneSessionUrls: URL[] = [];
+    let remoteWorkCatStatus: "ok" | "503" = "ok";
+    const remoteDefaultSession = {
+      ...makeSession("sess-rem-def", "Storefront Default", {
+        profile: "default",
+        workspaceId: "ws_storefront",
+        computerId: "cmp_remote",
+      }),
+      label_root_id: "sess-rem-def",
+      label_sort_key: {
+        value_class: 0,
+        value_id: "rem-def-lbl-urgent",
+        position: 0,
+        archived: false,
+        created_at: "2026-12-15T10:00:00Z",
+        root_id: "sess-rem-def",
+      },
+    };
+    const remoteWorkSession = {
+      ...makeSession("sess-rem-work", "Storefront Work", {
+        profile: "work",
+        workspaceId: "ws_storefront",
+        computerId: "cmp_remote",
+      }),
+      label_root_id: "sess-rem-work",
+      label_sort_key: {
+        value_class: 0,
+        value_id: "rem-work-lbl-urgent",
+        position: 0,
+        archived: false,
+        created_at: "2026-12-15T11:00:00Z",
+        root_id: "sess-rem-work",
+      },
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const profile = url.searchParams.get("profile");
+
+      const shellResp = defaultShellSettingsResponse(url, "together");
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_local", name: "LocalApp" }] });
+      }
+      if (url.pathname === "/c/cmp_remote/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_storefront", name: "storefront" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/c/cmp_remote/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+          {
+            id: "work",
+            name: "work",
+            is_default: false,
+            color: "#10B981",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("l1", "local"));
+      }
+      if (url.pathname === "/c/cmp_remote/api/session-labels") {
+        if (profile === "work") {
+          if (remoteWorkCatStatus === "503") return jsonResp({ error: "outage" }, 503);
+          return jsonResp({
+            revision: "rw1",
+            groups: [
+              {
+                id: "rem-work-grp-stage",
+                name: "Stage",
+                name_key: "stage",
+                mode: "single",
+                position: 0,
+              },
+            ],
+            labels: [
+              {
+                id: "rem-work-lbl-qa",
+                group_id: "rem-work-grp-stage",
+                name: "QA",
+                name_key: "qa",
+                color: "#10B981",
+                position: 0,
+                archived: false,
+              },
+            ],
+          });
+        }
+        return jsonResp(makeCatalog("rd1", "rem-def"));
+      }
+      if (url.pathname === "/c/cmp_remote/api/sessions/facets") {
+        const counts = {
+          all: 2,
+          working: 2,
+          needs_you: 0,
+          idle: 0,
+          finished: 0,
+          terminal_approvals: 0,
+          instances_needing_attention: 0,
+          board: { needs_you: 0, working: 2, waiting: 0, in_review: 0, done: 0 },
+        };
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        return jsonResp({
+          facets: counts,
+          by_workspace: [{ workspace_id: "ws_storefront", facets: counts }],
+          by_profile: [
+            { profile_id: "default", facets: { ...counts, all: 1, working: 1 } },
+            { profile_id: "work", facets: { ...counts, all: 1, working: 1 } },
+          ],
+          later: 0,
+          ...(rev ? { label_catalog_revision: rev } : {}),
+        });
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        return jsonResp(makeFacetsBody(1, rev));
+      }
+      if (url.pathname === "/c/cmp_remote/api/sessions") {
+        remoteLaneSessionUrls.push(url);
+        // Simulate real Go server 400 when all_profiles is mixed with label_sort_group!
+        if (
+          url.searchParams.get("all_profiles") === "true" &&
+          url.searchParams.get("label_sort_group")
+        ) {
+          return jsonResp({ error: "incompatible scope, bucket, view or order" }, 400);
+        }
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        const revMeta = rev ? { label_catalog_revision: rev } : {};
+        if (url.searchParams.get("board_column") === "working") {
+          const rows = profile === "work" ? [remoteWorkSession] : [remoteDefaultSession];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 40, total: rows.length },
+            ...revMeta,
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          page: { has_more: false, limit: 40, total: 0 },
+          ...revMeta,
+        });
+      }
+      const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+      return jsonResp({
+        sessions: [],
+        page: { has_more: false, limit: 40, total: 0 },
+        ...(rev ? { label_catalog_revision: rev } : {}),
+      });
+    });
+
+    const sortPriorityView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: {
+        computerId: LOCAL_COMPUTER_ID,
+        profileId: "default",
+        id: "local-grp-prio",
+        fallbackGroupName: "Priority",
+        fallbackGroupNameKey: "priority",
+        fallbackGroupMode: "single",
+      },
+    };
+
+    function BoardProjectSwimlaneHarness({
+      labelView,
+      groupBy,
+    }: {
+      labelView: SessionLabelViewState;
+      groupBy: SessionListGroupBy;
+    }) {
+      const board = useSessionsBoard({
+        scope: SCOPE_ALL,
+        hideChildren: false,
+        sort: "created",
+        groupBy,
+        labelView,
+      });
+      const remoteLane = (board.lanes ?? []).find(lane => lane.group.computerId === "cmp_remote");
+      if (!remoteLane) return <div data-testid="waiting-remote-lane" />;
+      return (
+        <SessionBoardCardSlot value={SessionBoardCard}>
+          <SessionsBoardSwimlane
+            collapsedColumns={{}}
+            currentSessionId={null}
+            lane={remoteLane}
+            onColumnCollapsedChange={() => undefined}
+            onOpen={() => undefined}
+            selectionRow={{ key: "lane:remote", rank: 0 }}
+            workspaceNameOf={board.workspaceNameOf}
+          />
+        </SessionBoardCardSlot>
+      );
+    }
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <BoardProjectSwimlaneHarness groupBy="project" labelView={sortPriorityView} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    // Both remote profiles' cards in `storefront` render without dropping profile 2 (`work`).
+    await waitFor(() => {
+      expect(screen.getByText("Storefront Default")).toBeVisible();
+      expect(screen.getByText("Storefront Work")).toBeVisible();
+    });
+
+    // Zero all_profiles=true requests with label_sort_group; both profiles scoped to ws_storefront.
+    expect(
+      remoteLaneSessionUrls.some(
+        u =>
+          u.searchParams.get("all_profiles") === "true" &&
+          Boolean(u.searchParams.get("label_sort_group"))
+      )
+    ).toBe(false);
+    expect(
+      remoteLaneSessionUrls.some(
+        u =>
+          u.searchParams.get("profile") === "default" &&
+          (u.searchParams.get("workspace_id") === "ws_storefront" ||
+            u.searchParams.get("workspace_ids") === "ws_storefront") &&
+          u.searchParams.get("label_sort_group") === "rem-def-grp-prio" &&
+          u.searchParams.get("sort") === "label"
+      )
+    ).toBe(true);
+    expect(
+      remoteLaneSessionUrls.some(
+        u =>
+          u.searchParams.get("profile") === "work" &&
+          (u.searchParams.get("workspace_id") === "ws_storefront" ||
+            u.searchParams.get("workspace_ids") === "ws_storefront") &&
+          u.searchParams.get("label_catalog_revision") === "rw1"
+      )
+    ).toBe(true);
+
+    // Partial failure (work catalog 503): healthy sibling `default` card remains visible, zero 400s.
+    remoteWorkCatStatus = "503";
+    await act(async () => {
+      await qc.invalidateQueries({
+        queryKey: sessionKeys.forComputer("cmp_remote").labelCatalogs(),
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Storefront Default")).toBeVisible();
+      expect(screen.queryByText("Storefront Work")).toBeNull();
+    });
+
+    // Switching to Group by Profile (with All profiles active) isolates the remote profile lane to its own profile only.
+    remoteWorkCatStatus = "ok";
+    const beforeProfileSwitch = remoteLaneSessionUrls.length;
+    act(() => {
+      setProfileView({ kind: "aggregate" });
+    });
+    rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <BoardProjectSwimlaneHarness groupBy="profile" labelView={sortPriorityView} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Storefront Default")).toBeVisible();
+    });
+    const profileLaneCalls = remoteLaneSessionUrls
+      .slice(beforeProfileSwitch)
+      .filter(u => u.searchParams.get("board_column") === "working");
+    expect(profileLaneCalls.length).toBeGreaterThan(0);
+    expect(profileLaneCalls.every(u => u.searchParams.get("profile") === "default")).toBe(true);
+    expect(profileLaneCalls.some(u => u.searchParams.get("all_profiles") === "true")).toBe(false);
+
+    qc.clear();
+  });
+
+  it("Should read Separate ungrouped computer bands per eligible profile under label sort/filter and return true empty on emptyRemoteMatch without remote session fetches", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "all",
+    });
+    sessionSidebarStore.trigger.computersChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computers: "separate",
+    });
+
+    qc.setQueryData(computersListOptions(true).queryKey, {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: "cmp_band",
+          name: "BandStudio",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+
+    const remoteBandUrls: URL[] = [];
+    const bandDefaultSession = makeSession("sess-band-def", "Band Default Card", {
+      profile: "default",
+      workspaceId: "ws_remote_app",
+      computerId: "cmp_band",
+    });
+    const bandWorkSession = makeSession("sess-band-work", "Band Work Card", {
+      profile: "work",
+      workspaceId: "ws_remote_app",
+      computerId: "cmp_band",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const profile = url.searchParams.get("profile");
+
+      const shellResp = defaultShellSettingsResponse(url, "separate");
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({
+          workspaces: [
+            { id: "ws_local_only", name: "LocalOnly" },
+            { id: "ws_shared", name: "SharedApp" },
+          ],
+        });
+      }
+      if (url.pathname === "/c/cmp_band/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_remote_app", name: "SharedApp" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/c/cmp_band/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+          {
+            id: "work",
+            name: "work",
+            is_default: false,
+            color: "#10B981",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("l1", "local"));
+      }
+      if (url.pathname === "/c/cmp_band/api/session-labels") {
+        return jsonResp(profile === "work" ? makeCatalog("bw1", "bw") : makeCatalog("bd1", "bd"));
+      }
+      if (url.pathname === "/c/cmp_band/api/sessions/facets") {
+        const counts = {
+          all: 1,
+          working: 1,
+          needs_you: 0,
+          idle: 0,
+          finished: 0,
+          terminal_approvals: 0,
+          instances_needing_attention: 0,
+          board: { needs_you: 0, working: 1, waiting: 0, in_review: 0, done: 0 },
+        };
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        return jsonResp({
+          facets: counts,
+          by_workspace: [{ workspace_id: "ws_remote_app", facets: counts }],
+          by_profile: [{ profile: profile ?? "default", facets: counts }],
+          later: 0,
+          ...(rev ? { label_catalog_revision: rev } : {}),
+        });
+      }
+      if (url.pathname === "/c/cmp_band/api/sessions") {
+        remoteBandUrls.push(url);
+        if (url.searchParams.get("all_profiles") === "true") {
+          return jsonResp({ error: "all_profiles forbidden with label predicates" }, 400);
+        }
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        const revMeta = rev ? { label_catalog_revision: rev } : {};
+        if (url.searchParams.get("board_column") === "working") {
+          const rows = profile === "work" ? [bandWorkSession] : [bandDefaultSession];
+          return jsonResp({
+            sessions: rows,
+            page: { has_more: false, limit: 40, total: rows.length },
+            ...revMeta,
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          page: { has_more: false, limit: 40, total: 0 },
+          ...revMeta,
+        });
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        return jsonResp(makeFacetsBody(0, rev));
+      }
+      const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+      return jsonResp({
+        sessions: [],
+        page: { has_more: false, limit: 40, total: 0 },
+        ...(rev ? { label_catalog_revision: rev } : {}),
+      });
+    });
+
+    const noLabelsView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    function SeparateBandHarness({ scope }: { scope: DataScope }) {
+      const board = useSessionsBoard({
+        scope,
+        hideChildren: false,
+        sort: "name",
+        groupBy: "none",
+        labelView: noLabelsView,
+      });
+      const remoteBand = (board.computerBands ?? []).find(band => band.source.key === "cmp_band");
+      if (!remoteBand) return <div data-testid="waiting-remote-band" />;
+      return (
+        <SessionBoardCardSlot value={SessionBoardCard}>
+          <SessionsBoardComputerBandView
+            band={remoteBand}
+            rank={0}
+            row={{
+              collapsedColumns: {},
+              currentSessionId: null,
+              onColumnCollapsedChange: () => undefined,
+              onOpen: () => undefined,
+              workspaceNameOf: remoteBand.workspaceNameOf,
+            }}
+          />
+        </SessionBoardCardSlot>
+      );
+    }
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SeparateBandHarness scope={SCOPE_ALL} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Band Default Card")).toBeVisible();
+      expect(screen.getByText("Band Work Card")).toBeVisible();
+    });
+    expect(remoteBandUrls.some(u => u.searchParams.get("all_profiles") === "true")).toBe(false);
+    expect(
+      remoteBandUrls.some(
+        u =>
+          u.searchParams.get("profile") === "default" &&
+          u.searchParams.get("unlabeled") === "true" &&
+          u.searchParams.get("label_catalog_revision") === "bd1"
+      )
+    ).toBe(true);
+    expect(
+      remoteBandUrls.some(
+        u =>
+          u.searchParams.get("profile") === "work" &&
+          u.searchParams.get("unlabeled") === "true" &&
+          u.searchParams.get("label_catalog_revision") === "bw1"
+      )
+    ).toBe(true);
+
+    // Focus a local-only project absent on `cmp_band`: emptyRemoteMatch -> true empty, zero new remote session fetches!
+    const beforeLocalOnly = remoteBandUrls.length;
+    rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SeparateBandHarness scope={{ kind: "project", workspaceId: "ws_local_only" }} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.queryByText("Band Default Card")).toBeNull();
+      expect(screen.queryByText("Band Work Card")).toBeNull();
+    });
+    expect(remoteBandUrls.slice(beforeLocalOnly)).toEqual([]);
+
+    qc.clear();
+  });
+});
