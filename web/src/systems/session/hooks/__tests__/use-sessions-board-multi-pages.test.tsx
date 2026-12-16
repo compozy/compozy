@@ -2202,4 +2202,353 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
       qc.clear();
     }
   });
+
+  it("Should preserve Go label-page row ordering across Status columns, Status label swimlanes, and Archive/Later shelves under plain sorts (Last activity rename, Name, cursor frontier, no child grouping)", async () => {
+    const localSource = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remoteSource = makeSource({ key: "cmp_peer", name: "Studio" });
+    const localCat: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "Default",
+      status: "ok",
+      revision: "rev-l",
+      groups: [
+        {
+          id: "g-prio-l",
+          name: "Priority",
+          name_key: "priority",
+          mode: "single",
+          position: 0,
+        },
+      ],
+      labels: [
+        {
+          id: "l-high-l",
+          group_id: "g-prio-l",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const remoteCat: SessionLabelSourceCatalog = {
+      computerId: "cmp_peer",
+      computerName: "Studio",
+      profileId: "default",
+      profileName: "Default",
+      status: "ok",
+      revision: "rev-r",
+      groups: [
+        {
+          id: "g-prio-r",
+          name: "Priority",
+          name_key: "priority",
+          mode: "single",
+          position: 0,
+        },
+      ],
+      labels: [
+        {
+          id: "l-high-r",
+          group_id: "g-prio-r",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const facets = buildSharedLabelFacets([localCat, remoteCat]);
+    const labelSources = {
+      sources: [localCat, remoteCat],
+      facets,
+      bySourceKey: new Map<string, SessionLabelSourceCatalog>([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localCat],
+        [sourceCatalogKey("cmp_peer", "default"), remoteCat],
+      ]),
+      hasAnySupportedSource: true,
+    };
+
+    // Real two-source response shape with exact rename case:
+    // Local page 1 (limit=2): A (label_last_activity_at 12h, updated_at 12h), B (10h, renamed at 13h), hasMore=true -> cur-local-2.
+    // Local page 2: A2 (09h30, updated_at 09h30), hasMore=false.
+    // Remote page 1 (limit=2): R1 (11h, child of root-other — must stay ungrouped in Status), R2 (09h, renamed at 14h), hasMore=false.
+    const rowA = {
+      ...primarySessionFixture,
+      id: "sess-a",
+      name: "Alpha",
+      board_column: "working" as const,
+      badge: "running" as const,
+      label_root_id: "sess-a",
+      label_last_activity_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T12:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    };
+    const rowB = {
+      ...primarySessionFixture,
+      id: "sess-b",
+      name: "Bravo (renamed)",
+      board_column: "working" as const,
+      badge: "running" as const,
+      label_root_id: "sess-b",
+      label_last_activity_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T13:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    };
+    const rowA2 = {
+      ...primarySessionFixture,
+      id: "sess-a2",
+      name: "Alpha page 2",
+      board_column: "working" as const,
+      badge: "running" as const,
+      label_root_id: "sess-a2",
+      label_last_activity_at: "2026-12-15T09:30:00Z",
+      updated_at: "2026-12-15T09:30:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    };
+    const rowR1 = {
+      ...primarySessionFixture,
+      id: "sess-r1",
+      name: "Remote child 11h",
+      board_column: "working" as const,
+      badge: "running" as const,
+      label_root_id: "sess-r2",
+      tree_parent_session_id: "sess-r2",
+      label_last_activity_at: "2026-12-15T11:00:00Z",
+      updated_at: "2026-12-15T11:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    };
+    const rowR2 = {
+      ...primarySessionFixture,
+      id: "sess-r2",
+      name: "Remote parent 09h (renamed)",
+      board_column: "working" as const,
+      badge: "running" as const,
+      label_root_id: "sess-r2",
+      label_last_activity_at: "2026-12-15T09:00:00Z",
+      updated_at: "2026-12-15T14:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    };
+
+    // Name-sorted shelf fixtures (distinct from updated_at order to prove Name does not fall back to Last activity!).
+    const shelfLocalZulu = {
+      ...primarySessionFixture,
+      id: "shelf-zulu",
+      name: "Zulu",
+      label_root_id: "shelf-zulu",
+      label_last_activity_at: "2026-12-15T15:00:00Z",
+      updated_at: "2026-12-15T15:00:00Z",
+      created_at: "2026-12-15T10:00:00Z",
+    };
+    const shelfLocalAlpha = {
+      ...primarySessionFixture,
+      id: "shelf-alpha",
+      name: "Alpha",
+      label_root_id: "shelf-alpha",
+      label_last_activity_at: "2026-12-15T09:00:00Z",
+      updated_at: "2026-12-15T09:00:00Z",
+      created_at: "2026-12-15T09:00:00Z",
+    };
+    const shelfRemoteBravo = {
+      ...primarySessionFixture,
+      id: "shelf-bravo",
+      name: "bravo",
+      label_root_id: "shelf-bravo",
+      label_last_activity_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T12:00:00Z",
+      created_at: "2026-12-15T09:00:00Z",
+    };
+    const shelfRemoteAlvaro = {
+      ...primarySessionFixture,
+      id: "shelf-alvaro",
+      name: "Álvaro",
+      label_root_id: "shelf-alvaro",
+      label_last_activity_at: "2026-12-15T16:00:00Z",
+      updated_at: "2026-12-15T16:00:00Z",
+      created_at: "2026-12-15T09:00:00Z",
+    };
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const rev = computerId === "cmp_peer" ? "rev-r" : "rev-l";
+      if (filters?.archive === "only" || filters?.later === "only") {
+        if (computerId === "cmp_peer") {
+          return {
+            sessions: [shelfRemoteBravo, shelfRemoteAlvaro],
+            label_catalog_revision: rev,
+            page: { has_more: false, limit: 50, total: 2 },
+          };
+        }
+        if (filters.cursor === "cur-shelf-local-2") {
+          return {
+            sessions: [shelfLocalZulu],
+            label_catalog_revision: rev,
+            page: { has_more: false, limit: 50, total: 2 },
+          };
+        }
+        return {
+          sessions: [shelfLocalAlpha],
+          label_catalog_revision: rev,
+          page: { has_more: true, next_cursor: "cur-shelf-local-2", limit: 50, total: 2 },
+        };
+      }
+      const labelBuckets = filters?.label_group_by
+        ? {
+            label_buckets: [
+              { label_id: computerId === "cmp_peer" ? "l-high-r" : "l-high-l", total: 2 },
+              { label_id: null, total: 0 },
+            ],
+          }
+        : {};
+      if (filters?.board_column?.[0] !== "working") {
+        return {
+          sessions: [],
+          label_catalog_revision: rev,
+          ...labelBuckets,
+          page: { has_more: false, limit: 50, total: 0 },
+        };
+      }
+      if (computerId === "cmp_peer") {
+        return {
+          sessions: [rowR1, rowR2],
+          label_catalog_revision: rev,
+          ...labelBuckets,
+          page: { has_more: false, limit: 50, total: 2 },
+        };
+      }
+      if (filters.cursor === "cur-local-2") {
+        return {
+          sessions: [rowA2],
+          label_catalog_revision: rev,
+          ...labelBuckets,
+          page: { has_more: false, limit: 50, total: 3 },
+        };
+      }
+      return {
+        sessions: [rowA, rowB],
+        label_catalog_revision: rev,
+        ...labelBuckets,
+        page: { has_more: true, next_cursor: "cur-local-2", limit: 50, total: 3 },
+      };
+    });
+
+    const noLabelsView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    // 1. Kanban Status (No labels + Last activity): A (12h) -> R1 (11h) -> B (10h, renamed 13h),
+    //    holding R2 (09h, renamed 14h) behind local's cursor frontier; page 2 reveals A2 (09h30) -> R2 (09h).
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result: statusCols, unmount: unmountCols } = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [localSource, remoteSource],
+          scope: { kind: "all" },
+          shared: { sort: "last_activity" },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView: noLabelsView,
+          labelSources,
+        }),
+      { wrapper: wrap(qc) }
+    );
+
+    await waitFor(() => {
+      const working = statusCols.current.columns?.find(col => col.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["sess-a", "sess-r1", "sess-b"]);
+      expect(working?.hasMore).toBe(true);
+    });
+    act(() => statusCols.current.columns?.find(col => col.id === "working")?.loadMore());
+    await waitFor(() => {
+      const working = statusCols.current.columns?.find(col => col.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual([
+        "sess-a",
+        "sess-r1",
+        "sess-b",
+        "sess-a2",
+        "sess-r2",
+      ]);
+      expect(working?.hasMore).toBe(false);
+    });
+    unmountCols();
+
+    // 2. Status label swimlane (`useSessionsBoardStatusLane` + Last activity): same exact Go row order!
+    const highBucket = {
+      key: `${LOCAL_COMPUTER_ID}:default:l-high-l`,
+      isMissing: false,
+      labelIdBySource: new Map<string, string | null>([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), "l-high-l"],
+        [sourceCatalogKey("cmp_peer", "default"), "l-high-r"],
+      ]),
+    };
+    const { result: laneCols, unmount: unmountLane } = renderHook(
+      () =>
+        useSessionsBoardStatusLane({
+          sources: [localSource, remoteSource],
+          scope: { kind: "all" },
+          baseFilters: { sort: "last_activity" },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          labelView: {
+            ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+            groupBy: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "g-prio-l" },
+          },
+          labelSources,
+          bucket: highBucket,
+          enabled: true,
+        }),
+      { wrapper: wrap(qc) }
+    );
+    await waitFor(() => {
+      const working = laneCols.current.columns?.find(col => col.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["sess-a", "sess-r1", "sess-b"]);
+      expect(working?.hasMore).toBe(true);
+    });
+    unmountLane();
+
+    // 3. Archive & Later shelves under Name sort: uses Go Unicode code-point Name order + cursor frontier,
+    //    never falling back to Last activity!
+    for (const shelf of ["archive", "later"] as const) {
+      const shelfClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { result: shelfHook, unmount: unmountShelf } = renderHook(
+        () =>
+          useMultiComputerBoardShelf(
+            [localSource, remoteSource],
+            { kind: "all" },
+            { sort: "name" },
+            { profile: "default" },
+            shelf,
+            true,
+            noLabelsView,
+            labelSources
+          ),
+        { wrapper: wrap(shelfClient) }
+      );
+      // Local page 1 tail is "alpha" (cur-shelf-local-2); remote "bravo" & "álvaro" sit after "alpha" so they wait!
+      await waitFor(() => {
+        expect(shelfHook.current?.sessions.map(s => s.id)).toEqual(["shelf-alpha"]);
+        expect(shelfHook.current?.hasMore).toBe(true);
+      });
+      act(() => shelfHook.current?.loadMore());
+      // Full merged Go Name order: "alpha" < "bravo" < "zulu" < "álvaro" (U+00E1).
+      await waitFor(() => {
+        expect(shelfHook.current?.sessions.map(s => s.id)).toEqual([
+          "shelf-alpha",
+          "shelf-bravo",
+          "shelf-zulu",
+          "shelf-alvaro",
+        ]);
+        expect(shelfHook.current?.hasMore).toBe(false);
+      });
+      unmountShelf();
+      shelfClient.clear();
+    }
+
+    qc.clear();
+  });
 });

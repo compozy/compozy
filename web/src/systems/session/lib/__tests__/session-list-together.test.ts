@@ -28,6 +28,7 @@ import {
 import type { SessionLabelSourceCatalog } from "../session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../session-labels-view-state";
 import {
+  mergeTogetherLabelRows,
   mergeTogetherLabelThreads,
   sumTogetherLabelBuckets,
 } from "../session-list-together-labels";
@@ -2121,5 +2122,244 @@ describe("Together layout helpers (T-F6)", () => {
       "u-sharp",
       "u-alvaro",
     ]);
+  });
+
+  it("Should mirror Go session_label_page.go row ordering across last_activity, attention, name, created, and manual fallback without grouping children", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+    const skLocal = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const skRemote = sourceCatalogKey("cmp_remote", "default");
+
+    // 1. Last activity with rename: A has label_last_activity_at 12h / updated_at 12h;
+    //    B has label_last_activity_at 10h / updated_at 13h (renamed later); child C has its own
+    //    row activity (11h30) and label_root_id = "row-b" — must NOT group under row-b in Status!
+    const rowA = makeSession({
+      id: "row-a",
+      name: "Alpha",
+      label_root_id: "row-a",
+      label_last_activity_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T12:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+    const rowB = makeSession({
+      id: "row-b",
+      name: "Renamed B",
+      label_root_id: "row-b",
+      label_last_activity_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T13:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+    const rowC = makeSession({
+      id: "row-c",
+      name: "Child C",
+      label_root_id: "row-b",
+      tree_parent_session_id: "row-b",
+      label_last_activity_at: "2026-12-15T11:30:00Z",
+      updated_at: "2026-12-15T11:30:00Z",
+      created_at: "2026-12-15T09:00:00Z",
+    });
+    const remoteMid = makeSession({
+      id: "row-r1",
+      name: "Remote 11h",
+      label_root_id: "row-r1",
+      label_last_activity_at: "2026-12-15T11:00:00Z",
+      updated_at: "2026-12-15T11:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+    const remoteOlder = makeSession({
+      id: "row-r2",
+      name: "Remote 09h",
+      label_root_id: "row-r2",
+      label_last_activity_at: "2026-12-15T09:00:00Z",
+      updated_at: "2026-12-15T14:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+    const localPage2Row = makeSession({
+      id: "row-a2",
+      name: "Local 09h30",
+      label_root_id: "row-a2",
+      label_last_activity_at: "2026-12-15T09:30:00Z",
+      updated_at: "2026-12-15T09:30:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+
+    const page1 = mergeTogetherLabelRows(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: [rowA, rowC, rowB],
+          hasMore: true,
+          nextCursor: "cur-local-2",
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: remote,
+          sessions: [remoteMid, remoteOlder],
+          hasMore: true,
+          nextCursor: "cur-remote-2",
+        },
+      ],
+      "last_activity"
+    );
+    // Frontier is local's tail (row-b at 10h), so remoteOlder (09h, even with updated_at 14h) waits!
+    expect(page1.rows.map(row => row.session.id)).toEqual(["row-a", "row-c", "row-r1", "row-b"]);
+    expect(page1.next?.nextCursor).toBe("cur-local-2");
+
+    // Advancing local page 2 reveals row-a2 (09h30) and remoteOlder (09h) in exact Go order.
+    const page2 = mergeTogetherLabelRows(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: [rowA, rowC, rowB, localPage2Row],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: remote,
+          sessions: [remoteMid, remoteOlder],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "last_activity"
+    );
+    expect(page2.rows.map(row => row.session.id)).toEqual([
+      "row-a",
+      "row-c",
+      "row-r1",
+      "row-b",
+      "row-a2",
+      "row-r2",
+    ]);
+    expect(page2.next).toBeNull();
+
+    // Manual fallback matches last_activity exactly.
+    expect(
+      mergeTogetherLabelRows(
+        [
+          {
+            sourceKey: skLocal,
+            profileId: "default",
+            source: local,
+            sessions: [rowB, rowA],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        "manual"
+      ).rows.map(row => row.session.id)
+    ).toEqual(["row-a", "row-b"]);
+
+    // 2. Tie-break by descending row ID (session.id DESC, NOT label_root_id) on created & last_activity.
+    const tieTs = "2026-12-15T12:00:00Z";
+    const tieChildHighId = makeSession({
+      id: "sess-z",
+      name: "Same",
+      label_root_id: "sess-a",
+      created_at: tieTs,
+      updated_at: tieTs,
+      label_last_activity_at: tieTs,
+    });
+    const tieParentLowId = makeSession({
+      id: "sess-a",
+      name: "Same",
+      label_root_id: "sess-a",
+      created_at: tieTs,
+      updated_at: tieTs,
+      label_last_activity_at: tieTs,
+    });
+    for (const sort of ["created", "name", "last_activity", "attention"] as const) {
+      expect(
+        mergeTogetherLabelRows(
+          [
+            {
+              sourceKey: skLocal,
+              profileId: "default",
+              source: local,
+              sessions: [tieParentLowId, tieChildHighId],
+              hasMore: false,
+              nextCursor: null,
+            },
+          ],
+          sort
+        ).rows.map(row => row.session.id)
+      ).toEqual(["sess-z", "sess-a"]);
+    }
+
+    // 3. Attention band matches Go sessionCatalogAttentionRankExpression (0=needs-you incl. failed, 1=done, 2=none).
+    const attnFailed = makeSession({
+      id: "attn-failed",
+      badge: "failed",
+      attention_changed_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T10:00:00Z",
+    });
+    const attnDone = makeSession({
+      id: "attn-done",
+      badge: "done",
+      attention_changed_at: "2026-12-15T11:00:00Z",
+      updated_at: "2026-12-15T11:00:00Z",
+    });
+    const attnRunning = makeSession({
+      id: "attn-running",
+      badge: "running",
+      updated_at: "2026-12-15T14:00:00Z",
+    });
+    expect(
+      mergeTogetherLabelRows(
+        [
+          {
+            sourceKey: skLocal,
+            profileId: "default",
+            source: local,
+            sessions: [attnRunning, attnDone, attnFailed],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        "attention"
+      ).rows.map(row => row.session.id)
+    ).toEqual(["attn-failed", "attn-done", "attn-running"]);
+
+    // 4. Name matches Go compozy_unicode_lower ASC, created_at DESC, id DESC.
+    const nameZulu = makeSession({
+      id: "n-zulu",
+      name: "Zulu",
+      created_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T10:00:00Z",
+    });
+    const nameAlvaro = makeSession({
+      id: "n-alvaro",
+      name: "Álvaro",
+      created_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T14:00:00Z",
+    });
+    const nameUntitledNewer = makeSession({
+      id: "n-untitled-new",
+      name: "n-untitled-new",
+      created_at: "2026-12-15T11:00:00Z",
+      updated_at: "2026-12-15T09:00:00Z",
+    });
+    expect(
+      mergeTogetherLabelRows(
+        [
+          {
+            sourceKey: skLocal,
+            profileId: "default",
+            source: local,
+            sessions: [nameAlvaro, nameZulu, nameUntitledNewer],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        "name"
+      ).rows.map(row => row.session.id)
+    ).toEqual(["n-untitled-new", "n-zulu", "n-alvaro"]);
   });
 });
