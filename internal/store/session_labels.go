@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const jsonNullValue = "null"
+
 type SessionLabel struct {
 	ID       string  `json:"id"`
 	Name     string  `json:"name"`
@@ -158,7 +160,7 @@ func (e *SessionLabelEdit) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	for k, value := range fields {
-		if k != "group_id" && string(value) == "null" {
+		if k != "group_id" && string(value) == jsonNullValue {
 			return InvalidLabel(k, "unexpected null")
 		}
 	}

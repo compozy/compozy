@@ -245,7 +245,8 @@ var sessionContinuedTreeParentsQuery = fmt.Sprintf(
 SELECT chain.source_id, chain.ws, chain.profile, origin.parent_session_id
 FROM continuation_chain AS chain
 CROSS JOIN sessions AS origin INDEXED BY sqlite_autoindex_sessions_1 ON origin.id = chain.current_id
-JOIN sessions AS parent ON parent.id=origin.parent_session_id AND parent.workspace_id=chain.ws AND parent.profile_id=chain.profile
+JOIN sessions AS parent ON parent.id=origin.parent_session_id AND parent.workspace_id=chain.ws
+  AND parent.profile_id=chain.profile
 WHERE origin.workspace_id=chain.ws AND origin.profile_id=chain.profile
  AND COALESCE(origin.parent_session_id, '') <> ''
  AND origin.lineage_kind NOT IN ('%[1]s', '%[2]s')`,

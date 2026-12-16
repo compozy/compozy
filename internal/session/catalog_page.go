@@ -54,7 +54,7 @@ var (
 
 // ListQuery describes one public session catalog page.
 type ListQuery struct {
-	Labels           store.LabelQuery
+	Labels           *store.LabelQuery
 	AnnotationFilter *store.SessionAnnotationFilter
 	Facets           *store.SessionListFacets
 	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
@@ -124,7 +124,7 @@ type ListPage struct {
 }
 
 type sessionListFingerprint struct {
-	Labels          store.LabelQuery           `json:"labels,omitzero"`
+	Labels          *store.LabelQuery          `json:"labels,omitzero"`
 	Facets          *store.SessionListFacets   `json:"facets,omitempty"`
 	Columns         []string                   `json:"columns,omitempty"`
 	HideChildren    bool                       `json:"hide_children,omitempty"`
@@ -223,6 +223,20 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		return ListPage{}, err
 	}
 
+	return m.mergeCatalogPage(ctx, normalized, durableQuery, fingerprint, durable, activeByID, activeMatches)
+}
+
+func (m *Manager) mergeCatalogPage(
+	ctx context.Context,
+	normalized ListQuery,
+	durableQuery store.SessionCatalogPageQuery,
+	fingerprint string,
+	durable store.SessionCatalogPage,
+	activeByID map[string]*Info,
+	activeMatches []store.SessionInfo,
+) (ListPage, error) {
+	after := durableQuery.After
+	var err error
 	var placements map[string]store.SessionPlacement
 	if catalogPageNeedsPlacement(normalized) {
 		placements, err = m.sessionCatalogPlacements(ctx, durable.Sessions, activeMatches)

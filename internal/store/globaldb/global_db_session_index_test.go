@@ -294,10 +294,8 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
 			WorkspaceID: workspace,
 			Limit:       10,
-			FacetOverlayIDs: []string{
-				oldMain,
-			},
-			Facets: &store.SessionListFacets{Kinds: []string{store.SessionKindAlwaysOn}},
+			Overlay:     &store.SessionCatalogOverlay{FacetIDs: []string{oldMain}},
+			Facets:      &store.SessionListFacets{Kinds: []string{store.SessionKindAlwaysOn}},
 		}
 		first, err := repo.SessionCatalogFacets(ctx, query)
 		if err != nil || first.Facets.All != 0 || first.OverlayMains[oldMain].WorkspaceID != workspace {
@@ -810,7 +808,7 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			Limit:               1,
 			Sort:                sessionCatalogSortRecent,
 			ExcludeSessionTypes: []string{"dream"},
-			FacetOverlayIDs:     []string{"terminal-count-000"},
+			Overlay:             &store.SessionCatalogOverlay{FacetIDs: []string{"terminal-count-000"}},
 		}
 		facets, err := db.SessionCatalogFacets(ctx, query)
 		if err != nil || facets.Facets.TerminalApprovals != 110 || len(facets.ByWorkspace) != 1 ||
@@ -858,7 +856,7 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		if err != nil || facets.Facets.TerminalApprovals != 108 {
 			t.Fatalf("orphaned approval facets=%#v error=%v", facets, err)
 		}
-		query.FacetOverlayIDs = nil
+		query.Overlay = nil
 		where, args, err := sessionCatalogPageFilters(query, store.FormatTimestamp(base))
 		if err != nil {
 			t.Fatal(err)
@@ -5927,7 +5925,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 					WorkspaceID: root.WorkspaceID,
 					Sort:        sort,
 					Limit:       1,
-					Labels:      labels, Pinned: pinned,
+					Labels:      &labels, Pinned: pinned,
 				},
 				time.Now().UTC(),
 			)
@@ -6011,15 +6009,15 @@ func TestSessionLabelPopulation(t *testing.T) {
 		}
 		readPage(projection, 1, store.SessionPinnedOnly)
 		q := store.SessionCatalogPageQuery{
-			ReadScope:       store.ReadScope{ProfileID: root.ProfileID},
-			WorkspaceID:     root.WorkspaceID,
-			Sort:            "label",
-			Limit:           1,
-			Labels:          grouped,
-			FacetOverlayIDs: []string{root.SessionID},
-			LabelLive: []store.LabelLiveRow{
-				{ID: root.SessionID, Profile: root.ProfileID, Workspace: root.WorkspaceID, Match: true},
-			},
+			ReadScope:   store.ReadScope{ProfileID: root.ProfileID},
+			WorkspaceID: root.WorkspaceID,
+			Sort:        "label",
+			Limit:       1,
+			Labels:      &grouped,
+			Overlay: &store.SessionCatalogOverlay{FacetIDs: []string{root.SessionID},
+				LabelLive: []store.LabelLiveRow{
+					{ID: root.SessionID, Profile: root.ProfileID, Workspace: root.WorkspaceID, Match: true},
+				}},
 		}
 		facets, err := f.db.SessionCatalogFacets(ctx, q)
 		if err != nil || facets.Facets.All != 97 ||
@@ -6067,7 +6065,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 				WorkspaceID: root.WorkspaceID,
 				Sort:        "created",
 				Limit:       1,
-				Labels:      store.LabelQuery{View: "threads", Positive: []string{high}},
+				Labels:      &store.LabelQuery{View: "threads", Positive: []string{high}},
 			},
 		)
 		if err != nil || len(page.Sessions) != 3 || page.Labels.Members["final"].RootID != "R" {
@@ -6075,7 +6073,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 		}
 		broad := store.SessionCatalogPageQuery{
 			ReadScope: store.ReadScope{ProfileID: root.ProfileID}, WorkspaceID: root.WorkspaceID,
-			Sort: "created", Limit: 1, Labels: store.LabelQuery{View: "threads"},
+			Sort: "created", Limit: 1, Labels: &store.LabelQuery{View: "threads"},
 		}
 		page, err = f.db.PageSessions(ctx, broad)
 		if err != nil || page.Total != 1 || len(page.Sessions) != 3 || page.Labels.Members["final"].RootID != "R" {
@@ -6086,11 +6084,11 @@ func TestSessionLabelPopulation(t *testing.T) {
 			t.Fatalf("excluded owner admitted a descendant %+v %v", denied, e)
 		}
 		broad.Labels.Negative = nil
-		broad.LabelHidden = []string{"R"}
+		broad.Overlay = &store.SessionCatalogOverlay{LabelHidden: []string{"R"}}
 		if denied, e := f.db.PageSessions(ctx, broad); e != nil || denied.Total != 0 || len(denied.Sessions) != 0 {
 			t.Fatalf("hidden owner admitted a descendant %+v %v", denied, e)
 		}
-		broad.LabelHidden = nil
+		broad.Overlay = nil
 		checkPins := func(want string) {
 			t.Helper()
 			scopes, err := f.db.SessionPinScopes(ctx, []string{"child", "gone", "final"})
@@ -6176,7 +6174,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 			Archive:     store.SessionArchiveExclude,
 			Limit:       1,
 			Sort:        "created",
-			Labels:      store.LabelQuery{View: "threads", Positive: []string{high}},
+			Labels:      &store.LabelQuery{View: "threads", Positive: []string{high}},
 		}
 		check := func(query store.SessionCatalogPageQuery, want ...string) {
 			t.Helper()
@@ -6207,7 +6205,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 		}
 		broad := q
 		broad.Limit = 5
-		broad.Labels = store.LabelQuery{View: "threads"}
+		broad.Labels = &store.LabelQuery{View: "threads"}
 		all, err := f.db.PageSessions(ctx, broad)
 		if err != nil || all.Total != 3 || len(all.Sessions) != 7 || all.Labels.Members["F"].RootID != "F" ||
 			all.Labels.Members["T"].RootID != "T" ||
@@ -6219,6 +6217,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 		check(q, "C", "G", "K", "R", "S")
 		q.Pinned = store.SessionPinnedExclude
 		pinned := q
+		pinned.Labels = new(*q.Labels)
 		pinned.Labels.View = "rows"
 		pinned.Pinned = store.SessionPinnedOnly
 		pinned.Sort = "pinned"
@@ -6273,14 +6272,15 @@ func TestSessionLabelPopulation(t *testing.T) {
 			t.Helper()
 			q := store.SessionCatalogPageQuery{
 				ReadScope: store.ReadScope{ProfileID: other.ProfileID}, WorkspaceID: other.WorkspaceID,
-				Sort: "created", Limit: 1, Labels: labels,
+				Sort: "created", Limit: 1, Labels: &labels,
 			}
 			if active != "" {
-				q.LabelLive = []store.LabelLiveRow{
+				q.Overlay = &store.SessionCatalogOverlay{}
+				q.Overlay.LabelLive = []store.LabelLiveRow{
 					{ID: active, Profile: other.ProfileID, Workspace: other.WorkspaceID, Match: true},
 				}
 				q.ExcludeIDs = []string{active}
-				q.FacetOverlayIDs = []string{active}
+				q.Overlay.FacetIDs = []string{active}
 			}
 			page, err := f.db.PageSessions(ctx, q)
 			if !errors.Is(err, wantErr) || page.Total != want || len(page.Sessions) != min(1, want) ||
@@ -6342,6 +6342,17 @@ func TestSessionLabelPopulation(t *testing.T) {
 				lineage_kind='spawn',spawn_role='worker',spawn_depth=1 WHERE id IN ('parent','child')`); err != nil {
 			t.Fatal(err)
 		}
+		graph, err := readLabelGraph(ctx, f.db.DB(), store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: root.ProfileID}, WorkspaceID: root.WorkspaceID,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{root.SessionID, child.SessionID} {
+			if _, err := graph.resolve(id); !errors.Is(err, errLabelCycle) {
+				t.Fatalf("resolve cycle from %s: %v", id, err)
+			}
+		}
 		ordinary := store.SessionCatalogPageQuery{
 			ReadScope:   store.ReadScope{ProfileID: root.ProfileID},
 			WorkspaceID: root.WorkspaceID,
@@ -6359,7 +6370,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 			{"selected", store.LabelQuery{View: "threads", Positive: []string{label}}},
 		} {
 			q := ordinary
-			q.Labels = tc.labels
+			q.Labels = new(tc.labels)
 			q.Limit = 1
 			if q.Labels.SortGroup != "" {
 				q.Sort = "label"
@@ -6382,8 +6393,8 @@ func TestSessionLabelPopulation(t *testing.T) {
 			}
 		}
 		unlabeled := ordinary
-		unlabeled.Labels = store.LabelQuery{Unlabeled: true}
-		unlabeled.LabelHidden = []string{root.SessionID}
+		unlabeled.Labels = &store.LabelQuery{Unlabeled: true}
+		unlabeled.Overlay = &store.SessionCatalogOverlay{LabelHidden: []string{root.SessionID}}
 		checkValid := func(q store.SessionCatalogPageQuery) {
 			t.Helper()
 			page, err := f.db.PageSessions(ctx, q)
@@ -6423,7 +6434,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 		if err := f.db.DeleteSession(ctx, root.SessionID); err != nil {
 			t.Fatal(err)
 		}
-		unlabeled.LabelHidden = nil
+		unlabeled.Overlay = nil
 		checkValid(unlabeled)
 		_, err = f.db.RootLabels(ctx, child)
 		assertLabelFailure(t, err, "not_found")
@@ -6452,7 +6463,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 			}
 			q := store.SessionCatalogPageQuery{
 				ReadScope: store.ReadScope{ProfileID: f.scope.ProfileID}, WorkspaceID: f.scope.WorkspaceID,
-				Sort: "label", Limit: limit, Labels: store.LabelQuery{View: "threads", SortGroup: g.ID},
+				Sort: "label", Limit: limit, Labels: &store.LabelQuery{View: "threads", SortGroup: g.ID},
 			}
 			want := []string{"A", "D", "C", "B"}
 			for i := 0; i < 2; i += limit {
@@ -6507,7 +6518,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		}
 		q := store.SessionCatalogPageQuery{
 			ReadScope: store.ReadScope{ProfileID: f.scope.ProfileID}, WorkspaceID: f.scope.WorkspaceID,
-			Sort: "label", Limit: 1, Labels: store.LabelQuery{View: "threads", SortGroup: group.ID},
+			Sort: "label", Limit: 1, Labels: &store.LabelQuery{View: "threads", SortGroup: group.ID},
 		}
 		for i := range total - 2 {
 			page, err := f.db.PageSessions(ctx, q)
@@ -6543,10 +6554,10 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		for _, sort := range sorts {
 			q := store.SessionCatalogPageQuery{
 				ReadScope: store.ReadScope{ProfileID: f.scope.ProfileID}, WorkspaceID: f.scope.WorkspaceID,
-				Pinned: store.SessionPinnedExclude, Sort: sort, Limit: 5, Labels: store.LabelQuery{Include: true},
+				Pinned: store.SessionPinnedExclude, Sort: sort, Limit: 5, Labels: &store.LabelQuery{Include: true},
 			}
 			if sort == "label" {
-				q.Labels = store.LabelQuery{SortGroup: group.ID, View: "threads", GroupBy: group.ID, Bucket: high}
+				q.Labels = &store.LabelQuery{SortGroup: group.ID, View: "threads", GroupBy: group.ID, Bucket: high}
 			}
 			all, err := f.db.PageSessions(ctx, q)
 			if err != nil || len(all.Sessions) != 5 {
@@ -6596,7 +6607,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 			WorkspaceID: f.scope.WorkspaceID,
 			Sort:        "last_activity",
 			Archive:     store.SessionArchiveExclude,
-			Labels:      store.LabelQuery{View: "threads"},
+			Labels:      &store.LabelQuery{View: "threads"},
 			Limit:       2,
 		}
 		head, err := f.db.PageSessions(ctx, q)
@@ -6622,13 +6633,14 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		}
 		boundary := head.Sessions[1]
 		q.ExcludeIDs = []string{boundary.ID}
-		q.LabelLive = []store.LabelLiveRow{{
+		q.Overlay = &store.SessionCatalogOverlay{}
+		q.Overlay.LabelLive = []store.LabelLiveRow{{
 			ID: boundary.ID, Profile: boundary.ProfileID, Workspace: boundary.WorkspaceID, Match: true,
 			Created: store.FormatTimestamp(boundary.CreatedAt), Secondary: store.FormatTimestamp(boundary.UpdatedAt),
 			Primary: store.FormatTimestamp(boundary.UpdatedAt.Add(time.Nanosecond)),
 		}}
 		check(4)
-		q.LabelLive, q.ExcludeIDs = nil, nil
+		q.Overlay, q.ExcludeIDs = nil, nil
 		if _, err := f.db.SetSessionArchived(ctx, q.WorkspaceID, boundary.ID, true); err != nil {
 			t.Fatal(err)
 		}
@@ -6644,7 +6656,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		b := f.seed("B", high)
 		q := store.SessionCatalogPageQuery{
 			ReadScope: store.ReadScope{ProfileID: b.ProfileID}, WorkspaceID: b.WorkspaceID, Sort: "label", Limit: 1,
-			Labels: store.LabelQuery{SortGroup: group.ID, View: "rows", GroupBy: group.ID, Bucket: high},
+			Labels: &store.LabelQuery{SortGroup: group.ID, View: "rows", GroupBy: group.ID, Bucket: high},
 		}
 		head, err := f.db.PageSessions(ctx, q)
 		if err != nil || head.Labels.Next == nil || head.Labels.Next.ID != b.SessionID {
@@ -6690,7 +6702,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		}
 		q := store.SessionCatalogPageQuery{
 			ReadScope: store.ReadScope{ProfileID: first.ProfileID}, WorkspaceID: first.WorkspaceID,
-			Sort: "last_activity", Limit: 1, Labels: store.LabelQuery{View: "threads"},
+			Sort: "last_activity", Limit: 1, Labels: &store.LabelQuery{View: "threads"},
 		}
 		check := func(id string, want time.Time, more bool) *store.SessionCatalogPosition {
 			t.Helper()
@@ -6711,7 +6723,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		q.After = check(first.ID, first.UpdatedAt, true)
 		check(renamed.ID, activity, false)
 		q.After = nil
-		q.Labels = store.LabelQuery{Include: true}
+		q.Labels = &store.LabelQuery{Include: true}
 		check(first.ID, first.UpdatedAt, true)
 	})
 	t.Run("Should intersect independent selections and rank every eligible owner before cutting", func(t *testing.T) {
@@ -6736,7 +6748,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		read := func(l store.LabelQuery, want ...string) store.SessionCatalogPage {
 			t.Helper()
 			query := q
-			query.Labels = l
+			query.Labels = new(l)
 			if l.SortGroup != "" {
 				query.Sort = "label"
 			}
@@ -6781,7 +6793,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		for _, bad := range [][]string{{web}, {web, web}, {web, high}, {web, api, high}} {
 			query := q
 			query.Sort = "label"
-			query.Labels = order
+			query.Labels = new(order)
 			query.Labels.Order = bad
 			_, err := f.db.PageSessions(ctx, query)
 			assertLabelFailure(t, err, "invalid")
@@ -6808,7 +6820,7 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 			t.Fatalf("move %+v %v", moved, err)
 		}
 		query := q
-		query.Labels = l
+		query.Labels = new(l)
 		query.Sort = "label"
 		query.After = page.Labels.Next
 		for i, id := range []string{"D", "C", "B"} {

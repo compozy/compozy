@@ -17,7 +17,7 @@ const allWorkspacesFlagName = "all-workspaces"
 const sessionSubagentsInclude = "include"
 
 type sessionListFlags struct {
-	labels store.LabelQuery
+	labels *store.LabelQuery
 	sessionListFacetFlags
 	columns         []string
 	hideChildren    bool
@@ -48,7 +48,7 @@ type sessionListFlags struct {
 }
 
 func newSessionListCommand(deps commandDeps) *cobra.Command {
-	flags := sessionListFlags{}
+	flags := sessionListFlags{labels: &store.LabelQuery{}}
 	cmd := &cobra.Command{
 		Use:   sessionListKey,
 		Short: "List sessions",
@@ -80,7 +80,7 @@ func newSessionListCommand(deps commandDeps) *cobra.Command {
 	)
 	cmd.Flags().StringVar(&flags.agentFilter, "agent", "", "Filter by exact agent definition name")
 	flags.registerFacets(cmd)
-	registerLabelFlags(cmd, &flags.labels)
+	registerLabelFlags(cmd, flags.labels)
 	cmd.Flags().StringVar(&flags.parentFilter, "parent", "", "Filter by exact parent session id")
 	cmd.Flags().StringVar(&flags.rootFilter, "root", "", "Filter by exact root session id (includes the root itself)")
 	cmd.Flags().StringVar(&flags.search, "query", "", "Search session id, name, agent, or provider")
@@ -279,7 +279,7 @@ func validateSessionListFlags(cmd *cobra.Command, flags sessionListFlags) ([]ses
 		return nil, errors.New("cli: --attention and --badge are mutually exclusive")
 	}
 	if (flags.attention || len(badges) > 0) && flags.sortKey != "" && flags.sortKey != session.ListSortAttention &&
-		flags.sortKey != "label" {
+		flags.sortKey != store.LabelSort {
 		return nil, errors.New("cli: attention filters require --sort attention")
 	}
 	if flags.summary && sessionListHasRowFilters(flags) {

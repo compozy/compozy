@@ -173,7 +173,8 @@ func (b *sessionCatalogBroadcaster) publish(event CatalogEvent) int {
 	}
 	if event.InstanceID == "" && strings.TrimSpace(event.SessionID) == "" &&
 		event.Name != CatalogEventNameMCPAuthGrantRejected &&
-		event.Kind != CatalogEventWorkspaceLayout && event.Kind != CatalogEventHistoryCleanup && event.Kind != CatalogEventLabelCatalog &&
+		event.Kind != CatalogEventWorkspaceLayout && event.Kind != CatalogEventHistoryCleanup &&
+		event.Kind != CatalogEventLabelCatalog &&
 		(event.Kind != CatalogEventLayout || strings.TrimSpace(event.WorkspaceID) == "") {
 		return 0
 	}

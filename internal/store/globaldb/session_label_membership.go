@@ -2,7 +2,6 @@ package globaldb
 
 import (
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 
@@ -14,8 +13,9 @@ import (
 // and references to a replaced parent follow the surviving successor. Each
 // walk carries the potential owner through continuation receipts only. An
 // empty candidate follows a new parent, NULL disallows a child-only root.
-// UNION visits each state once. An empty node ends a resolved path, while a
-// NULL node ends a path at an unavailable edge. A cycle reaches neither.
+// Seed the walk at the first parent, so roots and forks never enter the
+// recursive join. UNION visits each state once. An empty node ends a
+// resolved path and NULL ends an unavailable path. A cycle reaches neither.
 const displayParents = `
 , edges AS MATERIALIZED (
  SELECT id,ws,profile,source,kind,successor,receipt,child_only
@@ -24,7 +24,11 @@ const displayParents = `
  SELECT value->>'ID',value->>'Workspace',value->>'Profile',value->>'Parent',value->>'Kind','',0,value->>'ChildOnly'
  FROM json_each(?)
 ), walk(mid,ws,profile,node,candidate) AS (
- SELECT id,ws,profile,id,'' FROM edges WHERE successor='' AND receipt=0
+ SELECT id,ws,profile,
+  CASE WHEN kind='fork' THEN '' ELSE source END,
+  CASE WHEN kind NOT IN ('continue','fork') AND source<>'' THEN ''
+       WHEN NOT child_only THEN id END
+ FROM edges WHERE successor='' AND receipt=0 AND (kind<>'continue' OR source<>'')
  UNION
  SELECT w.mid,w.ws,w.profile,
   CASE WHEN w.candidate='' AND e.successor<>'' THEN e.successor
@@ -47,28 +51,9 @@ const displayParents = `
 const labelCycleSQL = "EXISTS (SELECT 1 FROM label_cycles)"
 
 func (f *labelFilter) ownerPaths(q store.SessionCatalogPageQuery) (string, []any, error) {
-	if f.candidates != "" {
-		owners := make(map[string]string, len(f.graph))
-		for id := range f.graph {
-			root, err := f.graph.resolve(id)
-			if errors.Is(err, errLabelCycle) {
-				// An unrelated live path may also be in this batch. Let the
-				// scoped walk classify the cycle against the actual seeds.
-				return f.walkOwners(q)
-			}
-			if err != nil {
-				return "", nil, err
-			}
-			if root != "" {
-				owners[id] = root
-			}
-		}
-		raw, err := json.Marshal(owners)
-		if err != nil {
-			return "", nil, err
-		}
+	if f.owners != "" {
 		return `owned(mid,owner) AS MATERIALIZED (SELECT key,value FROM json_each(?)),
- label_cycles AS (SELECT 1 WHERE 0)`, []any{string(raw)}, nil
+ label_cycles AS (SELECT 1 WHERE 0)`, []any{f.owners}, nil
 	}
 	return f.walkOwners(q)
 }
@@ -78,9 +63,9 @@ func (f *labelFilter) walkOwners(q store.SessionCatalogPageQuery) (string, []any
 	if err != nil {
 		return "", nil, err
 	}
-	hidden := append([]string{}, q.LabelHidden...)
-	active := make([]store.LabelLiveRow, 0, len(q.LabelLive))
-	for _, v := range q.LabelLive {
+	hidden := append([]string{}, q.Overlay.LabelHidden...)
+	active := make([]store.LabelLiveRow, 0, len(q.Overlay.LabelLive))
+	for _, v := range q.Overlay.LabelLive {
 		e := f.graph[v.ID]
 		if e == nil || e.blocked {
 			hidden = append(hidden, v.ID)
@@ -96,7 +81,8 @@ func (f *labelFilter) walkOwners(q store.SessionCatalogPageQuery) (string, []any
 	if err != nil {
 		return "", nil, err
 	}
-	relation := "disk(id,ws,profile,source,kind,successor,revision,receipt,blocked,child_only) AS MATERIALIZED (" + edges + ")" + displayParents
+	relation := "disk(id,ws,profile,source,kind,successor,revision,receipt,blocked,child_only) AS MATERIALIZED (" +
+		edges + ")" + displayParents
 	args = append(args, string(blocked), string(overlay))
 	// Look up assignments only for paths that never reached an endpoint.
 	relation += ", label_cycles AS (SELECT mid FROM walk GROUP BY mid HAVING MAX(node IS NULL OR node='')=0"
@@ -119,9 +105,12 @@ func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []
 	}
 	if f.projectRows {
 		// A projected row keeps its own placement even without a visible owner.
-		return relation + ", membership AS MATERIALIZED (SELECT id AS mid,id AS owner,'' AS bucket FROM edges WHERE receipt=0 AND successor='')", args, nil
+		return relation + `, membership AS MATERIALIZED (
+ SELECT id AS mid,id AS owner,'' AS bucket FROM edges WHERE receipt=0 AND successor='')`, args, nil
 	}
-	roots := []string{"mid=owner"}
+	// A corrupt population needs only the cycle marker. Skip winner lookup,
+	// ranking and membership construction for every otherwise valid root.
+	roots := []string{"NOT " + labelCycleSQL, "mid=owner"}
 	// Each group is an independent condition. Its values are alternatives.
 	for _, ids := range f.sets {
 		values, err := json.Marshal(ids)
@@ -132,7 +121,7 @@ func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []
  WHERE a.session_id=owned.owner AND a.label_id IN (SELECT value FROM json_each(?)))`)
 		args = append(args, string(values))
 	}
-	if bucket := f.query.Bucket; bucket != "" && bucket != "none" {
+	if bucket := f.query.Bucket; bucket != "" && bucket != store.LabelNone {
 		roots = append(
 			roots,
 			"EXISTS (SELECT 1 FROM session_label_assignments a WHERE a.session_id=owned.owner AND a.label_id=?)",
@@ -152,7 +141,7 @@ func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []
 		args = append(args, string(values))
 	}
 	without := f.query.Without
-	if f.query.Bucket == "none" {
+	if f.query.Bucket == store.LabelNone {
 		without = append(slices.Clone(without), f.query.GroupBy)
 	}
 	if len(without) > 0 {
@@ -205,7 +194,8 @@ func (f *labelFilter) rankOwners(relation string, args []any) (string, []any, er
 	if join != "" {
 		args = append(args, f.query.SortGroup)
 	}
-	relation += ", owner_keys(owner,bucket,class,rank,tie) AS MATERIALIZED (SELECT roots.id," + bucket + "," + rank + " FROM roots" + join + `),
+	relation += ", owner_keys(owner,bucket,class,rank,tie) AS MATERIALIZED (SELECT roots.id," +
+		bucket + "," + rank + " FROM roots" + join + `),
  membership AS MATERIALIZED (SELECT mid,owner,bucket,class,rank,tie FROM owned JOIN owner_keys USING(owner))`
 	return relation, args, nil
 }

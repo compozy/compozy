@@ -11,21 +11,23 @@ func sessionListCompactOutputSchema() string {
 	if !ok {
 		panic("invariant: compact session schema has no properties")
 	}
-	properties["label_root_id"] = map[string]any{"type": "string"}
-	properties["label_revision"] = map[string]any{"type": "string"}
-	properties["label_ids"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+	const typeKey = "type"
+	const stringType = "string"
+	properties["label_root_id"] = map[string]any{typeKey: stringType}
+	properties["label_revision"] = map[string]any{typeKey: stringType}
+	properties["label_ids"] = map[string]any{typeKey: "array", "items": map[string]any{typeKey: stringType}}
 	properties["label_sort_key"] = map[string]any{
-		"type":                 "object",
+		typeKey:                "object",
 		"required":             []string{"root_id", "value_id", "created_at", "position", "archived"},
 		"additionalProperties": false,
 		"properties": map[string]any{
-			"root_id": map[string]string{"type": "string"}, "created_at": map[string]string{"type": "string"},
-			"value_id": map[string]any{"type": []string{"string", "null"}},
-			"position": map[string]any{"type": []string{"integer", "null"}},
-			"archived": map[string]string{"type": "boolean"},
+			"root_id": map[string]string{typeKey: stringType}, "created_at": map[string]string{typeKey: stringType},
+			"value_id": map[string]any{typeKey: []string{stringType, "null"}},
+			"position": map[string]any{typeKey: []string{"integer", "null"}},
+			"archived": map[string]string{typeKey: "boolean"},
 		},
 	}
-	properties["folder_id"] = map[string]any{"type": "string"}
+	properties["folder_id"] = map[string]any{typeKey: stringType}
 	var health map[string]any
 	if err := json.Unmarshal([]byte(sessionListHealthSchema), &health); err != nil {
 		panic("invariant: invalid session health schema: " + err.Error())

@@ -931,7 +931,7 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 			t.Helper()
 			q := ListQuery{
 				ReadScope: store.ReadScope{ProfileID: scope.ProfileID}, WorkspaceID: scope.WorkspaceID,
-				Folder: folder, Sort: ListSortCreated, Limit: 1, Labels: labels,
+				Folder: folder, Sort: ListSortCreated, Limit: 1, Labels: &labels,
 			}
 			var expected store.SessionCatalogFacets
 			for i, want := range pages {
@@ -2855,7 +2855,8 @@ func (c *multiPagedRecordingSessionCatalog) SessionCatalogFacets(
 	workspaces := map[string]store.SessionCatalogFacets{}
 	for index := range c.durable {
 		info := &c.durable[index]
-		if slices.Contains(query.ExcludeIDs, info.ID) || slices.Contains(query.FacetOverlayIDs, info.ID) {
+		if slices.Contains(query.ExcludeIDs, info.ID) ||
+			query.Overlay != nil && slices.Contains(query.Overlay.FacetIDs, info.ID) {
 			continue
 		}
 		if query.Archive == store.SessionArchiveExclude && info.ArchivedAt != nil ||
@@ -6539,7 +6540,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 					q := ListQuery{
 						ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
 						WorkspaceID: workspace,
-						Labels: store.LabelQuery{
+						Labels: &store.LabelQuery{
 							View: "threads",
 						},
 						Search:           fmt.Sprintf("Unique marker %02d", i),
@@ -6562,7 +6563,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 						)
 					}
 					for _, include := range []bool{false, true} {
-						q.Labels = store.LabelQuery{Include: include}
+						q.Labels = &store.LabelQuery{Include: include}
 						q.Pinned, q.Sort = PinnedOnly, ListSortPinned
 						pins, err := m.ListPage(ctx, q)
 						if err != nil || pins.Total != 1 || len(pins.Sessions) != 1 || pins.Sessions[0].ID != id ||
@@ -8142,7 +8143,7 @@ func TestSessionLabelThreads(t *testing.T) {
 			WorkspaceID: ws,
 			Sort:        "label",
 			Limit:       1,
-			Labels: store.LabelQuery{
+			Labels: &store.LabelQuery{
 				SortGroup: group.ID,
 				GroupBy:   group.ID,
 				Revision:  revision,
@@ -8299,9 +8300,10 @@ func checkLabelThreadPins(t *testing.T, liveChild bool) {
 		t.Fatalf("ordinary first cut %+v", page)
 	}
 	normal := ordinary
-	normal.Labels = store.LabelQuery{View: "threads", Positive: []string{high.Label.ID}}
+	normal.Labels = &store.LabelQuery{View: "threads", Positive: []string{high.Label.ID}}
 	normal.Pinned = PinnedExclude
 	pinned := normal
+	pinned.Labels = new(*normal.Labels)
 	pinned.Labels.View = "rows"
 	pinned.Sort, pinned.Pinned = ListSortPinned, PinnedOnly
 	deep := normal

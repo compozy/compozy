@@ -328,7 +328,8 @@ const sessionListInputSchema = `{
 			"description":"Pinned sessions and their carried subtrees; included by default. Sort pinned requires only."
 		},
 		"include_health":{"type":"boolean"},
-		"sort":{"type":"string","enum":["recent","created","name","last_activity","attention","navigator","manual","pinned","label"]},
+		"sort":{"type":"string","enum":["recent","created","name","last_activity",
+ "attention","navigator","manual","pinned","label"]},
 		"cursor":{"type":"string"},
 		"limit":{"type":"integer","minimum":1,"maximum":100}
 	},
@@ -404,7 +405,8 @@ const sessionListOutputSchema = `{
 		"label_buckets":{"type":"array","items":{"type":"object"}},"label_catalog_revision":{"type":"string"},
 "sessions":{"type":"array","items":{"type":"object","properties":{
 "label_root_id":{"type":"string"},"label_revision":{"type":"string"},
-"label_sort_key":{"type":"object"},"session_labels":{"type":"array","items":{"type":"object"}},"branch":{"type":"string"},
+"label_sort_key":{"type":"object"},"session_labels":{"type":"array","items":{"type":"object"}},
+ "branch":{"type":"string"},
  "pull_request":{"type":["object","null"]},
  "pull_request_lookup":{"type":["object","null"]},
  "board_column":{"type":"string","enum":["needs_you","working","waiting","in_review","done"]},

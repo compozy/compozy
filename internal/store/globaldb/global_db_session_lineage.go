@@ -11,6 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const userSessionType = "user"
+
 // UpdateSessionLineages rewrites the hierarchy columns of every listed session in
 // one transaction. A missing session aborts the whole batch.
 func (g *SessionRepo) UpdateSessionLineages(
@@ -93,7 +95,7 @@ func (g *SessionRepo) projectWorkerTakeOver(
 	takeOver *store.SessionTakeOver,
 ) error {
 	row := takeOver.Row
-	if row.ID != update.ID || row.WorkspaceID != update.WorkspaceID || row.SessionType != "user" ||
+	if row.ID != update.ID || row.WorkspaceID != update.WorkspaceID || row.SessionType != userSessionType ||
 		update.LineageKind != string(store.LineageKindRoot) || update.RootSessionID.String != row.ID {
 		return errors.New("invalid worker take-over target")
 	}

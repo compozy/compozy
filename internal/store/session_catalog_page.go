@@ -66,17 +66,22 @@ func (p SessionCatalogPosition) Validate() error {
 	return nil
 }
 
+// SessionCatalogOverlay contains the live rows that replace durable matches for one read.
+type SessionCatalogOverlay struct {
+	// FacetIDs removes durable copies of live sessions while retaining their pending approvals.
+	FacetIDs    []string
+	LabelLive   []LabelLiveRow
+	LabelHidden []string
+}
+
 // SessionCatalogPageQuery describes one bounded durable-catalog read through one
 // explicit profile or the AllProfiles aggregate. Cursor decoding and
 // active-session overlay belong to the session manager.
 type SessionCatalogPageQuery struct {
-	Labels           LabelQuery
-	LabelLive        []LabelLiveRow
-	LabelHidden      []string
-	AnnotationFilter *SessionAnnotationFilter
-	Facets           *SessionListFacets
-	// FacetOverlayIDs removes durable copies of live sessions while retaining their pending approvals.
-	FacetOverlayIDs    []string
+	Labels             *LabelQuery
+	Overlay            *SessionCatalogOverlay
+	AnnotationFilter   *SessionAnnotationFilter
+	Facets             *SessionListFacets
 	DefaultBranches    map[string][]string
 	RepositoryKeys     map[string]string
 	Columns            []string

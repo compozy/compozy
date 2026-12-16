@@ -170,7 +170,7 @@ func (g *SessionRepo) EditLabelCatalog(
 	p string,
 	e store.SessionLabelEdit,
 ) (result store.SessionLabelResult, err error) {
-	if err = validateLabelEdit(e); err != nil {
+	if err := validateLabelEdit(e); err != nil {
 		return result, err
 	}
 	err = g.withImmediateTransaction(ctx, "edit labels", func(exec globalSQLExecutor) error {
@@ -178,14 +178,14 @@ func (g *SessionRepo) EditLabelCatalog(
 		if err != nil {
 			return err
 		}
-		if err = store.CheckLabelRevision("catalog", e.ExpectedRevision, c.version()); err != nil {
+		if err := store.CheckLabelRevision("catalog", e.ExpectedRevision, c.version()); err != nil {
 			return err
 		}
 		var changed bool
 		switch e.Op {
-		case "order_labels", "order_groups":
+		case "order_labels", labelOrderGroups:
 			changed, err = c.reorder(ctx, e, &result)
-		case "create_group", "update_group", "delete_group":
+		case labelCreateGroup, labelUpdateGroup, labelDeleteGroup:
 			changed, err = c.editGroup(ctx, e, &result)
 		default:
 			changed, err = c.editLabel(ctx, e, &result, store.FormatTimestamp(g.now()))
@@ -194,7 +194,7 @@ func (g *SessionRepo) EditLabelCatalog(
 			return err
 		}
 		if changed {
-			if err = c.q.AdvanceLabelRevision(ctx, p); err != nil {
+			if err := c.q.AdvanceLabelRevision(ctx, p); err != nil {
 				return err
 			}
 			c.revision++
@@ -204,35 +204,9 @@ func (g *SessionRepo) EditLabelCatalog(
 	})
 	return result, err
 }
-func validateLabelEdit(e store.SessionLabelEdit) error {
-	group := e.GroupID != nil || e.ChangeGroup
-	id := e.LabelID != ""
-	valid := false
-	switch e.Op {
-	case "create_group":
-		valid = !id && !group && e.Name != nil && e.Mode != nil && e.Color == nil
-	case "update_group":
-		valid = !id && e.GroupID != nil && (e.Name != nil || e.Mode != nil) && e.Color == nil
-	case "delete_group":
-		valid = !id && e.GroupID != nil && e.Name == nil && e.Mode == nil && e.Color == nil
-	case "create_label":
-		valid = !id && e.Name != nil && e.Mode == nil
-	case "update_label":
-		valid = id && e.Mode == nil && (e.Name != nil || e.Color != nil || group)
-	case "archive_label", "restore_label":
-		valid = id && !group && e.Mode == nil && e.Color == nil && e.Name == nil
-	case "order_groups", "order_labels":
-		valid = !id && e.Mode == nil && e.Color == nil && e.Name == nil && group == (e.Op == "order_labels")
-	}
-	if !valid || (e.LabelIDs != nil) != (e.Op == "order_labels") || (e.GroupIDs != nil) != (e.Op == "order_groups") ||
-		e.GroupID != nil && *e.GroupID == "" {
-		return store.InvalidLabel("op", "missing or incompatible fields")
-	}
-	return nil
-}
 func (c labelCatalog) checkConflicts(ctx context.Context, id string) error {
 	g, ok := c.group(id)
-	if !ok || g.Mode != "single" {
+	if !ok || g.Mode != labelGroupSingle {
 		return nil
 	}
 	rows, err := c.q.LabelConflicts(
@@ -256,7 +230,7 @@ func (c labelCatalog) editGroup(
 ) (bool, error) {
 	var v sqlcgen.SessionLabelGroup
 	var err error
-	if e.Op == "create_group" {
+	if e.Op == labelCreateGroup {
 		if len(c.groups) >= 20 {
 			return false, labelLimit("groups", "20")
 		}
@@ -275,7 +249,7 @@ func (c labelCatalog) editGroup(
 			return false, labelMissing()
 		}
 	}
-	if e.Op == "delete_group" {
+	if e.Op == labelDeleteGroup {
 		count, err := c.q.UnGroupLabels(
 			ctx,
 			sqlcgen.UnGroupLabelsParams{ProfileID: c.profile, GroupID: nullableSessionString(v.ID), Shift: c.next("")},
@@ -296,7 +270,7 @@ func (c labelCatalog) editGroup(
 	if e.Mode != nil {
 		v.Mode = *e.Mode
 	}
-	if v.Mode != "single" && v.Mode != "multiple" {
+	if v.Mode != labelGroupSingle && v.Mode != "multiple" {
 		return false, store.InvalidLabel("mode", "expected single or multiple")
 	}
 	for i, other := range c.groups {
@@ -310,7 +284,7 @@ func (c labelCatalog) editGroup(
 	if old == v {
 		return false, nil
 	}
-	if err = c.checkConflicts(ctx, v.ID); err != nil {
+	if err := c.checkConflicts(ctx, v.ID); err != nil {
 		return false, err
 	}
 	return true, c.q.WriteLabelGroup(ctx, sqlcgen.WriteLabelGroupParams(v))
@@ -336,31 +310,8 @@ func (c labelCatalog) editLabel(
 		return false, err
 	}
 	old := v
-	if e.Name != nil {
-		v.Name, v.NameKey, err = labelName(*e.Name)
-		if err != nil {
-			return false, err
-		}
-	}
-	if e.Color != nil {
-		if !labelColor.MatchString(*e.Color) {
-			return false, store.InvalidLabel("color", "expected #RRGGBB")
-		}
-		v.Color = strings.ToUpper(*e.Color)
-	}
-	if e.GroupID != nil {
-		if _, ok := c.group(*e.GroupID); !ok {
-			return false, labelMissing()
-		}
-		v.GroupID = nullableSessionString(*e.GroupID)
-	} else if e.ChangeGroup {
-		v.GroupID = sql.NullString{}
-	}
-	if e.Op == "archive_label" && !v.ArchivedAt.Valid {
-		v.ArchivedAt = nullableSessionString(now)
-	}
-	if e.Op == "restore_label" {
-		v.ArchivedAt = sql.NullString{}
+	if err := c.updateLabelFields(&v, e, now); err != nil {
+		return false, err
 	}
 	if create || old.ArchivedAt.Valid && !v.ArchivedAt.Valid {
 		if len(c.labels) >= 100 {
@@ -381,7 +332,7 @@ func (c labelCatalog) editLabel(
 	if old == v {
 		return false, nil
 	}
-	if err = c.q.WriteLabel(ctx, sqlcgen.WriteLabelParams(v)); err != nil {
+	if err := c.q.WriteLabel(ctx, sqlcgen.WriteLabelParams(v)); err != nil {
 		return false, err
 	}
 	return true, c.checkConflicts(ctx, v.GroupID.String)
@@ -402,7 +353,7 @@ func (c labelCatalog) reorder(
 	r *store.SessionLabelResult,
 ) (bool, error) {
 	var ids, expected []string
-	groups := e.Op == "order_groups"
+	groups := e.Op == labelOrderGroups
 	if groups {
 		ids = e.GroupIDs
 		r.GroupIDs = ids

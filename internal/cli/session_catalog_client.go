@@ -17,7 +17,7 @@ import (
 
 // SessionListQuery captures the CLI filters for one session catalog page.
 type SessionListQuery struct {
-	Labels           store.LabelQuery
+	Labels           *store.LabelQuery
 	Facets           *store.SessionListFacets
 	WorkspaceIDs     []string
 	IncludeAncestors bool

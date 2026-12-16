@@ -300,6 +300,11 @@ func (m *Manager) deletePlan(ctx context.Context, q queryer, profile Profile) (D
 	if err != nil {
 		return DeletePlan{}, err
 	}
+	return finalizeDeletePlan(ctx, q, profile, plan)
+}
+
+func finalizeDeletePlan(ctx context.Context, q queryer, profile Profile, plan DeletePlan) (DeletePlan, error) {
+	var err error
 	var catalogRevision, assignmentVersion int64
 	if err := q.QueryRowContext(ctx, `
  SELECT (SELECT COUNT(*) FROM session_label_groups WHERE profile_id=?1),

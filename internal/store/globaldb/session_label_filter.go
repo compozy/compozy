@@ -12,6 +12,7 @@ import (
 
 type labelFilter struct {
 	candidates  string
+	owners      string
 	projectRows bool
 	query       store.LabelQuery
 	catalog     labelCatalog
@@ -21,6 +22,13 @@ type labelFilter struct {
 	order       map[string]int
 	winners     map[string]*store.SessionLabelSortKey
 	pins        []store.SessionPinScope
+}
+
+func catalogOverlay(overlay *store.SessionCatalogOverlay) *store.SessionCatalogOverlay {
+	if overlay == nil {
+		return &store.SessionCatalogOverlay{}
+	}
+	return new(*overlay)
 }
 
 func filterLiveLabelKinds(
@@ -35,9 +43,9 @@ func filterLiveLabelKinds(
 	if err != nil {
 		return nil, err
 	}
-	q.LabelLive = slices.Clone(q.LabelLive)
-	for i := range q.LabelLive {
-		v := &q.LabelLive[i]
+	q.Overlay.LabelLive = slices.Clone(q.Overlay.LabelLive)
+	for i := range q.Overlay.LabelLive {
+		v := &q.Overlay.LabelLive[i]
 		kind := v.CatalogKind
 		if owner, ok := mains[v.ID]; ok && kind != store.SessionKindSubagent && v.Profile == owner.ProfileID &&
 			v.Workspace == owner.WorkspaceID {
@@ -53,11 +61,13 @@ func buildLabelFilter(
 	tx globalSQLExecutor,
 	q *store.SessionCatalogPageQuery,
 ) (*labelFilter, error) {
-	if err := q.Labels.Normalize(q.Sort, q.ReadScope, q.Pinned); err != nil {
+	labels, err := q.Labels.Normalized(q.Sort, q.ReadScope, q.Pinned)
+	if err != nil {
 		return nil, err
 	}
+	q.Labels = labels
 	f := &labelFilter{
-		query:   q.Labels,
+		query:   *labels,
 		sets:    map[string][]string{},
 		order:   map[string]int{},
 		winners: map[string]*store.SessionLabelSortKey{},
@@ -72,19 +82,19 @@ func buildLabelFilter(
 		if q.After != nil && q.After.LabelVersion != c.version() {
 			return nil, listcursor.ErrInvalid
 		}
-		if err = f.validate(ctx); err != nil {
+		if err := f.validate(ctx); err != nil {
 			return nil, err
 		}
 	}
 	// Ordinary and pinned projections select members before reading labels.
 	// For filtered reads SQLite resolves all matching owners in one relation.
-	f.projectRows = !q.Labels.Scoped() && q.Labels.View != "threads"
+	f.projectRows = !q.Labels.Scoped() && q.Labels.View != labelThreadView
 	if err := f.selectCandidates(ctx, tx, q); err != nil {
 		return nil, err
 	}
 	filter := labelEdgeFilter{ids: f.candidates}
 	if f.candidates == "" {
-		if len(q.LabelLive) == 0 {
+		if len(q.Overlay.LabelLive) == 0 {
 			f.graph = labelGraph{}
 			return f, nil
 		}
@@ -94,12 +104,21 @@ func buildLabelFilter(
 			return nil, err
 		}
 	}
-	graph, err := readScopedLabelGraph(ctx, tx, *q, q.LabelHidden, filter)
+	graph, err := readScopedLabelGraph(ctx, tx, *q, q.Overlay.LabelHidden, filter)
 	if err != nil {
 		return nil, err
 	}
 	f.graph = graph
-	for _, v := range q.LabelLive {
+	f.applyOverlay(q)
+	if err := f.prepareCandidateOwners(ctx, tx, *q); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+func (f *labelFilter) applyOverlay(q *store.SessionCatalogPageQuery) {
+	graph := f.graph
+	for _, v := range q.Overlay.LabelLive {
 		if v.Blocked {
 			if e := graph[v.ID]; e != nil && e.successor == "" {
 				e.blocked = true
@@ -125,18 +144,18 @@ func buildLabelFilter(
 			}
 		}
 	}
-	for _, id := range q.LabelHidden {
+	for _, id := range q.Overlay.LabelHidden {
 		if e := graph[id]; e != nil {
 			e.blocked = true
 		}
 	}
 	// Only the active overlay needs Go-side eligibility before the SQL cut.
-	q.LabelLive = slices.Clone(q.LabelLive)
-	for i, v := range q.LabelLive {
+	q.Overlay.LabelLive = slices.Clone(q.Overlay.LabelLive)
+	for i, v := range q.Overlay.LabelLive {
 		e := graph[v.ID]
-		q.LabelLive[i].Match = v.Match && !v.Blocked && e != nil && !e.blocked && !e.receipt && e.successor == ""
+		q.Overlay.LabelLive[i].Match = v.Match && !v.Blocked && e != nil && !e.blocked && !e.receipt &&
+			e.successor == ""
 	}
-	return f, nil
 }
 
 func (f *labelFilter) validate(ctx context.Context) error {
@@ -166,15 +185,20 @@ func (f *labelFilter) validate(ctx context.Context) error {
 			return err
 		}
 	}
+	return f.validateGrouping(ctx)
+}
+
+func (f *labelFilter) validateGrouping(ctx context.Context) error {
+	q, c := f.query, f.catalog
 	if q.GroupBy != "" {
 		g, ok := c.group(q.GroupBy)
 		if !ok {
 			return labelMissing()
 		}
-		if g.Mode != "single" {
+		if g.Mode != labelGroupSingle {
 			return store.InvalidLabel("label_group_by", "single group required")
 		}
-		if q.Bucket != "" && q.Bucket != "none" {
+		if q.Bucket != "" && q.Bucket != store.LabelNone {
 			l, err := c.label(ctx, q.Bucket)
 			if err != nil {
 				return err
@@ -184,7 +208,7 @@ func (f *labelFilter) validate(ctx context.Context) error {
 			}
 		}
 	}
-	if q.SortGroup != "" && q.SortGroup != "none" {
+	if q.SortGroup != "" && q.SortGroup != store.LabelNone {
 		if _, ok := c.group(q.SortGroup); !ok {
 			return labelMissing()
 		}
@@ -248,7 +272,7 @@ func (f *labelFilter) buckets(counts map[string]int, used []store.SessionLabel) 
 			store.SessionLabelBucket{LabelID: new(v.ID), Total: counts[v.ID], ArchivedLabel: new(v)},
 		)
 	}
-	return append(result, store.SessionLabelBucket{Total: counts["none"]})
+	return append(result, store.SessionLabelBucket{Total: counts[store.LabelNone]})
 }
 func (f *labelFilter) projection(id string) store.LabelProjection {
 	e := f.graph[id]

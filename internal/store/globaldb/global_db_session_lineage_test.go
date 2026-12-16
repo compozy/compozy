@@ -1108,7 +1108,7 @@ func TestSessionLabelDormantRoots(t *testing.T) {
 					WorkspaceID: outer.WorkspaceID,
 					Sort:        "created",
 					Limit:       1,
-					Labels:      store.LabelQuery{View: "threads", Positive: []string{b}},
+					Labels:      &store.LabelQuery{View: "threads", Positive: []string{b}},
 				},
 			)
 			if err != nil || page.Total != 1 {
