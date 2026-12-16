@@ -1080,6 +1080,50 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
       qc.removeQueries();
       expect(store.trackedActiveFetchEpochCount).toBe(0);
       expect(store.trackedLastDenialEpochCount).toBe(0);
+      expect(store.trackedPrefixCount).toBe(0);
+    }
+
+    // Repeated link-wide 403 (remote_scope_denied) + transient 503 during denial -> valid 200 ->
+    // removeQueries across distinct q values MUST NOT retain prefixes (#572).
+    for (const q of ["eta", "theta", "iota"]) {
+      const linkOpts = sessionCatalogPageQueryOptions(
+        {
+          profile: "default",
+          label_catalog_revision: "c7",
+          label: ["l-high"],
+          label_view: "threads",
+          q,
+        },
+        undefined,
+        peerId
+      );
+      await expect(
+        qc.fetchQuery({
+          queryKey: linkOpts.queryKey,
+          queryFn: async () => {
+            throw new SessionApiError("scope denied", 403, undefined, {
+              code: "remote_scope_denied",
+            });
+          },
+        })
+      ).rejects.toThrow();
+      await expect(
+        qc.fetchQuery({
+          queryKey: linkOpts.queryKey,
+          queryFn: async () => {
+            throw new Error("503 during link denial");
+          },
+        })
+      ).rejects.toThrow();
+      await qc.fetchQuery({
+        queryKey: linkOpts.queryKey,
+        queryFn: async () => makeValidLabeledPage(`sess-${q}`, "c7"),
+      });
+      qc.removeQueries();
+      expect(store.trackedHeadFetchEpochCount).toBe(0);
+      expect(store.trackedActiveFetchEpochCount).toBe(0);
+      expect(store.trackedLastDenialEpochCount).toBe(0);
+      expect(store.trackedPrefixCount).toBe(0);
     }
 
     qc.clear();

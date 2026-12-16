@@ -30,6 +30,7 @@ import {
 import type { SessionLabelBucket } from "../lib/session-labels-types";
 import type { SessionFacetsData } from "../lib/session-list-multi-profile-merge";
 import { buildSessionListThreads } from "../lib/session-list-threads";
+import { isComputerLinkDeniedError } from "../lib/session-unlabeled-catalog-denial";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { useLabeledCatalogGate } from "./use-labeled-catalog-gate";
 import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
@@ -259,9 +260,14 @@ export function useSessionCatalog(
   });
 
   const livePageError = active && (page.isError || page.isFetchNextPageError);
-  const liveDenied =
-    (livePageError && isLabeledCatalogDeniedError(page.error)) ||
-    (active && withFacets && facets.isError && isLabeledCatalogDeniedError(facets.error));
+  const liveLinkDenied =
+    (livePageError && isComputerLinkDeniedError(page.error)) ||
+    (active && withFacets && facets.isError && isComputerLinkDeniedError(facets.error));
+  const liveSelectorDenied =
+    !liveLinkDenied &&
+    ((livePageError && isLabeledCatalogDeniedError(page.error)) ||
+      (active && withFacets && facets.isError && isLabeledCatalogDeniedError(facets.error)));
+  const liveDenied = liveLinkDenied || liveSelectorDenied;
   const livePostSuccessRetryable =
     labeledQuery &&
     livePageError &&
@@ -292,6 +298,10 @@ export function useSessionCatalog(
   const gateFromHead = effectiveGate?.fromHead ?? false;
   useEffect(() => {
     if (!labeledQuery || gateKind === null) return;
+    // Never write a link-wide or projected computer denial back as a persistent selector denial (#570).
+    if (gateKind === "denied" && (liveLinkDenied || (computerDenied && !liveSelectorDenied))) {
+      return;
+    }
     const store = getLabeledCatalogGateStore(queryClient);
     if (!store) return;
     store.set(
@@ -300,11 +310,14 @@ export function useSessionCatalog(
       liveGateError
     );
   }, [
+    computerDenied,
     gateFromHead,
     gateKind,
     gateRetrying,
     labeledQuery,
     liveGateError,
+    liveLinkDenied,
+    liveSelectorDenied,
     queryClient,
     targetQueryHash,
   ]);

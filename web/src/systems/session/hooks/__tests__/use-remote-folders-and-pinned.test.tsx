@@ -38,6 +38,9 @@ import { createSessionFolder, fetchSessionFolders } from "../../adapters/session
 import { sessionKeys } from "../../lib/query-keys";
 import { runSessionBatch } from "../../lib/session-batch";
 import { sessionCatalogOptions } from "../../lib/session-catalog-options";
+import { sourceCatalogKey } from "../../lib/session-labels-model";
+import type { LabelSourcesLookup } from "../../lib/session-labels-query-model";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
 import {
   parseSessionRowKey,
   sessionComputerOf,
@@ -324,6 +327,247 @@ describe("Remote folders (T-F11), multi-computer Pinned (T-F12), ownership and c
     await client.refetchQueries({ queryKey: sessionKeys.forComputer("cmp_devbox").lists() });
     await waitFor(() =>
       expect(result.current?.sessions.map(s => s.id)).toEqual(["pin_local", "pin_remote_recovered"])
+    );
+  });
+
+  it("Should key Pinned cursors by specKey across peer profiles, clear cursors on 403 recovery, and invalidate cursors on revision change (#566)", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const requests: Array<{
+      computerId: string;
+      profile: string | undefined;
+      cursor: string | undefined;
+      revision: string | undefined;
+    }> = [];
+    let peerMode: "ok" | "403" | "recovered_single_page" | "rev_c7_paged" | "rev_c8_single" = "ok";
+
+    const makePin = (id: string, profile: string, updatedAt: string) => ({
+      ...primarySessionFixture,
+      id,
+      name: id,
+      workspace_id: "ws_r1",
+      profile_id: profile,
+      profile_name: profile,
+      pinned_at: updatedAt,
+      updated_at: updatedAt,
+      created_at: updatedAt,
+      lineage: undefined,
+      label_root_id: id,
+      session_labels: [],
+    });
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, computerId) => {
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      const profile = query?.profile;
+      const cursor = query?.cursor;
+      const revision = query?.label_catalog_revision;
+      requests.push({ computerId: cid, profile, cursor, revision });
+
+      if (cid !== "cmp_devbox") {
+        return {
+          sessions: [],
+          label_catalog_revision: revision ?? "c1",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        };
+      }
+      if (peerMode === "403") {
+        throw new SessionApiError("Scope denied", 403, undefined, {
+          code: "remote_scope_denied",
+        });
+      }
+      if (profile === "profile-b") {
+        // B has only 1 pin and must never receive a cursor belonging to profile-a.
+        return {
+          sessions: [makePin("pin_b_1", "profile-b", "2026-04-10T11:00:00.000Z")],
+          label_catalog_revision: revision ?? "c7",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        };
+      }
+      // profile-a
+      if (peerMode === "ok") {
+        if (!cursor) {
+          return {
+            sessions: [
+              makePin("pin_a_1", "profile-a", "2026-04-10T12:00:00.000Z"),
+              makePin("pin_a_50", "profile-a", "2026-04-10T10:30:00.000Z"),
+            ],
+            label_catalog_revision: revision ?? "c7",
+            page: { has_more: true, next_cursor: "cur-a-2", limit: 50, total: 101 },
+          };
+        }
+        return {
+          sessions: [makePin("pin_a_101", "profile-a", "2026-04-10T09:00:00.000Z")],
+          label_catalog_revision: revision ?? "c7",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 101 },
+        };
+      }
+      if (peerMode === "recovered_single_page") {
+        return {
+          sessions: [makePin("pin_a_recovered", "profile-a", "2026-04-10T13:00:00.000Z")],
+          label_catalog_revision: revision ?? "c7",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        };
+      }
+      if (peerMode === "rev_c7_paged") {
+        if (!cursor) {
+          return {
+            sessions: [makePin("pin_a_c7_1", "profile-a", "2026-04-10T12:00:00.000Z")],
+            label_catalog_revision: "c7",
+            page: { has_more: true, next_cursor: "cur-a-c7-2", limit: 50, total: 101 },
+          };
+        }
+        return {
+          sessions: [makePin("pin_a_c7_2", "profile-a", "2026-04-10T08:00:00.000Z")],
+          label_catalog_revision: "c7",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 101 },
+        };
+      }
+      return {
+        sessions: [makePin("pin_a_c8_1", "profile-a", "2026-04-10T14:00:00.000Z")],
+        label_catalog_revision: "c8",
+        page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+      };
+    });
+
+    const devboxSource: ComputerSessionsSource = {
+      key: "cmp_devbox",
+      isLocal: false,
+      name: "devbox",
+      computer: makeComputerFixture({ id: "cmp_devbox", name: "devbox", status: "connected" }),
+      read: "ok",
+      detail: "Connected",
+      canOperate: true,
+      canCreate: true,
+      facets: undefined,
+      count: 102,
+      needsYou: 0,
+      working: 0,
+      laterCount: 0,
+      workspaces: [{ id: "ws_r1", name: "compozy" } as never],
+      workspacesLoading: false,
+      workspacesError: false,
+      matchedWorkspaceIds: null,
+      retry: vi.fn(),
+    };
+    const makeLabelSources = (revision: string): LabelSourcesLookup => {
+      const labelSourcesList = [
+        {
+          computerId: "cmp_devbox" as const,
+          computerName: "devbox",
+          profileId: "profile-a",
+          profileName: "profile-a",
+          revision,
+          status: "ok" as const,
+          canManage: false,
+          groups: [],
+          labels: [],
+          archivedLabels: [],
+          archivedLabelsStatus: "verified" as const,
+          archivedLabelsRevision: revision,
+        },
+        {
+          computerId: "cmp_devbox" as const,
+          computerName: "devbox",
+          profileId: "profile-b",
+          profileName: "profile-b",
+          revision,
+          status: "ok" as const,
+          canManage: false,
+          groups: [],
+          labels: [],
+          archivedLabels: [],
+          archivedLabelsStatus: "verified" as const,
+          archivedLabelsRevision: revision,
+        },
+      ];
+      return {
+        hasAnySupportedSource: true,
+        facets: [],
+        sources: labelSourcesList,
+        bySourceKey: new Map(
+          labelSourcesList.map(source => [
+            sourceCatalogKey(source.computerId, source.profileId),
+            source,
+          ])
+        ),
+      };
+    };
+    const labelView = { ...DEFAULT_SESSION_LABEL_VIEW_STATE, unlabeled: true };
+
+    const { result, rerender } = renderHook(
+      ({ revision }: { revision: string }) =>
+        useMultiComputerPinned({
+          enabled: true,
+          sources: [devboxSource],
+          scope: { kind: "all" },
+          localLens: { profile: "default" },
+          groupFilters: { include_health: true, subagents: "exclude" },
+          allProjects: true,
+          labelView,
+          labelSources: makeLabelSources(revision),
+        }),
+      { initialProps: { revision: "c7" }, wrapper: wrap(client) }
+    );
+
+    // 1. Initial page load for both profiles; A has more (101 pins), B is exhausted (1 pin).
+    await waitFor(() =>
+      expect(result.current?.sessions.map(s => s.id)).toEqual(["pin_a_1", "pin_b_1", "pin_a_50"])
+    );
+    expect(result.current?.more).toBe(true);
+
+    // 2. Load more sends cur-a-2 ONLY to profile-a; profile-b NEVER receives any cursor.
+    act(() => result.current?.catalog?.loadMore());
+    await waitFor(() => expect(result.current?.sessions.map(s => s.id)).toContain("pin_a_101"));
+    expect(requests.filter(r => r.profile === "profile-b").every(r => r.cursor === undefined)).toBe(
+      true
+    );
+    expect(requests.some(r => r.profile === "profile-a" && r.cursor === "cur-a-2")).toBe(true);
+
+    // 3. Peer hits 403 remote_scope_denied -> drops rows AND clears saved cursors.
+    peerMode = "403";
+    await client.refetchQueries({
+      queryKey: sessionKeys.forComputer("cmp_devbox").lists(),
+      type: "active",
+    });
+    await waitFor(() => expect(result.current?.sessions).toEqual([]));
+    const activeAfterDenial = client
+      .getQueryCache()
+      .findAll({ queryKey: sessionKeys.forComputer("cmp_devbox").lists(), type: "active" });
+    expect(activeAfterDenial.some(q => q.queryKey[7] !== "first-page")).toBe(false);
+
+    // 4. Peer recovers with 200 single first page (no continuation) -> old cursor MUST NOT replay!
+    const requestCountBeforeRecovery = requests.length;
+    peerMode = "recovered_single_page";
+    await client.refetchQueries({
+      queryKey: sessionKeys.forComputer("cmp_devbox").lists(),
+      type: "active",
+    });
+    await waitFor(() =>
+      expect(result.current?.sessions.map(s => s.id)).toEqual(["pin_a_recovered", "pin_b_1"])
+    );
+    const postRecoveryRequests = requests.slice(requestCountBeforeRecovery);
+    expect(postRecoveryRequests.some(r => r.cursor !== undefined)).toBe(false);
+    expect(result.current?.more).toBe(false);
+
+    // 5. Revision change (c7 -> c8) invalidates saved continuation cursors too.
+    peerMode = "rev_c7_paged";
+    await client.refetchQueries({
+      queryKey: sessionKeys.forComputer("cmp_devbox").lists(),
+      type: "active",
+    });
+    await waitFor(() => expect(result.current?.more).toBe(true));
+    act(() => result.current?.catalog?.loadMore());
+    await waitFor(() => expect(result.current?.sessions.map(s => s.id)).toContain("pin_a_c7_2"));
+
+    const requestCountBeforeRevisionBump = requests.length;
+    peerMode = "rev_c8_single";
+    rerender({ revision: "c8" });
+    await waitFor(() =>
+      expect(result.current?.sessions.map(s => s.id)).toEqual(["pin_a_c8_1", "pin_b_1"])
+    );
+    const postRevisionRequests = requests.slice(requestCountBeforeRevisionBump);
+    expect(postRevisionRequests.some(r => r.cursor !== undefined)).toBe(false);
+    expect(requests.filter(r => r.profile === "profile-b").every(r => r.cursor === undefined)).toBe(
+      true
     );
   });
 
