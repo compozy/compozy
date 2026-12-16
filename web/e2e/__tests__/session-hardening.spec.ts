@@ -2086,7 +2086,18 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       await openViewOptions(win1Sidebar);
       const groupByPriorityItem = appPage.getByTestId("session-sidebar-group-by-label-priority");
       await expect(groupByPriorityItem).toBeVisible();
+      const bucketHeadReq = appPage.waitForResponse(response => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/sessions" &&
+          Boolean(url.searchParams.get("label_group_by")) &&
+          !url.searchParams.get("label_bucket") &&
+          url.searchParams.get("limit") === "1" &&
+          response.ok()
+        );
+      });
       await groupByPriorityItem.click();
+      await bucketHeadReq;
       await closeViewOptions(win1Sidebar);
 
       const urgentSection = win1Sidebar.getByTestId(
@@ -2099,6 +2110,10 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       await expect(urgentSection).toBeVisible();
       await expect(normalSection).toBeVisible();
       await expect(noneSection).toBeVisible();
+      // Empty High bucket must stay hidden in List mode using exact server label_buckets.
+      await expect(
+        win1Sidebar.getByTestId(`session-sidebar-label-section-${labelIds.High}`)
+      ).toHaveCount(0);
 
       // Page the missing bucket (No Priority) across both workspaces with real cursor continuation.
       const missingLoadMore = noneSection.getByRole("button", { name: "Load more" });
