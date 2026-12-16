@@ -149,7 +149,7 @@ function SessionsBoardStatusLabelLaneRow({
     columnCounts: activeColumns.map(col => col.count),
     unavailableSpecKeys: unavailableSpecs,
   });
-  const partial = !collapsed && unavailableSpecs.size > 0 && displayCount !== undefined;
+  const partial = unavailableSpecs.size > 0 && displayCount !== undefined;
   const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial);
   const testId = `sessions-board-label-lane-${lane.testIdSuffix}`;
 
@@ -444,7 +444,7 @@ export function SessionsBoardStatusLabelLanes({
             currentSessionId={currentSessionId}
             groupRef={model.groupRef!}
             key={lane.key}
-            labelSources={labelSources}
+            labelSources={model.laneLabelSources}
             labelView={labelView}
             lane={lane}
             laneIndex={rankOffset + index}

@@ -152,6 +152,9 @@ export function boardFilterSpecsForSource(
       continue;
     }
     const sk = sourceCatalogKey(source.key, catalog.profileId);
+    if (bucket && !bucket.labelIdBySource.has(sk)) {
+      continue;
+    }
     const localBucketId = bucket
       ? bucket.isMissing
         ? null

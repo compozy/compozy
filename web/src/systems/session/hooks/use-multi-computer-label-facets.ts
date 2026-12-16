@@ -42,6 +42,8 @@ export interface LabelFacetDeniedEntry {
   profileName: string;
   /** Display name for notices: `"Computer (profile)"` on multi-profile computers, else `"Computer"`. */
   name: string;
+  /** True when the whole computer lost access (`device_revoked` / `remote_scope_denied`). */
+  computerWide?: boolean;
 }
 
 export interface LabelFacetFailureEntry extends LabelFacetDeniedEntry {
@@ -332,7 +334,10 @@ export function useMultiComputerLabelFacets(options: {
               const deniedTargets =
                 catalogs.length > 0 ? catalogs : [{ profileId: "", profileName: "" }];
               for (const catalog of deniedTargets) {
-                const entry = toFacetEntry(source, catalog, deniedTargets.length);
+                const entry: LabelFacetDeniedEntry = {
+                  ...toFacetEntry(source, catalog, deniedTargets.length),
+                  computerWide: true,
+                };
                 unavailableLabelFacetKeys.add(entry.sourceKey);
                 deniedLabelFacets.push(entry);
               }
@@ -424,7 +429,11 @@ export function useMultiComputerLabelFacets(options: {
   const deniedRowTargets =
     active || labelViewActive
       ? deniedLabelFacets
-          .map(entry => `${normalizeComputerId(entry.computerId)}\u0000${entry.profileId}`)
+          .map(entry =>
+            entry.computerWide
+              ? `${normalizeComputerId(entry.computerId)}\u0000${entry.profileId}\u0000computer`
+              : `${normalizeComputerId(entry.computerId)}\u0000${entry.profileId}`
+          )
           .sort()
           .join("\n")
       : "";

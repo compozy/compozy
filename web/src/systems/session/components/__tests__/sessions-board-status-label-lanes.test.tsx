@@ -680,4 +680,465 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
     await user.click(within(alert).getByRole("button", { name: "Restore grouping" }));
     expect(onLabelViewChange).toHaveBeenCalledWith(expect.objectContaining({ groupBy: null }));
   });
+
+  it("Should gate Status column reads on loading, 403-denied, and 503-failed per-profile heads even when rows endpoint is healthy, keep healthy sibling intact, and recover 503 via scoped Retry", async () => {
+    const user = userEvent.setup();
+    const profA = makeLocalCatalog({
+      profileId: "prof-a",
+      profileName: "Prof A",
+      revision: "ca1",
+    });
+    const profB: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-b",
+      profileName: "Prof B",
+      revision: "cb1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const profC: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-c",
+      profileName: "Prof C",
+      revision: "cc1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const remoteDenied = makeLocalCatalog({
+      computerId: REMOTE_ID,
+      computerName: "Omarchy",
+      profileId: "default",
+      profileName: "Default",
+      revision: "r1",
+    });
+    const sources = makeSources([profA, profB, profC, remoteDenied]);
+    const groupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "prof-a",
+      id: "lg-prio",
+    };
+
+    const aHigh = makeCard("sess-a-high", "Prof A High", "working", { profile_name: "prof-a" });
+    const aNone = makeCard("sess-a-none", "Prof A None", "needs_you", { profile_name: "prof-a" });
+    const bNone = makeCard("sess-b-none", "Prof B Secret None", "needs_you", {
+      profile_name: "prof-b",
+    });
+    const cNone = makeCard("sess-c-none", "Prof C Recovered None", "needs_you", {
+      profile_name: "prof-c",
+    });
+    const rHigh = makeCard("sess-r-high", "Remote Secret High", "working", {
+      computerId: REMOTE_ID,
+    });
+    const rNone = makeCard("sess-r-none", "Remote Secret None", "needs_you", {
+      computerId: REMOTE_ID,
+    });
+
+    const headCalls: string[] = [];
+    const columnCalls: Array<{ cid?: string; profile?: string; bucket?: string; column?: string }> =
+      [];
+    const deferredRef: { release: (() => void) | null } = { release: null };
+    let profCHeadMode: "defer503" | "ok" | "deny403" = "defer503";
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      const req = (filters ?? {}) as SessionListFilters;
+      const isHead = req.limit === 1 && !req.board_column;
+      if (isHead) {
+        headCalls.push(`${cid ?? LOCAL_COMPUTER_ID}:${req.profile ?? "unknown"}`);
+        if (cid === REMOTE_ID || req.profile === "prof-b") {
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        if (req.profile === "prof-c") {
+          if (profCHeadMode === "defer503") {
+            await new Promise<void>(resolve => {
+              deferredRef.release = resolve;
+            });
+            throw new Error("503 temporary head failure");
+          }
+          if (profCHeadMode === "deny403") {
+            throw new SessionApiError("Forbidden", 403, undefined, {
+              code: "session_label_forbidden",
+            });
+          }
+          return pageResponse([cNone], {
+            label_catalog_revision: "cc1",
+            label_buckets: undefined,
+            page: { has_more: false, limit: 1, total: 1, unit: "row", working: 0, needs_you: 1 },
+          });
+        }
+        return pageResponse([aHigh], {
+          label_catalog_revision: "ca1",
+          label_buckets: [
+            { label_id: "ll-urgent", total: 0 },
+            { label_id: "ll-high", total: 1 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 1 },
+          ],
+          page: { has_more: false, limit: 1, total: 2, unit: "row", working: 1, needs_you: 1 },
+        });
+      }
+
+      columnCalls.push({
+        cid: cid ?? LOCAL_COMPUTER_ID,
+        profile: req.profile,
+        bucket: req.label_bucket,
+        column: req.board_column?.[0],
+      });
+      // Rows endpoint is HEALTHY 200 for both denied sources (must NEVER be called!).
+      if (cid === REMOTE_ID) {
+        if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
+          return pageResponse([rHigh], { label_catalog_revision: "r1" });
+        }
+        if (req.label_bucket === "none" && req.board_column?.[0] === "needs_you") {
+          return pageResponse([rNone], { label_catalog_revision: "r1" });
+        }
+        return pageResponse([], { label_catalog_revision: "r1" });
+      }
+      if (req.profile === "prof-b") {
+        if (req.board_column?.[0] === "needs_you") {
+          return pageResponse([bNone], { label_catalog_revision: "cb1", label_buckets: undefined });
+        }
+        return pageResponse([], { label_catalog_revision: "cb1", label_buckets: undefined });
+      }
+      if (req.profile === "prof-c") {
+        if (req.board_column?.[0] === "needs_you") {
+          return pageResponse([cNone], { label_catalog_revision: "cc1", label_buckets: undefined });
+        }
+        return pageResponse([], { label_catalog_revision: "cc1", label_buckets: undefined });
+      }
+      if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
+        return pageResponse([aHigh], { label_catalog_revision: "ca1" });
+      }
+      if (req.label_bucket === "none" && req.board_column?.[0] === "needs_you") {
+        return pageResponse([aNone], { label_catalog_revision: "ca1" });
+      }
+      return pageResponse([], { label_catalog_revision: "ca1" });
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Pre-seed cached row pages for denied prof-b & remoteDenied to verify zero cached leakage.
+    client.setQueryData(
+      sessionKeys.forComputer(LOCAL_COMPUTER_ID).catalogPage({
+        exclude_instance_main: true,
+        subagents: "exclude",
+        profile: "prof-b",
+        all_workspaces: true,
+        board_column: ["needs_you"],
+        label_catalog_revision: "cb1",
+        label_view: "rows",
+        limit: 50,
+        skip_total: false,
+      }),
+      pageResponse([bNone], { label_catalog_revision: "cb1", label_buckets: undefined })
+    );
+    client.setQueryData(
+      sessionKeys.forComputer(REMOTE_ID).catalogPage({
+        exclude_instance_main: true,
+        subagents: "exclude",
+        profile: "default",
+        all_workspaces: true,
+        board_column: ["working"],
+        label_group_by: "lg-prio",
+        label_bucket: "ll-high",
+        label_catalog_revision: "r1",
+        label_view: "rows",
+        limit: 50,
+        skip_total: false,
+      }),
+      pageResponse([rHigh], { label_catalog_revision: "r1" })
+    );
+
+    render(
+      <QueryClientProvider client={client}>
+        <SessionsBoard
+          board={makeBoardModel({
+            hasRemoteComputers: true,
+            writableComputers: new Set([LOCAL_COMPUTER_ID, REMOTE_ID]),
+            labelSources: sources,
+          })}
+          labelBoard={{
+            scope: { kind: "all" },
+            lens: { all_profiles: true },
+            labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: groupRef },
+            labelSources: sources,
+            onLabelViewChange: vi.fn(),
+            onToggleFold: vi.fn(),
+          }}
+          onOpen={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    // 1. While prof-c head is loading: prof-a renders, ZERO column reads for prof-b (403), remote (403), or prof-c (loading)!
+    await waitFor(() => expect(deferredRef.release).not.toBeNull());
+    const highLane = await screen.findByTestId("sessions-board-label-lane-ll-high");
+    const noneLane = await screen.findByTestId("sessions-board-label-lane-none");
+    await within(highLane).findByTestId("session-board-card-sess-a-high");
+    await within(noneLane).findByTestId("session-board-card-sess-a-none");
+    expect(columnCalls.some(c => c.profile === "prof-b")).toBe(false);
+    expect(columnCalls.some(c => c.profile === "prof-c")).toBe(false);
+    expect(columnCalls.some(c => c.cid === REMOTE_ID)).toBe(false);
+    expect(screen.queryByTestId("session-board-card-sess-b-none")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-board-card-sess-r-high")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-board-card-sess-r-none")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sessions-board-label-lane-ll-high-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("sessions-board-label-lane-none-count")).toHaveTextContent("1");
+
+    // 2. Release prof-c head -> settles as 503. Denied notice lists Prof B & Omarchy, error + Retry lists Prof C.
+    deferredRef.release?.();
+    const retryBtn = await screen.findByTestId("board-label-lanes-retry");
+    expect(screen.getByTestId("board-label-lanes-error")).toHaveTextContent(/Prof C/i);
+    expect(screen.getByTestId("board-label-lanes-denied")).toHaveTextContent(/Prof B/i);
+    expect(screen.getByTestId("board-label-lanes-denied")).toHaveTextContent(/Omarchy/i);
+    expect(columnCalls.some(c => c.profile === "prof-b")).toBe(false);
+    expect(columnCalls.some(c => c.profile === "prof-c")).toBe(false);
+    expect(columnCalls.some(c => c.cid === REMOTE_ID)).toBe(false);
+
+    // 3. Scoped Retry refetches ONLY prof-c (never prof-a, prof-b, or denied remote) and restores prof-c cleanly.
+    const headCallsBeforeRetry = headCalls.length;
+    profCHeadMode = "ok";
+    await user.click(retryBtn);
+    await within(noneLane).findByTestId("session-board-card-sess-c-none");
+    await waitFor(() =>
+      expect(screen.getByTestId("sessions-board-label-lane-none-count")).toHaveTextContent("2")
+    );
+    expect(headCalls.slice(headCallsBeforeRetry)).toEqual([`${LOCAL_COMPUTER_ID}:prof-c`]);
+    expect(columnCalls.some(c => c.profile === "prof-b")).toBe(false);
+    expect(columnCalls.some(c => c.cid === REMOTE_ID)).toBe(false);
+
+    // 4. Subsequent 403 on prof-c head immediately hides prof-c's card & count with zero new prof-c column reads.
+    const cColumnCallsBeforeDeny = columnCalls.filter(c => c.profile === "prof-c").length;
+    profCHeadMode = "deny403";
+    await client.invalidateQueries({
+      predicate: q =>
+        JSON.stringify(q.queryKey).includes('"profile":"prof-c"') &&
+        JSON.stringify(q.queryKey).includes('"limit":1'),
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId("session-board-card-sess-c-none")).not.toBeInTheDocument();
+      expect(screen.getByTestId("sessions-board-label-lane-none-count")).toHaveTextContent("1");
+      expect(screen.getByTestId("board-label-lanes-denied")).toHaveTextContent(/Prof C/i);
+    });
+    expect(columnCalls.filter(c => c.profile === "prof-c").length).toBe(cColumnCallsBeforeDeny);
+  });
+
+  it("Should preserve per-column continuation 403 denial and partial counts across folding another lane or folding/unfolding the same lane until authoritative head recovery", async () => {
+    const user = userEvent.setup();
+    const localCat = makeLocalCatalog({ revision: "ca1" });
+    const remoteCat = makeLocalCatalog({
+      computerId: REMOTE_ID,
+      computerName: "Omarchy",
+      profileId: "default",
+      profileName: "Default",
+      revision: "cb1",
+    });
+    const sources = makeSources([localCat, remoteCat]);
+
+    const aHigh = makeCard("sess-a-h1", "Local High", "working", {
+      updated_at: "2026-12-15T12:00:00Z",
+    });
+    const aNone = makeCard("sess-a-n1", "Local None", "needs_you", {
+      updated_at: "2026-12-15T12:00:00Z",
+    });
+    const bHigh1 = makeCard("sess-b-h1", "Remote High Page 1", "working", {
+      computerId: REMOTE_ID,
+      updated_at: "2026-12-15T11:00:00Z",
+    });
+    const bHigh2 = makeCard("sess-b-h2", "Remote High Page 2", "working", {
+      computerId: REMOTE_ID,
+      updated_at: "2026-12-15T10:00:00Z",
+    });
+
+    const bWorkingPage1Json = JSON.stringify(
+      pageResponse([bHigh1], {
+        label_catalog_revision: "cb1",
+        page: {
+          has_more: true,
+          next_cursor: "cur-b-high-2",
+          limit: 50,
+          total: 2,
+          unit: "row",
+          working: 2,
+          needs_you: 0,
+        },
+      })
+    );
+
+    let totalColumnRequests = 0;
+    let bPage2Requests = 0;
+    let bPage2Mode: "deny403" | "ok" = "deny403";
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      const isRemote = cid === REMOTE_ID;
+      if (req.limit === 1 && !req.board_column) {
+        if (!isRemote) {
+          return pageResponse([aHigh], {
+            label_catalog_revision: "ca1",
+            label_buckets: [
+              { label_id: "ll-urgent", total: 0 },
+              { label_id: "ll-high", total: 1 },
+              { label_id: "ll-normal", total: 0 },
+              { label_id: null, total: 1 },
+            ],
+            page: { has_more: false, limit: 1, total: 2, unit: "row", working: 1, needs_you: 1 },
+          });
+        }
+        return pageResponse([bHigh1], {
+          label_catalog_revision: "cb1",
+          label_buckets: [
+            { label_id: "ll-urgent", total: 0 },
+            { label_id: "ll-high", total: 2 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 2, unit: "row", working: 2, needs_you: 0 },
+        });
+      }
+
+      totalColumnRequests += 1;
+      if (isRemote && req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
+        if (req.cursor === "cur-b-high-2") {
+          bPage2Requests += 1;
+          if (bPage2Mode === "deny403") {
+            throw new SessionApiError("Forbidden", 403, undefined, {
+              code: "session_label_forbidden",
+            });
+          }
+          return pageResponse([bHigh2], {
+            label_catalog_revision: "cb1",
+            page: { has_more: false, limit: 50, total: 2, unit: "row", working: 2, needs_you: 0 },
+          });
+        }
+        return JSON.parse(bWorkingPage1Json);
+      }
+      if (!isRemote && req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
+        return pageResponse([aHigh], { label_catalog_revision: "ca1" });
+      }
+      if (!isRemote && req.label_bucket === "none" && req.board_column?.[0] === "needs_you") {
+        return pageResponse([aNone], { label_catalog_revision: "ca1" });
+      }
+      return pageResponse([], {
+        label_catalog_revision: isRemote ? "cb1" : "ca1",
+      });
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderWithFolds = (folds: Record<string, boolean>) => (
+      <QueryClientProvider client={client}>
+        <SessionsBoard
+          board={makeBoardModel({
+            hasRemoteComputers: true,
+            writableComputers: new Set([LOCAL_COMPUTER_ID, REMOTE_ID]),
+            labelSources: sources,
+          })}
+          labelBoard={{
+            scope: { kind: "all" },
+            lens: { profile: "default" },
+            labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: GROUP_REF, folds },
+            labelSources: sources,
+            onLabelViewChange: vi.fn(),
+            onToggleFold: vi.fn(),
+          }}
+          onOpen={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderWithFolds({}));
+
+    const highLane = await screen.findByTestId("sessions-board-label-lane-high");
+    await within(highLane).findByTestId("session-board-card-sess-a-h1");
+    await within(highLane).findByTestId("session-board-card-sess-b-h1");
+    await waitFor(() =>
+      expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("3")
+    );
+
+    // 1. Trigger page-2 403 on remote in High -> Working: hides remote, drops count 3 -> 1 (partial), NO Retry, unmounts cursor.
+    await user.click(within(highLane).getByRole("button", { name: /Load more/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("sessions-board-label-lane-high-denied")).toHaveTextContent(
+        /Omarchy/i
+      );
+      expect(
+        within(highLane).queryByTestId("session-board-card-sess-b-h1")
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("1");
+      expect(screen.getByTestId("sessions-board-label-lane-high-header")).toHaveAttribute(
+        "aria-label",
+        "High, 1 (partial)"
+      );
+      expect(within(highLane).queryByRole("button", { name: /^Retry$/i })).not.toBeInTheDocument();
+    });
+    expect(bPage2Requests).toBe(1);
+    const cursorQueries = client
+      .getQueryCache()
+      .getAll()
+      .filter(q => JSON.stringify(q.queryKey).includes("cur-b-high-2"));
+    expect(cursorQueries.every(q => q.getObserversCount() === 0)).toBe(true);
+
+    // 2. Folding ANOTHER lane (No Priority) must NOT reset High's denial or partial count!
+    const noneFoldKey = sessionLabelFoldKey("board-lane", GROUP_REF, null);
+    rerender(renderWithFolds({ [noneFoldKey]: true }));
+    expect(within(highLane).queryByTestId("session-board-card-sess-b-h1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("sessions-board-label-lane-high-header")).toHaveAttribute(
+      "aria-label",
+      "High, 1 (partial)"
+    );
+    expect(bPage2Requests).toBe(1);
+
+    // 3. Folding High itself preserves partial accessible count (1) & (partial) aria-label with ZERO fetches!
+    const highFoldKey = sessionLabelFoldKey(
+      "board-lane",
+      GROUP_REF,
+      `${LOCAL_COMPUTER_ID}:default:ll-high`
+    );
+    const colReqsBeforeFold = totalColumnRequests;
+    rerender(renderWithFolds({ [noneFoldKey]: true, [highFoldKey]: true }));
+    expect(totalColumnRequests).toBe(colReqsBeforeFold);
+    expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("sessions-board-label-lane-high-header")).toHaveAttribute(
+      "aria-label",
+      "High, 1 (partial)"
+    );
+
+    // 4. Manual setQueryData while folded + unfolding High keeps remote gated with ZERO cursor replay!
+    const bWorkingHeadQuery = client
+      .getQueryCache()
+      .getAll()
+      .find(
+        q =>
+          JSON.stringify(q.queryKey).includes(REMOTE_ID) &&
+          JSON.stringify(q.queryKey).includes('"working"') &&
+          !JSON.stringify(q.queryKey).includes("cur-b-high-2")
+      );
+    expect(bWorkingHeadQuery).toBeDefined();
+    client.setQueryData(bWorkingHeadQuery!.queryKey, JSON.parse(bWorkingPage1Json));
+    expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("1");
+
+    rerender(renderWithFolds({ [noneFoldKey]: true }));
+    expect(within(highLane).queryByTestId("session-board-card-sess-b-h1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("1");
+    expect(bPage2Requests).toBe(1);
+
+    // 5. Same-revision reauthorization + genuine network head refetch restores page 1 only and re-enables Load more.
+    bPage2Mode = "ok";
+    await client.invalidateQueries({ queryKey: bWorkingHeadQuery!.queryKey });
+    await within(highLane).findByTestId("session-board-card-sess-b-h1");
+    await waitFor(() => {
+      expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("3");
+      expect(screen.queryByTestId("sessions-board-label-lane-high-denied")).not.toBeInTheDocument();
+    });
+    expect(bPage2Requests).toBe(1);
+
+    await user.click(within(highLane).getByRole("button", { name: /Load more/i }));
+    await within(highLane).findByTestId("session-board-card-sess-b-h2");
+    expect(bPage2Requests).toBe(2);
+  });
 });
