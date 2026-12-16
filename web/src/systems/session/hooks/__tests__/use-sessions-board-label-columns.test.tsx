@@ -8,7 +8,7 @@
 //            or goes offline (preventing resurrection on reconnect while keeping partial-create retry).
 // Owning layer: hook + component consumer (systems/session/hooks & components/session-board)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1508,5 +1508,243 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
         screen.queryByText("Create High on peer-box and move this session?")
       ).not.toBeInTheDocument();
     });
+  });
+
+  it("Should cancel an active drag and block direct set and clear PATCHes when the source column bucket returns 403 while keeping healthy owners writable", async () => {
+    const localWithNormal: SessionLabelSourceCatalog = {
+      ...LOCAL_DEFAULT_PRIO,
+      labels: [
+        ...LOCAL_DEFAULT_PRIO.labels,
+        {
+          id: "ll-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "lg-prio",
+          position: 2,
+          archived: false,
+        },
+      ],
+    };
+    const peerWithAllThree: SessionLabelSourceCatalog = {
+      ...PEER_WORK_PRIO,
+      labels: [
+        ...PEER_WORK_PRIO.labels,
+        {
+          id: "pw-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "pw-prio",
+          position: 2,
+          archived: false,
+        },
+      ],
+    };
+
+    const peerNormalCard = {
+      ...primarySessionFixture,
+      id: "sess-peer-drag",
+      name: "Peer Drag Session",
+      computerId: "cmp_peer",
+      profile_name: "work",
+      label_root_id: "sess-peer-drag",
+      label_revision: "r2",
+      session_labels: [peerWithAllThree.labels[2]!],
+    };
+    const localNormalCard = {
+      ...primarySessionFixture,
+      id: "sess-local-drag",
+      name: "Local Healthy Session",
+      computerId: LOCAL_COMPUTER_ID,
+      profile_name: "default",
+      label_root_id: "sess-local-drag",
+      label_revision: "r1",
+      session_labels: [localWithNormal.labels[2]!],
+    };
+
+    let peerNormalDenied = false;
+    const forbiddenError = () =>
+      Object.assign(new Error("Access denied"), { status: 403, code: "forbidden" });
+    const peerBuckets = [
+      { label_id: "pw-high", total: 0 },
+      { label_id: "pw-urgent", total: 0 },
+      { label_id: "pw-normal", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const localBuckets = [
+      { label_id: "ll-urgent", total: 0 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: "ll-normal", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionsQuery;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === "cmp_peer") {
+        // Bucketless head summary stays 200 throughout.
+        if (!req.label_bucket && !req.unlabeled) {
+          return makePage([], {
+            label_catalog_revision: "c5",
+            label_buckets: peerBuckets,
+            page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+          });
+        }
+        if (req.label_bucket === "pw-normal") {
+          if (peerNormalDenied) throw forbiddenError();
+          return makePage([peerNormalCard], {
+            label_catalog_revision: "c5",
+            label_buckets: peerBuckets,
+            page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+          });
+        }
+        return makePage([], {
+          label_catalog_revision: "c5",
+          label_buckets: peerBuckets,
+          page: { has_more: false, limit: 50, total: 0, working: 0, needs_you: 0 },
+        });
+      }
+      if (!req.label_bucket && !req.unlabeled) {
+        return makePage([], {
+          label_catalog_revision: "c3",
+          label_buckets: localBuckets,
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.label_bucket === "ll-normal") {
+        return makePage([localNormalCard], {
+          label_catalog_revision: "c3",
+          label_buckets: localBuckets,
+          page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([], {
+        label_catalog_revision: "c3",
+        label_buckets: localBuckets,
+        page: { has_more: false, limit: 50, total: 0, working: 0, needs_you: 0 },
+      });
+    });
+
+    const patchCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "PATCH" && url.includes("/labels")) {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          patchCalls.push({ url, body });
+          return jsonResponse({
+            root_id: url.includes("sess-local-drag") ? "sess-local-drag" : "sess-peer-drag",
+            revision: "r3",
+            catalog_revision: "c3",
+            label_ids: ["ll-high"],
+          });
+        }
+        if (method === "GET" && url.includes("/api/profiles")) {
+          return jsonResponse([]);
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const labelSources = makeLabelSources([localWithNormal, peerWithAllThree]);
+    const dragTransfer = () => ({ effectAllowed: "move", setData: vi.fn() });
+
+    render(
+      <QueryClientProvider client={client}>
+        <SessionsBoardLabelColumns
+          scope={{ kind: "all" }}
+          lens={{ profile: "default" }}
+          computerId={LOCAL_COMPUTER_ID}
+          together
+          labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: LOCAL_GROUP_REF }}
+          labelSources={labelSources}
+          onLabelViewChange={vi.fn()}
+          onToggleFold={vi.fn()}
+          workspaceNameOf={() => "storefront"}
+          onOpen={vi.fn()}
+          offline={false}
+          canOperate
+        />
+      </QueryClientProvider>
+    );
+
+    const startDrag = async (sessionId: string) => {
+      const card = await screen.findByTestId(`session-board-card-${sessionId}`);
+      const draggable = card.closest('[draggable="true"]');
+      expect(draggable).not.toBeNull();
+      fireEvent.dragStart(draggable!, { dataTransfer: dragTransfer() });
+    };
+
+    // 1. Start dragging peer Normal card -> source Normal bucket returns 403 while catalog & summary
+    // stay 200 -> drag is cancelled, dragOver/drop on existing High column sends 0 PATCH.
+    await startDrag("sess-peer-drag");
+    const highCol = screen.getByTestId("board-label-column-ll-high");
+    fireEvent.dragOver(highCol);
+    expect(screen.getByTestId("board-label-drop-hint-ll-high")).toBeInTheDocument();
+
+    peerNormalDenied = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-column-denied-ll-normal")).toHaveTextContent(
+        "Access denied for peer-box."
+      );
+      expect(screen.queryByTestId("board-label-drop-hint-ll-high")).not.toBeInTheDocument();
+    });
+
+    fireEvent.dragOver(highCol);
+    expect(screen.queryByTestId("board-label-drop-hint-ll-high")).not.toBeInTheDocument();
+    fireEvent.drop(highCol);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(patchCalls).toHaveLength(0);
+
+    // 2. Reauthorize Normal, start a fresh drag -> 403 again -> dragOver/drop on No Priority
+    // (clear) also sends 0 PATCH.
+    peerNormalDenied = false;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    await startDrag("sess-peer-drag");
+    const noneCol = screen.getByTestId("board-label-column-none");
+    fireEvent.dragOver(noneCol);
+    expect(screen.getByTestId("board-label-drop-hint-none")).toBeInTheDocument();
+
+    peerNormalDenied = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-column-denied-ll-normal")).toHaveTextContent(
+        "Access denied for peer-box."
+      );
+      expect(screen.queryByTestId("board-label-drop-hint-none")).not.toBeInTheDocument();
+    });
+
+    fireEvent.dragOver(noneCol);
+    fireEvent.drop(noneCol);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(patchCalls).toHaveLength(0);
+
+    // 3. While peer Normal remains 403, the healthy local owner in the same Normal column still
+    // drags and drops to High cleanly (1 PATCH for sess-local-drag).
+    await startDrag("sess-local-drag");
+    fireEvent.dragOver(highCol);
+    expect(screen.getByTestId("board-label-drop-hint-ll-high")).toBeInTheDocument();
+    fireEvent.drop(highCol);
+
+    await waitFor(() => {
+      expect(patchCalls).toHaveLength(1);
+    });
+    expect(patchCalls[0]?.url).toContain("/sessions/sess-local-drag/labels");
+    expect(patchCalls[0]?.body).toMatchObject({ add: ["ll-high"] });
   });
 });

@@ -201,14 +201,7 @@ export function isRemoteCreateWorkspaceInScope(options: {
   return targetWorkspace === scope.workspaceId;
 }
 
-/**
- * Verifies live authorization, workspace scope membership, and online availability for the owner
- * targeted by a Kanban `Create and move` confirmation dialog (initial, retry, and async steps).
- */
-export function isRemoteCreateOwnerAccessible(options: {
-  plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
-  workspaceId: string;
-  sourceColumnKey?: string;
+export interface BoardOwnerSourceAccessContext {
   scope: DataScope | null;
   matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
   labelSources: SessionLabelSourcesModel;
@@ -217,43 +210,55 @@ export function isRemoteCreateOwnerAccessible(options: {
   deniedSourcesByColumn?: ReadonlyMap<string, ReadonlySet<string>>;
   offline: boolean;
   canOperate: boolean;
-}): boolean {
-  const {
-    plan,
-    workspaceId,
-    sourceColumnKey,
-    scope,
-    matchedWorkspaceIdsByComputer,
-    labelSources,
-    activeSources,
-    headStatusBySource,
-    deniedSourcesByColumn,
-    offline,
-    canOperate,
-  } = options;
-  if (offline || !canOperate) return false;
+}
+
+/**
+ * Verifies live authorization, workspace scope membership, online availability, and source-column
+ * access for a Kanban label-column write (direct set/clear, drag-and-drop, or `Create and move`).
+ */
+export function isBoardOwnerSourceAccessible(
+  options: BoardOwnerSourceAccessContext & {
+    computerId: ComputerId;
+    profileId: string;
+    workspaceId: string;
+    sourceColumnKey?: string;
+  }
+): boolean {
+  if (options.offline || !options.canOperate) return false;
+  if (!isRemoteCreateWorkspaceInScope(options)) return false;
+  const ownerSk = sourceCatalogKey(options.computerId, options.profileId);
+  const catalog = options.labelSources.bySourceKey.get(ownerSk);
+  if (!catalog || catalog.status !== "ok" || catalog.canManage === false) return false;
   if (
-    !isRemoteCreateWorkspaceInScope({
-      computerId: plan.computerId,
-      workspaceId,
-      scope,
-      matchedWorkspaceIdsByComputer,
-    })
+    !options.activeSources.some(src => sourceCatalogKey(src.computerId, src.profileId) === ownerSk)
   ) {
     return false;
   }
-  const ownerSk = sourceCatalogKey(plan.computerId, plan.profileId);
-  const catalog = labelSources.bySourceKey.get(ownerSk);
-  if (!catalog || catalog.status !== "ok" || catalog.canManage === false) return false;
-  if (!activeSources.some(src => sourceCatalogKey(src.computerId, src.profileId) === ownerSk)) {
-    return false;
-  }
-  const head = headStatusBySource.get(ownerSk);
+  const head = options.headStatusBySource.get(ownerSk);
   if (head?.denied || head?.error) return false;
-  if (sourceColumnKey && deniedSourcesByColumn?.get(sourceColumnKey)?.has(ownerSk)) {
-    return false;
+  return !(
+    options.sourceColumnKey &&
+    options.deniedSourcesByColumn?.get(options.sourceColumnKey)?.has(ownerSk)
+  );
+}
+
+/**
+ * Verifies live authorization, workspace scope membership, and online availability for the owner
+ * targeted by a Kanban `Create and move` confirmation dialog (initial, retry, and async steps).
+ */
+export function isRemoteCreateOwnerAccessible(
+  options: BoardOwnerSourceAccessContext & {
+    plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
+    workspaceId: string;
+    sourceColumnKey?: string;
   }
-  return true;
+): boolean {
+  const { plan, ...rest } = options;
+  return isBoardOwnerSourceAccessible({
+    ...rest,
+    computerId: plan.computerId,
+    profileId: plan.profileId,
+  });
 }
 
 /**

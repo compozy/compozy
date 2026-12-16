@@ -28,12 +28,13 @@ const SessionManualUnplacedPosition = -1
 
 // SessionCatalogPosition is the stable keyset anchor used by bounded catalog reads.
 type SessionCatalogPosition struct {
-	LabelTuple    string               `json:"label_tuple,omitempty"`
-	LabelAnchor   string               `json:"label_anchor,omitempty"`
-	LabelVersion  string               `json:"label_version,omitempty"`
-	LabelKey      *SessionLabelSortKey `json:"label_key,omitempty"`
-	Name          *string              `json:"name,omitzero"`
-	NavigatorBand *int                 `json:"navigator_band,omitzero"`
+	LabelDisplaced []string             `json:"label_displaced,omitempty"`
+	LabelTuple     string               `json:"label_tuple,omitempty"`
+	LabelAnchor    string               `json:"label_anchor,omitempty"`
+	LabelVersion   string               `json:"label_version,omitempty"`
+	LabelKey       *SessionLabelSortKey `json:"label_key,omitempty"`
+	Name           *string              `json:"name,omitzero"`
+	NavigatorBand  *int                 `json:"navigator_band,omitzero"`
 	// ManualFolderRank and ManualPosition anchor the manual sort; see
 	// SessionManualRootRank for sessions outside any folder.
 	ManualFolderRank *int `json:"manual_folder_rank,omitzero"`

@@ -4,7 +4,6 @@ import { useIsFetching, useQueryClient, type QueryClient } from "@tanstack/react
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { useSessionRootLabelsMutation } from "./use-session-label-catalog";
-import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import { sessionKeys } from "../lib/query-keys";
 import type {
   BoardLabelDropPlan,
@@ -18,12 +17,37 @@ import {
   updateDeniedSourcesByColumn,
   type BoardOwnerUiState,
 } from "../lib/session-board-label-query";
-import { sourceCatalogKey, type SharedLabelFacet } from "../lib/session-labels-model";
+import type { SharedLabelFacet } from "../lib/session-labels-model";
 import type { SessionLabelSourceCatalog } from "../lib/session-labels-types";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 
 const EMPTY_DENIED_SOURCES_BY_COLUMN: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+
+export function clearInvalidatedBoardOwnerUi(
+  prev: BoardOwnerUiState,
+  ownerKey: string,
+  clearRemote: boolean,
+  clearDrag: boolean,
+  invalidatedCardId: string | undefined
+): BoardOwnerUiState {
+  if (prev.ownerKey !== ownerKey) return prev;
+  const nextRemote = clearRemote && prev.remoteCreate !== null;
+  const nextDrag = clearDrag && prev.draggingCard !== null;
+  if (!nextRemote && !nextDrag) return prev;
+  return {
+    ...prev,
+    ...(nextRemote
+      ? {
+          remoteCreate: null,
+          pendingCardId: prev.pendingCardId === invalidatedCardId ? null : prev.pendingCardId,
+        }
+      : {}),
+    ...(nextDrag
+      ? { draggingCard: null, draggingSourceColumnKey: null, hoverColumnKey: null }
+      : {}),
+  };
+}
 
 export function useBoardLabelDeniedPanes(ownerKey: string) {
   const [deniedPaneState, setDeniedPaneState] = useState<{
@@ -104,7 +128,7 @@ export async function runDirectBoardLabelMove(options: {
   targetColumn?: SessionBoardLabelColumnIdentity;
   normalizedComputer: ComputerId;
   activeSources: readonly SessionLabelSourceCatalog[];
-  labelSources: SessionLabelSourcesModel;
+  isSourceAccessible: boolean;
   facet: SharedLabelFacet | undefined;
   columns: readonly SessionBoardLabelColumnIdentity[];
   mutations: ReturnType<typeof useSessionRootLabelsMutation>;
@@ -130,7 +154,7 @@ export async function runDirectBoardLabelMove(options: {
     targetColumn,
     normalizedComputer,
     activeSources,
-    labelSources,
+    isSourceAccessible,
     facet,
     columns,
     mutations,
@@ -144,15 +168,7 @@ export async function runDirectBoardLabelMove(options: {
   } = options;
   const cardComputer = sessionComputerOf(card, normalizedComputer);
   const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
-  const cardSk = cardProfile ? sourceCatalogKey(cardComputer, cardProfile) : "";
-  const cardCatalog = cardSk ? labelSources.bySourceKey.get(cardSk) : undefined;
-  const isAuthorizedOwner =
-    Boolean(cardProfile) &&
-    Boolean(cardCatalog) &&
-    cardCatalog!.status === "ok" &&
-    cardCatalog!.canManage !== false &&
-    activeSources.some(src => sourceCatalogKey(src.computerId, src.profileId) === cardSk);
-  if (!cardProfile || !isAuthorizedOwner) {
+  if (!cardProfile || !isSourceAccessible) {
     setBoardNotice({ tone: "error", text: "Cannot update labels for this session owner." });
     return;
   }
