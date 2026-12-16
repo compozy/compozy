@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 )
@@ -164,13 +165,23 @@ func upgradeBootSessionDatabase(
 	identityRefused := errors.Is(err, sessiondb.ErrSessionDBOwnerMismatch) ||
 		errors.Is(err, sessiondb.ErrSessionDBOwnerMissing) ||
 		errors.Is(err, sessiondb.ErrSessionDBFamilyChanged)
-	if identityRefused &&
+	corrupt := errors.Is(err, store.ErrSQLiteCorrupt)
+	if (identityRefused || corrupt) &&
 		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-		state.logger.WarnContext(ctx, "daemon: retained session database refused",
-			"session_id", info.ID,
-			"workspace_id", info.WorkspaceID,
-			"error", err,
-		)
+		if corrupt {
+			state.logger.WarnContext(ctx, "daemon: session database corrupt; retained for diagnosis",
+				"session_id", info.ID,
+				"workspace_id", info.WorkspaceID,
+				"reason", "session_database_corrupt",
+				"error", err,
+			)
+		} else {
+			state.logger.WarnContext(ctx, "daemon: retained session database refused",
+				"session_id", info.ID,
+				"workspace_id", info.WorkspaceID,
+				"error", err,
+			)
+		}
 		return bootSessionUpgradeRefused, nil
 	}
 	return bootSessionUpgradeSkipped, fmt.Errorf("daemon: upgrade retained session database %q: %w", info.ID, err)

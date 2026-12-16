@@ -255,7 +255,7 @@ func (o *Observer) activeSnapshot(ctx context.Context) (int, int, []SessionActiv
 		liveIDs := make(map[string]struct{}, len(list))
 		var activities []SessionActivityHealth
 		for _, info := range list {
-			if info == nil || info.State == session.StateStopped {
+			if info == nil || session.IsTerminalState(info.State) {
 				continue
 			}
 			count++

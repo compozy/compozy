@@ -100,6 +100,12 @@ func sessionHealthStatusForInfo(info *Info) heartbeat.SessionHealthStatus {
 	if info.State == StateStopped {
 		return heartbeat.SessionHealthDead
 	}
+	if info.State == StateOrphaned {
+		// An orphaned row keeps the liveness fields it had, including a stall
+		// it detected before its directory was gone. The stall describes a
+		// process that no longer runs, so the row reads as unknown.
+		return heartbeat.SessionHealthUnknown
+	}
 	if info.Liveness != nil &&
 		strings.TrimSpace(info.Liveness.StallState) == store.SessionStallStateDetected {
 		return heartbeat.SessionHealthDegraded

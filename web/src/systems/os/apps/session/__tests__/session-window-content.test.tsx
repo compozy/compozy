@@ -460,6 +460,40 @@ describe("SessionWindowContent", () => {
     expect(mocks.controls.handleStop).not.toHaveBeenCalled();
   });
 
+  // Invariant: the daemon's findings about the session reach the operator in
+  // the daemon's own words. An orphaned row carries `session_directory_missing`
+  // ("Session folder is missing"), and the window shows that finding instead of
+  // leaving the operator with a bare "Stopped" badge.
+  it("Should show the daemon's session diagnostics in the window's notice slot", async () => {
+    const orphaned = {
+      ...deadSession,
+      diagnostics: [
+        {
+          id: "session_directory_missing:sess-orphan",
+          code: "session_directory_missing",
+          severity: "warn",
+          category: "session",
+          title: "Session folder is missing",
+          message:
+            "The session record exists but its folder is gone. You can inspect or remove the session.",
+          data_freshness: "live",
+        },
+      ],
+      id: "sess-orphan",
+      state: "orphaned",
+    } satisfies SessionPayload;
+
+    render(renderContent(orphaned));
+
+    expect(await screen.findByText("Session folder is missing")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The session record exists but its folder is gone. You can inspect or remove the session."
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("session-diagnostics")).toBeInTheDocument();
+  });
+
   it("Should lay the rail beside the session in a window but never in the board drawer", async () => {
     const { unmount } = render(renderContent(quietSession));
     expect(await screen.findByTestId("session-rail-layout")).toBeInTheDocument();

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -56,6 +57,9 @@ func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions
 		}
 	}
 	if err := h.registerSessionMetadataDoctorProbe(registry); err != nil {
+		return contract.DoctorPayload{}, err
+	}
+	if err := h.registerOrphanedSessionsProbe(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}
 	if h.DeadEntities != nil && h.Workspaces != nil {
@@ -156,6 +160,28 @@ func (h *BaseHandlers) adapterStartupDiagnostics(ctx context.Context,
 func (h *BaseHandlers) registerSessionMetadataDoctorProbe(registry *doctor.Registry) error {
 	if source, ok := h.Sessions.(doctor.SessionMetadataHealthSource); ok {
 		return registry.Register(&doctor.SessionMetadataProbe{Source: source})
+	}
+	return nil
+}
+
+// registerOrphanedSessionsProbe registers the retained-orphaned-rows probe. A
+// registration failure names the probe, so a doctor failure says which probe
+// could not be registered.
+func (h *BaseHandlers) registerOrphanedSessionsProbe(registry *doctor.Registry) error {
+	source, ok := h.Sessions.(doctor.OrphanedSessionSource)
+	if !ok {
+		return nil
+	}
+	return registerOrphanedSessionsProbe(registry, source)
+}
+
+func registerOrphanedSessionsProbe(registry *doctor.Registry, source doctor.OrphanedSessionSource) error {
+	if err := registry.Register(&doctor.OrphanedSessionsProbe{Source: source}); err != nil {
+		return fmt.Errorf(
+			"api: register %s doctor probe: %w",
+			doctor.OrphanedSessionsProbeID,
+			err,
+		)
 	}
 	return nil
 }

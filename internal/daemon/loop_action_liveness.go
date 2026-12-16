@@ -175,6 +175,11 @@ func (r *loopActionRuntime) refreshActionProgress(
 	if info == nil {
 		return false, nil
 	}
+	// A terminal session cannot produce new activity evidence. Reporting progress
+	// from a residual row would keep the Loop node alive forever.
+	if session.IsTerminalState(info.State) {
+		return false, nil
+	}
 	if info.Liveness == nil {
 		return true, nil
 	}

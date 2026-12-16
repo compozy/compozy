@@ -70,7 +70,7 @@ func (h *BaseHandlers) pollSessionStreamTick(
 		})
 		return afterSequence, info, true
 	}
-	if latest != nil && latest.State == session.StateStopped {
+	if latest != nil && session.IsTerminalState(latest.State) {
 		h.logSSEWriteFailure("session_stopped", h.writeSessionStoppedEvent(writer, latest))
 		return afterSequence, latest, true
 	}

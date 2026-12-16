@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/gin-gonic/gin"
 )
 
@@ -48,6 +49,9 @@ func (h *BaseHandlers) GetSessionByID(c *gin.Context) {
 	if err != nil {
 		h.respondError(c, StatusForHeartbeatError(err), err)
 		return
+	}
+	if info.State == session.StateOrphaned {
+		payload.Diagnostics = append(payload.Diagnostics, SessionDirectoryMissingDiagnostics(info.ID)...)
 	}
 	h.withSessionWorkingDir(c.Request.Context(), &payload)
 	if err := h.withSessionFolder(c.Request.Context(), &payload); err != nil {

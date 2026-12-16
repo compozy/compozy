@@ -357,6 +357,11 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 		WorkspaceID: item.workspaceID, ProfileID: item.profileID, SessionID: mon.SessionID, Kind: mon.Kind,
 		Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until, Pattern: mon.Pattern,
 		Targets: mon.TargetSessionIDs, States: mon.States,
+		// The stored scopes own the targets the monitor was authorized to read.
+		// A recovered watch without them keeps every foreign target unknown, so a
+		// target that became an orphaned row while the daemon was down would wait
+		// for its deadline instead of reading as gone.
+		TargetScopes: mon.TargetScopes,
 	}
 	var watch Watch
 	switch mon.Kind {

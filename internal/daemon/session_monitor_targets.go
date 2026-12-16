@@ -79,7 +79,15 @@ func readMonitorTarget(
 			// A Loop wait has no stored target ownership, so it stays inside its run's workspace and
 			// profile: a foreign state could settle the wait and reveal work this scope cannot read.
 			// Report it unknown so it never satisfies a condition and the authored expiry decides.
+			// This guard runs before the orphaned-state guard, so a target outside the scope
+			// discloses nothing at all, not even that its directory is gone.
 			status.State = monitorpkg.TargetStateUnknown
+			return status
+		}
+		if info.State == session.StateOrphaned {
+			// An orphaned row is catalog-only: it has no process and no runtime, so it can never
+			// make progress and reads as gone, like a deleted or superseded target.
+			status.State = monitorpkg.TargetStateGone
 			return status
 		}
 		status.Name = info.Name
@@ -114,6 +122,9 @@ func settledBadgeState(state string) bool {
 // stopped, such as pending authentication, but a stopped session cannot make progress on its own.
 // A session the daemon stopped and did not resume is reported apart, because its work did not end.
 func monitorTargetState(info *session.Info) string {
+	if info.State == session.StateOrphaned {
+		return monitorpkg.TargetStateGone
+	}
 	badge := session.BadgeForInfo(info)
 	if info.State != session.StateStopped || badge == session.BadgeFailed {
 		return string(badge)

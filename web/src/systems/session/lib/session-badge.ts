@@ -221,11 +221,20 @@ export function isFinishedBadge(badge: string | null | undefined): boolean {
   return sessionAttentionClass(badge) === "finished";
 }
 
+/**
+ * The lifecycle state a session falls back to when the daemon sent no badge.
+ *
+ * `orphaned` is a lifecycle state, not a badge token: the daemon collapses it
+ * into `stopped` on purpose (`internal/session/badge.go` — `CanonicalBadge`
+ * treats an orphaned row as terminal), so the fallback reads the same token the
+ * daemon would have sent. The badge vocabulary stays the shared one.
+ */
 const STATE_BADGE_FALLBACK: Record<SessionState, SessionBadgeToken> = {
   active: "idle",
   starting: "running",
   stopping: "running",
   stopped: "stopped",
+  orphaned: "stopped",
 };
 
 /** The session's badge, falling back to its lifecycle state when the daemon sent none. */

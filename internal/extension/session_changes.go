@@ -144,7 +144,7 @@ func sessionChangeSnapshot(info *session.Info, revision int64, deleted bool) con
 	case info.Failure != nil && info.Failure.Kind != store.FailureCanceled:
 		frame.Activity = "failed"
 		frame.LastProviderError = cmp.Or(string(info.Failure.ReasonCode), string(info.Failure.Kind))
-	case info.State == session.StateStopped || info.State == session.StateStopping:
+	case session.IsTerminalState(info.State) || info.State == session.StateStopping:
 		frame.Activity = "stopped"
 	case info.Prompting:
 		frame.Activity = "working"

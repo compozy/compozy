@@ -12,7 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
-const sessionStateOrphaned = "orphaned"
+const sessionStateOrphaned = store.SessionStateOrphaned
 
 const (
 	globalDBSessionLocalKey   = "local"

@@ -135,6 +135,38 @@ func allowsMissingWorkspace(c *gin.Context) bool {
 
 const workspaceRootMissingCode = "workspace_root_missing"
 
+// SessionDirectoryMissingDiagnostics reports a catalog row whose session directory is gone.
+// The row stays readable and removable; only historical execution surfaces are unavailable.
+func SessionDirectoryMissingDiagnostics(sessionID string) []contract.DiagnosticItem {
+	if sessionID == "" {
+		return nil
+	}
+	return []contract.DiagnosticItem{{
+		ID: "session_directory_missing:" + sessionID, Code: contract.CodeSessionDirectoryMissing,
+		Severity: contract.SeverityWarn, Category: contract.CategorySession, DataFreshness: contract.FreshnessLive,
+		Title:    "Session folder is missing",
+		Message:  "The session record exists but its folder is gone. You can inspect or remove the session.",
+		Evidence: map[string]any{"session_id": sessionID},
+	}}
+}
+
+// decorateOrphanedSessionDiagnostics gives every catalog row whose session
+// directory is gone the same diagnostic the detail routes report. The list and
+// the detail must agree: a row that reads as `orphaned` in one surface and
+// carries no diagnostic in the other tells the operator two different stories
+// about the same session.
+func decorateOrphanedSessionDiagnostics(payloads []contract.SessionPayload) {
+	for index := range payloads {
+		if payloads[index].State != session.StateOrphaned {
+			continue
+		}
+		payloads[index].Diagnostics = append(
+			payloads[index].Diagnostics,
+			SessionDirectoryMissingDiagnostics(payloads[index].ID)...,
+		)
+	}
+}
+
 // MissingWorkspaceDiagnostics describes unavailable execution files without invalidating retained state.
 func MissingWorkspaceDiagnostics(workspaceID string) []contract.DiagnosticItem {
 	if workspaceID == "" {

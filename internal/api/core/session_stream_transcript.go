@@ -56,7 +56,7 @@ func (h *BaseHandlers) streamTranscriptSessionEvents(
 		h.writeTranscriptStreamError(writer, err)
 		return
 	}
-	if info != nil && info.State == session.StateStopped {
+	if info != nil && session.IsTerminalState(info.State) {
 		h.logSSEWriteFailure("session_stopped", h.writeSessionStoppedEvent(writer, info))
 		return
 	}
@@ -320,7 +320,7 @@ func (h *BaseHandlers) pollAndStreamSessionTranscript(
 				h.writeTranscriptStreamError(writer, err)
 				return
 			}
-			if currentInfo != nil && currentInfo.State == session.StateStopped {
+			if currentInfo != nil && session.IsTerminalState(currentInfo.State) {
 				h.logSSEWriteFailure("session_stopped", h.writeSessionStoppedEvent(writer, currentInfo))
 				return
 			}
@@ -446,7 +446,7 @@ func (h *BaseHandlers) refreshTranscriptWake(
 	}
 
 	if (event != nil && event.Type == session.EventTypeSessionStopped) ||
-		(info != nil && info.State == session.StateStopped) {
+		(info != nil && session.IsTerminalState(info.State)) {
 		h.logSSEWriteFailure("session_stopped", h.writeSessionStoppedEvent(writer, info))
 		return state, info, false
 	}

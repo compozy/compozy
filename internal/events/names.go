@@ -101,8 +101,10 @@ const (
 	// SessionFallbackUsed records a session-owned fallback attempt before it starts.
 	SessionFallbackUsed = "session.fallback.used"
 	// SessionDerived records a continued or forked child after its commit.
-	SessionDerived   = "session.derived"
-	RoleResolveError = "role.resolve.error"
+	SessionDerived = "session.derived"
+	// SessionSubagentsExported preserves subagent results before a session row's cascade delete.
+	SessionSubagentsExported = "session.subagents.exported"
+	RoleResolveError         = "role.resolve.error"
 	// RoleAutoTitleFailed records one failed automatic-title attempt and whether a later turn retries it.
 	RoleAutoTitleFailed = "role.auto_title.failed"
 

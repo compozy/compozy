@@ -3717,6 +3717,41 @@ func (f *fakeTargets) TargetChanges(context.Context, Spec) (<-chan struct{}, fun
 	return f.changes, func() {}, f.err
 }
 
+// scopedTargets reports a target's state only when the read carries the scope
+// that owns it. A read without that scope sees an unknown target, so a
+// recovered watch that dropped the stored scopes cannot read the target.
+type scopedTargets struct {
+	mu     sync.Mutex
+	states map[string]string
+}
+
+func (f *scopedTargets) ReadTargets(_ context.Context, spec Spec) []TargetStatus {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	statuses := make([]TargetStatus, 0, len(spec.Targets))
+	for _, id := range spec.Targets {
+		state := TargetStateUnknown
+		for _, scope := range spec.TargetScopes {
+			if scope.SessionID == id {
+				state = f.states[id]
+				break
+			}
+		}
+		statuses = append(statuses, TargetStatus{SessionID: id, State: state})
+	}
+	return statuses
+}
+
+func (f *scopedTargets) TargetChanges(context.Context, Spec) (<-chan struct{}, func(), error) {
+	return make(chan struct{}), func() {}, nil
+}
+
+func (f *scopedTargets) set(id, state string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.states[id] = state
+}
+
 func sessionSpec(owner string, targets ...string) Spec {
 	return Spec{
 		WorkspaceID: "ws-1", SessionID: owner, Kind: KindSession, Description: "wait for the workers", Targets: targets,
@@ -3785,6 +3820,38 @@ func TestServiceSessionMonitorConditions(t *testing.T) {
 			canceled.TargetScopes[0].WorkspaceID = "mutated-canceled"
 			if got := onlyMonitor(t, service, "sess-o"); !slices.Equal(got.TargetScopes, []TargetScope{want}) {
 				t.Fatalf("retained canceled scopes = %+v", got.TargetScopes)
+			}
+		})
+	})
+	t.Run("Should retain the authorized target scopes of a recovered session watch", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Invariant: a recovered session watch keeps the target ownership the
+			// monitor was authorized with. Without it a foreign target reads as
+			// unknown, so a target that became an orphaned row while the daemon
+			// was down would never satisfy the condition.
+			store, waker := newMemoryStore(), &recordingWaker{}
+			targets := &scopedTargets{states: map[string]string{"sess-a": TargetStateIdle}}
+			first := newTargetService(t, targets, waker, store)
+			spec := sessionSpec("sess-o", "sess-a")
+			spec.TargetScopes = []TargetScope{{SessionID: "sess-a", WorkspaceID: "ws-2", ProfileID: "p-2"}}
+			if _, err := first.Create(t.Context(), spec); err != nil {
+				t.Fatal(err)
+			}
+			first.SuspendSession("sess-o")
+			if err := first.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			// The target becomes an orphaned row while the daemon is down.
+			targets.set("sess-a", TargetStateGone)
+
+			recovered := newTargetService(t, targets, waker, store)
+			if err := recovered.Recover(t.Context()); err != nil {
+				t.Fatalf("Recover() error = %v", err)
+			}
+			got := wokenTargets(t, waker, 1)
+			if got[0].Outcome.Reason != ReasonConditionMet ||
+				got[0].Outcome.Targets[0].State != TargetStateGone {
+				t.Fatalf("outcome = %+v, want the recovered watch to read the gone target", got[0].Outcome)
 			}
 		})
 	})

@@ -931,7 +931,7 @@ export type AgentSessionPayload = {
   id: string;
   lineage?: SessionLineagePayload | null;
   name?: string;
-  state: "starting" | "active" | "stopping" | "stopped";
+  state: "starting" | "active" | "stopping" | "stopped" | "orphaned";
   type?: "user" | "system" | "coordinator" | "spawned";
   updated_at: string;
 };
@@ -9733,7 +9733,7 @@ export type SessionHealthPayload = {
   last_activity_at?: string | null;
   last_error?: string;
   last_presence_at?: string | null;
-  lifecycle_state?: "starting" | "active" | "stopping" | "stopped";
+  lifecycle_state?: "starting" | "active" | "stopping" | "stopped" | "orphaned";
   session_id: string;
   state: "idle" | "prompting" | "stopped" | "detached";
   updated_at: string;
@@ -10085,7 +10085,7 @@ export type SessionPayload = {
   returned_from_later_at?: string | null;
   runtime: SessionRuntimePayload;
   scope: string;
-  state: "starting" | "active" | "stopping" | "stopped";
+  state: "starting" | "active" | "stopping" | "stopped" | "orphaned";
   stop_cause?: string;
   stop_detail?: string;
   stop_reason?:
@@ -10425,7 +10425,7 @@ export type SessionStatusResponse = {
     | "session_health_hung"
     | "session_health_dead"
     | "session_health_unknown";
-  lifecycle_state?: "starting" | "active" | "stopping" | "stopped";
+  lifecycle_state?: "starting" | "active" | "stopping" | "stopped" | "orphaned";
   lineage?: SessionLineagePayload | null;
   pending_interactions: Array<PendingInteractionPayload>;
   queue?: SessionQueueSummaryPayload | null;
@@ -10443,7 +10443,7 @@ export type SessionStopPayload = {
   escalated: boolean;
   phase?: string;
   session_id: string;
-  state: "starting" | "active" | "stopping" | "stopped";
+  state: "starting" | "active" | "stopping" | "stopped" | "orphaned";
   status: string;
   stop_cause?: string;
   stopped_after?: string;
@@ -30742,7 +30742,7 @@ export type ListSessionsData = {
     /**
      * Filter by exact session state
      */
-    state?: "starting" | "active" | "stopping" | "stopped";
+    state?: "starting" | "active" | "stopping" | "stopped" | "orphaned";
     /**
      * Filter by exact session type
      */
@@ -31123,7 +31123,7 @@ export type ListSessionFacetsData = {
     /**
      * Filter by exact session state
      */
-    state?: "starting" | "active" | "stopping" | "stopped";
+    state?: "starting" | "active" | "stopping" | "stopped" | "orphaned";
     /**
      * Filter by exact session type
      */
@@ -41772,7 +41772,7 @@ export type ListWorkspaceSessionsData = {
     /**
      * Filter by exact session state
      */
-    state?: "starting" | "active" | "stopping" | "stopped";
+    state?: "starting" | "active" | "stopping" | "stopped" | "orphaned";
     /**
      * Filter by exact session type
      */

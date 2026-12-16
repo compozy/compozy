@@ -160,6 +160,11 @@ export {
   type ActionResultBannerProps,
   type ActionResultBannerTone,
 } from "../components/custom/action-result-banner";
+export {
+  DiagnosticsList,
+  type DiagnosticListItem,
+  type DiagnosticsListProps,
+} from "../components/custom/diagnostics-list";
 export { VirtualList, type VirtualListProps } from "../components/custom/virtual-list";
 export {
   useVirtualList,

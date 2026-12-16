@@ -124,6 +124,7 @@ const (
 	CodeSchedulerPaused                = diagnosticcontract.CodeSchedulerPaused
 	CodeSecretsPermsWrong              = diagnosticcontract.CodeSecretsPermsWrong
 	CodeSessionBusy                    = diagnosticcontract.CodeSessionBusy
+	CodeSessionDirectoryMissing        = diagnosticcontract.CodeSessionDirectoryMissing
 	CodeSessionLocked                  = diagnosticcontract.CodeSessionLocked
 	CodeSessionQueueFull               = diagnosticcontract.CodeSessionQueueFull
 	CodeSessionResumeAmbiguous         = diagnosticcontract.CodeSessionResumeAmbiguous

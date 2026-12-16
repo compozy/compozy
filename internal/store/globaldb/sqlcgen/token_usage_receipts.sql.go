@@ -412,3 +412,70 @@ func (q *Queries) ReadDailyBudgetRecoveryCursor(ctx context.Context, sessionID s
 	err := row.Scan(&after_sequence)
 	return after_sequence, err
 }
+
+const sessionHasUnresolvedTokenOwnership = `-- name: SessionHasUnresolvedTokenOwnership :one
+WITH RECURSIVE ancestry(id, parent_session_id, instance_id, profile_id, lineage_kind) AS (
+    SELECT id, parent_session_id, instance_id, profile_id, lineage_kind
+    FROM sessions WHERE id = ?1
+    UNION
+    SELECT COALESCE(s.id, deleted.id),
+        CASE WHEN s.id IS NOT NULL THEN s.parent_session_id ELSE deleted.parent_session_id END,
+        CASE WHEN s.id IS NOT NULL THEN s.instance_id ELSE deleted.instance_id END,
+        COALESCE(s.profile_id, deleted.profile_id), COALESCE(s.lineage_kind, deleted.lineage_kind)
+    FROM ancestry a
+    LEFT JOIN sessions s ON s.id = a.parent_session_id
+    LEFT JOIN deleted_session_budget_lineage deleted ON s.id IS NULL AND deleted.id = a.parent_session_id
+    WHERE a.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
+      AND a.parent_session_id IS NOT NULL AND a.parent_session_id != ''
+      AND (s.id IS NOT NULL OR deleted.id IS NOT NULL)
+)
+SELECT EXISTS(
+    SELECT 1 FROM token_usage_receipts
+    WHERE session_id = ?1
+      AND EXISTS (
+          SELECT 1 FROM sessions owner
+          WHERE owner.id = ?1
+            AND (
+                EXISTS (SELECT 1 FROM ancestry a
+                    WHERE a.lineage_kind IN ('continue', 'fork', 'provenance', 'side')
+                       OR a.parent_session_id IS NULL OR a.parent_session_id = '')
+                OR (owner.root_session_id IS NOT NULL AND owner.root_session_id != ''
+                    AND EXISTS (SELECT 1 FROM ancestry a WHERE a.lineage_kind IN ('spawn', 'recovery')
+                        AND a.parent_session_id IS NOT NULL AND a.parent_session_id != ''
+                        AND NOT EXISTS (SELECT 1 FROM sessions parent WHERE parent.id = a.parent_session_id)
+                        AND NOT EXISTS (SELECT 1 FROM deleted_session_budget_lineage parent
+                            WHERE parent.id = a.parent_session_id)))
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM ancestry a WHERE a.profile_id != owner.profile_id
+                OR (a.instance_id IS NOT NULL AND a.instance_id != ''
+                    AND NOT EXISTS (SELECT 1 FROM agent_instances i
+                        WHERE i.id = a.instance_id AND i.profile_id = owner.profile_id))
+            )
+            AND NOT EXISTS (SELECT 1 FROM ancestry a
+                WHERE a.lineage_kind IN ('continue', 'fork', 'provenance', 'side')
+                   OR a.parent_session_id IS NULL OR a.parent_session_id = '')
+            AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.profile_id = owner.profile_id)
+      )
+)
+`
+
+// SessionHasUnresolvedTokenOwnership re-derives the ownership decision from the
+// CURRENT ancestry instead of reading the value frozen on the receipt at insert
+// time. A receipt whose parent edge was later lost must still be retained, so
+// the predicate asks two things: the session owns at least one receipt, and its
+// current ancestry resolves as unresolved.
+//
+// The ancestry block and the owner conditions mirror
+// GetTokenUsageReceiptSessionOwner, so the sweep's retention and the daily
+// budget reconcile judge "unresolved" by the same rule. The persisted
+// token_usage_receipts.ownership_unresolved column keeps recording the
+// decision made at insert time; this read never rewrites it, and the daily
+// spend guardrail keeps reading the persisted receipt through
+// GetTokenUsageReceiptProfile.
+func (q *Queries) SessionHasUnresolvedTokenOwnership(ctx context.Context, sessionID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, sessionHasUnresolvedTokenOwnership, sessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

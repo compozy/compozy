@@ -94,9 +94,43 @@ func WithSubagentRecoveryRetryDelay(delay time.Duration) SubagentOption {
 	}
 }
 
+// subagentParentLock serializes the writes that settle one parent's subagent
+// rows. It is a token channel rather than a mutex so a waiter can honor its
+// caller's cancellation instead of blocking until the current holder is done.
 type subagentParentLock struct {
-	mu   sync.Mutex
-	refs int
+	token chan struct{}
+	refs  int
+}
+
+func newSubagentParentLock() *subagentParentLock {
+	lock := &subagentParentLock{token: make(chan struct{}, 1)}
+	lock.token <- struct{}{}
+	return lock
+}
+
+// LockContext takes the lock, honoring the caller's cancellation while it waits.
+func (l *subagentParentLock) LockContext(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("session: subagent lock context is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-l.token:
+		if err := ctx.Err(); err != nil {
+			l.token <- struct{}{}
+			return err
+		}
+		return nil
+	}
+}
+
+// Unlock releases the lock.
+func (l *subagentParentLock) Unlock() {
+	l.token <- struct{}{}
 }
 
 type subagentFlight struct {
@@ -170,23 +204,47 @@ func (m *Manager) subagentService() SubagentService {
 }
 
 func (s *subagentService) lock(parent string) func() {
+	unlock, err := s.lockContext(context.Background(), parent)
+	if err != nil {
+		// A background context never cancels, so the acquisition cannot fail.
+		return func() {}
+	}
+	return unlock
+}
+
+// lockContext takes the per-parent finalization lock, honoring the caller's
+// cancellation while it waits. A caller that gives up releases its reference so
+// the lock map does not keep a parent alive.
+func (s *subagentService) lockContext(ctx context.Context, parent string) (func(), error) {
+	if ctx == nil {
+		return nil, errors.New("session: subagent lock context is required")
+	}
 	s.mu.Lock()
 	lock := s.parents[parent]
 	if lock == nil {
-		lock = new(subagentParentLock)
+		lock = newSubagentParentLock()
 		s.parents[parent] = lock
 	}
 	lock.refs++
 	s.mu.Unlock()
-	lock.mu.Lock()
+	if err := lock.LockContext(ctx); err != nil {
+		s.releaseSubagentParentRef(parent, lock)
+		return nil, err
+	}
 	return func() {
-		lock.mu.Unlock()
-		s.mu.Lock()
-		lock.refs--
-		if lock.refs == 0 {
-			delete(s.parents, parent)
-		}
-		s.mu.Unlock()
+		lock.Unlock()
+		s.releaseSubagentParentRef(parent, lock)
+	}, nil
+}
+
+// releaseSubagentParentRef drops one reference to a parent's lock and forgets the
+// lock once no caller holds or awaits it.
+func (s *subagentService) releaseSubagentParentRef(parent string, lock *subagentParentLock) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lock.refs--
+	if lock.refs == 0 && s.parents[parent] == lock {
+		delete(s.parents, parent)
 	}
 }
 

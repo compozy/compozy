@@ -114,7 +114,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 		enumQueryParam(
 			"state",
 			"Filter by exact session state",
-			[]string{"starting", specActiveKey, "stopping", specStoppedKey},
+			sessionStateValues(),
 		),
 		enumQueryParam("type", "Filter by exact session type", sessionCatalogTypeValues()),
 		queryParam("agent", "Filter by exact agent definition name; cannot be combined with agents", false),
@@ -390,7 +390,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 			enumQueryParam(
 				"state",
 				"Filter by exact session state",
-				[]string{"starting", "active", "stopping", specStoppedKey},
+				sessionStateValues(),
 			),
 			enumQueryParam("type", "Filter by exact session type", sessionCatalogTypeValues()),
 			enumQueryParam(
