@@ -1269,16 +1269,31 @@ test.describe("Together session list", () => {
 
       // Step 5b: Switch Kanban to Together + Status columns (default Group by: Project) + Sort by Priority ->
       // verify live `label_view=rows` wire-to-card projection renders local and remote cards with zero retry error.
-      await win.getByTestId("sessions-board-view-options-trigger").click();
+      const viewOptionsTrigger = win.getByTestId("sessions-board-view-options-trigger");
+      const openViewOptions = async () => {
+        if ((await viewOptionsTrigger.getAttribute("aria-expanded")) !== "true") {
+          await viewOptionsTrigger.click();
+        }
+        await expect(viewOptionsTrigger).toHaveAttribute("aria-expanded", "true");
+      };
+      const closeViewOptions = async () => {
+        for (let i = 0; i < 2; i += 1) {
+          if ((await viewOptionsTrigger.getAttribute("aria-expanded")) !== "true") break;
+          await page.keyboard.press("Escape");
+        }
+        await expect(viewOptionsTrigger).toHaveAttribute("aria-expanded", "false");
+      };
+
+      await openViewOptions();
       await page.getByTestId("sessions-board-computers-together").click();
-      await page.keyboard.press("Escape");
-      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await closeViewOptions();
+      await openViewOptions();
       await page.getByTestId("sessions-board-columns-status").click();
-      await page.keyboard.press("Escape");
-      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await closeViewOptions();
+      await openViewOptions();
       await page.getByTestId("sessions-board-sort-labels").hover();
       await page.getByTestId("sessions-board-sort-label-priority").click();
-      await page.keyboard.press("Escape");
+      await closeViewOptions();
 
       await expect(win.getByTestId(`session-board-card-${localUrgent}`)).toBeVisible();
       await expect(win.getByTestId(`session-board-card-${remoteUrgent}`)).toBeVisible();
@@ -1286,18 +1301,18 @@ test.describe("Together session list", () => {
 
       // Step 5c: Switch to Group by: None while keeping Together + Status + Sort by Priority ->
       // also prove the flat Together board reader renders local and remote cards with zero retry error.
-      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await openViewOptions();
       await page.getByTestId("sessions-board-group-by-none").click();
-      await page.keyboard.press("Escape");
+      await closeViewOptions();
 
       await expect(win.getByTestId(`session-board-card-${localUrgent}`)).toBeVisible();
       await expect(win.getByTestId(`session-board-card-${remoteUrgent}`)).toBeVisible();
       await expect(win.getByRole("button", { name: /^Retry$/i })).toHaveCount(0);
 
       // Return to Priority columns for Step 6 (denied source).
-      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await openViewOptions();
       await page.getByTestId("sessions-board-columns-label-priority").click();
-      await page.keyboard.press("Escape");
+      await closeViewOptions();
       await expect(win.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
       await expect(win.getByTestId(`board-label-card-${remoteLow}`)).toBeVisible();
 
