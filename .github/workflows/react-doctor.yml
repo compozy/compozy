@@ -8,23 +8,15 @@ on:
       - "packages/ui/**"
       - "packages/brand/**"
       - "packages/site/**"
+      - "packages/launch-video/**"
       - "sdk/react/**"
       - "desktop/**"
       - "package.json"
       - "bun.lock"
+      - "tsconfig*.json"
       - ".github/workflows/react-doctor.yml"
   push:
     branches: [main]
-    paths:
-      - "web/**"
-      - "packages/ui/**"
-      - "packages/brand/**"
-      - "packages/site/**"
-      - "sdk/react/**"
-      - "desktop/**"
-      - "package.json"
-      - "bun.lock"
-      - ".github/workflows/react-doctor.yml"
 
 permissions:
   contents: read

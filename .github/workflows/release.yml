@@ -1013,10 +1013,6 @@ jobs:
       needs.release-plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      # Auto-release merges on main already passed ci.yml Preflight on this SHA;
-      # manual workflow_dispatch still validates codegen for arbitrary refs.
-      COMPOZY_CODEGEN_CHECKED: ${{ github.event_name == 'push' && '1' || '' }}
     outputs:
       cache_week: ${{ steps.cache-meta.outputs.week }}
     steps:
