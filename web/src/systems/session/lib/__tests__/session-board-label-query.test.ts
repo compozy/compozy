@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { SessionPayload } from "../../types";
 import {
@@ -9,7 +11,7 @@ import {
   reconcileRemoteCreateRetry,
   scopeLabelBoardFilters,
 } from "../session-board-label-query";
-import { buildSharedLabelFacets } from "../session-labels-model";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../session-labels-model";
 import { compileLabelReadForSource } from "../session-labels-query-model";
 import type { SessionLabelSourceCatalog } from "../session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../session-labels-view-state";
@@ -640,5 +642,248 @@ describe("session-board-label-query", () => {
       useCommonSortOrder: false,
     });
     expect(excLocalVerified.params.exclude_label).toEqual(["sl-release-old"]);
+  });
+
+  it("Should merge board label-column cards by shared comparator across reversed Name vs update, Attention, label_last_activity_at, exact ties, single source, and Together limit=1 pagination", () => {
+    const skLocal = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const skPeer = sourceCatalogKey("cmp_peer", "default");
+
+    // 1. Single source: reversed Name vs updated_at (old Alpha vs newly updated Zulu) sorts by Name ASC.
+    const alphaOld = makeSession({
+      id: "s-alpha",
+      name: "Alpha",
+      created_at: "2026-12-01T08:00:00.000000000Z",
+      updated_at: "2026-12-01T09:00:00.000000000Z",
+      label_root_id: "s-alpha",
+    });
+    const zuluRecent = makeSession({
+      id: "s-zulu",
+      name: "Zulu",
+      created_at: "2026-12-10T08:00:00.000000000Z",
+      updated_at: "2026-12-10T15:00:00.000000000Z",
+      label_root_id: "s-zulu",
+    });
+    const singleByName = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [zuluRecent, alphaOld],
+          hasMore: true,
+          nextCursor: "cur-single-2",
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "name",
+    });
+    expect(singleByName.sessions.map(s => s.id)).toEqual(["s-alpha", "s-zulu"]);
+    expect(singleByName.nextTarget?.cursor).toBe("cur-single-2");
+
+    // 2. Single source with sortGroup active preserves server stored label order untouched.
+    const singleLabelSort = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [zuluRecent, alphaOld],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+      facets: [],
+      boardSort: "name",
+    });
+    expect(singleLabelSort.sessions.map(s => s.id)).toEqual(["s-zulu", "s-alpha"]);
+
+    // 3. Together multi-source: Attention 3-band order + exact nanosecond ties + ownerId DESC.
+    const equalTs = "2026-12-10T10:00:00.123456789Z";
+    const localDone = makeSession({
+      id: "l-done",
+      name: "Beta",
+      badge: "done",
+      created_at: equalTs,
+      updated_at: "2026-12-10T09:00:00.000000000Z",
+      label_root_id: "l-done",
+    });
+    const localRunning = makeSession({
+      id: "l-run",
+      name: "Alpha",
+      badge: "running",
+      created_at: "2026-12-10T12:00:00.000000000Z",
+      updated_at: "2026-12-10T12:00:00.000000000Z",
+      label_root_id: "l-run",
+    });
+    const peerNeeds = makeSession({
+      id: "p-needs",
+      computerId: "cmp_peer",
+      name: "Gamma",
+      badge: "waiting-for-input",
+      attention_changed_at: equalTs,
+      created_at: "2026-12-10T08:00:00.000000000Z",
+      updated_at: "2026-12-10T08:00:00.000000000Z",
+      label_root_id: "p-needs",
+    });
+    const attnPage1 = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localDone],
+          hasMore: true,
+          nextCursor: "cur-l-2",
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerNeeds],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "attention",
+    });
+    expect(attnPage1.sessions.map(s => s.id)).toEqual(["p-needs", "l-done"]);
+    expect(attnPage1.nextTarget).toEqual({
+      specKey: skLocal,
+      computerId: LOCAL_COMPUTER_ID,
+      cursor: "cur-l-2",
+    });
+
+    const attnFull = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localDone, localRunning],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerNeeds],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "attention",
+    });
+    expect(attnFull.sessions.map(s => s.id)).toEqual(["p-needs", "l-done", "l-run"]);
+
+    // 4. Together Name paged (limit=1) vs full equivalence + settled label_last_activity_at + manual fallback.
+    const localAlpha = makeSession({
+      id: "l-alpha",
+      name: "Alpha",
+      created_at: equalTs,
+      updated_at: "2026-12-10T08:00:00.000000000Z",
+      label_last_activity_at: "2026-12-10T10:00:00.000000001Z",
+      label_root_id: "l-alpha",
+    });
+    const localZulu = makeSession({
+      id: "l-zulu",
+      name: "Zulu",
+      created_at: equalTs,
+      updated_at: "2026-12-10T15:00:00.000000000Z",
+      label_last_activity_at: "2026-12-10T09:00:00.000000000Z",
+      label_root_id: "l-zulu",
+    });
+    const peerMiddle = makeSession({
+      id: "p-middle",
+      computerId: "cmp_peer",
+      name: "Middle",
+      created_at: equalTs,
+      updated_at: "2026-12-10T11:00:00.000000000Z",
+      label_last_activity_at: "2026-12-10T11:00:00.000000000Z",
+      label_root_id: "p-middle",
+    });
+    const namePage1 = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localAlpha],
+          hasMore: true,
+          nextCursor: "cur-l-name-2",
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerMiddle],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "name",
+    });
+    // local's boundary is "Alpha" < "Middle", so peer's "Middle" is held until local advances!
+    expect(namePage1.sessions.map(s => s.id)).toEqual(["l-alpha"]);
+    expect(namePage1.nextTarget?.cursor).toBe("cur-l-name-2");
+
+    const nameFull = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localAlpha, localZulu],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerMiddle],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "name",
+    });
+    expect(nameFull.sessions.map(s => s.id)).toEqual(["l-alpha", "p-middle", "l-zulu"]);
+
+    // Manual fallback uses last_activity (ranking by label_last_activity_at over newer metadata updated_at).
+    const manualFallback = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localAlpha, localZulu],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerMiddle],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "manual",
+    });
+    expect(manualFallback.sessions.map(s => s.id)).toEqual(["p-middle", "l-alpha", "l-zulu"]);
   });
 });
