@@ -554,59 +554,59 @@ test("E2E-009: ten subagents stay one sidebar row with a bounded branch and an i
     await browserArtifacts.captureScreenshot("session-paged-thread-pinned", appPage);
 
     // Use a smaller real catalog page so both children rank ahead of their parent.
-    await appPage.route(
-      url => url.pathname === "/api/sessions" && url.searchParams.get("pinned") === "exclude",
-      async route => {
-        const url = new URL(route.request().url());
-        url.searchParams.set("limit", "2");
-        url.searchParams.set("sort", "created");
-        await route.continue({ url: url.toString() });
-      }
-    );
-    const activePage = appPage.waitForResponse(async response => {
-      const url = new URL(response.url());
-      if (url.pathname !== "/api/sessions" || url.searchParams.get("pinned") !== "exclude") {
-        return false;
-      }
-      if (!response.ok()) return false;
-      const { sessions } = (await response.json()) as { sessions: SessionPayload[] };
-      return (
-        sessions.length === 2 &&
-        sessions[0]?.id === secondChild.id &&
-        sessions[1]?.id === firstChild.id
-      );
+    const isActivePage = (url: URL) =>
+      url.pathname === "/api/sessions" && url.searchParams.get("pinned") === "exclude";
+    await appPage.route(isActivePage, async route => {
+      const url = new URL(route.request().url());
+      url.searchParams.set("limit", "2");
+      url.searchParams.set("sort", "created");
+      await route.continue({ url: url.toString() });
     });
-    await pinned.getByTestId(`session-sidebar-session-${parent.id}`).hover();
-    await unpin.click();
-    await activePage;
-    await expect(pinned).toHaveCount(0);
+    try {
+      const activePage = appPage.waitForResponse(async response => {
+        const url = new URL(response.url());
+        if (!isActivePage(url)) {
+          return false;
+        }
+        if (!response.ok()) return false;
+        const { sessions } = (await response.json()) as { sessions: SessionPayload[] };
+        return (
+          sessions.length === 2 &&
+          sessions[0]?.id === secondChild.id &&
+          sessions[1]?.id === firstChild.id
+        );
+      });
+      await pinned.getByTestId(`session-sidebar-session-${parent.id}`).hover();
+      await unpin.click();
+      await activePage;
+      await expect(pinned).toHaveCount(0);
 
-    const thread = liveSidebar.getByTestId(`session-sidebar-thread-${parent.id}`);
-    const children = thread.getByRole("button", { name: "2 child sessions", exact: true });
-    await expect(children).toBeVisible();
-    if ((await children.getAttribute("aria-expanded")) !== "true") await children.click();
-    for (const child of [firstChild, secondChild]) {
-      const row = liveSidebar.getByTestId(`session-sidebar-session-${child.id}`);
-      await expect(row).toHaveCount(1);
-      await expect(thread.getByTestId(`session-sidebar-session-${child.id}`)).toBeVisible();
+      const thread = liveSidebar.getByTestId(`session-sidebar-thread-${parent.id}`);
+      const children = thread.getByRole("button", { name: "2 child sessions", exact: true });
+      await expect(children).toBeVisible();
+      if ((await children.getAttribute("aria-expanded")) !== "true") await children.click();
+      for (const child of [firstChild, secondChild]) {
+        const row = liveSidebar.getByTestId(`session-sidebar-session-${child.id}`);
+        await expect(row).toHaveCount(1);
+        await expect(thread.getByTestId(`session-sidebar-session-${child.id}`)).toBeVisible();
+      }
+      await browserArtifacts.captureScreenshot("session-paged-thread-unpinned", appPage);
+      const subagentsToggle = thread.getByRole("button", { name: "9 subagents", exact: true });
+      await subagentsToggle.click();
+      const branch = thread.getByTestId(`session-sidebar-subagents-${parent.id}`);
+      await expect(
+        branch.getByRole("button", { name: /^Open Nav subagent/ }).first()
+      ).toBeVisible();
+      await browserArtifacts.captureScreenshot("session-paged-thread-roster", appPage);
+    } finally {
+      await appPage.unroute(isActivePage);
     }
-    await browserArtifacts.captureScreenshot("session-paged-thread-unpinned", appPage);
-    const subagentsToggle = thread.getByRole("button", { name: "9 subagents", exact: true });
-    await subagentsToggle.click();
-    const branch = thread.getByTestId(`session-sidebar-subagents-${parent.id}`);
-    await expect(branch.getByRole("button", { name: /^Open Nav subagent/ }).first()).toBeVisible();
-    await browserArtifacts.captureScreenshot("session-paged-thread-roster", appPage);
   });
 
   // E2E-005: apply label filter + label grouping, pin the mother, unpin at the Active cut,
   // reveal children past the branch cap (6), open the subagent roster, Load more, and verify
   // one instance of each eligible member under the correct path with no child label editor.
   await test.step("E2E-005: label filter + label grouping preserves Pinned block, unpins at Active cut, expands past branch cap and roster, and keeps child non-editable", async () => {
-    // Clear the earlier E2E-009 limit=2 route before configuring our exact Active-cut route.
-    await appPage.unroute(
-      url => url.pathname === "/api/sessions" && url.searchParams.get("pinned") === "exclude"
-    );
-
     const cat0 = await runtime.requestJSON<{ revision: string }>(
       "/api/session-labels?profile=default"
     );
