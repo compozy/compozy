@@ -182,24 +182,6 @@ func openGlobalMigrationUpgradeWithSlot(
 	return OpenGlobalDB(globalMigrationTestContextFrom(ctx, t), path, merged...)
 }
 
-func applyGlobalMigrationUpgrade(
-	ctx context.Context,
-	t *testing.T,
-	db *sql.DB,
-	stream store.MigrationStream,
-	timeout time.Duration,
-) error {
-	t.Helper()
-	return applyGlobalMigrationUpgradeWithSlots(
-		ctx,
-		t,
-		db,
-		stream,
-		timeout,
-		globalMigrationTestUpgradeSlots,
-	)
-}
-
 func applyGlobalMigrationUpgradeWithSlots(
 	ctx context.Context,
 	t *testing.T,

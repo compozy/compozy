@@ -7,10 +7,29 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 )
+
+func applyGlobalMigrationUpgrade(
+	ctx context.Context,
+	t *testing.T,
+	db *sql.DB,
+	stream store.MigrationStream,
+	timeout time.Duration,
+) error {
+	t.Helper()
+	return applyGlobalMigrationUpgradeWithSlots(
+		ctx,
+		t,
+		db,
+		stream,
+		timeout,
+		globalMigrationTestUpgradeSlots,
+	)
+}
 
 // applyGlobalMigrationPrefix advances a seeded fixture across a short prefix
 // stream. Full-stream upgrades to head must use applyGlobalMigrationUpgrade so
