@@ -113,17 +113,27 @@ export function useMultiComputerPinned(options: {
   );
 
   const aggregated = active
-    ? aggregatePinnedEntries({ specs, slots, queries, queryClient, sort, deniedBySpec })
+    ? aggregatePinnedEntries({
+        specs,
+        slots,
+        queries,
+        queryClient,
+        sort,
+        deniedBySpec,
+        hasLabelFilters,
+      })
     : undefined;
 
-  // Permanently clear cursors for any denied spec, changed revision, or exhausted head (#566).
+  // Permanently clear cursors for any denied spec, changed revision, exhausted head (#566),
+  // or shifted predecessor next_cursor chain (#605).
   if (cursorState.key === filterKey) {
     const postFiltered = aggregated
       ? filterValidPinnedCursors(
           specs,
           aggregated.deniedBySpec,
           storedBySpec,
-          aggregated.exhaustedHeadSpecs
+          aggregated.exhaustedHeadSpecs,
+          aggregated.rebuiltCursors
         )
       : preFiltered;
     if (postFiltered.changed) {

@@ -25,6 +25,10 @@ import { mergeTogetherFlatRows, togetherPageTarget } from "./session-list-togeth
 import { isDeniedLabelReadError } from "./session-list-together-availability";
 import { readCachedOfflineRowsForComputer } from "./session-offline-catalog";
 import { sessionComputerOf, sessionRowKey } from "./session-row-ref";
+import {
+  validateTogetherCursorChain,
+  type TogetherCursorChainPage,
+} from "./session-together-frontier";
 import type { UnlabeledCatalogDenialStore } from "./session-unlabeled-catalog-denial";
 
 export interface PinnedSourceSpec {
@@ -190,15 +194,25 @@ export function isPinnedSpecDenied(
   );
 }
 
+function sameCursorList(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /**
  * Retains only cursors whose `specKey` is active, not denied, matches its current
- * `label_catalog_revision`, and whose head page still advertises `has_more` (`#566`).
+ * `label_catalog_revision`, matches the refreshed predecessor cursor chain (`#605`), and whose
+ * head page still advertises `has_more` (`#566`).
  */
 export function filterValidPinnedCursors(
   specs: readonly PinnedSourceSpec[],
   deniedBySpec: readonly boolean[],
   storedBySpec: Readonly<Record<string, PinnedSpecCursorEntry>>,
-  exhaustedHeadSpecs?: ReadonlySet<string>
+  exhaustedHeadSpecs?: ReadonlySet<string>,
+  rebuiltCursors?: Readonly<Record<string, readonly string[]>>
 ): {
   validEntries: Record<string, PinnedSpecCursorEntry>;
   cursorsBySpec: Record<string, readonly string[]>;
@@ -224,6 +238,20 @@ export function filterValidPinnedCursors(
       changed = true;
       continue;
     }
+    const rebuilt = rebuiltCursors?.[spec.specKey];
+    if (rebuilt !== undefined) {
+      if (rebuilt.length === 0) {
+        changed = true;
+        continue;
+      }
+      if (!sameCursorList(saved.cursors, rebuilt)) {
+        const nextEntry: PinnedSpecCursorEntry = { revision, cursors: [...rebuilt] };
+        validEntries[spec.specKey] = nextEntry;
+        cursorsBySpec[spec.specKey] = nextEntry.cursors;
+        changed = true;
+        continue;
+      }
+    }
     validEntries[spec.specKey] = saved;
     cursorsBySpec[spec.specKey] = saved.cursors;
   }
@@ -242,8 +270,9 @@ export function aggregatePinnedEntries(input: {
   queryClient: QueryClient;
   sort: SessionListSort;
   deniedBySpec: readonly boolean[];
+  hasLabelFilters?: boolean;
 }) {
-  const { specs, slots, queries, queryClient, sort, deniedBySpec } = input;
+  const { specs, slots, queries, queryClient, sort, deniedBySpec, hasLabelFilters = false } = input;
   const computerBySessionId = new Map<string, SessionRowComputerInfo>();
   const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>();
   const bySource = specs.map(spec => ({
@@ -259,9 +288,13 @@ export function aggregatePinnedEntries(input: {
 
   const effectiveDenied = [...deniedBySpec];
   const exhaustedHeadSpecs = new Set<string>();
+  const slotsBySource: Array<
+    Array<{ slot: PinnedPageSlot; query: UseQueryResult<SessionCatalogPageResponse> | undefined }>
+  > = specs.map(() => []);
   for (let index = 0; index < slots.length; index++) {
     const slot = slots[index]!;
     const query = queries[index];
+    slotsBySource[slot.sourceIndex]!.push({ slot, query });
     if (query?.isError && isDeniedLabelReadError(query.error)) {
       effectiveDenied[slot.sourceIndex] = true;
     }
@@ -275,34 +308,83 @@ export function aggregatePinnedEntries(input: {
   let allFailed = specs.length > 0;
   let anyFailed = false;
   const anyDenied = effectiveDenied.some(Boolean);
+  const rebuiltCursors: Record<string, readonly string[]> = {};
 
-  for (let index = 0; index < slots.length; index++) {
-    const slot = slots[index]!;
-    const bucket = bySource[slot.sourceIndex]!;
-    const query = queries[index];
-    if (slot.skip || effectiveDenied[slot.sourceIndex]) {
-      allFailed = false;
-      continue;
+  if (hasLabelFilters) {
+    for (let sourceIndex = 0; sourceIndex < specs.length; sourceIndex++) {
+      const spec = specs[sourceIndex]!;
+      const bucket = bySource[sourceIndex]!;
+      const bucketSlots = slotsBySource[sourceIndex]!;
+      if (spec.skip || effectiveDenied[sourceIndex] || spec.source.read === "offline") {
+        allFailed = false;
+        continue;
+      }
+      const chainPages: TogetherCursorChainPage[] = bucketSlots.map(({ slot, query }) => {
+        const page = query?.isError ? undefined : query?.data;
+        const settled = Boolean(page);
+        return {
+          cursor: slot.cursor,
+          settled,
+          hasMore: settled ? Boolean(page!.page.has_more && page!.page.next_cursor) : false,
+          nextCursor: settled ? page!.page.next_cursor?.trim() || null : null,
+        };
+      });
+      const chain = validateTogetherCursorChain(chainPages);
+      for (let i = 0; i < chain.validPageCount; i++) {
+        const page = bucketSlots[i]!.query!.data!;
+        allFailed = false;
+        for (const session of page.sessions) {
+          if (bucket.seen.has(session.id)) continue;
+          bucket.seen.add(session.id);
+          bucket.sessions.push(session);
+        }
+        bucket.hasMore = Boolean(page.page.has_more && page.page.next_cursor);
+        bucket.nextCursor = page.page.next_cursor?.trim() || null;
+      }
+      if (chain.mismatched) {
+        rebuiltCursors[spec.specKey] = chain.nextCursors;
+        if (chain.nextCursors.length > 0) paging = true;
+      } else {
+        const tail = bucketSlots[chain.validPageCount];
+        if (tail) {
+          if (tail.query?.isLoading) {
+            if (tail.slot.cursor) paging = true;
+            else loading = true;
+          }
+          if (tail.query?.isError) anyFailed = true;
+          else allFailed = false;
+        }
+      }
     }
-    if (slot.source.read === "offline") {
-      allFailed = false;
-      continue;
+  } else {
+    for (let index = 0; index < slots.length; index++) {
+      const slot = slots[index]!;
+      const bucket = bySource[slot.sourceIndex]!;
+      const query = queries[index];
+      if (slot.skip || effectiveDenied[slot.sourceIndex]) {
+        allFailed = false;
+        continue;
+      }
+      if (slot.source.read === "offline") {
+        allFailed = false;
+        continue;
+      }
+      if (query?.isLoading) {
+        if (slot.cursor) paging = true;
+        else loading = true;
+      }
+      if (query?.isError) anyFailed = true;
+      else allFailed = false;
+      const page = query?.data;
+      if (!page) continue;
+      for (const session of page.sessions) {
+        if (bucket.seen.has(session.id)) continue;
+        bucket.seen.add(session.id);
+        bucket.sessions.push(session);
+      }
+      bucket.hasMore = page.page.has_more;
+      bucket.nextCursor = page.page.next_cursor ?? null;
     }
-    if (query?.isLoading) {
-      if (slot.cursor) paging = true;
-      else loading = true;
-    }
-    if (query?.isError) anyFailed = true;
-    else allFailed = false;
-    const page = query?.data;
-    if (!page) continue;
-    for (const session of page.sessions) {
-      if (bucket.seen.has(session.id)) continue;
-      bucket.seen.add(session.id);
-      bucket.sessions.push(session);
-    }
-    bucket.hasMore = page.page.has_more;
-    bucket.nextCursor = page.page.next_cursor ?? null;
   }
 
   for (const [index, bucket] of bySource.entries()) {
@@ -349,6 +431,7 @@ export function aggregatePinnedEntries(input: {
     anyDenied,
     deniedBySpec: effectiveDenied,
     exhaustedHeadSpecs,
+    rebuiltCursors,
     more: nextToLoad !== null,
     nextToLoad,
     computerBySessionId,

@@ -571,6 +571,225 @@ describe("Remote folders (T-F11), multi-computer Pinned (T-F12), ownership and c
     );
   });
 
+  it("Should rebuild shifted labeled Pinned continuation cursors on same-revision refresh so all 102 IDs appear once with accurate has_more (#605)", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 0 } },
+    });
+    const baseMs = Date.parse("2026-04-10T12:00:00.000Z");
+    const makeOrderedPin = (id: string, profile: string, offsetMinutes: number) => {
+      const ts = new Date(baseMs - offsetMinutes * 60_000).toISOString();
+      return {
+        ...primarySessionFixture,
+        id,
+        name: id,
+        profile_id: profile,
+        profile_name: profile,
+        pinned_at: ts,
+        created_at: ts,
+        updated_at: ts,
+        lineage: undefined,
+        label_root_id: id,
+        session_labels: [],
+      };
+    };
+
+    const PAGE_SIZE = 100;
+    const localPins = [makeOrderedPin("local_pin_1", "default", -10)];
+    let remotePins = Array.from({ length: 101 }, (_, idx) =>
+      makeOrderedPin(`pin_${idx + 1}`, "profile-a", idx + 1)
+    );
+    const seenCursors: Array<string | undefined> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      const cursor = filters?.cursor;
+      if (cid === LOCAL_COMPUTER_ID) {
+        return {
+          sessions: localPins,
+          label_catalog_revision: "c7",
+          page: { has_more: false, next_cursor: "", limit: PAGE_SIZE, total: localPins.length },
+        };
+      }
+      seenCursors.push(cursor);
+      // Anchor-excluding cursor pagination matching internal/store/globaldb/session_label_cursor.go:91-109.
+      const startIndex = cursor ? remotePins.findIndex(item => item.id === cursor) + 1 : 0;
+      const slice =
+        startIndex > 0 || !cursor ? remotePins.slice(startIndex, startIndex + PAGE_SIZE) : [];
+      const hasMore = startIndex + PAGE_SIZE < remotePins.length;
+      const nextCursor = hasMore ? (slice.at(-1)?.id ?? "") : "";
+      return {
+        sessions: slice,
+        label_catalog_revision: "c7",
+        page: {
+          has_more: hasMore,
+          next_cursor: nextCursor,
+          limit: PAGE_SIZE,
+          total: remotePins.length,
+        },
+      };
+    });
+
+    const localSource: ComputerSessionsSource = {
+      key: LOCAL_COMPUTER_ID,
+      isLocal: true,
+      name: "This computer",
+      computer: LOCAL_COMPUTER,
+      read: "ok",
+      detail: "This computer",
+      canOperate: true,
+      canCreate: true,
+      facets: undefined,
+      count: 1,
+      needsYou: 0,
+      working: 0,
+      laterCount: 0,
+      workspaces: [],
+      workspacesLoading: false,
+      workspacesError: false,
+      matchedWorkspaceIds: null,
+      retry: vi.fn(),
+    };
+    const devboxSource: ComputerSessionsSource = {
+      key: "cmp_devbox",
+      isLocal: false,
+      name: "devbox",
+      computer: makeComputerFixture({ id: "cmp_devbox", name: "devbox", status: "connected" }),
+      read: "ok",
+      detail: "Connected",
+      canOperate: true,
+      canCreate: true,
+      facets: undefined,
+      count: 101,
+      needsYou: 0,
+      working: 0,
+      laterCount: 0,
+      workspaces: [{ id: "ws_r1", name: "compozy" } as never],
+      workspacesLoading: false,
+      workspacesError: false,
+      matchedWorkspaceIds: null,
+      retry: vi.fn(),
+    };
+    const labelSourcesList = [
+      {
+        computerId: LOCAL_COMPUTER_ID,
+        computerName: "This computer",
+        profileId: "default",
+        profileName: "Default",
+        revision: "c7",
+        status: "ok" as const,
+        canManage: true,
+        groups: [],
+        labels: [],
+        archivedLabels: [],
+        archivedLabelsStatus: "verified" as const,
+        archivedLabelsRevision: "c7",
+      },
+      {
+        computerId: "cmp_devbox" as const,
+        computerName: "devbox",
+        profileId: "profile-a",
+        profileName: "profile-a",
+        revision: "c7",
+        status: "ok" as const,
+        canManage: false,
+        groups: [],
+        labels: [],
+        archivedLabels: [],
+        archivedLabelsStatus: "verified" as const,
+        archivedLabelsRevision: "c7",
+      },
+    ];
+    const labelSources: LabelSourcesLookup = {
+      hasAnySupportedSource: true,
+      facets: [],
+      sources: labelSourcesList,
+      bySourceKey: new Map(
+        labelSourcesList.map(source => [
+          sourceCatalogKey(source.computerId, source.profileId),
+          source,
+        ])
+      ),
+    };
+    const labelView = { ...DEFAULT_SESSION_LABEL_VIEW_STATE, unlabeled: true };
+
+    const { result, unmount } = renderHook(
+      () =>
+        useMultiComputerPinned({
+          enabled: true,
+          sources: [localSource, devboxSource],
+          scope: { kind: "all" },
+          localLens: { profile: "default" },
+          groupFilters: { include_health: true, subagents: "exclude" },
+          allProjects: true,
+          sort: "created",
+          labelView,
+          labelSources,
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    // 1. Initial load: page 1 has 100 remote pins + 1 local pin; has_more is true.
+    await waitFor(() => {
+      expect(result.current?.sessions).toHaveLength(101);
+      expect(result.current?.more).toBe(true);
+    });
+
+    // 2. Load more fetches page 2 (cursor="pin_100") -> all 101 remote + 1 local = 102 rows, more=false.
+    act(() => result.current?.catalog?.loadMore());
+    await waitFor(() => {
+      const remoteIds = (result.current?.sessions ?? [])
+        .map(s => s.id)
+        .filter(id => id.startsWith("pin_"));
+      expect(remoteIds).toHaveLength(101);
+      expect(result.current?.more).toBe(false);
+    });
+    expect(seenCursors).toContain("pin_100");
+
+    // 3. Pin a newer session pin_0 at the head (same revision "c7"!) and trigger poll refetch:
+    //    Page 1 now ends at pin_99 (next_cursor="pin_99"), shifting the boundary.
+    //    Cursor chain MUST drop stale cursor="pin_100", refetch cursor="pin_99", and show all 102 IDs once!
+    remotePins = [makeOrderedPin("pin_0", "profile-a", 0), ...remotePins];
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: sessionKeys.forComputer("cmp_devbox").lists(),
+        type: "active",
+      });
+    });
+
+    const expectedRemoteIds = Array.from({ length: 102 }, (_, idx) => `pin_${idx}`);
+    await waitFor(() => {
+      const remoteIds = (result.current?.sessions ?? [])
+        .map(s => s.id)
+        .filter(id => id.startsWith("pin_"));
+      expect(remoteIds).toEqual(expectedRemoteIds);
+      expect(new Set(remoteIds).size).toBe(102);
+      expect(result.current?.more).toBe(false);
+    });
+    expect(seenCursors).toContain("pin_99");
+    expect(result.current?.sessions.map(s => s.id)).toContain("local_pin_1");
+    expect(result.current?.sessions.map(s => s.id)).toContain("pin_100");
+
+    // 4. Add 100 more newer pins so rebuilt page 2 still has_more=true -> verify accurate has_more!
+    const extraNewPins = Array.from({ length: 100 }, (_, idx) =>
+      makeOrderedPin(`pin_new_${idx}`, "profile-a", -1 - idx)
+    );
+    remotePins = [...extraNewPins, ...remotePins];
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: sessionKeys.forComputer("cmp_devbox").lists(),
+        type: "active",
+      });
+    });
+    await waitFor(() => {
+      expect(result.current?.more).toBe(true);
+      expect(result.current?.sessions.map(s => s.id)).toContain("pin_0");
+      expect(result.current?.sessions.map(s => s.id)).toContain("pin_99");
+    });
+
+    unmount();
+    client.clear();
+  });
+
   it("Should pin and archive a refetched remote row through its computer", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: 0 } },
