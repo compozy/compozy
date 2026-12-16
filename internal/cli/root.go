@@ -197,7 +197,7 @@ func ExecuteContext(ctx context.Context, args []string, stdout io.Writer, stderr
 	return executeContextWithDeps(ctx, commandDeps{}, args, stdout, stderr)
 }
 
-// ExecuteContextInHome runs the CLI command tree against an explicit Compozy home
+// ExecuteContextInHome runs the CLI command tree against an explicit CompozyOS home
 // directory without mutating process-wide COMPOZY_HOME.
 func ExecuteContextInHome(
 	ctx context.Context,
