@@ -56,9 +56,9 @@ func TestDaemonComputerBridge(t *testing.T) {
 		remoteCloudRequest(t, f, lab.owner, http.MethodDelete, "/v1/devices/"+string(device.id), nil).
 			expect(t, http.StatusNoContent, "")
 		expectTerminalClose(t, socket, 4503)
-		if !closed.Load() {
-			t.Fatal("the target did not close the revoked bridge stream")
-		}
+		// expectTerminalClose returns as soon as the kernel flushes the 4503 frame written
+		// by WriteControl, which can race with the host goroutine setting closed right after.
+		testutil.Eventually(t, "the target closes the revoked bridge stream", 2*time.Second, closed.Load)
 		remoteCloudRequest(t, f, device, http.MethodPost, "/v1/computers/"+string(id)+"/grants",
 			map[string]string{"route": "direct"}).expect(t, http.StatusForbidden, "device_revoked")
 	})
