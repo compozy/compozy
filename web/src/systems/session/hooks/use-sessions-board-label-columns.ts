@@ -40,6 +40,7 @@ import {
 } from "../lib/session-board-label-query";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import { labeledHeadRecoveryQueryOptions } from "../lib/session-labeled-head-denial";
 import { sourceCatalogKey } from "../lib/session-labels-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
 import { sessionComputerOf } from "../lib/session-row-ref";
@@ -208,6 +209,11 @@ export function useSessionsBoardLabelColumns({
   const headQueries = useQueries({
     queries: headSpecs.map(spec => ({
       ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.src.computerId),
+      ...labeledHeadRecoveryQueryOptions(
+        spec.src,
+        spec.compiled,
+        Boolean(gateStore?.isHeadDenied(spec.src.computerId, spec.src.profileId))
+      ),
       enabled: spec.enabled,
     })),
   });
@@ -218,8 +224,8 @@ export function useSessionsBoardLabelColumns({
     headStatusBySource,
     headFailedSources,
     headDeniedSources,
-  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries, (cid, pid) =>
-    Boolean(gateStore?.isHeadDenied(cid, pid))
+  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries, (cid, pid, filters) =>
+    Boolean(gateStore?.isHeadQueryDenied(filters, cid, pid))
   );
   const columns =
     groupRef && facet

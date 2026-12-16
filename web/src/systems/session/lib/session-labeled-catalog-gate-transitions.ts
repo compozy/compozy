@@ -18,7 +18,11 @@ import {
   type LabeledCatalogKeyInfo,
   type LabeledCatalogPrefixMeta,
 } from "./session-labeled-catalog-gate-keys";
-import type { LabeledHeadDenialTracker } from "./session-labeled-head-denial";
+import {
+  isLabeledHeadReadInfo,
+  resolveLabeledHeadValidationMeta,
+  type LabeledHeadDenialTracker,
+} from "./session-labeled-head-denial";
 import {
   isComputerLinkDeniedError,
   type UnlabeledCatalogDenialStore,
@@ -194,7 +198,11 @@ export function resolveLabeledCatalogSetDecision(
     targetSelector !== undefined && state.deniedSelectors.has(targetSelector);
   const effectiveEntry =
     alreadyDeniedSelector && entry.kind !== "denied" ? DENIED_HEAD_GATE_ENTRY : entry;
-  const alreadyDeniedHead = !keyInfo || headDenials.isDeniedForInfo(keyInfo);
+  const alreadyDeniedHead =
+    !keyInfo ||
+    !isLabeledHeadReadInfo(keyInfo) ||
+    !isLabeledCatalogDeniedError(error) ||
+    headDenials.isDeniedForInfo(keyInfo);
   const skipNoChange =
     isEqualGateEntry(prevEntry, effectiveEntry) &&
     (effectiveEntry.kind !== "denied" || (alreadyDeniedSelector && alreadyDeniedHead));
@@ -217,19 +225,46 @@ export type MultiPageSuccessAction =
 
 /** Classifies a multi-page labeled catalog query `success` event for gate enforcement. */
 export function classifyMultiPageSuccess(input: {
+  queryClient: QueryClient;
   info: LabeledCatalogKeyInfo;
   data: unknown;
+  queryMeta: Record<string, unknown> | undefined;
   existing: LabeledCatalogGateEntry | undefined;
   selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
+  headDeniedEpoch: number;
 }): MultiPageSuccessAction {
-  const { info, data, existing, selectorDenied } = input;
+  const { queryClient, info, data, queryMeta, existing, selectorDenied, headDeniedEpoch } = input;
   if (!info.isHead && (existing || selectorDenied)) {
     return { kind: "purge_continuation" };
   }
   const pageData = data as SessionCatalogPageResponse | undefined;
-  if (pageData !== undefined && !isValidSessionCatalogPageLabelContract(info.filters, pageData)) {
+  const headMeta = info.isHead
+    ? resolveLabeledHeadValidationMeta(queryClient, info, queryMeta)
+    : {};
+  const hasInvalidBaseContract =
+    pageData !== undefined &&
+    !isValidSessionCatalogPageLabelContract(
+      info.filters,
+      pageData,
+      headMeta.expectedActiveLabelIds
+        ? { expectedActiveLabelIds: headMeta.expectedActiveLabelIds }
+        : undefined
+    );
+  const missingSafeTotal =
+    pageData !== undefined &&
+    headMeta.requireSafeTotal === true &&
+    !(
+      typeof pageData.page?.total === "number" &&
+      Number.isSafeInteger(pageData.page.total) &&
+      pageData.page.total >= 0
+    );
+  if (hasInvalidBaseContract || missingSafeTotal) {
     const { err, nextEntry } = resolveInvalidLabeledPageGate(existing, selectorDenied, info.isHead);
-    return { kind: "invalid_contract", err, nextEntry };
+    const effectiveEntry: LabeledCatalogGateEntry =
+      info.isHead && headDeniedEpoch > 0 && nextEntry.kind !== "denied"
+        ? { ...nextEntry, kind: "denied" }
+        : nextEntry;
+    return { kind: "invalid_contract", err, nextEntry: effectiveEntry };
   }
   return info.isHead ? { kind: "head_ok" } : { kind: "ignore_continuation" };
 }

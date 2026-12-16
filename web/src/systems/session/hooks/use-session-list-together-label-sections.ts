@@ -6,6 +6,7 @@ import type { DataScope } from "@/systems/workspace";
 
 import { validateSourceGroupedHeadPage } from "../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import { labeledHeadRecoveryQueryOptions } from "../lib/session-labeled-head-denial";
 import {
   findFacetByGroupRef,
   formatSharedGroupTitle,
@@ -64,7 +65,7 @@ function collectOfflineBucketCounts(options: {
   facet: SharedLabelFacet | undefined;
   queryClient: QueryClient | undefined;
   scope: DataScope | null;
-  isHeadDenied: (computerId: ComputerId, profileId: string) => boolean;
+  isHeadDenied: (computerId: ComputerId, profileId: string, filters: SessionListFilters) => boolean;
 }): Map<string, number> {
   const { specs, facet, queryClient, scope, isHeadDenied } = options;
   const counts = new Map<string, number>();
@@ -78,7 +79,7 @@ function collectOfflineBucketCounts(options: {
       spec.emptyRemoteMatch ||
       spec.compiled.impossible ||
       spec.compiled.blockedByCatalog ||
-      isHeadDenied(spec.source.key, spec.catalog.profileId)
+      isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)
     ) {
       continue;
     }
@@ -156,8 +157,8 @@ export function useSessionListTogetherLabelSections({
   const labelSources = view.labelSources;
   const groupRef = labelView?.groupBy ?? null;
   const gateStore = useLabeledCatalogGateStore(queryClient, Boolean(groupRef));
-  const isHeadDenied = (computerId: ComputerId, profileId: string) =>
-    Boolean(gateStore?.isHeadDenied(computerId, profileId));
+  const isHeadDenied = (computerId: ComputerId, profileId: string, filters: SessionListFilters) =>
+    Boolean(gateStore?.isHeadQueryDenied(filters, computerId, profileId));
 
   const invalidation =
     groupRef && labelSources
@@ -224,6 +225,11 @@ export function useSessionListTogetherLabelSections({
   const headQueries = useQueries({
     queries: headSpecs.map(spec => ({
       ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.source.key),
+      ...labeledHeadRecoveryQueryOptions(
+        spec.catalog,
+        spec.compiled,
+        Boolean(gateStore?.isHeadDenied(spec.source.key, spec.catalog.profileId))
+      ),
       enabled: spec.enabled,
     })),
   });
@@ -291,7 +297,7 @@ export function useSessionListTogetherLabelSections({
       continue;
     }
     if (spec.source.read === "offline" && spec.catalog.status === "offline") {
-      if (isHeadDenied(spec.source.key, spec.catalog.profileId)) {
+      if (isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)) {
         recordHeadUnavailable(index, spec, () => Promise.resolve(), true);
         continue;
       }
@@ -302,14 +308,15 @@ export function useSessionListTogetherLabelSections({
     }
     if (!spec.enabled) continue;
     enabledCount += 1;
+    // A denied profile or selector MUST NOT reuse pre-denial cached head data online (#759),
+    // while keeping the head query enabled so a fresh post-denial valid 200 releases it.
+    if (isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)) {
+      recordHeadUnavailable(index, spec, query?.refetch ?? (() => Promise.resolve()), true);
+      continue;
+    }
     // A failed, denied, or contract-invalid head MUST NOT reuse stale data, infer zero, or query sections.
     if (query?.isError) {
-      recordHeadUnavailable(
-        index,
-        spec,
-        query.refetch,
-        isHeadDenialError(query.error) || isHeadDenied(spec.source.key, spec.catalog.profileId)
-      );
+      recordHeadUnavailable(index, spec, query.refetch, isHeadDenialError(query.error));
       continue;
     }
     if (query?.isLoading && !query.data) {

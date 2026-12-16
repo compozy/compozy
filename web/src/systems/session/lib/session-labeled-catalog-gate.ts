@@ -9,6 +9,7 @@ import {
   defaultLabeledCatalogGateError,
   DENIED_HEAD_GATE_ENTRY,
   isEqualGateEntry,
+  isLabeledCatalogDeniedError,
   isLabeledCatalogQuery,
   purgeLabeledCatalogFamilyQueries,
   purgeLabeledCatalogQueryData,
@@ -29,6 +30,7 @@ import {
   resolveLabeledCatalogSetDecision,
 } from "./session-labeled-catalog-gate-transitions";
 import {
+  isLabeledHeadReadInfo,
   isOfflineHeadDenied,
   LabeledHeadDenialTracker,
   seedPreexistingDeniedHeads,
@@ -135,7 +137,8 @@ export class LabeledCatalogGateStore {
           nextKind === "denied" &&
           (deniedNow || !selectorDenied) &&
           this.recordSelectorDenial(info.computerId, info.denialSelectorHash, err);
-        const headDeniedChanged = nextKind === "denied" && this.recordHeadDenialIfHead(info);
+        // Only an actual 403 refusal advances/recreates the profile-level head denial epoch (#749).
+        const headDeniedChanged = deniedNow && this.recordHeadDenialIfHead(info);
         const nextEntry: LabeledCatalogGateEntry = { kind: nextKind, retrying: false, fromHead };
         if (selectorChanged || headDeniedChanged || !isEqualGateEntry(existing, nextEntry)) {
           this.state.entries.set(info.gateHash, nextEntry);
@@ -165,10 +168,13 @@ export class LabeledCatalogGateStore {
 
         if (info.isMultiPage) {
           const action = classifyMultiPageSuccess({
+            queryClient: this.queryClient,
             info,
             data: event.action.data,
+            queryMeta: event.query.meta,
             existing,
             selectorDenied,
+            headDeniedEpoch,
           });
           if (action.kind === "purge_continuation") {
             purgeLabeledCatalogQueryData(
@@ -268,6 +274,18 @@ export class LabeledCatalogGateStore {
     return this.headDenials.isDenied(computerId, profileId);
   }
 
+  /** True when a head query is denied by either the profile head-403 tracker or its own selector/link gate (`#714`, `#749`). */
+  isHeadQueryDenied(
+    filters: SessionListFilters,
+    computerId: ComputerId,
+    profileId: string | undefined
+  ): boolean {
+    return (
+      this.headDenials.isDenied(computerId, profileId) ||
+      this.getForFilters(filters, computerId)?.kind === "denied"
+    );
+  }
+
   getSnapshotVersion = (): number => this.version;
   get trackedDeniedHeadCount(): number {
     return this.headDenials.size;
@@ -328,7 +346,9 @@ export class LabeledCatalogGateStore {
         err ?? defaultLabeledCatalogGateError()
       );
     const headDeniedChanged =
-      effectiveEntry.kind === "denied" && this.recordHeadDenialIfHead(keyInfo);
+      effectiveEntry.kind === "denied" &&
+      isLabeledCatalogDeniedError(error) &&
+      this.recordHeadDenialIfHead(keyInfo);
     if (!selectorChanged && !headDeniedChanged && isEqualGateEntry(prev, effectiveEntry)) return;
     this.state.entries.set(gateHash, effectiveEntry);
     this.emit();
@@ -395,7 +415,7 @@ export class LabeledCatalogGateStore {
   }
 
   private recordHeadDenialIfHead(info: LabeledCatalogKeyInfo | null): boolean {
-    if (!info) return false;
+    if (!info || !isLabeledHeadReadInfo(info)) return false;
     this.eventEpoch += 1;
     return this.headDenials.recordIfHead(info, this.eventEpoch);
   }

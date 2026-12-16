@@ -201,7 +201,7 @@ export interface HeadQueryResultLike {
 export function evaluateBoardLabelHeadQueries(
   headSpecs: readonly HeadSpecInput[],
   headQueries: readonly (HeadQueryResultLike | undefined)[],
-  isHeadDenied?: (computerId: ComputerId, profileId: string) => boolean
+  isHeadDenied?: (computerId: ComputerId, profileId: string, filters: SessionListFilters) => boolean
 ) {
   const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
   const missingAxisTotals = new Map<string, number>();
@@ -223,7 +223,10 @@ export function evaluateBoardLabelHeadQueries(
       else sourceBuckets.set(spec.sk, []);
       return;
     }
-    if (spec.src.status === "offline" && isHeadDenied?.(spec.src.computerId, spec.src.profileId)) {
+    if (
+      spec.src.status === "offline" &&
+      isHeadDenied?.(spec.src.computerId, spec.src.profileId, spec.filters)
+    ) {
       headStatusBySource.set(spec.sk, {
         settled: true,
         error: true,
@@ -234,6 +237,16 @@ export function evaluateBoardLabelHeadQueries(
       return;
     }
     if (spec.src.status !== "ok" || !spec.enabled) return;
+    if (isHeadDenied?.(spec.src.computerId, spec.src.profileId, spec.filters)) {
+      headStatusBySource.set(spec.sk, {
+        settled: true,
+        error: true,
+        denied: true,
+        missingAxis: spec.compiled.missingGroupingAxis,
+      });
+      headDeniedSources.push(spec.src);
+      return;
+    }
     const query = headQueries[index];
     if (!query || query.isLoading) {
       headStatusBySource.set(spec.sk, {
@@ -262,9 +275,7 @@ export function evaluateBoardLabelHeadQueries(
       ) ||
       !validMissingAxisTotal
     ) {
-      const denied =
-        (query.isError && isBoardForbiddenError(query.error)) ||
-        Boolean(isHeadDenied?.(spec.src.computerId, spec.src.profileId));
+      const denied = query.isError && isBoardForbiddenError(query.error);
       headStatusBySource.set(spec.sk, {
         settled: true,
         error: true,
