@@ -2590,6 +2590,225 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
     qc.clear();
   });
 
+  it("Should keep Kanban Separate Working-403 + probe-200 bounded across eviction and unmount orders with real useSessionsBoard, SessionsBoard, and useComputerSessionsSources, then recover on Working 200 (#627/#628)", async () => {
+    vi.useFakeTimers();
+    const peerId = "cmp_peer_sep_loop_627";
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "all",
+    });
+    sessionSidebarStore.trigger.computersChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computers: "separate",
+    });
+    qc.setQueryData(computersListOptions(true).queryKey, {
+      local: { run_agents: true, load_balancing: false, load_balancing_weight: 1 },
+      computers: [
+        {
+          id: peerId,
+          name: "Studio",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+
+    let workingMode: "403" | "ok" = "403";
+    let workingFetches = 0;
+    let probeFetches = 0;
+    const peerWorkingRow = makeSession("sess-peer-627-working", "Studio Working Recovered", {
+      profile: "default",
+      computerId: peerId,
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces" || url.pathname === `/c/${peerId}/api/workspaces`) {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === `/c/${peerId}/api/profiles`) {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (
+        url.pathname === "/api/session-labels" ||
+        url.pathname === `/c/${peerId}/api/session-labels`
+      ) {
+        return jsonResp(makeCatalog("c1", "peer"));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp(makeFacetsBody(0));
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions/facets`) {
+        return jsonResp({
+          facets: {
+            all: 5,
+            working: 5,
+            needs_you: 0,
+            board: { needs_you: 0, working: 5, waiting: 0, in_review: 0, done: 0 },
+          },
+          later: 0,
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions`) {
+        const limit = url.searchParams.get("limit");
+        const col = url.searchParams.get("board_column");
+        if (limit === "1" && !col) {
+          probeFetches += 1;
+          return jsonResp({
+            sessions: [peerWorkingRow],
+            ancestors: [],
+            page: { has_more: false, limit: 1, total: 5 },
+          });
+        }
+        if (col === "working") {
+          workingFetches += 1;
+          if (workingMode === "403") {
+            return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+          }
+          return jsonResp({
+            sessions: [peerWorkingRow],
+            ancestors: [],
+            page: { has_more: false, limit: 50, total: 5 },
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          ancestors: [],
+          page: { has_more: false, limit: 50, total: 0 },
+        });
+      }
+      return jsonResp({
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, limit: 50, total: 0 },
+      });
+    });
+
+    function RealSeparateBoardHarness() {
+      const board = useSessionsBoard({
+        scope: SCOPE_ALL,
+        hideChildren: false,
+        sort: "last_activity",
+        groupBy: "none",
+      });
+      return <SessionsBoard board={board} onOpen={vi.fn()} />;
+    }
+
+    const flushAsync = async (ms = 0) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+      for (let step = 0; step < 4; step += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      }
+    };
+
+    try {
+      let rendered!: ReturnType<typeof render>;
+      await act(async () => {
+        rendered = render(
+          <QueryClientProvider client={qc}>
+            <UIProvider>
+              <RealSeparateBoardHarness />
+            </UIProvider>
+          </QueryClientProvider>
+        );
+      });
+
+      // Flush initial render: Working hits 403, Band unmounts columns, #615 eviction removes inactive
+      // Working query, probe returns 200 -> Working re-403s -> 15s cooldown stops any further loop.
+      await flushAsync(50);
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+        "Access to sessions on Studio was denied."
+      );
+      expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+      const hasCachedWorkingQuery = () =>
+        qc
+          .getQueryCache()
+          .getAll()
+          .some(query => {
+            if (query.queryKey[1] !== peerId || query.queryKey[5] !== "page") return false;
+            const filters = query.queryKey[6];
+            if (typeof filters !== "object" || filters === null) return false;
+            const col = Reflect.get(filters, "board_column");
+            return Array.isArray(col) ? col.includes("working") : col === "working";
+          });
+      expect(hasCachedWorkingQuery()).toBe(false);
+      const workingAfterInit = workingFetches;
+      const probeAfterInit = probeFetches;
+      expect(workingAfterInit).toBeGreaterThanOrEqual(1);
+      expect(workingAfterInit).toBeLessThanOrEqual(3);
+      expect(probeAfterInit).toBeGreaterThanOrEqual(1);
+      expect(probeAfterInit).toBeLessThanOrEqual(2);
+
+      // Advance almost the full first 15s interval -> ZERO additional fetches (no hot loop).
+      await flushAsync(14_900);
+      expect(workingFetches).toBe(workingAfterInit);
+      expect(probeFetches).toBe(probeAfterInit);
+
+      // Cross the first 15s boundary while Working is STILL 403 (also exercises second-cycle
+      // eviction-before-unmount order from #628) -> bounded single re-check, then another 15s quiet window.
+      await flushAsync(200);
+      const workingAfterCycle1 = workingFetches;
+      const probeAfterCycle1 = probeFetches;
+      expect(workingAfterCycle1 - workingAfterInit).toBeGreaterThanOrEqual(1);
+      expect(workingAfterCycle1 - workingAfterInit).toBeLessThanOrEqual(2);
+      expect(probeAfterCycle1 - probeAfterInit).toBeLessThanOrEqual(2);
+      expect(hasCachedWorkingQuery()).toBe(false);
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+
+      await flushAsync(14_700);
+      expect(workingFetches).toBe(workingAfterCycle1);
+      expect(probeFetches).toBe(probeAfterCycle1);
+
+      // Now Working returns 200 -> next 15s tick clears denial and restores Studio's Working column & card.
+      workingMode = "ok";
+      await flushAsync(400);
+      expect(screen.getByText("Studio Working Recovered")).toBeInTheDocument();
+      expect(
+        screen.getByTestId(`sessions-board-band-${peerId}-column-count-working`)
+      ).toHaveTextContent("5");
+      expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+
+      rendered.unmount();
+    } finally {
+      vi.useRealTimers();
+      fetchSpy.mockRestore();
+      qc.clear();
+    }
+  });
+
   it("Should show denied columns without Retry or totals when positive filter Urgent is forbidden on work and impossible on default, while keeping Retry working for 503 (#636)", async () => {
     const makeUrgentFilterView = (peerId: string): SessionLabelViewState => ({
       ...DEFAULT_SESSION_LABEL_VIEW_STATE,

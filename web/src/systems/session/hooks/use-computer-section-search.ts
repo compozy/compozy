@@ -8,9 +8,16 @@ import type { DataScope } from "@/systems/workspace";
 
 import { sessionCatalogFirstPageOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
-import { buildComputerPopulationFilters } from "../lib/session-list-computer-filter";
+import {
+  buildComputerPopulationFilters,
+  isRemoteSessionScopeDenied,
+} from "../lib/session-list-computer-filter";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import { isDeniedLabelReadError } from "../lib/session-list-together-availability";
+import {
+  resolveTogetherWorkspaceMatchState,
+  type TogetherWorkspaceMatchState,
+} from "../lib/session-together-frontier";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
 import {
@@ -44,7 +51,12 @@ function searchProbeFilters(input: {
     worktreeId,
     excludePinned: true,
   });
-  const base: SessionListFilters = { ...population, q: search.trim(), skip_total: false };
+  const trimmedSearch = search.trim();
+  const base: SessionListFilters = {
+    ...population,
+    ...(trimmedSearch ? { q: trimmedSearch } : {}),
+    skip_total: false,
+  };
   if (source.isLocal) {
     return {
       filters: sessionCatalogScopedFilters(scope ?? { kind: "all" }, base, localLens),
@@ -92,14 +104,28 @@ export function useComputerSectionSearch(input: {
     ...input,
     localLens: input.localLens ?? DEFAULT_LOCAL_LENS,
   });
-  const emptyRemoteMatch = !input.source.isLocal && probe.skip;
-  const { q: _q, skip_total: _skipTotal, ...scopedProbeFilters } = probe.filters;
+  const matchState = resolveTogetherWorkspaceMatchState(
+    input.source,
+    input.scope?.kind === "project"
+  );
+  const registryDenied =
+    !input.source.isLocal &&
+    "status" in input.source.computer &&
+    isRemoteSessionScopeDenied(input.source.computer);
+  const confirmedEmptyRemoteMatch =
+    !input.source.isLocal &&
+    !registryDenied &&
+    !input.source.workspacesError &&
+    matchState === "confirmed_empty";
+  // Preserve `q` and project `workspace_ids` on the probe so recovery never reads wider than the
+  // section view (`#639`), and hold both probing and empty suppression while workspaces are pending (`#647`).
+  const { skip_total: _skipTotal, ...scopedProbeFilters } = probe.filters;
   const source = useDeniedComputerSource(
     input.source,
     { ...scopedProbeFilters, limit: 1 },
     {
-      probeAllowed: input.scope !== null && !emptyRemoteMatch,
-      emptyRemoteMatch,
+      probeAllowed: input.scope !== null && matchState === "matched",
+      emptyRemoteMatch: confirmedEmptyRemoteMatch,
     }
   );
   const onlineSearchEnabled =
@@ -107,6 +133,7 @@ export function useComputerSectionSearch(input: {
     input.shelf !== "pinned" &&
     input.scope !== null &&
     source.read === "ok" &&
+    matchState === "matched" &&
     !probe.skip &&
     contextClient !== undefined;
   const searchQuery = useQuery(
@@ -118,7 +145,7 @@ export function useComputerSectionSearch(input: {
   );
 
   const denied =
-    !emptyRemoteMatch &&
+    !confirmedEmptyRemoteMatch &&
     (source.read === "denied" ||
       Boolean(denialStore?.isDenied(source.key)) ||
       (onlineSearchEnabled && searchQuery.isError && isDeniedLabelReadError(searchQuery.error)));
@@ -129,6 +156,7 @@ export function useComputerSectionSearch(input: {
       source,
       scope: input.scope,
       filtering,
+      matchState,
       probe,
       contextClient,
       page: onlineSearchEnabled ? searchQuery.data : undefined,
@@ -141,6 +169,7 @@ function computerSectionSearchResult({
   source,
   scope,
   filtering,
+  matchState,
   probe,
   contextClient,
   page,
@@ -148,6 +177,7 @@ function computerSectionSearchResult({
   source: ComputerSessionsSource;
   scope: DataScope | null;
   filtering: boolean;
+  matchState: TogetherWorkspaceMatchState;
   probe: ReturnType<typeof searchProbeFilters>;
   contextClient: QueryClient | undefined;
   page: SessionCatalogPageResponse | undefined;
@@ -166,6 +196,7 @@ function computerSectionSearchResult({
     return { hidden: matches.length === 0, headerCount: matches.length };
   }
   if (source.read === "ok") {
+    if (matchState === "pending") return { hidden: false, headerCount: null };
     if (probe.skip) return { hidden: true, headerCount: 0 };
     if (page !== undefined) {
       const matched = page.page.total ?? page.sessions.length;
