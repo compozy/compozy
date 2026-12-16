@@ -21,6 +21,10 @@ const (
 	whitespaceProjectionVersion = 1
 	// sessionMessageProjectionVersion dropped real-provider session-message cards; version 3 projects them (#742).
 	sessionMessageProjectionVersion = 2
+	// costProjectionVersion missed provider reported costs; version 4 projects them (#1437).
+	costProjectionVersion = 3
+	// mcpChangedProjectionVersion split text parts on session.mcp_changed and dropped following whitespace; version 5 preserves continuity.
+	mcpChangedProjectionVersion = 4
 )
 
 const projectionUpgradeBatchSize = 512
@@ -69,12 +73,21 @@ func upgradeTranscriptProjectionTx(ctx context.Context, tx *store.WriteTx, sessi
 			return err
 		}
 	}
-	if row.ProjectionVersion < 4 {
+	if row.ProjectionVersion <= costProjectionVersion {
 		costKeys, err := queries.ListTranscriptCostEntryKeysForUpgrade(ctx)
 		if err != nil {
 			return fmt.Errorf("store: read transcript cost entries for upgrade: %w", err)
 		}
 		for _, key := range costKeys {
+			keys[key] = struct{}{}
+		}
+	}
+	if row.ProjectionVersion <= mcpChangedProjectionVersion {
+		mcpKeys, err := queries.ListTranscriptMCPChangedEntryKeysForUpgrade(ctx)
+		if err != nil {
+			return fmt.Errorf("store: read transcript mcp-changed entries for upgrade: %w", err)
+		}
+		for _, key := range mcpKeys {
 			keys[key] = struct{}{}
 		}
 	}

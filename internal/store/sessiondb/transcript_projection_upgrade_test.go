@@ -744,4 +744,213 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run(
+		"Should repair version-4 entries split by interleaved session.mcp_changed without altering unrelated entries",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			owner := testSessionDBOwner("sess-mcp-changed-upgrade")
+			path := filepath.Join(t.TempDir(), SessionDatabaseName)
+			opened, err := OpenSessionDB(ctx, owner, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := time.Date(2026, 12, 16, 6, 26, 5, 0, time.UTC)
+			recordText := func(turnID, text string) {
+				t.Helper()
+				content, marshalErr := transcript.MarshalAgentEvent(acp.AgentEvent{
+					Type:      acp.EventTypeAgentMessage,
+					SessionID: owner.SessionID,
+					TurnID:    turnID,
+					Text:      text,
+					Timestamp: at,
+				})
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				if err := opened.Record(ctx, SessionEvent{
+					TurnID:    turnID,
+					Type:      acp.EventTypeAgentMessage,
+					AgentName: "coder",
+					Content:   content,
+					Timestamp: at,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			recordText("turn-mcp-split", "```mermaid")
+			if err := opened.Record(ctx, SessionEvent{
+				TurnID:    "turn-mcp-split",
+				Type:      "session.mcp_changed",
+				AgentName: "coder",
+				Content:   `{"mcp_summary":{"usable":0,"attention":0,"pending_reload":false}}`,
+				Timestamp: at,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, chunk := range []string{"\n", "flowchart LR", "\n", "A --> B", "\n", "```", "\n\n", "## After the diagram"} {
+				recordText("turn-mcp-split", chunk)
+			}
+			doneContent, err := transcript.MarshalAgentEvent(acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: owner.SessionID, TurnID: "turn-mcp-split", Timestamp: at,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := opened.Record(ctx, SessionEvent{
+				TurnID:    "turn-mcp-split",
+				Type:      acp.EventTypeDone,
+				AgentName: "coder",
+				Content:   doneContent,
+				Timestamp: at,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			recordText("turn-unrelated", "Unrelated turn stays untouched.")
+			if err := opened.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			fixture, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var entryKey, messageID, unrelatedBefore, newlineBefore string
+			var startSeq, updatedSeq int64
+			if err := fixture.QueryRowContext(ctx, `SELECT entry_key,message_id,start_sequence,updated_sequence
+		FROM transcript_entries WHERE kind='assistant' AND turn_id='turn-mcp-split'`).
+				Scan(&entryKey, &messageID, &startSeq, &updatedSeq); err != nil {
+				t.Fatal(err)
+			}
+			if err := fixture.QueryRowContext(ctx, `SELECT message_json FROM transcript_entries WHERE turn_id='turn-unrelated'`).
+				Scan(&unrelatedBefore); err != nil {
+				t.Fatal(err)
+			}
+			if err := fixture.QueryRowContext(ctx, `SELECT content FROM events WHERE turn_id='turn-mcp-split' AND sequence=3`).
+				Scan(&newlineBefore); err != nil {
+				t.Fatal(err)
+			}
+			damagedHeader, err := json.Marshal(transcript.UIMessage{ID: messageID, Role: transcript.UIRoleAssistant})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fixture.ExecContext(ctx,
+				`UPDATE transcript_entries SET message_json=?, part_count=3 WHERE entry_key=?`,
+				damagedHeader, entryKey,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fixture.ExecContext(
+				ctx,
+				`DELETE FROM transcript_entry_parts WHERE entry_key=?`,
+				entryKey,
+			); err != nil {
+				t.Fatal(err)
+			}
+			staleParts := []struct {
+				partIndex int
+				field     int
+				seq       int
+				content   string
+			}{
+				{0, partHeaderField, 0, `{"type":"text","id":"turn-mcp-split-text-1","state":"done"}`},
+				{0, partTextField, 1, "```mermaid"},
+				{1, partHeaderField, 0, `{"type":"data-compozy-event"}`},
+				{1, partDataField, 0, `{"type":"session.mcp_changed"}`},
+				{2, partHeaderField, 0, `{"type":"text","id":"turn-mcp-split-text-2","state":"done"}`},
+				{2, partTextField, 4, "flowchart LR\nA --> B\n```\n\n## After the diagram"},
+			}
+			for _, row := range staleParts {
+				if _, err := fixture.ExecContext(
+					ctx,
+					`INSERT INTO transcript_entry_parts(entry_key,part_index,field,sequence,content) VALUES (?,?,?,?,?)`,
+					entryKey,
+					row.partIndex,
+					row.field,
+					row.seq,
+					row.content,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := fixture.ExecContext(ctx,
+				`UPDATE transcript_projection_state SET projection_version=4, generation=9`,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := fixture.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			pureReader, err := OpenSessionDBReadOnly(ctx, owner, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, readErr := pureReader.TranscriptPage(ctx, transcript.PageQuery{Limit: 10}); !errors.Is(
+				readErr, transcript.ErrProjectionIncompatible,
+			) {
+				t.Fatalf("v4 read-only page error = %v, want %v", readErr, transcript.ErrProjectionIncompatible)
+			}
+			if err := pureReader.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			const want = "```mermaid\nflowchart LR\nA --> B\n```\n\n## After the diagram"
+			for round := range 2 {
+				reopened, openErr := OpenSessionDBReadOnlyWithProjectionUpgrade(ctx, owner, path)
+				if openErr != nil {
+					t.Fatal(openErr)
+				}
+				page, pageErr := reopened.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
+				if pageErr != nil || len(page.Entries) != 2 || page.Generation != 9 {
+					t.Fatalf("round %d upgraded page = %#v, %v", round, page, pageErr)
+				}
+				entry := page.Entries[0]
+				if got := transcript.UIMessageText(entry.Message); got != want {
+					t.Fatalf("round %d repaired Markdown = %q, want %q", round, got, want)
+				}
+				if entry.Message.ID != messageID || entry.StartSequence != startSeq || entry.Sequence != updatedSeq {
+					t.Fatalf("round %d identity changed: %#v", round, entry)
+				}
+				if len(entry.Message.Parts) != 2 || entry.Message.Parts[0].Type != "text" ||
+					entry.Message.Parts[1].Type != "data-compozy-event" {
+					t.Fatalf("round %d repaired parts = %#v", round, entry.Message.Parts)
+				}
+				var version, remainingParts int
+				var unrelatedAfter, newlineAfter string
+				if err := reopened.db.QueryRowContext(ctx, `SELECT projection_version FROM transcript_projection_state`).
+					Scan(&version); err != nil {
+					t.Fatal(err)
+				}
+				if err := reopened.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM transcript_entry_parts WHERE entry_key=?`,
+					entryKey).
+					Scan(&remainingParts); err != nil {
+					t.Fatal(err)
+				}
+				if err := reopened.db.QueryRowContext(ctx, `SELECT message_json FROM transcript_entries WHERE turn_id='turn-unrelated'`).
+					Scan(&unrelatedAfter); err != nil {
+					t.Fatal(err)
+				}
+				if err := reopened.db.QueryRowContext(ctx, `SELECT content FROM events WHERE turn_id='turn-mcp-split' AND sequence=3`).
+					Scan(&newlineAfter); err != nil {
+					t.Fatal(err)
+				}
+				if version != transcript.ProjectionVersion || remainingParts != 0 ||
+					unrelatedAfter != unrelatedBefore || newlineAfter != newlineBefore {
+					t.Fatalf(
+						"round %d state drift: version=%d remainingParts=%d unrelated=%v event=%v",
+						round,
+						version,
+						remainingParts,
+						unrelatedAfter != unrelatedBefore,
+						newlineAfter != newlineBefore,
+					)
+				}
+				if err := reopened.Close(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+	)
 }

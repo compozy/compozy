@@ -576,6 +576,141 @@ func TestToUIMessagesOrderedAssistantParts(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should keep streamed Markdown and whitespace continuous across interleaved session.mcp_changed",
+		func(t *testing.T) {
+			t.Parallel()
+
+			at := time.Date(2026, 12, 16, 6, 26, 5, 0, time.UTC)
+			turnID := "turn-mcp-whitespace"
+			sessionID := "sess-mcp-whitespace"
+			var events []store.SessionEvent
+			var seq int64
+			addText := func(text string) {
+				t.Helper()
+				seq++
+				events = append(events, mustUIAgentSessionEvent(t, fmt.Sprintf("ev-%d", seq), seq, at, acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: turnID, Text: text, Timestamp: at,
+				}))
+			}
+			addMCPChanged := func() {
+				t.Helper()
+				seq++
+				events = append(events, store.SessionEvent{
+					ID:        fmt.Sprintf("ev-%d", seq),
+					Sequence:  seq,
+					SessionID: sessionID,
+					TurnID:    turnID,
+					Type:      uiEventTypeMCPChanged,
+					AgentName: "transcript-whitespace-agent",
+					Content:   `{"mcp_summary":{"usable":0,"attention":0,"pending_reload":false}}`,
+					Timestamp: at,
+				})
+			}
+
+			addText("```mermaid")
+			addMCPChanged()
+			addText("\n")
+			addText("flowchart LR")
+			addMCPChanged()
+			addText("\n")
+			addText("A --> B")
+			addText("\n")
+			addText("```")
+			addText("\n\n")
+			addText("## After the diagram")
+			addText("\n\n")
+			addText("The paragraph is outside the code block.")
+			seq++
+			events = append(events, mustUIAgentSessionEvent(t, fmt.Sprintf("ev-%d", seq), seq, at, acp.AgentEvent{
+				Type: acp.EventTypeDone, SessionID: sessionID, TurnID: turnID, Timestamp: at,
+			}))
+
+			const want = "```mermaid\nflowchart LR\nA --> B\n```\n\n## After the diagram\n\nThe paragraph is outside the code block."
+
+			messages, err := ToUIMessages(events)
+			if err != nil {
+				t.Fatalf("ToUIMessages() error = %v", err)
+			}
+			if len(messages) != 1 || messages[0].Role != UIRoleAssistant {
+				t.Fatalf("ToUIMessages() = %#v, want 1 assistant message", messages)
+			}
+			if got := UIMessageText(messages[0]); got != want {
+				t.Fatalf("UIMessageText() = %q, want %q", got, want)
+			}
+			var textParts, mcpParts int
+			for _, part := range messages[0].Parts {
+				switch part.Type {
+				case uiPartText:
+					textParts++
+					if part.Text != want || part.State != uiPartStateDone {
+						t.Fatalf("text part = %#v, want text %q state %q", part, want, uiPartStateDone)
+					}
+				case uiPartDataEvent:
+					var payload UIAgentEventPayload
+					if err := json.Unmarshal(part.Data, &payload); err != nil {
+						t.Fatalf("unmarshal data part: %v", err)
+					}
+					if payload.Type == uiEventTypeMCPChanged {
+						mcpParts++
+					}
+				}
+			}
+			if textParts != 1 || mcpParts != 2 {
+				t.Fatalf(
+					"parts = %#v, want 1 continuous text part and 2 %s parts",
+					messages[0].Parts,
+					uiEventTypeMCPChanged,
+				)
+			}
+
+			identity := EntryIdentity{Kind: EntryKindAssistant, LogicalID: turnID, MessageID: turnID, TurnID: turnID}
+			fold, err := NewEntryFold(identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			partFold, err := NewEntryPartFold(identity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			partText := make(map[int]*strings.Builder)
+			for _, stored := range events {
+				if err := fold.Append([]store.SessionEvent{stored}); err != nil {
+					t.Fatalf("fold.Append(%d) error = %v", stored.Sequence, err)
+				}
+				changes, err := partFold.AppendPartChanges([]store.SessionEvent{stored})
+				if err != nil {
+					t.Fatalf("partFold.AppendPartChanges(%d) error = %v", stored.Sequence, err)
+				}
+				for _, change := range changes {
+					if change.Text == "" {
+						continue
+					}
+					buf := partText[change.Index]
+					if buf == nil {
+						buf = &strings.Builder{}
+						partText[change.Index] = buf
+					}
+					buf.WriteString(change.Text)
+				}
+			}
+			if got := UIMessageText(fold.Entry(identity).Message); got != want {
+				t.Fatalf("incremental fold text = %q, want %q", got, want)
+			}
+			if partText[0] == nil || partText[0].String() != want {
+				t.Fatalf("incremental part fold text[0] = %v, want %q", partText[0], want)
+			}
+
+			assembled, err := Assemble(events)
+			if err != nil {
+				t.Fatalf("Assemble() error = %v", err)
+			}
+			if len(assembled) != 1 || assembled[0].Content != want {
+				t.Fatalf("Assemble() = %#v, want single assistant message %q", assembled, want)
+			}
+		},
+	)
+
 	t.Run("Should retain legacy compaction calls as ordinary tool rows", func(t *testing.T) {
 		t.Parallel()
 

@@ -16,18 +16,19 @@ const (
 	UIRoleAssistant       = "assistant"
 	UIMessagePartTypeFile = "file"
 
-	uiPartText           = "text"
-	uiPartReasoning      = "reasoning"
-	uiPartDynamicTool    = "dynamic-tool"
-	uiPartDataEvent      = "data-compozy-event"
-	uiPartDataPermission = "data-compozy-permission"
-	uiPartStateStreaming = "streaming"
-	uiPartStateDone      = "done"
-	uiToolStateStreaming = "input-streaming"
-	uiToolStateAvailable = "input-available"
-	uiToolStateOutput    = "output-available"
-	uiToolStateError     = "output-error"
-	uiFallbackToolName   = "tool"
+	uiPartText            = "text"
+	uiPartReasoning       = "reasoning"
+	uiPartDynamicTool     = "dynamic-tool"
+	uiPartDataEvent       = "data-compozy-event"
+	uiPartDataPermission  = "data-compozy-permission"
+	uiEventTypeMCPChanged = "session.mcp_changed"
+	uiPartStateStreaming  = "streaming"
+	uiPartStateDone       = "done"
+	uiToolStateStreaming  = "input-streaming"
+	uiToolStateAvailable  = "input-available"
+	uiToolStateOutput     = "output-available"
+	uiToolStateError      = "output-error"
+	uiFallbackToolName    = "tool"
 	// uiFallbackToolErrorText matches the web client's fallback for a failure without text.
 	uiFallbackToolErrorText = "Tool execution failed"
 )
@@ -249,6 +250,10 @@ func applyDecodedEvent(builder *uiMessageBuilder, decoded *decodedStoredEvent) {
 		builder.upsertComponentPart(decoded.component)
 		return
 	}
+	if decoded.parsed.Type == uiEventTypeMCPChanged {
+		builder.appendAuxiliaryDataPart(uiPartDataEvent, "", decoded.dataPayload())
+		return
+	}
 	parentID := decoded.agent.ParentToolCallID()
 	if builder.activePartIndex >= 0 && builder.parts[builder.activePartIndex].ParentToolCallID != parentID {
 		builder.closeActiveStreamPart()
@@ -374,6 +379,18 @@ func (b *uiMessageBuilder) appendDataPart(partType string, partID string, payloa
 		return -1
 	}
 	b.closeActiveStreamPart()
+	return b.upsertDataPart(partType, partID, payload)
+}
+
+// appendAuxiliaryDataPart appends a background data part without closing the active stream part.
+func (b *uiMessageBuilder) appendAuxiliaryDataPart(partType string, partID string, payload json.RawMessage) int {
+	if len(payload) == 0 {
+		return -1
+	}
+	return b.upsertDataPart(partType, partID, payload)
+}
+
+func (b *uiMessageBuilder) upsertDataPart(partType string, partID string, payload json.RawMessage) int {
 	key := dataPartKey{kind: partType, id: partID}
 	index := len(b.parts)
 	if partID != "" {

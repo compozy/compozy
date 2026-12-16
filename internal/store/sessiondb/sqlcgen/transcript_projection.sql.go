@@ -775,6 +775,34 @@ func (q *Queries) ListTranscriptEntryParts(ctx context.Context, entryKey string)
 	return items, nil
 }
 
+const listTranscriptMCPChangedEntryKeysForUpgrade = `-- name: ListTranscriptMCPChangedEntryKeysForUpgrade :many
+SELECT DISTINCT transcript_entry_key FROM events
+WHERE archived = 0 AND transcript_entry_key <> '' AND type = 'session.mcp_changed'
+`
+
+func (q *Queries) ListTranscriptMCPChangedEntryKeysForUpgrade(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTranscriptMCPChangedEntryKeysForUpgrade)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var transcript_entry_key string
+		if err := rows.Scan(&transcript_entry_key); err != nil {
+			return nil, err
+		}
+		items = append(items, transcript_entry_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTranscriptOutlineCandidates = `-- name: ListTranscriptOutlineCandidates :many
 SELECT e.message_json, e.start_sequence, e.turn_id,
        r.message_json AS reply_json, CAST(COALESCE(r.entry_key, '') AS TEXT) AS reply_entry_key,
