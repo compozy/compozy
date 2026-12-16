@@ -6695,42 +6695,58 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 			_, err := f.db.PageSessions(ctx, query)
 			assertLabelFailure(t, err, "invalid")
 		}
-		l := store.LabelQuery{
-			SortGroup: priority.ID,
-			GroupBy:   priority.ID,
-			Revision:  f.revision,
-			Order:     []string{urgent, high},
+		// Put every other root ahead of R once its Priority is cleared.
+		for id, revision := range map[string]string{"C": "r1", "D": "r0"} {
+			if _, err := f.db.ChangeRootLabels(ctx, f.owner(id), store.RootLabelChange{
+				ExpectedRevision: revision, CatalogRevision: f.revision, Add: []string{high},
+			}); err != nil {
+				t.Fatal(err)
+			}
 		}
-		page = read(l, "R", "B", "D", "C")
-		if b := page.Labels.Buckets; len(b) != 3 || b[2].Total != 2 {
+		l := store.LabelQuery{
+			View: "threads", SortGroup: priority.ID, GroupBy: priority.ID,
+			Revision: f.revision, Order: []string{urgent, high},
+		}
+		page = read(l, "R", "D", "C", "B")
+		if b := page.Labels.Buckets; len(b) != 3 || b[0].Total != 3 || b[1].Total != 1 || b[2].Total != 0 {
 			t.Fatalf("initial buckets %+v", b)
 		}
-		change := store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: f.revision, Add: []string{high}}
+		change := store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: f.revision, ClearGroup: priority.ID}
 		moved, err := f.db.ChangeRootLabels(ctx, r, change)
-		if err != nil || !slices.Equal(moved.LabelIDs, []string{high, web, api, release}) {
+		if err != nil || !slices.Equal(moved.LabelIDs, []string{web, api, release}) {
 			t.Fatalf("move %+v %v", moved, err)
 		}
 		query := q
 		query.Labels = l
 		query.Sort = "label"
 		query.After = page.Labels.Next
-		for i, id := range []string{"B", "D", "C"} {
+		for i, id := range []string{"D", "C", "B"} {
 			tail, err := f.db.PageSessions(ctx, query)
 			if err != nil || len(tail.Sessions) != 1 || tail.Sessions[0].ID != id || tail.Total != 4 ||
 				(tail.Labels.Next != nil) != (i < 2) {
-				t.Fatalf(
-					"after relabel: %v total %d, err %v, want %s",
-					sessionIDsFromInfos(tail.Sessions),
-					tail.Total,
-					err,
-					id,
-				)
+				t.Fatalf("after relabel: %v total %d, more=%v, err %v, want %s",
+					sessionIDsFromInfos(tail.Sessions), tail.Total, tail.Labels.Next != nil, err, id)
+			}
+			if i == 0 {
+				tampered := *tail.Labels.Next
+				tampered.LabelDisplaced = nil
+				bad := query
+				bad.After = &tampered
+				if _, err := f.db.PageSessions(ctx, bad); !errors.Is(err, listcursor.ErrInvalid) {
+					t.Fatalf("removed displaced root: %v, want invalid cursor", err)
+				}
 			}
 			query.After = tail.Labels.Next
 		}
-		page = read(l, "R", "B", "D", "C")
-		if b := page.Labels.Buckets; b[0].Total != 2 || b[1].Total != 0 {
+		page = read(l, "D", "C", "B", "R")
+		if b := page.Labels.Buckets; b[0].Total != 3 || b[1].Total != 0 || b[2].Total != 1 {
 			t.Fatalf("move buckets %+v", b)
+		}
+		moved, err = f.db.ChangeRootLabels(ctx, r, store.RootLabelChange{
+			ExpectedRevision: moved.Revision, CatalogRevision: f.revision, Add: []string{high},
+		})
+		if err != nil || !slices.Equal(moved.LabelIDs, []string{high, web, api, release}) {
+			t.Fatalf("restore %+v %v", moved, err)
 		}
 		f.edit(store.SessionLabelEdit{Op: "archive_label", LabelID: high})
 		change = store.RootLabelChange{
@@ -6745,9 +6761,9 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		if err != nil || !slices.Equal(cleared.LabelIDs, []string{web, api, release}) {
 			t.Fatalf("clear %+v %v", cleared, err)
 		}
-		page = read(store.LabelQuery{SortGroup: priority.ID, GroupBy: priority.ID}, "B", "R", "D", "C")
-		if b := page.Labels.Buckets; len(b) != 3 || b[0].Total != 0 || b[1].ArchivedLabel == nil || b[1].Total != 1 ||
-			b[2].Total != 3 {
+		page = read(store.LabelQuery{SortGroup: priority.ID, GroupBy: priority.ID}, "D", "C", "B", "R")
+		if b := page.Labels.Buckets; len(b) != 3 || b[0].Total != 0 || b[1].ArchivedLabel == nil || b[1].Total != 3 ||
+			b[2].Total != 1 {
 			t.Fatalf("archive %+v", b)
 		}
 	})
