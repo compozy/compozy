@@ -168,7 +168,7 @@ function makeComputerSource(
       : makeComputerFixture({
           id: key,
           name,
-          status: read === "offline" ? "disconnected" : "connected",
+          status: read === "offline" ? "offline" : "connected",
         }),
     read,
     detail: isLocal ? "This computer" : read === "offline" ? "Offline" : "via LAN",
@@ -210,10 +210,10 @@ function makeLabeledSession(options: {
       {
         id: options.labelId,
         name: options.labelName,
+        name_key: options.labelName.toLowerCase(),
         color: "#EF4444",
         group_id: options.groupId,
-        group_name: "Priority",
-        group_mode: "single",
+        position: 0,
         archived: false,
       },
     ],
@@ -938,11 +938,10 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
         lens: { profile: "default" },
         labelView,
         labelSources,
-        together: true,
         onLabelViewChange: vi.fn(),
         onToggleFold: vi.fn(),
       };
-      const board = makeBoardModel({ labelSources });
+      const board = makeBoardModel({ labelSources, together: true });
       return (
         <QueryClientProvider client={queryClient}>
           <SessionsBoard board={board} labelBoard={labelBoard} onOpen={vi.fn()} />
