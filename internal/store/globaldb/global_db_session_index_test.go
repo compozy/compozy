@@ -6646,6 +6646,42 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		}
 		check(3)
 	})
+	t.Run("Should continue the missing bucket across all workspaces in label order", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := f.label("High", &group.ID)
+		other := registerWorkspaceForGlobalTests(t, f.db, "other", filepath.Join(t.TempDir(), "other"))
+		registerLayoutSession(ctx, t, f.db, other, "A")
+		f.seed("B")
+		c := f.seed("C")
+		f.seed("D", high)
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: c.ProfileID}, Sort: "label", Limit: 2,
+			ExcludeAutomation: true, Pinned: store.SessionPinnedExclude, Subagents: "exclude",
+			Labels: &store.LabelQuery{
+				Include: true, View: "threads", SortGroup: group.ID, Revision: f.revision,
+				GroupBy: group.ID, Bucket: "none",
+			},
+		}
+		head, err := f.db.PageSessions(ctx, q)
+		if err != nil || head.Labels.Next == nil ||
+			!slices.Equal(sessionIDsFromInfos(head.Sessions), []string{"C", "B"}) {
+			t.Fatalf(
+				"missing bucket head %v, next %v, err %v",
+				sessionIDsFromInfos(head.Sessions),
+				head.Labels.Next,
+				err,
+			)
+		}
+		q.After = head.Labels.Next
+		tail, err := f.db.PageSessions(ctx, q)
+		if err != nil || tail.Total != 3 || tail.Labels.Next != nil ||
+			!slices.Equal(sessionIDsFromInfos(tail.Sessions), []string{"A"}) {
+			t.Fatalf("missing bucket tail %v, total %d, err %v", sessionIDsFromInfos(tail.Sessions), tail.Total, err)
+		}
+	})
 	t.Run("Should seek past a removed bucket winner but reject a stale catalog", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
