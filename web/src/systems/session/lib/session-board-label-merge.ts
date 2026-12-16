@@ -11,7 +11,6 @@ import type {
   SessionBoardLabelColumnIdentity,
 } from "./session-board-label-columns";
 import {
-  buildSharedLabelFacets,
   findFacetByGroupRef,
   isSessionLabelOwner,
   sourceCatalogKey,
@@ -384,26 +383,13 @@ export function resolveBoardTargetBucketId(options: {
   );
 }
 
-export function resolveBoardLabelFacet(options: {
-  groupRef: SessionLabelRef | null;
-  facets: readonly SharedLabelFacet[];
-  together: boolean;
-  bandComputerId: ComputerId | undefined;
-  sourceCatalog: SessionLabelSourceCatalog | undefined;
-  sk: string;
-}): SharedLabelFacet | undefined {
-  const { groupRef, facets, together, bandComputerId, sourceCatalog, sk } = options;
-  if (!groupRef) return undefined;
-  const sharedFacet = findFacetByGroupRef(facets, groupRef);
-  if (together || bandComputerId === undefined || !sourceCatalog) return sharedFacet;
-  const ownGroupId = sharedFacet?.bySource.get(sk)?.group?.id ?? null;
-  const ownFacets = buildSharedLabelFacets([sourceCatalog]);
-  return (
-    (ownGroupId ? ownFacets.find(candidate => candidate.group?.id === ownGroupId) : undefined) ??
-    findFacetByGroupRef(ownFacets, groupRef) ??
-    sharedFacet
-  );
-}
+export {
+  isRemoteCreateOwnerAccessible,
+  resolveBoardCardOwnerProfile,
+  resolveBoardLabelActiveSources,
+  resolveBoardLabelFacet,
+  resolveBoardLabelOwnerKey,
+} from "./session-board-label-owners";
 
 export function focusMovedBoardLabelTarget(input: {
   bandComputerId?: ComputerId;
