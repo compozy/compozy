@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import type { DataScope } from "@/systems/workspace";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
@@ -66,23 +67,18 @@ vi.mock("@/systems/profiles", async importOriginal => {
   };
 });
 
-let mockDataScope: { kind: "all" } | { kind: "workspace"; workspaceId: string } = {
-  kind: "all",
-};
+let mockDataScope: DataScope = { kind: "all" };
 
-vi.mock("@/systems/workspace", async importOriginal => {
-  const actual = await importOriginal<typeof import("@/systems/workspace")>();
-  return {
-    ...actual,
-    useActiveWorkspace: () => ({
-      dataScope: mockDataScope,
-      registeredWorkspaces: [
-        { id: "ws-alpha", name: "Alpha" },
-        { id: "ws-beta", name: "Beta" },
-      ],
-    }),
-  };
-});
+vi.mock("@/systems/workspace/hooks/use-active-workspace", () => ({
+  useActiveWorkspace: () => ({
+    dataScope: mockDataScope,
+    registeredWorkspaces: [
+      { id: "ws-alpha", name: "Alpha" },
+      { id: "ws-beta", name: "Beta" },
+    ],
+  }),
+  useDataScope: () => mockDataScope,
+}));
 
 vi.mock("@/systems/agent", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/agent")>();
@@ -341,7 +337,7 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
   });
 
   it("Should bypass folder partitions for label bucket-head reads in project scope with manual folders and restore partitions when grouping clears", async () => {
-    mockDataScope = { kind: "workspace", workspaceId: "ws-alpha" };
+    mockDataScope = { kind: "project", workspaceId: "ws-alpha" };
     mockWindowSort = "manual";
     mockFoldersLayout = {
       folders: [
@@ -417,6 +413,8 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     expect(result.current.catalog?.failed).toBe(false);
     const headCalls = catalogCalls.filter(req => req.pinned !== "only");
     expect(headCalls).toHaveLength(1);
+    expect(headCalls[0]?.workspace_id).toBe("ws-alpha");
+    expect(headCalls[0]?.all_workspaces).toBeUndefined();
     expect(headCalls[0]?.label_group_by).toBe("lg-prio");
     expect(headCalls[0]?.limit).toBe(1);
     expect(headCalls[0]?.folder).toBeUndefined();
