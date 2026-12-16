@@ -263,14 +263,34 @@ describe("MultiProfileLabelSectionsBody catalog-aware head validation", () => {
       }
       if (req.profile === "work") {
         workSectionCalls.push(req);
+        const workBuckets = [
+          { label_id: "wl-urgent", total: 2 },
+          { label_id: "wl-high", total: 0 },
+          {
+            label_id: "wl-legacy",
+            total: 1,
+            archived_label: {
+              id: "wl-legacy",
+              name: "Old Sev0",
+              name_key: "old sev0",
+              color: "#991B1B",
+              group_id: "wg-prio",
+              position: 2,
+              archived: true,
+            },
+          },
+          { label_id: null, total: 0 },
+        ];
         if (req.label_bucket === "wl-legacy") {
           return makePage([workArchived], {
             label_catalog_revision: "c5",
+            label_buckets: workBuckets,
             page: { has_more: false, limit: 50, total: 1, unit: "thread" },
           });
         }
         return makePage([workUrgent], {
           label_catalog_revision: "c5",
+          label_buckets: workBuckets,
           page: { has_more: false, limit: 50, total: 2, unit: "thread" },
         });
       }

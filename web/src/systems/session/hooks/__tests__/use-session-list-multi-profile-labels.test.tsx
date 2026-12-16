@@ -173,9 +173,12 @@ function makeSession(
 
 function makePage(
   sessions: SessionPayload[],
-  overrides: Partial<SessionCatalogPageResponse> = {}
+  overrides: Partial<SessionCatalogPageResponse> = {},
+  req?: SessionListFilters
 ): SessionCatalogPageResponse {
   return {
+    ...(req?.label_catalog_revision ? { label_catalog_revision: req.label_catalog_revision } : {}),
+    ...overrides,
     sessions,
     page: {
       has_more: false,
@@ -183,8 +186,9 @@ function makePage(
       total: sessions.length,
       working: 0,
       needs_you: 0,
+      unit: "thread",
+      ...overrides.page,
     },
-    ...overrides,
   };
 }
 
@@ -471,25 +475,35 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
       const req = (filters ?? {}) as SessionListFilters;
       pageCalls.push(req);
       if (req.pinned === "only") {
-        if (req.profile === "default") return makePage([makeSession("pin-def", "Default Pin")]);
-        if (req.profile === "personal") return makePage([makeSession("pin-per", "Personal Pin")]);
-        return makePage([]);
+        if (req.profile === "default")
+          return makePage([makeSession("pin-def", "Default Pin")], {}, req);
+        if (req.profile === "personal")
+          return makePage([makeSession("pin-per", "Personal Pin")], {}, req);
+        return makePage([], {}, req);
       }
       if (req.profile === "default") {
-        return makePage([
-          makeSession("sess-def-unlab", "Default Unlabeled", {
-            updated_at: "2026-12-15T10:00:00Z",
-          }),
-        ]);
+        return makePage(
+          [
+            makeSession("sess-def-unlab", "Default Unlabeled", {
+              updated_at: "2026-12-15T10:00:00Z",
+            }),
+          ],
+          {},
+          req
+        );
       }
       if (req.profile === "personal") {
-        return makePage([
-          makeSession("sess-per-unlab", "Personal Unlabeled", {
-            updated_at: "2026-12-15T11:00:00Z",
-          }),
-        ]);
+        return makePage(
+          [
+            makeSession("sess-per-unlab", "Personal Unlabeled", {
+              updated_at: "2026-12-15T11:00:00Z",
+            }),
+          ],
+          {},
+          req
+        );
       }
-      return makePage([]);
+      return makePage([], {}, req);
     });
 
     vi.mocked(fetchSessionFacets).mockImplementation(async filters => {
@@ -696,30 +710,42 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
       remoteCalls.push(req);
-      if (req.pinned === "only") return makePage([]);
+      if (req.pinned === "only") return makePage([], {}, req);
       if (req.profile === "default") {
         if (req.cursor === "cur-rem-2") {
-          return makePage([urgentRoot], {
-            page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
-          });
+          return makePage(
+            [urgentRoot],
+            {
+              page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+            },
+            req
+          );
         }
-        return makePage([lowRoot], {
-          page: {
-            has_more: true,
-            next_cursor: "cur-rem-2",
-            limit: 1,
-            total: 2,
-            working: 0,
-            needs_you: 0,
+        return makePage(
+          [lowRoot],
+          {
+            page: {
+              has_more: true,
+              next_cursor: "cur-rem-2",
+              limit: 1,
+              total: 2,
+              working: 0,
+              needs_you: 0,
+            },
           },
-        });
+          req
+        );
       }
       if (req.profile === "open-design") {
-        return makePage([openDesignRoot], {
-          page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
-        });
+        return makePage(
+          [openDesignRoot],
+          {
+            page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+          },
+          req
+        );
       }
-      return makePage([]);
+      return makePage([], {}, req);
     });
     vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(1, 0, 0, 1));
 
@@ -806,8 +832,8 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters;
       calls.push(req);
-      if (req.pinned === "only") return makePage([makeSession("pin-ok", "Healthy Pin")]);
-      return makePage([makeSession("sess-ok", "Healthy Root")]);
+      if (req.pinned === "only") return makePage([makeSession("pin-ok", "Healthy Pin")], {}, req);
+      return makePage([makeSession("sess-ok", "Healthy Root")], {}, req);
     });
     vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(1, 0, 1, 0));
 
@@ -938,13 +964,17 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     let personalCursorCalls = 0;
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
-      if (req.pinned === "only") return makePage([]);
+      if (req.pinned === "only") return makePage([], {}, req);
       if (req.profile === "default") {
-        return makePage([
-          makeSession("sess-def-healthy", "Healthy Default", {
-            updated_at: "2026-12-15T12:00:00Z",
-          }),
-        ]);
+        return makePage(
+          [
+            makeSession("sess-def-healthy", "Healthy Default", {
+              updated_at: "2026-12-15T12:00:00Z",
+            }),
+          ],
+          {},
+          req
+        );
       }
       if (req.profile === "personal") {
         if (req.cursor === "cur-per-2") {
@@ -968,16 +998,21 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
                 working: 0,
                 needs_you: 0,
               },
-            }
+            },
+            req
           );
         }
-        return makePage([
-          makeSession("sess-per-rebuilt", "Personal Rebuilt Page 1", {
-            updated_at: "2026-12-15T11:30:00Z",
-          }),
-        ]);
+        return makePage(
+          [
+            makeSession("sess-per-rebuilt", "Personal Rebuilt Page 1", {
+              updated_at: "2026-12-15T11:30:00Z",
+            }),
+          ],
+          {},
+          req
+        );
       }
-      return makePage([]);
+      return makePage([], {}, req);
     });
     vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(1, 0, 0, 1));
 
@@ -1054,13 +1089,15 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     let curA2Calls = 0;
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
-      if (req.pinned === "only") return makePage([]);
+      if (req.pinned === "only") return makePage([], {}, req);
       if (req.profile === "default") {
         if (req.cursor === "cur-a2") {
           curA2Calls += 1;
-          return makePage([
-            makeSession("sess-a2", "Default A2", { updated_at: "2026-12-15T10:00:00Z" }),
-          ]);
+          return makePage(
+            [makeSession("sess-a2", "Default A2", { updated_at: "2026-12-15T10:00:00Z" })],
+            {},
+            req
+          );
         }
         return makePage(
           [makeSession("sess-a1", "Default A1", { updated_at: "2026-12-15T12:00:00Z" })],
@@ -1073,12 +1110,15 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
               working: 0,
               needs_you: 0,
             },
-          }
+          },
+          req
         );
       }
-      return makePage([
-        makeSession("sess-b1", "Personal B1", { updated_at: "2026-12-15T11:00:00Z" }),
-      ]);
+      return makePage(
+        [makeSession("sess-b1", "Personal B1", { updated_at: "2026-12-15T11:00:00Z" })],
+        {},
+        req
+      );
     });
     vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(2, 0, 0, 2));
 
@@ -1180,13 +1220,13 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
-      if (req.pinned === "only") return makePage([]);
+      if (req.pinned === "only") return makePage([], {}, req);
       if (req.profile === "prof-denied") {
         deniedPageCalls += 1;
         throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
       }
       if (req.profile === "prof-b") {
-        return makePage([]);
+        return makePage([], {}, req);
       }
       if (req.profile === "prof-a") {
         if (req.cursor === "cur-2") {
@@ -1202,26 +1242,33 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
                 working: 0,
                 needs_you: 0,
               },
-            }
+            },
+            req
           );
         }
         if (req.cursor === "cur-3") {
-          return makePage([
-            makeSession("a-p3", "A Page 3", { updated_at: "2026-12-15T10:00:00Z" }),
-          ]);
+          return makePage(
+            [makeSession("a-p3", "A Page 3", { updated_at: "2026-12-15T10:00:00Z" })],
+            {},
+            req
+          );
         }
-        return makePage([makeSession("a-p1", "A Page 1", { updated_at: "2026-12-15T12:00:00Z" })], {
-          page: {
-            has_more: true,
-            next_cursor: "cur-2",
-            limit: 1,
-            total: 3,
-            working: 0,
-            needs_you: 0,
+        return makePage(
+          [makeSession("a-p1", "A Page 1", { updated_at: "2026-12-15T12:00:00Z" })],
+          {
+            page: {
+              has_more: true,
+              next_cursor: "cur-2",
+              limit: 1,
+              total: 3,
+              working: 0,
+              needs_you: 0,
+            },
           },
-        });
+          req
+        );
       }
-      return makePage([]);
+      return makePage([], {}, req);
     });
 
     vi.mocked(fetchSessionFacets).mockImplementation(async filters => {
@@ -1357,30 +1404,38 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
-      if (req.pinned !== "only") return makePage([]);
+      if (req.pinned !== "only") return makePage([], {}, req);
       pinCalls.push(req);
       if (req.profile === "default") {
         if (req.cursor === "cur-pin-101") {
-          return makePage([pin101], {
-            page: { has_more: false, limit: 100, total: 101, working: 0, needs_you: 0 },
-          });
+          return makePage(
+            [pin101],
+            {
+              page: { has_more: false, limit: 100, total: 101, working: 0, needs_you: 0 },
+            },
+            req
+          );
         }
-        return makePage([...page1Pins, carriedChild], {
-          page: {
-            has_more: true,
-            next_cursor: "cur-pin-101",
-            limit: 100,
-            total: 101,
-            working: 0,
-            needs_you: 0,
+        return makePage(
+          [...page1Pins, carriedChild],
+          {
+            page: {
+              has_more: true,
+              next_cursor: "cur-pin-101",
+              limit: 100,
+              total: 101,
+              working: 0,
+              needs_you: 0,
+            },
           },
-        });
+          req
+        );
       }
       if (req.profile === "personal") {
         if (failPersonalPin) throw new Error("503 personal pinned error");
-        return makePage([personalPin]);
+        return makePage([personalPin], {}, req);
       }
-      return makePage([]);
+      return makePage([], {}, req);
     });
     vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(0, 0, 0, 0));
 
@@ -1470,9 +1525,13 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
       if (req.profile === "prof-a") {
-        return makePage([makeSession("a-1", "A Root 1", { updated_at: "2026-12-15T12:00:00Z" })], {
-          page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
-        });
+        return makePage(
+          [makeSession("a-1", "A Root 1", { updated_at: "2026-12-15T12:00:00Z" })],
+          {
+            page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
+          },
+          req
+        );
       }
       if (req.profile === "prof-denied") {
         deniedCalls += 1;
@@ -1482,23 +1541,31 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
         if (req.cursor === "cur-b2") {
           bPage2Calls += 1;
           if (bPage2ShouldFail) throw new Error("503 b page 2 error");
-          return makePage([makeSession("b-2", "B Root 2", { updated_at: "2026-12-15T10:00:00Z" })]);
+          return makePage(
+            [makeSession("b-2", "B Root 2", { updated_at: "2026-12-15T10:00:00Z" })],
+            {},
+            req
+          );
         }
         if (bPage1Mode === "fail") throw new Error("503 b page 1 retry failure");
         // Byte-identical page-1 response (same row, same unchanged cursor "cur-b2", same total)
         // on both initial load and Retry #2 recovery.
-        return makePage([makeSession("b-1", "B Root 1", { updated_at: "2026-12-15T11:00:00Z" })], {
-          page: {
-            has_more: true,
-            next_cursor: "cur-b2",
-            limit: 1,
-            total: 3,
-            working: 0,
-            needs_you: 0,
+        return makePage(
+          [makeSession("b-1", "B Root 1", { updated_at: "2026-12-15T11:00:00Z" })],
+          {
+            page: {
+              has_more: true,
+              next_cursor: "cur-b2",
+              limit: 1,
+              total: 3,
+              working: 0,
+              needs_you: 0,
+            },
           },
-        });
+          req
+        );
       }
-      return makePage([]);
+      return makePage([], {}, req);
     });
 
     const dateSpy = vi.spyOn(Date, "now").mockReturnValue(1_765_840_000_000);
@@ -1973,9 +2040,13 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
       fetchCount += 1;
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
       if (req.profile === "prof-a") {
-        return makePage([makeSession("a-1", "A Root 1")], {
-          page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
-        });
+        return makePage(
+          [makeSession("a-1", "A Root 1")],
+          {
+            page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
+          },
+          req
+        );
       }
       throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
     });
@@ -2017,5 +2088,264 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     expect(result.current.unavailableSpecKeys.size).toBe(0);
     expect(result.current.partialTotal).toBe(false);
     expect(fetchCount).toBe(callsBeforeFold);
+  });
+
+  it("Should keep multi-profile page-2 403 gated across unmount/remount, second window, A->B->A filter toggle, manual setQueryData, and pending head refetch on the same QueryClient while preserving healthy profiles", async () => {
+    const profA: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-a",
+      profileName: "Profile A",
+      revision: "c1",
+      status: "ok",
+      groups: [
+        { id: "ag-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "al-urgent",
+          group_id: "ag-prio",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const profB: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-b",
+      profileName: "Profile B",
+      revision: "c2",
+      status: "ok",
+      groups: [
+        { id: "bg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "bl-urgent",
+          group_id: "bg-prio",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const filterA: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const filterB: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "prof-b", id: "bl-urgent" }],
+    };
+
+    const makeProfBPage1 = () =>
+      makePage(
+        [
+          makeSession("b-p1", "B Page 1", {
+            profile_name: "prof-b",
+            updated_at: "2026-12-15T12:00:00Z",
+          }),
+        ],
+        {
+          label_catalog_revision: "c2",
+          page: {
+            has_more: true,
+            next_cursor: "cur-b2",
+            limit: 1,
+            total: 3,
+            working: 0,
+            needs_you: 0,
+          },
+        }
+      );
+
+    let bHeadCalls = 0;
+    let bPage2Calls = 0;
+    let bPage2Mode: "403" | "ok" = "403";
+    let deferBHead = false;
+    let releaseBHead: (() => void) | null = null;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      if (req.profile === "prof-a") {
+        return makePage(
+          [
+            makeSession("a-healthy", "A Healthy", {
+              profile_name: "prof-a",
+              updated_at: "2026-12-15T10:00:00Z",
+            }),
+          ],
+          {
+            label_catalog_revision: "c1",
+            page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+          }
+        );
+      }
+      if (req.profile === "prof-b") {
+        if (req.label?.includes("bl-urgent")) {
+          return makePage(
+            [
+              makeSession("b-filter-b", "B Filter B", {
+                profile_name: "prof-b",
+                updated_at: "2026-12-15T11:00:00Z",
+              }),
+            ],
+            {
+              label_catalog_revision: "c2",
+              page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+            }
+          );
+        }
+        if (req.cursor === "cur-b2") {
+          bPage2Calls += 1;
+          if (bPage2Mode === "403") {
+            throw new SessionApiError("Forbidden", 403, undefined, {
+              code: "session_label_forbidden",
+            });
+          }
+          return makePage(
+            [
+              makeSession("b-p2", "B Page 2", {
+                profile_name: "prof-b",
+                updated_at: "2026-12-15T09:00:00Z",
+              }),
+            ],
+            {
+              label_catalog_revision: "c2",
+              page: { has_more: false, limit: 1, total: 3, working: 0, needs_you: 0 },
+            }
+          );
+        }
+        bHeadCalls += 1;
+        if (deferBHead) {
+          await new Promise<void>(resolve => {
+            releaseBHead = resolve;
+          });
+        }
+        return makeProfBPage1();
+      }
+      return makePage([]);
+    });
+
+    const profBKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const sourcesModel = makeSources([profA, profB]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const useMultiHook = (labelView: SessionLabelViewState) =>
+      useMultiProfileLabelCatalog({
+        scope: { kind: "all" },
+        computerId: LOCAL_COMPUTER_ID,
+        baseFilters: { pinned: "exclude" },
+        sort: "last_activity",
+        shelf: "active",
+        labelView,
+        labelSources: sourcesModel,
+        enabled: true,
+        skipTotal: false,
+      });
+
+    // 1. Page 1 succeeds; page 2 returns 403 -> denies prof-b while preserving prof-a.
+    const first = renderHook(({ labelView }) => useMultiHook(labelView), {
+      initialProps: { labelView: filterA },
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(first.result.current.sessions.map(s => s.id)).toEqual(["b-p1"]);
+      expect(first.result.current.hasMore).toBe(true);
+    });
+
+    const profBHeadKey = client
+      .getQueryCache()
+      .getAll()
+      .find(q => {
+        const key = q.queryKey;
+        const f = key[key.length - 2] as SessionListFilters | undefined;
+        return key[key.length - 1] === "first-page" && f?.profile === "prof-b";
+      })?.queryKey;
+    expect(profBHeadKey).toBeDefined();
+
+    act(() => first.result.current.loadMore());
+    await waitFor(() => {
+      expect(first.result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+      expect(first.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
+      expect(first.result.current.healthyTotal).toBe(1);
+      expect(first.result.current.unavailableSpecKeys.has(profBKey)).toBe(true);
+    });
+    const headCallsAfterDeny = bHeadCalls;
+    const page2CallsAfterDeny = bPage2Calls;
+
+    // 2. Toggle A -> B -> A within <5s: returning to A stays denied with 0 stale rows & 0 auto fetches.
+    first.rerender({ labelView: filterB });
+    await waitFor(() => {
+      expect(first.result.current.sessions.map(s => s.id)).toContain("b-filter-b");
+    });
+    first.rerender({ labelView: filterA });
+    expect(first.result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+    expect(first.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
+    expect(first.result.current.healthyTotal).toBe(1);
+    expect(bHeadCalls).toBe(headCallsAfterDeny);
+
+    // 3. Unmount -> manual setQueryData while unmounted -> immediate remount (<5s) on SAME QueryClient.
+    first.unmount();
+    act(() => {
+      client.setQueryData(profBHeadKey!, makeProfBPage1());
+    });
+    const remounted = renderHook(() => useMultiHook(filterA), { wrapper });
+    expect(remounted.result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+    expect(remounted.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
+    expect(remounted.result.current.healthyTotal).toBe(1);
+    expect(bHeadCalls).toBe(headCallsAfterDeny);
+
+    // 4. Second window on SAME QueryClient + pending authorized head refetch: 0 leaks while pending,
+    //    then genuine network head settlement restores page 1 in BOTH windows!
+    const secondWindow = renderHook(() => useMultiHook(filterA), { wrapper });
+    expect(secondWindow.result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+    expect(secondWindow.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
+    expect(bHeadCalls).toBe(headCallsAfterDeny);
+
+    deferBHead = true;
+    bPage2Mode = "ok";
+    let pendingInvalidate: Promise<void> | undefined;
+    act(() => {
+      pendingInvalidate = client.invalidateQueries({ queryKey: profBHeadKey! });
+    });
+    await waitFor(() => expect(releaseBHead).not.toBeNull());
+    expect(remounted.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
+    expect(secondWindow.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
+
+    await act(async () => {
+      releaseBHead?.();
+      releaseBHead = null;
+      await pendingInvalidate;
+    });
+    await waitFor(() => {
+      expect(remounted.result.current.deniedProfiles).toEqual([]);
+      expect(secondWindow.result.current.deniedProfiles).toEqual([]);
+      expect(remounted.result.current.sessions.map(s => s.id)).toEqual(["b-p1"]);
+      expect(secondWindow.result.current.sessions.map(s => s.id)).toEqual(["b-p1"]);
+      expect(remounted.result.current.healthyTotal).toBe(4);
+    });
+    expect(bPage2Calls).toBe(page2CallsAfterDeny);
+
+    // 5. Continuation loads page 2 cleanly after genuine recovery.
+    act(() => remounted.result.current.loadMore());
+    await waitFor(() => {
+      expect(remounted.result.current.sessions.map(s => s.id)).toEqual([
+        "b-p1",
+        "a-healthy",
+        "b-p2",
+      ]);
+    });
+    remounted.unmount();
+    secondWindow.unmount();
+    client.clear();
   });
 });

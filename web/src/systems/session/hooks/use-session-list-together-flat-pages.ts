@@ -1,11 +1,16 @@
-import { hashKey, QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
-import { useContext, useEffect, useEffectEvent, useState } from "react";
+import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
+import { useContext, useState } from "react";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import {
+  LABELED_CATALOG_GATED_QUERY_OPTIONS,
+  labeledCatalogPageHeadHash,
+  type LabeledCatalogGateEntry,
+} from "../lib/session-labeled-catalog-gate";
 import { findFacetByGroupRef, sourceCatalogKey } from "../lib/session-labels-model";
 import {
   compileLabelReadForSource,
@@ -25,15 +30,16 @@ import {
 import {
   buildTogetherContinuationSignature,
   buildTogetherFlatAvailability,
+  isDeniedLabelReadError,
   isFailedTogetherLabelSlot,
   isValidTogetherLabelPage,
   mergeTogetherLabelThreads,
-  reconcileTogetherLabelFailures,
   type TogetherLabelSpecFailure,
 } from "../lib/session-list-together-labels";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import type { SessionListViewModel } from "./session-list-view-types";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 
 export interface TogetherLabelBucketTarget {
   key: string;
@@ -270,106 +276,89 @@ export function useSessionListTogetherFlatPages({
   const [cursorState, setCursorState] = useState<{
     key: string;
     bySource: Record<string, string[]>;
-    failed: Record<string, TogetherLabelSpecFailure>;
-  }>({ key: continuationSignature, bySource: {}, failed: {} });
+  }>({ key: continuationSignature, bySource: {} });
   if (cursorState.key !== continuationSignature) {
-    setCursorState({ key: continuationSignature, bySource: {}, failed: {} });
+    setCursorState({ key: continuationSignature, bySource: {} });
   }
   const extraCursors = cursorState.key === continuationSignature ? cursorState.bySource : {};
-  const previousFailed = cursorState.key === continuationSignature ? cursorState.failed : {};
 
-  const slots = buildTogetherPageSlots(querySpecs, extraCursors);
-  const slotQueryOptions = slots.map(slot => ({
-    ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
+  // Subscribe to the shared QueryClient-scoped labeled catalog gate so 403/503 continuation
+  // failures persist across remounts, second windows, filter toggles A->B->A, and manual
+  // setQueryData writes until a genuine valid network head response settles.
+  const gateStore = useLabeledCatalogGateStore(queryClient, hasLabelConstraints);
+  const gateBySpec = new Map<string, { headHash: string; entry: LabeledCatalogGateEntry | null }>();
+  if (hasLabelConstraints && gateStore && scope !== null && view.shelf !== "pinned") {
+    for (const spec of querySpecs) {
+      if (spec.source.read !== "ok" || spec.emptyRemoteMatch) continue;
+      const headHash = labeledCatalogPageHeadHash(spec.filters, spec.source.key);
+      if (headHash) {
+        gateBySpec.set(spec.specKey, { headHash, entry: gateStore.get(headHash) });
+      }
+    }
+  }
+
+  const unblockedCursors: Record<string, string[]> = {};
+  for (const [specKey, cursors] of Object.entries(extraCursors)) {
+    if (gateBySpec.get(specKey)?.entry == null) {
+      unblockedCursors[specKey] = cursors;
+    }
+  }
+
+  const slots = buildTogetherPageSlots(querySpecs, unblockedCursors);
+  const slotQueryOptions = slots.map(slot => {
+    const gateEntry = hasLabelConstraints ? (gateBySpec.get(slot.specKey)?.entry ?? null) : null;
     // The Pinned shelf lists the pins alone: no computer's rows are read (#2136).
-    enabled:
+    const canFetch =
       enabled &&
       slot.source.read === "ok" &&
       !slot.emptyRemoteMatch &&
       scope !== null &&
-      view.shelf !== "pinned",
-  }));
+      view.shelf !== "pinned";
+    return {
+      ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
+      ...(gateEntry !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
+      enabled: !canFetch
+        ? false
+        : gateEntry === null
+          ? true
+          : gateEntry.kind === "denied"
+            ? (query: { state: { isInvalidated: boolean } }) => query.state.isInvalidated
+            : false,
+    };
+  });
   const queries = useQueries({ queries: slotQueryOptions });
 
-  const reconciled =
-    hasLabelConstraints && enabled && scope !== null && view.shelf !== "pinned"
-      ? reconcileTogetherLabelFailures({
-          slots: slots.map(slot => ({
-            specKey: slot.specKey,
-            cursor: slot.cursor,
-            filters: slot.filters,
-            active: slot.source.read === "ok" && !slot.emptyRemoteMatch,
-          })),
-          queries: queries.map(query => ({
-            data: query.data,
-            isError: query.isError,
-            error: query.error,
-          })),
-          previousFailed,
-          previousBySource: extraCursors,
-        })
-      : {
-          failed:
-            hasLabelConstraints && scope !== null && view.shelf !== "pinned"
-              ? previousFailed
-              : ({} as Record<string, TogetherLabelSpecFailure>),
-          bySource: extraCursors,
-          changed: false,
-        };
-  if (hasLabelConstraints && reconciled.changed && cursorState.key === continuationSignature) {
-    setCursorState({
-      key: continuationSignature,
-      bySource: reconciled.bySource,
-      failed: reconciled.failed,
-    });
-  }
-  const activeFailed = hasLabelConstraints ? reconciled.failed : {};
-
-  // Observe QueryCache success events for gated head queries so byte-identical page-1
-  // recoveries (where TanStack Query structural sharing keeps `query.data` referentially equal)
-  // still trigger a re-render and clear the failed/denied gate for the current view.
-  const failedHeads: Array<{ specKey: string; hash: string; filters: SessionListFilters }> = [];
-  if (queryClient && hasLabelConstraints) {
+  const activeFailed: Record<string, TogetherLabelSpecFailure> = {};
+  if (hasLabelConstraints && scope !== null && view.shelf !== "pinned") {
+    for (const [specKey, gate] of gateBySpec) {
+      if (gate.entry) {
+        activeFailed[specKey] = { kind: gate.entry.kind === "denied" ? "denied" : "error" };
+      }
+    }
     for (let index = 0; index < slots.length; index++) {
       const slot = slots[index]!;
-      if (slot.cursor === undefined && slot.specKey in activeFailed) {
-        failedHeads.push({
-          specKey: slot.specKey,
-          hash: hashKey(slotQueryOptions[index]!.queryKey),
-          filters: slot.filters,
-        });
-      }
+      const query = queries[index];
+      if (slot.source.read !== "ok" || slot.emptyRemoteMatch) continue;
+      if (slot.specKey in activeFailed) continue;
+      if (!enabled && !query?.isError) continue;
+      if (!isFailedTogetherLabelSlot(slot.filters, query)) continue;
+      activeFailed[slot.specKey] = {
+        kind: isDeniedLabelReadError(query?.error) ? "denied" : "error",
+      };
     }
   }
-  const failedHeadMap = new Map(failedHeads.map(item => [item.hash, item]));
-  const onHeadQueryCacheSuccess = useEffectEvent(
-    (queryHash: string, queryKey: readonly unknown[]) => {
-      const match = failedHeadMap.get(queryHash);
-      if (!match || !queryClient) return;
-      const data = queryClient.getQueryData<SessionCatalogPageResponse>(queryKey);
-      if (!data || !isValidTogetherLabelPage(match.filters, data)) return;
-      setCursorState(previous => {
-        if (previous.key !== continuationSignature) return previous;
-        if (!(match.specKey in previous.failed) && !(match.specKey in previous.bySource)) {
-          return previous;
-        }
-        const nextFailed = { ...previous.failed };
-        delete nextFailed[match.specKey];
-        const nextBySource = { ...previous.bySource };
-        delete nextBySource[match.specKey];
-        return { ...previous, bySource: nextBySource, failed: nextFailed };
-      });
+
+  const hasStaleFailedCursors =
+    hasLabelConstraints &&
+    cursorState.key === continuationSignature &&
+    Object.keys(extraCursors).some(specKey => specKey in activeFailed);
+  if (hasStaleFailedCursors) {
+    const pruned: Record<string, string[]> = {};
+    for (const [specKey, cursors] of Object.entries(extraCursors)) {
+      if (!(specKey in activeFailed)) pruned[specKey] = cursors;
     }
-  );
-  useEffect(() => {
-    if (!queryClient || !hasLabelConstraints) return;
-    return queryClient.getQueryCache().subscribe(event => {
-      if (event.type !== "updated" || event.action.type !== "success" || event.action.manual) {
-        return;
-      }
-      onHeadQueryCacheSuccess(event.query.queryHash, event.query.queryKey);
-    });
-  }, [queryClient, hasLabelConstraints]);
+    setCursorState({ key: continuationSignature, bySource: pruned });
+  }
 
   const {
     entries,
@@ -423,7 +412,6 @@ export function useSessionListTogetherFlatPages({
           ...base,
           [cursorKey]: [...existing, nextToLoad.nextCursor!],
         },
-        failed: sameKey ? previous.failed : {},
       };
     });
   };
@@ -448,22 +436,15 @@ export function useSessionListTogetherFlatPages({
         return { ...previous, bySource: nextBySource };
       });
       if (!headQuery || !headFilters) return;
-      void headQuery.refetch().then(result => {
-        if (result.isError || !result.data || !isValidTogetherLabelPage(headFilters, result.data)) {
-          return;
-        }
-        setCursorState(previous => {
-          if (previous.key !== continuationSignature) return previous;
-          if (!(specKey in previous.failed) && !(specKey in previous.bySource)) {
-            return previous;
-          }
-          const nextFailed = { ...previous.failed };
-          delete nextFailed[specKey];
-          const nextBySource = { ...previous.bySource };
-          delete nextBySource[specKey];
-          return { ...previous, bySource: nextBySource, failed: nextFailed };
+      const gateInfo = gateBySpec.get(specKey);
+      if (gateInfo?.entry && gateStore) {
+        if (!gateStore.markRetrying(gateInfo.headHash)) return;
+        void headQuery.refetch().then(result => {
+          gateStore.applyRetryOutcome(gateInfo.headHash, result, headFilters);
         });
-      });
+        return;
+      }
+      void headQuery.refetch();
     },
   });
   return {
