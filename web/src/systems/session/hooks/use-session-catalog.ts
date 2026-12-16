@@ -32,6 +32,7 @@ import type { SessionFacetsData } from "../lib/session-list-multi-profile-merge"
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { useLabeledCatalogGate } from "./use-labeled-catalog-gate";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 export interface SessionCatalogPageView {
   sessions: SessionPayload[];
@@ -229,6 +230,8 @@ export function useSessionCatalog(
   const queryKeySignature = JSON.stringify(pageOptions.queryKey);
   const targetQueryHash = hashKey(pageOptions.queryKey);
   const labeledQuery = isLabeledCatalogQuery(scoped);
+  const computerDenialStore = useUnlabeledCatalogDenialStore(queryClient);
+  const computerDenied = computerDenialStore?.isDenied(computerId) ?? false;
   const storedGate = useLabeledCatalogGate(queryClient, targetQueryHash, labeledQuery);
 
   const { q: _search, ...population } = pageOptions.queryKey[6];
@@ -315,7 +318,7 @@ export function useSessionCatalog(
     sessions: effectiveGate !== null ? [] : catalog.sessions,
   });
 
-  if (effectiveGate?.kind === "denied") {
+  if (effectiveGate?.kind === "denied" || (active && computerDenied)) {
     return unavailableCatalogResult({ loading: false, denied: true, retry: NOOP });
   }
 

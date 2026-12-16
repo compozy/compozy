@@ -28,11 +28,16 @@ import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListPinnedFilters } from "../lib/session-list-pinned";
 import { sessionListSortParam, type SessionListSort } from "../lib/session-list-preferences";
 import { mergeTogetherFlatRows, togetherPageTarget } from "../lib/session-list-together";
+import { isDeniedLabelReadError } from "../lib/session-list-together-availability";
 import { sessionComputerOf, sessionRowKey } from "../lib/session-row-ref";
+import type { LabeledCatalogGateStore } from "../lib/session-labeled-catalog-gate";
+import type { UnlabeledCatalogDenialStore } from "../lib/session-unlabeled-catalog-denial";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 import { useSessionPinnedOrder } from "./use-session-pinned-order";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
@@ -186,14 +191,30 @@ function buildPinnedPageSlots(
   return slots;
 }
 
+function isPinnedSpecDenied(
+  spec: PinnedSourceSpec,
+  denialStore: UnlabeledCatalogDenialStore | null,
+  labeledGateStore: LabeledCatalogGateStore | null,
+  hasLabelFilters: boolean
+): boolean {
+  return (
+    Boolean(denialStore?.isDenied(spec.source.key)) ||
+    Boolean(
+      hasLabelFilters &&
+      labeledGateStore?.getForFilters(spec.filters, spec.source.key)?.kind === "denied"
+    )
+  );
+}
+
 function aggregatePinnedEntries(input: {
   specs: readonly PinnedSourceSpec[];
   slots: readonly PinnedPageSlot[];
   queries: readonly UseQueryResult<SessionCatalogPageResponse>[];
   queryClient: QueryClient;
   sort: SessionListSort;
+  deniedBySpec: readonly boolean[];
 }) {
-  const { specs, slots, queries, queryClient, sort } = input;
+  const { specs, slots, queries, queryClient, sort, deniedBySpec } = input;
   const computerBySessionId = new Map<string, SessionRowComputerInfo>();
   const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>();
   const bySource = specs.map(spec => ({
@@ -205,16 +226,26 @@ function aggregatePinnedEntries(input: {
     skip: spec.skip,
   }));
 
+  const effectiveDenied = [...deniedBySpec];
+  for (let index = 0; index < slots.length; index++) {
+    const slot = slots[index]!;
+    const query = queries[index];
+    if (query?.isError && isDeniedLabelReadError(query.error)) {
+      effectiveDenied[slot.sourceIndex] = true;
+    }
+  }
+
   let loading = false;
   let paging = false;
   let allFailed = specs.length > 0;
   let anyFailed = false;
+  const anyDenied = effectiveDenied.some(Boolean);
 
   for (let index = 0; index < slots.length; index++) {
     const slot = slots[index]!;
     const bucket = bySource[slot.sourceIndex]!;
     const query = queries[index];
-    if (slot.skip) {
+    if (slot.skip || effectiveDenied[slot.sourceIndex]) {
       allFailed = false;
       continue;
     }
@@ -244,7 +275,7 @@ function aggregatePinnedEntries(input: {
       bucket.source.key,
       new Map(bucket.source.workspaces.map(workspace => [workspace.id, workspace.name]))
     );
-    if (bucket.source.read === "offline" && !bucket.skip) {
+    if (!effectiveDenied[index] && bucket.source.read === "offline" && !bucket.skip) {
       const offlinePins = readCachedOfflineRowsForComputer(
         queryClient,
         bucket.source.key,
@@ -280,6 +311,8 @@ function aggregatePinnedEntries(input: {
     paging,
     failed: allFailed && sessions.length === 0,
     anyFailed,
+    anyDenied,
+    deniedBySpec: effectiveDenied,
     more: nextToLoad !== null,
     nextToLoad,
     computerBySessionId,
@@ -308,7 +341,12 @@ function pinnedReorderAvailable(
   filters: SessionListFilters
 ) {
   return (
-    !result.more && !result.anyFailed && !result.loading && !filters.q?.trim() && !filters.worktree
+    !result.more &&
+    !result.anyFailed &&
+    !result.anyDenied &&
+    !result.loading &&
+    !filters.q?.trim() &&
+    !filters.worktree
   );
 }
 
@@ -360,6 +398,9 @@ export function useMultiComputerPinned(options: {
     labelSources,
   } = options;
   const active = enabled && contextClient !== undefined && scope !== null;
+  const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
+  const denialStore = useUnlabeledCatalogDenialStore(contextClient);
+  const labeledGateStore = useLabeledCatalogGateStore(contextClient, hasLabelFilters);
   const pinnedBase = sessionListPinnedFilters(groupFilters);
   if (sources.length > 1) pinnedBase.sort = sessionListSortParam(sort, { singlePair: false });
   const answered = answeredPinnedSources(sources, active);
@@ -379,7 +420,18 @@ export function useMultiComputerPinned(options: {
     labelView,
     labelSources
   );
-  const slots = buildPinnedPageSlots(specs, extraCursors);
+  const deniedBySpec = specs.map(spec =>
+    isPinnedSpecDenied(spec, denialStore, labeledGateStore, hasLabelFilters)
+  );
+  const allowedCursors = Object.fromEntries(
+    specs.flatMap((spec, index) => {
+      const saved = deniedBySpec[index]
+        ? undefined
+        : (extraCursors[spec.specKey] ?? extraCursors[spec.source.key]);
+      return saved ? [[spec.specKey, saved] as const] : [];
+    })
+  );
+  const slots = buildPinnedPageSlots(specs, allowedCursors);
   const queries = useQueries(
     {
       queries: slots.map(slot => ({
@@ -391,13 +443,7 @@ export function useMultiComputerPinned(options: {
   );
 
   const aggregated = active
-    ? aggregatePinnedEntries({
-        specs,
-        slots,
-        queries,
-        queryClient,
-        sort,
-      })
+    ? aggregatePinnedEntries({ specs, slots, queries, queryClient, sort, deniedBySpec })
     : undefined;
 
   // O6: single-computer scope may reorder pins when one (computer, workspace, profile) pair applies.
@@ -410,7 +456,9 @@ export function useMultiComputerPinned(options: {
 
   const retryAll = () => {
     slots.forEach((slot, index) => {
-      if (!slot.skip && slot.source.read === "ok") void queries[index]?.refetch();
+      if (!aggregated.deniedBySpec[slot.sourceIndex] && !slot.skip && slot.source.read === "ok") {
+        void queries[index]?.refetch();
+      }
     });
   };
   const loadMore = () => {

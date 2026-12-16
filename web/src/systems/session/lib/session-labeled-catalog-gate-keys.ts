@@ -16,6 +16,25 @@ export interface LabeledCatalogGateEntry {
   staleRestart?: boolean;
 }
 
+export interface LabeledCatalogPrefixMeta {
+  prefix: readonly unknown[];
+  isMultiPage: boolean;
+  denialSelectorHash: string;
+  computerId: string;
+}
+
+export interface LabeledCatalogDeniedSelectorMeta {
+  error: Error;
+  computerId: string;
+  epoch: number;
+}
+
+export const DENIED_HEAD_GATE_ENTRY: LabeledCatalogGateEntry = {
+  kind: "denied",
+  retrying: false,
+  fromHead: true,
+};
+
 /**
  * Query options applied while a labeled catalog query is gated so remounts, second windows,
  * filter toggles, focus/reconnect, and poll intervals never auto-refetch or resurrect stale rows.
@@ -106,11 +125,49 @@ export function isEqualGateEntry(
   );
 }
 
+export function hasRemainingDeniedSelectorQuery(
+  queryClient: QueryClient,
+  info: Pick<LabeledCatalogKeyInfo, "computerId" | "denialSelectorHash">
+): boolean {
+  return (
+    queryClient.getQueryCache().findAll({
+      queryKey: ["computer", info.computerId, "sessions", "list"],
+      predicate: q =>
+        classifyLabeledCatalogKey(q.queryKey)?.denialSelectorHash === info.denialSelectorHash,
+    }).length > 0
+  );
+}
+
 export function findLabeledCatalogQueryByGateHash(queryClient: QueryClient, gateHash: string) {
   return queryClient.getQueryCache().findAll({
     predicate: q =>
       q.queryHash === gateHash || classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
   })[0];
+}
+
+export function resolveLabeledCatalogQueryComputerId(
+  queryClient: QueryClient,
+  gateHash: string
+): string | null {
+  const query = findLabeledCatalogQueryByGateHash(queryClient, gateHash);
+  return query ? (classifyLabeledCatalogKey(query.queryKey)?.computerId ?? null) : null;
+}
+
+export function resolveInvalidLabeledPageGate(
+  existing: LabeledCatalogGateEntry | undefined,
+  selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined,
+  isHead: boolean
+): { err: Error; nextEntry: LabeledCatalogGateEntry } {
+  const nextKind: LabeledCatalogGateEntry["kind"] =
+    isHead && (existing?.kind === "denied" || selectorDenied !== undefined)
+      ? "denied"
+      : "retryable";
+  return {
+    err: new Error(
+      isHead ? "Invalid labeled catalog head page" : "Invalid labeled catalog continuation page"
+    ),
+    nextEntry: { kind: nextKind, retrying: false, fromHead: isHead },
+  };
 }
 
 export function resolveLabeledCatalogErrorTransition(input: {
