@@ -27,7 +27,9 @@ import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-
 import type { SessionLabelRef, SessionLabelViewState } from "../../lib/session-labels-types";
 import type { SessionListGroupBy, SessionListSort } from "../../lib/session-list-preferences";
 import { sessionSidebarStore } from "../use-session-sidebar-state";
+import { useComputerSessionsSources } from "../use-computer-sessions-sources";
 import { useSessionsBoard } from "../use-sessions-board";
+import { useDeniedComputerSource } from "../use-unlabeled-catalog-denial";
 
 function jsonResp(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -2467,5 +2469,124 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
     failedRender.unmount();
     fetch503Spy.mockRestore();
     qc503.clear();
+  });
+
+  it("Should evict once per denial transition without refetch-looping facets or probe across 5 host rerenders (#615)", async () => {
+    const peerId = "cmp_peer_615";
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    qc.setQueryData(computersListOptions(true).queryKey, {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "Peer615",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+    // Pre-seed a non-list cached query for the peer to confirm one-time eviction on denial.
+    const staleDetailKey = sessionKeys.forComputer(peerId).detail("ws_alpha", "stale-sess-615");
+    qc.setQueryData(staleDetailKey, { id: "stale-sess-615", name: "Stale" });
+
+    let facetsFetches = 0;
+    let probeFetches = 0;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces" || url.pathname === `/c/${peerId}/api/workspaces`) {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp(makeFacetsBody(1));
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions/facets`) {
+        facetsFetches += 1;
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions`) {
+        probeFetches += 1;
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    const hostHook = renderHook(
+      ({ tick }: { tick: number }) => {
+        const sources = useComputerSessionsSources({
+          scope: SCOPE_ALL,
+          lens: { profile: "default" },
+          shelf: "active",
+          showAutomation: false,
+        });
+        const peer = sources.sources.find(s => s.key === peerId);
+        const effectivePeer = useDeniedComputerSource(
+          peer ?? sources.sources[0]!,
+          { limit: 1, all_profiles: true },
+          Boolean(peer)
+        );
+        return { tick, peer, effectivePeer };
+      },
+      { initialProps: { tick: 0 }, wrapper: wrap(qc) }
+    );
+
+    await waitFor(() => {
+      expect(hostHook.result.current.peer?.read).toBe("denied");
+      expect(hostHook.result.current.effectivePeer.read).toBe("denied");
+      expect(facetsFetches).toBe(1);
+      expect(probeFetches).toBe(1);
+      expect(qc.getQueryData(staleDetailKey)).toBeUndefined();
+    });
+
+    // Rerender the host 5 times: must NOT recreate/refetch facets or probe.
+    for (let tick = 1; tick <= 5; tick += 1) {
+      hostHook.rerender({ tick });
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+
+    expect(facetsFetches).toBe(1);
+    expect(probeFetches).toBe(1);
+    expect(hostHook.result.current.peer?.read).toBe("denied");
+    expect(hostHook.result.current.peer?.count).toBeNull();
+    expect(hostHook.result.current.peer?.facets).toBeUndefined();
+
+    hostHook.unmount();
+    fetchSpy.mockRestore();
+    qc.clear();
   });
 });
