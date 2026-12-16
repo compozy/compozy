@@ -171,6 +171,7 @@ func testDaemonSwarmPause(t *testing.T) {
 		t.Fatalf("resume = %#v", paused)
 	}
 	assertFeedResult(t, ctx, h, member, busyWakeMessage)
+	waitSwarmIdle(t, ctx, h, member)
 	assertResumedSwarmWake(t, h)
 }
 
@@ -299,7 +300,10 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 		},
 		{
 			Name: "wake", Match: acpmock.TurnMatch{RawUserTextContains: "Read them with ext__swarm__read."},
-			Steps: []acpmock.Step{native("read", "feed", "{}")},
+			Steps: []acpmock.Step{
+				native("read", "feed", "{}"),
+				{Kind: acpmock.StepKindAssistant, Text: "Feed read."},
+			},
 		},
 	}
 }
@@ -414,6 +418,9 @@ func assertDeliveredWake(
 	if err != nil || state != "consumed" {
 		t.Fatalf("wake #%d = %q, %v", seq, state, err)
 	}
+	// Wait for the member's wake turn to finish finishPromptPump (including any
+	// synchronous creator-wake settlement) before the caller drives the next turn.
+	waitSwarmIdle(t, ctx, h, member)
 }
 
 func assertFeedResult(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member, body string) {

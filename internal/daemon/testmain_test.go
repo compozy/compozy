@@ -67,6 +67,10 @@ func runDaemonTests(m *testing.M) (code int) {
 	}()
 
 	daemonTestStoreSeed = seed
+	if err := prebuildDaemonIntegrationFixtures(); err != nil {
+		reportDaemonTestMainError("prebuild daemon integration fixtures: %v", err)
+		return 1
+	}
 	return m.Run()
 }
 
