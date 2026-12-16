@@ -1,0 +1,160 @@
+import { hashKey, QueryClientContext, useInfiniteQuery } from "@tanstack/react-query";
+import { useContext, useEffect } from "react";
+
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+
+import { emptyBoardShelf } from "../lib/session-board-label-status";
+import { sessionBoardPageOptions } from "../lib/session-catalog-options";
+import {
+  getLabeledCatalogGateStore,
+  isLabeledCatalogDeniedError,
+  isLabeledCatalogQuery,
+  LABELED_CATALOG_GATED_QUERY_OPTIONS,
+  type LabeledCatalogGateEntry,
+} from "../lib/session-labeled-catalog-gate";
+import type { SessionListFilters } from "../types";
+import { useLabeledCatalogGate } from "./use-labeled-catalog-gate";
+import type { SessionsBoardFailure, SessionsBoardPage } from "./use-sessions-board";
+
+const NOOP = () => {};
+
+/**
+ * Single-profile Kanban board infinite reader (one Status column, Archive, or Later).
+ *
+ * Under active label constraints, reuses the `QueryClient`-scoped `LabeledCatalogGateStore`
+ * (`#313` / `#335`): a 403 or continuation/post-success 503 drops cached cards and totals
+ * immediately, suppresses background polls/remount resurrections, and restarts Retry from page 1.
+ * Ordinary unfiltered board reads preserve their exact existing continuation behavior.
+ */
+export function useSessionsBoardPage(
+  filters: SessionListFilters,
+  enabled: boolean,
+  computerId: ComputerId = LOCAL_COMPUTER_ID,
+  options?: { onRetryFromPageOne?: () => void }
+): SessionsBoardPage {
+  const queryClient = useContext(QueryClientContext);
+  const pageOptions = sessionBoardPageOptions(filters, computerId);
+  const labeledQuery = isLabeledCatalogQuery(pageOptions.queryKey[6]);
+  const targetQueryHash = hashKey(pageOptions.queryKey);
+  const storedGate = useLabeledCatalogGate(queryClient, targetQueryHash, labeledQuery);
+  const queryEnabled = enabled || storedGate !== null;
+  const page = useInfiniteQuery({
+    ...pageOptions,
+    enabled: queryEnabled,
+    ...(storedGate !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
+  });
+
+  const livePageError = enabled && (page.isError || page.isFetchNextPageError);
+  const liveDenied = livePageError && isLabeledCatalogDeniedError(page.error);
+  const livePostSuccessRetryable =
+    labeledQuery &&
+    livePageError &&
+    !liveDenied &&
+    (page.isFetchNextPageError || page.data !== undefined);
+  const effectiveGate: LabeledCatalogGateEntry | null = !labeledQuery
+    ? null
+    : liveDenied
+      ? {
+          kind: "denied",
+          retrying: false,
+          fromHead: storedGate?.fromHead ?? page.data === undefined,
+        }
+      : storedGate?.kind === "denied"
+        ? storedGate
+        : livePostSuccessRetryable && !storedGate?.retrying
+          ? {
+              kind: "retryable",
+              retrying: false,
+              fromHead: storedGate?.fromHead ?? !page.isFetchNextPageError,
+            }
+          : storedGate;
+
+  const gateKind = effectiveGate?.kind ?? null;
+  const gateRetrying = effectiveGate?.retrying ?? false;
+  const gateFromHead = effectiveGate?.fromHead ?? false;
+  useEffect(() => {
+    if (!labeledQuery || gateKind === null) return;
+    const store = getLabeledCatalogGateStore(queryClient);
+    store?.set(
+      targetQueryHash,
+      { kind: gateKind, retrying: gateRetrying, fromHead: gateFromHead },
+      livePageError ? page.error : undefined
+    );
+  }, [
+    gateFromHead,
+    gateKind,
+    gateRetrying,
+    labeledQuery,
+    livePageError,
+    page.error,
+    queryClient,
+    targetQueryHash,
+  ]);
+
+  if (!enabled) return emptyBoardShelf();
+
+  if (effectiveGate?.kind === "denied") {
+    return {
+      sessions: [],
+      loading: false,
+      failure: "initial",
+      retrying: false,
+      fetching: page.isFetching,
+      hasMore: false,
+      loadingMore: false,
+      loadMore: NOOP,
+      retry: NOOP,
+      total: undefined,
+    };
+  }
+
+  if (effectiveGate?.kind === "retryable") {
+    const retryFromPageOne = () => {
+      const store = getLabeledCatalogGateStore(queryClient);
+      if (effectiveGate.retrying || (store && !store.markRetrying(targetQueryHash))) return;
+      options?.onRetryFromPageOne?.();
+      void page.refetch().then(result => {
+        store?.applyRetryOutcome(targetQueryHash, result);
+      });
+    };
+    return {
+      sessions: [],
+      loading: false,
+      failure: "initial",
+      retrying: effectiveGate.retrying,
+      fetching: effectiveGate.retrying || page.isFetching,
+      hasMore: false,
+      loadingMore: false,
+      loadMore: NOOP,
+      retry: retryFromPageOne,
+      total: undefined,
+    };
+  }
+
+  const denied = page.isError && isLabeledCatalogDeniedError(page.error);
+  const failure: SessionsBoardFailure | null = !page.isError
+    ? null
+    : denied || page.data === undefined
+      ? "initial"
+      : page.isFetchNextPageError
+        ? "more"
+        : "refresh";
+  return {
+    sessions: denied ? [] : (page.data?.pages ?? []).flatMap(item => item.sessions),
+    loading: page.isLoading,
+    failure,
+    retrying: !denied && failure !== null && page.isFetching,
+    fetching: page.isFetching,
+    hasMore: denied ? false : page.hasNextPage,
+    loadingMore: denied ? false : page.isFetchingNextPage,
+    loadMore: () => {
+      if (!denied && !page.isFetching) void page.fetchNextPage({ cancelRefetch: false });
+    },
+    retry: () => {
+      if (denied || page.isFetching) return;
+      if (failure === "more") void page.fetchNextPage();
+      else void page.refetch();
+    },
+    total: denied ? undefined : (page.data?.pages[0]?.page.total ?? undefined),
+  };
+}

@@ -1850,4 +1850,388 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
 
     qc.clear();
   });
+
+  it("Should drop cards and totals on labeled single-profile continuation 503/403, restart Retry at page 1 across delayed/second failure, and keep unfiltered paging unchanged (#335)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+
+    const laterCalls: Array<string | null> = [];
+    const workingCalls: Array<string | null> = [];
+    const archiveCalls: Array<string | null> = [];
+    let laterPage1Attempt = 0;
+    let workingPage1Attempt = 0;
+    let resolveDelayedLaterRetry: ((resp: Response) => void) | null = null;
+    let workingFacetCount = 4;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("c3", "loc"));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        const counts = {
+          all: workingFacetCount + 1,
+          working: workingFacetCount,
+          needs_you: 0,
+          idle: 1,
+          finished: 0,
+          terminal_approvals: 0,
+          instances_needing_attention: 0,
+          board: { needs_you: 0, working: workingFacetCount, waiting: 0, in_review: 0, done: 1 },
+        };
+        return jsonResp({
+          facets: counts,
+          by_workspace: [{ workspace_id: "ws_alpha", facets: counts }],
+          by_profile: [{ profile: "default", facets: counts }],
+          later: 0,
+          ...(rev ? { label_catalog_revision: rev } : {}),
+        });
+      }
+      if (url.pathname === "/api/sessions") {
+        const cursor = url.searchParams.get("cursor");
+        const rev = url.searchParams.get("label_catalog_revision") ?? undefined;
+        const revMeta = rev ? { label_catalog_revision: rev } : {};
+
+        if (url.searchParams.get("later") === "only") {
+          laterCalls.push(cursor);
+          if (cursor === "later-c2") {
+            return jsonResp({ error: "temporary outage" }, 503);
+          }
+          laterPage1Attempt += 1;
+          if (laterPage1Attempt === 1) {
+            return jsonResp({
+              sessions: [makeSession("later-1", "Later One")],
+              page: { has_more: true, next_cursor: "later-c2", limit: 50, total: 5 },
+              ...revMeta,
+            });
+          }
+          if (laterPage1Attempt === 2) {
+            return await new Promise<Response>(resolve => {
+              resolveDelayedLaterRetry = resolve;
+            });
+          }
+          return jsonResp({
+            sessions: [makeSession("later-fresh", "Later Fresh")],
+            page: { has_more: false, limit: 50, total: 2 },
+            ...revMeta,
+          });
+        }
+
+        if (url.searchParams.get("archive") === "only") {
+          archiveCalls.push(cursor);
+          if (cursor === "arch-c2") {
+            return jsonResp({ error: "forbidden", code: "session_label_forbidden" }, 403);
+          }
+          return jsonResp({
+            sessions: [makeSession("arch-1", "Archived One", { archived: true })],
+            page: { has_more: true, next_cursor: "arch-c2", limit: 50, total: 3 },
+            ...revMeta,
+          });
+        }
+
+        if (url.searchParams.get("board_column") === "working") {
+          workingCalls.push(cursor);
+          if (cursor === "work-c2") {
+            return jsonResp({ error: "temporary outage" }, 503);
+          }
+          workingPage1Attempt += 1;
+          if (workingPage1Attempt === 1) {
+            return jsonResp({
+              sessions: [makeSession("work-1", "Working One")],
+              page: { has_more: true, next_cursor: "work-c2", limit: 50, total: 4 },
+              ...revMeta,
+            });
+          }
+          return jsonResp({
+            sessions: [makeSession("work-fresh", "Working Fresh")],
+            page: { has_more: false, limit: 50, total: 2 },
+            ...revMeta,
+          });
+        }
+
+        if (url.searchParams.get("board_column") === "done") {
+          return jsonResp({
+            sessions: [makeSession("done-1", "Done One")],
+            page: { has_more: false, limit: 50, total: 1 },
+            ...revMeta,
+          });
+        }
+
+        return jsonResp({
+          sessions: [],
+          page: { has_more: false, limit: 50, total: 0 },
+          ...revMeta,
+        });
+      }
+      return jsonResp({});
+    });
+
+    const noLabelsView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    const { result, unmount } = renderHook(
+      () =>
+        useSessionsBoard({
+          scope: SCOPE_ALL,
+          hideChildren: false,
+          sort: "last_activity",
+          groupBy: "none",
+          labelView: noLabelsView,
+        }),
+      { wrapper: wrap(qc) }
+    );
+
+    await waitFor(() => {
+      expect(result.current.later.sessions.map(s => s.id)).toEqual(["later-1"]);
+      expect(result.current.later.count).toBe(5);
+      expect(result.current.later.hasMore).toBe(true);
+      expect(result.current.archive.sessions.map(s => s.id)).toEqual(["arch-1"]);
+      expect(result.current.archive.count).toBe(3);
+      const workingCol = result.current.columns.find(c => c.id === "working");
+      expect(workingCol?.sessions.map(s => s.id)).toEqual(["work-1"]);
+      expect(workingCol?.count).toBe(4);
+      const doneCol = result.current.columns.find(c => c.id === "done");
+      expect(doneCol?.sessions.map(s => s.id)).toEqual(["done-1"]);
+      expect(doneCol?.count).toBe(1);
+    });
+
+    // 1. Later page 2 fails with 503 -> immediately drops stale cards & total/count.
+    act(() => {
+      result.current.later.loadMore();
+    });
+    await waitFor(() => {
+      expect(result.current.later.failure).toBe("initial");
+      expect(result.current.later.sessions).toEqual([]);
+      expect(result.current.later.total).toBeUndefined();
+      expect(result.current.later.count).toBeUndefined();
+      expect(result.current.later.hasMore).toBe(false);
+    });
+    expect(laterCalls).toEqual([null, "later-c2"]);
+
+    // 2. Delayed Retry hits page 1 (cursor === null), keeping 0 stale cards/totals while pending.
+    act(() => {
+      result.current.later.retry();
+    });
+    await waitFor(() => {
+      expect(laterCalls).toEqual([null, "later-c2", null]);
+      expect(result.current.later.retrying).toBe(true);
+    });
+    expect(result.current.later.sessions).toEqual([]);
+    expect(result.current.later.total).toBeUndefined();
+    expect(result.current.later.count).toBeUndefined();
+
+    // 3. Second failure (503) before real success -> stays empty with no stale cards/totals.
+    await act(async () => {
+      resolveDelayedLaterRetry?.(jsonResp({ error: "still down" }, 503));
+    });
+    await waitFor(() => {
+      expect(result.current.later.retrying).toBe(false);
+      expect(result.current.later.failure).toBe("initial");
+    });
+    expect(result.current.later.sessions).toEqual([]);
+    expect(result.current.later.total).toBeUndefined();
+    expect(result.current.later.count).toBeUndefined();
+
+    // 4. Subsequent Retry succeeds from page 1 -> fresh cards & total appear cleanly.
+    act(() => {
+      result.current.later.retry();
+    });
+    await waitFor(() => {
+      expect(result.current.later.failure).toBeNull();
+      expect(result.current.later.sessions.map(s => s.id)).toEqual(["later-fresh"]);
+      expect(result.current.later.total).toBe(2);
+      expect(result.current.later.count).toBe(2);
+    });
+    expect(laterCalls).toEqual([null, "later-c2", null, null]);
+
+    // 5. Status column (`working`) page 2 fails 503 -> drops cards & hides stale facets.board.working count, while `done` stays intact.
+    act(() => {
+      result.current.columns.find(c => c.id === "working")!.loadMore();
+    });
+    await waitFor(() => {
+      const workingCol = result.current.columns.find(c => c.id === "working")!;
+      expect(workingCol.failure).toBe("initial");
+      expect(workingCol.sessions).toEqual([]);
+      expect(workingCol.count).toBeUndefined();
+      expect(workingCol.hasMore).toBe(false);
+    });
+    expect(result.current.columns.find(c => c.id === "done")?.count).toBe(1);
+    expect(result.current.columns.find(c => c.id === "done")?.sessions.map(s => s.id)).toEqual([
+      "done-1",
+    ]);
+
+    workingFacetCount = 2;
+    act(() => {
+      result.current.columns.find(c => c.id === "working")!.retry();
+    });
+    await waitFor(() => {
+      const workingCol = result.current.columns.find(c => c.id === "working")!;
+      expect(workingCol.failure).toBeNull();
+      expect(workingCol.sessions.map(s => s.id)).toEqual(["work-fresh"]);
+      expect(workingCol.count).toBe(2);
+    });
+    expect(workingCalls).toEqual([null, "work-c2", null]);
+
+    // 6. Archive page 2 returns 403 -> drops cards/total, Retry is a no-op, persists across remount on same QueryClient!
+    act(() => {
+      result.current.archive.loadMore();
+    });
+    await waitFor(() => {
+      expect(result.current.archive.failure).toBe("initial");
+      expect(result.current.archive.sessions).toEqual([]);
+      expect(result.current.archive.count).toBeUndefined();
+    });
+    const archiveCallsAtDenial = archiveCalls.length;
+    act(() => {
+      result.current.archive.retry();
+    });
+    expect(archiveCalls.length).toBe(archiveCallsAtDenial);
+
+    unmount();
+    const remounted = renderHook(
+      () =>
+        useSessionsBoard({
+          scope: SCOPE_ALL,
+          hideChildren: false,
+          sort: "last_activity",
+          groupBy: "none",
+          labelView: noLabelsView,
+        }),
+      { wrapper: wrap(qc) }
+    );
+    expect(remounted.result.current.archive.failure).toBe("initial");
+    expect(remounted.result.current.archive.sessions).toEqual([]);
+    expect(remounted.result.current.archive.count).toBeUndefined();
+    expect(archiveCalls.length).toBe(archiveCallsAtDenial);
+
+    remounted.unmount();
+    qc.clear();
+  });
+
+  it("Should preserve ordinary unfiltered single-profile board continuation paging and cursor Retry (#335)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+
+    const laterCalls: Array<string | null> = [];
+    let failPage2Once = true;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("c3", "loc"));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp(makeFacetsBody(0));
+      }
+      if (url.pathname === "/api/sessions" && url.searchParams.get("later") === "only") {
+        const cursor = url.searchParams.get("cursor");
+        laterCalls.push(cursor);
+        if (cursor === "plain-c2") {
+          if (failPage2Once) {
+            failPage2Once = false;
+            return jsonResp({ error: "transient" }, 503);
+          }
+          return jsonResp({
+            sessions: [makeSession("plain-later-2", "Plain Later Two")],
+            page: { has_more: false, limit: 50, total: 5 },
+          });
+        }
+        return jsonResp({
+          sessions: [makeSession("plain-later-1", "Plain Later One")],
+          page: { has_more: true, next_cursor: "plain-c2", limit: 50, total: 5 },
+        });
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    const { result, unmount } = renderHook(
+      () =>
+        useSessionsBoard({
+          scope: SCOPE_ALL,
+          hideChildren: false,
+          sort: "last_activity",
+          groupBy: "none",
+          labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+        }),
+      { wrapper: wrap(qc) }
+    );
+
+    await waitFor(() => {
+      expect(result.current.later.sessions.map(s => s.id)).toEqual(["plain-later-1"]);
+      expect(result.current.later.count).toBe(5);
+      expect(result.current.later.hasMore).toBe(true);
+    });
+
+    // Unfiltered page-2 503 keeps page-1 cards/total and failure === "more".
+    const callsBeforeLoadMore = laterCalls.length;
+    act(() => {
+      result.current.later.loadMore();
+    });
+    await waitFor(() => {
+      expect(result.current.later.failure).toBe("more");
+      expect(result.current.later.sessions.map(s => s.id)).toEqual(["plain-later-1"]);
+      expect(result.current.later.count).toBe(5);
+      expect(result.current.later.hasMore).toBe(true);
+    });
+
+    // Retry resumes from the exact same cursor `plain-c2`.
+    act(() => {
+      result.current.later.retry();
+    });
+    await waitFor(() => {
+      expect(result.current.later.failure).toBeNull();
+      expect(result.current.later.sessions.map(s => s.id)).toEqual([
+        "plain-later-1",
+        "plain-later-2",
+      ]);
+      expect(result.current.later.count).toBe(5);
+    });
+    expect(laterCalls.slice(callsBeforeLoadMore)).toEqual(["plain-c2", "plain-c2"]);
+
+    unmount();
+    qc.clear();
+  });
 });

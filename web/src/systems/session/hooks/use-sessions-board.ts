@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { QueryClientContext, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ScopedComputerFailureItem } from "@/systems/computers";
@@ -11,11 +11,7 @@ import {
   type SessionBoardColumnId,
   type SessionBoardPayload,
 } from "../lib/session-board-contract";
-import {
-  SESSION_BOARD_REFETCH_MS,
-  sessionBoardPageOptions,
-  sessionFacetsOptions,
-} from "../lib/session-catalog-options";
+import { SESSION_BOARD_REFETCH_MS, sessionFacetsOptions } from "../lib/session-catalog-options";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import type { SessionListGroupSpec } from "../lib/session-list-groups";
 import {
@@ -27,7 +23,6 @@ import {
 } from "../lib/session-list-preferences";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
 import {
-  emptyBoardShelf,
   evaluateSingleProfileBoardLabelGate,
   type BoardLabelStatusGate,
   type SessionsBoardLabelLaneRead,
@@ -40,7 +35,7 @@ import {
   resolveBoardRead,
   resolveBoardShelf,
 } from "../lib/session-board-read-helpers";
-import { isBoardForbiddenError } from "../lib/session-board-label-retry";
+import { isLabeledCatalogQuery } from "../lib/session-labeled-catalog-gate";
 import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import type { SessionsBoardLabelReadContext } from "../lib/session-board-label-query";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
@@ -54,6 +49,7 @@ import {
   useSessionsBoardComputers,
   type SessionsBoardComputerBand,
 } from "./use-sessions-board-computers";
+import { useSessionsBoardPage } from "./use-sessions-board-page";
 import { useSessionWindowOrder } from "./use-session-window-order";
 import { useProjectFolderGroups } from "./use-workspace-layout";
 
@@ -136,41 +132,6 @@ export interface SessionsBoardView {
   labelReadContext?: SessionsBoardLabelReadContext;
 }
 
-function useSessionsBoardPage(
-  filters: SessionListFilters,
-  enabled: boolean,
-  computerId: ComputerId = LOCAL_COMPUTER_ID
-): SessionsBoardPage {
-  const page = useInfiniteQuery({ ...sessionBoardPageOptions(filters, computerId), enabled });
-  if (!enabled) return emptyBoardShelf();
-  const denied = page.isError && isBoardForbiddenError(page.error);
-  const failure: SessionsBoardFailure | null = !page.isError
-    ? null
-    : denied || page.data === undefined
-      ? "initial"
-      : page.isFetchNextPageError
-        ? "more"
-        : "refresh";
-  return {
-    sessions: denied ? [] : (page.data?.pages ?? []).flatMap(item => item.sessions),
-    loading: page.isLoading,
-    failure,
-    retrying: !denied && failure !== null && page.isFetching,
-    fetching: page.isFetching,
-    hasMore: denied ? false : page.hasNextPage,
-    loadingMore: denied ? false : page.isFetchingNextPage,
-    loadMore: () => {
-      if (!denied && !page.isFetching) void page.fetchNextPage({ cancelRefetch: false });
-    },
-    retry: () => {
-      if (denied || page.isFetching) return;
-      if (failure === "more") void page.fetchNextPage();
-      else void page.refetch();
-    },
-    total: denied ? undefined : (page.data?.pages[0]?.page.total ?? undefined),
-  };
-}
-
 /**
  * The five derived columns for one catalog query on one daemon: each column is its own
  * read filtered by `board_column` before pagination, and counts come from `facets.board`.
@@ -182,32 +143,50 @@ export function useSessionsBoardColumns(
   offline = false
 ): SessionsBoardColumnView[] {
   const queryClient = useContext(QueryClientContext);
-  const column = (id: SessionBoardColumnId): SessionListFilters => ({
-    ...base,
-    board_column: [id],
-    skip_total: true,
-  });
-  const needsYou = useSessionsBoardPage(column("needs_you"), active, computerId);
-  const working = useSessionsBoardPage(column("working"), active, computerId);
-  const waiting = useSessionsBoardPage(column("waiting"), active, computerId);
-  const inReview = useSessionsBoardPage(column("in_review"), active, computerId);
-  const done = useSessionsBoardPage(column("done"), active, computerId);
+  const labeled = isLabeledCatalogQuery(base);
   const facets = useQuery({
     ...sessionFacetsOptions(base, computerId),
     ...(isRemoteComputerId(computerId) ? {} : { refetchInterval: SESSION_BOARD_REFETCH_MS }),
     enabled: active,
   });
+  const column = (id: SessionBoardColumnId): SessionListFilters => ({
+    ...base,
+    board_column: [id],
+    skip_total: true,
+  });
+  const onRetryFromPageOne = () => {
+    void facets.refetch();
+  };
+  const needsYou = useSessionsBoardPage(column("needs_you"), active, computerId, {
+    onRetryFromPageOne,
+  });
+  const working = useSessionsBoardPage(column("working"), active, computerId, {
+    onRetryFromPageOne,
+  });
+  const waiting = useSessionsBoardPage(column("waiting"), active, computerId, {
+    onRetryFromPageOne,
+  });
+  const inReview = useSessionsBoardPage(column("in_review"), active, computerId, {
+    onRetryFromPageOne,
+  });
+  const done = useSessionsBoardPage(column("done"), active, computerId, {
+    onRetryFromPageOne,
+  });
   const counts = active && !facets.isError ? facets.data?.facets.board : undefined;
   const pages = { needs_you: needsYou, working, waiting, in_review: inReview, done };
-  return SESSION_BOARD_COLUMNS.map(({ id, label }) => ({
-    ...pages[id],
-    ...(offline
-      ? { sessions: readCachedOfflineRowsForComputer(queryClient, computerId, column(id)) }
-      : {}),
-    id,
-    label,
-    count: counts?.[id],
-  }));
+  return SESSION_BOARD_COLUMNS.map(({ id, label }) => {
+    const colPage = pages[id];
+    const hideStaleCount = labeled && colPage.failure !== null;
+    return {
+      ...colPage,
+      ...(offline
+        ? { sessions: readCachedOfflineRowsForComputer(queryClient, computerId, column(id)) }
+        : {}),
+      id,
+      label,
+      count: hideStaleCount ? undefined : counts?.[id],
+    };
+  });
 }
 
 /**
