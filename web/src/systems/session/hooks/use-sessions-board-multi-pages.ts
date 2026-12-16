@@ -285,6 +285,8 @@ export function useMultiComputerBoardShelf(
           }),
           sortGroup: labelView.sortGroup,
           facets: labelSources.facets,
+          sortFacet: resolveBoardLabelSortContext(answered, localLens, labelView, labelSources)
+            .sortFacet,
           boardSort: sort,
         })
       : null;
