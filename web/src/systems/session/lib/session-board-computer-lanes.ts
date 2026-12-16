@@ -15,9 +15,12 @@ import {
   buildBoardLabelLaneRead,
   hasStatusBoardLabelConstraints,
 } from "./session-board-label-status";
+import { boardFilterSpecsForSource } from "./session-board-multi-specs";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import { stripLabelQueryParams } from "./session-labels-query-model";
 import type { SessionLabelViewState } from "./session-labels-types";
+import { hasActiveLabelFilters } from "./session-labels-view-state";
+import { resolveTogetherWorkspaceMatchState } from "./session-together-frontier";
 import { computerWorkspaceBadgeIdentity } from "./session-list-computer-filter";
 import {
   profileSessionGroups,
@@ -251,6 +254,44 @@ export function buildTogetherLanes(input: {
   });
 }
 
+function buildBandLabelProbeFilters(input: {
+  source: ComputerSessionsSource;
+  scope: DataScope | null;
+  shared: SessionListFilters;
+  localLens: ProfileScopeParams;
+  labelView?: SessionLabelViewState;
+  labelSources?: SessionLabelSourcesModel;
+}): SessionListFilters[] | undefined {
+  const { source, scope, shared, localLens, labelView, labelSources } = input;
+  if (!labelView || !hasActiveLabelFilters(labelView)) return undefined;
+  if (source.isLocal || scope === null || !labelSources) return [];
+  if (source.profilesStatus !== undefined && source.profilesStatus !== "ok") return [];
+  const matchState = resolveTogetherWorkspaceMatchState(source, scope.kind === "project");
+  if (matchState !== "matched") return [];
+  const okCatalogs = labelSources.sources.filter(
+    catalog => catalog.computerId === source.key && catalog.status === "ok"
+  );
+  if (okCatalogs.length === 0) return [];
+  const okSources: SessionLabelSourcesModel = {
+    ...labelSources,
+    sources: okCatalogs,
+  };
+  const filterOnlyLabelView: SessionLabelViewState = {
+    ...labelView,
+    groupBy: null,
+    columnGroup: null,
+    sortGroup: null,
+  };
+  return boardFilterSpecsForSource(
+    source,
+    scope,
+    shared,
+    localLens,
+    filterOnlyLabelView,
+    okSources
+  ).flatMap(spec => (spec.emptyRemoteMatch ? [] : [{ ...spec.filters, limit: 1 }]));
+}
+
 export function buildComputerBands(input: {
   enabled: boolean;
   sources: readonly ComputerSessionsSource[];
@@ -295,6 +336,15 @@ export function buildComputerBands(input: {
       defaultFolded,
     });
     const baseSpec = boardFiltersForSource(source, scope, baseWithInclude, localLens);
+    const matchState = resolveTogetherWorkspaceMatchState(source, scope?.kind === "project");
+    const labelProbeFilters = buildBandLabelProbeFilters({
+      source,
+      scope,
+      shared,
+      localLens,
+      labelView,
+      labelSources,
+    });
     const labelRead =
       groupBy === "none" && labelConstrained
         ? buildBoardLabelBandRead({
@@ -313,6 +363,8 @@ export function buildComputerBands(input: {
       onToggle: () => sidebar.toggleGroup(foldKey, defaultFolded),
       baseFilters: baseSpec.filters,
       emptyRemoteMatch: baseSpec.emptyRemoteMatch,
+      probeAllowed: !source.isLocal && matchState === "matched",
+      ...(labelProbeFilters !== undefined ? { labelProbeFilters } : {}),
       ...(labelRead ? { labelRead } : {}),
       lanes: buildBandLanes({
         source,

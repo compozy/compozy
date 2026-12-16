@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useSyncExternalStore } from "react";
 
 import { computerReadDetail } from "@/systems/computers";
@@ -41,10 +41,18 @@ export function useUnlabeledCatalogDenialStore(
 export function useDeniedComputerSource(
   rawSource: ComputerSessionsSource,
   probeFilters: SessionListFilters,
-  options: boolean | { probeAllowed?: boolean; emptyRemoteMatch?: boolean } = true
+  options:
+    | boolean
+    | {
+        probeAllowed?: boolean;
+        emptyRemoteMatch?: boolean;
+        /** Per-profile translated `limit: 1` probes when a label filter is active (`#686`, `#695`). */
+        probeFiltersList?: readonly SessionListFilters[];
+      } = true
 ): ComputerSessionsSource {
   const probeAllowed = typeof options === "boolean" ? options : (options.probeAllowed ?? true);
   const emptyRemoteMatch = typeof options === "boolean" ? false : Boolean(options.emptyRemoteMatch);
+  const probeFiltersList = typeof options === "boolean" ? undefined : options.probeFiltersList;
   const queryClient = useContext(QueryClientContext);
   const store = useUnlabeledCatalogDenialStore(queryClient, !rawSource.isLocal);
   const storeDenied =
@@ -61,11 +69,16 @@ export function useDeniedComputerSource(
     isConnected &&
     !registryScopeDenied &&
     rawSource.read !== "offline";
-  useQuery(
+  const activeProbeFilters = probeFiltersList ?? [probeFilters];
+  useQueries(
     {
-      ...sessionCatalogPageQueryOptions(probeFilters, undefined, rawSource.key),
-      enabled: canProbe,
-      retry: false,
+      queries: canProbe
+        ? activeProbeFilters.map(filters => ({
+            ...sessionCatalogPageQueryOptions(filters, undefined, rawSource.key),
+            enabled: true,
+            retry: false as const,
+          }))
+        : [],
     },
     queryClient ?? NOOP_QUERY_CLIENT
   );

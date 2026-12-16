@@ -14,16 +14,23 @@ import { UIProvider } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { computersListOptions } from "@/systems/computers/lib/query-options";
-import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
+import {
+  LOCAL_COMPUTER,
+  makeComputerFixture,
+} from "@/systems/computers/mocks/remote-computers-fixtures";
 import { resetProfileViews, setProfileView } from "@/systems/profiles/stores/profile-view-store";
 import { SHELL_WORKTREE_SCOPE, type DataScope } from "@/systems/workspace";
 
+import { SessionApiError } from "../../adapters/session-api-errors";
 import { SessionBoardCard } from "../../components/session-board/session-board-card";
 import { SessionBoardCardSlot } from "../../components/session-board/session-board-card-slot";
 import { SessionsBoard } from "../../components/session-board/sessions-board";
 import { SessionsBoardComputerBandView } from "../../components/session-board/sessions-board-computer-band";
 import { SessionsBoardSwimlane } from "../../components/session-board/sessions-board-swimlane";
+import { buildComputerBands } from "../../lib/session-board-computer-lanes";
 import { buildBoardLabelLaneRead, gatedBoardColumns } from "../../lib/session-board-label-status";
+import { sourceCatalogKey } from "../../lib/session-labels-model";
+import { getUnlabeledCatalogDenialStore } from "../../lib/session-unlabeled-catalog-denial";
 import { sessionKeys } from "../../lib/query-keys";
 import { isSessionBoardQueryKey } from "../../lib/session-catalog-options";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
@@ -3663,5 +3670,581 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
 
     rendered.unmount();
     qc.clear();
+  });
+
+  it("Should scope Kanban Separate band limit=1 recovery probes per profile with Unlabeled, revision, and project workspace_ids, skip probes without a valid catalog, and recover on 200 (#686/#695)", async () => {
+    const peerId = "cmp_studio_686";
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "all",
+    });
+    sessionSidebarStore.trigger.computersChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computers: "separate",
+    });
+
+    const registry = {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "Studio686",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    };
+    qc.setQueryData(computersListOptions(true).queryKey, registry);
+
+    const peerTwoProfiles = [
+      {
+        id: "default",
+        name: "default",
+        is_default: true,
+        color: "#3B82F6",
+        icon: null,
+        emoji: null,
+        archived_at: null,
+      },
+      {
+        id: "work",
+        name: "work",
+        is_default: false,
+        color: "#22C55E",
+        icon: null,
+        emoji: null,
+        archived_at: null,
+      },
+    ];
+    const unlabeledRoot = {
+      ...makeSession("sess-686-unlabeled", "Unlabeled Peer Root", {
+        profile: "default",
+        workspaceId: "ws_peer_focus",
+        computerId: peerId,
+      }),
+      session_labels: [],
+    };
+    const labeledRoot = {
+      ...makeSession("sess-686-labeled", "Labeled Peer Root", {
+        profile: "default",
+        workspaceId: "ws_peer_focus",
+        computerId: peerId,
+        labels: [
+          {
+            id: "peer-lbl-urgent",
+            group_id: "peer-grp-prio",
+            name: "Urgent",
+            name_key: "urgent",
+            color: "#EF4444",
+            position: 0,
+            archived: false,
+          },
+        ],
+      }),
+      session_labels: [
+        {
+          id: "peer-lbl-urgent",
+          group_id: "peer-grp-prio",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+
+    let peerSessionsDenied = true;
+    const limitOnePeerUrls: URL[] = [];
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url, "separate");
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/computers") {
+        return jsonResp(registry);
+      }
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({
+          workspaces: [{ id: "ws_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/workspaces`) {
+        return jsonResp({
+          workspaces: [{ id: "ws_peer_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([peerTwoProfiles[0]]);
+      }
+      if (url.pathname === `/c/${peerId}/api/profiles`) {
+        return jsonResp(peerTwoProfiles);
+      }
+      if (
+        url.pathname === "/api/session-labels" ||
+        url.pathname === `/c/${peerId}/api/session-labels`
+      ) {
+        return jsonResp(makeCatalog("c1", "peer"));
+      }
+      if (
+        url.pathname === "/api/sessions/facets" ||
+        url.pathname === `/c/${peerId}/api/sessions/facets`
+      ) {
+        return jsonResp(makeFacetsBody(1, "c1"));
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions`) {
+        if (url.searchParams.get("limit") === "1") {
+          limitOnePeerUrls.push(url);
+        }
+        if (peerSessionsDenied) {
+          return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+        }
+        const isUnlabeled = url.searchParams.get("unlabeled") === "true";
+        const isDefault = url.searchParams.get("profile") === "default";
+        const col = url.searchParams.get("board_column");
+        const sessions = isUnlabeled
+          ? isDefault && (col === null || col === "working")
+            ? [unlabeledRoot]
+            : []
+          : [labeledRoot, unlabeledRoot];
+        return jsonResp({
+          sessions,
+          label_catalog_revision: "c1",
+          page: {
+            has_more: false,
+            limit: Number(url.searchParams.get("limit") ?? 50),
+            total: sessions.length,
+          },
+        });
+      }
+      return jsonResp({
+        sessions: [],
+        label_catalog_revision: "c1",
+        page: { has_more: false, limit: 50, total: 0 },
+      });
+    });
+
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    function SeparateUnlabeledBoardHarness({ scope }: { scope: DataScope }) {
+      const board = useSessionsBoard({
+        scope,
+        hideChildren: false,
+        sort: "last_activity",
+        groupBy: "none",
+        labelView: unlabeledView,
+      });
+      return <SessionsBoard board={board} onOpen={vi.fn()} />;
+    }
+
+    const assertEveryLimitOneIsScoped = (urls: readonly URL[], expectedWorkspaceId?: string) => {
+      for (const u of urls) {
+        expect(u.searchParams.get("all_profiles")).toBeNull();
+        expect(u.searchParams.get("unlabeled")).toBe("true");
+        expect(u.searchParams.get("label_catalog_revision")).toBe("c1");
+        expect(["default", "work"]).toContain(u.searchParams.get("profile"));
+        if (expectedWorkspaceId) {
+          expect(u.searchParams.get("workspace_ids")).toBe(expectedWorkspaceId);
+        }
+      }
+    };
+
+    try {
+      // 1. All projects + Unlabeled + Working 403 remote_scope_denied:
+      //    band denial shows and ZERO unfiltered limit=1 probes are issued.
+      const rendered = render(
+        <QueryClientProvider client={qc}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <SessionBoardCardSlot value={SessionBoardCard}>
+              <SeparateUnlabeledBoardHarness scope={SCOPE_ALL} />
+            </SessionBoardCardSlot>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+          "Access to sessions on Studio686 was denied."
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      assertEveryLimitOneIsScoped(limitOnePeerUrls);
+
+      // 2. Select matching project while still denied: zero wide limit=1 probes without workspace_ids/label params.
+      const beforeProjectIdx = limitOnePeerUrls.length;
+      rendered.rerender(
+        <QueryClientProvider client={qc}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <SessionBoardCardSlot value={SessionBoardCard}>
+              <SeparateUnlabeledBoardHarness scope={{ kind: "project", workspaceId: "ws_focus" }} />
+            </SessionBoardCardSlot>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+        "Access to sessions on Studio686 was denied."
+      );
+      assertEveryLimitOneIsScoped(limitOnePeerUrls.slice(beforeProjectIdx), "ws_peer_focus");
+
+      // 3. Recovery via authorized facets 200: Unlabeled Peer Root appears, Labeled Peer Root
+      //    stays excluded, and still zero wide limit=1 URLs during recovery.
+      peerSessionsDenied = false;
+      await act(async () => {
+        await qc.invalidateQueries({ queryKey: sessionKeys.forComputer(peerId).all });
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+        expect(screen.getByText("Unlabeled Peer Root")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("Labeled Peer Root")).not.toBeInTheDocument();
+      assertEveryLimitOneIsScoped(limitOnePeerUrls);
+
+      rendered.unmount();
+    } finally {
+      fetchSpy.mockRestore();
+      qc.clear();
+    }
+
+    // 3b. Direct buildComputerBands + SessionsBoardComputerBandView with valid "ok" catalogs while
+    //     store-denied: proves per-profile translated limit=1 probes (default & work, unlabeled=true,
+    //     revision=c1, project workspace_ids=ws_peer_focus, zero all_profiles) and 200 recovery.
+    const bandPeerId = "cmp_band_probe_686";
+    const qcBand = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const bandStore = getUnlabeledCatalogDenialStore(qcBand);
+    bandStore?.recordDenied(
+      bandPeerId,
+      new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" })
+    );
+    let bandProbeDenied = true;
+    const bandLimitOneUrls: URL[] = [];
+    const bandFetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      if (url.pathname === `/c/${bandPeerId}/api/sessions`) {
+        if (url.searchParams.get("limit") === "1") bandLimitOneUrls.push(url);
+        if (bandProbeDenied) {
+          return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+        }
+        return jsonResp({
+          sessions: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, limit: 1, total: 0 },
+        });
+      }
+      return jsonResp({
+        sessions: [],
+        label_catalog_revision: "c1",
+        page: { has_more: false, limit: 50, total: 0 },
+      });
+    });
+
+    try {
+      const okCatalogs = ["default", "work"].map(profileId => ({
+        computerId: bandPeerId,
+        computerName: "BandProbe686",
+        profileId,
+        profileName: profileId,
+        revision: "c1",
+        status: "ok" as const,
+        canManage: true,
+        groups: [],
+        labels: [],
+      }));
+      const bandLabelSources = {
+        sources: okCatalogs,
+        bySourceKey: new Map(
+          okCatalogs.map(catalog => [
+            sourceCatalogKey(catalog.computerId, catalog.profileId),
+            catalog,
+          ])
+        ),
+        facets: [],
+        hasAnySupportedSource: true,
+        allUnsupported: false,
+        isLoading: false,
+        retrySource: vi.fn(),
+        confirmedGroupInvalidation: () => ({ invalid: false }),
+      };
+      const buildBandFor = (scope: DataScope, matchedWorkspaceIds: string[] | null) => {
+        const bands = buildComputerBands({
+          enabled: true,
+          sources: [
+            {
+              key: bandPeerId,
+              isLocal: false,
+              name: "BandProbe686",
+              computer: makeComputerFixture({
+                id: bandPeerId,
+                name: "BandProbe686",
+                status: "connected",
+              }),
+              read: "ok",
+              detail: "Connected",
+              canOperate: true,
+              canCreate: true,
+              facets: undefined,
+              count: 1,
+              needsYou: 0,
+              working: 1,
+              laterCount: 0,
+              workspaces: [
+                {
+                  id: "ws_peer_focus",
+                  name: "Focus",
+                  repository_key: "repo:focus",
+                  root_dir: "/tmp/focus",
+                  add_dirs: [],
+                  created_at: "2026-12-15T00:00:00Z",
+                  updated_at: "2026-12-15T00:00:00Z",
+                },
+              ],
+              workspacesLoading: false,
+              workspacesError: false,
+              profilesStatus: "ok",
+              matchedWorkspaceIds,
+              retry: vi.fn(),
+            },
+          ],
+          scope,
+          shared: { exclude_instance_main: true },
+          sort: "last_activity",
+          localLens: { profile: "default" },
+          groupBy: "none",
+          foldLens: "all",
+          sidebar: {
+            groupFlag: () => undefined,
+            foldAll: null,
+            toggleGroup: vi.fn(),
+          } as unknown as Parameters<typeof buildComputerBands>[0]["sidebar"],
+          allProjects: scope.kind === "all",
+          labelView: unlabeledView,
+          labelSources: bandLabelSources,
+        });
+        return bands![0]!;
+      };
+
+      const bandRow = {
+        currentSessionId: null,
+        collapsedColumns: {},
+        onColumnCollapsedChange: vi.fn(),
+        onOpen: vi.fn(),
+        workspaceNameOf: () => null,
+      };
+
+      const bandRender = render(
+        <QueryClientProvider client={qcBand}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <SessionBoardCardSlot value={SessionBoardCard}>
+              <SessionsBoardComputerBandView
+                band={buildBandFor(SCOPE_ALL, null)}
+                rank={0}
+                row={bandRow}
+              />
+            </SessionBoardCardSlot>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+
+      await waitFor(() => {
+        expect(bandLimitOneUrls.length).toBeGreaterThanOrEqual(2);
+      });
+      assertEveryLimitOneIsScoped(bandLimitOneUrls);
+
+      const beforeBandProjectIdx = bandLimitOneUrls.length;
+      bandRender.rerender(
+        <QueryClientProvider client={qcBand}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <SessionBoardCardSlot value={SessionBoardCard}>
+              <SessionsBoardComputerBandView
+                band={buildBandFor({ kind: "project", workspaceId: "ws_focus" }, ["ws_peer_focus"])}
+                rank={0}
+                row={bandRow}
+              />
+            </SessionBoardCardSlot>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+
+      await waitFor(() => {
+        expect(bandLimitOneUrls.length).toBeGreaterThan(beforeBandProjectIdx);
+      });
+      assertEveryLimitOneIsScoped(bandLimitOneUrls.slice(beforeBandProjectIdx), "ws_peer_focus");
+
+      bandProbeDenied = false;
+      await act(async () => {
+        await qcBand.invalidateQueries({ queryKey: sessionKeys.forComputer(bandPeerId).all });
+      });
+      await waitFor(() => {
+        expect(bandStore?.isDenied(bandPeerId)).toBe(false);
+      });
+      assertEveryLimitOneIsScoped(bandLimitOneUrls);
+
+      bandRender.unmount();
+    } finally {
+      bandFetchSpy.mockRestore();
+      qcBand.clear();
+    }
+
+    // 4. No valid catalog (peer /session-labels returns 503) while peer is denied:
+    //    band MUST send ZERO limit=1 probes, and recovery comes from authorized facets 200.
+    const peerNoCatId = "cmp_studio_686_nocat";
+    const qcNoCat = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "all",
+    });
+    sessionSidebarStore.trigger.computersChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computers: "separate",
+    });
+    const noCatRegistry = {
+      local: registry.local,
+      computers: [{ ...registry.computers[0]!, id: peerNoCatId, name: "StudioNoCat686" }],
+    };
+    qcNoCat.setQueryData(computersListOptions(true).queryKey, noCatRegistry);
+
+    let noCatLabelsStatus: 503 | 200 = 503;
+    let noCatFacetsDenied = true;
+    const noCatLimitOneUrls: URL[] = [];
+
+    const noCatFetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url, "separate");
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/computers") return jsonResp(noCatRegistry);
+      if (
+        url.pathname === "/api/workspaces" ||
+        url.pathname === `/c/${peerNoCatId}/api/workspaces`
+      ) {
+        return jsonResp({
+          workspaces: [{ id: "ws_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === `/c/${peerNoCatId}/api/profiles`) {
+        return jsonResp([peerTwoProfiles[0]]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("c1", "loc"));
+      }
+      if (url.pathname === `/c/${peerNoCatId}/api/session-labels`) {
+        if (noCatLabelsStatus === 503) return jsonResp({ error: "catalog down" }, 503);
+        return jsonResp(makeCatalog("c1", "peer"));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp(makeFacetsBody(0, "c1"));
+      }
+      if (url.pathname === `/c/${peerNoCatId}/api/sessions/facets`) {
+        if (noCatFacetsDenied) {
+          return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+        }
+        return jsonResp(makeFacetsBody(1, "c1"));
+      }
+      if (url.pathname === `/c/${peerNoCatId}/api/sessions`) {
+        if (url.searchParams.get("limit") === "1") {
+          noCatLimitOneUrls.push(url);
+        }
+        if (noCatFacetsDenied) {
+          return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+        }
+        const recovered = {
+          ...unlabeledRoot,
+          id: "sess-686-nocat-ok",
+          name: "Recovered NoCat Root",
+          title: "Recovered NoCat Root",
+          computerId: peerNoCatId,
+        };
+        const col = url.searchParams.get("board_column");
+        const sessions = col === null || col === "working" ? [recovered] : [];
+        return jsonResp({
+          sessions,
+          label_catalog_revision: "c1",
+          page: { has_more: false, limit: 50, total: sessions.length },
+        });
+      }
+      return jsonResp({
+        sessions: [],
+        label_catalog_revision: "c1",
+        page: { has_more: false, limit: 50, total: 0 },
+      });
+    });
+
+    try {
+      const noCatRender = render(
+        <QueryClientProvider client={qcNoCat}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <SessionBoardCardSlot value={SessionBoardCard}>
+              <SeparateUnlabeledBoardHarness scope={SCOPE_ALL} />
+            </SessionBoardCardSlot>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`computer-load-denied-${peerNoCatId}`)).toHaveTextContent(
+          "Access to sessions on StudioNoCat686 was denied."
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      // ZERO limit=1 probes while no valid catalog exists.
+      expect(noCatLimitOneUrls).toEqual([]);
+
+      // Authorized facets 200 + catalog 200 recover cleanly without any wide probe.
+      noCatLabelsStatus = 200;
+      noCatFacetsDenied = false;
+      await act(async () => {
+        await qcNoCat.invalidateQueries();
+      });
+
+      await waitFor(() => {
+        expect(screen.queryByTestId(`computer-load-denied-${peerNoCatId}`)).not.toBeInTheDocument();
+        expect(screen.getByText("Recovered NoCat Root")).toBeInTheDocument();
+      });
+      for (const u of noCatLimitOneUrls) {
+        expect(u.searchParams.get("all_profiles")).toBeNull();
+        expect(u.searchParams.get("unlabeled")).toBe("true");
+        expect(u.searchParams.get("label_catalog_revision")).toBe("c1");
+      }
+
+      noCatRender.unmount();
+    } finally {
+      noCatFetchSpy.mockRestore();
+      qcNoCat.clear();
+    }
   });
 });

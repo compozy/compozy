@@ -58,6 +58,10 @@ export interface SessionsBoardComputerBand {
   baseFilters: SessionListFilters;
   /** True when topbar focuses a project absent on this remote computer (`Opus 5`, `Astra 10`). */
   emptyRemoteMatch?: boolean;
+  /** False while remote project workspaces are still pending or unmatched; prevents wide probes. */
+  probeAllowed?: boolean;
+  /** Per-profile translated `limit: 1` probes when a label filter is active (`#686`, `#695`). */
+  labelProbeFilters?: readonly SessionListFilters[];
   /** Per-profile multi-source reader when label filters or label sort are active on an ungrouped band. */
   labelRead?: SessionsBoardLabelLaneRead;
   /** Project or profile swimlanes inside this band; `null` when the board is ungrouped. */
