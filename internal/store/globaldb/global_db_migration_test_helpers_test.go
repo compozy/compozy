@@ -19,7 +19,9 @@ import (
 
 const globalMigrationTestTimeout = 5 * time.Minute
 
-var globalMigrationTestPrefixMu sync.Mutex
+// modernc.org/libc serializes malloc/free behind a process-global allocatorMu;
+// more than 2 concurrent full-stream -race migrations thrash allocatorMu and
+// slow every active migration past globalMigrationTestTimeout.
 var globalMigrationTestUpgradeSlots = make(chan struct{}, 2)
 
 func globalMigrationTestContext(t *testing.T) context.Context {
@@ -42,8 +44,6 @@ func openGlobalMigrationPrefixDatabase(
 	stream store.MigrationStream,
 ) (*sql.DB, error) {
 	t.Helper()
-	globalMigrationTestPrefixMu.Lock()
-	defer globalMigrationTestPrefixMu.Unlock()
 	copiedTemplate := false
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -200,7 +200,7 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 		historicalPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		if err := copyGlobalMigrationTemplate(
 			historicalPath,
-			globalMigrationPrefixBefore(t, "00248_schema.sql"),
+			globalMigrationPrefixThrough(t, "00001_baseline.sql"),
 		); err != nil {
 			t.Fatalf("copy historical prefix template: %v", err)
 		}

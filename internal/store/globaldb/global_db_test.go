@@ -58,7 +58,7 @@ const globalDBExtensionProvenanceJSONKey = "provenance_json"
 const sqliteDriverName = "sqlite"
 
 var testGlobalDBCurrentSchemaSeedPath string
-var testGlobalDBMigrationTemplatePaths map[string]string
+var testGlobalDBMigrationSeeds *globalMigrationSeedStore
 
 func formatTimestamp(value time.Time) string {
 	return store.FormatTimestamp(value)
@@ -102,13 +102,17 @@ func runGlobalDBTests(m *testing.M) (code int) {
 	}()
 
 	ctx := context.Background()
-	_, migrationTemplates, err := buildGlobalMigrationTestSeeds(ctx, dir)
-	if err != nil {
-		reportTestMainError("build global migration seeds error = %v", err)
-		return 1
-	}
-	// Historical SQL prefixes remain migration fixtures. The current family is
-	// created by its production owner, including the cross-file identity.
+	migrationSeeds := newGlobalMigrationSeedStore(dir)
+	defer func() {
+		if closeErr := migrationSeeds.close(); closeErr != nil {
+			reportTestMainError("Close(globaldb migration seeds) error = %v", closeErr)
+			if code == 0 {
+				code = 1
+			}
+		}
+	}()
+	// Historical SQL prefixes remain migration fixtures built lazily on demand.
+	// The current family is created by its production owner, including the cross-file identity.
 	path := filepath.Join(dir, "current-"+GlobalDatabaseName)
 	globalDB, err := OpenGlobalDB(ctx, path)
 	if err != nil {
@@ -121,7 +125,7 @@ func runGlobalDBTests(m *testing.M) (code int) {
 	}
 
 	testGlobalDBCurrentSchemaSeedPath = path
-	testGlobalDBMigrationTemplatePaths = migrationTemplates
+	testGlobalDBMigrationSeeds = migrationSeeds
 	return m.Run()
 }
 

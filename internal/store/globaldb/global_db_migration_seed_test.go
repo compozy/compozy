@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -32,22 +34,309 @@ type globalMigrationSeedPrefix struct {
 	cachePath string
 }
 
-func buildGlobalMigrationTestSeeds(
-	ctx context.Context,
+type globalMigrationSeedStore struct {
+	mu           sync.Mutex
+	dir          string
+	cacheDir     string
+	names        []string
+	prefixes     []globalMigrationSeedPrefix
+	byDigest     map[string]int
+	templates    map[string]string
+	stepDB       *sql.DB
+	stepper      *store.MigrationStepper
+	steppedCount int
+}
+
+func newGlobalMigrationSeedStore(dir string) *globalMigrationSeedStore {
+	return &globalMigrationSeedStore{
+		dir:       dir,
+		templates: make(map[string]string),
+	}
+}
+
+func newGlobalMigrationSeedStoreWithNames(
 	dir string,
-) (string, map[string]string, error) {
-	names, err := canonicalGlobalMigrationNames()
+	cacheDir string,
+	names []string,
+) *globalMigrationSeedStore {
+	return &globalMigrationSeedStore{
+		dir:       dir,
+		cacheDir:  cacheDir,
+		names:     slices.Clone(names),
+		templates: make(map[string]string),
+	}
+}
+
+func (s *globalMigrationSeedStore) close() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stepDB == nil {
+		return nil
+	}
+	err := s.stepDB.Close()
+	s.stepDB = nil
+	s.stepper = nil
+	return err
+}
+
+func (s *globalMigrationSeedStore) initLocked() error {
+	if s.prefixes != nil {
+		return nil
+	}
+	names := s.names
+	if len(names) == 0 {
+		var err error
+		names, err = canonicalGlobalMigrationNames()
+		if err != nil {
+			return err
+		}
+		if len(names) == 0 {
+			return errors.New("build global migration seeds: migration list is empty")
+		}
+		s.names = names
+	}
+	if s.cacheDir == "" {
+		cacheDir, err := globalMigrationSeedCacheDir()
+		if err != nil {
+			return err
+		}
+		if os.Getenv("COMPOZY_GO_TEST_UNCACHED") == "1" {
+			cacheDir = filepath.Join(s.dir, "uncached-migration-seeds")
+		}
+		s.cacheDir = cacheDir
+	}
+	prefixes := make([]globalMigrationSeedPrefix, 0, len(names))
+	byDigest := make(map[string]int, len(names))
+	fullStream := MigrationStream()
+	memoryDirectory := &atlasmigrate.MemDir{}
+	for index, name := range names {
+		contents, err := fs.ReadFile(fullStream.FS, path.Join(fullStream.Dir, name))
+		if err != nil {
+			return fmt.Errorf("read global migration %q: %w", name, err)
+		}
+		if err := memoryDirectory.WriteFile(name, contents); err != nil {
+			return fmt.Errorf("write in-memory global migration %q: %w", name, err)
+		}
+		checksum, err := memoryDirectory.Checksum()
+		if err != nil {
+			return fmt.Errorf("checksum global migration prefix through %q: %w", name, err)
+		}
+		digest := checksum.Sum()
+		version, err := globalMigrationSeedVersion(name)
+		if err != nil {
+			return err
+		}
+		prefixes = append(prefixes, globalMigrationSeedPrefix{
+			name:      name,
+			version:   version,
+			digest:    digest,
+			cachePath: filepath.Join(s.cacheDir, globalMigrationSeedCacheKey(digest)+".db"),
+		})
+		byDigest[digest] = index
+	}
+	s.prefixes = prefixes
+	s.byDigest = byDigest
+	return nil
+}
+
+func (s *globalMigrationSeedStore) resolveTemplatePath(
+	ctx context.Context,
+	stream store.MigrationStream,
+) (string, error) {
+	digest, err := globalMigrationStreamDigest(stream)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
-	cacheDir, err := globalMigrationSeedCacheDir()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sourcePath, ok := s.templates[digest]; ok {
+		return sourcePath, nil
+	}
+	if err := s.initLocked(); err != nil {
+		return "", err
+	}
+	targetIndex, ok := s.byDigest[digest]
+	if !ok {
+		return "", fmt.Errorf("global migration template for digest %q is not initialized", digest)
+	}
+	target := s.prefixes[targetIndex]
+	if cached, err := isNonEmptyGlobalMigrationSeedFile(target.cachePath); err != nil {
+		return "", err
+	} else if cached {
+		s.templates[target.digest] = target.cachePath
+		return target.cachePath, nil
+	}
+	if err := s.ensurePrefixLocked(ctx, targetIndex); err != nil {
+		return "", err
+	}
+	return s.templates[target.digest], nil
+}
+
+func (s *globalMigrationSeedStore) ensurePrefixLocked(ctx context.Context, targetIndex int) (retErr error) {
+	if err := os.MkdirAll(s.cacheDir, 0o700); err != nil {
+		return fmt.Errorf("create global migration cache directory: %w", err)
+	}
+	fileLock := flock.New(filepath.Join(s.cacheDir, "build.lock"), flock.SetPermissions(0o600))
+	locked, err := fileLock.TryLockContext(ctx, 100*time.Millisecond)
 	if err != nil {
-		return "", nil, err
+		return errors.Join(fmt.Errorf("lock global migration seed cache: %w", err), fileLock.Close())
 	}
-	if os.Getenv("COMPOZY_GO_TEST_UNCACHED") == "1" {
-		cacheDir = filepath.Join(dir, "uncached-migration-seeds")
+	if !locked {
+		return errors.Join(errors.New("lock global migration seed cache: context ended"), fileLock.Close())
 	}
-	return buildGlobalMigrationTestSeedsWithNames(ctx, dir, cacheDir, names)
+	defer func() {
+		retErr = errors.Join(
+			retErr,
+			wrapGlobalMigrationSeedCacheError("unlock", fileLock.Unlock()),
+			wrapGlobalMigrationSeedCacheError("close", fileLock.Close()),
+		)
+	}()
+
+	target := s.prefixes[targetIndex]
+	if cached, err := isNonEmptyGlobalMigrationSeedFile(target.cachePath); err != nil {
+		return err
+	} else if cached {
+		s.templates[target.digest] = target.cachePath
+		return nil
+	}
+	return s.stepThroughLocked(ctx, targetIndex)
+}
+
+func (s *globalMigrationSeedStore) stepThroughLocked(ctx context.Context, targetIndex int) error {
+	databasePath := filepath.Join(s.dir, GlobalDatabaseName)
+	if s.stepDB != nil && targetIndex < s.steppedCount {
+		if err := s.stepDB.Close(); err != nil {
+			return fmt.Errorf("reset global migration seed builder: %w", err)
+		}
+		s.stepDB = nil
+		s.stepper = nil
+		s.steppedCount = 0
+		if err := os.Remove(databasePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove reset global migration seed database: %w", err)
+		}
+	}
+	if s.stepDB == nil {
+		cachedCount, err := s.seedBuilderFromCacheLocked(databasePath, targetIndex)
+		if err != nil {
+			return err
+		}
+		db, stepper, err := openGlobalMigrationSeedBuilder(ctx, databasePath)
+		if err != nil {
+			return err
+		}
+		s.stepDB = db
+		s.stepper = stepper
+		s.steppedCount = cachedCount
+	}
+	for index := s.steppedCount; index <= targetIndex; index++ {
+		prefix := s.prefixes[index]
+		applied, err := s.stepper.UpTo(ctx, prefix.version)
+		if err != nil {
+			return fmt.Errorf("apply global migration prefix through %q: %w", prefix.name, err)
+		}
+		if applied != 1 {
+			return fmt.Errorf(
+				"apply global migration prefix through %q: applied %d migrations, want exactly 1",
+				prefix.name,
+				applied,
+			)
+		}
+		if err := writeGlobalMigrationSeedSnapshot(databasePath, prefix); err != nil {
+			return err
+		}
+		s.templates[prefix.digest] = prefix.cachePath
+		s.steppedCount = index + 1
+	}
+	return nil
+}
+
+func (s *globalMigrationSeedStore) seedBuilderFromCacheLocked(
+	databasePath string,
+	targetIndex int,
+) (int, error) {
+	cachedCount := 0
+	for index := 0; index <= targetIndex; index++ {
+		cached, err := isNonEmptyGlobalMigrationSeedFile(s.prefixes[index].cachePath)
+		if err != nil {
+			return 0, err
+		}
+		if !cached {
+			break
+		}
+		s.templates[s.prefixes[index].digest] = s.prefixes[index].cachePath
+		cachedCount++
+	}
+	if cachedCount == 0 {
+		return 0, nil
+	}
+	if err := copyGlobalMigrationSeedFile(s.prefixes[cachedCount-1].cachePath, databasePath); err != nil {
+		return 0, err
+	}
+	return cachedCount, nil
+}
+
+func openGlobalMigrationSeedBuilder(
+	ctx context.Context,
+	databasePath string,
+) (*sql.DB, *store.MigrationStepper, error) {
+	if err := os.MkdirAll(filepath.Dir(databasePath), 0o755); err != nil {
+		return nil, nil, fmt.Errorf("create global migration seed directory: %w", err)
+	}
+	dsn := globalMigrationSeedBuilderDSN(databasePath)
+	db, err := sql.Open(sqliteDriverName, dsn)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open global migration seed builder %q: %w", databasePath, err)
+	}
+	// Keep at least two connections available for foreign-key rebuild migrations.
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(8)
+	if err := db.PingContext(ctx); err != nil {
+		return nil, nil, errors.Join(
+			fmt.Errorf("ping global migration seed builder %q: %w", databasePath, err),
+			db.Close(),
+		)
+	}
+	stepper, err := store.NewMigrationStepper(ctx, db, MigrationStream())
+	if err != nil {
+		return nil, nil, errors.Join(
+			fmt.Errorf("create incremental global migration provider: %w", err),
+			db.Close(),
+		)
+	}
+	return db, stepper, nil
+}
+
+func globalMigrationSeedBuilderDSN(databasePath string) string {
+	u := url.URL{
+		Scheme: "file",
+		Path:   store.SqliteFilePath(databasePath),
+	}
+	query := u.Query()
+	query.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", store.DefaultSQLiteBusyTimeoutMS))
+	query.Add("_pragma", "foreign_keys(ON)")
+	// Ephemeral fixture builder snapshots are published atomically via temp file + rename.
+	// Keeping the rollback journal in memory avoids 254 per-step WAL checkpoints and fsyncs
+	// while writing committed pages directly into databasePath in standard rollback format.
+	query.Add("_pragma", "journal_mode(MEMORY)")
+	query.Add("_pragma", "synchronous(OFF)")
+	query.Add("_pragma", "temp_store(MEMORY)")
+	query.Add("_pragma", "cache_size(-16384)")
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func isNonEmptyGlobalMigrationSeedFile(filePath string) (bool, error) {
+	info, err := os.Stat(filePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("stat global migration snapshot %q: %w", filePath, err)
+	}
+	return info.Size() > 0, nil
 }
 
 func buildGlobalMigrationTestSeedsWithNames(
@@ -59,111 +348,40 @@ func buildGlobalMigrationTestSeedsWithNames(
 	if len(names) == 0 {
 		return "", nil, errors.New("build global migration seeds: migration list is empty")
 	}
-	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
-		return "", nil, fmt.Errorf("create global migration cache directory: %w", err)
-	}
-	fileLock := flock.New(filepath.Join(cacheDir, "build.lock"), flock.SetPermissions(0o600))
-	locked, err := fileLock.TryLockContext(ctx, 100*time.Millisecond)
-	if err != nil {
-		closeErr := fileLock.Close()
-		return "", nil, errors.Join(fmt.Errorf("lock global migration seed cache: %w", err), closeErr)
-	}
-	if !locked {
-		closeErr := fileLock.Close()
-		return "", nil, errors.Join(errors.New("lock global migration seed cache: context ended"), closeErr)
-	}
+	seedStore := newGlobalMigrationSeedStoreWithNames(dir, cacheDir, names)
 	defer func() {
-		err = errors.Join(
-			err,
-			wrapGlobalMigrationSeedCacheError("unlock", fileLock.Unlock()),
-			wrapGlobalMigrationSeedCacheError("close", fileLock.Close()),
-		)
+		err = errors.Join(err, seedStore.close())
 	}()
 
-	prefixes := make([]globalMigrationSeedPrefix, 0, len(names))
-	for index, name := range names {
-		_, digest, err := makeGlobalMigrationPrefix(names[:index+1])
-		if err != nil {
-			return "", nil, err
-		}
-		version, err := globalMigrationSeedVersion(name)
-		if err != nil {
-			return "", nil, err
-		}
-		prefixes = append(prefixes, globalMigrationSeedPrefix{
-			name:      name,
-			version:   version,
-			digest:    digest,
-			cachePath: filepath.Join(cacheDir, globalMigrationSeedCacheKey(digest)+".db"),
-		})
+	seedStore.mu.Lock()
+	if initErr := seedStore.initLocked(); initErr != nil {
+		seedStore.mu.Unlock()
+		return "", nil, initErr
 	}
-
-	databasePath = filepath.Join(dir, GlobalDatabaseName)
-	templates = make(map[string]string, len(prefixes))
-	cachedPrefixes := 0
-	for _, prefix := range prefixes {
-		info, statErr := os.Stat(prefix.cachePath)
-		if statErr != nil {
-			if !errors.Is(statErr, os.ErrNotExist) {
-				return "", nil, fmt.Errorf("stat global migration snapshot %q: %w", prefix.cachePath, statErr)
-			}
-			break
+	for index := range seedStore.prefixes {
+		if stepErr := seedStore.ensurePrefixLocked(ctx, index); stepErr != nil {
+			seedStore.mu.Unlock()
+			return "", nil, stepErr
 		}
-		if info.Size() == 0 {
-			break
-		}
+	}
+	templates = make(map[string]string, len(seedStore.prefixes))
+	for _, prefix := range seedStore.prefixes {
 		templates[prefix.digest] = prefix.cachePath
-		cachedPrefixes++
 	}
-	if cachedPrefixes > 0 {
-		if err := copyGlobalMigrationSeedFile(prefixes[cachedPrefixes-1].cachePath, databasePath); err != nil {
-			return "", nil, err
-		}
-	}
-	if cachedPrefixes == len(prefixes) {
-		if err := validateGlobalMigrationSeed(ctx, databasePath, names); err != nil {
-			return "", nil, err
-		}
-		return databasePath, templates, nil
-	}
+	lastCachePath := seedStore.prefixes[len(seedStore.prefixes)-1].cachePath
+	seedStore.mu.Unlock()
 
-	database, err := store.OpenSQLiteDatabase(
-		ctx,
-		databasePath,
-		func(ctx context.Context, db *sql.DB) error {
-			fullStream := MigrationStream()
-			stepper, err := store.NewMigrationStepper(ctx, db, fullStream)
-			if err != nil {
-				return fmt.Errorf("create incremental global migration provider: %w", err)
-			}
-			for _, prefix := range prefixes[cachedPrefixes:] {
-				applied, err := stepper.UpTo(ctx, prefix.version)
-				if err != nil {
-					return fmt.Errorf("apply global migration prefix through %q: %w", prefix.name, err)
-				}
-				if applied != 1 {
-					return fmt.Errorf(
-						"apply global migration prefix through %q: applied %d migrations, want exactly 1",
-						prefix.name,
-						applied,
-					)
-				}
-				if err := writeGlobalMigrationSeedSnapshot(ctx, db, databasePath, prefix); err != nil {
-					return err
-				}
-				templates[prefix.digest] = prefix.cachePath
-			}
-			return nil
-		},
-	)
-	if err != nil {
-		return "", nil, err
+	if closeErr := seedStore.close(); closeErr != nil {
+		return "", nil, fmt.Errorf("close global migration seed database: %w", closeErr)
 	}
-	if err := database.Close(); err != nil {
-		return "", nil, fmt.Errorf("close global migration seed database: %w", err)
+	databasePath = filepath.Join(dir, GlobalDatabaseName)
+	if _, statErr := os.Stat(databasePath); errors.Is(statErr, os.ErrNotExist) {
+		if copyErr := copyGlobalMigrationSeedFile(lastCachePath, databasePath); copyErr != nil {
+			return "", nil, copyErr
+		}
 	}
-	if err := validateGlobalMigrationSeed(ctx, databasePath, names); err != nil {
-		return "", nil, err
+	if valErr := validateGlobalMigrationSeed(ctx, databasePath, names); valErr != nil {
+		return "", nil, valErr
 	}
 	return databasePath, templates, nil
 }
@@ -231,15 +449,13 @@ func globalMigrationSeedCacheKey(digest string) string {
 }
 
 func writeGlobalMigrationSeedSnapshot(
-	ctx context.Context,
-	db *sql.DB,
 	databasePath string,
 	prefix globalMigrationSeedPrefix,
 ) (err error) {
-	if info, statErr := os.Stat(prefix.cachePath); statErr == nil && info.Size() > 0 {
+	if cached, statErr := isNonEmptyGlobalMigrationSeedFile(prefix.cachePath); statErr != nil {
+		return statErr
+	} else if cached {
 		return nil
-	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		return fmt.Errorf("stat global migration snapshot %q: %w", prefix.cachePath, statErr)
 	}
 	temporaryPath := fmt.Sprintf("%s.tmp-%d", prefix.cachePath, os.Getpid())
 	if err := os.Remove(temporaryPath); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -256,9 +472,6 @@ func writeGlobalMigrationSeedSnapshot(
 			)
 		}
 	}()
-	if _, err := db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-		return fmt.Errorf("checkpoint global migration prefix through %q: %w", prefix.name, err)
-	}
 	if err := copyGlobalMigrationSeedFile(databasePath, temporaryPath); err != nil {
 		return fmt.Errorf("snapshot global migration prefix through %q: %w", prefix.name, err)
 	}
@@ -269,13 +482,12 @@ func writeGlobalMigrationSeedSnapshot(
 }
 
 func copyGlobalMigrationTemplate(targetPath string, stream store.MigrationStream) error {
-	digest, err := globalMigrationStreamDigest(stream)
+	if testGlobalDBMigrationSeeds == nil {
+		return errors.New("global migration seed store is not initialized")
+	}
+	sourcePath, err := testGlobalDBMigrationSeeds.resolveTemplatePath(context.Background(), stream)
 	if err != nil {
 		return err
-	}
-	sourcePath, ok := testGlobalDBMigrationTemplatePaths[digest]
-	if !ok {
-		return fmt.Errorf("global migration template for digest %q is not initialized", digest)
 	}
 	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
 		return fmt.Errorf("create global migration target directory: %w", err)
@@ -314,29 +526,83 @@ func TestGlobalMigrationTestSeedCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("canonicalGlobalMigrationNames() error = %v", err)
 	}
-	names = names[:2]
-	cacheDir := t.TempDir()
-	_, firstTemplates, err := buildGlobalMigrationTestSeedsWithNames(t.Context(), t.TempDir(), cacheDir, names)
-	if err != nil {
-		t.Fatalf("first buildGlobalMigrationTestSeedsWithNames() error = %v", err)
-	}
-	for _, templatePath := range firstTemplates {
-		if err := os.Chmod(templatePath, 0o400); err != nil {
-			t.Fatalf("make cached template read-only: %v", err)
+	names = names[:3]
+
+	t.Run("Should reuse persisted snapshots across cache builds", func(t *testing.T) {
+		t.Parallel()
+		cacheDir := t.TempDir()
+		_, firstTemplates, err := buildGlobalMigrationTestSeedsWithNames(t.Context(), t.TempDir(), cacheDir, names[:2])
+		if err != nil {
+			t.Fatalf("first buildGlobalMigrationTestSeedsWithNames() error = %v", err)
 		}
-	}
-	_, secondTemplates, err := buildGlobalMigrationTestSeedsWithNames(t.Context(), t.TempDir(), cacheDir, names)
-	if err != nil {
-		t.Fatalf("second buildGlobalMigrationTestSeedsWithNames() error = %v", err)
-	}
-	if len(secondTemplates) != len(firstTemplates) {
-		t.Fatalf("second template count = %d, want %d", len(secondTemplates), len(firstTemplates))
-	}
-	for digest, firstTemplate := range firstTemplates {
-		if secondTemplates[digest] != firstTemplate {
-			t.Fatalf("template %q path = %q, want cached %q", digest, secondTemplates[digest], firstTemplate)
+		for _, templatePath := range firstTemplates {
+			if err := os.Chmod(templatePath, 0o400); err != nil {
+				t.Fatalf("make cached template read-only: %v", err)
+			}
 		}
-	}
+		_, secondTemplates, err := buildGlobalMigrationTestSeedsWithNames(t.Context(), t.TempDir(), cacheDir, names[:2])
+		if err != nil {
+			t.Fatalf("second buildGlobalMigrationTestSeedsWithNames() error = %v", err)
+		}
+		if len(secondTemplates) != len(firstTemplates) {
+			t.Fatalf("second template count = %d, want %d", len(secondTemplates), len(firstTemplates))
+		}
+		for digest, firstTemplate := range firstTemplates {
+			if secondTemplates[digest] != firstTemplate {
+				t.Fatalf("template %q path = %q, want cached %q", digest, secondTemplates[digest], firstTemplate)
+			}
+		}
+	})
+
+	t.Run(
+		"Should build migration prefixes lazily on demand and serve earlier versions without replaying",
+		func(t *testing.T) {
+			t.Parallel()
+			cacheDir := t.TempDir()
+			seedStore := newGlobalMigrationSeedStoreWithNames(t.TempDir(), cacheDir, names)
+			t.Cleanup(func() {
+				if closeErr := seedStore.close(); closeErr != nil {
+					t.Errorf("close lazy seed store: %v", closeErr)
+				}
+			})
+
+			prefix2 := globalMigrationPrefix(t, names[:2]...)
+			path2, err := seedStore.resolveTemplatePath(t.Context(), prefix2)
+			if err != nil {
+				t.Fatalf("resolveTemplatePath(v2) error = %v", err)
+			}
+			if seedStore.steppedCount != 2 {
+				t.Fatalf("steppedCount after v2 = %d, want 2 (v3 must not be built yet)", seedStore.steppedCount)
+			}
+			if err := validateGlobalMigrationSeed(t.Context(), path2, names[:2]); err != nil {
+				t.Fatalf("validate v2 lazy snapshot error = %v", err)
+			}
+
+			prefix1 := globalMigrationPrefix(t, names[:1]...)
+			path1, err := seedStore.resolveTemplatePath(t.Context(), prefix1)
+			if err != nil {
+				t.Fatalf("resolveTemplatePath(v1) error = %v", err)
+			}
+			if seedStore.steppedCount != 2 {
+				t.Fatalf("steppedCount after earlier v1 lookup = %d, want unchanged 2", seedStore.steppedCount)
+			}
+			if err := validateGlobalMigrationSeed(t.Context(), path1, names[:1]); err != nil {
+				t.Fatalf("validate v1 lazy snapshot error = %v", err)
+			}
+
+			prefix3 := globalMigrationPrefix(t, names[:3]...)
+			path3, err := seedStore.resolveTemplatePath(t.Context(), prefix3)
+			if err != nil {
+				t.Fatalf("resolveTemplatePath(v3) error = %v", err)
+			}
+			if seedStore.steppedCount != 3 {
+				t.Fatalf("steppedCount after incremental v3 = %d, want 3", seedStore.steppedCount)
+			}
+			if err := validateGlobalMigrationSeed(t.Context(), path3, names[:3]); err != nil {
+				t.Fatalf("validate v3 lazy snapshot error = %v", err)
+			}
+		},
+	)
 }
 
 func globalMigrationPrefix(t *testing.T, names ...string) store.MigrationStream {

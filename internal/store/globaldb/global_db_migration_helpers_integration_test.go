@@ -18,8 +18,6 @@ func applyGlobalMigrationPrefix(
 	stream store.MigrationStream,
 ) error {
 	t.Helper()
-	globalMigrationTestPrefixMu.Lock()
-	defer globalMigrationTestPrefixMu.Unlock()
 
 	return store.Apply(globalMigrationTestContext(t), db, stream)
 }
