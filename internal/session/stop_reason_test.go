@@ -661,4 +661,156 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 			}
 			unlockSupervision()
 		})
+
+	t.Run("Should keep suppressed subagent settlement retryable on repeat stop", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		const subagentID = "sub-stop-suppressed"
+		h, svc, child := createLinkedSubagentChildForStop(t, subagentID)
+		release := svc.suppressChildSettlement(child.ID)
+		t.Cleanup(release)
+
+		if err := h.manager.Stop(ctx, child.ID); err != nil {
+			t.Fatalf("suppressed Stop() error = %v", err)
+		}
+		got, err := h.db.GetSubagent(ctx, h.workspaceID, subagentID)
+		if err != nil {
+			t.Fatalf("GetSubagent(suppressed) error = %v", err)
+		}
+		if got.Status != store.SubagentStatusRunning {
+			t.Fatalf("subagent status after suppressed Stop = %q, want %q", got.Status, store.SubagentStatusRunning)
+		}
+		if stopRunChildSettled(h.manager, child.ID) {
+			t.Fatal("stop run marked childSettled during suppressed settlement")
+		}
+
+		release()
+		if err := h.manager.Stop(ctx, child.ID); err != nil {
+			t.Fatalf("retry Stop() error = %v", err)
+		}
+		got, err = h.db.GetSubagent(ctx, h.workspaceID, subagentID)
+		if err != nil {
+			t.Fatalf("GetSubagent(retry) error = %v", err)
+		}
+		if got.Status != store.SubagentStatusCanceled {
+			t.Fatalf("subagent status after retry Stop = %q, want %q", got.Status, store.SubagentStatusCanceled)
+		}
+		if !stopRunChildSettled(h.manager, child.ID) {
+			t.Fatal("stop run did not mark childSettled after completed retry")
+		}
+	})
+
+	t.Run("Should keep delivery-fenced subagent settlement retryable on repeat stop", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		const subagentID = "sub-stop-delivery-fence"
+		h, _, child := createLinkedSubagentChildForStop(t, subagentID)
+		info := child.Info()
+		fenceKey := info.WorkspaceID + "\x00" + info.WorktreeID
+		h.manager.lifecycleMu.Lock()
+		if h.manager.worktreeDeliveryFences == nil {
+			h.manager.worktreeDeliveryFences = make(map[string]bool)
+		}
+		h.manager.worktreeDeliveryFences[fenceKey] = true
+		h.manager.lifecycleMu.Unlock()
+		clearFence := sync.OnceFunc(func() {
+			h.manager.lifecycleMu.Lock()
+			delete(h.manager.worktreeDeliveryFences, fenceKey)
+			h.manager.lifecycleMu.Unlock()
+		})
+		t.Cleanup(clearFence)
+
+		if err := h.manager.Stop(ctx, child.ID); err != nil {
+			t.Fatalf("delivery-fenced Stop() error = %v", err)
+		}
+		got, err := h.db.GetSubagent(ctx, h.workspaceID, subagentID)
+		if err != nil {
+			t.Fatalf("GetSubagent(fenced) error = %v", err)
+		}
+		if got.Status != store.SubagentStatusRunning {
+			t.Fatalf("subagent status after fenced Stop = %q, want %q", got.Status, store.SubagentStatusRunning)
+		}
+		if stopRunChildSettled(h.manager, child.ID) {
+			t.Fatal("stop run marked childSettled while delivery fence deferred settlement")
+		}
+
+		clearFence()
+		if err := h.manager.Stop(ctx, child.ID); err != nil {
+			t.Fatalf("retry Stop() after fence release error = %v", err)
+		}
+		got, err = h.db.GetSubagent(ctx, h.workspaceID, subagentID)
+		if err != nil {
+			t.Fatalf("GetSubagent(retry) error = %v", err)
+		}
+		if got.Status != store.SubagentStatusCanceled {
+			t.Fatalf("subagent status after retry Stop = %q, want %q", got.Status, store.SubagentStatusCanceled)
+		}
+		if !stopRunChildSettled(h.manager, child.ID) {
+			t.Fatal("stop run did not mark childSettled after post-fence retry")
+		}
+	})
+}
+
+func createLinkedSubagentChildForStop(
+	t *testing.T,
+	subagentID string,
+) (*deriveHarness, *subagentService, *Session) {
+	t.Helper()
+
+	ctx := testutil.Context(t)
+	h := newDeriveHarness(t)
+	parent := createSession(t, h.harness)
+	child, err := h.manager.Create(ctx, &CreateOpts{
+		AgentName: "coder",
+		Workspace: h.workspaceID,
+		Name:      "Child",
+		Type:      SessionTypeSpawned,
+		Lineage: &store.SessionLineage{
+			Kind:            store.LineageKindSpawn,
+			SpawnRole:       store.SubagentSpawnRole,
+			ParentSessionID: parent.ID,
+			RootSessionID:   parent.ID,
+			SpawnDepth:      1,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create(child) error = %v", err)
+	}
+	row := store.SessionSubagent{
+		ID:                 subagentID,
+		WorkspaceID:        h.workspaceID,
+		ParentSessionID:    parent.ID,
+		ParentTurnID:       "turn-stop-settlement",
+		Origin:             store.SubagentOriginDelegated,
+		IdempotencyKey:     subagentID,
+		RequestFingerprint: subagentID,
+		Title:              "Child",
+		Depth:              1,
+		WakePolicy:         store.SubagentWakePolicyAlways,
+	}
+	if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
+		t.Fatalf("ReserveSubagent() error = %v", err)
+	}
+	if _, err := h.db.LinkChild(ctx, row.ID, child.ID, child.Info().CreatedAt); err != nil {
+		t.Fatalf("LinkChild() error = %v", err)
+	}
+	svc, err := NewSubagentService(h.db, h.manager)
+	if err != nil {
+		t.Fatalf("NewSubagentService() error = %v", err)
+	}
+	realSvc, ok := svc.(*subagentService)
+	if !ok {
+		t.Fatalf("NewSubagentService() returned %T, want *subagentService", svc)
+	}
+	h.manager.SetSubagentService(svc)
+	return h, realSvc, child
+}
+
+func stopRunChildSettled(m *Manager, id string) bool {
+	m.mu.RLock()
+	run := m.stopRuns[id]
+	m.mu.RUnlock()
+	return run != nil && run.childSettled.Load()
 }

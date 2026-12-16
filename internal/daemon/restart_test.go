@@ -2323,12 +2323,16 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 			}
 		}
 
+		const updates int64 = 40
 		ctx, cancel := context.WithCancel(t.Context())
 		readErr := make(chan error, 1)
 		readerStarted := make(chan struct{})
-		var reads atomic.Int64
+		intermediateRead := make(chan struct{})
+		readyRead := make(chan struct{})
+		readerDone := make(chan struct{})
 		go func() {
-			firstRead := true
+			defer close(readerDone)
+			started, sawIntermediate, sawReady := false, false, false
 			for {
 				select {
 				case <-ctx.Done():
@@ -2338,23 +2342,27 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 				}
 				op, err := ReadRestartOperation(homePaths, operationID)
 				if err != nil {
-					if firstRead {
-						close(readerStarted)
-					}
 					readErr <- fmt.Errorf("ReadRestartOperation() error = %w", err)
 					return
 				}
 				if op.OperationID != operationID {
-					if firstRead {
-						close(readerStarted)
-					}
 					readErr <- fmt.Errorf("ReadRestartOperation().OperationID = %q, want %q", op.OperationID, operationID)
 					return
 				}
-				reads.Add(1)
-				if firstRead {
-					firstRead = false
+				if !started {
+					started = true
 					close(readerStarted)
+				}
+				if !sawIntermediate && op.Progress != nil &&
+					op.Progress.Stage == "migrate_global" &&
+					op.Progress.Completed > 0 && op.Progress.Completed < updates &&
+					op.Progress.Total == updates {
+					sawIntermediate = true
+					close(intermediateRead)
+				}
+				if !sawReady && op.Status == RestartStatusReady && op.NewPID == 9900 {
+					sawReady = true
+					close(readyRead)
 				}
 			}
 		}()
@@ -2372,14 +2380,23 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 			}
 		}()
 
-		select {
-		case <-readerStarted:
-		case <-t.Context().Done():
-			t.Fatalf("concurrent restart reader did not start: %v", t.Context().Err())
+		waitSignal := func(label string, ch <-chan struct{}) {
+			t.Helper()
+			timer := time.NewTimer(5 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-ch:
+			case <-readerDone:
+				t.Fatalf("concurrent restart reader exited before %s: %v", label, stopReader())
+			case <-timer.C:
+				t.Fatalf("concurrent restart reader did not %s", label)
+			case <-t.Context().Done():
+				t.Fatalf("concurrent restart reader canceled before %s: %v", label, t.Context().Err())
+			}
 		}
-		readsBeforeWrite := reads.Load()
 
-		const updates int64 = 40
+		waitSignal("start", readerStarted)
+
 		for step := int64(1); step <= updates; step++ {
 			recorded, err := store.RecordProgress(operationID, &RestartProgress{
 				Stage:     "migrate_global",
@@ -2389,16 +2406,17 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 			if err != nil || !recorded {
 				t.Fatalf("RecordProgress(%d) = %t, %v; want true, nil", step, recorded, err)
 			}
+			if step == updates/2 {
+				waitSignal("observe intermediate progress update", intermediateRead)
+			}
 		}
-		testutil.Eventually(t, "concurrent reader observes restart file during writes", 5*time.Second, func() bool {
-			return reads.Load() > readsBeforeWrite
-		})
 		if _, err := store.Transition(operationID, restartTransition{
 			status: RestartStatusReady,
 			newPID: 9900,
 		}); err != nil {
 			t.Fatalf("Transition(ready) error = %v", err)
 		}
+		waitSignal("observe ready transition", readyRead)
 
 		if err := stopReader(); err != nil {
 			t.Fatal(err)

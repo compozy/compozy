@@ -699,12 +699,22 @@ func waitForUDSTerminalClosed(t *testing.T, conn *websocket.Conn) {
 		t.Fatalf("SetReadDeadline(detach close) error = %v", err)
 	}
 	for {
-		_, _, err := conn.ReadMessage()
+		messageType, payload, err := conn.ReadMessage()
 		if err != nil {
 			if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 				t.Fatalf("terminal stream did not close after DETACH: %v", err)
 			}
 			return
+		}
+		if messageType != websocket.BinaryMessage {
+			continue
+		}
+		frame, decodeErr := terminalwire.DecodeServer(payload)
+		if decodeErr != nil {
+			t.Fatalf("terminalwire.DecodeServer(detach close) error = %v", decodeErr)
+		}
+		if frame.Op == terminalwire.ServerOpError {
+			t.Fatalf("terminal returned ERROR while closing after DETACH: %s", string(frame.Payload))
 		}
 	}
 }
