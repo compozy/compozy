@@ -21,8 +21,10 @@ func TestMessageWakes(t *testing.T) {
 	t.Parallel()
 	t.Run("Should coalesce mentions until a read and report retired targets", testCoalescedWakes)
 	t.Run("Should wake the lead from the original member invocation for urgent reports", testReportWakes)
+	t.Run("Should skip the recipient's own pointer without skipping unread feed entries", testWakePointer)
 	t.Run("Should reserve one wake for concurrent mentions", testConcurrentWakes)
 	t.Run("Should keep queued wakes through working notices and settle terminal prompt states", testWakeStatus)
+	t.Run("Should preserve pause cancellation when a stale status check observes canceled", testPauseCancelFenceRace)
 	t.Run("Should recover a pending wake without prompting the member", testWakeStartup)
 }
 
@@ -200,6 +202,10 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
 	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
 	t.Run("Should recover a pre-upgrade operator wake by receipt without resending", testOperatorWakeRecovery)
+	t.Run("Should distinguish saved work from unconfirmed and coalesced notifications", testUnconfirmedWake)
+	t.Run("Should keep distinct recipients and stop sequences across notice batches", testStopNoticeEpisodes)
+	t.Run("Should group lost attempts by recipient and keep feed evidence", testLostNoticeCoverage)
+	t.Run("Should relate completion reports to the covered wakes after reassignment", testLostNoticeAcrossCompletion)
 	t.Run("Should lose a wake after three sends with no admission", testWakeLost)
 	t.Run("Should record each refusal once and report the reason to the lead", testWakeRefusal)
 	t.Run("Should batch more failures until the notice interval expires", testWakeNoticeThrottle)
@@ -207,7 +213,9 @@ func TestWakeDelivery(t *testing.T) {
 		"Should report message_hop_limit once with actionable guidance and suppress repeated notices",
 		testHopLimitNoticeDeduplication,
 	)
+	t.Run("Should return a lead's held pointer inline and recover an interrupted read", testLeadResumePointer)
 	t.Run("Should hold a paused wake and deliver through the same path on resume", testHeldWake)
+	t.Run("Should preserve a newer operator stop during privileged admission", testConcurrentOperatorStop)
 	t.Run("Should guard member wakes against operator stops [UT-021]", testOperatorStopWake)
 	t.Run("Should take back only queued swarm wakes and resume under a new key [UT-062]", testQueuedWakeFence)
 	t.Run("Should settle the committed batch after a caller cancels", testCanceledPostWakes)
@@ -1240,5 +1248,368 @@ func testOlderWakeDoesNotClearNewerHopEpisode(t *testing.T) {
 	}
 	if countHopNotices(host.prompts) != 1 {
 		t.Fatalf("older wake completion re-armed hop-limit notice: got %d, want 1", countHopNotices(host.prompts))
+	}
+}
+
+func testWakePointer(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api", "docs")
+	ctx := t.Context()
+	for _, recipient := range []call{c, memberCall(c, "docs")} {
+		if _, err := read(ctx, recipient, readInput{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := requirePost(t, c, postInput{Text: "@lead own note", RequestID: "own"})
+	api := memberCall(c, "api")
+	peer := requirePost(t, api, postInput{Text: "earlier context", RequestID: "context"})
+	if len(host.prompts) != 0 {
+		t.Fatalf("self mention or plain note generated a wake: %+v", host.prompts)
+	}
+	first := requirePost(t, api, postInput{Text: "@lead @docs @api check", RequestID: "check"})
+	if len(host.prompts) != 2 || host.prompts[0].SessionID != "sess-lead" || host.prompts[1].SessionID != "sess-docs" ||
+		!strings.Contains(host.prompts[0].Message, fmt.Sprintf("from #%d (from: api)", peer.Seq)) ||
+		!strings.Contains(host.prompts[1].Message, fmt.Sprintf("from #%d (from: lead)", own.Seq)) {
+		t.Fatalf("recipient pointers = %+v", host.prompts)
+	}
+	for _, in := range []readInput{{Seq: &first.Seq}, {MentionsMe: true}, {Advance: new(false)}} {
+		page, err := read(ctx, c, in)
+		if err != nil || *page.ReadSeq != own.Seq-1 ||
+			number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 2 {
+			t.Fatalf("lookup %+v acknowledged a wake: %+v, %v", in, page, err)
+		}
+	}
+	page, err := read(ctx, c, readInput{Limit: new(1)})
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].Seq != own.Seq || !page.More {
+		t.Fatalf("first page = %+v, %v", page, err)
+	}
+	last := requirePost(t, api, postInput{Text: "@lead update", RequestID: "update"})
+	page, err = read(ctx, c, readInput{})
+	if err != nil || len(host.prompts) != 2 || len(page.Messages) != 3 || page.Messages[0].Seq != peer.Seq ||
+		page.Messages[1].Seq != first.Seq || *page.ReadSeq != last.Seq ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'docs' AND outstanding_wake_id IS NOT NULL") != 1 {
+		t.Fatalf("remaining feed = %+v, %v, prompts = %+v", page, err, host.prompts)
+	}
+}
+
+func testUnconfirmedWake(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{promptPending, wakeUncertain} {
+		t.Run("Should reconcile a "+reason+" lead wake on retry", func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api", "docs")
+			ctx := t.Context()
+			api := memberCall(c, "api")
+			host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				if p.SessionID == "sess-lead" && p.InvocationID != "" {
+					if reason == promptPending {
+						return contracts.SessionPromptResult{}, hostFailure("invocation_not_found", "")
+					}
+					return contracts.SessionPromptResult{}, errInterrupted
+				}
+				return contracts.SessionPromptResult{Disposition: "started", TurnID: "active"}, nil
+			}
+			if reason == wakeUncertain {
+				host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+					return contracts.SessionPromptStatusResult{}, errInterrupted
+				}
+			}
+			report := doneInput{Summary: "Implemented. @docs review", RequestID: "done"}
+			got, err := done(ctx, api, report)
+			want := []wakeOutcome{{roleLead, reason}}
+			if err != nil || got.Assignment != stateFinished || !slices.Equal(got.Woken, []string{"docs"}) ||
+				!slices.Equal(got.NotWoken, want) || number(
+				t,
+				c.db,
+				"SELECT done_summary_seq FROM members WHERE name = 'api' AND assignment_state = 'finished'",
+			) != got.Seq {
+				t.Fatalf("done result = %+v, %v", got, err)
+			}
+			follow := postInput{Text: "@lead follow-up", RequestID: "follow"}
+			next := requirePost(t, memberCall(c, "docs"), follow)
+			if len(host.prompts) != 2 || len(next.Woken) != 0 || !slices.Equal(next.NotWoken, want) {
+				t.Fatalf("coalesced result = %+v, prompts = %+v", next, host.prompts)
+			}
+			host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+				return contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "recovered"}, nil
+			}
+			background := c
+			background.invocation = ""
+			if err := recoverAbandonedWakes(ctx, background, id, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := refreshWakeStatuses(ctx, background, id, "sess-lead"); err != nil {
+				t.Fatal(err)
+			}
+			replay, err := done(ctx, api, report)
+			repeated := requirePost(t, memberCall(c, "docs"), follow)
+			if err != nil || replay.Seq != got.Seq || repeated.Seq != next.Seq || len(replay.NotWoken) != 0 ||
+				!slices.Equal(replay.Woken, []string{roleLead, "docs"}) ||
+				!slices.Equal(repeated.Woken, []string{roleLead}) ||
+				number(t, c.db, "SELECT COUNT(*) FROM outbox") != 2 {
+				t.Fatalf("replayed report = %+v, %v, follow-up = %+v", replay, err, repeated)
+			}
+		})
+	}
+}
+
+func testStopNoticeEpisodes(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs", "peer")
+	ctx, at := t.Context(), time.Unix(500, 0)
+	applySQL(t, c.db, "UPDATE members SET operator_stopped = 1, last_stop_seq = 7 WHERE name IN ('api','docs')")
+	postAt := func(request string, offset time.Duration) {
+		t.Helper()
+		got, _, err := sendMessage(ctx, memberCall(c, "peer"), "", messageDraft{
+			kind: kindNote, body: "@api @docs review", requestID: request,
+		}, at.Add(offset))
+		if err != nil || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", "stopped"}, {"docs", "stopped"}}) {
+			t.Fatalf("stopped targets = %+v, %v", got, err)
+		}
+		if err := sendWakeNotice(ctx, c, id, at.Add(offset+wakeNoticeInterval)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	postAt("first", 0)
+	if err := recoverWakeReservations(ctx, c.db); err != nil {
+		t.Fatal(err)
+	}
+	postAt("same-stop", 2*time.Minute)
+	if len(host.prompts) != 1 || !strings.Contains(host.prompts[0].Message, "Wake to api: stopped") ||
+		!strings.Contains(host.prompts[0].Message, "Wake to docs: stopped") {
+		t.Fatalf("same stop sequence or independent targets = %+v", host.prompts)
+	}
+	applySQL(t, c.db, "UPDATE members SET last_stop_seq = 8 WHERE name = 'docs'")
+	postAt("new-stop", 4*time.Minute)
+	if len(host.prompts) != 2 || strings.Contains(host.prompts[1].Message, "Wake to api:") ||
+		!strings.Contains(host.prompts[1].Message, "Wake to docs: stopped") ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused'") != 6 {
+		t.Fatalf("new stop = %+v", host.prompts)
+	}
+	applySQL(t, c.db, "UPDATE members SET operator_stopped = 1, last_stop_seq = 7 WHERE name = 'lead'")
+	if _, _, err := sendMessage(ctx, memberCall(c, "peer"), "", messageDraft{
+		kind: kindNote, body: "@lead review", requestID: "lead",
+	}, at.Add(6*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(ctx, c, id, at.Add(7*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 3 || !strings.Contains(host.prompts[2].Message, "ext__swarm__read") ||
+		strings.Contains(host.prompts[2].Message, "new mention") {
+		t.Fatalf("lead needs to read its own missed notification: %+v", host.prompts)
+	}
+}
+
+func testLostNoticeCoverage(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	ctx, at := t.Context(), time.Unix(500, 0)
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-lead" {
+			return contracts.SessionPromptResult{Disposition: "started"}, nil
+		}
+		return contracts.SessionPromptResult{}, errInterrupted
+	}
+	for i, text := range []string{"@api private", "@api review", "@docs review"} {
+		if _, _, err := sendMessage(ctx, c, "", messageDraft{
+			kind: kindNote, body: text, requestID: fmt.Sprint(i),
+		}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := read(ctx, memberCall(c, "api"), readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sendMessage(ctx, memberCall(c, "api"), "", messageDraft{
+		kind: kindDone, body: "private summary", requestID: "completed",
+	}, at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(ctx, c, id, at.Add(wakeNoticeInterval)); err != nil {
+		t.Fatal(err)
+	}
+	notice := host.prompts[len(host.prompts)-1]
+	if notice.SessionID != "sess-lead" || strings.Count(notice.Message, "Wake to api: lost") != 1 ||
+		!strings.Contains(notice.Message, "feed #2, #3, recipient cursor at #4, api reported done at #5") ||
+		!strings.Contains(
+			notice.Message,
+			"Wake to docs: lost (feed #4)",
+		) || strings.Contains(notice.Message, "private") ||
+		!strings.Contains(notice.Message, "unknown") ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'lost' AND notice_batched = 1") != 3 {
+		t.Fatalf("lost notice = %+v", notice)
+	}
+}
+
+func testLostNoticeAcrossCompletion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, first, followUpBy, want string
+	}{
+		{"peer follow-up", "@api review", "docs", "feed #2, #4, api reported done at #3"},
+		{"lead reassignment", "@api review", roleLead, "feed #2, #4, api reported done at #3, assignment reopened"},
+		{"completion before the only lost wake", "Note", roleLead, "feed #4"},
+	} {
+		t.Run("Should handle "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api", "docs")
+			ctx, at := t.Context(), time.Unix(500, 0)
+			host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				if p.SessionID == "sess-api" {
+					return contracts.SessionPromptResult{}, errInterrupted
+				}
+				return contracts.SessionPromptResult{Disposition: "started"}, nil
+			}
+			for i, step := range []struct {
+				caller     call
+				kind, body string
+			}{
+				{c, kindNote, tc.first},
+				{memberCall(c, "api"), kindDone, "Reviewed"},
+				{memberCall(c, tc.followUpBy), kindNote, "@api follow-up"},
+			} {
+				if _, _, err := sendMessage(ctx, step.caller, "", messageDraft{
+					kind: step.kind, body: step.body, requestID: fmt.Sprint(i),
+				}, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := sendWakeNotice(ctx, c, id, at.Add(wakeNoticeInterval)); err != nil {
+				t.Fatal(err)
+			}
+			notice := host.prompts[len(host.prompts)-1]
+			if notice.SessionID != "sess-lead" ||
+				!strings.Contains(notice.Message, "Wake to api: lost ("+tc.want+")") {
+				t.Fatalf("lost notice = %+v", notice)
+			}
+		})
+	}
+}
+
+func testLeadResumePointer(t *testing.T) {
+	t.Parallel()
+	for _, advance := range []bool{true, false} {
+		t.Run(fmt.Sprintf("Should reconcile after advance=%t", advance), func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api")
+			ctx := t.Context()
+			if _, err := pause(ctx, c, controlInput{}); err != nil {
+				t.Fatal(err)
+			}
+			got := requirePost(t, memberCall(c, "api"), postInput{Text: "@lead ready", RequestID: "paused"})
+			resumed, err := resume(ctx, c, controlInput{})
+			if err != nil || resumed.HeldWakes != 0 || len(host.prompts) != 0 ||
+				!strings.Contains(resumed.Next, fmt.Sprintf("#%d", got.Seq)) ||
+				number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'pending' AND attempt = 0") != 1 {
+				t.Fatalf("lead resumed with %+v, %v, prompts = %+v", resumed, err, host.prompts)
+			}
+			if _, err := read(ctx, c, readInput{Advance: &advance}); err != nil {
+				t.Fatal(err)
+			}
+			c.invocation = ""
+			if err := recoverAbandonedWakes(ctx, c, id, nil); err != nil {
+				t.Fatal(err)
+			}
+			if advance {
+				if len(host.prompts) != 0 ||
+					number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed'") != 1 {
+					t.Fatalf("read lead wake replayed: %+v", host.prompts)
+				}
+			} else if len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-lead" ||
+				!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) {
+				t.Fatalf("unread lead wake was not recovered: %+v", host.prompts)
+			}
+		})
+	}
+}
+
+func testConcurrentOperatorStop(t *testing.T) {
+	t.Parallel()
+	c, _, host := messageFixture(t, "api", "peer")
+	applySQL(t, c.db, "UPDATE members SET operator_stopped = 1, last_stop_seq = 3 WHERE name = 'api'")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		applySQL(t, c.db, "UPDATE members SET last_stop_seq = 4 WHERE name = 'api'")
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "older"}, nil
+	}
+	requirePost(t, c, postInput{Text: "@api resume", RequestID: "lead"})
+	if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	got := requirePost(t, memberCall(c, "peer"), postInput{Text: "@api review", RequestID: "peer"})
+	if len(host.prompts) != 1 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", wakeRefusalStopped}}) {
+		t.Fatalf("older admission released a newer stop: %+v, prompts = %+v", got, host.prompts)
+	}
+}
+
+func testPauseCancelFenceRace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, id, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{Disposition: contracts.DispositionQueued, QueueEntryID: "q-pause"}, nil
+	}
+	requirePost(t, c, postInput{Text: "@api Check while busy", RequestID: "queued-before-pause"})
+
+	// Snapshot the admitted wake before pause marks pause_cancel, mirroring a concurrent
+	// reconcileOpenRoster -> refreshWakeStatuses pass that has no controls lock.
+	staleRows, err := wakesToCheck(ctx, c.db, id, "sess-api")
+	if err != nil || len(staleRows) != 1 || staleRows[0].lastError != "" {
+		t.Fatalf("stale wakes = %+v, %v", staleRows, err)
+	}
+	staleWake := staleRows[0]
+
+	// Run a real pause whose cancelInput hook triggers the stale refreshWakeStatus right
+	// after the daemon cancels the queued entry, before holdCanceledWake runs.
+	var staleErr error
+	staleHost := &testHost{
+		onPromptStatus: func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+			return contracts.SessionPromptStatusResult{State: promptStateCanceled, QueueEntryID: "q-pause"}, nil
+		},
+	}
+	staleCall := c
+	staleCall.host = staleHost
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "q-pause"}, nil
+	}
+	host.onRequest = func(method sdk.HostAPIMethod, _ any, _ any) (bool, error) {
+		if method != cancelInputMethod {
+			return false, nil
+		}
+		staleErr = refreshWakeStatus(ctx, staleCall, staleWake)
+		return true, nil
+	}
+
+	paused, err := pause(ctx, c, controlInput{})
+	if err != nil || staleErr != nil || paused.State != statePaused || paused.HeldWakes != 1 {
+		t.Fatalf("pause = %+v, err = %v, staleErr = %v, want paused with 1 held wake", paused, err, staleErr)
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'held' AND send_epoch = 1") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'api' AND outstanding_wake_id IS NOT NULL") != 1 {
+		t.Fatal("stale refreshWakeStatus clobbered the paused wake before holdCanceledWake ran")
+	}
+
+	// Also verify a stale sending -> admitted (queued) settlement cannot wipe pause_cancel.
+	sendingWake := staleWake
+	sendingWake.state = promptSending
+	applySQL(
+		t,
+		c.db,
+		"UPDATE outbox SET state = 'sending', last_error = ?, idempotency_key = ?, attempt = ? WHERE id = ?",
+		pauseCancelPending,
+		sendingWake.key,
+		sendingWake.attempt,
+		sendingWake.id,
+	)
+	updated, err := settleWake(ctx, c.db, sendingWake, wakeSettlement{
+		state: promptAdmitted, disposition: promptStateQueued, queueID: "q-pause",
+	})
+	if err != nil || !updated {
+		t.Fatalf("settleWake(sending->admitted) = (%v, %v)", updated, err)
+	}
+	var lastError string
+	if err := c.db.QueryRowContext(ctx, "SELECT COALESCE(last_error, '') FROM outbox WHERE id = ?", sendingWake.id).
+		Scan(&lastError); err != nil || lastError != pauseCancelPending {
+		t.Fatalf("outbox last_error = %q, %v, want %q preserved", lastError, err, pauseCancelPending)
 	}
 }

@@ -81,6 +81,11 @@ type moveLabOptions struct {
 	targetUnregistered bool
 }
 
+// moveDaemonLabSlots caps concurrent multi-daemon session-move labs so 4-vCPU runners
+// do not starve GlobalDB.Close's 4s shutdownPersistBudget under -race while lighter tests
+// use the remaining -parallel slots.
+var moveDaemonLabSlots = make(chan struct{}, 1)
+
 func newMoveDaemonLab(
 	t *testing.T,
 	root string,
@@ -88,6 +93,8 @@ func newMoveDaemonLab(
 	options ...moveLabOptions,
 ) moveDaemonLab {
 	t.Helper()
+	moveDaemonLabSlots <- struct{}{}
+	t.Cleanup(func() { <-moveDaemonLabSlots })
 	var settings moveLabOptions
 	if len(options) != 0 {
 		settings = options[0]
@@ -369,6 +376,7 @@ func (lab moveDaemonLab) wait(t *testing.T, id, phase string) contract.ComputerM
 }
 
 func TestDaemonSessionComputerMove(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// IT-001. The account, links, source and target are the existing real daemon fixtures.
 	t.Run("Should continue a dirty session through the CLI and bridge", func(t *testing.T) {
@@ -458,8 +466,9 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		}
 		lab.targetWorkspace = wantWorkspace
 		var stdout, stderr bytes.Buffer
-		code := cli.ExecuteContext(
+		code := cli.ExecuteContextInHome(
 			t.Context(),
+			lab.source.home,
 			[]string{"session", "move-to-computer", id, "--to", string(lab.targetID), "--yes", "--json"},
 			&stdout,
 			&stderr,
@@ -668,6 +677,7 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 
 // IT-003. A signed abort fences an in-flight payload even when Cloud is temporarily unavailable.
 func TestDaemonSessionMoveAbortBeforePrepare(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name         string
 		cloudOffline bool
@@ -925,6 +935,7 @@ func readMovePeer(
 
 // IT-002. Exercise the target's real object store and the source's immutable attempts over the bridge.
 func TestDaemonSessionMoveBundlePrerequisites(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name        string
 		fetch       string
@@ -1121,6 +1132,7 @@ func writeMoveFixtureResponse(w http.ResponseWriter, reply *httptest.ResponseRec
 
 // IT-011. Each surface controls its own move of the same idle session.
 func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
+	t.Parallel()
 	arrived := make(chan moveWirePayload, 8)
 	lab := newMoveDaemonLab(t, t.TempDir(), holdMoveFixturePrepare(t, arrived))
 	id := lab.session(t, "Compare controller surfaces")
@@ -1151,7 +1163,7 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 				reply.expect(t, http.StatusAccepted, "move_id")
 				accepted = authJSON[contract.StartComputerMoveResponse](t, reply)
 			case "CLI":
-				readMoveCLI(t, &accepted, id, "--to", string(lab.targetID), "--yes", "--no-wait")
+				readMoveCLI(t, lab.source.home, &accepted, id, "--to", string(lab.targetID), "--yes", "--no-wait")
 			case "native tool":
 				raw := invokeMoveTool(t, lab.source, "session_computer_move_start", "", "", req)
 				if err := json.Unmarshal(raw, &native); err != nil {
@@ -1195,7 +1207,7 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 				reply.expect(t, http.StatusOK, "aborted")
 				cancelled = authJSON[contract.CancelComputerMoveResponse](t, reply)
 			case "CLI":
-				readMoveCLI(t, &cancelled, "cancel", accepted.MoveID)
+				readMoveCLI(t, lab.source.home, &cancelled, "cancel", accepted.MoveID)
 			case "native tool":
 				raw := invokeMoveTool(
 					t,
@@ -1227,12 +1239,12 @@ func TestDaemonSessionMoveSurfaceParity(t *testing.T) {
 	assertMoveSourceWritable(t, lab, id)
 }
 
-func readMoveCLI(t *testing.T, result any, args ...string) {
+func readMoveCLI(t *testing.T, home string, result any, args ...string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
 	command := append([]string{"session", "move-to-computer"}, args...)
 	command = append(command, "--json")
-	if code := cli.ExecuteContext(t.Context(), command, &stdout, &stderr); code != 0 {
+	if code := cli.ExecuteContextInHome(t.Context(), home, command, &stdout, &stderr); code != 0 {
 		t.Fatalf("move CLI %v: exit %d, stdout %s, stderr %s", args, code, &stdout, &stderr)
 	}
 	if err := json.Unmarshal(stdout.Bytes(), result); err != nil {
@@ -1242,6 +1254,7 @@ func readMoveCLI(t *testing.T, result any, args ...string) {
 
 // IT-005. After the source records commitment, boot is allowed to deliver only that decision.
 func TestDaemonSessionMoveCommitRecovery(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should activate the prepared target after controller restart", func(t *testing.T) {
 		var allowActivation atomic.Bool
@@ -1280,6 +1293,7 @@ func TestDaemonSessionMoveCommitRecovery(t *testing.T) {
 
 // UT-127. A controller device with sessions:operate does not gain file or terminal authority.
 func TestDaemonSessionMovePeerScopes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should require the file and terminal scopes on their own peer operations", func(t *testing.T) {
 		lab := newMoveDaemonLab(t, root, nil)
@@ -1339,6 +1353,7 @@ func waitMoveFixtureScopes(t *testing.T, lab moveDaemonLab, scope remoteproto.Sc
 
 // IT-015. The controller checkpoints the signed commit before attempting activation.
 func TestDaemonSessionMoveActivatesWithSourceOffline(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name    string
 		offline bool
@@ -1409,6 +1424,7 @@ func TestDaemonSessionMoveActivatesWithSourceOffline(t *testing.T) {
 
 // IT-015. Only preparation consults the current source signing key.
 func TestDaemonSessionMoveRefusesInvalidSigningKey(t *testing.T) {
+	t.Parallel()
 	for _, rotate := range []bool{false, true} {
 		name := "Should refuse a revoked source key before prepare"
 		if rotate {
@@ -1474,6 +1490,7 @@ func newMoveFixtureSigningKey(t *testing.T) *remoteproto.JWK {
 
 // IT-013. The independent source, target and controller own their respective deadlines.
 func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
+	t.Parallel()
 	t.Run("Should resume the source at its deadline after the controller dies before setup", func(t *testing.T) {
 		root := t.TempDir()
 		arrived := make(chan moveWirePayload, 1)
@@ -1619,7 +1636,7 @@ func TestDaemonSessionMoveSourceDeadline(t *testing.T) {
 		lab.clock.Advance(2*time.Minute + time.Second)
 		before := deliveries.Load()
 		var result contract.ComputerMoveListResponse
-		readMoveCLI(t, &result, "list", "--open")
+		readMoveCLI(t, replacement.home, &result, "list", "--open")
 		if len(result.Moves) != 1 || result.Moves[0].MoveID != move.MoveID || result.Moves[0].Controller != "none" ||
 			result.Moves[0].Phase != "committed" {
 			t.Fatalf("replacement's read-only list = %+v", result.Moves)

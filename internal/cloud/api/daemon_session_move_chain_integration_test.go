@@ -90,6 +90,7 @@ func observeReturnDecision(
 
 // IT-008. A single controller follows and drives the chain using each host's own bridge route.
 func TestDaemonSessionMoveReturnChain(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, action, phase, disposition, reason string
 	}{

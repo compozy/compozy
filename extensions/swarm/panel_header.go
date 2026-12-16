@@ -43,11 +43,15 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 			{Type: "time", Text: firstNonempty(activity, r.createdAt)},
 		},
 	})}
-	if lost := r.Wakes.Lost + r.Wakes.Refused; lost > 0 {
+	if issues := r.Wakes.Lost + r.Wakes.Refused; issues > 0 {
 		header.Blocks = append(header.Blocks, panel.Text(contracts.PanelBlock{
 			ID:    "wake-delivery",
-			Spans: []contracts.PanelSpan{{Type: panelSpanTab, ID: "messages", Text: wakeDeliveryLabel(lost)}},
-			Hint:  fmt.Sprintf("%d lost · %d refused", r.Wakes.Lost, r.Wakes.Refused),
+			Spans: []contracts.PanelSpan{{Type: panelSpanTab, ID: "messages", Text: wakeDeliveryLabel(issues)}},
+			Hint: fmt.Sprintf(
+				"%d unconfirmed · %d refused. Messages remain in the feed.",
+				r.Wakes.Lost,
+				r.Wakes.Refused,
+			),
 		}))
 	}
 	if r.State == stateFinished {
@@ -134,9 +138,9 @@ func panelTime(value string) time.Time {
 
 func wakeDeliveryLabel(count int) string {
 	if count == 1 {
-		return "1 wake not delivered"
+		return "1 wake issue"
 	}
-	return strconv.Itoa(count) + " wakes not delivered"
+	return strconv.Itoa(count) + " wake issues"
 }
 
 func withPanelControls(header *contracts.PanelBlock, r statusResult) {

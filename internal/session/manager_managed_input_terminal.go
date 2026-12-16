@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -114,11 +115,11 @@ func (a *managedInputTerminalAccumulator) addEvent(event store.SessionEvent) err
 		return errors.New("session: managed input events are not strictly ordered")
 	}
 	a.previousSeq = event.Sequence
-	agentEvent, err := transcript.UnmarshalAgentEvent(event.Content)
+	agentEvent, included, err := DecodeManagedInputProofEvent(event)
 	if err != nil {
 		return fmt.Errorf("session: decode managed input event %d: %w", event.Sequence, err)
 	}
-	if isManagedInputProofAuxiliaryEvent(agentEvent.Type) {
+	if !included {
 		return nil
 	}
 	if a.terminalEvent != nil {
@@ -132,7 +133,11 @@ func (a *managedInputTerminalAccumulator) addEvent(event store.SessionEvent) err
 			agentEvent.Type == acp.EventTypeAvailableCommands {
 			return nil
 		}
-		return errors.New("session: managed input requires one final terminal event")
+		return fmt.Errorf(
+			"session: managed input requires one final terminal event: %s at sequence %d",
+			cmp.Or(agentEvent.Type, event.Type),
+			event.Sequence,
+		)
 	}
 	if a.terminal.EventStartSeq == 0 {
 		a.terminal.EventStartSeq = event.Sequence
@@ -152,10 +157,48 @@ func (a *managedInputTerminalAccumulator) addEvent(event store.SessionEvent) err
 	return nil
 }
 
-func isManagedInputProofAuxiliaryEvent(eventType string) bool {
-	return eventType == eventspkg.TranscriptMarkerCreated || eventType == eventspkg.TranscriptMarkerRedacted ||
-		eventType == eventspkg.SessionTurnQuiesced ||
-		eventType == sessionCompactionRequestedEvent || eventType == eventspkg.SessionCompactionFired
+// DecodeManagedInputProofEvent decodes one persisted session event for managed input terminal
+// proof. It returns included=false when the event is a non-result-bearing session lifecycle or
+// observability event that can share the active turn ID without invalidating terminal proof.
+func DecodeManagedInputProofEvent(event store.SessionEvent) (acp.AgentEvent, bool, error) {
+	if IsManagedInputProofAuxiliaryEvent(event.Type) {
+		return acp.AgentEvent{}, false, nil
+	}
+	agentEvent, err := transcript.UnmarshalAgentEvent(event.Content)
+	if err != nil {
+		return acp.AgentEvent{}, false, fmt.Errorf("session: decode managed input proof event: %w", err)
+	}
+	if IsManagedInputProofAuxiliaryEvent(agentEvent.Type) {
+		return acp.AgentEvent{}, false, nil
+	}
+	return agentEvent, true, nil
+}
+
+// IsManagedInputProofAuxiliaryEvent reports whether eventType is a non-result-bearing session
+// lifecycle or observability event that can share the active turn ID without invalidating managed
+// input terminal proof.
+func IsManagedInputProofAuxiliaryEvent(eventType string) bool {
+	switch eventType {
+	case eventspkg.TranscriptMarkerCreated,
+		eventspkg.TranscriptMarkerRedacted,
+		eventspkg.SessionTurnQuiesced,
+		sessionCompactionRequestedEvent,
+		eventspkg.SessionCompactionFired,
+		EventTypeMCPChanged,
+		EventTypeMCPReloaded,
+		eventspkg.SessionSupervisionWarning,
+		eventspkg.SessionSupervisionStopped,
+		eventspkg.SessionSupervisionSourceError,
+		eventspkg.SessionStopEscalated,
+		eventspkg.SessionStopVerificationFailed,
+		eventspkg.SessionQueueCleared,
+		eventspkg.SessionQueueClearFailed,
+		eventspkg.HookDispatchStart,
+		eventspkg.HookDispatchComplete:
+		return true
+	default:
+		return strings.HasPrefix(eventType, "hook.dispatch.")
+	}
 }
 
 func (a *managedInputTerminalAccumulator) appendText(event acp.AgentEvent) {

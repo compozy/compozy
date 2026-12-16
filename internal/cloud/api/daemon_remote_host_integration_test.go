@@ -30,6 +30,7 @@ import (
 )
 
 func TestDaemonRemoteHost(t *testing.T) {
+	t.Parallel()
 	f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 	daemon, ring := startDaemonAccountFixture(t, f, t.TempDir())
 	t.Run(
@@ -108,8 +109,10 @@ func TestDaemonRemoteHost(t *testing.T) {
 }
 
 func TestDaemonRemoteApprovalDecisions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should deliver signed decisions and recover persisted results (IT-071)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariants 3, 4 and 25. The target and deciding controller both use real daemon APIs.
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		const email = "approval-owner@example.test"
@@ -472,8 +475,10 @@ func readRemoteHostSnapshot(t *testing.T, host daemonAccountFixture) remoteproto
 }
 
 func TestDaemonInstallationLinkIdentity(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should manage devices and approval policy through a link-only host", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		const email = "remote-admin-link@example.test"
 		service := make(chan *account.Service, 1)
@@ -533,6 +538,7 @@ func TestDaemonInstallationLinkIdentity(t *testing.T) {
 		host.uds(t, http.MethodGet, contract.RemotePath, nil).expect(t, http.StatusOK, `"require_device_approval":true`)
 	})
 	t.Run("Should unlink on explicit logout and revalidate a disabled link-only host (IT-101)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariant 14: a host link and an account session can never name different accounts.
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		const email = "linked@example.test"

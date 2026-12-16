@@ -234,3 +234,7 @@ ORDER BY e.updated_sequence ASC, e.start_sequence ASC;
 SELECT DISTINCT transcript_entry_key FROM events
 WHERE archived = 0 AND transcript_entry_key != '' AND json_valid(content)
   AND json_type(content, '$.usage.ReportedCostAmount') IN ('real', 'integer');
+
+-- name: ListTranscriptMCPChangedEntryKeysForUpgrade :many
+SELECT DISTINCT transcript_entry_key FROM events
+WHERE archived = 0 AND transcript_entry_key <> '' AND type = 'session.mcp_changed';

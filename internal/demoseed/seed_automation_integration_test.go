@@ -4,7 +4,6 @@ package demoseed
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -65,20 +64,9 @@ func TestSeedAutomationCatalog(t *testing.T) {
 		t.Parallel()
 
 		ctx := t.Context()
-		now := time.Date(2026, 7, 29, 14, 30, 0, 0, time.UTC)
-		homeDir := filepath.Join(t.TempDir(), "home")
-		if _, err := Seed(ctx, Options{HomeDir: homeDir, Now: now}); err != nil {
-			t.Fatalf("Seed(first) error = %v", err)
-		}
-		result, err := Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now})
-		if err != nil {
-			t.Fatalf("Seed(replace) error = %v", err)
-		}
-		db, err := globaldb.OpenGlobalDB(ctx, result.DatabaseFile)
-		if err != nil {
-			t.Fatalf("OpenGlobalDB() error = %v", err)
-		}
-		t.Cleanup(func() { _ = db.Close(context.WithoutCancel(ctx)) })
+		fx := getSharedReplacedSeed(t)
+		result := fx.replacedAgain
+		db := fx.db
 		manager := openCatalogManager(t, ctx, db)
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 

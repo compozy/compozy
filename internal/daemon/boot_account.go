@@ -18,12 +18,18 @@ func WithAccountOptions(options ...account.Option) Option {
 	return func(d *Daemon) { d.accountOptions = append(d.accountOptions, options...) }
 }
 
+// WithCloudClientOptions configures the daemon's Compozy Cloud client.
+func WithCloudClientOptions(options ...cloudclient.Option) Option {
+	return func(d *Daemon) { d.cloudClientOptions = append(d.cloudClientOptions, options...) }
+}
+
 func (d *Daemon) bootAccount(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
 	store, ok := state.registry.(account.Store)
 	if !ok {
 		return nil
 	}
-	cloud, err := cloudclient.New(cloudclient.WithClock(d.remoteAuthTime))
+	cloudOptions := append([]cloudclient.Option{cloudclient.WithClock(d.remoteAuthTime)}, d.cloudClientOptions...)
+	cloud, err := cloudclient.New(cloudOptions...)
 	if err != nil {
 		return fmt.Errorf("daemon: configure Compozy Cloud: %w", err)
 	}

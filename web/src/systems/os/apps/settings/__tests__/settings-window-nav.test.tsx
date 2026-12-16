@@ -327,7 +327,6 @@ describe("Settings window section area", () => {
     const { queryClient, snapshotKey } = await renderSettingsWindow("/settings/mcp");
     const outlet = screen.getByTestId("settings-shell-outlet");
 
-    await act(async () => vi.dynamicImportSettled());
     const failure = await screen.findByRole("alert");
     expect(outlet).toContainElement(failure);
     expect(failure).toHaveTextContent("MCP servers couldn't open");
@@ -340,8 +339,7 @@ describe("Settings window section area", () => {
       );
     });
 
-    await act(async () => vi.dynamicImportSettled());
-    expect(screen.getByRole("radiogroup", { name: "Wallpaper" })).toBeInTheDocument();
+    expect(await screen.findByRole("radiogroup", { name: "Wallpaper" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

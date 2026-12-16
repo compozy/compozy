@@ -38,10 +38,12 @@ import (
 )
 
 func TestDaemonComputerOperatorBridgeIsolation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// IT-048. Safety Invariant 11. A is a working controller for B, but its
 	// authenticated remote device cannot use that registry as a second hop.
 	t.Run("Should refuse a second hop without a request reaching the next computer", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		var targetCapture operatorTrafficCapture
 		first, _ := startSessionComputer(t, f, filepath.Join(root, "a"), false)
@@ -100,8 +102,10 @@ func TestDaemonComputerOperatorBridgeIsolation(t *testing.T) {
 
 // The daemon computer journey owns the terminal process and replay across a real bridge.
 func TestDaemonComputerOperatorTerminal(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should open, write, resume and revoke a PTY on the target daemon", func(t *testing.T) {
+		t.Parallel()
 		if runtime.GOOS == "windows" {
 			t.Skip("the terminal fixture uses a Unix shell and FIFO")
 		}
@@ -411,8 +415,10 @@ func operatorProviderState(t *testing.T, reply authReply) string {
 }
 
 func TestDaemonAccountSuspension(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should close streams and restore link sign-in (IT-106, IT-108)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariants 10, 22 and 34. Release installers and the remote host observe a single epoch boundary.
 		admin := newAdminFixture(t, nil)
 		f := admin.authFixture
@@ -428,14 +434,14 @@ func TestDaemonAccountSuspension(t *testing.T) {
 		token := authJSON[struct {
 			Token string `json:"token"`
 		}](t, tokenReply).Token
-		t.Setenv("COMPOZY_ACCOUNT_TOKEN", token)
-		ci, _ := startDaemonAccountFixture(t, f, filepath.Join(root, "ci"))
+		ci, _ := startConfiguredDaemonAccount(t, f, filepath.Join(root, "ci"), daemonAccountBoot{
+			options: []daemon.Option{daemon.WithAccountOptions(account.WithAccountToken(token))},
+		})
 		testutil.Eventually(t, "token installation signs in", 5*time.Second, func() bool {
 			reply := ci.uds(t, http.MethodGet, contract.AccountPath, nil)
 			status := authJSON[contract.AccountStatusResponse](t, reply)
 			return status.State == "signed_in" && status.Source != nil && *status.Source == "token"
 		})
-		t.Setenv("COMPOZY_ACCOUNT_TOKEN", "")
 
 		device := enrollRemoteDevice(t, f, address, "ins_suspend_controller_helper")
 		link := remoteCloudRequest(t, f, device, http.MethodPost, "/v1/computers/link-tokens", nil)
@@ -494,10 +500,12 @@ func requireSuspensionAccountState(t *testing.T, daemon daemonAccountFixture, st
 }
 
 func TestDaemonSignOutKeepsClaimedWork(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run(
 		"Should close operator streams while an agent finishes its turn and the PTY stays alive (IT-102)",
 		func(t *testing.T) {
+			t.Parallel()
 			if runtime.GOOS == "windows" {
 				t.Skip("this fixture uses a Unix shell")
 			}

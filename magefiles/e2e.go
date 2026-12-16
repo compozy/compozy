@@ -16,27 +16,44 @@ import (
 )
 
 // TestE2ERuntime runs the PR-required daemon/runtime E2E lane without sweeping every integration package.
-func TestE2ERuntime() error {
-	return runE2ELane(e2elane.LaneRuntime)
+func TestE2ERuntime(ctx context.Context) error {
+	return runE2ELane(ctx, e2elane.LaneRuntime)
 }
 
 // TestE2EWeb runs the daemon-served Playwright E2E lane for shipped browser workflows.
-func TestE2EWeb() error {
-	return runE2ELane(e2elane.LaneWeb)
+func TestE2EWeb(ctx context.Context) error {
+	return runE2ELane(ctx, e2elane.LaneWeb)
 }
 
 // TestE2E runs the default PR-required runtime and browser E2E lanes.
-func TestE2E() error {
-	return runE2ELane(e2elane.LaneCombined)
+func TestE2E(ctx context.Context) error {
+	return runE2ELane(ctx, e2elane.LaneCombined)
 }
 
 // TestE2ENightly runs the combined E2E lane plus credentialed nightly coverage.
-func TestE2ENightly() error {
-	return runE2ELane(e2elane.LaneNightly)
+func TestE2ENightly(ctx context.Context) error {
+	return runE2ELane(ctx, e2elane.LaneNightly)
+}
+
+// TestE2ENightlyOnly runs only the credentialed nightly E2E suites without
+// replaying the runtime and browser suites already verified by CI.
+func TestE2ENightlyOnly(ctx context.Context) error {
+	return runE2ELane(ctx, e2elane.LaneNightlyOnly)
 }
 
 func ensureE2EAssets() error {
-	return ensureE2EAssetsWith(CodegenCheck, ExtensionSDKBuild, WebBuild)
+	return ensureE2EAssetsWith(
+		e2eCodegenCheckForEnv(os.Getenv(codegenCheckedEnvVar), CodegenCheck),
+		ExtensionSDKBuild,
+		WebBuild,
+	)
+}
+
+func e2eCodegenCheckForEnv(checked string, codegenCheck func() error) func() error {
+	if checked == "1" {
+		return func() error { return nil }
+	}
+	return codegenCheck
 }
 
 func ensureE2EAssetsWith(codegenCheck, extensionSDKBuild, webBuild func() error) error {
@@ -52,13 +69,16 @@ func ensureE2EAssetsWith(codegenCheck, extensionSDKBuild, webBuild func() error)
 	return nil
 }
 
-func runE2ELane(lane e2elane.Lane) (runErr error) {
+func runE2ELane(ctx context.Context, lane e2elane.Lane) (runErr error) {
 	releaseLock := acquireVerifyLock()
 	defer releaseLock()
-	ctx := context.Background()
 
 	plan, err := e2elane.PlanForLane(lane)
 	if err != nil {
+		return err
+	}
+
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
@@ -68,7 +88,7 @@ func runE2ELane(lane e2elane.Lane) (runErr error) {
 		}
 	}
 
-	laneEnv, err := prepareE2ELaneEnv(len(plan.GoSuites) > 0, plan.RequiresDaemonServedBrowser)
+	laneEnv, err := prepareE2ELaneEnv(ctx, len(plan.GoSuites) > 0, plan.RequiresDaemonServedBrowser)
 	if err != nil {
 		return err
 	}
@@ -109,48 +129,20 @@ func (env e2eLaneEnv) Cleanup() error {
 	return env.cleanup()
 }
 
-func prepareE2ELaneEnv(needStampedDaemon, needWebBinaries bool) (e2eLaneEnv, error) {
+func prepareE2ELaneEnv(ctx context.Context, needStampedDaemon, needWebBinaries bool) (e2eLaneEnv, error) {
+	values := map[string]string{}
 	var cleanups []func() error
-	daemonPath, cleanup, err := resolveOrBuildLaneBinary(daemonBinaryEnvVar, func(outputPath string) error {
-		return runCommandInDir(
-			context.Background(),
-			".",
-			"go",
-			"build",
-			"-ldflags",
-			buildLDFlags(),
-			"-o",
-			outputPath,
-			"./cmd/compozy",
-		)
-	}, cliBinary)
+
+	cleanups, err := addLaneBinary(ctx, values, cleanups, daemonBinaryEnvVar, cliBinary, buildDaemonBinary)
 	if err != nil {
 		return e2eLaneEnv{}, err
 	}
-	cleanups = append(cleanups, cleanup)
-
-	driverPath, cleanup, err := resolveOrBuildLaneBinary(driverBinaryEnvVar, func(outputPath string) error {
-		return runCommandInDir(
-			context.Background(),
-			".",
-			"go",
-			"build",
-			"-o",
-			outputPath,
-			"./internal/testutil/acpmock/cmd/acpmock-driver",
-		)
-	}, "acpmock-driver")
+	cleanups, err = addLaneBinary(ctx, values, cleanups, driverBinaryEnvVar, "acpmock-driver", buildDriverBinary)
 	if err != nil {
 		return e2eLaneEnv{}, errors.Join(err, runCleanups(cleanups))
 	}
-	cleanups = append(cleanups, cleanup)
-
-	values := map[string]string{
-		daemonBinaryEnvVar: daemonPath,
-		driverBinaryEnvVar: driverPath,
-	}
 	if needWebBinaries {
-		cleanups, err = addWebLaneBinaries(values, cleanups)
+		cleanups, err = addWebLaneBinaries(ctx, values, cleanups)
 		if err != nil {
 			return e2eLaneEnv{}, errors.Join(err, runCleanups(cleanups))
 		}
@@ -158,13 +150,13 @@ func prepareE2ELaneEnv(needStampedDaemon, needWebBinaries bool) (e2eLaneEnv, err
 	if needStampedDaemon {
 		// Catalog compilation is fixture preparation, outside each distribution scenario's deadline.
 		cleanups, err = addLaneBinary(
-			values, cleanups, catalogBinaryEnvVar, "compozy-catalog", buildCatalogBinary,
+			ctx, values, cleanups, catalogBinaryEnvVar, "compozy-catalog", buildCatalogBinary,
 		)
 		if err != nil {
 			return e2eLaneEnv{}, errors.Join(err, runCleanups(cleanups))
 		}
 		cleanups, err = addLaneBinary(
-			values, cleanups, stampedDaemonBinaryEnvVar, "compozy-stamped", buildStampedDaemonBinary,
+			ctx, values, cleanups, stampedDaemonBinaryEnvVar, "compozy-stamped", buildStampedDaemonBinary,
 		)
 		if err != nil {
 			return e2eLaneEnv{}, errors.Join(err, runCleanups(cleanups))
@@ -194,13 +186,16 @@ func prepareE2ELaneEnv(needStampedDaemon, needWebBinaries bool) (e2eLaneEnv, err
 // addLaneBinary resolves or builds an optional lane binary and exports its
 // path under envVar.
 func addLaneBinary(
+	ctx context.Context,
 	values map[string]string,
 	cleanups []func() error,
 	envVar string,
 	name string,
-	build func(outputPath string) error,
+	build func(ctx context.Context, outputPath string) error,
 ) ([]func() error, error) {
-	path, cleanup, err := resolveOrBuildLaneBinary(envVar, build, name)
+	path, cleanup, err := resolveOrBuildLaneBinary(envVar, func(outputPath string) error {
+		return build(ctx, outputPath)
+	}, name)
 	if err != nil {
 		return cleanups, err
 	}
@@ -208,40 +203,56 @@ func addLaneBinary(
 	return append(cleanups, cleanup), nil
 }
 
-func addWebLaneBinaries(values map[string]string, cleanups []func() error) ([]func() error, error) {
+func addWebLaneBinaries(
+	ctx context.Context,
+	values map[string]string,
+	cleanups []func() error,
+) ([]func() error, error) {
 	cleanups, err := addLaneBinary(
-		values, cleanups, dbSeederBinaryEnvVar, "runtime-database-seeder", buildDatabaseSeederBinary,
+		ctx, values, cleanups, dbSeederBinaryEnvVar, "runtime-database-seeder", buildDatabaseSeederBinary,
 	)
 	if err != nil || os.Getenv("COMPOZY_E2E_PERF") == "1" {
 		return cleanups, err
 	}
 	// Playwright starts and stops a fresh lab for each selected remote scenario.
-	return addLaneBinary(values, cleanups, "COMPOZY_E2E_REMOTETEST_BIN", "remotetest", buildRemoteTestBinary)
+	return addLaneBinary(ctx, values, cleanups, "COMPOZY_E2E_REMOTETEST_BIN", "remotetest", buildRemoteTestBinary)
 }
 
-func buildCatalogBinary(outputPath string) error {
+func buildDaemonBinary(ctx context.Context, outputPath string) error {
 	return runCommandInDir(
-		context.Background(), ".", "go", "build", "-o", outputPath, "./cmd/compozy-catalog",
+		ctx, ".", "go", "build", "-ldflags", buildLDFlags(), "-o", outputPath, "./cmd/compozy",
 	)
 }
 
-func buildRemoteTestBinary(outputPath string) error {
+func buildDriverBinary(ctx context.Context, outputPath string) error {
 	return runCommandInDir(
-		context.Background(), ".", "go", "build", "-tags", "integration",
+		ctx, ".", "go", "build", "-o", outputPath, "./internal/testutil/acpmock/cmd/acpmock-driver",
+	)
+}
+
+func buildCatalogBinary(ctx context.Context, outputPath string) error {
+	return runCommandInDir(
+		ctx, ".", "go", "build", "-o", outputPath, "./cmd/compozy-catalog",
+	)
+}
+
+func buildRemoteTestBinary(ctx context.Context, outputPath string) error {
+	return runCommandInDir(
+		ctx, ".", "go", "build", "-tags", "integration",
 		"-o", outputPath, "./internal/testutil/remotetest/cmd/remotetest",
 	)
 }
 
-func buildDatabaseSeederBinary(outputPath string) error {
+func buildDatabaseSeederBinary(ctx context.Context, outputPath string) error {
 	return runCommandInDir(
-		context.Background(), ".", "go", "build", "-p", "2",
+		ctx, ".", "go", "build", "-p", "2",
 		"-o", outputPath, "./web/e2e/fixtures/runtime-database-seeder",
 	)
 }
 
-func buildStampedDaemonBinary(outputPath string) error {
+func buildStampedDaemonBinary(ctx context.Context, outputPath string) error {
 	return runCommandInDir(
-		context.Background(), ".", "go", "build", "-ldflags",
+		ctx, ".", "go", "build", "-ldflags",
 		"-X github.com/compozy/compozy/internal/version.Version=v0.3.0-beta.1",
 		"-o", outputPath, "./cmd/compozy",
 	)

@@ -44,10 +44,12 @@ type operatorBridge struct {
 }
 
 func TestDaemonComputerOperatorBridgeParity(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// IT-043. Safety Invariants 5, 11, 13, 16 and 21. The operator uses the bridge
 	// for project parity and tool invocation while local-only routes stay denied.
 	t.Run("Should preserve project parity, tool invoke boundaries, and local-only denials", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		project := prepareOperatorProject(t, root)
 		hostHome := filepath.Join(root, "host")
@@ -89,9 +91,11 @@ func TestDaemonComputerOperatorBridgeParity(t *testing.T) {
 }
 
 func TestDaemonComputerOperatorForwarding(t *testing.T) {
+	t.Parallel()
 	// IT-093. Safety Invariants 5, 11, 16 and 21. Every call uses the real bridge,
 	// signed device scopes and the target daemon's operator tool registry.
 	t.Run("Should apply source session policy, device scopes, and target tool policy", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		root := t.TempDir()
 		hostHome := filepath.Join(root, "target")

@@ -9,6 +9,7 @@ const START_TIMEOUT_MS = 60_000;
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
 export const webPackageRoot = path.resolve(currentDir, "../..");
+export const uiPackageRoot = path.resolve(webPackageRoot, "../packages/ui");
 
 export interface StorybookServer {
   baseURL: string;
@@ -69,6 +70,7 @@ async function pollUntil(
   probe: () => Promise<boolean>
 ): Promise<void> {
   const deadline = Date.now() + START_TIMEOUT_MS;
+  let lastError = "Storybook did not respond.";
   while (Date.now() < deadline) {
     if (server.process.exitCode !== null) {
       throw new Error(
@@ -77,8 +79,11 @@ async function pollUntil(
     }
     try {
       if (await probe()) return;
-    } catch {}
+      lastError = "Storybook probe returned false.";
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
     await delay(500);
   }
-  throw new Error(`Timed out waiting for ${what}.`);
+  throw new Error(`Timed out waiting for ${what}: ${lastError}\n${server.output.join("")}`);
 }

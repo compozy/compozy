@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -2284,6 +2285,149 @@ func TestRunRestartPreflightReportsBootReadiness(t *testing.T) {
 		report := run(t, homePaths, nil)
 		if report.OK || report.Stage != RestartPreflightStageMigrations || !strings.Contains(report.Error, "ahead") {
 			t.Fatalf("report = %+v, want an ahead-schema refusal", report)
+		}
+	})
+}
+
+// Invariant: concurrent ReadRestartOperation calls observe only complete, valid restart records
+// while restartStore repeatedly replaces restarts/<id>.json via fileutil.AtomicWriteFile.
+// Owner: internal/daemon restart journal; canonical suite: restart_test.go.
+func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should read valid snapshots concurrently with repeated progress writes", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		now := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
+		store := newRestartStore(homePaths, func() time.Time { return now })
+
+		const operationID = "restart-concurrent-read"
+		if _, err := store.Create(RestartOperation{
+			OperationID:        operationID,
+			Status:             RestartStatusPending,
+			OldPID:             4242,
+			OldStartedAt:       now,
+			OldSocketPath:      homePaths.DaemonSocket,
+			ActiveSessionCount: 1,
+		}); err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		for _, status := range []RestartStatus{
+			RestartStatusStopping,
+			RestartStatusWaitingRelease,
+			RestartStatusStarting,
+		} {
+			if _, err := store.Transition(operationID, restartTransition{status: status}); err != nil {
+				t.Fatalf("Transition(%s) error = %v", status, err)
+			}
+		}
+
+		const updates int64 = 40
+		ctx, cancel := context.WithCancel(t.Context())
+		readErr := make(chan error, 1)
+		readerStarted := make(chan struct{})
+		intermediateRead := make(chan struct{})
+		readyRead := make(chan struct{})
+		readerDone := make(chan struct{})
+		go func() {
+			defer close(readerDone)
+			started, sawIntermediate, sawReady := false, false, false
+			for {
+				select {
+				case <-ctx.Done():
+					readErr <- nil
+					return
+				default:
+				}
+				op, err := ReadRestartOperation(homePaths, operationID)
+				if err != nil {
+					readErr <- fmt.Errorf("ReadRestartOperation() error = %w", err)
+					return
+				}
+				if op.OperationID != operationID {
+					readErr <- fmt.Errorf("ReadRestartOperation().OperationID = %q, want %q", op.OperationID, operationID)
+					return
+				}
+				if !started {
+					started = true
+					close(readerStarted)
+				}
+				if !sawIntermediate && op.Progress != nil &&
+					op.Progress.Stage == "migrate_global" &&
+					op.Progress.Completed > 0 && op.Progress.Completed < updates &&
+					op.Progress.Total == updates {
+					sawIntermediate = true
+					close(intermediateRead)
+				}
+				if !sawReady && op.Status == RestartStatusReady && op.NewPID == 9900 {
+					sawReady = true
+					close(readyRead)
+				}
+			}
+		}()
+		var readerJoined atomic.Bool
+		stopReader := func() error {
+			cancel()
+			if !readerJoined.CompareAndSwap(false, true) {
+				return nil
+			}
+			return <-readErr
+		}
+		defer func() {
+			if err := stopReader(); err != nil {
+				t.Errorf("concurrent restart reader failed: %v", err)
+			}
+		}()
+
+		waitSignal := func(label string, ch <-chan struct{}) {
+			t.Helper()
+			timer := time.NewTimer(5 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-ch:
+			case <-readerDone:
+				t.Fatalf("concurrent restart reader exited before %s: %v", label, stopReader())
+			case <-timer.C:
+				t.Fatalf("concurrent restart reader did not %s", label)
+			case <-t.Context().Done():
+				t.Fatalf("concurrent restart reader canceled before %s: %v", label, t.Context().Err())
+			}
+		}
+
+		waitSignal("start", readerStarted)
+
+		for step := int64(1); step <= updates; step++ {
+			recorded, err := store.RecordProgress(operationID, &RestartProgress{
+				Stage:     "migrate_global",
+				Completed: step,
+				Total:     updates,
+			})
+			if err != nil || !recorded {
+				t.Fatalf("RecordProgress(%d) = %t, %v; want true, nil", step, recorded, err)
+			}
+			if step == updates/2 {
+				waitSignal("observe intermediate progress update", intermediateRead)
+			}
+		}
+		if _, err := store.Transition(operationID, restartTransition{
+			status: RestartStatusReady,
+			newPID: 9900,
+		}); err != nil {
+			t.Fatalf("Transition(ready) error = %v", err)
+		}
+		waitSignal("observe ready transition", readyRead)
+
+		if err := stopReader(); err != nil {
+			t.Fatal(err)
+		}
+
+		final, err := ReadRestartOperation(homePaths, operationID)
+		if err != nil {
+			t.Fatalf("ReadRestartOperation(final) error = %v", err)
+		}
+		if final.Status != RestartStatusReady || final.NewPID != 9900 {
+			t.Fatalf("final operation = %+v, want ready with PID 9900", final)
 		}
 	})
 }

@@ -49,13 +49,13 @@ type remoteHostLab struct {
 
 func newRemoteHostLab(t *testing.T, f authFixture, home string) *remoteHostLab {
 	t.Helper()
-	t.Setenv("COMPOZY_HOME", home)
-	t.Setenv("COMPOZY_CLOUD_URL", f.replica.Server.URL)
 	paths, err := config.ResolveHomePathsFrom(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, "remote.db"))
+	dbPath := filepath.Join(home, "remote.db")
+	seedFreshDaemonAccountDB(t, dbPath)
+	db, err := globaldb.OpenGlobalDB(t.Context(), dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func newRemoteHostLab(t *testing.T, f authFixture, home string) *remoteHostLab {
 			t.Errorf("close remote host database: %v", err)
 		}
 	})
-	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now))
+	client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now), cloudclient.WithBaseURL(f.replica.Server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}

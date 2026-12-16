@@ -13,10 +13,7 @@ import (
 func TestSettingsRoutesAndSchemas(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should register settings routes and HTTP extension parity", func(t *testing.T) {
 		t.Parallel()

@@ -157,7 +157,9 @@ func (f adminFixture) action(t *testing.T, form url.Values, action, kind string)
 }
 
 func TestCloudAdmin(t *testing.T) {
+	t.Parallel()
 	t.Run("Should refuse and log missing or unverifiable operator access (IT-108)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariants 31 and 36. Verification is against the test team's JWKS, never the account's application auth.
 		f := newAdminFixture(t, nil)
 		expires := f.clock.Now().Add(time.Hour)
@@ -202,12 +204,15 @@ func TestCloudAdmin(t *testing.T) {
 	})
 
 	t.Run("Should change entitlement and take down only the confirmed tunnel generation (IT-108)", func(t *testing.T) {
+		t.Parallel()
 		// Safety Invariants 7, 9 and 31. Exercise browser actions through the real API, control link and provider client.
 		fake := newHostedFakeCloudflare(t)
 		f := newAdminFixture(t, func(cfg *cloud.Config) { cfg.HostedTunnels = fake.client })
 		owner := newBillingDevice(t, f.authFixture, "admin-hosted@example.test")
-		t.Setenv("COMPOZY_CLOUD_URL", f.replica.Server.URL)
-		client, err := cloudclient.New(cloudclient.WithClock(f.clock.Now))
+		client, err := cloudclient.New(
+			cloudclient.WithClock(f.clock.Now),
+			cloudclient.WithBaseURL(f.replica.Server.URL),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,6 +286,7 @@ func TestCloudAdmin(t *testing.T) {
 	})
 
 	t.Run("Should scope exports and audit the operator's privacy and gate actions (IT-108)", func(t *testing.T) {
+		t.Parallel()
 		var stripe *remotetest.StripeFixture
 		resend := remotetest.StartResend(t)
 		f := newAdminFixture(t, func(cfg *cloud.Config) {

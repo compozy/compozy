@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 export default defineConfig({
   testDir: "./e2e/_electron",
+  globalSetup: "./e2e/_electron/global-setup.ts",
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,

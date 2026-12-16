@@ -3506,7 +3506,7 @@ describe("SessionList Pinned", () => {
 // Invariant (#2136): a row in Pinned (the section and the Pinned shelf) carries a location line,
 // project folder › project › session folder, with only the segments that apply and the full path
 // in its tooltip and name (the separators live in the folder segments, never the project; the
-// truncation order is measured in a real browser by `session-pinned-location.spec.ts`); the regular
+// truncation order is measured in a real browser by `storybook-web.spec.ts`); the regular
 // list uses the same line for its scoped project badge. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
 // an empty shelf says how to pin. Owner: SessionList through its sidebar host.
 describe("SessionList Pinned location and shelf", () => {
@@ -4500,6 +4500,7 @@ describe("SessionList folders and manual order", () => {
     ]);
     await user.click(screen.getByRole("menuitem", { name: "New session" }));
     expect(onNewSession).toHaveBeenCalledWith();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     await user.click(screen.getByTestId("session-sidebar-new"));
     await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
@@ -6240,9 +6241,7 @@ describe("SessionList breadth and Group by", () => {
       expect(screen.getByRole("menuitem", { name: "Archive project" })).toBeVisible();
     });
     await user.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(screen.queryByRole("menuitem", { name: "Archive project" })).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     toggle.focus();
     await user.keyboard("{Shift>}{F10}{/Shift}");

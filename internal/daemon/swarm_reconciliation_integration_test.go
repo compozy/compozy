@@ -83,11 +83,7 @@ func testSwarmProfileRecovery(t *testing.T) {
 		VALUES ('sw_alt_abandoned', ?, 'sess_nonexistent', 'Repair', 'Repair', 'starting',
 		 'alt-abandoned', 8, 1, 5, '2000-01-01T00:00:00.000Z')`, h.WorkspaceID)
 	h.Restart(t)
-	target := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(dir, "swarm.db")), RawQuery: "mode=ro"}
-	db, err := sql.Open("sqlite", target.String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openSwarmSQLite(t, filepath.Join(dir, "swarm.db"), true, defaultSwarmSQLiteBusyTimeout)
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)
@@ -292,7 +288,12 @@ func assertDisabledSwarm(t *testing.T, ctx context.Context, h *e2etest.RuntimeHa
 	if err != nil || info.ArchivedAt != nil || info.State == session.StateStopped {
 		t.Fatalf("disabled extension changed the member session: %+v, %v", info, err)
 	}
-	db := openSwarmIntegrationDB(t, h)
+	db := openSwarmProfileDB(t, h, store.DefaultProfileID, true)
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if swarmDBCount(t, db, "SELECT COUNT(*) FROM swarms WHERE id = ? AND state = 'open'", id) != 1 ||
 		swarmDBCount(
 			t,
@@ -351,15 +352,7 @@ func stageProfileSwarmRecovery(
 	args ...any,
 ) {
 	t.Helper()
-	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, profile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	filename := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(dir, "swarm.db")), RawQuery: "mode=rw"}
-	db, err := sql.Open("sqlite", filename.String())
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openSwarmProfileDB(t, h, profile, false)
 	_, writeErr := db.ExecContext(ctx, query, args...)
 	closeErr := db.Close()
 	if writeErr != nil || closeErr != nil {

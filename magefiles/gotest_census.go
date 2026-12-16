@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -72,13 +73,28 @@ func (c *goTestCensus) splitTestWeight(testName string) float64 {
 	return max(c.DefaultSplitTestSeconds, goTestCensusMinimumWeight)
 }
 
+func (c *goTestCensus) unitSplitTestWeight(packagePath, testName string) float64 {
+	if c == nil {
+		return 1
+	}
+	if seconds, ok := c.SplitTests[packagePath+"#"+testName]; ok {
+		return max(seconds, goTestCensusMinimumWeight)
+	}
+	if packagePath == goSplitTestPackage {
+		if seconds, ok := c.SplitTests[testName]; ok {
+			return max(seconds, goTestCensusMinimumWeight)
+		}
+	}
+	return max(c.DefaultSplitTestSeconds, goTestCensusMinimumWeight)
+}
+
 func (c *goTestCensus) missingPackageCount(packagePaths []string) int {
 	if c == nil {
 		return 0
 	}
 	missing := 0
 	for _, packagePath := range packagePaths {
-		if packagePath == goSplitTestPackage {
+		if isGoUnitSplitPackage(packagePath) {
 			continue
 		}
 		if _, ok := c.Packages[packagePath]; !ok {
@@ -98,6 +114,11 @@ type goShardItem struct {
 // heaviest first, always into the lightest bin. Ordering ties break by name and
 // load ties by bin index, so the partition is a pure function of its inputs.
 func partitionGoShardItems(items []goShardItem, total int) [][]goShardItem {
+	bins, _ := partitionGoShardItemsWithLoads(items, total)
+	return bins
+}
+
+func partitionGoShardItemsWithLoads(items []goShardItem, total int) ([][]goShardItem, []float64) {
 	ordered := slices.Clone(items)
 	slices.SortStableFunc(ordered, func(a, b goShardItem) int {
 		if a.weight != b.weight {
@@ -119,6 +140,62 @@ func partitionGoShardItems(items []goShardItem, total int) [][]goShardItem {
 		}
 		bins[lightest] = append(bins[lightest], item)
 		loads[lightest] += max(item.weight, goTestCensusMinimumWeight)
+	}
+	return bins, loads
+}
+
+// partitionLayeredGoShardItems partitions each independent item pool (such as
+// whole packages and each test-split package) with LPT separately so parallel-test
+// elapsed-sum inflation in one split package cannot skew whole-package or
+// other-package shard loads. Each layer's bins pair onto the lightest cumulative
+// normalized global bins, keeping assignments scale-invariant and deterministic.
+func partitionLayeredGoShardItems(layers [][]goShardItem, total int) [][]goShardItem {
+	bins := make([][]goShardItem, total)
+	if total <= 0 {
+		return bins
+	}
+	globalNorm := make([]float64, total)
+	for _, layer := range layers {
+		if len(layer) == 0 {
+			continue
+		}
+		layerBins, layerLoads := partitionGoShardItemsWithLoads(layer, total)
+		layerTotal := 0.0
+		for _, load := range layerLoads {
+			layerTotal += load
+		}
+		layerOrder := make([]int, total)
+		targetOrder := make([]int, total)
+		for i := range total {
+			layerOrder[i] = i
+			targetOrder[i] = i
+		}
+		slices.SortStableFunc(layerOrder, func(a, b int) int {
+			if layerLoads[a] != layerLoads[b] {
+				if layerLoads[a] > layerLoads[b] {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(a, b)
+		})
+		slices.SortStableFunc(targetOrder, func(a, b int) int {
+			if globalNorm[a] != globalNorm[b] {
+				if globalNorm[a] < globalNorm[b] {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(a, b)
+		})
+		for rank := range total {
+			src := layerOrder[rank]
+			dst := targetOrder[rank]
+			bins[dst] = append(bins[dst], layerBins[src]...)
+			if layerTotal > 0 {
+				globalNorm[dst] += layerLoads[src] / layerTotal
+			}
+		}
 	}
 	return bins
 }

@@ -29,10 +29,7 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 			t.Fatalf("registered TerminalErrorCode enum = %v, want %v", registered, want)
 		}
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		exec := doc.Paths.Value(terminalPath + "/exec")
 		if exec == nil || exec.Post == nil {
 			t.Fatal("POST terminal exec operation is missing")
@@ -142,10 +139,7 @@ func TestTerminalOpenAPISchemaContract(t *testing.T) {
 			})
 		}
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		list := doc.Paths.Value(terminalPath)
 		if list == nil || list.Get == nil {
 			t.Fatal("GET terminal list operation is missing")

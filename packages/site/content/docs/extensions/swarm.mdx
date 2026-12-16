@@ -52,8 +52,8 @@ and resolves mentions against the current roster. A reply leaves the report
 in place. The author can update it with another `blocked` post or finish
 the assignment with `done`. A working member can still have a reported wait.
 
-The header shows usage and reports lost or refused wakes. If the objective
-is cut off, use **Show full text**.
+The header shows usage and counts past wake issues. Select the count to open
+**Messages**. If the objective is cut off, use **Show full text**.
 
 Under **Assignments**, focus **Finished**, **Open** or **Failed** to see
 that share of the total in the chart. Select a status to pin its share
@@ -187,8 +187,21 @@ compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invo
 ```
 
 Status includes member activity, assignment counts, stalled state, outstanding
-and lost wakes, and kept working copies. A lost wake leaves its message in the
-feed. Send a new mention when the member should act on it.
+and lost wakes, and kept working copies. The counts include earlier attempts,
+even after a member reports completion.
+
+A wake asks a participant to read the feed. Its message number points to the
+first unread entry from another author when Swarm reserves the wake. Several
+mentions can share one wake. A normal read still returns the participant's
+own entries in order. Follow `more` to read the remaining pages.
+
+For `ext__swarm__post` and `ext__swarm__done`, `seq` identifies the saved message.
+A `done` result with `assignment: "finished"` records completion even if the
+lead's wake fails. Check `not_woken` for each affected recipient. A `pending`
+wake awaits delivery. An `uncertain` wake awaits confirmation. A `lost` wake
+means Swarm could not confirm delivery. A recipient in `woken` can still have
+a prompt waiting in the queue. Check the feed for a later report before
+sending a fresh mention.
 
 Use the workspace and profile where the swarm started. Agents in that scope
 can also inspect a swarm they haven't joined by supplying `swarm_id`. Select a
@@ -215,6 +228,8 @@ compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"
 Pause holds new wakes and takes back queued swarm wakes. Running turns can
 finish and other queued inputs stay in place. Resume delivers held wakes. The session
 attributes those notices to Swarm. The feed keeps the original authors of the messages.
+When the lead calls `ext__swarm__resume`, the result can include a `next`
+instruction to read messages held for the lead. Follow it in the current turn.
 If an interrupted Resume still reports `held_wakes`, run it again.
 Use `ext__swarm__stop` to pause and stop running member turns, or
 `ext__swarm__stop_member` with a member name to stop one turn.
@@ -250,8 +265,8 @@ swarm. A member archived outside Swarm stays retired even after unarchive.
 
 When CompozyOS restarts or Swarm is re-enabled, Swarm restores the roster,
 feed and read cursors. It recovers prompts the daemon already admitted and can safely replay
-abandoned reservations. If delivery fails and the wake becomes `lost`, the
-message stays readable. Post a new mention if the target needs to act. Disabling Swarm leaves its
+abandoned reservations. If a wake becomes `lost`, the message stays readable.
+Post a new mention only if the target still needs to act. Disabling Swarm leaves its
 sessions and saved state available. Swarm wakes and notices resume after
 you enable the extension.
 

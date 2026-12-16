@@ -89,9 +89,13 @@ describe("DashboardWindow", () => {
     desktop.windows["win-1"] = { desktopId: "desktop-1", shown: true };
   });
 
-  it("Should mount the home dashboard body while connected", async () => {
+  it("Should mount the home dashboard body while connected and report daemon connectivity independently", async () => {
     connection.status = "connected";
     await renderWindow();
+    expect(screen.getByTestId("home-connection-indicator")).toHaveAttribute(
+      "data-status",
+      "connected"
+    );
     expect(homeDashboardSpy).toHaveBeenCalledWith(expect.objectContaining({ liveEnabled: true }));
     expect(screen.queryByTestId("home-error")).toBeNull();
   });

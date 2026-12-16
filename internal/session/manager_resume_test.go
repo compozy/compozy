@@ -40,6 +40,7 @@ import (
 // Invariant: restart recovery admits one continuation per interrupted turn and honors explicit stops and opt-out.
 // Owner: session manager; canonical resume suite. The ACP boundary is fake; checkpoints and admissions use SQLite.
 func TestResumeInterruptedSession(t *testing.T) {
+	t.Parallel()
 	// Invariant: an idle instance main reopens once without replay; a refused binding records its
 	// cause, while ordinary idle sessions and explicit stops remain stopped. Owner: restart recovery.
 	for _, tc := range []struct {
@@ -52,6 +53,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		{name: "Should explain why an ordinary idle session has no continuation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			db := openManagerInputQueueStore(t)
 			logs := newCaptureLogHandler()
 			h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db),
@@ -222,6 +224,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 		}
 	})
 	t.Run("Should leave an idle parent stopped when its idle worker has no continuation", func(t *testing.T) {
+		t.Parallel()
 		db := openManagerInputQueueStore(t)
 		opts := []Option{WithSessionCatalog(db), WithSessionInputQueueStore(db),
 			WithSessionPromptAdmissionStore(db)}
@@ -315,6 +318,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 			instance: "active", interaction: store.PendingInteractionKindClarify},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			admissions := openManagerInputQueueStore(t)
 			h := newHarness(
 				t,
@@ -601,6 +605,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 // Invariant: cancellation survives transient skip failures and never waits for skip persistence.
 // Owner: session manager; canonical restart recovery suite with real SQLite and an I/O fault wrapper.
 func TestDaemonShutdownResumeSkip(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		query bool
@@ -704,6 +709,7 @@ func TestDaemonShutdownResumeSkip(t *testing.T) {
 // Invariant: cancellation claimed while interruption persistence is in flight prevents continuation.
 // Owner: session manager; canonical restart suite, injecting the race at the SQLite append boundary.
 func TestDaemonShutdownCaptureCancellation(t *testing.T) {
+	t.Parallel()
 	for _, pump := range []bool{false, true} {
 		name := "Should settle cancellation claimed during the shutdown scan"
 		if pump {
@@ -852,6 +858,7 @@ func assertInstanceRestartContinuation(
 // restart-continuation rules allow it against the binding captured while it was live, and never after a
 // deliberate stop. Owner: session manager; canonical resume suite.
 func TestResumeMonitorOwner(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		cause        StopCause
@@ -895,6 +902,7 @@ func TestResumeMonitorOwner(t *testing.T) {
 		{name: "Should refuse a settled waiting session whose last turn was a maintenance command", cause: CauseShutdown, fromBoundary: true, delivery: string(PromptDeliveryMaintenance), wantErr: "maintenance_command"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			h := newHarness(
 				t, WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 			)
@@ -1200,7 +1208,9 @@ func TestResumeMonitorOwner(t *testing.T) {
 // monitors, so a route or policy change after the restart never delivers an old monitor.
 // Owner: session manager; canonical resume suite.
 func TestResumeMonitorOwnerChecksLiveOwnerBinding(t *testing.T) {
+	t.Parallel()
 	t.Run("Should refuse a live owner whose binding changed since the monitor was captured", func(t *testing.T) {
+		t.Parallel()
 		h := newHarness(t)
 		target, err := h.manager.Create(
 			t.Context(), new(CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID}),
@@ -1236,7 +1246,9 @@ func TestResumeMonitorOwnerChecksLiveOwnerBinding(t *testing.T) {
 // Invariant: repeated interruptions stop after the configured durable attempt budget, including across managers.
 // Owner: session manager; canonical resume suite.
 func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
+	t.Parallel()
 	t.Run("Should skip the fourth continuation after the durable attempt budget is spent", func(t *testing.T) {
+		t.Parallel()
 		admissions := openManagerInputQueueStore(t)
 		h := newHarness(t, WithSessionPromptAdmissionStore(admissions),
 			WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}))
@@ -1288,7 +1300,9 @@ func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
 
 // Invariant: map iteration order cannot change restart policy eligibility; owner: resume qualification.
 func TestRestartPolicyDigest(t *testing.T) {
+	t.Parallel()
 	t.Run("Should fingerprint identical MCP policies consistently", func(t *testing.T) {
+		t.Parallel()
 		agent := compozyconfig.AgentDef{MCPServers: []compozyconfig.MCPServer{{
 			Name: "fixture", Env: map[string]string{"FIRST": "one", "SECOND": "two", "THIRD": "three"},
 		}}}
@@ -4030,6 +4044,7 @@ func seedLegacyRewindDatabase(t *testing.T, path string, owner store.SessionDBOw
 }
 
 func TestCurrentExecutionDirectory(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		current  bool

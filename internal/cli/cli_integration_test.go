@@ -39,6 +39,7 @@ import (
 	"github.com/compozy/compozy/internal/marketplace"
 
 	"github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	registrypkg "github.com/compozy/compozy/internal/registry"
 
@@ -2671,8 +2672,17 @@ func newIntegrationHarness(t *testing.T) integrationHarness {
 		readDaemonInfo: compozydaemon.ReadInfo,
 		signalProcess:  runner.signalProcess,
 		processAlive:   runner.processAlive,
+		inspectProcess: func(pid int) (procutil.ScannedProcess, error) {
+			if !runner.processAlive(pid) {
+				return procutil.ScannedProcess{}, procutil.ErrProcessIdentityGone
+			}
+			return procutil.ScannedProcess{PID: pid, StartedAt: runner.startedAt}, nil
+		},
 		processMatchesStartTime: func(pid int, startedAt time.Time) bool {
 			return pid == runner.pid && startedAt.Equal(runner.startedAt)
+		},
+		processOwnsFileLock: func(pid int, path string) (bool, error) {
+			return path == homePaths.DaemonLock && runner.processAlive(pid), nil
 		},
 		getwd: func() (string, error) {
 			return workspace, nil
@@ -3631,6 +3641,30 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 				"operator origins = %+v / %+v, want none",
 				origins["explicit operator input"], origins["plain operator input"],
 			)
+		}
+	})
+}
+
+func TestIntegrationHarnessDaemonStopWaitsForExit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should wait until the harness daemon exits regardless of test process age", func(t *testing.T) {
+		t.Parallel()
+
+		h := newIntegrationHarness(t)
+		// Simulate a test binary older than procutil's 2s start-time match tolerance.
+		h.runner.startedAt = time.Now().UTC().Add(10 * time.Second)
+		mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
+		waitForCondition(t, h.deps.startTimeout, func() bool {
+			_, err := os.Stat(h.homePaths.DaemonInfo)
+			return err == nil
+		})
+
+		mustExecuteRoot(t, h.deps, "daemon", "stop", "-o", "json")
+		if h.runner.processAlive(h.runner.pid) {
+			t.Fatalf("daemon stop returned while integration daemon was still running")
+		}
+		if _, err := os.Stat(h.homePaths.DaemonInfo); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("daemon info stat after daemon stop = %v, want not exist", err)
 		}
 	})
 }

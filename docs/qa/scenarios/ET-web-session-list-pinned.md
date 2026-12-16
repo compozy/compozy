@@ -118,7 +118,7 @@ turn it off, then archive a pin and confirm it leaves Pinned and the count, and 
 
 Owning coverage: `session-row-location.test.ts` (segment selection), the SessionList "Pinned location
 and shelf" suite (line, tooltip, omission, computer label, shelf switching, empty shelf),
-`session-pinned-location.spec.ts` (truncation order measured in Chromium), `use-pinned-session-locations.test.tsx`
+`storybook-web.spec.ts` (truncation order measured in Chromium), `use-pinned-session-locations.test.tsx`
 (offline or read-only computers keep their cached location with no request),
 `use-session-list-pinned-read.test.tsx` (archive and Later leave and return), and the
 SessionSidebar/Pinned stories.

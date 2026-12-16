@@ -16,6 +16,7 @@ import (
 func TestLifecycle(t *testing.T) {
 	t.Parallel()
 	t.Run("Should fence open and paused swarms, stop working members and finish [UT-032]", testLifecycleTransitions)
+	t.Run("Should withdraw only queued lead notices when finishing after a restart", testFinishQueuedNotices)
 	t.Run("Should continue unfinished retirements and preserve the original summary [UT-032]", testFinishRetry)
 	t.Run(
 		"Should stop the whole roster before archiving and continue after a stop fails [UT-032]",
@@ -670,4 +671,95 @@ func testChangeLimits(t *testing.T) {
 	if err != nil || next.Limits.LiveMembers != 3 {
 		t.Fatalf("next swarm limits = %#v, %v", next, err)
 	}
+}
+
+func testFinishQueuedNotices(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t)
+	ctx, at := t.Context(), time.Unix(500, 0)
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		// The daemon accepts the last batch, but its reply never reaches the extension.
+		if p.IdempotencyKey == noticeKey(id, 6) {
+			return contracts.SessionPromptResult{}, errInterrupted
+		}
+		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "entry-" + p.MessageID}, nil
+	}
+	for i := range 6 {
+		applySQL(t, c.db, "INSERT INTO provider_notice_events (swarm_id, event_key, message) VALUES (?, ?, 'Update')",
+			id, fmt.Sprint(i))
+		now := at.Add(time.Duration(i) * 2 * time.Minute)
+		if err := sendWakeNotice(ctx, c, id, now); err != nil {
+			t.Fatal(err)
+		}
+		err := sendWakeNotice(ctx, c, id, now.Add(wakeNoticeInterval))
+		if i == 5 {
+			if !errors.Is(err, errInterrupted) {
+				t.Fatalf("interrupted notice = %v", err)
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(host.prompts) != 6 {
+		t.Fatalf("notice batches = %+v", host.prompts)
+	}
+	dir := c.db.dir
+	closeStore(t, c.db)
+	db, err := openStore(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeStore(t, db) })
+	c.db = db
+	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		result := contracts.SessionPromptStatusResult{
+			State:        promptStateQueued,
+			QueueEntryID: "entry-" + p.IdempotencyKey,
+		}
+		switch p.IdempotencyKey {
+		case host.prompts[0].MessageID:
+			result.State, result.TurnID = turnStateRunning, "active"
+		case host.prompts[1].MessageID:
+			result.State = promptStateCompleted
+		case host.prompts[3].MessageID:
+			result.QueueEntryID = "unrelated-input"
+		case host.prompts[4].MessageID:
+			result.State = promptStateUnknown
+		case host.prompts[5].MessageID:
+			if p.SessionID != "sess-lead" || p.WorkspaceID != c.workspace {
+				t.Fatalf("notice lookup = %+v", p)
+			}
+			result.QueueEntryID = "recovered-entry"
+		}
+		return result, nil
+	}
+	var canceled []contracts.SessionInputTargetParams
+	host.onRequest = func(method sdk.HostAPIMethod, input, _ any) (bool, error) {
+		if method != cancelInputMethod {
+			return false, nil
+		}
+		canceled = append(canceled, input.(contracts.SessionInputTargetParams))
+		if len(canceled) == 1 {
+			return true, errInterrupted
+		}
+		return true, nil
+	}
+	if _, err := finish(ctx, c, finishInput{Summary: "Complete"}); !errors.Is(err, errInterrupted) {
+		t.Fatalf("interrupted finish = %v", err)
+	}
+	assertReconcileState(t, db, id, statePaused)
+	if _, err := finishSwarm(ctx, c, id, "Complete"); err != nil {
+		t.Fatal(err)
+	}
+	want := contracts.SessionInputTargetParams{
+		WorkspaceID: c.workspace, SessionID: "sess-lead", QueueEntryID: "entry-" + host.prompts[2].MessageID,
+	}
+	recovered := want
+	recovered.QueueEntryID = "recovered-entry"
+	if !slices.Equal(canceled, []contracts.SessionInputTargetParams{want, recovered, want}) ||
+		number(t, db, "SELECT COUNT(*) FROM provider_notice_batches WHERE sent = 1 AND queue_entry_id IS NULL") != 4 ||
+		len(host.prompts) != 6 {
+		t.Fatalf("notice cleanup = %+v", canceled)
+	}
+	assertReconcileState(t, db, id, stateFinished)
 }

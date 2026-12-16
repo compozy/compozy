@@ -1459,6 +1459,33 @@ func TestWorkspaceMCPConsent(t *testing.T) {
 			t.Fatalf("revoked=%+v %v", revoked, err)
 		}
 	})
+	// Invariant: approval transitions clear cached catalog poll deferrals before signaling refresh.
+	// Owner: daemon MCP approval invalidation; canonical suite: mcp_server_resolver_test.go.
+	t.Run("Should clear cached catalog poll deferrals when approvals transition", func(t *testing.T) {
+		t.Parallel()
+		var _ interface{ ClearCatalogPolls() } = (*mcppkg.CallExecutor)(nil)
+
+		state, req := newMCPConsentFixture(t)
+		clearer := &recordingMCPCatalogPollClearer{}
+		state.mcpAuthStatus = clearer
+		consent := settingsMCPConsent{state: state}
+		waiting, err := consent.MCPConsent(t.Context(), req)
+		if err != nil || !waiting.Waiting {
+			t.Fatalf("waiting=%+v %v", waiting, err)
+		}
+		if _, err := consent.ApproveMCP(t.Context(), req, waiting.DefinitionDigest, false); err != nil {
+			t.Fatal(err)
+		}
+		if clearer.clears != 1 {
+			t.Fatalf("catalog poll clears after approval = %d, want 1", clearer.clears)
+		}
+		if _, err := consent.ApproveMCP(t.Context(), req, "", true); err != nil {
+			t.Fatal(err)
+		}
+		if clearer.clears != 2 {
+			t.Fatalf("catalog poll clears after revoke = %d, want 2", clearer.clears)
+		}
+	})
 	t.Run("Should retain consent when a stable Vault reference rotates", func(t *testing.T) {
 		t.Parallel()
 		state, req := newMCPConsentFixture(t)
@@ -1957,3 +1984,10 @@ func testMCPDigestKey(t *testing.T, state *bootState) []byte {
 	}
 	return key
 }
+
+type recordingMCPCatalogPollClearer struct {
+	mcpGrantAuthStatus
+	clears int
+}
+
+func (r *recordingMCPCatalogPollClearer) ClearCatalogPolls() { r.clears++ }

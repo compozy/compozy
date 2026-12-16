@@ -272,6 +272,73 @@ func TestProviderUsageCLIRequest(t *testing.T) {
 			t.Fatal("request was not sent")
 		}
 	})
+	t.Run(
+		"Should list single-provider usage JSON and fail with exit code one on provider_not_found",
+		func(t *testing.T) {
+			t.Parallel()
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{
+					Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+						if req.Method != http.MethodGet {
+							t.Fatalf("method = %s, want GET", req.Method)
+						}
+						switch req.URL.Path {
+						case "/api/provider-usage/providers/codex":
+							return newHTTPResponse(
+								http.StatusOK,
+								`{"profile_id":"default","enabled":true,"tray":null,"targets":[{"provider_id":"codex","provider_name":"Codex","status":"ok","windows":[{"label":"Session","used_percent":23},{"label":"Weekly","used_percent":72}]}]}`,
+							), nil
+						case "/api/provider-usage/providers/nope":
+							return newHTTPResponse(
+								http.StatusNotFound,
+								`{"error":"provider \"nope\" not found","code":"provider_not_found"}`,
+							), nil
+						default:
+							t.Fatalf("unexpected path %q", req.URL.Path)
+							return nil, nil
+						}
+					}),
+				},
+			}
+			stdout, _, err := executeRootCommand(
+				t,
+				newTestDeps(t, client),
+				"provider",
+				"usage",
+				"list",
+				"codex",
+				"-o",
+				"json",
+			)
+			if err != nil {
+				t.Fatalf("provider usage list codex error = %v", err)
+			}
+			var env contract.ProviderUsageEnvelope
+			if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+				t.Fatal(err)
+			}
+			if len(env.Targets) != 1 || env.Targets[0].ProviderID != "codex" || env.Tray != nil {
+				t.Fatalf("unexpected list envelope: %+v", env)
+			}
+			if len(env.Targets[0].Windows) < 2 || env.Targets[0].Windows[1].UsedPercent == nil ||
+				*env.Targets[0].Windows[1].UsedPercent != 72 {
+				t.Fatalf("unexpected windows: %+v", env.Targets[0].Windows)
+			}
+
+			_, _, missingErr := executeRootCommand(t, newTestDeps(t, client), "provider", "usage", "list", "nope")
+			if missingErr == nil {
+				t.Fatal("expected provider_not_found error")
+			}
+			exit, ok := errors.AsType[interface {
+				error
+				cliExitCode() int
+			}](missingErr)
+			if !ok || exit.cliExitCode() != 1 || !strings.Contains(missingErr.Error(), "provider_not_found") {
+				t.Fatalf("missing provider error = %v, want exit 1 containing provider_not_found", missingErr)
+			}
+		},
+	)
 	t.Run("Should map provider and profile not found errors to exit code one", func(t *testing.T) {
 		t.Parallel()
 		for _, body := range []string{`{"error":"provider \"nope\" not found","code":"provider_not_found"}`, `{"error":{"code":"profile_not_found","message":"profile not found","action":"choose profile"}}`} {

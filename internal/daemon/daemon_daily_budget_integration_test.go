@@ -28,12 +28,13 @@ import (
 )
 
 func TestDaemonDailyBudgetRealDriverJourney(t *testing.T) {
+	t.Parallel()
 	t.Run("Should enforce an instance cap across real daemon restart and day rollover", func(t *testing.T) {
-		// Not parallel: integrationHomePaths uses t.Setenv for the real daemon.
+		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 		defer cancel()
 		driver := acpmock.RequireDriver(t)
-		home := integrationHomePaths(t)
+		home := testHomePaths(t)
 		cfg := testConfig(t, home)
 		realUDS := dailyBudgetUnixSocketAvailable(t, cfg.Daemon.Socket)
 		cfg.Defaults.Provider = acpmock.ProviderName

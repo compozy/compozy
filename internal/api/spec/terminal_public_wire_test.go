@@ -73,10 +73,7 @@ func TestTerminalOpenAPIPublicWireContract(t *testing.T) {
 	t.Run("Should publish exact terminal request required property sets", func(t *testing.T) {
 		t.Parallel()
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		testCases := []struct {
 			name     string
 			path     string

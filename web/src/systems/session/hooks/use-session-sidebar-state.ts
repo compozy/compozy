@@ -288,6 +288,8 @@ export const sessionSidebarLogic = createStoreLogic({
      */
     scopesPruned: (context, event: { partition: string; liveScopeIds: readonly string[] }) =>
       prunedSessionSidebarScopes(context, event.partition, event.liveScopeIds),
+    /** Clears in-memory rail state without touching persisted storage (for reload rehydration). */
+    stateReset: (): SessionSidebarContext => ({ byScope: {}, partitionByScope: {} }),
   },
 });
 
@@ -299,7 +301,7 @@ export const sessionSidebarStore = sessionSidebarLogic.createStore().with(
     version: SESSION_SIDEBAR_SCHEMA_VERSION,
     // Window cleanup is derived from the daemon, not an operator gesture.
     // Persisting it would let a background document overwrite another tab's choice.
-    filter: event => event.type !== "scopesPruned",
+    filter: event => event.type !== "scopesPruned" && event.type !== "stateReset",
     migrate: migrateSessionSidebarPreferences,
     merge: mergeSessionSidebarPreferences,
   })
