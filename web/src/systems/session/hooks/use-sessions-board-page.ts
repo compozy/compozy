@@ -72,9 +72,19 @@ export function useSessionsBoardPage(
   const gateKind = effectiveGate?.kind ?? null;
   const gateRetrying = effectiveGate?.retrying ?? false;
   const gateFromHead = effectiveGate?.fromHead ?? false;
+  const gateStaleRestart = Boolean(effectiveGate?.staleRestart);
   useEffect(() => {
     if (!labeledQuery || gateKind === null) return;
     const store = getLabeledCatalogGateStore(queryClient);
+    if (gateStaleRestart) {
+      if (!gateRetrying && store?.markRetrying(targetQueryHash)) {
+        options?.onRetryFromPageOne?.();
+        void page.refetch().then(result => {
+          store.applyRetryOutcome(targetQueryHash, result);
+        });
+      }
+      return;
+    }
     store?.set(
       targetQueryHash,
       { kind: gateKind, retrying: gateRetrying, fromHead: gateFromHead },
@@ -84,9 +94,11 @@ export function useSessionsBoardPage(
     gateFromHead,
     gateKind,
     gateRetrying,
+    gateStaleRestart,
     labeledQuery,
     livePageError,
-    page.error,
+    options,
+    page,
     queryClient,
     targetQueryHash,
   ]);
@@ -100,6 +112,21 @@ export function useSessionsBoardPage(
       failure: "initial",
       retrying: false,
       fetching: page.isFetching,
+      hasMore: false,
+      loadingMore: false,
+      loadMore: NOOP,
+      retry: NOOP,
+      total: undefined,
+    };
+  }
+
+  if (effectiveGate?.staleRestart) {
+    return {
+      sessions: [],
+      loading: true,
+      failure: null,
+      retrying: false,
+      fetching: true,
       hasMore: false,
       loadingMore: false,
       loadMore: NOOP,

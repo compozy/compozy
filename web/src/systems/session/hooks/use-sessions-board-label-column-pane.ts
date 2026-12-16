@@ -14,29 +14,30 @@ import type { SessionBoardLabelColumnIdentity } from "../lib/session-board-label
 import {
   applyBoardLabelRetryResult,
   emptyBoardLabelPagingState,
-  groupBoardColumnThreadRows,
   isHeadConfirmedZeroBucket,
   mergeBoardOrderedEntries,
-  reconcileBoardLabelPagingFailures,
   resolveBoardLabelColumnPaneTotalCount,
   scopeLabelBoardFilters,
   serializeMatchedWorkspaces,
   type BoardLabelPagingState,
-  type BoardMergeSourceEntry,
   type HeadBucketStatus,
 } from "../lib/session-board-label-query";
 import {
   boardHeadGateQueryOptions,
   filterGatedBoardContinuationSlots,
-  mergeBoardGateStoreFailures,
   retryGatedBoardLabelHead,
 } from "../lib/session-board-label-retry";
+import {
+  buildBoardLabelColumnMergeEntries,
+  reconcileBoardPagingAndChains,
+} from "../lib/session-board-frontier";
 import { resolveBoardLabelSortContextForCatalogs } from "../lib/session-board-multi-specs";
 import { isValidSessionCatalogPageLabelContract } from "../lib/session-catalog-label-contract";
 import {
   SESSION_BOARD_PAGE_SIZE,
   sessionCatalogPageQueryOptions,
 } from "../lib/session-catalog-options";
+import { isLabeledCatalogDeniedForOfflineFallback } from "../lib/session-labeled-catalog-gate";
 import { sourceCatalogKey } from "../lib/session-labels-model";
 import {
   compileLabelReadForSource,
@@ -238,16 +239,11 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     filters: slot.filters,
     active: slot.enabled,
     paused: slot.paused,
+    offline: slot.src.status === "offline" && !slot.emptyRemoteMatch && scope !== null,
     labelConstrained: true,
   }));
-  const headEntries = slotEntries.filter(entry => entry.cursor === undefined);
-  const { gatedKeys } = mergeBoardGateStoreFailures({
-    localFailed: previousFailed,
-    gateStore,
-    heads: headEntries,
-  });
-  const reconciled = reconcileBoardLabelPagingFailures({
-    slots: slotEntries,
+  const paging = reconcileBoardPagingAndChains({
+    slotEntries,
     queries: queries.map(query => ({
       data: query.data,
       isError: query.isError,
@@ -256,25 +252,22 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     })),
     previousFailed,
     previousCursors: extraCursors,
-    gatedKeys,
+    gateStore,
   });
-  if (reconciled.changed && pagingState.resetKey === resetKey) {
+  if (paging.changed && pagingState.resetKey === resetKey) {
     setPagingState({
       resetKey,
-      cursors: reconciled.cursors,
-      failed: reconciled.failed,
+      cursors: paging.cursors,
+      failed: paging.localFailed,
     });
   }
-  const activeFailed = mergeBoardGateStoreFailures({
-    localFailed: reconciled.failed,
-    gateStore,
-    heads: headEntries,
-  }).failed;
+  const { headEntries, effectiveFailed: activeFailed, restartingKeys, validCountByKey } = paging;
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
     resetKey,
     gatedHeads: queryClient ? buildGatedBoardHeads(headEntries, activeFailed) : [],
+    restartingHeads: queryClient ? buildGatedBoardHeads(headEntries, restartingKeys) : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
         applyBoardLabelRetryResult({
@@ -302,6 +295,8 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   let isLoading = false;
   let isFetchingNextPage = false;
 
+  const seenPageIndexBySource = new Map<string, number>();
+
   slots.forEach((slot, index) => {
     if (!slot.cursor && !firstSlotBySource.has(slot.sk)) {
       firstSlotBySource.set(slot.sk, { index, filters: slot.filters });
@@ -315,6 +310,8 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       !slot.cursor &&
       !collapsed &&
       scope !== null &&
+      !(slot.sk in activeFailed) &&
+      !isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, slot.src.computerId) &&
       (column.bucketId === null || slot.localBucketId !== null);
     if (offlineEligible) {
       const cached = readCachedOfflineThreadsForComputer(
@@ -334,12 +331,19 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     }
     const q = queries[index];
     if (!q || !slot.enabled) return;
+    if (restartingKeys.has(slot.sk)) {
+      isLoading = true;
+      return;
+    }
     if (slot.sk in activeFailed) {
       unavailableSources.add(slot.sk);
       return;
     }
+    const pageIndex = seenPageIndexBySource.get(slot.sk) ?? 0;
+    seenPageIndexBySource.set(slot.sk, pageIndex + 1);
     if (q.isLoading && !slot.cursor) isLoading = true;
     if (q.isFetching && slot.cursor) isFetchingNextPage = true;
+    if (pageIndex >= (validCountByKey.get(slot.sk) ?? 0)) return;
     const page = q.data;
     if (!page || !isValidSessionCatalogPageLabelContract(slot.filters, page)) {
       return;
@@ -353,7 +357,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       ...withSessionsComputer([...page.sessions, ...(page.ancestors ?? [])], slot.src.computerId)
     );
     rowsBySource.set(slot.sk, list);
-    const seen = reconciled.cursors[slot.sk] ?? [];
+    const seen = paging.cursors[slot.sk] ?? [];
     const nextCursor =
       page.page.has_more && page.page.next_cursor && !seen.includes(page.page.next_cursor)
         ? page.page.next_cursor
@@ -368,7 +372,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     const failure = activeFailed[plan.sk];
     if (!failure) continue;
     unavailableSources.add(plan.sk);
-    if (!plan.enabled) continue;
+    if (!plan.enabled && failure.kind !== "denied") continue;
     if (failure.kind === "denied") {
       deniedSources.push({ sk: plan.sk, name: plan.src.computerName });
       continue;
@@ -384,30 +388,18 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     }
   }
 
-  const childrenByRoot = new Map<string, SessionPayload[]>();
-  const mergeEntries: BoardMergeSourceEntry[] = [];
-  for (const src of sources) {
-    const sk = sourceCatalogKey(src.computerId, src.profileId);
-    const raw = rowsBySource.get(sk);
-    const paging = pagingBySource.get(sk);
-    if (!raw && !paging) continue;
-    const grouped = groupBoardColumnThreadRows(raw ?? [], offlineSourcesSeen.has(sk));
-    for (const [rootKey, children] of grouped.childrenByRoot) {
-      const existing = childrenByRoot.get(rootKey) ?? [];
-      for (const child of children) {
-        if (!existing.some(item => item.id === child.id)) existing.push(child);
-      }
-      childrenByRoot.set(rootKey, existing);
-    }
-    mergeEntries.push({
-      specKey: sk,
-      computerId: src.computerId,
-      profileId: src.profileId,
-      sessions: grouped.roots,
-      hasMore: paging?.hasMore ?? false,
-      nextCursor: paging?.nextCursor ?? null,
-    });
-  }
+  const { mergeEntries, childrenByRoot, allFrontiersKnown } = buildBoardLabelColumnMergeEntries({
+    sourcePlans,
+    scope,
+    collapsed,
+    columnBucketId: column.bucketId,
+    activeFailed,
+    headStatusBySource,
+    rowsBySource,
+    pagingBySource,
+    offlineSourcesSeen,
+  });
+  if (!allFrontiersKnown) isLoading = true;
 
   const { sessions: roots, nextTarget } = mergeBoardOrderedEntries({
     entries: mergeEntries,
@@ -416,23 +408,26 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     sortFacet: sortContext.sortFacet,
     boardSort,
   });
-  const totalCount = resolveBoardLabelColumnPaneTotalCount({
-    columnBucketId: column.bucketId,
-    columnCount: column.count,
-    plans: sourcePlans.map(plan => ({
-      sk: plan.sk,
-      srcStatus: plan.src.status,
-      emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
-      impossible: plan.compiled.impossible,
-      localBucketId: plan.localBucketId,
-    })),
-    unavailableSources,
-    activeFailed,
-    pagingBySource,
-    headStatusBySource,
-    hasTotal,
-    summedTotal,
-  });
+  const totalCount =
+    allFrontiersKnown || column.count !== undefined
+      ? resolveBoardLabelColumnPaneTotalCount({
+          columnBucketId: column.bucketId,
+          columnCount: column.count,
+          plans: sourcePlans.map(plan => ({
+            sk: plan.sk,
+            srcStatus: plan.src.status,
+            emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
+            impossible: plan.compiled.impossible,
+            localBucketId: plan.localBucketId,
+          })),
+          unavailableSources,
+          activeFailed,
+          pagingBySource,
+          headStatusBySource,
+          hasTotal,
+          summedTotal,
+        })
+      : undefined;
   const isError =
     deniedSources.length > 0 || failedFirstSources.length > 0 || failedMoreSources.length > 0;
   const canRetry = retryTargets.length > 0;

@@ -1,4 +1,4 @@
-import { hashKey } from "@tanstack/react-query";
+import { hashKey, type Query } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
@@ -12,6 +12,8 @@ export interface LabeledCatalogGateEntry {
   retrying: boolean;
   /** True when page 1 / head itself errored or failed validation; false for continuation-only failures. */
   fromHead: boolean;
+  /** True while a `409 session_label_stale` continuation is automatically restarting from page 1. */
+  staleRestart?: boolean;
 }
 
 /**
@@ -28,6 +30,35 @@ export const LABELED_CATALOG_GATED_QUERY_OPTIONS = {
   refetchInterval: false,
 } as const;
 
+const DEFAULT_GATED_ERROR = new Error("Labeled session catalog unavailable");
+
+export function purgeLabeledCatalogQueryData(
+  query: Query<unknown, Error, unknown, readonly unknown[]>,
+  preserveError?: Error
+): void {
+  const effectiveError =
+    preserveError ?? (query.state.error instanceof Error ? query.state.error : DEFAULT_GATED_ERROR);
+  const needsPurge =
+    query.state.data !== undefined ||
+    query.state.dataUpdatedAt !== 0 ||
+    query.state.isInvalidated !== false ||
+    query.state.status !== "error" ||
+    query.state.error !== effectiveError;
+  if (!needsPurge) return;
+  query.setState({
+    data: undefined,
+    dataUpdatedAt: 0,
+    isInvalidated: false,
+    status: "error",
+    error: effectiveError,
+    errorUpdatedAt: query.state.errorUpdatedAt || Date.now(),
+  });
+}
+
+export function defaultLabeledCatalogGateError(): Error {
+  return DEFAULT_GATED_ERROR;
+}
+
 export function isLabeledCatalogDeniedError(error: unknown): boolean {
   if (error instanceof SessionApiError) {
     return error.status === 403 || error.code === "session_label_forbidden";
@@ -42,6 +73,27 @@ export function isLabeledCatalogDeniedError(error: unknown): boolean {
     if (code === "session_label_forbidden" || code === "forbidden") return true;
     const labelCode = Reflect.get(error, "labelCode");
     return labelCode === "session_label_forbidden";
+  }
+  return false;
+}
+
+/**
+ * Returns `true` for HTTP 409 `session_label_stale` (without requiring `current_revision`),
+ * signaling that a stale continuation chain must drop its tail and restart from page 1 (`#435`/`#437`).
+ */
+export function isLabeledCatalogStaleError(error: unknown): boolean {
+  if (error instanceof SessionApiError) {
+    return error.status === 409 && error.code === "session_label_stale";
+  }
+  if (error instanceof SessionLabelApiError) {
+    return error.status === 409 && error.labelCode === "session_label_stale";
+  }
+  if (typeof error === "object" && error !== null) {
+    const status = Reflect.get(error, "status");
+    if (status !== 409) return false;
+    const code = Reflect.get(error, "code");
+    const labelCode = Reflect.get(error, "labelCode");
+    return code === "session_label_stale" || labelCode === "session_label_stale";
   }
   return false;
 }
@@ -105,7 +157,7 @@ function canonicalDenialSelectorHash(
   if (hasExplicitLabelSelector(filters)) {
     delete rest.label_sort_group;
   }
-  return hashKey(["denial-selector", computerId, workspaceSegment, rest]);
+  return hashKey(["denial-selector", computerId, workspaceSegment, filters.limit === 1, rest]);
 }
 
 export function classifyLabeledCatalogKey(

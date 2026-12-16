@@ -1,4 +1,3 @@
-import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
 import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 
@@ -17,16 +16,19 @@ import {
   emptyBoardLabelPagingState,
   isLabelConstrainedBoardFilters,
   mergeBoardOrderedEntries,
-  reconcileBoardLabelPagingFailures,
   type BoardLabelPagingState,
   type BoardSpecFailureState,
 } from "../lib/session-board-label-query";
 import {
   boardHeadGateQueryOptions,
   filterGatedBoardContinuationSlots,
-  mergeBoardGateStoreFailures,
   retryGatedBoardLabelHead,
 } from "../lib/session-board-label-retry";
+import {
+  collectTogetherColumnEntries,
+  hasLoadingBoardLabelCatalog,
+  reconcileBoardPagingAndChains,
+} from "../lib/session-board-frontier";
 import {
   buildTogetherColumnSlots,
   resolveBoardLabelSortContext,
@@ -46,7 +48,7 @@ import {
 } from "../lib/session-catalog-options";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import type { SessionListSort } from "../lib/session-list-preferences";
-import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
+import { mergeTogetherFlatRows } from "../lib/session-list-together";
 import { mergeTogetherLabelRows } from "../lib/session-list-together-labels";
 import type { LabelSourcesLookup } from "../lib/session-labels-query-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
@@ -81,6 +83,7 @@ function buildTogetherColumnView(input: {
   bucket?: BoardStatusLaneBucket;
   onLoadMore: (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => void;
   activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
+  restartingKeys?: ReadonlySet<string>;
   onRetryLabelSpec: (
     bucketKey: string,
     computerId: ComputerId,
@@ -103,6 +106,7 @@ function buildTogetherColumnView(input: {
     bucket,
     onLoadMore,
     activeFailed,
+    restartingKeys,
     onRetryLabelSpec,
     computerBySessionId,
   } = input;
@@ -120,16 +124,32 @@ function buildTogetherColumnView(input: {
     if (queries[index]) colQueries.push(queries[index]!);
   }
   const colFailed: Record<string, BoardSpecFailureState> = {};
+  const colRestarting = new Set<string>();
   const prefix = `${column.id}:`;
   for (const [key, value] of Object.entries(activeFailed)) {
     if (key.startsWith(prefix)) colFailed[key.slice(prefix.length)] = value;
   }
-  const summary = summarizeMultiQuerySlots(colSlots, colQueries, colFailed);
+  if (restartingKeys) {
+    for (const key of restartingKeys) {
+      if (key.startsWith(prefix)) colRestarting.add(key.slice(prefix.length));
+    }
+  }
+  const summary = summarizeMultiQuerySlots(colSlots, colQueries, colFailed, colRestarting);
 
-  let count = 0;
-  let hasCount = false;
   const labelConstrained = hasBoardLabelConstraints(labelView, bucket);
-  const entries: TogetherFlatPageEntry[] = [];
+  const collected = collectTogetherColumnEntries({
+    columnId: column.id,
+    labelConstrained,
+    answered,
+    firstSlotsByComputer,
+    firstSlotsBySpec,
+    colFailed,
+    summary,
+    queryClient,
+  });
+  const { entries } = collected;
+  let count = collected.count;
+  let hasCount = collected.hasCount;
   if (labelConstrained) {
     const resolvedTotals = resolveScopedBoardTotal({
       summary,
@@ -140,62 +160,11 @@ function buildTogetherColumnView(input: {
     });
     count = resolvedTotals.total;
     hasCount = resolvedTotals.hasTotal;
-    for (const [specKey, slot] of firstSlotsBySpec) {
-      const source = slot.source;
-      if (source.read === "offline") {
-        const cached =
-          slot.catalogRevision !== ""
-            ? readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters)
-            : [];
-        entries.push({
-          sourceKey: specKey,
-          profileId: slot.profileId,
-          source,
-          sessions: cached,
-          hasMore: false,
-          nextCursor: null,
-        });
-        continue;
-      }
-      const bucketRows = summary.sessionsBySpec.get(specKey) ?? [];
-      const last = summary.lastPageBySpec.get(specKey);
-      entries.push({
-        sourceKey: specKey,
-        profileId: slot.profileId,
-        source,
-        sessions: bucketRows,
-        hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
-        nextCursor: last?.page.next_cursor ?? null,
-      });
-    }
-  } else {
-    for (const source of answered) {
-      const slot = firstSlotsByComputer.get(source.key);
-      if (!slot) continue;
-      const facetCount = source.facets?.facets.board?.[column.id];
-      if (facetCount !== undefined) {
-        hasCount = true;
-        count += facetCount;
-      }
-      if (source.read === "offline") {
-        const cached =
-          slot.catalogRevision !== ""
-            ? readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters)
-            : [];
-        entries.push({ source, sessions: cached, hasMore: false, nextCursor: null });
-        continue;
-      }
-      const bucket = summary.sessionsBySource.get(source.key) ?? [];
-      const last = summary.lastPageBySource.get(source.key);
-      entries.push({
-        source,
-        sessions: bucket,
-        hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
-        nextCursor: last?.page.next_cursor ?? null,
-      });
-    }
   }
 
+  const frontiersKnown =
+    summary.allFrontiersKnown &&
+    (!labelConstrained || !hasLoadingBoardLabelCatalog(answered, localLens, labelSources));
   recordBoardColumnProvenance(entries, computerBySessionId);
   const labelSorted =
     labelView?.sortGroup !== null &&
@@ -204,12 +173,18 @@ function buildTogetherColumnView(input: {
   let sessions: SessionBoardPayload[];
   let nextKey: string | null;
   let nextCursor: string | null;
-  if (labelSorted) {
+  if (!frontiersKnown) {
+    sessions = [];
+    nextKey = null;
+    nextCursor = null;
+    hasCount = false;
+  } else if (labelSorted) {
     const merged = mergeBoardOrderedEntries({
       entries: collectLabelSortedBoardEntries({
         slots: colSlots,
         sessionsBySpec: summary.sessionsBySpec,
         lastPageBySpec: summary.lastPageBySpec,
+        pendingHeadSpecs: summary.pendingHeadSpecs,
         queryClient,
       }),
       sortGroup: labelView.sortGroup,
@@ -235,7 +210,7 @@ function buildTogetherColumnView(input: {
     id: column.id,
     label: column.label,
     sessions,
-    loading: summary.initialLoading && sessions.length === 0,
+    loading: (summary.initialLoading || !frontiersKnown) && sessions.length === 0,
     failure,
     retrying: failure !== null && summary.fetching,
     fetching: summary.fetching,
@@ -358,17 +333,12 @@ export function useTogetherBoardColumns(options: {
       filters: slot.filters,
       active: enabled && eligible,
       paused: !enabled && eligible,
+      offline: slot.source.read === "offline" && !slot.emptyRemoteMatch && scope !== null,
       labelConstrained: isLabelConstrainedBoardFilters(slot.filters),
     };
   });
-  const headEntries = slotEntries.filter(entry => entry.cursor === undefined);
-  const { gatedKeys } = mergeBoardGateStoreFailures({
-    localFailed: activePaging.failed,
-    gateStore,
-    heads: headEntries,
-  });
-  const reconciled = reconcileBoardLabelPagingFailures({
-    slots: slotEntries,
+  const paging = reconcileBoardPagingAndChains({
+    slotEntries,
     queries: queries.map(q => ({
       data: q.data,
       isError: q.isError,
@@ -377,16 +347,12 @@ export function useTogetherBoardColumns(options: {
     })),
     previousFailed: activePaging.failed,
     previousCursors: activeCursors,
-    gatedKeys,
-  });
-  if (reconciled.changed && pagingState.resetKey === resetKey) {
-    setPagingState({ resetKey, cursors: reconciled.cursors, failed: reconciled.failed });
-  }
-  const effectiveFailed = mergeBoardGateStoreFailures({
-    localFailed: reconciled.failed,
     gateStore,
-    heads: headEntries,
-  }).failed;
+  });
+  if (paging.changed && pagingState.resetKey === resetKey) {
+    setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });
+  }
+  const { headEntries, effectiveFailed, restartingKeys } = paging;
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
@@ -394,6 +360,10 @@ export function useTogetherBoardColumns(options: {
     gatedHeads:
       queryClient && enabled && scope !== null
         ? buildGatedBoardHeads(headEntries, effectiveFailed)
+        : [],
+    restartingHeads:
+      queryClient && enabled && scope !== null
+        ? buildGatedBoardHeads(headEntries, restartingKeys)
         : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
@@ -460,6 +430,7 @@ export function useTogetherBoardColumns(options: {
       bucket,
       onLoadMore,
       activeFailed: effectiveFailed,
+      restartingKeys,
       onRetryLabelSpec,
       computerBySessionId,
     })
