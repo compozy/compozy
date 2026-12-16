@@ -21,6 +21,7 @@ import {
 } from "@/systems/profiles";
 import { workspacesListOptions, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
+import { sessionKeys } from "./query-keys";
 import { sessionFacetsOptions } from "./session-catalog-options";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import { computerReadFilters } from "./session-list-filter";
@@ -355,6 +356,36 @@ export function enabledComputerViews(registry: ReturnType<typeof useComputers>):
   return registry.computerViews.filter(computer => ids.has(computer.id));
 }
 
+/**
+ * Evicts cached non-facet session row/page queries belonging to profiles denied by the API (403),
+ * leaving healthy sibling profiles and the settled 403 facet query untouched.
+ */
+export function evictDeniedProfileSessionRows(
+  queryClient: QueryClient,
+  deniedRowTargets: string
+): void {
+  for (const line of deniedRowTargets.split("\n")) {
+    const [cid, profileId] = line.split("\u0000");
+    if (!cid) continue;
+    const prefix = sessionKeys.forComputer(cid).all;
+    queryClient.removeQueries({
+      queryKey: prefix,
+      predicate: query => {
+        const key = query.queryKey;
+        if (key.includes("facets") || key.includes("labels")) return false;
+        if (!profileId) return true;
+        return key.some(
+          part =>
+            part !== null &&
+            typeof part === "object" &&
+            (Reflect.get(part, "profile") === profileId ||
+              Reflect.get(part, "all_profiles") === true)
+        );
+      },
+    });
+  }
+}
+
 export function sourceWorkspaces(
   options: { scope: DataScope | null; workspaces?: readonly WorkspacePayload[] },
   queryClient: QueryClient,
@@ -369,4 +400,69 @@ export function sourceWorkspaces(
       ? workspaces.find(workspace => workspace.id === scope.workspaceId)
       : undefined;
   return { workspaces, focusedRepoKey: project?.repository_key?.trim() || null };
+}
+
+type FacetCounts = SessionCatalogFacetsPayload["facets"];
+
+const FACET_SCALARS = [
+  "all",
+  "working",
+  "needs_you",
+  "idle",
+  "finished",
+  "terminal_approvals",
+  "instances_needing_attention",
+] as const;
+const BOARD_SCALARS = ["needs_you", "working", "waiting", "in_review", "done"] as const;
+
+function emptyFacetCounts(): FacetCounts {
+  return {
+    all: 0,
+    working: 0,
+    needs_you: 0,
+    idle: 0,
+    finished: 0,
+    terminal_approvals: 0,
+    instances_needing_attention: 0,
+    board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+  };
+}
+
+function addFacetCounts(target: FacetCounts, next: FacetCounts) {
+  for (const key of FACET_SCALARS) target[key] += next[key];
+  for (const key of BOARD_SCALARS) target.board[key] += next.board[key];
+}
+
+export function emptyFacetsPayload(): SessionCatalogFacetsPayload {
+  return { facets: emptyFacetCounts(), by_workspace: [], by_profile: [], later: 0 };
+}
+
+export function mergeFacets(
+  payloads: readonly SessionCatalogFacetsPayload[]
+): SessionCatalogFacetsPayload {
+  if (payloads.length === 0) return emptyFacetsPayload();
+  if (payloads.length === 1) return payloads[0]!;
+  const merged = emptyFacetsPayload();
+  const byWorkspace = new Map<string, FacetCounts>();
+  const byProfile = new Map<string, FacetCounts>();
+  for (const item of payloads) {
+    addFacetCounts(merged.facets, item.facets);
+    merged.later = (merged.later ?? 0) + (item.later ?? 0);
+    for (const row of item.by_workspace ?? []) {
+      const existing = byWorkspace.get(row.workspace_id) ?? emptyFacetCounts();
+      addFacetCounts(existing, row.facets);
+      byWorkspace.set(row.workspace_id, existing);
+    }
+    for (const row of item.by_profile ?? []) {
+      const existing = byProfile.get(row.profile_id) ?? emptyFacetCounts();
+      addFacetCounts(existing, row.facets);
+      byProfile.set(row.profile_id, existing);
+    }
+  }
+  merged.by_workspace = [...byWorkspace].map(([workspace_id, facets]) => ({
+    workspace_id,
+    facets,
+  }));
+  merged.by_profile = [...byProfile].map(([profile_id, facets]) => ({ profile_id, facets }));
+  return merged;
 }

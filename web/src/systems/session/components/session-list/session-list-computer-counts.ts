@@ -1,9 +1,17 @@
+import { normalizeComputerId } from "@/lib/computer-scope";
+
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
+import type {
+  LabelFacetDeniedEntry,
+  LabelFacetFailureEntry,
+  MultiComputerLabelFacetsResult,
+} from "../../hooks/use-multi-computer-label-facets";
 import type { useSessionListComputers } from "../../hooks/use-session-list-computers";
 import type {
   SessionListTotals as Totals,
   SessionListViewModel,
 } from "../../hooks/use-session-list-view";
+import { hasActiveLabelFilters } from "../../lib/session-labels-view-state";
 
 /** The footer totals and the Later count of a list that shows one or several computers. */
 function aggregateSourcesTotals(
@@ -44,17 +52,98 @@ export function listComputerCounts(
   multi: ReturnType<typeof useSessionListComputers> | null,
   scoped: ComputerSessionsSource | null
 ) {
+  const hasLabelFilters = view.labelView !== undefined && hasActiveLabelFilters(view.labelView);
+
   if (multi?.multiComputerVisible) {
     const { sources } = multi.computerSources;
+    const totals = aggregateSourcesTotals(sources, view.shelf);
+    const later = aggregateLaterCount(sources);
+    // When label filters are active, never fall back to unfiltered local totals or Later count.
     return {
-      effectiveTotals: aggregateSourcesTotals(sources, view.shelf) ?? view.totals,
-      effectiveLaterCount: aggregateLaterCount(sources) ?? view.laterCount,
+      effectiveTotals: hasLabelFilters ? totals : (totals ?? view.totals),
+      effectiveLaterCount: hasLabelFilters ? (later ?? 0) : (later ?? view.laterCount),
+    };
+  }
+  if (scoped) {
+    const totals = aggregateSourcesTotals([scoped], view.shelf);
+    const later = aggregateLaterCount([scoped]);
+    return {
+      effectiveTotals: totals,
+      effectiveLaterCount: hasLabelFilters ? (later ?? 0) : (later ?? scoped.laterCount),
     };
   }
   return {
-    effectiveTotals: scoped ? aggregateSourcesTotals([scoped], view.shelf) : view.totals,
-    effectiveLaterCount: scoped?.laterCount ?? view.laterCount,
+    effectiveTotals: view.totals,
+    // `useSessionListLaterCount` reads Later without label predicates; suppress unfiltered badge when filtering by label.
+    effectiveLaterCount: hasLabelFilters ? 0 : view.laterCount,
   };
+}
+
+/**
+ * Resolves the `Not counted` attribution names for the active footer scope:
+ * - All computers: every uncounted computer or profile.
+ * - Scoped remote peer: only entries belonging to that peer (including partial profile gaps).
+ */
+export function scopedUncountedNames(
+  multi: ReturnType<typeof useSessionListComputers> | null,
+  scoped: ComputerSessionsSource | null
+): readonly string[] | undefined {
+  if (!multi) return undefined;
+  const computerSources = multi.computerSources as Partial<MultiComputerLabelFacetsResult> &
+    ReturnType<typeof useSessionListComputers>["computerSources"];
+  if (multi.multiComputerVisible) {
+    return computerSources.uncountedNames;
+  }
+  if (!scoped) return undefined;
+  const targetId = normalizeComputerId(scoped.key);
+  const names = new Set<string>();
+  const prefix = `${scoped.name} (`;
+  for (const name of computerSources.uncountedNames) {
+    if (name === scoped.name || name.startsWith(prefix)) names.add(name);
+  }
+  for (const item of computerSources.failedLabelFacets ?? []) {
+    if (normalizeComputerId(item.computerId) === targetId) names.add(item.name);
+  }
+  for (const item of computerSources.deniedLabelFacets ?? []) {
+    if (normalizeComputerId(item.computerId) === targetId) names.add(item.name);
+  }
+  return names.size > 0 ? [...names] : undefined;
+}
+
+/**
+ * Selects facet-specific failure/denial notices for the active scope, omitting any `(computer, profile)`
+ * source whose label catalog is already non-`"ok"` (already rendered by `SessionLabelSourceNotices`).
+ */
+export function selectFacetStatusNotices(
+  multi: ReturnType<typeof useSessionListComputers> | null,
+  scoped: ComputerSessionsSource | null
+): {
+  failed: readonly LabelFacetFailureEntry[];
+  denied: readonly LabelFacetDeniedEntry[];
+} {
+  if (!multi || (!multi.multiComputerVisible && !scoped)) {
+    return { failed: [], denied: [] };
+  }
+  const computerSources = multi.computerSources as Partial<MultiComputerLabelFacetsResult>;
+  const targetId = !multi.multiComputerVisible && scoped ? normalizeComputerId(scoped.key) : null;
+  const bySourceKey = multi.multiLabelSources?.bySourceKey;
+
+  const isCatalogAlreadyNotOk = (sourceKey: string): boolean => {
+    const catalog = bySourceKey?.get(sourceKey);
+    return catalog !== undefined && catalog.status !== "ok";
+  };
+
+  const failed = (computerSources.failedLabelFacets ?? []).filter(
+    item =>
+      (targetId === null || normalizeComputerId(item.computerId) === targetId) &&
+      !isCatalogAlreadyNotOk(item.sourceKey)
+  );
+  const denied = (computerSources.deniedLabelFacets ?? []).filter(
+    item =>
+      (targetId === null || normalizeComputerId(item.computerId) === targetId) &&
+      !isCatalogAlreadyNotOk(item.sourceKey)
+  );
+  return { failed, denied };
 }
 
 /**
