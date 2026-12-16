@@ -382,4 +382,110 @@ describe("UnlabeledCatalogDenialStore", () => {
     unsubList();
     client.clear();
   });
+
+  it("Should exclude every previously denied facet hash when two 403s occur in a row so recovery refetches only the healthy sibling facet (#610)", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getUnlabeledCatalogDenialStore(client)!;
+    const defaultFacetOpts = {
+      ...sessionFacetsOptions(
+        { all_workspaces: true, profile: "default", unlabeled: true, label_view: "threads" },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+      refetchInterval: false as const,
+    };
+    const workFacetOpts = {
+      ...sessionFacetsOptions(
+        { all_workspaces: true, profile: "work", unlabeled: true, label_view: "threads" },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+      refetchInterval: false as const,
+    };
+    const personalFacetOpts = {
+      ...sessionFacetsOptions(
+        { all_workspaces: true, profile: "personal", unlabeled: true, label_view: "threads" },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+      refetchInterval: false as const,
+    };
+    const siblingPageOpts = {
+      ...sessionCatalogPageQueryOptions(
+        { all_workspaces: true, profile: "default", sort: "created" },
+        undefined,
+        "cmp_peer"
+      ),
+      staleTime: 0,
+    };
+    const facetPayload = (all: number) => ({
+      facets: { all, working: 0, needs_you: 0, idle: all, total: all, waiting: 0, done: all },
+      later: 0,
+    });
+
+    let defaultFetches = 0;
+    let workFetches = 0;
+    let personalFetches = 0;
+    let pageFetches = 0;
+    vi.mocked(fetchSessionFacets).mockImplementation(async filters => {
+      if (filters?.profile === "work") {
+        workFetches += 1;
+        throw new SessionApiError("Work denied", 403, undefined, { code: "remote_scope_denied" });
+      }
+      if (filters?.profile === "personal") {
+        personalFetches += 1;
+        throw new SessionApiError("Personal denied", 403, undefined, {
+          code: "remote_scope_denied",
+        });
+      }
+      defaultFetches += 1;
+      return facetPayload(3) as never;
+    });
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async () => {
+      pageFetches += 1;
+      return makePage(`peer-page-${pageFetches}`);
+    });
+
+    // 1. Mount healthy default facet first, then sequentially deny work and personal facets.
+    const unsubDefault = new QueryObserver(client, defaultFacetOpts).subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(defaultFetches).toBe(1);
+      expect(client.getQueryState(defaultFacetOpts.queryKey)?.status).toBe("success");
+    });
+
+    const unsubWork = new QueryObserver(client, workFacetOpts).subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(workFetches).toBe(1);
+      expect(client.getQueryState(workFacetOpts.queryKey)?.status).toBe("error");
+      expect(store.isDenied("cmp_peer")).toBe(true);
+    });
+
+    const unsubPersonal = new QueryObserver(client, personalFacetOpts).subscribe(() => undefined);
+    await vi.waitFor(() => {
+      expect(personalFetches).toBe(1);
+      expect(client.getQueryState(personalFacetOpts.queryKey)?.status).toBe("error");
+    });
+
+    // 2. Post-denial 200 from a sibling page releases ONLY the synthetically purged default facet.
+    //    Neither work nor personal (both real 403 sources) may be re-invalidated or refetched.
+    await client.fetchQuery(siblingPageOpts);
+    await vi.waitFor(() => {
+      expect(store.isDenied("cmp_peer")).toBe(false);
+      expect(defaultFetches).toBe(2);
+    });
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+
+    expect(store.isDenied("cmp_peer")).toBe(false);
+    expect(defaultFetches).toBe(2);
+    expect(workFetches).toBe(1);
+    expect(personalFetches).toBe(1);
+    expect(pageFetches).toBe(1);
+
+    unsubDefault();
+    unsubWork();
+    unsubPersonal();
+    client.clear();
+  });
 });

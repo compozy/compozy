@@ -29,7 +29,10 @@ import {
   matchRemoteWorkspaceIds,
 } from "./session-list-computer-filter";
 import { hasCachedRowsForComputer } from "./session-offline-catalog";
-import { isUnlabeledCatalogDenied } from "./session-unlabeled-catalog-denial";
+import {
+  canProbeUnlabeledCatalogRecovery,
+  isUnlabeledCatalogDenied,
+} from "./session-unlabeled-catalog-denial";
 export {
   evictDeniedProfileSessionRows,
   guardDeniedProfileSessionRows,
@@ -168,7 +171,8 @@ export function buildRemoteDenialRecoveryQuerySpec(input: {
   const probeEnabled =
     canQuery &&
     !isRemoteSessionScopeDenied(input.computer, input.facetsError) &&
-    isUnlabeledCatalogDenied(input.queryClient, input.computer.id);
+    isUnlabeledCatalogDenied(input.queryClient, input.computer.id) &&
+    canProbeUnlabeledCatalogRecovery(input.queryClient, input.computer.id);
   return {
     ...sessionCatalogPageQueryOptions({ ...remoteFilters, limit: 1 }, undefined, input.computer.id),
     enabled: probeEnabled,
