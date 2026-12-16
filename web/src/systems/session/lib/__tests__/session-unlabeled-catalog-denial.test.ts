@@ -6,14 +6,20 @@
 //      are dropped even if they arrive after recovery.
 //   3. Plain 200 -> 503 transient errors keep cached data untouched and never trigger denial.
 // Owning layer: lib (systems/session/lib)
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
-import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
+import {
+  fetchSessionCatalogPage,
+  fetchSessionFacets,
+  fetchSessions,
+} from "../../adapters/session-catalog-api";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionCatalogPageResponse } from "../../types";
+import { sessionsListOptions } from "../query-options";
 import { sessionCatalogPageQueryOptions, sessionFacetsOptions } from "../session-catalog-options";
+import { guardDeniedProfileSessionRows } from "../session-denied-list-row-cache";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import {
   getUnlabeledCatalogDenialStore,
@@ -23,6 +29,7 @@ import {
 vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
   fetchSessionFacets: vi.fn(),
+  fetchSessions: vi.fn(),
 }));
 
 function makePage(id: string): SessionCatalogPageResponse {
@@ -50,6 +57,7 @@ describe("UnlabeledCatalogDenialStore", () => {
   beforeEach(() => {
     vi.mocked(fetchSessionCatalogPage).mockReset();
     vi.mocked(fetchSessionFacets).mockReset();
+    vi.mocked(fetchSessions).mockReset();
   });
 
   it("Should preserve cached data on plain 200 -> 503, purge and stay denied on 200 -> 403 -> 503 and offline, and drop late pre-403 200s", async () => {
@@ -295,6 +303,83 @@ describe("UnlabeledCatalogDenialStore", () => {
     unsubDefault();
     unsubWork();
     unsubPage();
+    client.clear();
+  });
+
+  it("Should purge an active remote sessionsListOptions list() query in place on computer-wide denial with zero fetch loop (#596)", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getUnlabeledCatalogDenialStore(client)!;
+    const remoteListOpts = {
+      ...sessionsListOptions(
+        { workspace_id: "ws-remote", worktree: "wt-1", all_profiles: true },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+    };
+    const workFacetOpts = {
+      ...sessionFacetsOptions(
+        { all_workspaces: true, profile: "work", unlabeled: true, label_view: "threads" },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+      refetchInterval: false as const,
+    };
+
+    let listFetches = 0;
+    let workFacetFetches = 0;
+    vi.mocked(fetchSessions).mockImplementation(async () => {
+      listFetches += 1;
+      const page = makePage(`peer-worktree-${listFetches}`);
+      return { ...page, page: { ...page.page, total: 1 } };
+    });
+    vi.mocked(fetchSessionFacets).mockImplementation(async () => {
+      workFacetFetches += 1;
+      throw new SessionApiError("Scope denied", 403, undefined, { code: "remote_scope_denied" });
+    });
+
+    const listObserver = new InfiniteQueryObserver(client, remoteListOpts);
+    const unsubList = listObserver.subscribe(() => undefined);
+
+    await vi.waitFor(() => {
+      expect(listFetches).toBe(1);
+      expect(listObserver.getCurrentResult().data?.pages[0]?.sessions.map(s => s.id)).toEqual([
+        "peer-worktree-1",
+      ]);
+    });
+
+    const stopGuard = guardDeniedProfileSessionRows(client, "cmp_peer\u0000default\u0000computer");
+    const unsubWork = new QueryObserver(client, workFacetOpts).subscribe(() => undefined);
+
+    await vi.waitFor(() => {
+      expect(workFacetFetches).toBe(1);
+      expect(store.isDenied("cmp_peer")).toBe(true);
+      expect(listObserver.getCurrentResult().data).toBeUndefined();
+      expect(listObserver.getCurrentResult().status).toBe("error");
+    });
+
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+
+    // Active remote list() stays purged in place with zero cached rows and zero refetch loop.
+    expect(listFetches).toBe(1);
+    expect(workFacetFetches).toBe(1);
+    expect(listObserver.getCurrentResult().data).toBeUndefined();
+
+    // Post-denial authorized 200 on the active remote list() clears computer denial cleanly.
+    await listObserver.refetch();
+    await vi.waitFor(() => {
+      expect(store.isDenied("cmp_peer")).toBe(false);
+      expect(listObserver.getCurrentResult().data?.pages[0]?.sessions.map(s => s.id)).toEqual([
+        "peer-worktree-2",
+      ]);
+    });
+    expect(listFetches).toBe(2);
+    expect(workFacetFetches).toBe(1);
+
+    stopGuard();
+    unsubWork();
+    unsubList();
     client.clear();
   });
 });
