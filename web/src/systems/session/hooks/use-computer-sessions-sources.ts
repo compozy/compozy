@@ -120,6 +120,8 @@ export function useComputerSessionsSources(options: {
   includeResidents?: boolean;
   workspaces?: readonly WorkspacePayload[];
   enabled?: boolean;
+  /** Suppresses the unfiltered `all_profiles` parent denial probe while a label filter is active (`#669`). */
+  hasLabelFilter?: boolean;
 }): ComputerSessionsSourcesResult {
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
@@ -195,6 +197,7 @@ export function useComputerSessionsSources(options: {
           enabled,
           facetsError: remoteFacetsQueries[index]?.error,
           queryClient,
+          hasLabelFilter: options.hasLabelFilter,
         })
       ),
     },

@@ -166,10 +166,12 @@ export function buildRemoteDenialRecoveryQuerySpec(input: {
   enabled: boolean;
   facetsError?: unknown;
   queryClient: QueryClient;
+  hasLabelFilter?: boolean;
 }) {
   const { remoteFilters, canQuery } = resolveRemotePopulationQuery(input);
   const probeEnabled =
     canQuery &&
+    !input.hasLabelFilter &&
     !isRemoteSessionScopeDenied(input.computer, input.facetsError) &&
     isUnlabeledCatalogDenied(input.queryClient, input.computer.id) &&
     canProbeUnlabeledCatalogRecovery(input.queryClient, input.computer.id);

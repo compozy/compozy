@@ -25,6 +25,7 @@ import { SessionsBoardComputerBandView } from "../../components/session-board/se
 import { SessionsBoardSwimlane } from "../../components/session-board/sessions-board-swimlane";
 import { buildBoardLabelLaneRead, gatedBoardColumns } from "../../lib/session-board-label-status";
 import { sessionKeys } from "../../lib/query-keys";
+import { isSessionBoardQueryKey } from "../../lib/session-catalog-options";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
 import type { SessionLabelRef, SessionLabelViewState } from "../../lib/session-labels-types";
 import type { SessionListGroupBy, SessionListSort } from "../../lib/session-list-preferences";
@@ -2735,6 +2736,26 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       }
     };
 
+    const isPeerWorkingBoardQuery = (queryKey: readonly unknown[]) => {
+      if (!isSessionBoardQueryKey(queryKey) || queryKey[1] !== peerId) return false;
+      const filters = queryKey[6];
+      if (typeof filters !== "object" || filters === null) return false;
+      const col = Reflect.get(filters, "board_column");
+      return Array.isArray(col) ? col.includes("working") : col === "working";
+    };
+    const hasCachedWorkingQuery = () =>
+      qc
+        .getQueryCache()
+        .getAll()
+        .some(query => isPeerWorkingBoardQuery(query.queryKey));
+    let workingQueryAdded = 0;
+    let workingQueryRemoved = 0;
+    const unsubscribeWorkingWatch = qc.getQueryCache().subscribe(event => {
+      if (!isPeerWorkingBoardQuery(event.query.queryKey)) return;
+      if (event.type === "added") workingQueryAdded += 1;
+      if (event.type === "removed") workingQueryRemoved += 1;
+    });
+
     try {
       let rendered!: ReturnType<typeof render>;
       await act(async () => {
@@ -2748,24 +2769,17 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       });
 
       // Flush initial render: Working hits 403, Band unmounts columns, #615 eviction removes inactive
-      // Working query, probe returns 200 -> Working re-403s -> 15s cooldown stops any further loop.
+      // Working board query, probe returns 200 -> Working re-403s -> 15s cooldown stops any further loop.
       await flushAsync(50);
       expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
         "Access to sessions on Studio was denied."
       );
       expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
-      const hasCachedWorkingQuery = () =>
-        qc
-          .getQueryCache()
-          .getAll()
-          .some(query => {
-            if (query.queryKey[1] !== peerId || query.queryKey[5] !== "page") return false;
-            const filters = query.queryKey[6];
-            if (typeof filters !== "object" || filters === null) return false;
-            const col = Reflect.get(filters, "board_column");
-            return Array.isArray(col) ? col.includes("working") : col === "working";
-          });
+      expect(workingQueryAdded).toBeGreaterThanOrEqual(1);
+      expect(workingQueryRemoved).toBeGreaterThanOrEqual(1);
       expect(hasCachedWorkingQuery()).toBe(false);
+      const workingAddedAfterInit = workingQueryAdded;
+      const workingRemovedAfterInit = workingQueryRemoved;
       const workingAfterInit = workingFetches;
       const probeAfterInit = probeFetches;
       expect(workingAfterInit).toBeGreaterThanOrEqual(1);
@@ -2786,6 +2800,8 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       expect(workingAfterCycle1 - workingAfterInit).toBeGreaterThanOrEqual(1);
       expect(workingAfterCycle1 - workingAfterInit).toBeLessThanOrEqual(2);
       expect(probeAfterCycle1 - probeAfterInit).toBeLessThanOrEqual(2);
+      expect(workingQueryAdded).toBeGreaterThan(workingAddedAfterInit);
+      expect(workingQueryRemoved).toBeGreaterThan(workingRemovedAfterInit);
       expect(hasCachedWorkingQuery()).toBe(false);
       expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
@@ -2797,6 +2813,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       // Now Working returns 200 -> next 15s tick clears denial and restores Studio's Working column & card.
       workingMode = "ok";
       await flushAsync(400);
+      expect(hasCachedWorkingQuery()).toBe(true);
       expect(screen.getByText("Studio Working Recovered")).toBeInTheDocument();
       expect(
         screen.getByTestId(`sessions-board-band-${peerId}-column-count-working`)
@@ -2805,6 +2822,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
 
       rendered.unmount();
     } finally {
+      unsubscribeWorkingWatch();
       vi.useRealTimers();
       fetchSpy.mockRestore();
       qc.clear();

@@ -372,6 +372,7 @@ export function SessionListMultiComputerBody({
               testIdPrefix={testIdPrefix}
               worktreeId={view.worktreeId}
               labelSources={view.labelSources}
+              labelView={view.labelView}
             />
           ))
         ) : view.labelView?.groupBy ? (

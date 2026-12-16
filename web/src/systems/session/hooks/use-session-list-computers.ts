@@ -13,6 +13,7 @@ import {
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
 import { sourceCatalogKey } from "../lib/session-labels-model";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
 import {
   useMultiComputerLabelFacets,
@@ -44,6 +45,7 @@ export function useSessionListComputers(view: SessionListViewModel) {
       view.groupBy === "project" && view.shelf === "active" && !view.groupFilters.q?.trim(),
     includeProfiles: true,
     workspaces: registeredWorkspaces,
+    hasLabelFilter: view.labelView !== undefined && hasActiveLabelFilters(view.labelView),
   });
   const rawLabelSources = useSessionLabelSources({
     multiSources: rawComputerSources.sources,

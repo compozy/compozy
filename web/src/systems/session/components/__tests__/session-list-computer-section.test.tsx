@@ -16,7 +16,12 @@ import {
   LOCAL_COMPUTER,
   makeComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
-import type { DataScope } from "@/systems/workspace";
+import { resetProfileViews, setProfileView } from "@/systems/profiles/stores/profile-view-store";
+import {
+  clearActiveWorkspaceSelection,
+  setActiveWorkspaceId,
+  type DataScope,
+} from "@/systems/workspace";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
 import * as sessionCatalogApi from "../../adapters/session-catalog-api";
@@ -1554,6 +1559,470 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       rendered.unmount();
     } finally {
       vi.useRealTimers();
+      fetchSpy.mockRestore();
+      client.clear();
+    }
+  });
+
+  it("Should translate Separate section search counts and recovery probes per profile under Unlabeled with zero wider all_profiles reads, show header count 1 for 1 unlabeled + 1 labeled ABC root, and fail closed without a valid catalog (#669)", async () => {
+    const peerId = "cmp_peer_669_unlabeled";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const registry = {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "Peer669",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    };
+    client.setQueryData(computersListOptions(true).queryKey, registry);
+
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    const unlabeledRoot: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-abc-unlabeled",
+      name: "ABC unlabeled root",
+      workspace_id: "ws_peer_focus",
+      profile_id: "default",
+      profile_name: "default",
+      label_root_id: "sess-abc-unlabeled",
+      session_labels: [],
+    };
+    const labeledRoot: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-abc-labeled",
+      name: "ABC labeled root",
+      workspace_id: "ws_peer_focus",
+      profile_id: "default",
+      profile_name: "default",
+      label_root_id: "sess-abc-labeled",
+      session_labels: [
+        {
+          id: "lbl-1",
+          name: "Urgent",
+          name_key: "urgent",
+          group_id: "grp-1",
+          color: "red",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+
+    let catalogMode: "ok" | "503" = "ok";
+    let peerSessionsMode: "ok" | "403" = "ok";
+    const peerSessionUrls: URL[] = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      if (url.pathname === "/api/settings/shell") {
+        return jsonResp({
+          config: { sessions: { sort: "created", group_by: "none", computers: "separate" } },
+        });
+      }
+      if (url.pathname === "/api/computers") {
+        return jsonResp(registry);
+      }
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({
+          workspaces: [{ id: "ws_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/workspaces`) {
+        return jsonResp({
+          workspaces: [{ id: "ws_peer_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === `/c/${peerId}/api/profiles`) {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp({ revision: "loc-1", groups: [], labels: [] });
+      }
+      if (url.pathname === `/c/${peerId}/api/session-labels`) {
+        if (catalogMode === "503") {
+          return jsonResp({ error: "Catalog unavailable" }, 503);
+        }
+        return jsonResp({
+          revision: "peer-c1",
+          groups: [{ id: "grp-1", name: "Priority", kind: "single", position: 0 }],
+          labels: [
+            {
+              id: "lbl-1",
+              name: "Urgent",
+              group_id: "grp-1",
+              color: "red",
+              position: 0,
+              archived: false,
+            },
+          ],
+        });
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp({
+          facets: { all: 0, needs_you: 0, working: 0, idle: 0, archived: 0 },
+          later: 0,
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions/facets`) {
+        const isUnlabeled = url.searchParams.get("unlabeled") === "true";
+        const rev = url.searchParams.get("label_catalog_revision");
+        const count = isUnlabeled ? 1 : 2;
+        return jsonResp({
+          facets: { all: count, needs_you: 0, working: count, idle: 0, archived: 0 },
+          later: 0,
+          ...(rev ? { label_catalog_revision: rev, label_view: "threads" } : {}),
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions`) {
+        peerSessionUrls.push(url);
+        if (peerSessionsMode === "403") {
+          return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+        }
+        const isUnlabeled = url.searchParams.get("unlabeled") === "true";
+        const rev = url.searchParams.get("label_catalog_revision");
+        const rows = isUnlabeled ? [unlabeledRoot] : [unlabeledRoot, labeledRoot];
+        return jsonResp({
+          sessions: rows,
+          ancestors: [],
+          page: {
+            has_more: false,
+            limit: 50,
+            total: rows.length,
+            ...(rev ? { unit: "thread" } : {}),
+          },
+          ...(rev ? { label_catalog_revision: rev } : {}),
+        });
+      }
+      return jsonResp({
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, limit: 50, total: 0 },
+      });
+    });
+
+    const localWorkspaces = [
+      {
+        id: "ws_focus",
+        name: "Focus",
+        root_dir: "/tmp/focus",
+        add_dirs: [] as string[],
+        repository_key: "repo:focus",
+        created_at: "2026-12-15T00:00:00Z",
+        updated_at: "2026-12-15T00:00:00Z",
+      },
+    ];
+    const projectScope: DataScope = { kind: "project", workspaceId: "ws_focus" };
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const scopeId = "win-669-unlabeled";
+    const labelViewKey = sessionLabelViewKey("all", "default");
+    setProfileView({ kind: "profile", profile: "default" });
+    setActiveWorkspaceId("ws_focus");
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId,
+      computerScope: "all",
+    });
+    sessionSidebarStore.trigger.labelViewChanged({
+      scopeId,
+      viewKey: labelViewKey,
+      view: unlabeledView,
+    });
+
+    function UnlabeledSearchHarness() {
+      const rawSources = useComputerSessionsSources({
+        scope: projectScope,
+        lens: { profile: "default" },
+        shelf: "active",
+        showAutomation: false,
+        search: "ABC",
+        includeProfiles: true,
+        workspaces: localWorkspaces,
+        hasLabelFilter: true,
+      });
+      const labelSources = useSessionLabelSources({
+        multiSources: rawSources.sources,
+        enabled: rawSources.hasRemoteComputers,
+        labelView: {
+          include: unlabeledView.include,
+          exclude: unlabeledView.exclude,
+          columnGroup: null,
+        },
+      });
+      const effectiveSources = useMultiComputerLabelFacets({
+        computerSources: rawSources,
+        scope: projectScope,
+        localLens: { profile: "default" },
+        shelf: "active",
+        showAutomation: false,
+        filterParams: {},
+        search: "ABC",
+        labelView: unlabeledView,
+        labelSources,
+      });
+      const peer = effectiveSources.sources.find(s => s.key === peerId);
+      if (!peer) return null;
+      return (
+        <SessionListComputerSection
+          collapsedThreads={EMPTY_SET}
+          groupBy="none"
+          labelSources={labelSources}
+          labelView={unlabeledView}
+          onNewSession={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          scope={projectScope}
+          search="ABC"
+          sessionActions={sessionLifecycleActionsFixture()}
+          source={peer}
+          subagentThreads={{ has: () => false }}
+          testIdPrefix="session-sidebar"
+        />
+      );
+    }
+
+    try {
+      // 1. Online Unlabeled + search "ABC": header shows 1 (NOT 2), and every /api/sessions request
+      //    uses concrete per-profile label params with zero all_profiles reads.
+      const rendered = render(
+        <WindowScopeContext value={scopeId}>
+          <QueryClientProvider client={client}>
+            <UnlabeledSearchHarness />
+          </QueryClientProvider>
+        </WindowScopeContext>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          "1"
+        );
+        expect(screen.getByText("ABC unlabeled root")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("ABC labeled root")).not.toBeInTheDocument();
+      expect(peerSessionUrls.length).toBeGreaterThanOrEqual(1);
+      for (const reqUrl of peerSessionUrls) {
+        expect(reqUrl.searchParams.get("all_profiles")).toBeNull();
+        expect(reqUrl.searchParams.get("profile")).toBe("default");
+        expect(reqUrl.searchParams.get("unlabeled")).toBe("true");
+        expect(reqUrl.searchParams.get("label_catalog_revision")).toBe("peer-c1");
+        expect(reqUrl.searchParams.get("q")).toBe("ABC");
+        expect(reqUrl.searchParams.getAll("workspace_ids")).toEqual(["ws_peer_focus"]);
+      }
+
+      // 2. Post-403 denial in the real Unlabeled harness (catalog becomes forbidden while denied):
+      //    neither parent probe nor section probe may issue a wide all_profiles read.
+      peerSessionsMode = "403";
+      const countBeforeDenial = peerSessionUrls.length;
+      act(() => {
+        getUnlabeledCatalogDenialStore(client)?.recordDenied(
+          peerId,
+          new SessionApiError("Scope denied", 403, undefined, { code: "remote_scope_denied" })
+        );
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+          "Access to sessions on Peer669 was denied."
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(peerSessionUrls.slice(countBeforeDenial)).toEqual([]);
+
+      rendered.unmount();
+
+      // 3. Post-403 denial with a valid translated catalog available: the section recovery probe
+      //    MUST use per-profile unlabeled+revision+q+workspace_ids params (zero wide all_profiles probes).
+      const probeClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      getUnlabeledCatalogDenialStore(probeClient)?.recordDenied(
+        peerId,
+        new SessionApiError("Scope denied", 403, undefined, { code: "remote_scope_denied" })
+      );
+      const validPeerCatalog: SessionLabelSourceCatalog = {
+        computerId: peerId,
+        computerName: "Peer669",
+        profileId: "default",
+        profileName: "default",
+        status: "ok",
+        revision: "peer-c1",
+        groups: [
+          { id: "grp-1", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        ],
+        labels: [
+          {
+            id: "lbl-1",
+            name: "Urgent",
+            name_key: "urgent",
+            group_id: "grp-1",
+            color: "red",
+            position: 0,
+            archived: false,
+          },
+        ],
+        archivedLabels: [],
+        archivedLabelsStatus: "idle",
+        canManage: true,
+        error: undefined,
+      };
+      const validLabelSources = {
+        sources: [validPeerCatalog],
+        bySourceKey: new Map([[sourceCatalogKey(peerId, "default"), validPeerCatalog]]),
+        facets: buildSharedLabelFacets([validPeerCatalog]),
+        hasAnySupportedSource: true,
+        allUnsupported: false,
+        isLoading: false,
+        confirmedGroupInvalidation: () => ({ invalid: false }),
+        retrySource: vi.fn(),
+        loadArchivedForSource: vi.fn(),
+      };
+      const validPeerSource = makeSource({
+        key: peerId,
+        name: "Peer669",
+        computer: makeComputerFixture({
+          id: peerId,
+          name: "Peer669",
+          status: "connected",
+          scopes: ["sessions:operate", "settings:write"],
+        }),
+        read: "ok",
+        profilesStatus: "ok",
+        matchedWorkspaceIds: ["ws_peer_focus"],
+      });
+      const countBeforeValidProbe = peerSessionUrls.length;
+      const validProbeRendered = render(
+        <WindowScopeContext value={scopeId}>
+          <QueryClientProvider client={probeClient}>
+            <SessionListComputerSection
+              collapsedThreads={EMPTY_SET}
+              groupBy="none"
+              labelSources={validLabelSources}
+              labelView={unlabeledView}
+              onNewSession={vi.fn()}
+              onSelectSession={vi.fn()}
+              onThreadBranchChange={vi.fn()}
+              scope={projectScope}
+              search="ABC"
+              sessionActions={sessionLifecycleActionsFixture()}
+              source={validPeerSource}
+              subagentThreads={{ has: () => false }}
+              testIdPrefix="session-sidebar"
+            />
+          </QueryClientProvider>
+        </WindowScopeContext>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+          "Access to sessions on Peer669 was denied."
+        );
+        expect(
+          peerSessionUrls
+            .slice(countBeforeValidProbe)
+            .some(reqUrl => reqUrl.searchParams.get("limit") === "1")
+        ).toBe(true);
+      });
+      for (const reqUrl of peerSessionUrls.slice(countBeforeValidProbe)) {
+        expect(reqUrl.searchParams.get("all_profiles")).toBeNull();
+        expect(reqUrl.searchParams.get("profile")).toBe("default");
+        expect(reqUrl.searchParams.get("unlabeled")).toBe("true");
+        expect(reqUrl.searchParams.get("label_catalog_revision")).toBe("peer-c1");
+        expect(reqUrl.searchParams.get("q")).toBe("ABC");
+        expect(reqUrl.searchParams.getAll("workspace_ids")).toEqual(["ws_peer_focus"]);
+      }
+
+      validProbeRendered.unmount();
+      probeClient.clear();
+
+      // 4. No valid catalog available (catalog 503): neither count read nor wide probe may run,
+      //    and the header stays not counted (no fabricated "1" or "2").
+      const freshClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      freshClient.setQueryData(computersListOptions(true).queryKey, registry);
+      catalogMode = "503";
+      peerSessionsMode = "ok";
+      const countBeforeNoCatalog = peerSessionUrls.length;
+
+      const noCatalogRendered = render(
+        <WindowScopeContext value={scopeId}>
+          <QueryClientProvider client={freshClient}>
+            <UnlabeledSearchHarness />
+          </QueryClientProvider>
+        </WindowScopeContext>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toBeInTheDocument();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(peerSessionUrls.slice(countBeforeNoCatalog)).toEqual([]);
+      expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+        /^Peer669Connected$/
+      );
+
+      // Even if a prior 403 denial exists while catalog is unavailable, zero wide probes may run.
+      act(() => {
+        getUnlabeledCatalogDenialStore(freshClient)?.recordDenied(
+          peerId,
+          new SessionApiError("Scope denied", 403, undefined, { code: "remote_scope_denied" })
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(peerSessionUrls.slice(countBeforeNoCatalog)).toEqual([]);
+
+      noCatalogRendered.unmount();
+      freshClient.clear();
+    } finally {
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId,
+        viewKey: labelViewKey,
+        view: DEFAULT_SESSION_LABEL_VIEW_STATE,
+      });
+      clearActiveWorkspaceSelection();
+      resetProfileViews();
       fetchSpy.mockRestore();
       client.clear();
     }
