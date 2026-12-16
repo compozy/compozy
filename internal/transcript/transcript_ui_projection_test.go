@@ -586,11 +586,11 @@ func TestToUIMessagesOrderedAssistantParts(t *testing.T) {
 			sessionID := "sess-mcp-whitespace"
 			var events []store.SessionEvent
 			var seq int64
-			addText := func(text string) {
+			addChunk := func(kind, text string) {
 				t.Helper()
 				seq++
 				events = append(events, mustUIAgentSessionEvent(t, fmt.Sprintf("ev-%d", seq), seq, at, acp.AgentEvent{
-					Type: acp.EventTypeAgentMessage, SessionID: sessionID, TurnID: turnID, Text: text, Timestamp: at,
+					Type: kind, SessionID: sessionID, TurnID: turnID, Text: text, Timestamp: at,
 				}))
 			}
 			addMCPChanged := func() {
@@ -608,24 +608,29 @@ func TestToUIMessagesOrderedAssistantParts(t *testing.T) {
 				})
 			}
 
-			addText("```mermaid")
+			addChunk(acp.EventTypeThought, "plan")
 			addMCPChanged()
-			addText("\n")
-			addText("flowchart LR")
+			addChunk(acp.EventTypeThought, "\n")
+			addChunk(acp.EventTypeThought, "diagram")
+			addChunk(acp.EventTypeAgentMessage, "```mermaid")
 			addMCPChanged()
-			addText("\n")
-			addText("A --> B")
-			addText("\n")
-			addText("```")
-			addText("\n\n")
-			addText("## After the diagram")
-			addText("\n\n")
-			addText("The paragraph is outside the code block.")
+			addChunk(acp.EventTypeAgentMessage, "\n")
+			addChunk(acp.EventTypeAgentMessage, "flowchart LR")
+			addMCPChanged()
+			addChunk(acp.EventTypeAgentMessage, "\n")
+			addChunk(acp.EventTypeAgentMessage, "A --> B")
+			addChunk(acp.EventTypeAgentMessage, "\n")
+			addChunk(acp.EventTypeAgentMessage, "```")
+			addChunk(acp.EventTypeAgentMessage, "\n\n")
+			addChunk(acp.EventTypeAgentMessage, "## After the diagram")
+			addChunk(acp.EventTypeAgentMessage, "\n\n")
+			addChunk(acp.EventTypeAgentMessage, "The paragraph is outside the code block.")
 			seq++
 			events = append(events, mustUIAgentSessionEvent(t, fmt.Sprintf("ev-%d", seq), seq, at, acp.AgentEvent{
 				Type: acp.EventTypeDone, SessionID: sessionID, TurnID: turnID, Timestamp: at,
 			}))
 
+			const wantThinking = "plan\ndiagram"
 			const want = "```mermaid\nflowchart LR\nA --> B\n```\n\n## After the diagram\n\nThe paragraph is outside the code block."
 
 			messages, err := ToUIMessages(events)
@@ -638,9 +643,14 @@ func TestToUIMessagesOrderedAssistantParts(t *testing.T) {
 			if got := UIMessageText(messages[0]); got != want {
 				t.Fatalf("UIMessageText() = %q, want %q", got, want)
 			}
-			var textParts, mcpParts int
+			var reasoningParts, textParts, mcpParts int
 			for _, part := range messages[0].Parts {
 				switch part.Type {
+				case uiPartReasoning:
+					reasoningParts++
+					if part.Text != wantThinking || part.State != uiPartStateDone {
+						t.Fatalf("reasoning part = %#v, want text %q state %q", part, wantThinking, uiPartStateDone)
+					}
 				case uiPartText:
 					textParts++
 					if part.Text != want || part.State != uiPartStateDone {
@@ -656,9 +666,9 @@ func TestToUIMessagesOrderedAssistantParts(t *testing.T) {
 					}
 				}
 			}
-			if textParts != 1 || mcpParts != 2 {
+			if reasoningParts != 1 || textParts != 1 || mcpParts != 3 {
 				t.Fatalf(
-					"parts = %#v, want 1 continuous text part and 2 %s parts",
+					"parts = %#v, want 1 reasoning, 1 text, and 3 %s parts",
 					messages[0].Parts,
 					uiEventTypeMCPChanged,
 				)
@@ -697,16 +707,19 @@ func TestToUIMessagesOrderedAssistantParts(t *testing.T) {
 			if got := UIMessageText(fold.Entry(identity).Message); got != want {
 				t.Fatalf("incremental fold text = %q, want %q", got, want)
 			}
-			if partText[0] == nil || partText[0].String() != want {
-				t.Fatalf("incremental part fold text[0] = %v, want %q", partText[0], want)
+			if partText[0] == nil || partText[0].String() != wantThinking {
+				t.Fatalf("incremental part fold reasoning[0] = %v, want %q", partText[0], wantThinking)
+			}
+			if partText[2] == nil || partText[2].String() != want {
+				t.Fatalf("incremental part fold text[2] = %v, want %q", partText[2], want)
 			}
 
 			assembled, err := Assemble(events)
 			if err != nil {
 				t.Fatalf("Assemble() error = %v", err)
 			}
-			if len(assembled) != 1 || assembled[0].Content != want {
-				t.Fatalf("Assemble() = %#v, want single assistant message %q", assembled, want)
+			if len(assembled) != 1 || assembled[0].Thinking != wantThinking || assembled[0].Content != want {
+				t.Fatalf("Assemble() = %#v, want thinking %q and content %q", assembled, wantThinking, want)
 			}
 		},
 	)

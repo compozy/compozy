@@ -898,6 +898,21 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 
 			const want = "```mermaid\nflowchart LR\nA --> B\n```\n\n## After the diagram"
 			for round := range 2 {
+				if round == 1 {
+					rerun, err := sql.Open("sqlite", path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := rerun.ExecContext(
+						ctx,
+						`UPDATE transcript_projection_state SET projection_version=4`,
+					); err != nil {
+						t.Fatal(err)
+					}
+					if err := rerun.Close(); err != nil {
+						t.Fatal(err)
+					}
+				}
 				reopened, openErr := OpenSessionDBReadOnlyWithProjectionUpgrade(ctx, owner, path)
 				if openErr != nil {
 					t.Fatal(openErr)
