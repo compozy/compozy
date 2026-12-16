@@ -922,14 +922,17 @@ test.describe("Together session list", () => {
       await expect(flat).toBeVisible();
 
       const loadMore = flat.getByTestId("session-sidebar-remote-load-more");
+      const readLoadMoreState = (): Promise<"done" | "ready" | "loading"> =>
+        loadMore.evaluateAll(nodes => {
+          const button = nodes[0] as HTMLButtonElement | undefined;
+          if (!button) return "done";
+          return button.disabled || button.getAttribute("aria-disabled") === "true"
+            ? "loading"
+            : "ready";
+        });
       for (let click = 0; click < 8; click++) {
-        await expect
-          .poll(async () => {
-            if ((await loadMore.count()) === 0) return "done";
-            return (await loadMore.isEnabled()) ? "ready" : "loading";
-          })
-          .not.toBe("loading");
-        if ((await loadMore.count()) === 0) break;
+        await expect.poll(readLoadMoreState).not.toBe("loading");
+        if ((await readLoadMoreState()) === "done") break;
         await loadMore.click();
       }
       await expect(loadMore).toHaveCount(0);
