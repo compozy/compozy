@@ -964,9 +964,9 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
           throw new Error("503 temporary head outage");
         }
         if (omarchyDefaultHeadMode === "denied") {
-          throw Object.assign(new Error("403 scope denied"), {
+          throw Object.assign(new Error("403 label forbidden"), {
             status: 403,
-            code: "remote_scope_denied",
+            code: "session_label_forbidden",
           });
         }
         return makePage([omarchyDefaultUrgent], {
@@ -2023,9 +2023,9 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
             },
           });
         }
-        throw Object.assign(new Error("403 scope denied"), {
+        throw Object.assign(new Error("403 label forbidden"), {
           status: 403,
-          code: "remote_scope_denied",
+          code: "session_label_forbidden",
         });
       }
       if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "ll-high") {

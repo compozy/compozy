@@ -15,6 +15,7 @@ import {
 import type { SessionListFilters } from "../types";
 import { useLabeledCatalogGate } from "./use-labeled-catalog-gate";
 import type { SessionsBoardFailure, SessionsBoardPage } from "./use-sessions-board";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 const NOOP = () => {};
 
@@ -33,6 +34,8 @@ export function useSessionsBoardPage(
   options?: { onRetryFromPageOne?: () => void }
 ): SessionsBoardPage {
   const queryClient = useContext(QueryClientContext);
+  const computerDenialStore = useUnlabeledCatalogDenialStore(queryClient);
+  const computerDenied = computerDenialStore?.isDenied(computerId) ?? false;
   const pageOptions = sessionBoardPageOptions(filters, computerId);
   const labeledQuery = isLabeledCatalogQuery(pageOptions.queryKey[6]);
   const targetQueryHash = hashKey(pageOptions.queryKey);
@@ -158,7 +161,7 @@ export function useSessionsBoardPage(
     };
   }
 
-  const denied = page.isError && isLabeledCatalogDeniedError(page.error);
+  const denied = (page.isError && isLabeledCatalogDeniedError(page.error)) || computerDenied;
   const failure: SessionsBoardFailure | null = !page.isError
     ? null
     : denied || page.data === undefined

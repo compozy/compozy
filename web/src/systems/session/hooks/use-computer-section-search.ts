@@ -10,8 +10,10 @@ import { sessionCatalogFirstPageOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { buildComputerPopulationFilters } from "../lib/session-list-computer-filter";
 import type { SessionListShelf } from "../lib/session-list-shelf";
+import { isDeniedLabelReadError } from "../lib/session-list-together-availability";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
@@ -81,6 +83,7 @@ export function useComputerSectionSearch(input: {
   worktreeId?: string;
 }): { hidden: boolean; headerCount: number | null } {
   const contextClient = useContext(QueryClientContext);
+  const denialStore = useUnlabeledCatalogDenialStore(contextClient);
   const filtering = input.search.trim() !== "";
   const probe = searchProbeFilters({
     ...input,
@@ -100,6 +103,11 @@ export function useComputerSectionSearch(input: {
     },
     contextClient ?? NOOP_QUERY_CLIENT
   );
+
+  const denied =
+    Boolean(denialStore?.isDenied(input.source.key)) ||
+    (onlineSearchEnabled && searchQuery.isError && isDeniedLabelReadError(searchQuery.error));
+  if (denied) return { hidden: false, headerCount: null };
 
   return computerSectionSearchResult({
     source: input.source,
