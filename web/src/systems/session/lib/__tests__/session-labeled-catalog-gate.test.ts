@@ -800,4 +800,277 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
 
     qc.clear();
   });
+
+  it("keeps pre-denial c7 permanently invalidated even after post-403 c8 recovery (#512)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getLabeledCatalogGateStore(qc)!;
+    const peerId = "cmp_peer_late_c7_after_recovery";
+    const mkCatalog = (revision: string): SessionLabelSourceCatalog => ({
+      computerId: peerId,
+      computerName: "Peer",
+      profileId: "default",
+      profileName: "default",
+      revision,
+      status: "ok",
+      canManage: false,
+      groups: [
+        { id: "g-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "l-high",
+          group_id: "g-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: revision,
+    });
+    const catalogC7 = mkCatalog("c7");
+    const catalogC8 = mkCatalog("c8");
+    const highC7: SessionListFilters = {
+      profile: "default",
+      label_catalog_revision: "c7",
+      label: ["l-high"],
+      label_view: "threads",
+      sort: "created",
+    };
+    const highC8: SessionListFilters = { ...highC7, label_catalog_revision: "c8" };
+    const headC7Opts = sessionCatalogPageQueryOptions(highC7, undefined, peerId);
+    const headC8Opts = sessionCatalogPageQueryOptions(highC8, undefined, peerId);
+    const oldRootC7 = {
+      ...makeValidLabeledPage("peer-old-c7-root", "c7").sessions[0]!,
+      session_labels: [catalogC7.labels[0]!],
+    };
+
+    // 1. Start pre-denial c7 request carrying an old root absent from c8 (no plainOpts).
+    let resolveC7!: () => void;
+    const c7Promise = qc.fetchQuery({
+      queryKey: headC7Opts.queryKey,
+      queryFn: async () => {
+        await new Promise<void>(resolve => {
+          resolveC7 = resolve;
+        });
+        return {
+          ...makeValidLabeledPage("peer-old-c7-root", "c7"),
+          sessions: [oldRootC7],
+        };
+      },
+    });
+
+    // 2. c8 hits 403 -> permanently invalidates in-flight c7 request.
+    await expect(
+      qc.fetchQuery({
+        queryKey: headC8Opts.queryKey,
+        queryFn: async () => {
+          throw new SessionApiError("forbidden", 403, "session_label_forbidden");
+        },
+      })
+    ).rejects.toThrow();
+    expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
+
+    // 3. Post-denial authorized c8 arrives EMPTY -> clears active denial.
+    await qc.fetchQuery({
+      queryKey: headC8Opts.queryKey,
+      queryFn: async () => ({
+        sessions: [],
+        ancestors: [],
+        label_catalog_revision: "c8",
+        page: { has_more: false, limit: 50, total: 0, unit: "thread" as const },
+      }),
+    });
+    expect(store.getForFilters(highC8, peerId)).toBeNull();
+    expect(isLabeledCatalogDeniedForOfflineFallback(qc, highC8, peerId)).toBe(false);
+
+    // 4. Late pre-denial c7 200 settles AFTER c8 recovery -> MUST still be rejected & purged!
+    resolveC7();
+    await c7Promise;
+    expect(qc.getQueryState(headC7Opts.queryKey)?.data).toBeUndefined();
+    expect(readCachedOfflineThreadsForComputer(qc, peerId, highC8, catalogC8).sessions).toEqual([]);
+
+    // Fresh authorized c8 data with a new root works cleanly and is NOT blocked.
+    const newRootC8 = {
+      ...makeValidLabeledPage("peer-new-c8-root", "c8").sessions[0]!,
+      session_labels: [catalogC8.labels[0]!],
+    };
+    await qc.fetchQuery({
+      queryKey: headC8Opts.queryKey,
+      staleTime: 0,
+      queryFn: async () => ({
+        ...makeValidLabeledPage("peer-new-c8-root", "c8"),
+        sessions: [newRootC8],
+      }),
+    });
+    expect(
+      readCachedOfflineThreadsForComputer(qc, peerId, highC8, catalogC8).sessions.map(s => s.id)
+    ).toEqual(["peer-new-c8-root"]);
+
+    qc.clear();
+  });
+
+  it("does not advance denial epoch on a late transient 503, while a real second 403 invalidates pending authorized c8 (#513)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getLabeledCatalogGateStore(qc)!;
+    const peerId = "cmp_peer_late_503_vs_403";
+    const highC7: SessionListFilters = {
+      profile: "default",
+      label_catalog_revision: "c7",
+      label: ["l-high"],
+      label_view: "threads",
+      sort: "created",
+    };
+    const highC8: SessionListFilters = { ...highC7, label_catalog_revision: "c8" };
+    const headC7Opts = sessionCatalogPageQueryOptions(highC7, undefined, peerId);
+    const headC8Opts = sessionCatalogPageQueryOptions(highC8, undefined, peerId);
+    const cur2C8Opts = sessionCatalogPageQueryOptions(highC8, "cur-2", peerId);
+
+    // 1. Start pre-denial c7 request, then c8 hits 403.
+    let rejectC7!: (err: Error) => void;
+    const c7Promise = qc.fetchQuery({
+      queryKey: headC7Opts.queryKey,
+      queryFn: async () =>
+        new Promise<SessionCatalogPageResponse>((_resolve, reject) => {
+          rejectC7 = reject;
+        }),
+    });
+    await expect(
+      qc.fetchQuery({
+        queryKey: headC8Opts.queryKey,
+        queryFn: async () => {
+          throw new SessionApiError("forbidden", 403, "session_label_forbidden");
+        },
+      })
+    ).rejects.toThrow();
+    expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
+
+    // 2. Start post-403 authorized c8 read and hold it pending.
+    let resolveC8!: () => void;
+    const c8Promise = qc.fetchQuery({
+      queryKey: headC8Opts.queryKey,
+      queryFn: async () => {
+        await new Promise<void>(resolve => {
+          resolveC8 = resolve;
+        });
+        return makeValidLabeledPage("peer-c8-ok", "c8");
+      },
+    });
+
+    // 3. Old c7 rejects with transient 503 BEFORE c8 resolves -> denial stays active, epoch does NOT advance!
+    rejectC7(new SessionApiError("unavailable", 503, "unavailable"));
+    await expect(c7Promise).rejects.toThrow();
+    expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
+
+    // 4. Pending post-403 c8 resolves 200 -> MUST succeed and clear the denial!
+    resolveC8();
+    await c8Promise;
+    expect(store.getForFilters(highC8, peerId)).toBeNull();
+    expect(qc.getQueryState(headC8Opts.queryKey)?.data).toBeDefined();
+
+    // 5. Variant: a REAL second 403 DOES advance the denial epoch and invalidates a pending c8 read!
+    await expect(
+      qc.fetchQuery({
+        queryKey: cur2C8Opts.queryKey,
+        queryFn: async () => {
+          throw new SessionApiError("forbidden", 403, "session_label_forbidden");
+        },
+      })
+    ).rejects.toThrow();
+    expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
+
+    let resolveC8BeforeSecond403!: () => void;
+    const pendingC8 = qc.fetchQuery({
+      queryKey: headC8Opts.queryKey,
+      staleTime: 0,
+      queryFn: async () => {
+        await new Promise<void>(resolve => {
+          resolveC8BeforeSecond403 = resolve;
+        });
+        return makeValidLabeledPage("peer-c8-stale", "c8");
+      },
+    });
+    // Real second 403 arrives while pendingC8 is in flight -> invalidates pendingC8!
+    await expect(
+      qc.fetchQuery({
+        queryKey: cur2C8Opts.queryKey,
+        queryFn: async () => {
+          throw new SessionApiError("forbidden", 403, "session_label_forbidden");
+        },
+      })
+    ).rejects.toThrow();
+
+    resolveC8BeforeSecond403();
+    await pendingC8;
+    expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
+    expect(qc.getQueryState(headC8Opts.queryKey)?.data).toBeUndefined();
+
+    qc.clear();
+  });
+
+  it("does not leak lastHeadFetchEpoch across distinct label-filtered 200 searches and clears tracked fetch epochs on removeQueries (#520)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getLabeledCatalogGateStore(qc)!;
+    const peerId = "cmp_peer_epoch_gc";
+
+    for (const q of ["alpha", "beta", "gamma"]) {
+      const opts = sessionCatalogPageQueryOptions(
+        {
+          profile: "default",
+          label_catalog_revision: "c7",
+          label: ["l-high"],
+          label_view: "threads",
+          q,
+        },
+        undefined,
+        peerId
+      );
+      await qc.fetchQuery({
+        queryKey: opts.queryKey,
+        queryFn: async () => makeValidLabeledPage(`sess-${q}`, "c7"),
+      });
+    }
+
+    // Successful ungated 200 searches never populate lastHeadFetchEpoch.
+    expect(store.trackedHeadFetchEpochCount).toBe(0);
+    expect(store.trackedActiveFetchEpochCount).toBe(3);
+
+    // Removing queries clears active fetch epoch tracking too.
+    qc.removeQueries();
+    expect(store.trackedHeadFetchEpochCount).toBe(0);
+    expect(store.trackedActiveFetchEpochCount).toBe(0);
+
+    // Even after a 403 -> retry -> recovery, removing queries leaves zero leaked entries.
+    const deniedOpts = sessionCatalogPageQueryOptions(
+      {
+        profile: "default",
+        label_catalog_revision: "c7",
+        label: ["l-high"],
+        label_view: "threads",
+        q: "delta",
+      },
+      undefined,
+      peerId
+    );
+    await expect(
+      qc.fetchQuery({
+        queryKey: deniedOpts.queryKey,
+        queryFn: async () => {
+          throw new SessionApiError("forbidden", 403, "session_label_forbidden");
+        },
+      })
+    ).rejects.toThrow();
+    await qc.fetchQuery({
+      queryKey: deniedOpts.queryKey,
+      queryFn: async () => makeValidLabeledPage("sess-delta", "c7"),
+    });
+    expect(store.trackedHeadFetchEpochCount).toBe(0);
+    qc.removeQueries();
+    expect(store.trackedActiveFetchEpochCount).toBe(0);
+
+    qc.clear();
+  });
 });

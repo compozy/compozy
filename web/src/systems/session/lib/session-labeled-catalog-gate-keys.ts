@@ -113,6 +113,53 @@ export function findLabeledCatalogQueryByGateHash(queryClient: QueryClient, gate
   })[0];
 }
 
+export function resolveLabeledCatalogErrorTransition(input: {
+  info: LabeledCatalogKeyInfo;
+  error: unknown;
+  hadData: boolean;
+  existing: LabeledCatalogGateEntry | undefined;
+  selectorDenied: { error: Error } | undefined;
+  existingError: Error | undefined;
+}): {
+  shouldGate: boolean;
+  deniedNow: boolean;
+  staleContinuation: boolean;
+  nextKind: LabeledCatalogGateEntry["kind"];
+  fromHead: boolean;
+  err: Error;
+} {
+  const { info, error, hadData, existing, selectorDenied, existingError } = input;
+  const deniedNow = isLabeledCatalogDeniedError(error);
+  const isContinuation = info.isMultiPage && !info.isHead;
+  const staleContinuation =
+    !deniedNow &&
+    existing?.kind !== "denied" &&
+    selectorDenied === undefined &&
+    !existing?.staleRestart &&
+    isLabeledCatalogStaleError(error) &&
+    (isContinuation || (!info.isMultiPage && hadData));
+  const shouldGate =
+    existing !== undefined ||
+    selectorDenied !== undefined ||
+    deniedNow ||
+    isContinuation ||
+    hadData;
+  const nextKind: LabeledCatalogGateEntry["kind"] =
+    existing?.kind === "denied" || selectorDenied !== undefined || deniedNow
+      ? "denied"
+      : "retryable";
+  const fromHead = info.isMultiPage
+    ? Boolean(existing?.fromHead) || info.isHead
+    : existing
+      ? existing.fromHead || !hadData
+      : !hadData;
+  const err =
+    error instanceof Error
+      ? error
+      : (existingError ?? selectorDenied?.error ?? defaultLabeledCatalogGateError());
+  return { shouldGate, deniedNow, staleContinuation, nextKind, fromHead, err };
+}
+
 export function defaultLabeledCatalogGateError(): Error {
   return DEFAULT_GATED_ERROR;
 }

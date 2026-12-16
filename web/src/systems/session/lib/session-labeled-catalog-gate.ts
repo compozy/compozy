@@ -12,10 +12,10 @@ import {
   isEqualGateEntry,
   isLabeledCatalogDeniedError,
   isLabeledCatalogQuery,
-  isLabeledCatalogStaleError,
   purgeDeniedSelectorQueries,
   purgeLabeledCatalogFamilyQueries,
   purgeLabeledCatalogQueryData,
+  resolveLabeledCatalogErrorTransition,
   type LabeledCatalogGateEntry,
   type LabeledCatalogKeyInfo,
 } from "./session-labeled-catalog-gate-keys";
@@ -47,6 +47,7 @@ export class LabeledCatalogGateStore {
     string,
     { error: Error; computerId: string; epoch: number }
   >();
+  private readonly lastDenialEpoch = new Map<string, number>();
   private readonly activeFetchEpoch = new Map<string, number>();
   private readonly lastHeadFetchEpoch = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
@@ -59,6 +60,8 @@ export class LabeledCatalogGateStore {
     queryClient.getQueryCache().subscribe(event => {
       if (event.type === "removed") {
         this.activeFetchEpoch.delete(event.query.queryHash);
+        const removed = classifyLabeledCatalogKey(event.query.queryKey);
+        if (removed?.isHead) this.lastHeadFetchEpoch.delete(removed.gateHash);
         return;
       }
       if (event.type !== "updated") return;
@@ -67,45 +70,39 @@ export class LabeledCatalogGateStore {
       if (event.action.type === "fetch") {
         this.eventEpoch += 1;
         this.activeFetchEpoch.set(event.query.queryHash, this.eventEpoch);
-        if (info.isHead) this.lastHeadFetchEpoch.set(info.gateHash, this.eventEpoch);
+        if (
+          info.isHead &&
+          (this.entries.has(info.gateHash) ||
+            this.deniedSelectors.has(info.denialSelectorHash) ||
+            this.lastDenialEpoch.has(info.denialSelectorHash))
+        ) {
+          this.lastHeadFetchEpoch.set(info.gateHash, this.eventEpoch);
+        }
         return;
       }
       const existing = this.entries.get(info.gateHash);
       const selectorDenied = this.deniedSelectors.get(info.denialSelectorHash);
+      const startedEpoch = this.activeFetchEpoch.get(event.query.queryHash) ?? 0;
+      const minDenialEpoch = this.lastDenialEpoch.get(info.denialSelectorHash) ?? 0;
 
       if (event.action.type === "error") {
-        const deniedNow = isLabeledCatalogDeniedError(event.action.error);
-        const hadData = event.query.state.data !== undefined;
-        const isContinuation = info.isMultiPage && !info.isHead;
-        const staleContinuation =
-          !deniedNow &&
-          existing?.kind !== "denied" &&
-          selectorDenied === undefined &&
-          !existing?.staleRestart &&
-          isLabeledCatalogStaleError(event.action.error) &&
-          (isContinuation || (!info.isMultiPage && hadData));
-        const shouldGate =
-          existing !== undefined ||
-          selectorDenied !== undefined ||
-          deniedNow ||
-          isContinuation ||
-          hadData;
+        const transition = resolveLabeledCatalogErrorTransition({
+          info,
+          error: event.action.error,
+          hadData: event.query.state.data !== undefined,
+          existing,
+          selectorDenied,
+          existingError: this.errors.get(info.gateHash),
+        });
+        const { deniedNow, staleContinuation, shouldGate, nextKind, fromHead, err } = transition;
+        if (!deniedNow && minDenialEpoch > 0 && startedEpoch <= minDenialEpoch) {
+          purgeLabeledCatalogQueryData(
+            event.query,
+            selectorDenied?.error ?? defaultLabeledCatalogGateError()
+          );
+          return;
+        }
         if (!shouldGate) return;
-        const nextKind: LabeledCatalogGateEntry["kind"] =
-          existing?.kind === "denied" || selectorDenied !== undefined || deniedNow
-            ? "denied"
-            : "retryable";
-        const fromHead = info.isMultiPage
-          ? Boolean(existing?.fromHead) || info.isHead
-          : existing
-            ? existing.fromHead || !hadData
-            : !hadData;
-        const err =
-          event.action.error instanceof Error
-            ? event.action.error
-            : (this.errors.get(info.gateHash) ??
-              selectorDenied?.error ??
-              defaultLabeledCatalogGateError());
         this.errors.set(info.gateHash, err);
         this.recordPrefix(info.gateHash, info);
         purgeLabeledCatalogFamilyQueries(
@@ -127,6 +124,7 @@ export class LabeledCatalogGateStore {
         }
         const selectorChanged =
           nextKind === "denied" &&
+          (deniedNow || !selectorDenied) &&
           this.recordSelectorDenial(info.computerId, info.denialSelectorHash, err);
         const nextEntry: LabeledCatalogGateEntry = { kind: nextKind, retrying: false, fromHead };
         if (selectorChanged || !isEqualGateEntry(existing, nextEntry)) {
@@ -139,17 +137,17 @@ export class LabeledCatalogGateStore {
       if (event.action.type === "success") {
         if (event.action.manual === true) {
           if (!existing && !selectorDenied) return;
-          // Manual setQueryData must never resurrect denied/gated rows or mark cache fresh.
           purgeLabeledCatalogQueryData(
             event.query,
             this.errors.get(info.gateHash) ?? selectorDenied?.error
           );
           return;
         }
-        const startedEpoch = this.activeFetchEpoch.get(event.query.queryHash) ?? 0;
-        if (selectorDenied && startedEpoch <= selectorDenied.epoch) {
-          // Drop any 200 outcome whose request started before the 403 denial epoch (#487).
-          purgeLabeledCatalogQueryData(event.query, selectorDenied.error);
+        if (minDenialEpoch > 0 && startedEpoch <= minDenialEpoch) {
+          purgeLabeledCatalogQueryData(
+            event.query,
+            selectorDenied?.error ?? defaultLabeledCatalogGateError()
+          );
           return;
         }
 
@@ -234,11 +232,7 @@ export class LabeledCatalogGateStore {
     return direct;
   }
 
-  /**
-   * Resolves the effective gate entry for `(filters, computerId)`, matching both exact query-family
-   * gates (including retryable 503s) and sort-independent 403 selector denials. Selector denials
-   * always win over any retryable or staleRestart entry for the same source and selector (`#464`).
-   */
+  /** Resolves the gate entry for `(filters, computerId)`; 403 selector denials override retryable entries (`#464`). */
   getForFilters(
     filters: SessionListFilters,
     computerId: ComputerId = LOCAL_COMPUTER_ID
@@ -256,11 +250,7 @@ export class LabeledCatalogGateStore {
     return direct ?? null;
   }
 
-  /**
-   * Returns `true` when `(filters, computerId)` is denied (403) for that source and label selector
-   * across any sort, blocking offline cache fallbacks and compatible-cache resurrection until an
-   * authorized 200 head response settles.
-   */
+  /** True when `(filters, computerId)` is denied (403) across any sort/revision, blocking offline fallback. */
   isDeniedForOfflineFallback(
     filters: SessionListFilters,
     computerId: ComputerId = LOCAL_COMPUTER_ID
@@ -270,6 +260,14 @@ export class LabeledCatalogGateStore {
 
   getSnapshotVersion(): number {
     return this.version;
+  }
+
+  get trackedHeadFetchEpochCount(): number {
+    return this.lastHeadFetchEpoch.size;
+  }
+
+  get trackedActiveFetchEpochCount(): number {
+    return this.activeFetchEpoch.size;
   }
 
   set(
@@ -356,10 +354,10 @@ export class LabeledCatalogGateStore {
     }
     if (outcome.data !== undefined) {
       const family = this.prefixes.get(gateHash);
-      const selectorDenied = family
-        ? this.deniedSelectors.get(family.denialSelectorHash)
-        : undefined;
-      if (selectorDenied && (this.lastHeadFetchEpoch.get(gateHash) ?? 0) <= selectorDenied.epoch) {
+      const minDenialEpoch = family
+        ? (this.lastDenialEpoch.get(family.denialSelectorHash) ?? 0)
+        : 0;
+      if (minDenialEpoch > 0 && (this.lastHeadFetchEpoch.get(gateHash) ?? 0) <= minDenialEpoch) {
         return;
       }
       if (
@@ -397,6 +395,7 @@ export class LabeledCatalogGateStore {
     let changed = this.entries.delete(gateHash);
     this.errors.delete(gateHash);
     this.prefixes.delete(gateHash);
+    this.lastHeadFetchEpoch.delete(gateHash);
     if (denialSelectorHash) {
       if (this.deniedSelectors.delete(denialSelectorHash)) changed = true;
       for (const [hash, meta] of this.prefixes) {
@@ -404,6 +403,7 @@ export class LabeledCatalogGateStore {
         if (this.entries.delete(hash)) changed = true;
         this.errors.delete(hash);
         this.prefixes.delete(hash);
+        this.lastHeadFetchEpoch.delete(hash);
       }
     }
     if (changed) this.emit();
@@ -427,11 +427,8 @@ export class LabeledCatalogGateStore {
   ): boolean {
     const selectorChanged = !this.deniedSelectors.has(denialSelectorHash);
     this.eventEpoch += 1;
-    this.deniedSelectors.set(denialSelectorHash, {
-      error,
-      computerId,
-      epoch: this.eventEpoch,
-    });
+    this.lastDenialEpoch.set(denialSelectorHash, this.eventEpoch);
+    this.deniedSelectors.set(denialSelectorHash, { error, computerId, epoch: this.eventEpoch });
     this.purgeDeniedSelector(computerId, denialSelectorHash, error);
     return selectorChanged;
   }
