@@ -19,6 +19,8 @@ import {
 import {
   buildBoardStatusLabelLanes,
   buildBoardStatusLaneSources,
+  formatStatusLaneSourceName,
+  resolveBoardStatusLaneOwnerSources,
   statusLaneGroupTitle,
   type BoardStatusLabelLane,
 } from "../lib/session-board-status-label-lanes";
@@ -57,6 +59,19 @@ export interface UseSessionsBoardStatusLabelLanesInput {
   offline?: boolean;
 }
 
+export interface StatusLabelLaneNoticeModel {
+  catalogFailedNames: string[];
+  headFailedNames: string[];
+  catalogDeniedNames: string[];
+  headDeniedNames: string[];
+  catalogUnsupportedNames: string[];
+  offlineNames: string[];
+  deniedNames: string[];
+  uncountedNames: string[];
+  hasDiscoveryIssues: boolean;
+  boardPartial: boolean;
+}
+
 export interface SessionsBoardStatusLabelLanesModel {
   groupRef: SessionLabelViewState["groupBy"];
   groupTitle: string;
@@ -67,18 +82,24 @@ export interface SessionsBoardStatusLabelLanesModel {
   /** Label sources restricted to settled healthy discovery heads (excludes loading/failed/denied). */
   laneLabelSources: SessionLabelSourcesModel;
   loading: boolean;
+  hasLoadingOwnerSource: boolean;
   sourceStatus: ReturnType<typeof boardSourceStatusSummary>;
   headFailedSources: SessionLabelSourceCatalog[];
   headDeniedSources: SessionLabelSourceCatalog[];
+  notices: StatusLabelLaneNoticeModel;
+  retryFailedCatalogs: () => void;
   retryFailedHeads: () => void;
   offline: boolean;
   multiSource: boolean;
+  multiComputer: boolean;
 }
 
 /**
- * Discovers authoritative Kanban Status label swimlanes (`_uiux.md` §F, `#238`) across the
- * effective computer & profile scope via `limit=1` `label_view: "rows"` head reads per source
- * (never grouping only a loaded page), validating every grouped head against its source catalog.
+ * Discovers authoritative Kanban Status label swimlanes (`_uiux.md` §F) across the
+ * effective computer & profile scope via `limit=1` `label_view: "threads"` head reads per source
+ * (never grouping only a loaded page), validating every grouped head against its source catalog
+ * and keeping lane header counts in one stable root/thread unit across open, folded, and no-axis
+ * sources.
  */
 export function useSessionsBoardStatusLabelLanes({
   scope,
@@ -98,6 +119,12 @@ export function useSessionsBoardStatusLabelLanes({
   const queryClient = useContext(QueryClientContext);
   const groupRef = labelView.groupBy;
   const normalizedComputer = normalizeComputerId(computerId);
+  const ownerSources = resolveBoardStatusLaneOwnerSources({
+    sources: labelSources.sources,
+    computerId: normalizedComputer,
+    lens,
+    together,
+  });
   const activeSources = resolveBoardLabelActiveSources({
     sources: labelSources.sources,
     computerId: normalizedComputer,
@@ -116,52 +143,61 @@ export function useSessionsBoardStatusLabelLanes({
     activeSources,
     sk,
   });
-  const sourceStatus = boardSourceStatusSummary(activeSources);
+  const sourceStatus = boardSourceStatusSummary(ownerSources);
   const isOffline =
-    offline || (activeSources.length > 0 && activeSources.every(src => src.status === "offline"));
-  const multiSource = activeSources.length > 1;
+    offline ||
+    (ownerSources.length > 0 &&
+      activeSources.length === ownerSources.length &&
+      activeSources.every(src => src.status === "offline"));
+  const multiSource = ownerSources.length > 1;
+  const multiComputer =
+    new Set(ownerSources.map(src => normalizeComputerId(src.computerId))).size > 1;
+
+  const onlineActiveSources = isOffline ? [] : activeSources.filter(src => src.status === "ok");
+  const offlineActiveSources = isOffline
+    ? activeSources
+    : activeSources.filter(src => src.status === "offline");
 
   const headView: SessionLabelViewState = {
     ...labelView,
     columnGroup: null,
   };
-  const headSpecs =
-    !groupRef || isOffline
-      ? []
-      : activeSources.map(src => {
-          const compiled = compileLabelReadForSource({
-            view: headView,
-            facets: labelSources.facets,
-            source: src,
-            mode: "list",
-            useCommonSortOrder: false,
-          });
-          const scoped = scopeLabelBoardFilters({
-            source: src,
-            scope,
-            matchedWorkspaceIdsByComputer,
-            baseFilters,
-            compiled,
-            extra: {
-              limit: 1,
-              label_view: "rows",
-              ...(compiled.missingGroupingAxis ? { skip_total: false } : {}),
-            },
-          });
-          return {
-            src,
-            sk: sourceCatalogKey(src.computerId, src.profileId),
-            compiled,
-            emptyRemoteMatch: scoped.emptyRemoteMatch,
-            filters: scoped.filters,
-            enabled:
-              src.status === "ok" &&
-              !compiled.blockedByCatalog &&
-              !compiled.impossible &&
-              !scoped.emptyRemoteMatch &&
-              scope !== null,
-          };
+  const headSpecs = !groupRef
+    ? []
+    : onlineActiveSources.map(src => {
+        const compiled = compileLabelReadForSource({
+          view: headView,
+          facets: labelSources.facets,
+          source: src,
+          mode: "list",
+          useCommonSortOrder: false,
         });
+        const scoped = scopeLabelBoardFilters({
+          source: src,
+          scope,
+          matchedWorkspaceIdsByComputer,
+          baseFilters,
+          compiled,
+          extra: {
+            limit: 1,
+            label_view: "threads",
+            ...(compiled.missingGroupingAxis ? { skip_total: false } : {}),
+          },
+        });
+        return {
+          src,
+          sk: sourceCatalogKey(src.computerId, src.profileId),
+          compiled,
+          emptyRemoteMatch: scoped.emptyRemoteMatch,
+          filters: scoped.filters,
+          enabled:
+            src.status === "ok" &&
+            !compiled.blockedByCatalog &&
+            !compiled.impossible &&
+            !scoped.emptyRemoteMatch &&
+            scope !== null,
+        };
+      });
 
   const headQueries = useQueries({
     queries: headSpecs.map(spec => ({
@@ -241,13 +277,13 @@ export function useSessionsBoardStatusLabelLanes({
   });
 
   const offlineBuckets =
-    groupRef && isOffline
+    groupRef && offlineActiveSources.length > 0
       ? buildOfflineGroupedLabelBuckets({
           computerFacet: facet,
           fallbackFacet: sharedFacet,
           groupRef,
           byProfile: [
-            ...new Set(activeSources.map(s => normalizeComputerId(s.computerId))),
+            ...new Set(offlineActiveSources.map(s => normalizeComputerId(s.computerId))),
           ].flatMap(cid => {
             const filterVariants: SessionListFilters[] = [
               baseFilters,
@@ -276,6 +312,7 @@ export function useSessionsBoardStatusLabelLanes({
   const eligibleActiveSources = isOffline
     ? activeSources
     : activeSources.filter(src => {
+        if (src.status === "offline") return true;
         const sourceKey = sourceCatalogKey(src.computerId, src.profileId);
         return src.status === "ok" && healthySourceKeys.has(sourceKey);
       });
@@ -300,6 +337,7 @@ export function useSessionsBoardStatusLabelLanes({
         missingAxisTotals,
         multiSource,
         offlineBuckets,
+        allOffline: isOffline,
       })
     : [];
 
@@ -311,21 +349,38 @@ export function useSessionsBoardStatusLabelLanes({
     computerBySessionId,
   });
 
-  const hasLoadingCatalog =
-    labelSources.isLoading || activeSources.some(src => src.status === "loading");
+  const hasLoadingOwnerSource =
+    labelSources.isLoading || ownerSources.some(src => src.status === "loading");
+  const hasCatalogFailure =
+    sourceStatus.errorSources.length > 0 ||
+    sourceStatus.forbiddenSources.length > 0 ||
+    sourceStatus.unsupportedSources.length > 0;
   const loading =
     !isOffline &&
     settledHealthyHeads === 0 &&
+    !hasCatalogFailure &&
     headFailedSources.length === 0 &&
     headDeniedSources.length === 0 &&
-    (anyHeadLoading || hasLoadingCatalog);
+    (anyHeadLoading || hasLoadingOwnerSource);
+
+  const retryFailedCatalogs = () => {
+    for (const src of sourceStatus.errorSources) {
+      const srcKey = sourceCatalogKey(src.computerId, src.profileId);
+      if (labelSources.retrySource) {
+        labelSources.retrySource(srcKey);
+      } else if (src.profileId) {
+        void queryClient?.invalidateQueries({
+          queryKey: sessionKeys.forComputer(src.computerId).labelCatalogForProfile(src.profileId),
+        });
+      } else {
+        void queryClient?.invalidateQueries({
+          queryKey: sessionKeys.forComputer(src.computerId).labelCatalogs(),
+        });
+      }
+    }
+  };
 
   const retryFailedHeads = () => {
-    for (const src of sourceStatus.errorSources) {
-      void queryClient?.invalidateQueries({
-        queryKey: sessionKeys.forComputer(src.computerId).labelCatalogForProfile(src.profileId),
-      });
-    }
     for (const index of retryableHeadIndices) {
       void headQueries[index]?.refetch();
     }
@@ -338,6 +393,38 @@ export function useSessionsBoardStatusLabelLanes({
     groupRef?.fallbackGroupNameKey ??
     "missing";
 
+  const formatName = (src: SessionLabelSourceCatalog) =>
+    formatStatusLaneSourceName(src, multiComputer);
+  const catalogFailedNames = [...new Set(sourceStatus.errorSources.map(formatName))];
+  const headFailedNames = [...new Set(headFailedSources.map(formatName))];
+  const catalogDeniedNames = [...new Set(sourceStatus.forbiddenSources.map(formatName))];
+  const headDeniedNames = [...new Set(headDeniedSources.map(formatName))];
+  const catalogUnsupportedNames = [...new Set(sourceStatus.unsupportedSources.map(formatName))];
+  const offlineNames = [...new Set(sourceStatus.offlineSources.map(formatName))];
+  const deniedNames = [...new Set([...catalogDeniedNames, ...headDeniedNames])];
+  const uncountedNames = [
+    ...new Set([
+      ...catalogFailedNames,
+      ...headFailedNames,
+      ...deniedNames,
+      ...catalogUnsupportedNames,
+    ]),
+  ];
+  const hasDiscoveryIssues = uncountedNames.length > 0;
+  const notices: StatusLabelLaneNoticeModel = {
+    catalogFailedNames,
+    headFailedNames,
+    catalogDeniedNames,
+    headDeniedNames,
+    catalogUnsupportedNames,
+    offlineNames,
+    deniedNames,
+    uncountedNames,
+    hasDiscoveryIssues,
+    boardPartial:
+      hasDiscoveryIssues || offlineNames.length > 0 || hasLoadingOwnerSource || anyHeadLoading,
+  };
+
   return {
     groupRef,
     groupTitle,
@@ -347,11 +434,15 @@ export function useSessionsBoardStatusLabelLanes({
     laneSources,
     laneLabelSources,
     loading,
+    hasLoadingOwnerSource: hasLoadingOwnerSource || anyHeadLoading,
     sourceStatus,
     headFailedSources,
     headDeniedSources,
+    notices,
+    retryFailedCatalogs,
     retryFailedHeads,
     offline: isOffline,
     multiSource,
+    multiComputer,
   };
 }

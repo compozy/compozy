@@ -17,6 +17,7 @@ import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import {
   boardStatusLaneEffectiveCount,
   formatBoardStatusLaneAriaLabel,
+  formatStatusLaneSourceName,
   type BoardStatusLabelLane,
 } from "../../lib/session-board-status-label-lanes";
 import { sourceCatalogKey } from "../../lib/session-labels-model";
@@ -44,6 +45,7 @@ import {
 } from "./sessions-board-frame";
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 import { SessionsBoardLanesSkeleton } from "./sessions-board-skeleton";
+import { SessionsBoardStatusLabelLaneNotices } from "./sessions-board-status-label-lane-notices";
 
 const EMPTY_FILTERS: SessionListFilters = {};
 
@@ -76,7 +78,7 @@ function sourceDisplayNameMap(labelSources: SessionLabelSourcesModel) {
   const map = new Map<string, string>();
   for (const src of labelSources.sources) {
     const sk = sourceCatalogKey(src.computerId, src.profileId);
-    map.set(sk, multiComputer ? `${src.computerName} · ${src.profileName}` : src.profileName);
+    map.set(sk, formatStatusLaneSourceName(src, multiComputer));
   }
   return map;
 }
@@ -101,6 +103,7 @@ function SessionsBoardStatusLabelLaneRow({
   onOpen,
   actions,
   sourceNames,
+  boardPartial,
 }: {
   lane: BoardStatusLabelLane;
   laneIndex: number;
@@ -121,6 +124,7 @@ function SessionsBoardStatusLabelLaneRow({
   onOpen: (session: SessionBoardPayload) => void;
   actions?: SessionLifecycleActionHandlers;
   sourceNames: ReadonlyMap<string, string>;
+  boardPartial: boolean;
 }) {
   const sidebar = useSessionSidebarState();
   const writable = use(SessionWritableComputersContext);
@@ -145,11 +149,9 @@ function SessionsBoardStatusLabelLaneRow({
   const activeColumns = columns ?? [];
   const displayCount = boardStatusLaneEffectiveCount({
     lane,
-    collapsed,
-    columnCounts: activeColumns.map(col => col.count),
     unavailableSpecKeys: unavailableSpecs,
   });
-  const partial = unavailableSpecs.size > 0 && displayCount !== undefined;
+  const partial = (unavailableSpecs.size > 0 || boardPartial) && displayCount !== undefined;
   const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial);
   const testId = `sessions-board-label-lane-${lane.testIdSuffix}`;
 
@@ -164,9 +166,15 @@ function SessionsBoardStatusLabelLaneRow({
         collapsedColumns[col.id] === true
           ? []
           : col.sessions.flatMap(session => {
+              const rowKey = sessionRowKeyFor(session);
               const cid = sessionComputerOf(session);
-              if (cid && isRemoteComputerId(cid) && writable?.has(cid) === false) return [];
-              return [sessionRowKeyFor(session)];
+              if (
+                mergedComputerMap.get(rowKey)?.offline ||
+                (cid && isRemoteComputerId(cid) && writable?.has(cid) === false)
+              ) {
+                return [];
+              }
+              return [rowKey];
             })
       )
     : [];
@@ -345,27 +353,7 @@ export function SessionsBoardStatusLabelLanes({
     return <SessionsBoardLanesSkeleton />;
   }
 
-  const failedNames = [
-    ...new Set([
-      ...model.sourceStatus.errorSources.map(src =>
-        model.multiSource ? `${src.computerName} · ${src.profileName}` : src.profileName
-      ),
-      ...model.headFailedSources.map(src =>
-        model.multiSource ? `${src.computerName} · ${src.profileName}` : src.profileName
-      ),
-    ]),
-  ];
-  const deniedNames = [
-    ...new Set([
-      ...model.sourceStatus.forbiddenSources.map(src =>
-        model.multiSource ? `${src.computerName} · ${src.profileName}` : src.profileName
-      ),
-      ...model.headDeniedSources.map(src =>
-        model.multiSource ? `${src.computerName} · ${src.profileName}` : src.profileName
-      ),
-    ]),
-  ];
-  const uncountedNames = [...new Set([...failedNames, ...deniedNames])];
+  const { notices } = model;
   const sourceNames = sourceDisplayNameMap(labelSources);
 
   return (
@@ -375,55 +363,15 @@ export function SessionsBoardStatusLabelLanes({
       data-group-by={`label:${model.groupNameKey}`}
       data-testid="sessions-board-label-lanes"
     >
-      {failedNames.length > 0 ? (
-        <Alert
-          className="w-auto px-2.5 py-2"
-          data-testid="board-label-lanes-error"
-          role="alert"
-          variant="destructive"
-        >
-          <TriangleAlert aria-hidden="true" />
-          <AlertDescription>
-            Couldn&rsquo;t load session label groups from {failedNames.join(", ")}.
-          </AlertDescription>
-          <AlertActions>
-            <Button
-              data-testid="board-label-lanes-retry"
-              onClick={model.retryFailedHeads}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              Retry
-            </Button>
-          </AlertActions>
-        </Alert>
-      ) : null}
-      {deniedNames.length > 0 ? (
-        <Alert
-          className="w-auto px-2.5 py-2"
-          data-testid="board-label-lanes-denied"
-          role="status"
-          variant="warning"
-        >
-          <Ban aria-hidden="true" />
-          <AlertDescription>Access denied for {deniedNames.join(", ")}.</AlertDescription>
-        </Alert>
-      ) : null}
-      {uncountedNames.length > 0 && model.lanes.length > 0 ? (
-        <Alert
-          className="w-auto px-2.5 py-1.5"
-          data-testid="board-label-lanes-uncounted"
-          role="status"
-        >
-          <TriangleAlert aria-hidden="true" />
-          <AlertDescription>
-            Partial counts · Not counted: {uncountedNames.join(", ")}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <SessionsBoardStatusLabelLaneNotices
+        allOffline={model.offline}
+        hasLanes={model.lanes.length > 0}
+        notices={notices}
+        onRetryCatalogs={model.retryFailedCatalogs}
+        onRetryHeads={model.retryFailedHeads}
+      />
       {model.lanes.length === 0 ? (
-        failedNames.length > 0 || deniedNames.length > 0 ? null : (
+        notices.hasDiscoveryIssues || model.hasLoadingOwnerSource ? null : (
           <p
             className="px-3 py-8 text-center text-small-body text-muted-foreground"
             data-testid="sessions-board-lanes-empty"
@@ -439,6 +387,7 @@ export function SessionsBoardStatusLabelLanes({
             actions={actions}
             bandComputerId={bandComputerId}
             baseFilters={baseFilters}
+            boardPartial={notices.boardPartial}
             boardSort={boardSort}
             collapsedColumns={collapsedColumns}
             currentSessionId={currentSessionId}

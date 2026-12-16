@@ -1,4 +1,10 @@
-import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import {
+  isRemoteComputerId,
+  LOCAL_COMPUTER_ID,
+  normalizeComputerId,
+  type ComputerId,
+} from "@/lib/computer-scope";
+import type { ProfileScopeParams } from "@/systems/profiles";
 
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import type { BoardStatusLaneBucket } from "./session-board-multi-specs";
@@ -47,6 +53,41 @@ function choiceAnchorKey(choice: SharedLabelChoice): string {
   return `${choice.anchor.computerId}:${choice.anchor.profileId}:${choice.anchor.id}`;
 }
 
+/**
+ * Resolves every label catalog owner in the active Kanban computer/profile scope BEFORE
+ * filtering to `ok`/`offline`, so catalog-level `loading`, `error` (503), and `forbidden` (403)
+ * states stay observable instead of disappearing silently.
+ */
+export function resolveBoardStatusLaneOwnerSources(options: {
+  sources: readonly SessionLabelSourceCatalog[];
+  computerId: ComputerId;
+  lens: ProfileScopeParams;
+  together: boolean;
+}): SessionLabelSourceCatalog[] {
+  const { sources, computerId, lens, together } = options;
+  if (together) return [...sources];
+  const normalizedComputer = normalizeComputerId(computerId);
+  const forComputer = sources.filter(
+    src => normalizeComputerId(src.computerId) === normalizedComputer
+  );
+  if (normalizedComputer === LOCAL_COMPUTER_ID && "profile" in lens && lens.profile) {
+    return forComputer.filter(src => src.profileId === lens.profile);
+  }
+  return forComputer;
+}
+
+export function formatStatusLaneSourceName(
+  src: Pick<SessionLabelSourceCatalog, "computerId" | "computerName" | "profileName">,
+  multiComputer: boolean
+): string {
+  const profile = src.profileName.trim();
+  const computer = src.computerName.trim();
+  if (multiComputer || isRemoteComputerId(src.computerId)) {
+    return profile ? `${computer} · ${profile}` : computer;
+  }
+  return profile || computer;
+}
+
 export function statusLaneGroupTitle(
   facet: SharedLabelFacet | undefined,
   sharedFacet: SharedLabelFacet | undefined,
@@ -76,6 +117,7 @@ export function buildBoardStatusLabelLanes(options: {
   missingAxisTotals: ReadonlyMap<string, number>;
   multiSource: boolean;
   offlineBuckets?: readonly OfflineGroupedLabelBucket[];
+  allOffline?: boolean;
 }): BoardStatusLabelLane[] {
   const {
     groupRef,
@@ -86,11 +128,12 @@ export function buildBoardStatusLabelLanes(options: {
     missingAxisTotals,
     multiSource,
     offlineBuckets,
+    allOffline = false,
   } = options;
   const effectiveFacet = facet ?? sharedFacet;
   const groupTitle = statusLaneGroupTitle(facet, sharedFacet, groupRef);
 
-  if (offlineBuckets) {
+  if (allOffline && offlineBuckets) {
     return buildOfflineStatusLabelLanes({
       offlineBuckets,
       facet: effectiveFacet,
@@ -174,12 +217,32 @@ export function buildBoardStatusLabelLanes(options: {
     }
   }
 
+  const offlineSources = activeSources.filter(src => src.status === "offline");
+  const offlineLanes =
+    offlineBuckets && offlineBuckets.length > 0 && offlineSources.length > 0
+      ? buildOfflineStatusLabelLanes({
+          offlineBuckets,
+          facet: effectiveFacet,
+          activeSources: offlineSources,
+          multiSource,
+        })
+      : [];
+  const offlineByKey = new Map(offlineLanes.map(lane => [lane.key, lane]));
+  const usedOfflineKeys = new Set<string>();
+
   const lanes: BoardStatusLabelLane[] = [];
   for (const choice of effectiveFacet?.options ?? []) {
     if (choice.archived) continue;
     const key = choiceAnchorKey(choice);
     const acc = activeCounts.get(key);
-    if (!acc || acc.total <= 0) continue;
+    if (!acc || acc.total <= 0) {
+      const offLane = offlineByKey.get(key);
+      if (offLane) {
+        usedOfflineKeys.add(key);
+        lanes.push(offLane);
+      }
+      continue;
+    }
     const labelIdBySource = new Map<string, string | null>();
     for (const [sk, match] of choice.bySource) {
       if (sourceByKey.has(sk)) labelIdBySource.set(sk, match.label.id);
@@ -223,6 +286,13 @@ export function buildBoardStatusLabelLanes(options: {
     });
   }
 
+  for (const offLane of offlineLanes) {
+    if (offLane.key === "none" || usedOfflineKeys.has(offLane.key)) continue;
+    if (lanes.some(lane => lane.key === offLane.key)) continue;
+    usedOfflineKeys.add(offLane.key);
+    lanes.push(offLane);
+  }
+
   if (hasMissingData && missingTotal > 0) {
     const labelIdBySource = new Map<string, string | null>();
     for (const src of activeSources) {
@@ -239,6 +309,9 @@ export function buildBoardStatusLabelLanes(options: {
       count: missingTotal,
       countBySource: missingCountBySource,
     });
+  } else {
+    const offNone = offlineByKey.get("none");
+    if (offNone) lanes.push(offNone);
   }
 
   return lanes;
@@ -257,29 +330,41 @@ function buildOfflineStatusLabelLanes(options: {
   return offlineBuckets.map(({ bucket }) => {
     const isMissing = bucket.bucketId === null && bucket.testIdSuffix === "none";
     const labelIdBySource = new Map<string, string | null>();
+    let matchedChoice: SharedLabelChoice | undefined;
     if (isMissing) {
       for (const sk of activeSourceKeys) labelIdBySource.set(sk, null);
     } else {
-      const choice = facet?.options.find(
+      matchedChoice = facet?.options.find(
         option =>
           !option.archived &&
           (option.label.name_key === bucket.key ||
             choiceAnchorKey(option) === bucket.key ||
             option.anchor.id === bucket.bucketId)
       );
-      if (choice) {
-        for (const [sk, match] of choice.bySource) {
+      if (matchedChoice) {
+        for (const [sk, match] of matchedChoice.bySource) {
           if (activeSourceKeys.has(sk)) labelIdBySource.set(sk, match.label.id);
         }
       } else if (bucket.bucketId) {
         for (const sk of activeSourceKeys) labelIdBySource.set(sk, bucket.bucketId);
       }
     }
+    const key = isMissing ? "none" : matchedChoice ? choiceAnchorKey(matchedChoice) : bucket.key;
+    const singleId =
+      !isMissing && matchedChoice && matchedChoice.bySource.size === 1
+        ? ([...labelIdBySource.values()][0] ?? matchedChoice.anchor.id)
+        : null;
+    const testIdSuffix = isMissing
+      ? "none"
+      : matchedChoice
+        ? (singleId ?? matchedChoice.label.name_key)
+        : bucket.testIdSuffix;
+    const foldBucketId = isMissing ? null : matchedChoice ? (singleId ?? key) : bucket.foldBucketId;
     return {
-      key: isMissing ? "none" : bucket.key,
-      bucket: { key: isMissing ? "none" : bucket.key, isMissing, labelIdBySource },
-      foldBucketId: bucket.foldBucketId,
-      testIdSuffix: bucket.testIdSuffix,
+      key,
+      bucket: { key, isMissing, labelIdBySource },
+      foldBucketId,
+      testIdSuffix,
       name: bucket.name,
       color: bucket.color,
       archived: bucket.archived,
@@ -291,26 +376,20 @@ function buildOfflineStatusLabelLanes(options: {
 }
 
 /**
- * Computes the effective lane header count:
+ * Computes the stable lane header count in root/thread units (identical open or folded):
  * - Offline lanes never fabricate live totals (`undefined`).
- * - When expanded and all 5 Status columns report exact counts with zero unavailable specs,
- *   sums those 5 Status counts so row-mode child preference (`hideChildren`) matches the cards.
+ * - Healthy lanes return the authoritative head count (`lane.count`).
  * - When any profile in the lane failed or was denied, subtracts unavailable sources from
  *   `countBySource` (returning `undefined` if zero healthy sources remain).
+ * Per-card row counts stay in the 5 Status column headers only.
  */
 export function boardStatusLaneEffectiveCount(options: {
   lane: BoardStatusLabelLane;
-  collapsed: boolean;
-  columnCounts: readonly (number | undefined)[];
   unavailableSpecKeys: ReadonlySet<string>;
 }): number | undefined {
-  const { lane, collapsed, columnCounts, unavailableSpecKeys } = options;
+  const { lane, unavailableSpecKeys } = options;
   if (lane.offline) return undefined;
-  const hasUnavailable = unavailableSpecKeys.size > 0;
-  if (!collapsed && columnCounts.length > 0 && columnCounts.every(c => typeof c === "number")) {
-    return columnCounts.reduce((acc, c) => acc + (c ?? 0), 0);
-  }
-  if (!hasUnavailable) return lane.count;
+  if (unavailableSpecKeys.size === 0) return lane.count;
   if (lane.countBySource.size === 0) return undefined;
   let healthySum = 0;
   let healthySources = 0;
