@@ -9,7 +9,9 @@ export function isDeniedLabelReadError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   if (Reflect.get(error, "status") === 403) return true;
   const code = Reflect.get(error, "code") ?? Reflect.get(error, "labelCode");
-  return code === "session_label_forbidden";
+  return (
+    code === "session_label_forbidden" || code === "remote_scope_denied" || code === "forbidden"
+  );
 }
 
 export interface TogetherLabelSpecFailure {
@@ -198,8 +200,14 @@ export function buildTogetherFlatAvailability<
 
   if (!hasLabelConstraints) {
     const failed: TogetherRetryableFailure[] = [];
+    const denied: TogetherDeniedFailure[] = [];
     const unavailable = new Set<string>();
     for (const source of sources) {
+      if (failedSpecs[source.key]?.kind === "denied") {
+        unavailable.add(source.key);
+        denied.push({ id: source.key, specKey: source.key, name: source.name });
+        continue;
+      }
       const failedPages: TQuery[] = [];
       if (source.read === "ok" && scope !== null) {
         for (let index = 0; index < slots.length; index++) {
@@ -225,7 +233,7 @@ export function buildTogetherFlatAvailability<
             : source.retry,
       });
     }
-    return { failed, denied: [], unavailableSpecKeys: unavailable };
+    return { failed, denied, unavailableSpecKeys: unavailable };
   }
 
   const specCountBySource = new Map<string, number>();
