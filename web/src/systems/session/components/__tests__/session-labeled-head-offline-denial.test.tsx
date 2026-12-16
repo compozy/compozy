@@ -1737,9 +1737,10 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
     });
     const labelSources = makeLabelSources([localCatalog, peerWorkCatalog]);
 
-    const buildBoard = (columnGroup: SessionLabelRef) => (
+    const buildBoard = (columnGroup: SessionLabelRef, mountKey = 1) => (
       <QueryClientProvider client={queryClient}>
         <SessionsBoardLabelColumns
+          key={mountKey}
           baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
           labelSources={labelSources}
           labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup }}
@@ -1798,18 +1799,9 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
     expect(gateStore.trackedDeniedHeadCount).toBe(1);
 
-    // 5. Fresh Priority head returns complete valid 200: work card & count restore.
+    // 5. Remount board with fresh Priority head returning complete valid 200 (production trigger, zero refetchQueries).
     workPrioHeadMode = "ok-recovered";
-    await act(async () => {
-      await queryClient.refetchQueries({
-        predicate: q => {
-          const f = q.queryKey[6] as SessionListFilters | undefined;
-          return (
-            q.queryKey[1] === PEER_ID && f?.profile === "work" && f.label_group_by === "pw-prio"
-          );
-        },
-      });
-    });
+    rerender(buildBoard(GROUP_REF, 2));
     await waitFor(() => {
       expect(screen.getByText("Peer Work Urgent 759")).toBeTruthy();
       expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("2");
@@ -2342,24 +2334,28 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
       prefix: "pw",
     });
 
-    const labelSources = makeLabelSources([localCatalog, peerWorkCatalog]);
-
-    const buildBoard = (columnGroup: SessionLabelRef) => (
-      <QueryClientProvider client={queryClient}>
-        <SessionsBoardLabelColumns
-          baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
-          labelSources={labelSources}
-          labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup }}
-          lens={{ profile: "default" }}
-          onLabelViewChange={vi.fn()}
-          onOpen={vi.fn()}
-          onToggleFold={vi.fn()}
-          scope={{ kind: "all" }}
-          together
-          workspaceNameOf={() => null}
-        />
-      </QueryClientProvider>
-    );
+    const buildBoard = (columnGroup: SessionLabelRef, peerStatus: "ok" | "offline" = "ok") => {
+      const currentSources = makeLabelSources([
+        localCatalog,
+        { ...peerWorkCatalog, status: peerStatus },
+      ]);
+      return (
+        <QueryClientProvider client={queryClient}>
+          <SessionsBoardLabelColumns
+            baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
+            labelSources={currentSources}
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup }}
+            lens={{ profile: "default" }}
+            onLabelViewChange={vi.fn()}
+            onOpen={vi.fn()}
+            onToggleFold={vi.fn()}
+            scope={{ kind: "all" }}
+            together
+            workspaceNameOf={() => null}
+          />
+        </QueryClientProvider>
+      );
+    };
 
     // 1. Load Priority (A): peer/work head & pane succeed (fresh for 5s).
     const { rerender } = render(buildBoard(GROUP_REF));
@@ -2416,49 +2412,26 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
     expect(gateStore.trackedDeniedHeadCount).toBe(0);
 
-    // Offline check before Priority recovers: Priority (A) is blocked by barrier, Team (C) is allowed.
-    expect(
-      isLabeledCatalogDeniedForOfflineFallback(
-        queryClient,
-        {
-          profile: "work",
-          limit: 1,
-          label_group_by: "pw-prio",
-          label_catalog_revision: "c5",
-          label_view: "threads",
-        },
-        PEER_ID
-      )
-    ).toBe(true);
-    expect(
-      isLabeledCatalogDeniedForOfflineFallback(
-        queryClient,
-        {
-          profile: "work",
-          limit: 1,
-          label_group_by: "pw-team",
-          label_catalog_revision: "c5",
-          label_view: "threads",
-        },
-        PEER_ID
-      )
-    ).toBe(false);
-
-    // 6. Fresh post-barrier Priority head & pane 200: card and count restore via fresh pane fetch.
-    workPrioHeadMode = "ok-recovered";
-    await act(async () => {
-      await queryClient.refetchQueries({
-        predicate: q => {
-          const f = q.queryKey[6] as SessionListFilters | undefined;
-          return (
-            q.queryKey[1] === PEER_ID &&
-            f?.profile === "work" &&
-            f.label_group_by === "pw-prio" &&
-            f.limit === 1
-          );
-        },
-      });
+    // Public offline UI check before Priority recovers: Priority (A) stays denied with 0 work rows,
+    // while Team (C) stays available offline with its post-barrier validated row.
+    rerender(buildBoard(GROUP_REF, "offline"));
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
     });
+    expect(screen.queryByText("Peer Work Urgent 776")).toBeNull();
+    expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("1");
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+
+    rerender(buildBoard(teamGroupRef, "offline"));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Alpha 776")).toBeTruthy();
+      expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
+    });
+
+    // 6. Reconnect online on Priority (production offline -> ok trigger, zero refetchQueries):
+    //    fresh post-barrier Priority head & pane 200 restore card and count.
+    workPrioHeadMode = "ok-recovered";
+    rerender(buildBoard(GROUP_REF, "ok"));
     await waitFor(() => {
       expect(screen.getByText("Peer Work Urgent 776")).toBeTruthy();
       expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("2");
@@ -2549,9 +2522,10 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
 
     let resolvePreBarrierPrio: ((res: SessionCatalogPageResponse) => void) | null = null;
     let resolvePostBarrierPrio: ((res: SessionCatalogPageResponse) => void) | null = null;
+    let preBarrierSignal: AbortSignal | undefined;
     let prioHeadCalls = 0;
 
-    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, computerId) => {
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, signal, computerId) => {
       const filters = query as SessionListFilters;
       const cid = computerId ?? LOCAL_COMPUTER_ID;
       if (cid === LOCAL_COMPUTER_ID) {
@@ -2622,6 +2596,7 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
       if (filters.label_group_by === "pw-prio" && filters.limit === 1) {
         prioHeadCalls += 1;
         if (prioHeadCalls === 1) {
+          preBarrierSignal = signal;
           return await new Promise<SessionCatalogPageResponse>(resolve => {
             resolvePreBarrierPrio = resolve;
           });
@@ -2702,13 +2677,17 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
       expect(screen.getByTestId("board-label-column-heading-ll-urgent")).toBeTruthy();
     });
 
-    // 2. Window B mounts Scope while Window A's fetch is still in-flight: Scope gets 403 (denial + barrier).
+    // 2. Window B mounts Scope while Window A's fetch is still in-flight: Scope gets 403 ->
+    //    `#825` Rule 1 cancels Window A's pre-barrier fetch and starts a fresh post-reset refetch.
     rerender(buildTwoWindows(scopeGroupRef));
     const winB = () => screen.getByTestId("win-776f-b");
     const winA = () => screen.getByTestId("win-776f-a");
     await waitFor(() => {
       expect(within(winB()).getByTestId("board-label-source-denied")).toBeTruthy();
+      expect(prioHeadCalls).toBe(2);
+      expect(resolvePostBarrierPrio).not.toBeNull();
     });
+    expect(preBarrierSignal?.aborted).toBe(true);
     const gateStore = getLabeledCatalogGateStore(queryClient)!;
     expect(gateStore.trackedDeniedHeadCount).toBe(1);
 
@@ -2721,8 +2700,7 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
     expect(gateStore.trackedDeniedHeadCount).toBe(0);
 
     // 4. Window A's pre-barrier in-flight fetch (started before B's 403) now resolves with 200 AFTER
-    //    C's release: barrier MUST discard it (no cached data, no work card, count 1, 0 Retry).
-    expect(prioHeadCalls).toBe(1);
+    //    C's release (simulating a transport ignoring AbortSignal): MUST be discarded!
     await act(async () => {
       resolvePreBarrierPrio!(
         makePageResponse([peerWorkUrgentCard], "c5", {
@@ -2752,22 +2730,8 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
     expect(within(winA()).queryByTestId("board-label-source-error")).toBeNull();
     expect(within(winA()).queryByRole("button", { name: /retry/i })).toBeNull();
 
-    // 5. Fresh post-barrier fetch for Window A starts after the barrier and resolves 200: restores.
-    const refetchPromise = queryClient.refetchQueries({
-      predicate: q => {
-        const f = q.queryKey[6] as SessionListFilters | undefined;
-        return (
-          q.queryKey[1] === PEER_ID &&
-          f?.profile === "work" &&
-          f.label_group_by === "pw-prio" &&
-          f.limit === 1
-        );
-      },
-    });
-    await waitFor(() => {
-      expect(prioHeadCalls).toBe(2);
-      expect(resolvePostBarrierPrio).not.toBeNull();
-    });
+    // 5. Window A's post-reset fetch (started automatically by `#825` Rule 1, zero refetchQueries)
+    //    resolves 200: restores Window A cleanly.
     await act(async () => {
       resolvePostBarrierPrio!(
         makePageResponse([peerWorkUrgentCard], "c5", {
@@ -2775,7 +2739,6 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
           page: { has_more: false, limit: 1, total: 1, working: 1, needs_you: 0, unit: "thread" },
         })
       );
-      await refetchPromise;
     });
     await waitFor(() => {
       expect(within(winA()).getByText("Peer Work Urgent 776F")).toBeTruthy();

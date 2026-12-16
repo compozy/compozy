@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
@@ -18,27 +18,25 @@ import {
   type LabeledCatalogPrefixMeta,
 } from "./session-labeled-catalog-gate-keys";
 import {
-  applyLabeledCatalogErrorEvent,
-  applyLabeledCatalogSuccessEvent,
   applyValidatedHeadAcceptance,
+  dispatchLabeledCatalogCacheEvent,
 } from "./session-labeled-catalog-gate-events";
 import {
   clearLabeledGateSelector,
   createLabeledGateState,
   deleteLabeledGateState,
-  pruneRemovedLabeledQueryState,
   recordLabeledGatePrefix,
   recordLabeledGateSelectorDenial,
   resolveLabeledCatalogRetryOutcome,
   resolveLabeledCatalogSetDecision,
+  trackLabeledQueryHash,
 } from "./session-labeled-catalog-gate-transitions";
 import {
   evaluateStoreHeadRead,
-  isLabeledHeadReadInfo,
-  isOfflineBlockedByHeadBarrier,
+  isLabeledHeadQuery,
   isOfflineHeadDenied,
-  isPageBlockedByHeadBarrier,
   LabeledHeadDenialTracker,
+  resetProfileLabeledQueries,
   resolveLabeledHeadKeyInfo,
   seedPreexistingDeniedHeads,
   type LabeledHeadAcceptanceTarget,
@@ -68,95 +66,37 @@ export class LabeledCatalogGateStore {
   private readonly computerDenials: UnlabeledCatalogDenialStore;
   private eventEpoch = 0;
   private familyPurgeCount = 0;
+  private profileResetCount = 0;
   private version = 0;
 
   constructor(queryClient: QueryClient) {
     this.queryClient = queryClient;
     this.computerDenials = getUnlabeledCatalogDenialStore(queryClient)!;
     this.computerDenials.subscribe(() => this.emit());
+    // Seed O(1) hash indexes for any labeled queries already in QueryCache at store creation.
+    for (const query of queryClient.getQueryCache().getAll()) {
+      const info = classifyLabeledCatalogKey(query.queryKey);
+      if (info) trackLabeledQueryHash(this.state, query.queryHash, info);
+    }
     queryClient.getQueryCache().subscribe(event => {
-      if (event.type === "removed") {
-        pruneRemovedLabeledQueryState(this.queryClient, event.query, this.state);
-        return;
-      }
-      if (event.type !== "updated") return;
-      const info = classifyLabeledCatalogKey(event.query.queryKey);
-      if (!info) return;
-      if (event.action.type === "fetch") {
-        this.eventEpoch += 1;
-        this.state.activeFetchEpoch.set(event.query.queryHash, this.eventEpoch);
-        if (
-          info.isHead &&
-          (this.state.entries.has(info.gateHash) ||
-            this.state.deniedSelectors.has(info.denialSelectorHash) ||
-            this.state.lastDenialEpoch.has(info.denialSelectorHash) ||
-            this.headDenials.isDeniedForInfo(info) ||
-            this.headDenials.getBarrierEpochForLabeledInfo(info) > 0)
-        ) {
-          this.state.lastHeadFetchEpoch.set(info.gateHash, this.eventEpoch);
-        }
-        return;
-      }
-      const existing = this.state.entries.get(info.gateHash);
-      const selectorDenied = this.state.deniedSelectors.get(info.denialSelectorHash);
-      const startedEpoch = this.state.activeFetchEpoch.get(event.query.queryHash) ?? 0;
-      const headDeniedEpoch = this.headDenials.getEpochForInfo(info);
-      const headBarrierEpoch = this.headDenials.getBarrierEpochForLabeledInfo(info);
-      const minDenialEpoch = Math.max(
-        this.state.lastDenialEpoch.get(info.denialSelectorHash) ?? 0,
-        headDeniedEpoch,
-        headBarrierEpoch
-      );
-
-      if (event.action.type === "error") {
-        if (
-          applyLabeledCatalogErrorEvent({
-            state: this.state,
-            headDenials: this.headDenials,
-            computerDenials: this.computerDenials,
-            query: event.query,
-            info,
-            error: event.action.error,
-            existing,
-            selectorDenied,
-            startedEpoch,
-            headBarrierEpoch,
-            minDenialEpoch,
-            recordAndPurgeFamily: (targetInfo, targetErr) =>
-              this.recordAndPurgeFamily(targetInfo, targetErr),
-            recordSelectorDenial: (cid, selectorHash, targetErr) =>
-              this.recordSelectorDenial(cid, selectorHash, targetErr),
-            recordHeadDenialIfHead: targetInfo => this.recordHeadDenialIfHead(targetInfo),
-          })
-        ) {
-          this.emit();
-        }
-        return;
-      }
-
-      if (event.action.type === "success") {
-        if (
-          applyLabeledCatalogSuccessEvent({
-            queryClient: this.queryClient,
-            state: this.state,
-            headDenials: this.headDenials,
-            computerDenials: this.computerDenials,
-            query: event.query,
-            info,
-            action: event.action,
-            existing,
-            selectorDenied,
-            startedEpoch,
-            headDeniedEpoch,
-            headBarrierEpoch,
-            minDenialEpoch,
-            recordAndPurgeFamily: (targetInfo, targetErr) =>
-              this.recordAndPurgeFamily(targetInfo, targetErr),
-          })
-        ) {
-          this.emit();
-        }
-      }
+      const shouldEmit = dispatchLabeledCatalogCacheEvent({
+        event,
+        queryClient: this.queryClient,
+        state: this.state,
+        headDenials: this.headDenials,
+        computerDenials: this.computerDenials,
+        nextEventEpoch: () => {
+          this.eventEpoch += 1;
+          return this.eventEpoch;
+        },
+        recordAndPurgeFamily: (targetInfo, targetErr) =>
+          this.recordAndPurgeFamily(targetInfo, targetErr),
+        recordSelectorDenial: (cid, selectorHash, targetErr) =>
+          this.recordSelectorDenial(cid, selectorHash, targetErr),
+        recordHeadDenialIfHead: (targetInfo, targetQuery) =>
+          this.recordHeadDenialIfHead(targetInfo, targetQuery),
+      });
+      if (shouldEmit) this.emit();
     });
     seedPreexistingDeniedHeads(queryClient, (computerId, profileId) => {
       this.eventEpoch += 1;
@@ -201,7 +141,7 @@ export class LabeledCatalogGateStore {
     return direct;
   }
 
-  /** True when `(filters, computerId)` is denied (403) or unverified after a head-403 barrier, blocking offline fallback. */
+  /** True when `(filters, computerId)` is denied (403), blocking offline fallback (`#714`, `#825`). */
   isDeniedForOfflineFallback(
     filters: SessionListFilters,
     computerId: ComputerId = LOCAL_COMPUTER_ID
@@ -209,14 +149,7 @@ export class LabeledCatalogGateStore {
     if (!isLabeledCatalogQuery(filters)) return false;
     return (
       isOfflineHeadDenied(this.headDenials, filters, computerId) ||
-      this.getForFilters(filters, computerId)?.kind === "denied" ||
-      isOfflineBlockedByHeadBarrier(
-        this.queryClient,
-        this.headDenials,
-        this.state.verifiedFetchEpoch,
-        filters,
-        computerId
-      )
+      this.getForFilters(filters, computerId)?.kind === "denied"
     );
   }
 
@@ -225,7 +158,7 @@ export class LabeledCatalogGateStore {
     return this.headDenials.isDenied(computerId, profileId);
   }
 
-  /** True when a head query is denied by profile denial, selector/link gate, or head-403 barrier (`#714`, `#749`, `#776`). */
+  /** True when a head query is denied by profile denial, selector/link gate, or head reset epoch (`#714`, `#824`, `#825`). */
   isHeadQueryDenied(
     filters: SessionListFilters,
     computerId: ComputerId,
@@ -235,7 +168,7 @@ export class LabeledCatalogGateStore {
     return this.evaluateHeadRead(filters, computerId, profileId, queryHash) !== "ok";
   }
 
-  /** Shared head read access evaluator (`#759`, `#776`, `#783`, `#785`). */
+  /** Shared head read access evaluator (`#759`, `#776`, `#783`, `#785`, `#824`, `#825`). */
   evaluateHeadRead(
     filters: SessionListFilters,
     computerId: ComputerId,
@@ -258,7 +191,7 @@ export class LabeledCatalogGateStore {
     });
   }
 
-  /** Explicit consumer-only release after source-specific head validation succeeds (`#783`). */
+  /** Explicit consumer-only release after source-specific head validation succeeds (`#783`, `#838-(1)`). */
   acceptValidatedHead(target: LabeledHeadAcceptanceTarget): boolean {
     const info = resolveLabeledHeadKeyInfo(
       this.queryClient,
@@ -272,31 +205,9 @@ export class LabeledCatalogGateStore {
       computerDenials: this.computerDenials,
       target,
       info,
-      nextReleaseEpoch: () => {
-        this.eventEpoch += 1;
-        return this.eventEpoch;
-      },
     });
     if (changed) this.emit();
     return changed;
-  }
-
-  /** True when a labeled page query has not yet verified its own post-barrier 200 (`#776/#777`). */
-  isPageBlockedByHeadBarrier(
-    filters: SessionListFilters,
-    cursor: string | undefined,
-    computerId: ComputerId = LOCAL_COMPUTER_ID,
-    queryHash?: string
-  ): boolean {
-    return isPageBlockedByHeadBarrier(
-      this.headDenials,
-      this.state.verifiedFetchEpoch,
-      filters,
-      cursor,
-      computerId,
-      undefined,
-      queryHash
-    );
   }
 
   getSnapshotVersion = (): number => this.version;
@@ -305,6 +216,9 @@ export class LabeledCatalogGateStore {
   }
   get purgeCount(): number {
     return this.familyPurgeCount;
+  }
+  get resetCount(): number {
+    return this.profileResetCount;
   }
   get trackedEntryCount(): number {
     return this.state.entries.size;
@@ -355,6 +269,8 @@ export class LabeledCatalogGateStore {
     if (decision.kind === "ignore") return;
     const { keyInfo, resolvedQuery, err, alreadyDeniedSelector, effectiveEntry, skipNoChange } =
       decision;
+    if (resolvedQuery && keyInfo)
+      trackLabeledQueryHash(this.state, resolvedQuery.queryHash, keyInfo);
     if (err) this.state.errors.set(gateHash, err);
     const family = keyInfo
       ? recordLabeledGatePrefix(this.state, gateHash, keyInfo)
@@ -425,10 +341,38 @@ export class LabeledCatalogGateStore {
     }
   }
 
-  private recordHeadDenialIfHead(info: LabeledCatalogKeyInfo | null): boolean {
-    if (!info || !isLabeledHeadReadInfo(info)) return false;
+  private recordHeadDenialIfHead(
+    info: LabeledCatalogKeyInfo | null,
+    query: Query<unknown, Error, unknown, readonly unknown[]>
+  ): boolean {
+    if (!info || !info.isHead || info.filters.all_profiles || !isLabeledHeadQuery(query)) {
+      return false;
+    }
+    // `#825` Rule 1 + `#835` Rule 1: record denial & barrier epoch FIRST, then cancel+reset all
+    // other label-constrained queries of `(computer, profile)`.
     this.eventEpoch += 1;
-    return this.headDenials.recordIfHead(info, this.eventEpoch);
+    const transitioned = this.headDenials.recordDenied(
+      info.computerId,
+      info.filters.profile,
+      this.eventEpoch
+    );
+    if (transitioned) {
+      this.profileResetCount += 1;
+      resetProfileLabeledQueries({
+        queryClient: this.queryClient,
+        computerId: info.computerId,
+        profileId: info.filters.profile,
+        triggeringQueryHash: query.queryHash,
+        deniedSelectors: this.state.deniedSelectors,
+        onResetQuery: resetInfo => {
+          const entry = this.state.entries.get(resetInfo.gateHash);
+          if (entry && entry.kind !== "denied") {
+            deleteLabeledGateState(this.state, resetInfo.gateHash);
+          }
+        },
+      });
+    }
+    return transitioned;
   }
 
   private recordAndPurgeFamily(info: LabeledCatalogKeyInfo, err: Error): void {

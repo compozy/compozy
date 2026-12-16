@@ -8,7 +8,6 @@ import {
   labeledCatalogPageHeadHash,
   type LabeledCatalogGateStore,
 } from "./session-labeled-catalog-gate";
-import { LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS } from "./session-labeled-head-denial";
 import type {
   SessionLabelCatalogResponse,
   SessionRootLabelsResponse,
@@ -220,34 +219,24 @@ export function filterGatedBoardContinuationSlots<
   computerIdOf: (slot: TSlot) => ComputerId
 ): TSlot[] {
   if (!gateStore) return [...slots];
-  return slots.filter(slot => {
-    if (slot.cursor === undefined) return true;
-    const cid = computerIdOf(slot);
-    return (
-      gateStore.getForFilters(slot.filters, cid) === null &&
-      !gateStore.isPageBlockedByHeadBarrier(slot.filters, undefined, cid)
-    );
-  });
+  return slots.filter(
+    slot =>
+      slot.cursor === undefined ||
+      gateStore.getForFilters(slot.filters, computerIdOf(slot)) === null
+  );
 }
 
-/** Returns gated or head-barrier recovery TanStack Query options for a board page slot (`#776`). */
+/** Returns gated TanStack Query options for a board page-1 slot. */
 export function boardHeadGateQueryOptions(
   gateStore: LabeledCatalogGateStore | null,
   filters: SessionListFilters,
   cursor: string | undefined,
   computerId: ComputerId
-):
-  | typeof LABELED_CATALOG_GATED_QUERY_OPTIONS
-  | typeof LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS
-  | undefined {
-  if (!gateStore) return undefined;
-  if (cursor === undefined && gateStore.getForFilters(filters, computerId) !== null) {
-    return LABELED_CATALOG_GATED_QUERY_OPTIONS;
-  }
-  if (gateStore.isPageBlockedByHeadBarrier(filters, cursor, computerId)) {
-    return LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS;
-  }
-  return undefined;
+): typeof LABELED_CATALOG_GATED_QUERY_OPTIONS | undefined {
+  if (cursor !== undefined || !gateStore) return undefined;
+  return gateStore.getForFilters(filters, computerId) !== null
+    ? LABELED_CATALOG_GATED_QUERY_OPTIONS
+    : undefined;
 }
 
 /**
@@ -285,13 +274,7 @@ export function mergeBoardGateStoreFailures(options: {
     }
     if (!head.active && !head.paused) continue;
     const gate = gateStore.getForFilters(head.filters, head.computerId);
-    if (!gate) {
-      if (gateStore.isPageBlockedByHeadBarrier(head.filters, undefined, head.computerId)) {
-        gatedKeys.add(head.key);
-        merged[head.key] = { kind: "denied", page1WasFailed: true };
-      }
-      continue;
-    }
+    if (!gate) continue;
     gatedKeys.add(head.key);
     if (gate.staleRestart) {
       restartingKeys.add(head.key);

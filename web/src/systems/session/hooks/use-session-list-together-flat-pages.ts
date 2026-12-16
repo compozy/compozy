@@ -11,7 +11,6 @@ import {
   labeledCatalogPageHeadHash,
   type LabeledCatalogGateEntry,
 } from "../lib/session-labeled-catalog-gate";
-import { LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS } from "../lib/session-labeled-head-denial";
 import { findFacetByGroupRef, sourceCatalogKey } from "../lib/session-labels-model";
 import {
   compileLabelReadForSource,
@@ -208,10 +207,6 @@ export function useSessionListTogetherFlatPages({
   const slots = buildTogetherPageSlots(querySpecs, unblockedCursors);
   const slotQueryOptions = slots.map(slot => {
     const gateEntry = hasLabelConstraints ? (gateBySpec.get(slot.specKey)?.entry ?? null) : null;
-    const barrierBlocked =
-      hasLabelConstraints &&
-      gateEntry === null &&
-      Boolean(gateStore?.isPageBlockedByHeadBarrier(slot.filters, slot.cursor, slot.source.key));
     // The Pinned shelf lists the pins alone: no computer's rows are read (#2136).
     const canFetch =
       enabled &&
@@ -221,11 +216,7 @@ export function useSessionListTogetherFlatPages({
       view.shelf !== "pinned";
     return {
       ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
-      ...(gateEntry !== null
-        ? LABELED_CATALOG_GATED_QUERY_OPTIONS
-        : barrierBlocked
-          ? LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS
-          : {}),
+      ...(gateEntry !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
       enabled: !canFetch
         ? false
         : gateEntry === null
@@ -253,10 +244,6 @@ export function useSessionListTogetherFlatPages({
         const query = queries[index];
         if (slot.source.read !== "ok" || slot.emptyRemoteMatch) continue;
         if (slot.specKey in activeFailed) continue;
-        if (gateStore?.isPageBlockedByHeadBarrier(slot.filters, slot.cursor, slot.source.key)) {
-          activeFailed[slot.specKey] = { kind: "denied" };
-          continue;
-        }
         if (!enabled && !query?.isError) continue;
         if (!isFailedTogetherLabelSlot(slot.filters, query)) continue;
         activeFailed[slot.specKey] = {
