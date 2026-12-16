@@ -83,6 +83,9 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithExtensionService(deps.Extensions),
 		httpapi.WithOpenAPIDocument(runtimeOpenAPIDocument),
 	}
+	if deps.Now != nil {
+		options = append(options, httpapi.WithNow(deps.Now))
+	}
 	options = append(options, httpRemoteAccessOptions(deps)...)
 	return append(options, httpProjectFileOptions(deps)...)
 }
@@ -160,6 +163,9 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithRolesStatusProvider(deps.Roles),
 		udsapi.WithSkillsRegistry(deps.SkillsRegistry),
 		udsapi.WithSkillResourceSyncer(deps.SkillResources),
+	}
+	if deps.Now != nil {
+		options = append(options, udsapi.WithNow(deps.Now))
 	}
 	options = append(options, udsRuntimeOptions(deps)...)
 	return append(options, udsRemoteAccessOptions(deps)...)

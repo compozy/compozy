@@ -114,6 +114,7 @@ type RuntimeDeps struct {
 	Ingress             *ingress.Manager
 	MigrationNotices    core.MigrationNoticeStore
 	StartedAt           time.Time
+	Now                 func() time.Time
 
 	OnProviderAuthSuccess func()
 	ProviderAuthVerdicts  *providers.AuthVerdicts
