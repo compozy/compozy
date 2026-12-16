@@ -8910,25 +8910,31 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 			}
 		})
 
-		t.Run("Should refuse at-head database with missing sibling telemetry without recreating it", func(t *testing.T) {
-			t.Parallel()
-			ctx := testutil.Context(t)
-			missingTelPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
-			copyCurrentSchemaGlobalDBSeed(t, missingTelPath)
-			telPath := telemetrydb.Path(missingTelPath)
-			for _, suffix := range []string{"", "-wal", "-shm"} {
-				if rmErr := os.Remove(telPath + suffix); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-					t.Fatalf("remove telemetry%s: %v", suffix, rmErr)
+		t.Run(
+			"Should refuse at-head database with missing sibling telemetry without recreating it",
+			func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t)
+				missingTelPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
+				copyCurrentSchemaGlobalDBSeed(t, missingTelPath)
+				telPath := telemetrydb.Path(missingTelPath)
+				for _, suffix := range []string{"", "-wal", "-shm"} {
+					if rmErr := os.Remove(telPath + suffix); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+						t.Fatalf("remove telemetry%s: %v", suffix, rmErr)
+					}
 				}
-			}
-			if _, err := OpenGlobalDB(ctx, missingTelPath); err == nil ||
-				!strings.Contains(err.Error(), "relocated telemetry database is required") {
-				t.Fatalf("OpenGlobalDB(missing telemetry) error = %v, want relocated telemetry database is required", err)
-			}
-			if _, statErr := os.Stat(telPath); !errors.Is(statErr, os.ErrNotExist) {
-				t.Fatalf("missing telemetry file stat error = %v, want ErrNotExist (must not recreate)", statErr)
-			}
-		})
+				if _, err := OpenGlobalDB(ctx, missingTelPath); err == nil ||
+					!strings.Contains(err.Error(), "relocated telemetry database is required") {
+					t.Fatalf(
+						"OpenGlobalDB(missing telemetry) error = %v, want relocated telemetry database is required",
+						err,
+					)
+				}
+				if _, statErr := os.Stat(telPath); !errors.Is(statErr, os.ErrNotExist) {
+					t.Fatalf("missing telemetry file stat error = %v, want ErrNotExist (must not recreate)", statErr)
+				}
+			},
+		)
 
 		t.Run("Should refuse at-head database with pre-runtime session metadata", func(t *testing.T) {
 			t.Parallel()
@@ -8939,7 +8945,11 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 			if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 				t.Fatalf("mkdir session dir: %v", err)
 			}
-			if err := os.WriteFile(store.SessionMetaFile(sessionDir), []byte(`{"id":"sess-legacy"}`), 0o600); err != nil {
+			if err := os.WriteFile(
+				store.SessionMetaFile(sessionDir),
+				[]byte(`{"id":"sess-legacy"}`),
+				0o600,
+			); err != nil {
 				t.Fatalf("write legacy session metadata: %v", err)
 			}
 			if _, err := OpenGlobalDB(ctx, metaPath); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
