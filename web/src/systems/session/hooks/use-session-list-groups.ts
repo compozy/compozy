@@ -19,6 +19,10 @@ import {
   sessionListSubagentsParam,
   type SessionListGroupBy,
 } from "../lib/session-list-preferences";
+import {
+  useMultiProfileLabelFacets,
+  type MultiProfileLabelOption,
+} from "./use-session-list-multi-profile-labels";
 
 export interface SessionListGroupsInput {
   /** The grouping that renders; `none` reads nothing here. */
@@ -53,6 +57,8 @@ export interface SessionListGroupsInput {
   computerId?: ComputerId;
   /** Matched workspace ids on a remote computer when the topbar focuses one project (`Q5`). */
   matchedWorkspaceIds?: readonly string[] | null;
+  /** Per-profile facets fan-out when label constraints are active on a multi-profile computer. */
+  multiProfileLabel?: MultiProfileLabelOption;
 }
 
 export interface SessionListGroupsModel {
@@ -84,34 +90,42 @@ export function useSessionListGroups({
   refetchInterval,
   computerId = LOCAL_COMPUTER_ID,
   matchedWorkspaceIds,
+  multiProfileLabel,
 }: SessionListGroupsInput): SessionListGroupsModel {
   const remote = isRemoteComputerId(computerId);
   const grouped = shouldReadSessionListGroups(
     { enabled, groupBy, scope, matchedWorkspaceIds },
     remote
   );
-  const facets = useQuery({
-    ...sessionFacetsOptions(
-      {
-        ...sessionListFacetFilters({
-          scope,
-          lens,
-          shelf,
-          showAutomation,
-          filterParams,
-          search,
-          worktreeId,
-          population,
-          computerId,
-          matchedWorkspaceIds,
-        }),
-        ...(pinned ? { pinned } : {}),
-      },
-      computerId
-    ),
-    enabled: grouped,
+  const useMultiProfile = grouped && multiProfileLabel?.enabled === true;
+  const facetFilters: SessionListFilters = {
+    ...sessionListFacetFilters({
+      scope,
+      lens,
+      shelf,
+      showAutomation,
+      filterParams,
+      search,
+      worktreeId,
+      population,
+      computerId,
+      matchedWorkspaceIds,
+    }),
+    ...(pinned ? { pinned } : {}),
+  };
+  const singleFacets = useQuery({
+    ...sessionFacetsOptions(facetFilters, computerId),
+    enabled: grouped && !useMultiProfile,
     ...(refetchInterval ? { refetchInterval } : {}),
   });
+  const multiFacets = useMultiProfileLabelFacets({
+    baseFilters: facetFilters,
+    computerId,
+    labelView: multiProfileLabel?.labelView,
+    labelSources: multiProfileLabel?.labelSources,
+    enabled: useMultiProfile,
+  });
+  const facets = useMultiProfile ? multiFacets : singleFacets;
   const byProfile = grouped && groupBy === "profile";
   const profiles = useProfiles(byProfile, remote ? computerId : undefined);
   const instances = useAgentInstances(remote ? computerId : undefined);
@@ -275,6 +289,7 @@ export function useSessionListTotals({
   enabled: listEnabled,
   computerId = LOCAL_COMPUTER_ID,
   matchedWorkspaceIds,
+  multiProfileLabel,
 }: {
   scope: DataScope | null;
   lens: ProfileScopeParams;
@@ -289,6 +304,7 @@ export function useSessionListTotals({
   enabled: boolean;
   computerId?: ComputerId;
   matchedWorkspaceIds?: readonly string[] | null;
+  multiProfileLabel?: MultiProfileLabelOption;
 }): SessionListTotals | undefined {
   const emptyRemoteMatch =
     isRemoteComputerId(computerId) &&
@@ -296,23 +312,30 @@ export function useSessionListTotals({
     matchedWorkspaceIds != null &&
     matchedWorkspaceIds.length === 0;
   const enabled = listEnabled && scope !== null && shelf === "active" && !emptyRemoteMatch;
-  const facets = useQuery({
-    ...sessionFacetsOptions(
-      sessionListFacetFilters({
-        scope,
-        lens,
-        shelf: "active",
-        showAutomation,
-        filterParams,
-        search,
-        worktreeId,
-        computerId,
-        matchedWorkspaceIds,
-      }),
-      computerId
-    ),
-    enabled: enabled && scope !== null,
+  const useMultiProfile = enabled && multiProfileLabel?.enabled === true;
+  const totalFilters = sessionListFacetFilters({
+    scope,
+    lens,
+    shelf: "active",
+    showAutomation,
+    filterParams,
+    search,
+    worktreeId,
+    computerId,
+    matchedWorkspaceIds,
+  });
+  const singleFacets = useQuery({
+    ...sessionFacetsOptions(totalFilters, computerId),
+    enabled: enabled && scope !== null && !useMultiProfile,
   }).data?.facets;
+  const multiFacets = useMultiProfileLabelFacets({
+    baseFilters: totalFilters,
+    computerId,
+    labelView: multiProfileLabel?.labelView,
+    labelSources: multiProfileLabel?.labelSources,
+    enabled: useMultiProfile,
+  }).data?.facets;
+  const facets = useMultiProfile ? multiFacets : singleFacets;
   if (emptyRemoteMatch && listEnabled && shelf === "active") {
     return { needsYou: 0, working: 0, idle: 0 };
   }

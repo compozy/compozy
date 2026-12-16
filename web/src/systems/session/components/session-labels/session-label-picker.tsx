@@ -235,7 +235,8 @@ function SessionLabelPickerList({
               onClick={() =>
                 void picker.applySingleChange(
                   picker.applyFailure!.retryPatch!,
-                  picker.applyFailure!.retryCatalogRevision
+                  picker.applyFailure!.retryCatalogRevision,
+                  { refetchBeforeApply: true }
                 )
               }
             >

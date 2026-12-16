@@ -10,6 +10,8 @@ import {
   SessionLabelApiError,
   type SessionRootLabelsScope,
 } from "../adapters/session-labels-api";
+import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
+import { sessionKeys } from "../lib/query-keys";
 import {
   invalidateSessionLabelCatalog,
   invalidateSessionRootLabels,
@@ -250,13 +252,26 @@ export function useSessionRootLabelsMutation() {
       const succeededIds: string[] = [];
       const failures: BulkRootLabelFailure[] = [];
       const invalidatedWorkspaces = new Set<string>();
+      const invalidatedRoots = new Map<string, { workspaceId: string; sessionId: string }>();
       try {
         for (const target of targets) {
           try {
             await patchSessionRootLabels(target.scope, target.body, computerId);
             succeededIds.push(target.scope.sessionId);
             invalidatedWorkspaces.add(target.scope.workspaceId);
+            invalidatedRoots.set(`${target.scope.workspaceId}:${target.scope.sessionId}`, {
+              workspaceId: target.scope.workspaceId,
+              sessionId: target.scope.sessionId,
+            });
           } catch (err) {
+            const stale =
+              err instanceof SessionLabelApiError && err.labelCode === "session_label_stale";
+            if (stale) {
+              invalidatedRoots.set(`${target.scope.workspaceId}:${target.scope.sessionId}`, {
+                workspaceId: target.scope.workspaceId,
+                sessionId: target.scope.sessionId,
+              });
+            }
             failures.push({
               sessionId: target.scope.sessionId,
               workspaceId: target.scope.workspaceId,
@@ -266,15 +281,18 @@ export function useSessionRootLabelsMutation() {
             });
           }
         }
-        await Promise.all(
-          [...invalidatedWorkspaces].map(workspaceId =>
-            invalidateSessionRootLabels(
-              queryClient,
-              { workspaceId, sessionId: "", profile: targets[0]?.scope.profile },
-              computerId
+        const keys = sessionKeys.forComputer(computerId);
+        await Promise.all([
+          ...[...invalidatedRoots.values()].map(root =>
+            queryClient.invalidateQueries(
+              { queryKey: keys.rootLabelsRoot(root.workspaceId, root.sessionId) },
+              { cancelRefetch: false }
             )
-          )
-        );
+          ),
+          ...[...invalidatedWorkspaces].map(workspaceId =>
+            invalidateWorkspaceSessionCatalog(queryClient, workspaceId, computerId)
+          ),
+        ]);
         return { succeededIds, failures };
       } finally {
         setIsPending(false);

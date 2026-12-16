@@ -1,12 +1,15 @@
-import type { ComputerId } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionListPair } from "../lib/session-list-groups";
 import { sessionListPinnedFilters, sessionListShelfReadsPins } from "../lib/session-list-pinned";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilters, SessionPayload } from "../types";
 import { useSessionCatalog } from "./use-session-catalog";
+import type { SessionLabelSourcesModel } from "./use-session-label-sources";
+import { useMultiProfileLabelPinned } from "./use-session-list-multi-profile-labels";
 import type { SessionListPartitions } from "./use-session-list-partitions";
 import { useSessionPinnedOrder } from "./use-session-pinned-order";
 
@@ -47,6 +50,7 @@ export function useSessionListPinnedRead({
   lens,
   matchedWorkspaceIds,
   allowReorder = true,
+  multiProfileLabel,
 }: {
   scope: DataScope | null;
   pair: SessionListPair | null;
@@ -58,16 +62,41 @@ export function useSessionListPinnedRead({
   lens?: ProfileScopeParams;
   matchedWorkspaceIds?: readonly string[] | null;
   allowReorder?: boolean;
+  multiProfileLabel?: {
+    enabled: boolean;
+    labelView: SessionLabelViewState;
+    labelSources: SessionLabelSourcesModel;
+  };
 }): SessionListPinnedRead | undefined {
   // Only the active list's Pinned section and the Pinned shelf read pins.
   const shown = enabled && sessionListShelfReadsPins(shelf);
-  const read = useSessionCatalog(scope, sessionListPinnedFilters(groupFilters), shown, {
-    computerId,
-    lens,
+  const useMultiProfile = shown && multiProfileLabel?.enabled === true;
+  const read = useSessionCatalog(
+    scope,
+    sessionListPinnedFilters(groupFilters),
+    shown && !useMultiProfile,
+    {
+      computerId,
+      lens,
+      matchedWorkspaceIds,
+    }
+  );
+  const multiRead = useMultiProfileLabelPinned({
+    scope,
+    computerId: computerId ?? LOCAL_COMPUTER_ID,
     matchedWorkspaceIds,
+    groupFilters,
+    labelView: multiProfileLabel?.labelView,
+    labelSources: multiProfileLabel?.labelSources,
+    enabled: useMultiProfile,
+    pending,
   });
-  const reorder = useSessionPinnedOrder(allowReorder ? pair : null, read.sessions);
+  const reorder = useSessionPinnedOrder(
+    allowReorder && !useMultiProfile ? pair : null,
+    read.sessions
+  );
   if (!shown) return undefined;
+  if (useMultiProfile) return multiRead;
   // While what the list reads under is unresolved, its pins read as loading, never as rows.
   return {
     sessions: pending ? [] : read.sessions,
