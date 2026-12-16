@@ -1,10 +1,10 @@
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
-import { isRemoteComputerId, LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
-import { sessionListPair } from "../lib/session-list-groups";
+import { sessionListPair, type SessionListPair } from "../lib/session-list-groups";
 import { effectiveSessionListGroupBy } from "../lib/session-list-preferences";
 import { buildSessionListViewModel } from "../lib/session-list-view-builder";
 import {
@@ -15,6 +15,7 @@ import {
 } from "../lib/session-list-view-helpers";
 import { sessionListShelfReadsRows } from "../lib/session-list-shelf";
 import { effectiveSessionListFilters, sessionListFacetParams } from "../lib/session-list-filter";
+import type { SessionListFilters } from "../types";
 import type { SessionListViewModel, UseSessionListViewOptions } from "./session-list-view-types";
 
 import { useSessionListContainerCatalog } from "./use-session-list-group-catalog";
