@@ -104,8 +104,14 @@ func TestSurfaceActionRegistrySurvivesDurableRedaction(t *testing.T) {
 
 	t.Run("Should admit the action after the surface cache is dropped", func(t *testing.T) {
 		t.Parallel()
-		h := newHarness(t)
+		// The action admission is durable: the prompt that carries it is claimed
+		// against the admission store, so the fixture mounts one and registers
+		// the workspace and the session it admits into.
+		database := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(database))
+		registerManagerInputQueueWorkspace(t, database, h)
 		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, database, h, sess)
 		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 
 		if _, err := h.manager.PublishSurface(t.Context(), SurfaceBatch{
@@ -160,7 +166,7 @@ func TestSurfaceActionRegistrySurvivesDurableRedaction(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+		result, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
 			Message: message, MessageID: "action-1", IdempotencyKey: "action-1", Mode: BusyInputModeQueue,
 			Caller:        PromptCaller{Kind: "human", ID: "operator", Source: "test"},
 			SurfaceAction: &SurfaceActionAdmission{SurfaceID: "booking", ExpectedRevision: 1, Action: action},
@@ -168,12 +174,18 @@ func TestSurfaceActionRegistrySurvivesDurableRedaction(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SendPrompt() after replay error = %v, want the declared action admitted", err)
 		}
+		if result.Status != store.SessionPromptResultStatusAccepted {
+			t.Fatalf("SendPrompt() status = %q, want the declared action admitted", result.Status)
+		}
 	})
 
 	t.Run("Should refuse an action the replayed schema does not declare", func(t *testing.T) {
 		t.Parallel()
-		h := newHarness(t)
+		database := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(database))
+		registerManagerInputQueueWorkspace(t, database, h)
 		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, database, h, sess)
 		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
 
 		if _, err := h.manager.PublishSurface(t.Context(), SurfaceBatch{
