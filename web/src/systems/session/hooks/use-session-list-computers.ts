@@ -44,6 +44,13 @@ export function useSessionListComputers(view: SessionListViewModel) {
   const multiLabelSources = useSessionLabelSources({
     multiSources: rawComputerSources.sources,
     enabled: rawComputerSources.hasRemoteComputers,
+    labelView: view.labelView
+      ? {
+          include: view.labelView.include,
+          exclude: view.labelView.exclude,
+          columnGroup: null,
+        }
+      : null,
   });
   const computerSources = useMultiComputerLabelFacets({
     computerSources: rawComputerSources,

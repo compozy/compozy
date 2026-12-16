@@ -1,15 +1,17 @@
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { useContext } from "react";
 
+import { useProfileReadScope } from "@/systems/profiles";
 import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
 import { profileSessionGroups, projectSessionGroups } from "../lib/session-list-groups";
 import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { scopedCatalogFilters } from "./use-session-catalog";
-import { useSessionLabelSources } from "./use-session-label-sources";
+import { useSessionLabelSources, useSessionLabelViewState } from "./use-session-label-sources";
 import { useSessionListLocalState } from "./use-session-list-local-state";
 import { useSessionListView, type SessionListViewModel } from "./use-session-list-view";
+import { useSessionWindowOrder } from "./use-session-window-order";
 
 export function useSessionListComputerView({
   source,
@@ -24,12 +26,20 @@ export function useSessionListComputerView({
 }) {
   const queryClient = useContext(QueryClientContext);
   const { dataScope } = useActiveWorkspace();
+  const profile = useProfileReadScope();
+  const { computerScope } = useSessionWindowOrder();
+  const { view: activeLabelView } = useSessionLabelViewState(computerScope, profile.key);
   const offline = source.read === "offline";
   const readOnly = !source.canOperate || offline;
 
   const computerLabelSources = useSessionLabelSources({
     multiSources: [source],
     enabled: source.read === "ok" || source.read === "offline",
+    labelView: {
+      include: activeLabelView.include,
+      exclude: activeLabelView.exclude,
+      columnGroup: null,
+    },
   });
 
   const computerView = useSessionListView({
