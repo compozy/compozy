@@ -2258,7 +2258,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ancestors: [],
           label_catalog_revision: rev,
           page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
-          label_buckets: [],
+          label_buckets: [{ label_id: null, total: 0 }],
         };
       }
       return {
@@ -2959,7 +2959,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
           total: 0,
           unit: "thread",
         },
-        label_buckets: [],
+        label_buckets: [{ label_id: null, total: 0 }],
       };
     });
 

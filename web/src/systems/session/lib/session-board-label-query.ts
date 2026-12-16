@@ -1,6 +1,7 @@
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
+import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model";
 import {
@@ -15,7 +16,7 @@ import type {
 } from "./session-labels-types";
 import { isBoardForbiddenError } from "./session-board-label-retry";
 import type { SessionListSort } from "./session-list-preferences";
-import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
+import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
 export {
   isBoardForbiddenError,
@@ -101,30 +102,11 @@ export function scopeLabelBoardFilters(options: {
   };
 }
 
-function isValidSessionLabelSortKey(
-  key: SessionPayload["label_sort_key"],
-  expectedRootId?: string
-): boolean {
-  if (!key || typeof key !== "object") return false;
-  if (typeof key.root_id !== "string" || key.root_id.trim() === "") return false;
-  if (expectedRootId && key.root_id !== expectedRootId) return false;
-  if (typeof key.created_at !== "string" || key.created_at.trim() === "") return false;
-  if (key.value_id !== null && typeof key.value_id !== "string") return false;
-  if (typeof key.archived !== "boolean") return false;
-  if (
-    key.position !== null &&
-    (typeof key.position !== "number" || !Number.isFinite(key.position))
-  ) {
-    return false;
-  }
-  return true;
-}
-
 /**
- * Validates that a label-projection page response honors the daemon wire contract:
- * singular `page.unit === "thread"` for `label_view=threads`, exact requested
- * `label_catalog_revision`, `label_buckets` when grouped, `label_root_id` with contextual roots
- * on `sessions` and `ancestors`, and valid `label_sort_key` when `sort="label"`.
+ * Validates that a label-projection page response honors the shared daemon wire contract
+ * (`session-catalog-label-contract.ts`): singular `page.unit === "thread"`, matching
+ * `label_catalog_revision`, non-empty `label_buckets` when grouped, `label_root_id` with
+ * contextual roots on `sessions`/`ancestors`, and full `label_sort_key` on label-sorted reads.
  */
 export function isValidBoardLabelProjectionPage(
   page: SessionCatalogPageResponse,
@@ -135,51 +117,17 @@ export function isValidBoardLabelProjectionPage(
     expectedCatalogRevision?: string;
   }
 ): boolean {
-  if (options.expectedCatalogRevision) {
-    if (
-      typeof page.label_catalog_revision !== "string" ||
-      page.label_catalog_revision !== options.expectedCatalogRevision
-    ) {
-      return false;
-    }
-  }
-  if (options.requestedGroupBy && !Array.isArray(page.label_buckets)) {
-    return false;
-  }
-  if (options.requestedThreads) {
-    if (page.page?.unit !== "thread") return false;
-    const byId = new Map<string, SessionPayload>();
-    for (const row of page.sessions) byId.set(row.id, row);
-    for (const ancestor of page.ancestors ?? []) byId.set(ancestor.id, ancestor);
-    for (const row of page.sessions) {
-      if (typeof row.label_root_id !== "string" || row.label_root_id.trim() === "") return false;
-      if (row.label_root_id !== row.id) {
-        const root = byId.get(row.label_root_id);
-        if (!root || root.label_root_id !== root.id) return false;
-      }
-    }
-    for (const ancestor of page.ancestors ?? []) {
-      if (typeof ancestor.label_root_id !== "string" || ancestor.label_root_id.trim() === "") {
-        return false;
-      }
-    }
-  }
-  if (options.requestedLabelSort) {
-    for (const row of page.sessions) {
-      if (!isValidSessionLabelSortKey(row.label_sort_key, row.label_root_id || undefined)) {
-        return false;
-      }
-    }
-    for (const ancestor of page.ancestors ?? []) {
-      if (
-        ancestor.label_root_id === ancestor.id &&
-        !isValidSessionLabelSortKey(ancestor.label_sort_key, ancestor.id)
-      ) {
-        return false;
-      }
-    }
-  }
-  return true;
+  return isValidSessionCatalogPageLabelContract(
+    {
+      ...(options.requestedThreads ? { label_view: "threads" as const } : {}),
+      ...(options.requestedLabelSort ? { sort: "label" as const } : {}),
+      ...(options.requestedGroupBy ? { label_group_by: "__board_group__" } : {}),
+      ...(options.expectedCatalogRevision
+        ? { label_catalog_revision: options.expectedCatalogRevision }
+        : {}),
+    },
+    page
+  );
 }
 
 export interface HeadBucketStatus {
