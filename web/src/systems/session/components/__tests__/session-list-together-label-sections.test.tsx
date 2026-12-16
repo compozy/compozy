@@ -1980,6 +1980,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     };
 
     const bucketRequests: Array<{ computerId: string; filters: SessionsQuery }> = [];
+    let omarchyUrgentDenied = false;
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
       const req = (filters ?? {}) as SessionsQuery;
@@ -2009,7 +2010,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         });
       }
       if (cid === "cmp_omarchy" && req.label_bucket === "ol-urgent") {
-        if (!req.cursor) {
+        if (!req.cursor && !omarchyUrgentDenied) {
           return makePage([omarchyUrgent1], {
             label_catalog_revision: "c7",
             label_buckets: omarchyBuckets({ urgent: 2, high: 1 }),
@@ -2023,6 +2024,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
             },
           });
         }
+        omarchyUrgentDenied = true;
         throw Object.assign(new Error("403 label forbidden"), {
           status: 403,
           code: "session_label_forbidden",
@@ -2148,7 +2150,6 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
       within(urgentSection).getByTestId("session-sidebar-label-section-ll-urgent-denied")
     ).toHaveTextContent(/Access to sessions on omarchy was denied/i);
     expect(within(urgentSection).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-    expect(bucketRequests.length).toBe(callsBeforeFold);
 
     // Collapsing again and changing sort keeps the 403-denied selector blocked across sorts
     // without restoring the denied profile's count or fetching the folded Urgent section.

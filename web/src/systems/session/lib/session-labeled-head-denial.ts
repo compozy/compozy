@@ -5,6 +5,7 @@ import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/c
 import type { SessionListFilters } from "../types";
 import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
 import {
+  cancelLabeledCatalogQueryWithoutRevert,
   classifyLabeledCatalogKey,
   isLabeledCatalogDeniedError,
   isLabeledCatalogQuery,
@@ -61,18 +62,26 @@ export class LabeledHeadDenialTracker {
    * release to drop late pre-reset `200`s and require each head reader to validate a post-reset `200`.
    */
   private readonly barrierEpoch = new Map<string, number>();
+  /** Wall-clock timestamp (`Date.now()`) of the latest denial transition per `(computer, profile)` (`#842`). */
+  private readonly barrierTimeMs = new Map<string, number>();
   /**
    * Latest release epoch stamped with the fetch-start epoch of the accepted head (`#807`, `#838-(1)`).
    */
   private readonly releasedEpoch = new Map<string, number>();
 
-  recordDenied(computerId: ComputerId, profileId: string | undefined, epoch: number): boolean {
+  recordDenied(
+    computerId: ComputerId,
+    profileId: string | undefined,
+    epoch: number,
+    nowMs = Date.now()
+  ): boolean {
     const trimmed = profileId?.trim();
     if (!trimmed) return false;
     const key = labeledHeadDenialKey(computerId, trimmed);
     const prev = this.deniedEpoch.get(key);
     this.deniedEpoch.set(key, epoch);
     this.barrierEpoch.set(key, Math.max(this.barrierEpoch.get(key) ?? 0, epoch));
+    this.barrierTimeMs.set(key, Math.max(this.barrierTimeMs.get(key) ?? 0, nowMs));
     return prev === undefined;
   }
 
@@ -86,6 +95,12 @@ export class LabeledHeadDenialTracker {
     const trimmed = profileId?.trim();
     if (!trimmed) return 0;
     return this.barrierEpoch.get(labeledHeadDenialKey(computerId, trimmed)) ?? 0;
+  }
+
+  getBarrierTimeMs(computerId: ComputerId, profileId: string | undefined): number {
+    const trimmed = profileId?.trim();
+    if (!trimmed) return 0;
+    return this.barrierTimeMs.get(labeledHeadDenialKey(computerId, trimmed)) ?? 0;
   }
 
   getReleasedEpoch(computerId: ComputerId, profileId: string | undefined): number {
@@ -175,8 +190,7 @@ function matchesProfileLabeledResetTarget(
   query: Query,
   normalizedComputer: string,
   targetProfile: string,
-  triggeringQueryHash: string,
-  deniedSelectors: ReadonlyMap<string, unknown>
+  triggeringQueryHash: string
 ): boolean {
   if (query.queryHash === triggeringQueryHash) return false;
   const key = query.queryKey;
@@ -201,16 +215,15 @@ function matchesProfileLabeledResetTarget(
   } else if (queryProfile !== "") {
     return false;
   }
-  const info = classifyLabeledCatalogKey(key);
-  if (info && deniedSelectors.has(info.denialSelectorHash)) return false;
   return true;
 }
 
 /**
- * `#825` Rule 1 + `#835` Rule 1: on transition into head denial for `(computer, profile)`, cancels
- * and resets every label-constrained query of that `(computer, profile)` (active and inactive, list,
- * continuations, pinned, board, partitions, facets) without touching unlabeled queries (`#823`) or
- * already-denied selectors. Clears stale pre-denial retryable gate state (`#820`).
+ * `#825` Rule 1 + `#835` Rule 1 + `#849`: on transition into head denial for `(computer, profile)`,
+ * cancels (with `revert: false` so unmount/cancel never restores pre-denial data) and physically
+ * resets EVERY label-constrained query of that `(computer, profile)` — including already-denied
+ * selectors (which retain their logical denial in the gate, never in query data) — without touching
+ * unlabeled queries (`#823`). Clears stale pre-denial retryable gate state (`#820`).
  */
 export function resetProfileLabeledQueries(input: {
   queryClient: QueryClient;
@@ -218,47 +231,60 @@ export function resetProfileLabeledQueries(input: {
   profileId: string | undefined;
   triggeringQueryHash: string;
   deniedSelectors: ReadonlyMap<string, unknown>;
+  pendingTimers?: Set<ReturnType<typeof setTimeout>>;
   onResetQuery?: (info: LabeledCatalogKeyInfo) => void;
 }): number {
-  const { queryClient, computerId, profileId, triggeringQueryHash, deniedSelectors, onResetQuery } =
-    input;
+  const {
+    queryClient,
+    computerId,
+    profileId,
+    triggeringQueryHash,
+    deniedSelectors,
+    pendingTimers,
+    onResetQuery,
+  } = input;
   const normalizedComputer = normalizeComputerId(computerId);
   const targetProfile = profileId?.trim() ?? "";
   const matching = queryClient.getQueryCache().findAll({
     predicate: q =>
-      matchesProfileLabeledResetTarget(
-        q,
-        normalizedComputer,
-        targetProfile,
-        triggeringQueryHash,
-        deniedSelectors
-      ),
+      matchesProfileLabeledResetTarget(q, normalizedComputer, targetProfile, triggeringQueryHash),
   });
   if (matching.length === 0) return 0;
   const hashes = new Set<string>();
+  const refetchHashes = new Set<string>();
   for (const query of matching) {
     hashes.add(query.queryHash);
-    if (onResetQuery) {
-      const info = classifyLabeledCatalogKey(query.queryKey);
-      if (info) onResetQuery(info);
+    const info = classifyLabeledCatalogKey(query.queryKey);
+    if (info && onResetQuery) onResetQuery(info);
+    if (!info || !deniedSelectors.has(info.denialSelectorHash)) {
+      refetchHashes.add(query.queryHash);
     }
   }
-  const exactPredicate = (q: Query) => hashes.has(q.queryHash);
-  void queryClient.cancelQueries({ predicate: exactPredicate });
+  // `#849/#857`: shared cancel-without-revert helper before physical reset.
   for (const query of matching) {
+    cancelLabeledCatalogQueryWithoutRevert(query);
     query.reset();
   }
   // Defer active-query refetch by one turn so React commits the head-denial render first:
   // child reads gated on the denied head disable/unmount (`isActive() === false`) with zero
   // spurious fetches, while independent active surfaces (Window B `#835`, Pinned/Board `#822`,
   // partitions `#828`) refetch automatically at an epoch strictly after the recorded denial.
-  setTimeout(() => {
-    void queryClient.refetchQueries({
-      type: "active",
-      predicate: q =>
-        hashes.has(q.queryHash) && q.state.status === "pending" && q.state.fetchStatus === "idle",
-    });
-  }, 0);
+  if (refetchHashes.size > 0) {
+    const handle = setTimeout(() => {
+      if (pendingTimers) {
+        if (!pendingTimers.has(handle)) return;
+        pendingTimers.delete(handle);
+      }
+      void queryClient.refetchQueries({
+        type: "active",
+        predicate: q =>
+          refetchHashes.has(q.queryHash) &&
+          q.state.status === "pending" &&
+          q.state.fetchStatus === "idle",
+      });
+    }, 0);
+    pendingTimers?.add(handle);
+  }
   return hashes.size;
 }
 

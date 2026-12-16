@@ -6,12 +6,9 @@ import type { SessionListFilters } from "../types";
 import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
 import {
   classifyLabeledCatalogKey,
-  defaultLabeledCatalogGateError,
   DENIED_HEAD_GATE_ENTRY,
-  isEqualGateEntry,
   isLabeledCatalogQuery,
   purgeLabeledCatalogFamilyQueries,
-  purgeLabeledCatalogQueryData,
   resolveLabeledCatalogQueryComputerId,
   type LabeledCatalogGateEntry,
   type LabeledCatalogKeyInfo,
@@ -22,13 +19,13 @@ import {
   dispatchLabeledCatalogCacheEvent,
 } from "./session-labeled-catalog-gate-events";
 import {
+  applyLabeledCatalogSet,
   clearLabeledGateSelector,
   createLabeledGateState,
   deleteLabeledGateState,
   recordLabeledGatePrefix,
   recordLabeledGateSelectorDenial,
   resolveLabeledCatalogRetryOutcome,
-  resolveLabeledCatalogSetDecision,
   trackLabeledQueryHash,
 } from "./session-labeled-catalog-gate-transitions";
 import {
@@ -62,8 +59,11 @@ export class LabeledCatalogGateStore {
   private readonly state = createLabeledGateState();
   private readonly headDenials = new LabeledHeadDenialTracker();
   private readonly listeners = new Set<() => void>();
+  private readonly pendingResetTimers = new Set<ReturnType<typeof setTimeout>>();
   private readonly queryClient: QueryClient;
   private readonly computerDenials: UnlabeledCatalogDenialStore;
+  private readonly unsubscribeCache: () => void;
+  private readonly unsubscribeComputerDenials: () => void;
   private eventEpoch = 0;
   private familyPurgeCount = 0;
   private profileResetCount = 0;
@@ -72,13 +72,24 @@ export class LabeledCatalogGateStore {
   constructor(queryClient: QueryClient) {
     this.queryClient = queryClient;
     this.computerDenials = getUnlabeledCatalogDenialStore(queryClient)!;
-    this.computerDenials.subscribe(() => this.emit());
+    this.unsubscribeComputerDenials = this.computerDenials.subscribe(() => this.emit());
     // Seed O(1) hash indexes for any labeled queries already in QueryCache at store creation.
     for (const query of queryClient.getQueryCache().getAll()) {
       const info = classifyLabeledCatalogKey(query.queryKey);
       if (info) trackLabeledQueryHash(this.state, query.queryHash, info);
     }
-    queryClient.getQueryCache().subscribe(event => {
+    this.unsubscribeCache = queryClient.getQueryCache().subscribe(event => {
+      if (
+        (event.type === "removed" && this.queryClient.getQueryCache().getAll().length === 0) ||
+        (event.type === "observerRemoved" &&
+          this.pendingResetTimers.size > 0 &&
+          this.queryClient
+            .getQueryCache()
+            .getAll()
+            .every(q => q.getObserversCount() === 0))
+      ) {
+        this.clearPendingResetTimers();
+      }
       const shouldEmit = dispatchLabeledCatalogCacheEvent({
         event,
         queryClient: this.queryClient,
@@ -102,6 +113,28 @@ export class LabeledCatalogGateStore {
       this.eventEpoch += 1;
       this.headDenials.recordDenied(computerId, profileId, this.eventEpoch);
     });
+  }
+
+  /** Cancels any pending deferred reset-refetch timers and unsubscribes from QueryCache (`#859-(4)`). */
+  dispose(): void {
+    this.clearPendingResetTimers();
+    this.unsubscribeCache();
+    this.unsubscribeComputerDenials();
+    this.listeners.clear();
+    stores.delete(this.queryClient);
+  }
+
+  private clearPendingResetTimers(): void {
+    for (const handle of this.pendingResetTimers) {
+      clearTimeout(handle);
+    }
+    this.pendingResetTimers.clear();
+  }
+
+  /** Monotonic reset token for `(computerId, filters)` to bust memoized placeholder data across resets (`#859-(1)`). */
+  getResetTokenForFilters(computerId: ComputerId, filters: SessionListFilters): number {
+    if (filters.all_profiles) return this.profileResetCount;
+    return this.headDenials.getBarrierEpoch(computerId, filters.profile);
   }
 
   get(gateHash: string): LabeledCatalogGateEntry | null {
@@ -151,6 +184,20 @@ export class LabeledCatalogGateStore {
       isOfflineHeadDenied(this.headDenials, filters, computerId) ||
       this.getForFilters(filters, computerId)?.kind === "denied"
     );
+  }
+
+  isOfflinePageAllowedAfterDenial(
+    computerId: ComputerId,
+    profileId: string | undefined,
+    queryHash: string,
+    dataUpdatedAt: number
+  ): boolean {
+    const barrierEpoch = this.headDenials.getBarrierEpoch(computerId, profileId);
+    if (barrierEpoch === 0) return true;
+    const settledEpoch = this.state.settledSuccessFetchEpoch.get(queryHash) ?? 0;
+    return settledEpoch > 0
+      ? settledEpoch > barrierEpoch
+      : dataUpdatedAt > this.headDenials.getBarrierTimeMs(computerId, profileId);
   }
 
   /** True when `(computerId, profileId)` has an uncleared `403` labeled head read (`#714`). */
@@ -248,49 +295,19 @@ export class LabeledCatalogGateStore {
     error?: unknown,
     queryKey?: readonly unknown[]
   ): void {
-    const existingFamily = this.state.prefixes.get(gateHash);
-    const prev = this.state.entries.get(gateHash);
-    const decision = resolveLabeledCatalogSetDecision(
-      this.queryClient,
+    const changed = applyLabeledCatalogSet({
+      queryClient: this.queryClient,
+      state: this.state,
+      computerDenials: this.computerDenials,
       gateHash,
       entry,
       error,
       queryKey,
-      this.state,
-      this.computerDenials
-    );
-    if (decision.kind === "link_denied") {
-      if (decision.computerId && !this.computerDenials.isDenied(decision.computerId)) {
-        this.computerDenials.recordDenied(decision.computerId, error);
-      }
-      deleteLabeledGateState(this.state, gateHash);
-      return;
-    }
-    if (decision.kind === "ignore") return;
-    const { keyInfo, resolvedQuery, err, alreadyDeniedSelector, effectiveEntry, skipNoChange } =
-      decision;
-    if (resolvedQuery && keyInfo)
-      trackLabeledQueryHash(this.state, resolvedQuery.queryHash, keyInfo);
-    if (err) this.state.errors.set(gateHash, err);
-    const family = keyInfo
-      ? recordLabeledGatePrefix(this.state, gateHash, keyInfo)
-      : existingFamily;
-    if (!family && resolvedQuery) purgeLabeledCatalogQueryData(resolvedQuery, err);
-    if (skipNoChange) return;
-    if (family) this.purgeFamily(gateHash, family, err);
-    const selectorChanged =
-      effectiveEntry.kind === "denied" &&
-      family !== undefined &&
-      !alreadyDeniedSelector &&
-      this.recordSelectorDenial(
-        family.computerId,
-        family.denialSelectorHash,
-        err ?? defaultLabeledCatalogGateError()
-      );
-    // `set()` never records profile head denials: only a real 403 cache event does (`#807-(1)`).
-    if (!selectorChanged && isEqualGateEntry(prev, effectiveEntry)) return;
-    this.state.entries.set(gateHash, effectiveEntry);
-    this.emit();
+      purgeFamily: (hash, family, err) => this.purgeFamily(hash, family, err),
+      recordSelectorDenial: (cid, selectorHash, err) =>
+        this.recordSelectorDenial(cid, selectorHash, err),
+    });
+    if (changed) this.emit();
   }
 
   /** Transitions a retryable gate into `retrying: true`. Returns false when denied or already retrying. */
@@ -364,6 +381,7 @@ export class LabeledCatalogGateStore {
         profileId: info.filters.profile,
         triggeringQueryHash: query.queryHash,
         deniedSelectors: this.state.deniedSelectors,
+        pendingTimers: this.pendingResetTimers,
         onResetQuery: resetInfo => {
           const entry = this.state.entries.get(resetInfo.gateHash);
           if (entry && entry.kind !== "denied") {
@@ -383,6 +401,11 @@ export class LabeledCatalogGateStore {
 
   private purgeFamily(gateHash: string, meta: LabeledCatalogPrefixMeta, err?: Error): void {
     this.familyPurgeCount += 1;
+    const nowMs = Date.now();
+    this.state.lastFamilyPurgeTimeMs.set(
+      gateHash,
+      Math.max(this.state.lastFamilyPurgeTimeMs.get(gateHash) ?? 0, nowMs)
+    );
     purgeLabeledCatalogFamilyQueries(
       this.queryClient,
       gateHash,

@@ -4,11 +4,13 @@ import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import {
   classifyLabeledCatalogKey,
+  defaultLabeledCatalogGateError,
   DENIED_HEAD_GATE_ENTRY,
   findLabeledCatalogQueryByGateHash,
   isEqualGateEntry,
   isLabeledCatalogDeniedError,
   purgeDeniedSelectorQueries,
+  purgeLabeledCatalogQueryData,
   resolveInvalidLabeledPageGate,
   resolveLabeledCatalogKeyForSet,
   resolveLabeledCatalogQueryComputerId,
@@ -28,6 +30,10 @@ export interface LabeledGateState {
   prefixes: Map<string, LabeledCatalogPrefixMeta>;
   deniedSelectors: Map<string, LabeledCatalogDeniedSelectorMeta>;
   lastDenialEpoch: Map<string, number>;
+  /** Wall-clock timestamp (`Date.now()`) of the latest selector purge (`#859-(2)` revert backstop). */
+  lastPurgeTimeMs: Map<string, number>;
+  /** Wall-clock timestamp (`Date.now()`) of the latest family purge (`#859-(2)` revert backstop). */
+  lastFamilyPurgeTimeMs: Map<string, number>;
   activeFetchEpoch: Map<string, number>;
   settledSuccessFetchEpoch: Map<string, number>;
   verifiedFetchEpoch: Map<string, number>;
@@ -45,6 +51,8 @@ export function createLabeledGateState(): LabeledGateState {
     prefixes: new Map(),
     deniedSelectors: new Map(),
     lastDenialEpoch: new Map(),
+    lastPurgeTimeMs: new Map(),
+    lastFamilyPurgeTimeMs: new Map(),
     activeFetchEpoch: new Map(),
     settledSuccessFetchEpoch: new Map(),
     verifiedFetchEpoch: new Map(),
@@ -153,6 +161,11 @@ export function purgeLabeledDeniedSelector(
   selectorHash: string,
   preserveError?: Error
 ): void {
+  const nowMs = Date.now();
+  state.lastPurgeTimeMs.set(
+    selectorHash,
+    Math.max(state.lastPurgeTimeMs.get(selectorHash) ?? 0, nowMs)
+  );
   for (const [hash, meta] of state.prefixes) {
     if (meta.denialSelectorHash === selectorHash && state.entries.get(hash)?.kind !== "denied") {
       state.entries.delete(hash);
@@ -283,6 +296,72 @@ export function resolveLabeledCatalogSetDecision(
   };
 }
 
+export function applyLabeledCatalogSet(input: {
+  queryClient: QueryClient;
+  state: LabeledGateState;
+  computerDenials: UnlabeledCatalogDenialStore;
+  gateHash: string;
+  entry: LabeledCatalogGateEntry;
+  error?: unknown;
+  queryKey?: readonly unknown[];
+  purgeFamily: (gateHash: string, family: LabeledCatalogPrefixMeta, err?: Error) => void;
+  recordSelectorDenial: (cid: string, selectorHash: string, err: Error) => boolean;
+}): boolean {
+  const {
+    queryClient,
+    state,
+    computerDenials,
+    gateHash,
+    entry,
+    error,
+    queryKey,
+    purgeFamily,
+    recordSelectorDenial,
+  } = input;
+  const existingFamily = state.prefixes.get(gateHash);
+  const prev = state.entries.get(gateHash);
+  const decision = resolveLabeledCatalogSetDecision(
+    queryClient,
+    gateHash,
+    entry,
+    error,
+    queryKey,
+    state,
+    computerDenials
+  );
+  if (decision.kind === "link_denied") {
+    if (decision.computerId && !computerDenials.isDenied(decision.computerId)) {
+      computerDenials.recordDenied(decision.computerId, error);
+    }
+    deleteLabeledGateState(state, gateHash);
+    return false;
+  }
+  if (decision.kind === "ignore") return false;
+  const { keyInfo, resolvedQuery, err, alreadyDeniedSelector, effectiveEntry, skipNoChange } =
+    decision;
+  if (resolvedQuery && keyInfo) trackLabeledQueryHash(state, resolvedQuery.queryHash, keyInfo);
+  if (err) state.errors.set(gateHash, err);
+  const family = keyInfo ? recordLabeledGatePrefix(state, gateHash, keyInfo) : existingFamily;
+  if (!family && resolvedQuery) purgeLabeledCatalogQueryData(resolvedQuery, err);
+  if (skipNoChange) return false;
+  const metadataOnlyDeniedSync =
+    alreadyDeniedSelector && prev?.kind === "denied" && effectiveEntry.kind === "denied";
+  if (family && !metadataOnlyDeniedSync) purgeFamily(gateHash, family, err);
+  const selectorChanged =
+    effectiveEntry.kind === "denied" &&
+    family !== undefined &&
+    !alreadyDeniedSelector &&
+    recordSelectorDenial(
+      family.computerId,
+      family.denialSelectorHash,
+      err ?? defaultLabeledCatalogGateError()
+    );
+  // `set()` never records profile head denials: only a real 403 cache event does (`#807-(1)`).
+  if (!selectorChanged && isEqualGateEntry(prev, effectiveEntry)) return false;
+  state.entries.set(gateHash, effectiveEntry);
+  return true;
+}
+
 export type MultiPageSuccessAction =
   | { kind: "purge_continuation" }
   | { kind: "invalid_contract"; err: Error; nextEntry: LabeledCatalogGateEntry }
@@ -336,9 +415,11 @@ export function pruneRemovedLabeledQueryState(
     state.entries.delete(removed.gateHash);
     state.errors.delete(removed.gateHash);
     state.prefixes.delete(removed.gateHash);
+    state.lastFamilyPurgeTimeMs.delete(removed.gateHash);
   }
   if (selectorEmpty) {
     state.lastDenialEpoch.delete(removed.denialSelectorHash);
+    state.lastPurgeTimeMs.delete(removed.denialSelectorHash);
     if (!state.entries.has(removed.gateHash)) state.prefixes.delete(removed.gateHash);
   }
 }

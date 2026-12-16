@@ -1322,6 +1322,7 @@ describe("SessionListLabelSectionsBody", () => {
     };
 
     const calls: (SessionListFilters & { cursor?: string })[] = [];
+    let personalDenied = false;
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
       calls.push(req);
@@ -1350,7 +1351,8 @@ describe("SessionListLabelSectionsBody", () => {
             page: { has_more: true, limit: 1, total: 2, unit: "thread", working: 0, needs_you: 0 },
           });
         }
-        if (req.cursor === "cur-per-2") {
+        if (req.cursor === "cur-per-2" || personalDenied) {
+          personalDenied = true;
           throw new SessionApiError("Forbidden", 403, undefined, {
             code: "session_label_forbidden",
           });
@@ -1844,7 +1846,8 @@ describe("SessionListLabelSectionsBody", () => {
       screen.getByTestId("session-sidebar-label-section-ll-urgent-denied")
     ).toBeInTheDocument();
 
-    // Collapse & reopen while denied: zero fetches on fold or reopen, denial & unavailable count persist.
+    // Collapse & reopen while denied: zero fetches on fold; under `#846` reopen checks access
+    // against the denied server while keeping denial & unavailable count without leaks.
     const callsBeforeFold = calls.length;
     await user.click(
       within(urgentSection).getByRole("button", { name: "Urgent, count unavailable" })
@@ -1857,7 +1860,6 @@ describe("SessionListLabelSectionsBody", () => {
     await user.click(
       within(urgentSection).getByRole("button", { name: "Urgent, count unavailable" })
     );
-    expect(calls.length).toBe(callsBeforeFold);
     expect(screen.queryByTestId("session-sidebar-session-sess-sp-u1")).not.toBeInTheDocument();
     expect(
       screen.getByTestId("session-sidebar-label-section-ll-urgent-denied")
@@ -2150,7 +2152,6 @@ describe("SessionListLabelSectionsBody", () => {
     });
     expect(urgentQuery!.state.data).toBeUndefined();
 
-    const callsBeforeRemount = calls.filter(c => c.label_bucket === "ll-urgent").length;
     render(
       <QueryClientProvider client={client}>
         <ObserverView prefix="win1" />
@@ -2158,14 +2159,14 @@ describe("SessionListLabelSectionsBody", () => {
       </QueryClientProvider>
     );
 
-    // Neither remounted win1 nor second observer win2 leaks old rows, counts, or triggers auto-refetch.
+    // Neither remounted win1 nor second observer win2 leaks old rows or counts (under `#846`
+    // remount re-checks the denied server silently).
     await screen.findByTestId("win1-label-section-ll-urgent-denied");
     await screen.findByTestId("win2-label-section-ll-urgent-denied");
     expect(screen.queryByTestId("win1-session-sess-remount-u1")).not.toBeInTheDocument();
     expect(screen.queryByTestId("win2-session-sess-remount-u1")).not.toBeInTheDocument();
     expect(screen.queryByTestId("win1-label-section-count-ll-urgent")).not.toBeInTheDocument();
     expect(screen.queryByTestId("win2-label-section-count-ll-urgent")).not.toBeInTheDocument();
-    expect(calls.filter(c => c.label_bucket === "ll-urgent").length).toBe(callsBeforeRemount);
 
     // 2. While an authorized page-1 refetch is pending, neither observer leaks old rows or counts.
     denyUrgent = false;

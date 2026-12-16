@@ -1,6 +1,5 @@
 import {
   hashKey,
-  keepPreviousData,
   QueryClientContext,
   useInfiniteQuery,
   useQuery,
@@ -8,7 +7,7 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import { useContext, useEffect, useRef } from "react";
-import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 import {
@@ -17,9 +16,17 @@ import {
   startCatalogLoadMoreBatch,
   type CatalogAutoFillState,
 } from "../lib/session-catalog-auto-fill";
+import {
+  createSessionCatalogPlaceholderData,
+  scopedCatalogFilters,
+  SESSION_CATALOG_NOOP,
+  unavailableCatalogPageView,
+  unavailableCatalogResult,
+  type SessionCatalogPageView,
+  type SessionCatalogResult,
+} from "../lib/session-catalog-helpers";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
-import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import {
   getLabeledCatalogGateStore,
   isLabeledCatalogDeniedError,
@@ -30,110 +37,16 @@ import {
 import {
   LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS,
   LABELED_HEAD_QUERY_META,
-  type LabeledHeadAcceptanceTarget,
 } from "../lib/session-labeled-head-denial";
-import type { SessionLabelBucket } from "../lib/session-labels-types";
-import type { SessionFacetsData } from "../lib/session-list-multi-profile-merge";
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import { isComputerLinkDeniedError } from "../lib/session-unlabeled-catalog-denial";
-import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
+import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { useLabeledCatalogGate, useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
-export interface SessionCatalogPageView {
-  sessions: SessionPayload[];
-  total: number | undefined;
-  labelBuckets?: SessionLabelBucket[];
-  labelCatalogRevision?: string;
-  working: number | undefined;
-  needsYou: number | undefined;
-  loading: boolean;
-  placeholder: boolean;
-  loadingMore: boolean;
-  failed: boolean;
-  denied?: boolean;
-  countUnavailable?: boolean;
-  /** Present when a post-barrier head candidate awaits consumer validation (`#783`). */
-  headAcceptanceTarget?: LabeledHeadAcceptanceTarget;
-  /** Canonical QueryCache hash of the consumed head query for offline denial checks (`#824`). */
-  headQueryHash?: string;
-  loadMoreFailed: boolean;
-  hasMore: boolean;
-  paging: boolean;
-  loadMore: () => void;
-  retry: () => void;
-}
+export { scopedCatalogFilters, type SessionCatalogPageView, type SessionCatalogResult };
 
-export interface SessionCatalogResult extends SessionCatalogPageView {
-  facets: SessionFacetsData["facets"] | undefined;
-}
-
-const NOOP = () => undefined;
-
-function unavailableCatalogPageView(
-  overrides: Pick<SessionCatalogPageView, "loading" | "retry"> & {
-    denied?: boolean;
-    headQueryHash?: string;
-  }
-): SessionCatalogPageView {
-  return {
-    sessions: [],
-    total: undefined,
-    working: undefined,
-    needsYou: undefined,
-    loading: overrides.loading,
-    placeholder: false,
-    loadingMore: false,
-    failed: true,
-    ...(overrides.denied ? { denied: true } : {}),
-    ...(overrides.headQueryHash ? { headQueryHash: overrides.headQueryHash } : {}),
-    countUnavailable: true,
-    loadMoreFailed: false,
-    hasMore: false,
-    paging: false,
-    loadMore: NOOP,
-    retry: overrides.retry,
-  };
-}
-
-function unavailableCatalogResult(
-  overrides: Pick<SessionCatalogResult, "loading" | "retry"> & {
-    denied?: boolean;
-    headQueryHash?: string;
-  }
-): SessionCatalogResult {
-  return { ...unavailableCatalogPageView(overrides), facets: undefined };
-}
-
-export function scopedCatalogFilters(
-  scope: DataScope | null,
-  filters: SessionListFilters,
-  lens: ProfileScopeParams,
-  computerId: ComputerId | undefined,
-  matchedWorkspaceIds: readonly string[] | null | undefined
-): { scoped: SessionListFilters; emptyRemoteMatch: boolean } {
-  if (isRemoteComputerId(computerId) && scope?.kind === "project" && matchedWorkspaceIds != null) {
-    if (matchedWorkspaceIds.length === 0) {
-      return {
-        scoped: { ...filters, all_workspaces: true, ...lens },
-        emptyRemoteMatch: true,
-      };
-    }
-    return {
-      scoped: {
-        ...filters,
-        all_workspaces: true,
-        workspace_ids: [...matchedWorkspaceIds],
-        ...lens,
-      },
-      emptyRemoteMatch: false,
-    };
-  }
-  return {
-    scoped: sessionCatalogScopedFilters(scope, filters, lens),
-    emptyRemoteMatch: false,
-  };
-}
+const NOOP = SESSION_CATALOG_NOOP;
 
 function useSessionCatalogAutoFill(input: {
   active: boolean;
@@ -265,29 +178,32 @@ export function useSessionCatalog(
 
   const { q: _search, ...population } = pageOptions.queryKey[6];
   const populationKey = JSON.stringify(population);
-  const queryEnabled = active || (storedGate !== null && scope !== null && !emptyRemoteMatch);
+  const queryEnabled =
+    active ||
+    (!isHeadRead && storedGate?.kind === "retryable" && scope !== null && !emptyRemoteMatch);
   const headNeedsRecovery = isHeadRead && headDecision !== "ok";
+  // `#841/#846`: denied labeled readers keep main recovery triggers; only retryable (503) pauses for Retry.
+  const gateQueryOpts = headNeedsRecovery
+    ? LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS
+    : storedGate?.kind === "retryable"
+      ? LABELED_CATALOG_GATED_QUERY_OPTIONS
+      : {};
+  const resetToken = labeledQuery
+    ? (gateStore?.getResetTokenForFilters(computerId, scoped) ?? 0)
+    : 0;
   const page = useInfiniteQuery({
     ...pageOptions,
     ...(isHeadRead ? { meta: LABELED_HEAD_QUERY_META } : {}),
     enabled: queryEnabled,
-    ...(storedGate?.kind === "denied"
-      ? LABELED_CATALOG_GATED_QUERY_OPTIONS
-      : headNeedsRecovery
-        ? LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS
-        : storedGate !== null
-          ? LABELED_CATALOG_GATED_QUERY_OPTIONS
-          : {}),
-    placeholderData: (previousData, previousQuery) => {
-      if (storedGate !== null || headDecision !== "ok") return undefined;
-      if (previousQuery?.queryKey[1] !== computerId) return undefined;
-      const previousFilters = previousQuery?.queryKey[6];
-      if (!previousFilters || typeof previousFilters !== "object") return undefined;
-      const { q: _previousSearch, ...previousPopulation } = previousFilters;
-      return JSON.stringify(previousPopulation) === populationKey
-        ? keepPreviousData(previousData)
-        : undefined;
-    },
+    ...gateQueryOpts,
+    placeholderData: createSessionCatalogPlaceholderData({
+      disabled: storedGate !== null || headDecision !== "ok",
+      computerId,
+      profileId: scoped.profile,
+      populationKey,
+      resetToken,
+      gateStore,
+    }),
   });
   const withFacets = options.facets === true;
   const facets = useQuery({
@@ -404,22 +320,12 @@ export function useSessionCatalog(
 
   if (!active) {
     return {
-      ...catalog,
-      ...headHashProp,
-      sessions: [],
+      ...unavailableCatalogResult({ loading: false, retry: NOOP, ...headHashProp }),
       total: 0,
       working: 0,
       needsYou: 0,
-      loading: false,
-      placeholder: false,
-      loadingMore: false,
       failed: false,
-      loadMoreFailed: false,
-      hasMore: false,
-      paging: false,
-      facets: undefined,
-      retry: NOOP,
-      loadMore: NOOP,
+      countUnavailable: undefined,
     };
   }
   return {

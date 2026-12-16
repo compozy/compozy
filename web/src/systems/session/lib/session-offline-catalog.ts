@@ -18,7 +18,11 @@ import type {
   SessionLabelSourceCatalog,
   SessionLabelViewState,
 } from "./session-labels-types";
-import { isLabeledCatalogDeniedForOfflineFallback } from "./session-labeled-catalog-gate";
+import {
+  getLabeledCatalogGateStore,
+  isLabeledCatalogDeniedForOfflineFallback,
+  isLabeledCatalogQuery,
+} from "./session-labeled-catalog-gate";
 import { isLabelFacetDeniedForOfflineFallback } from "./session-label-facet-denial";
 import { isUnlabeledCatalogDenied } from "./session-unlabeled-catalog-denial";
 import { sessionKeys } from "./query-keys";
@@ -88,7 +92,7 @@ export function readCachedOfflineThreadsForComputer(
     return { sessions: [], ancestors: [] };
   }
   const keys = sessionKeys.forComputer(computerId);
-  const queries = queryClient.getQueriesData({ queryKey: keys.lists() });
+  const queries = queryClient.getQueryCache().findAll({ queryKey: keys.lists() });
   const byId = new Map<string, SessionPayload>();
   const cachedById = new Map<string, SessionPayload>();
   const hasLabelConstraint =
@@ -97,25 +101,54 @@ export function readCachedOfflineThreadsForComputer(
     (wanted.exclude_label?.length ?? 0) > 0 ||
     (wanted.without_label_group?.length ?? 0) > 0 ||
     wanted.label_bucket !== undefined;
+  const isLabeledOfflineRead = isLabeledCatalogQuery(wanted) || catalogOverride !== undefined;
+  const gateStore = isLabeledOfflineRead ? getLabeledCatalogGateStore(queryClient) : null;
   const offlineCatalog =
     catalogOverride ?? readCachedOfflineLabelCatalog(queryClient, computerId, wanted.profile);
   if (hasLabelConstraint && (!offlineCatalog || !offlineCatalog.revision.trim())) {
     return { sessions: [], ancestors: [] };
   }
   const latest = [...queries].sort(
-    ([left], [right]) =>
-      (queryClient.getQueryState(right)?.dataUpdatedAt ?? 0) -
-      (queryClient.getQueryState(left)?.dataUpdatedAt ?? 0)
+    (left, right) => right.state.dataUpdatedAt - left.state.dataUpdatedAt
   );
   const candidates = new Map<string, { session: SessionPayload; fromExactProfile: boolean }>();
-  for (const [key, data] of latest) {
+  for (const query of latest) {
+    const key = query.queryKey;
+    const data = query.state.data;
     const cached = key[6];
     if ((key[5] !== "page" && key[5] !== "board") || !cached || typeof cached !== "object")
       continue;
     const cachedFilters = cached as SessionListFilters;
     if (!compatibleOfflinePopulation(cachedFilters, wanted)) continue;
+    // `#842`: offline labeled aggregation ignores pre-denial pages (both labeled and unlabeled
+    // `include_labels=true` copies) for any `(computer, profile)` that had a denial transition.
+    if (
+      gateStore &&
+      wanted.profile &&
+      !gateStore.isOfflinePageAllowedAfterDenial(
+        computerId,
+        wanted.profile,
+        query.queryHash,
+        query.state.dataUpdatedAt
+      )
+    ) {
+      continue;
+    }
     const fromExactProfile = Boolean(wanted.profile && cachedFilters.profile === wanted.profile);
     for (const session of extractCachedSessions(data)) {
+      if (
+        gateStore &&
+        !wanted.profile &&
+        session.profile_name &&
+        !gateStore.isOfflinePageAllowedAfterDenial(
+          computerId,
+          session.profile_name,
+          query.queryHash,
+          query.state.dataUpdatedAt
+        )
+      ) {
+        continue;
+      }
       if (!cachedById.has(session.id)) {
         cachedById.set(session.id, withSessionComputer(session, computerId));
       }

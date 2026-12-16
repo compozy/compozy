@@ -216,14 +216,9 @@ export function useSessionListTogetherFlatPages({
       view.shelf !== "pinned";
     return {
       ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
-      ...(gateEntry !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
-      enabled: !canFetch
-        ? false
-        : gateEntry === null
-          ? true
-          : gateEntry.kind === "denied"
-            ? (query: { state: { isInvalidated: boolean } }) => query.state.isInvalidated
-            : false,
+      // `#846`: denied readers keep main recovery triggers; only retryable (503) awaits user Retry.
+      ...(gateEntry?.kind === "retryable" ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
+      enabled: !canFetch ? false : gateEntry?.kind === "retryable" ? false : true,
     };
   });
   const queries = useQueries({ queries: slotQueryOptions });
