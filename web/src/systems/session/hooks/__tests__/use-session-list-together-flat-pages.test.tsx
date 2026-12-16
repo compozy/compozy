@@ -3150,10 +3150,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     );
 
     const client = createTestClient();
-    const { result } = renderHook(
-      () =>
+    const { result, rerender } = renderHook(
+      ({ sources }: { sources: ComputerSessionsSource[] }) =>
         useSessionListTogetherFlatPages({
-          sources: [localOnline, remoteOnline],
+          sources,
           scope: { kind: "all" },
           view: {
             sort: "created",
@@ -3161,7 +3161,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
             groupFilters: ACTIVE_GROUP_FILTERS,
           },
         }),
-      { wrapper: wrap(client) }
+      { initialProps: { sources: [localOnline, remoteOnline] }, wrapper: wrap(client) }
     );
 
     // (a) Peer first page is still pending -> ordinary unlabeled read MUST show settled local rows at once.
@@ -3209,8 +3209,56 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     expect(result.current.failed).toEqual([]);
     expect(result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
 
+    // (c2) 200 -> 403 -> 503 without any 200: denied data MUST NOT come back and NO Retry offered.
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (_filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        if (cid === LOCAL_COMPUTER_ID) return makeCatalogPage([localRow]);
+        throw new Error("503 after denial");
+      }
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(result.current.denied.map(item => item.id)).toEqual(["cmp_peer"]);
+    expect(result.current.failed).toEqual([]);
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
+
+    // (c3) 200 -> 403 -> offline without any 200: offline cache MUST NOT resurface denied peer rows.
+    const remoteOffline = makeSource({ key: "cmp_peer", name: "Studio", read: "offline" });
+    rerender({ sources: [localOnline, remoteOffline] });
+    expect(result.current.denied.map(item => item.id)).toEqual(["cmp_peer"]);
+    expect(result.current.failed).toEqual([]);
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
+
+    // (c4) New authorized 200 head releases denial cleanly.
+    const remoteRecovered = makeSession({
+      id: "remote-plain-recovered",
+      computerId: "cmp_peer",
+      created_at: "2026-12-10T13:00:00.000Z",
+      updated_at: "2026-12-10T13:00:00.000Z",
+    });
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (_filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        if (cid === LOCAL_COMPUTER_ID) return makeCatalogPage([localRow]);
+        return makeCatalogPage([remoteRecovered]);
+      }
+    );
+    rerender({ sources: [localOnline, remoteOnline] });
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.rows.map(r => r.session.id)).toEqual([
+        "remote-plain-recovered",
+        "local-plain",
+      ]);
+    });
+
     // (d) Unlabeled continuation returns 403 remote_scope_denied -> peer page-1 cached row drops immediately,
-    //     NO Retry offered, local row stays intact.
+    //     stays hidden across offline & 503, NO Retry offered, local row stays intact until a new 200.
     const peerCont1 = makeSession({
       id: "remote-cont-1",
       computerId: "cmp_peer",
@@ -3230,9 +3278,9 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     );
     const contClient = createTestClient();
     const cont = renderHook(
-      () =>
+      ({ sources }: { sources: ComputerSessionsSource[] }) =>
         useSessionListTogetherFlatPages({
-          sources: [localOnline, remoteOnline],
+          sources,
           scope: { kind: "all" },
           view: {
             sort: "created",
@@ -3240,7 +3288,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
             groupFilters: ACTIVE_GROUP_FILTERS,
           },
         }),
-      { wrapper: wrap(contClient) }
+      { initialProps: { sources: [localOnline, remoteOnline] }, wrapper: wrap(contClient) }
     );
     await waitFor(() => {
       expect(cont.result.current.rows.map(r => r.session.id)).toEqual(["remote-cont-1"]);
@@ -3252,6 +3300,47 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     });
     expect(cont.result.current.failed).toEqual([]);
     expect(cont.result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
+
+    // Going offline after continuation 403 MUST NOT resurface page-1 cached row.
+    cont.rerender({ sources: [localOnline, remoteOffline] });
+    expect(cont.result.current.denied.map(item => item.id)).toEqual(["cmp_peer"]);
+    expect(cont.result.current.failed).toEqual([]);
+    expect(cont.result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
+
+    // Subsequent 503 online poll MUST keep denial active without Retry.
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (_filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        if (cid === LOCAL_COMPUTER_ID) return makeCatalogPage([localRow]);
+        throw new Error("503 after continuation denial");
+      }
+    );
+    cont.rerender({ sources: [localOnline, remoteOnline] });
+    await act(async () => {
+      await contClient.invalidateQueries();
+    });
+    expect(cont.result.current.denied.map(item => item.id)).toEqual(["cmp_peer"]);
+    expect(cont.result.current.failed).toEqual([]);
+    expect(cont.result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
+
+    // New authorized 200 head recovers cleanly without replaying the stale continuation cursor.
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (_filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        if (cid === LOCAL_COMPUTER_ID) return makeCatalogPage([localRow]);
+        return makeCatalogPage([remoteRecovered]);
+      }
+    );
+    await act(async () => {
+      await contClient.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(cont.result.current.denied).toEqual([]);
+      expect(cont.result.current.rows.map(r => r.session.id)).toEqual([
+        "remote-plain-recovered",
+        "local-plain",
+      ]);
+    });
     cont.unmount();
   });
 

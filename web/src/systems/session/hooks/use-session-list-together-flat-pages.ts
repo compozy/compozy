@@ -43,6 +43,7 @@ import type { SessionListFilters } from "../types";
 import type { SessionListViewModel } from "./session-list-view-types";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 export interface TogetherLabelBucketTarget {
   key: string;
@@ -173,6 +174,7 @@ export function useSessionListTogetherFlatPages({
   // failures persist across remounts, second windows, sort switches, offline fallbacks, and
   // manual setQueryData writes until a genuine valid network head response settles.
   const gateStore = useLabeledCatalogGateStore(queryClient, hasLabelConstraints);
+  const unlabeledDenialStore = useUnlabeledCatalogDenialStore(queryClient, !hasLabelConstraints);
   const gateBySpec = new Map<string, { headHash: string; entry: LabeledCatalogGateEntry | null }>();
   const offlineDeniedSpecs = new Set<string>();
   if (hasLabelConstraints && gateStore && scope !== null && view.shelf !== "pinned") {
@@ -249,8 +251,15 @@ export function useSessionListTogetherFlatPages({
         };
       }
     } else if (enabled) {
-      // _spec.md:225 & _uiux.md:80: access denial (403) on any page immediately hides that
-      // source's rows and selection without Retry, even for ordinary unfiltered reads.
+      // _spec.md:225 & _uiux.md:80: access denial (403) on any page immediately purges cached data
+      // and keeps that source denied without Retry across 503 polls and offline transitions until
+      // a genuine post-403 authorized 200 head settles.
+      for (const spec of querySpecs) {
+        if (spec.emptyRemoteMatch) continue;
+        if (unlabeledDenialStore?.isDenied(spec.source.key)) {
+          activeFailed[spec.specKey] = { kind: "denied" };
+        }
+      }
       for (let index = 0; index < slots.length; index++) {
         const slot = slots[index]!;
         const query = queries[index];
@@ -291,23 +300,27 @@ export function useSessionListTogetherFlatPages({
     failedSpecs: activeFailed,
   });
 
-  if (hasLabelConstraints && cursorState.key === continuationSignature) {
+  if (cursorState.key === continuationSignature) {
     let nextBySource: Record<string, string[]> | null = null;
     for (const specKey of Object.keys(extraCursors)) {
-      if (!(specKey in activeFailed)) continue;
+      const failure = activeFailed[specKey];
+      if (!failure) continue;
+      if (!hasLabelConstraints && failure.kind !== "denied") continue;
       nextBySource ??= { ...extraCursors };
       delete nextBySource[specKey];
     }
-    for (const [specKey, nextCursors] of Object.entries(rebuiltCursors)) {
-      if (specKey in activeFailed) continue;
-      const current = (nextBySource ?? extraCursors)[specKey] ?? [];
-      if (
-        current.length !== nextCursors.length ||
-        current.some((cursor, idx) => cursor !== nextCursors[idx])
-      ) {
-        nextBySource ??= { ...extraCursors };
-        if (nextCursors.length === 0) delete nextBySource[specKey];
-        else nextBySource[specKey] = nextCursors;
+    if (hasLabelConstraints) {
+      for (const [specKey, nextCursors] of Object.entries(rebuiltCursors)) {
+        if (specKey in activeFailed) continue;
+        const current = (nextBySource ?? extraCursors)[specKey] ?? [];
+        if (
+          current.length !== nextCursors.length ||
+          current.some((cursor, idx) => cursor !== nextCursors[idx])
+        ) {
+          nextBySource ??= { ...extraCursors };
+          if (nextCursors.length === 0) delete nextBySource[specKey];
+          else nextBySource[specKey] = nextCursors;
+        }
       }
     }
     if (nextBySource !== null) {
