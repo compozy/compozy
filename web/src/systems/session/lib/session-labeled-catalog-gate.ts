@@ -104,11 +104,12 @@ function classifyLabeledCatalogKey(queryKey: readonly unknown[]): LabeledCatalog
     const pageTag = queryKey[7];
     const isHead = pageTag === "first-page";
     if (!isHead && !pageTag.startsWith("cursor:")) return null;
-    const prefix = queryKey.slice(0, 7);
-    const headKey = [...prefix, "first-page"] as const;
+    const { skip_total: _skipTotal, ...canonicalFilters } = typedFilters;
+    const scopePrefix = queryKey.slice(0, 6);
+    const headKey = [...scopePrefix, canonicalFilters, "first-page"] as const;
     return {
       gateHash: hashKey(headKey),
-      prefix,
+      prefix: scopePrefix,
       filters: typedFilters,
       isHead,
       isMultiPage: true,
@@ -306,9 +307,10 @@ export class LabeledCatalogGateStore {
     if (family) {
       this.purgeFamily(gateHash, family.prefix, family.isMultiPage, err);
     } else {
-      const query = this.queryClient
-        .getQueryCache()
-        .findAll({ predicate: q => q.queryHash === gateHash })[0];
+      const query = this.queryClient.getQueryCache().findAll({
+        predicate: q =>
+          q.queryHash === gateHash || classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
+      })[0];
       if (query) {
         const info = classifyLabeledCatalogKey(query.queryKey);
         if (info) {
@@ -411,7 +413,7 @@ export class LabeledCatalogGateStore {
     }
     const queries = cache.findAll({
       queryKey: prefix,
-      predicate: q => q.queryKey.length === 8,
+      predicate: q => classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
     });
     for (const query of queries) {
       purgeQueryCachedData(query, preserveError);

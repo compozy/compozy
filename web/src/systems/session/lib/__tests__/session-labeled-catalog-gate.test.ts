@@ -71,12 +71,12 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     const listInfKey = sessionCatalogOptions(labeledFilters, LOCAL_COMPUTER_ID).queryKey;
     const boardInfKey = sessionBoardPageOptions(boardLabeledFilters, LOCAL_COMPUTER_ID).queryKey;
     const head8Key = sessionCatalogPageQueryOptions(
-      labeledFilters,
+      { ...labeledFilters, skip_total: false },
       undefined,
       LOCAL_COMPUTER_ID
     ).queryKey;
     const cursor8Key = sessionCatalogPageQueryOptions(
-      labeledFilters,
+      { ...labeledFilters, skip_total: true },
       "cur-2",
       LOCAL_COMPUTER_ID
     ).queryKey;
@@ -88,9 +88,13 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
 
     expect(labeledCatalogHeadQueryHash(listInfKey)).toBe(hashKey(listInfKey));
     expect(labeledCatalogHeadQueryHash(boardInfKey)).toBe(hashKey(boardInfKey));
-    expect(labeledCatalogHeadQueryHash(head8Key)).toBe(hashKey(head8Key));
-    expect(labeledCatalogHeadQueryHash(cursor8Key)).toBe(hashKey(head8Key));
-    expect(labeledCatalogPageHeadHash(labeledFilters, LOCAL_COMPUTER_ID)).toBe(hashKey(head8Key));
+    const canonicalHead8Hash = labeledCatalogHeadQueryHash(head8Key);
+    expect(canonicalHead8Hash).not.toBeNull();
+    expect(labeledCatalogHeadQueryHash(cursor8Key)).toBe(canonicalHead8Hash);
+    expect(labeledCatalogPageHeadHash(labeledFilters, LOCAL_COMPUTER_ID)).toBe(canonicalHead8Hash);
+    expect(
+      labeledCatalogPageHeadHash({ ...labeledFilters, skip_total: false }, LOCAL_COMPUTER_ID)
+    ).toBe(canonicalHead8Hash);
     expect(labeledCatalogHeadQueryHash(plain8Key)).toBeNull();
     expect(labeledCatalogPageHeadHash(plainFilters, LOCAL_COMPUTER_ID)).toBeNull();
   });
@@ -104,9 +108,20 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
       label_catalog_revision: "c3",
       label_view: "threads",
     };
-    const headOpts = sessionCatalogPageQueryOptions(filters, undefined, LOCAL_COMPUTER_ID);
-    const cursorOpts = sessionCatalogPageQueryOptions(filters, "cur-2", LOCAL_COMPUTER_ID);
-    const headHash = labeledCatalogPageHeadHash(filters, LOCAL_COMPUTER_ID)!;
+    const headOpts = sessionCatalogPageQueryOptions(
+      { ...filters, skip_total: false },
+      undefined,
+      LOCAL_COMPUTER_ID
+    );
+    const cursorOpts = sessionCatalogPageQueryOptions(
+      { ...filters, skip_total: true },
+      "cur-2",
+      LOCAL_COMPUTER_ID
+    );
+    const headHash = labeledCatalogPageHeadHash(
+      { ...filters, skip_total: false },
+      LOCAL_COMPUTER_ID
+    )!;
 
     // 1. Seed a healthy first-page via genuine non-manual fetch.
     await qc.fetchQuery({

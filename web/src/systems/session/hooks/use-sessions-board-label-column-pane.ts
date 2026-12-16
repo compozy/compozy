@@ -8,6 +8,7 @@ import {
   buildGatedBoardHeads,
   useBoardLabelGatedHeadRecovery,
 } from "./use-board-label-gated-recovery";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionBoardLabelColumnIdentity } from "../lib/session-board-label-columns";
 import {
@@ -24,6 +25,12 @@ import {
   type BoardMergeSourceEntry,
   type HeadBucketStatus,
 } from "../lib/session-board-label-query";
+import {
+  boardHeadGateQueryOptions,
+  filterGatedBoardContinuationSlots,
+  mergeBoardGateStoreFailures,
+  retryGatedBoardLabelHead,
+} from "../lib/session-board-label-retry";
 import { resolveBoardLabelSortContextForCatalogs } from "../lib/session-board-multi-specs";
 import { isValidSessionCatalogPageLabelContract } from "../lib/session-catalog-label-contract";
 import {
@@ -77,6 +84,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     boardSort = "last_activity",
   } = props;
   const queryClient = useContext(QueryClientContext);
+  const gateStore = useLabeledCatalogGateStore(queryClient);
   const sources =
     activeSources && activeSources.length > 0
       ? activeSources
@@ -184,7 +192,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   const extraCursors = activePaging.cursors;
   const previousFailed = activePaging.failed;
 
-  const slots: Array<{
+  const rawSlots: Array<{
     sk: string;
     src: SessionLabelSourceCatalog;
     compiled: CompiledSourceLabelRead;
@@ -196,50 +204,50 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     paused: boolean;
   }> = [];
   for (const plan of sourcePlans) {
-    slots.push({
+    const base = {
       sk: plan.sk,
       src: plan.src,
       compiled: plan.compiled,
       emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
       localBucketId: plan.localBucketId,
       filters: plan.scoped.filters,
-      cursor: undefined,
       enabled: plan.enabled,
       paused: plan.paused,
-    });
+    };
+    rawSlots.push({ ...base, cursor: undefined });
     if (!(plan.sk in previousFailed)) {
       for (const cursor of extraCursors[plan.sk] ?? []) {
-        slots.push({
-          sk: plan.sk,
-          src: plan.src,
-          compiled: plan.compiled,
-          emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
-          localBucketId: plan.localBucketId,
-          filters: plan.scoped.filters,
-          cursor,
-          enabled: plan.enabled,
-          paused: plan.paused,
-        });
+        rawSlots.push({ ...base, cursor });
       }
     }
   }
+  const slots = filterGatedBoardContinuationSlots(rawSlots, gateStore, slot => slot.src.computerId);
 
   const queries = useQueries({
     queries: slots.map(slot => ({
       ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.src.computerId),
+      ...boardHeadGateQueryOptions(gateStore, slot.filters, slot.cursor, slot.src.computerId),
       enabled: slot.enabled,
     })),
   });
 
+  const slotEntries = slots.map(slot => ({
+    key: slot.sk,
+    computerId: slot.src.computerId,
+    cursor: slot.cursor,
+    filters: slot.filters,
+    active: slot.enabled,
+    paused: slot.paused,
+    labelConstrained: true,
+  }));
+  const headEntries = slotEntries.filter(entry => entry.cursor === undefined);
+  const { gatedKeys } = mergeBoardGateStoreFailures({
+    localFailed: previousFailed,
+    gateStore,
+    heads: headEntries,
+  });
   const reconciled = reconcileBoardLabelPagingFailures({
-    slots: slots.map(slot => ({
-      key: slot.sk,
-      cursor: slot.cursor,
-      filters: slot.filters,
-      active: slot.enabled,
-      paused: slot.paused,
-      labelConstrained: true,
-    })),
+    slots: slotEntries,
     queries: queries.map(query => ({
       data: query.data,
       isError: query.isError,
@@ -248,6 +256,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     })),
     previousFailed,
     previousCursors: extraCursors,
+    gatedKeys,
   });
   if (reconciled.changed && pagingState.resetKey === resetKey) {
     setPagingState({
@@ -256,24 +265,16 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       failed: reconciled.failed,
     });
   }
-  const activeFailed = reconciled.failed;
+  const activeFailed = mergeBoardGateStoreFailures({
+    localFailed: reconciled.failed,
+    gateStore,
+    heads: headEntries,
+  }).failed;
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
     resetKey,
-    gatedHeads: queryClient
-      ? buildGatedBoardHeads(
-          slots
-            .filter(slot => slot.cursor === undefined)
-            .map(slot => ({
-              key: slot.sk,
-              computerId: slot.src.computerId,
-              filters: slot.filters,
-              active: slot.enabled,
-            })),
-          activeFailed
-        )
-      : [],
+    gatedHeads: queryClient ? buildGatedBoardHeads(headEntries, activeFailed) : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
         applyBoardLabelRetryResult({
@@ -442,21 +443,19 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       const slot = slots[target.index];
       const headQuery = queries[target.index];
       if (!slot?.enabled || !headQuery) continue;
-      void headQuery.refetch().then(result => {
-        setPagingState(prev =>
-          applyBoardLabelRetryResult({
-            prev,
-            capturedResetKey,
-            key: target.sk,
-            filters: target.filters,
-            result,
-          })
-        );
+      retryGatedBoardLabelHead({
+        gateStore,
+        computerId: slot.src.computerId,
+        key: target.sk,
+        filters: target.filters,
+        capturedResetKey,
+        refetch: () => headQuery.refetch(),
+        setPagingState,
       });
     }
   };
   const fetchNextPage = () => {
-    if (!nextTarget) return;
+    if (!nextTarget || nextTarget.specKey in activeFailed) return;
     const targetSk = nextTarget.specKey;
     const targetCursor = nextTarget.cursor;
     setPagingState(prev => {
