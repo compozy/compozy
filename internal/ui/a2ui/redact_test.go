@@ -15,7 +15,7 @@ import (
 // Owning layer: internal/ui/a2ui (it owns the predicate). Canonical suite:
 // this file.
 
-func registryPathFor(name string, params map[string]any) []string {
+func registryPathFor(name string) []string {
 	return []string{
 		"message", "createSurface", "metadata", "extensions", "compozy_actions", name,
 	}
@@ -26,7 +26,7 @@ func TestProtectRegistryObject(t *testing.T) {
 
 	t.Run("Should protect the action entry that declares the action name", func(t *testing.T) {
 		t.Parallel()
-		path := registryPathFor("reset_password", nil)
+		path := registryPathFor("reset_password")
 		if !ProtectRegistryObject(path, nil) {
 			t.Fatalf("ProtectRegistryObject(%v) = false, want the action entry protected", path)
 		}
@@ -35,7 +35,7 @@ func TestProtectRegistryObject(t *testing.T) {
 	t.Run("Should protect a declared property name inside a schema", func(t *testing.T) {
 		t.Parallel()
 		path := append(
-			registryPathFor("reset_password", nil),
+			registryPathFor("reset_password"),
 			"params", "properties", "password",
 		)
 		if !ProtectRegistryObject(path, nil) {
@@ -46,7 +46,7 @@ func TestProtectRegistryObject(t *testing.T) {
 	t.Run("Should not protect literal data inside a schema", func(t *testing.T) {
 		t.Parallel()
 		path := append(
-			registryPathFor("reset_password", nil),
+			registryPathFor("reset_password"),
 			"params", "default", "password",
 		)
 		if ProtectRegistryObject(path, nil) {
@@ -71,7 +71,7 @@ func TestProtectRegistryString(t *testing.T) {
 	t.Run("Should protect a schema keyword value", func(t *testing.T) {
 		t.Parallel()
 		for _, keyword := range []string{"type", "required", "pattern", "$ref", "$id"} {
-			path := append(registryPathFor("reset_password", nil), "params", keyword)
+			path := append(registryPathFor("reset_password"), "params", keyword)
 			if !ProtectRegistryString(path, "value") {
 				t.Fatalf("ProtectRegistryString(%v) = false, want the %s keyword protected", path, keyword)
 			}
@@ -81,7 +81,7 @@ func TestProtectRegistryString(t *testing.T) {
 	t.Run("Should protect a nested property keyword value", func(t *testing.T) {
 		t.Parallel()
 		path := append(
-			registryPathFor("reset_password", nil),
+			registryPathFor("reset_password"),
 			"params", "properties", "password", "type",
 		)
 		if !ProtectRegistryString(path, "string") {
@@ -92,7 +92,7 @@ func TestProtectRegistryString(t *testing.T) {
 	t.Run("Should not protect the value of a user property named like a keyword", func(t *testing.T) {
 		t.Parallel()
 		path := append(
-			registryPathFor("reset_password", nil),
+			registryPathFor("reset_password"),
 			"params", "properties", "pattern",
 		)
 		if ProtectRegistryString(path, "^v") {
@@ -103,7 +103,7 @@ func TestProtectRegistryString(t *testing.T) {
 	t.Run("Should not protect the prose of a schema", func(t *testing.T) {
 		t.Parallel()
 		for _, keyword := range []string{"description", "title", "default", "const", "enum"} {
-			path := append(registryPathFor("reset_password", nil), "params", keyword)
+			path := append(registryPathFor("reset_password"), "params", keyword)
 			if ProtectRegistryString(path, "value") {
 				t.Fatalf("ProtectRegistryString(%v) = true, want the %s prose redacted", path, keyword)
 			}

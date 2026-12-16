@@ -53,25 +53,35 @@ var registrySchemaSyntax = map[string]struct{}{
 	"type":           {},
 }
 
+// The JSON Schema keywords that hold a map of named schemas. A user name
+// inside one of them is a declared property name.
+const (
+	schemaDefs             = "$defs"
+	schemaDefinitions      = "definitions"
+	schemaDependentSchemas = "dependentSchemas"
+	schemaPatternProps     = "patternProperties"
+	schemaProperties       = "properties"
+)
+
 // schemaContainers are the JSON Schema keywords that hold a nested schema
 // document. A user name inside one of them is a declared property name.
 var schemaContainers = map[string]struct{}{
-	"$defs":                 {},
+	schemaDefs:              {},
 	"additionalItems":       {},
 	"additionalProperties":  {},
 	"allOf":                 {},
 	"anyOf":                 {},
 	"contains":              {},
-	"definitions":           {},
-	"dependentSchemas":      {},
+	schemaDefinitions:       {},
+	schemaDependentSchemas:  {},
 	"else":                  {},
 	"if":                    {},
 	"items":                 {},
 	"not":                   {},
 	"oneOf":                 {},
-	"patternProperties":     {},
+	schemaPatternProps:      {},
 	"prefixItems":           {},
-	"properties":            {},
+	schemaProperties:        {},
 	"propertyNames":         {},
 	"then":                  {},
 	"unevaluatedItems":      {},
@@ -160,7 +170,7 @@ func registrySchemaName(path []string) (name string, declared bool, ok bool) {
 			return "", false, false
 		}
 		switch container {
-		case "properties", "patternProperties", "$defs", "definitions", "dependentSchemas":
+		case schemaProperties, schemaPatternProps, schemaDefs, schemaDefinitions, schemaDependentSchemas:
 			if len(relative) < 2 {
 				return "", false, false
 			}
@@ -191,7 +201,7 @@ func registrySchemaKeyword(path []string) (string, bool) {
 			return "", false
 		}
 		switch container {
-		case "properties", "patternProperties", "$defs", "definitions", "dependentSchemas":
+		case schemaProperties, schemaPatternProps, schemaDefs, schemaDefinitions, schemaDependentSchemas:
 			if len(relative) < 3 {
 				return "", false
 			}

@@ -95,7 +95,7 @@ func TestRedactSessionEventContent(t *testing.T) {
 }
 
 func containsMarker(content string) bool {
-	return len(content) > 0 && indexOf(content, "[REDACTED]") >= 0
+	return content != "" && indexOf(content, "[REDACTED]") >= 0
 }
 
 func containsHunters(content string) bool {
