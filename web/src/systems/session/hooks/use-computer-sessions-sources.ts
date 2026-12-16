@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientContext, useQueries, useQuery } from "@tanstack/react-query";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useRef } from "react";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { uncountedComputerNames, useComputers, type ComputerRead } from "@/systems/computers";
@@ -132,7 +132,7 @@ export function useComputerSessionsSources(options: {
   const { localView } = registry;
   const remoteViews = enabledComputerViews(registry);
   const hasRemoteComputers = remoteViews.length > 0;
-  useUnlabeledCatalogDenialStore(contextClient, enabled && hasRemoteComputers);
+  const denialStore = useUnlabeledCatalogDenialStore(contextClient, enabled && hasRemoteComputers);
   const { workspaces: registeredWorkspaces, focusedRepoKey } = sourceWorkspaces(
     options,
     queryClient,
@@ -228,16 +228,46 @@ export function useComputerSessionsSources(options: {
     queryClient
   );
 
-  const deniedComputerIds = remoteViews.flatMap((computer, index) =>
-    isRemoteSessionScopeDenied(computer, remoteFacetsQueries[index]?.error) ? [computer.id] : []
-  );
-  const deniedKey = deniedComputerIds.join(",");
+  // Evict stale queries at most once per denial transition (#615). For HTTP 403 denials while the
+  // registry stays connected, keep active list/facets/probe queries in place (UnlabeledCatalogDenialStore
+  // already purged their data) so removing them never triggers a recreate/refetch loop on rerenders.
+  const evictedDenialRef = useRef(new Map<string, string>());
+  const deniedSignature = remoteViews
+    .flatMap((computer, index) => {
+      if (isRemoteSessionScopeDenied(computer)) {
+        return [`${computer.id}\u0000registry\u00001`];
+      }
+      const facetsDenied = isRemoteSessionScopeDenied(computer, remoteFacetsQueries[index]?.error);
+      const storeDenied = denialStore?.isDenied(computer.id) === true;
+      if (!storeDenied && !facetsDenied) return [];
+      const epoch = denialStore?.getLastDeniedEpoch(computer.id) ?? 0;
+      return [`${computer.id}\u0000${epoch > 0 ? `store:${epoch}` : "facets"}\u00000`];
+    })
+    .join("\u0001");
   useEffect(() => {
-    if (!deniedKey) return;
-    for (const id of deniedKey.split(",")) {
-      if (id) queryClient.removeQueries({ queryKey: sessionKeys.forComputer(id).all });
+    const evicted = evictedDenialRef.current;
+    const activeIds = new Set<string>();
+    if (deniedSignature) {
+      for (const entry of deniedSignature.split("\u0001")) {
+        const [id, token, registryFlag] = entry.split("\u0000");
+        if (!id || !token) continue;
+        activeIds.add(id);
+        if (evicted.get(id) === token) continue;
+        evicted.set(id, token);
+        if (registryFlag === "1") {
+          queryClient.removeQueries({ queryKey: sessionKeys.forComputer(id).all });
+        } else {
+          queryClient.removeQueries({
+            queryKey: sessionKeys.forComputer(id).all,
+            predicate: query => !query.isActive() || query.queryKey[3] !== "list",
+          });
+        }
+      }
     }
-  }, [deniedKey, queryClient]);
+    for (const id of evicted.keys()) {
+      if (!activeIds.has(id)) evicted.delete(id);
+    }
+  }, [deniedSignature, queryClient]);
 
   if (!hasRemoteComputers) {
     return {
