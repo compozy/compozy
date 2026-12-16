@@ -886,4 +886,102 @@ describe("session-board-label-query", () => {
     });
     expect(manualFallback.sessions.map(s => s.id)).toEqual(["p-middle", "l-alpha", "l-zulu"]);
   });
+
+  it("Should validate label_view=rows label-sorted pages omitting page.unit (empty, root, and child row with contextual root)", () => {
+    const rowsSortedQuery = {
+      include_labels: true,
+      label_view: "rows" as const,
+      sort: "label" as const,
+      label_sort_group: "g-prio",
+      label_catalog_revision: "c4",
+    };
+    const rootSession = makeSession({
+      id: "root-1",
+      label_root_id: "root-1",
+      label_sort_key: {
+        value_id: "l-high",
+        archived: false,
+        position: 0,
+        created_at: "2026-04-01T12:00:00Z",
+        root_id: "root-1",
+      },
+    });
+    const childSession = makeSession({
+      id: "child-1",
+      tree_parent_session_id: "root-1",
+      label_root_id: "root-1",
+      label_sort_key: {
+        value_id: "l-high",
+        archived: false,
+        position: 0,
+        created_at: "2026-04-01T12:00:00Z",
+        root_id: "root-1",
+      },
+    });
+
+    // Empty rows page omitting page.unit is valid.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        },
+        rowsSortedQuery
+      )
+    ).toBe(true);
+
+    // Populated root row omitting page.unit is valid.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [rootSession],
+          ancestors: [],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        },
+        rowsSortedQuery
+      )
+    ).toBe(true);
+
+    // Individual child row omitting page.unit is valid when contextual root owner + sort key are present in ancestors.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [childSession],
+          ancestors: [rootSession],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        },
+        rowsSortedQuery
+      )
+    ).toBe(true);
+
+    // Individual child row missing its contextual root owner is rejected under label sort.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [childSession],
+          ancestors: [],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        },
+        rowsSortedQuery
+      )
+    ).toBe(false);
+
+    // Thread mode still rejects omitted page.unit.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [rootSession],
+          ancestors: [],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        },
+        { ...rowsSortedQuery, label_view: "threads" }
+      )
+    ).toBe(false);
+  });
 });

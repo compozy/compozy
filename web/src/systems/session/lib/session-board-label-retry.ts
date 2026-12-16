@@ -1,6 +1,8 @@
 import { type ComputerId } from "@/lib/computer-scope";
 
 import { fetchSessionLabelCatalog, fetchSessionRootLabels } from "../adapters/session-labels-api";
+import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
+import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import type {
   SessionLabelCatalogResponse,
   SessionRootLabelsResponse,
@@ -12,6 +14,24 @@ export function isBoardForbiddenError(error: unknown): boolean {
   if (status === 403) return true;
   const code = Reflect.get(error, "code");
   return code === "session_label_forbidden" || code === "forbidden";
+}
+
+export function isLabelConstrainedBoardFilters(filters: SessionListFilters | undefined): boolean {
+  if (!filters) return false;
+  return Boolean(
+    filters.label_catalog_revision ||
+    filters.label_sort_group ||
+    filters.label_group_by ||
+    filters.label_bucket ||
+    filters.unlabeled ||
+    filters.label?.length ||
+    filters.exclude_label?.length ||
+    filters.without_label_group?.length ||
+    filters.label_sort_order?.length ||
+    filters.label_view === "threads" ||
+    filters.label_view === "rows" ||
+    filters.sort === "label"
+  );
 }
 
 export function pruneMultiBoardCursors(
@@ -29,6 +49,192 @@ export function pruneMultiBoardCursors(
     }
   }
   return changed ? { resetKey, cursors: next } : prev;
+}
+
+export interface BoardSpecFailureState {
+  kind: "error" | "denied";
+  /** True when the page-1 query itself entered an error/invalid state (eligible for background recovery). */
+  page1WasFailed: boolean;
+}
+
+export interface BoardLabelPagingState {
+  resetKey: string;
+  cursors: Record<string, string[]>;
+  failed: Record<string, BoardSpecFailureState>;
+}
+
+export function emptyBoardLabelPagingState(resetKey: string): BoardLabelPagingState {
+  return { resetKey, cursors: {}, failed: {} };
+}
+
+export function serializeMatchedWorkspaces(
+  map: ReadonlyMap<ComputerId, readonly string[] | undefined> | undefined
+): Array<[string, readonly string[] | null]> {
+  if (!map || map.size === 0) return [];
+  return [...map.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([cid, ids]) => [cid, ids ? [...ids] : null]);
+}
+
+export interface BoardReconcileSlotInput {
+  key: string;
+  cursor: string | undefined;
+  filters: SessionListFilters;
+  active: boolean;
+  labelConstrained: boolean;
+}
+
+export interface BoardReconcileQueryInput {
+  data?: SessionCatalogPageResponse;
+  isError: boolean;
+  isFetching?: boolean;
+  error?: unknown;
+}
+
+/**
+ * Reconciles per-profile failure gating for label-constrained board reads:
+ * - Any failed or invalid head/continuation page immediately drops that profile's saved
+ *   continuation cursors (unmounting failed listeners so background invalidation cannot replay
+ *   them) and excludes the profile from live merge/counts.
+ * - While a profile is failed from a continuation error (`page1WasFailed: false`), stale cached
+ *   page-1 data never clears the failure or leaks cards/counts during deferred retries.
+ * - Recovery occurs via explicit `applyBoardLabelRetryResult` (handling byte-identical page-1
+ *   responses without relying on reference changes) or when an errored page-1 settles cleanly.
+ */
+export function reconcileBoardLabelPagingFailures(options: {
+  slots: readonly BoardReconcileSlotInput[];
+  queries: readonly (BoardReconcileQueryInput | undefined)[];
+  previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
+  previousCursors: Readonly<Record<string, string[]>>;
+}): {
+  failed: Record<string, BoardSpecFailureState>;
+  cursors: Record<string, string[]>;
+  changed: boolean;
+} {
+  const { slots, queries, previousFailed, previousCursors } = options;
+  const headByKey = new Map<
+    string,
+    { slot: BoardReconcileSlotInput; query: BoardReconcileQueryInput | undefined }
+  >();
+  const detectedByKey = new Map<string, { kind: "error" | "denied"; fromPage1: boolean }>();
+
+  for (let index = 0; index < slots.length; index++) {
+    const slot = slots[index]!;
+    const query = queries[index];
+    if (slot.cursor === undefined) headByKey.set(slot.key, { slot, query });
+    if (!slot.active || !slot.labelConstrained || !query) continue;
+    const invalid =
+      !query.isError &&
+      query.data !== undefined &&
+      !isValidSessionCatalogPageLabelContract(slot.filters, query.data);
+    if (!query.isError && !invalid) continue;
+    const kind: "error" | "denied" =
+      query.isError && isBoardForbiddenError(query.error) ? "denied" : "error";
+    const existing = detectedByKey.get(slot.key);
+    detectedByKey.set(slot.key, {
+      kind: existing?.kind === "denied" || kind === "denied" ? "denied" : "error",
+      fromPage1: Boolean(existing?.fromPage1) || slot.cursor === undefined,
+    });
+  }
+
+  const nextFailed: Record<string, BoardSpecFailureState> = {};
+  const nextCursors: Record<string, string[]> = { ...previousCursors };
+  let changed = false;
+
+  for (const [key, prev] of Object.entries(previousFailed)) {
+    const head = headByKey.get(key);
+    if (!head || !head.slot.active || !head.slot.labelConstrained) {
+      changed = true;
+      continue;
+    }
+    const detected = detectedByKey.get(key);
+    if (detected) {
+      const nextEntry: BoardSpecFailureState = {
+        kind: detected.kind,
+        page1WasFailed: prev.page1WasFailed || detected.fromPage1,
+      };
+      nextFailed[key] = nextEntry;
+      if (nextEntry.kind !== prev.kind || nextEntry.page1WasFailed !== prev.page1WasFailed) {
+        changed = true;
+      }
+      if (key in nextCursors) {
+        delete nextCursors[key];
+        changed = true;
+      }
+      continue;
+    }
+    const headQuery = head.query;
+    const headRecoveredFromPage1Error =
+      prev.page1WasFailed &&
+      Boolean(headQuery) &&
+      !headQuery!.isError &&
+      !headQuery!.isFetching &&
+      headQuery!.data !== undefined &&
+      isValidSessionCatalogPageLabelContract(head.slot.filters, headQuery!.data);
+    if (headRecoveredFromPage1Error) {
+      changed = true;
+      if (key in nextCursors) {
+        delete nextCursors[key];
+        changed = true;
+      }
+    } else {
+      nextFailed[key] = prev;
+      if (key in nextCursors) {
+        delete nextCursors[key];
+        changed = true;
+      }
+    }
+  }
+
+  for (const [key, detected] of detectedByKey) {
+    if (key in nextFailed) continue;
+    nextFailed[key] = { kind: detected.kind, page1WasFailed: detected.fromPage1 };
+    changed = true;
+    if (key in nextCursors) {
+      delete nextCursors[key];
+      changed = true;
+    }
+  }
+
+  return {
+    failed: changed ? nextFailed : (previousFailed as Record<string, BoardSpecFailureState>),
+    cursors: changed ? nextCursors : (previousCursors as Record<string, string[]>),
+    changed,
+  };
+}
+
+/**
+ * Applies the settled outcome of an explicit page-1 `refetch()` keyed to `capturedResetKey`.
+ * Clears failure even when the recovered page-1 payload is byte-identical to cached data.
+ */
+export function applyBoardLabelRetryResult(options: {
+  prev: BoardLabelPagingState;
+  capturedResetKey: string;
+  key: string;
+  filters: SessionListFilters;
+  result: { isError: boolean; error?: unknown; data?: SessionCatalogPageResponse };
+}): BoardLabelPagingState {
+  const { prev, capturedResetKey, key, filters, result } = options;
+  if (prev.resetKey !== capturedResetKey) return prev;
+  const nextCursors = { ...prev.cursors };
+  delete nextCursors[key];
+  const valid =
+    !result.isError &&
+    result.data !== undefined &&
+    isValidSessionCatalogPageLabelContract(filters, result.data);
+  if (valid) {
+    if (!(key in prev.failed)) return prev;
+    const nextFailed = { ...prev.failed };
+    delete nextFailed[key];
+    return { resetKey: prev.resetKey, cursors: nextCursors, failed: nextFailed };
+  }
+  const kind: "error" | "denied" =
+    result.isError && isBoardForbiddenError(result.error) ? "denied" : "error";
+  return {
+    resetKey: prev.resetKey,
+    cursors: nextCursors,
+    failed: { ...prev.failed, [key]: { kind, page1WasFailed: true } },
+  };
 }
 
 /**

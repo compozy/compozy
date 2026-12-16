@@ -19,9 +19,16 @@ import type { SessionListSort } from "./session-list-preferences";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
 export {
+  applyBoardLabelRetryResult,
+  emptyBoardLabelPagingState,
   isBoardForbiddenError,
+  isLabelConstrainedBoardFilters,
   pruneMultiBoardCursors,
+  reconcileBoardLabelPagingFailures,
   reconcileRemoteCreateRetry,
+  serializeMatchedWorkspaces,
+  type BoardLabelPagingState,
+  type BoardSpecFailureState,
 } from "./session-board-label-retry";
 export {
   boardSourceStatusSummary,
@@ -104,30 +111,44 @@ export function scopeLabelBoardFilters(options: {
 
 /**
  * Validates that a label-projection page response honors the shared daemon wire contract
- * (`session-catalog-label-contract.ts`): singular `page.unit === "thread"`, matching
- * `label_catalog_revision`, non-empty `label_buckets` when grouped, `label_root_id` with
- * contextual roots on `sessions`/`ancestors`, and full `label_sort_key` on label-sorted reads.
+ * (`session-catalog-label-contract.ts`). Prefer passing the exact effective `filters` so
+ * `label_view: "rows"` vs `"threads"`, `sort`, `label_group_by`, and `label_catalog_revision`
+ * are validated directly without constructing a synthetic query.
  */
 export function isValidBoardLabelProjectionPage(
   page: SessionCatalogPageResponse,
-  options: {
-    requestedThreads: boolean;
-    requestedLabelSort?: boolean;
-    requestedGroupBy?: boolean;
-    expectedCatalogRevision?: string;
-  }
+  options:
+    | SessionListFilters
+    | {
+        filters?: SessionListFilters;
+        requestedThreads?: boolean;
+        requestedLabelSort?: boolean;
+        requestedGroupBy?: boolean;
+        expectedCatalogRevision?: string;
+      }
 ): boolean {
-  return isValidSessionCatalogPageLabelContract(
-    {
-      ...(options.requestedThreads ? { label_view: "threads" as const } : {}),
-      ...(options.requestedLabelSort ? { sort: "label" as const } : {}),
-      ...(options.requestedGroupBy ? { label_group_by: "__board_group__" } : {}),
-      ...(options.expectedCatalogRevision
-        ? { label_catalog_revision: options.expectedCatalogRevision }
-        : {}),
-    },
-    page
-  );
+  if ("filters" in options && options.filters) {
+    return isValidSessionCatalogPageLabelContract(options.filters, page);
+  }
+  if (
+    "requestedThreads" in options ||
+    "requestedLabelSort" in options ||
+    "requestedGroupBy" in options ||
+    "expectedCatalogRevision" in options
+  ) {
+    return isValidSessionCatalogPageLabelContract(
+      {
+        label_view: options.requestedThreads ? "threads" : "rows",
+        ...(options.requestedLabelSort ? { sort: "label" as const } : {}),
+        ...(options.requestedGroupBy ? { label_group_by: "__board_group__" } : {}),
+        ...(options.expectedCatalogRevision
+          ? { label_catalog_revision: options.expectedCatalogRevision }
+          : {}),
+      },
+      page
+    );
+  }
+  return isValidSessionCatalogPageLabelContract(options as SessionListFilters, page);
 }
 
 export interface HeadBucketStatus {

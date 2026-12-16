@@ -40,6 +40,7 @@ import { projectSessionGroup } from "../../lib/session-list-groups";
 import { workspaceBadgeIdentity, workspacesListOptions } from "@/systems/workspace";
 import { UIProvider } from "@compozy/ui";
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import {
@@ -2464,6 +2465,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
             ],
             ancestors: [],
             label_catalog_revision: rev,
+            label_buckets: [{ label_id: "ol-urgent", total: 2 }],
             page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
           };
         }
@@ -2486,6 +2488,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ],
           ancestors: [],
           label_catalog_revision: rev,
+          label_buckets: [{ label_id: "ol-urgent", total: 2 }],
           page: {
             has_more: true,
             next_cursor: "cur-remote-2",
@@ -2513,6 +2516,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
         ],
         ancestors: [],
         label_catalog_revision: rev,
+        label_buckets: [{ label_id: "ll-urgent", total: 2 }],
         page: { has_more: true, next_cursor: "cur-local-2", limit: 1, total: 2, unit: "thread" },
       };
     });
@@ -3302,6 +3306,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ],
           ancestors: [],
           label_catalog_revision: rev,
+          label_buckets: [{ label_id: "ol-urgent", total: 2 }],
           page: {
             has_more: true,
             next_cursor: "cur-omarchy-2",
@@ -3323,6 +3328,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
         ],
         ancestors: [],
         label_catalog_revision: rev,
+        label_buckets: [{ label_id: "ll-urgent", total: 1 }],
         page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
       };
     });
@@ -3597,5 +3603,490 @@ describe("SessionsBoard label columns (UT-007)", () => {
       })
     );
     expect(archivedDupPlan.kind).toBe("refuse");
+  });
+
+  it("Should permanently reset label-column cursors on A->B->A, unmount failed page-2 cursors, gate deferred Retry, and recover on byte-identical page-1 data", async () => {
+    const user = userEvent.setup();
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const localRoot = {
+      ...card("local-urgent-1"),
+      name: "Local Urgent",
+      updated_at: "2026-04-18T16:00:00Z",
+      label_root_id: "local-urgent-1",
+      label_revision: "r1",
+      session_labels: [localCatalog.labels[0]!],
+    };
+    const peerRoot1 = {
+      ...card("peer-urgent-1"),
+      name: "Peer Urgent Page 1",
+      updated_at: "2026-04-17T15:00:00Z",
+      computerId: "cmp_omarchy",
+      label_root_id: "peer-urgent-1",
+      label_revision: "r2",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+    const peerRoot2 = {
+      ...card("peer-urgent-2"),
+      name: "Peer Urgent Page 2",
+      updated_at: "2026-04-16T14:00:00Z",
+      computerId: "cmp_omarchy",
+      label_root_id: "peer-urgent-2",
+      label_revision: "r3",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+
+    const peerPage1Json = JSON.stringify({
+      sessions: [peerRoot1],
+      ancestors: [],
+      label_catalog_revision: "c7",
+      label_buckets: [
+        { label_id: "ol-urgent", total: 2 },
+        { label_id: null, total: 0 },
+      ],
+      page: { has_more: true, next_cursor: "cur-peer-2", limit: 50, total: 2, unit: "thread" },
+    });
+
+    let peerPage2Requests = 0;
+    let failPeerPage2 = true;
+    let releaseRetry: (() => void) | null = null;
+    let failRetry = false;
+    let deferRetry = false;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      const isRemote = cid === "cmp_omarchy";
+      const rev = isRemote ? omarchyCatalog.revision : localCatalog.revision;
+      const remoteBuckets = [
+        { label_id: "ol-urgent", total: 2 },
+        { label_id: null, total: 0 },
+      ];
+      const localBuckets = [
+        { label_id: "ll-urgent", total: 1 },
+        { label_id: null, total: 0 },
+      ];
+      if (filters?.limit === 1) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: rev,
+          page: {
+            has_more: false,
+            next_cursor: "",
+            limit: 1,
+            total: isRemote ? 2 : 1,
+            unit: "thread",
+          },
+          label_buckets: isRemote ? remoteBuckets : localBuckets,
+        };
+      }
+      if (!isRemote) {
+        return {
+          sessions: filters?.label_bucket === "ll-urgent" ? [localRoot] : [],
+          ancestors: [],
+          label_catalog_revision: rev,
+          label_buckets: localBuckets,
+          page: {
+            has_more: false,
+            next_cursor: "",
+            limit: 50,
+            total: filters?.label_bucket === "ll-urgent" ? 1 : 0,
+            unit: "thread",
+          },
+        };
+      }
+      if (filters?.cursor === "cur-peer-2") {
+        peerPage2Requests += 1;
+        if (failPeerPage2) {
+          throw Object.assign(new Error("Peer page 2 unavailable"), { status: 503 });
+        }
+        return {
+          sessions: [peerRoot2],
+          ancestors: [],
+          label_catalog_revision: "c7",
+          label_buckets: remoteBuckets,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 2, unit: "thread" },
+        };
+      }
+      if (deferRetry && filters?.label_bucket === "ol-urgent") {
+        await new Promise<void>(resolve => {
+          releaseRetry = resolve;
+        });
+        if (failRetry) {
+          throw Object.assign(new Error("Peer retry failed"), { status: 503 });
+        }
+      }
+      return filters?.label_bucket === "ol-urgent"
+        ? JSON.parse(peerPage1Json)
+        : {
+            sessions: [],
+            ancestors: [],
+            label_catalog_revision: "c7",
+            label_buckets: remoteBuckets,
+            page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
+          };
+    });
+
+    const labelSources = {
+      sources: [localCatalog, omarchyCatalog],
+      facets: buildSharedLabelFacets([localCatalog, omarchyCatalog]),
+      bySourceKey: new Map([
+        [sourceCatalogKey("local", "default"), localCatalog],
+        [sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog],
+      ]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    const viewA = { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef };
+    const viewB = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      columnGroup: groupRef,
+      exclude: [{ computerId: "local" as const, profileId: "default", id: "ll-high" }],
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderView = (labelView: typeof viewA) => (
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            together
+            labelView={labelView}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderView(viewA));
+
+    const urgentCol = await screen.findByTestId("board-label-column-ll-urgent");
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Local Urgent")).toBeInTheDocument();
+      expect(within(urgentCol).getByText("Peer Urgent Page 1")).toBeInTheDocument();
+      expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+        "3"
+      );
+    });
+
+    // Trigger page 2 on peer -> 503 removes peer card + count immediately and unmounts cur-peer-2.
+    await user.click(within(urgentCol).getByRole("button", { name: /Load more/i }));
+    await waitFor(() => {
+      expect(within(urgentCol).queryByText("Peer Urgent Page 1")).not.toBeInTheDocument();
+      expect(within(urgentCol).getByText("Local Urgent")).toBeInTheDocument();
+      expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+        "1"
+      );
+      expect(within(urgentCol).getByRole("button", { name: /^Retry$/i })).toBeInTheDocument();
+    });
+    const requestsAfterFail = peerPage2Requests;
+
+    // Background invalidateQueries (active mounted observers) must NEVER replay failed cur-peer-2 or leak peer-urgent-1 back.
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    expect(peerPage2Requests).toBe(requestsAfterFail);
+    const failedCursorQueries = qc
+      .getQueryCache()
+      .getAll()
+      .filter(q => JSON.stringify(q.queryKey).includes("cur-peer-2"));
+    expect(failedCursorQueries.every(q => q.getObserversCount() === 0)).toBe(true);
+    expect(within(urgentCol).queryByText("Peer Urgent Page 1")).not.toBeInTheDocument();
+
+    // Deferred Retry hitting a second 503 hides stale peer-urgent-1 while pending and after failure.
+    deferRetry = true;
+    failRetry = true;
+    await user.click(within(urgentCol).getByRole("button", { name: /^Retry$/i }));
+    await waitFor(() => expect(releaseRetry).not.toBeNull());
+    expect(within(urgentCol).queryByText("Peer Urgent Page 1")).not.toBeInTheDocument();
+    expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+      "1"
+    );
+
+    act(() => releaseRetry?.());
+    await waitFor(() => {
+      expect(within(urgentCol).queryByText("Peer Urgent Page 1")).not.toBeInTheDocument();
+      expect(within(urgentCol).getByRole("button", { name: /^Retry$/i })).toBeInTheDocument();
+    });
+
+    // Next Retry returns byte-identical JSON -> cleanly recovers Peer Urgent Page 1 and count 3!
+    releaseRetry = null;
+    failRetry = false;
+    await user.click(within(urgentCol).getByRole("button", { name: /^Retry$/i }));
+    await waitFor(() => expect(releaseRetry).not.toBeNull());
+    expect(within(urgentCol).queryByText("Peer Urgent Page 1")).not.toBeInTheDocument();
+    act(() => releaseRetry?.());
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Peer Urgent Page 1")).toBeInTheDocument();
+      expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+        "3"
+      );
+    });
+
+    // Load page 2 cleanly, then flip filter A -> B -> A (same revision) -> cur-peer-2 must NEVER resurrect.
+    deferRetry = false;
+    failPeerPage2 = false;
+    await user.click(within(urgentCol).getByRole("button", { name: /Load more/i }));
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Peer Urgent Page 2")).toBeInTheDocument();
+    });
+    const page2CountBeforeFlip = peerPage2Requests;
+    rerender(renderView(viewB));
+    rerender(renderView(viewA));
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Peer Urgent Page 1")).toBeInTheDocument();
+      expect(within(urgentCol).queryByText("Peer Urgent Page 2")).not.toBeInTheDocument();
+    });
+    expect(peerPage2Requests).toBe(page2CountBeforeFlip);
+  });
+
+  it("Should forward effective non-label sort (Name) to label column queries and reset cursors when switching sort after pagination", async () => {
+    const user = userEvent.setup();
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const alphaOlder = {
+      ...card("local-alpha"),
+      name: "Alpha older",
+      updated_at: "2026-04-01T10:00:00Z",
+      label_root_id: "local-alpha",
+      label_revision: "r1",
+      session_labels: [localCatalog.labels[0]!],
+    };
+    const zuluNewer = {
+      ...card("local-zulu"),
+      name: "Zulu newer",
+      updated_at: "2026-04-10T10:00:00Z",
+      label_root_id: "local-zulu",
+      label_revision: "r2",
+      session_labels: [localCatalog.labels[0]!],
+    };
+
+    const requests: Array<{ sort?: string; cursor?: string; limit?: number }> = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      requests.push({ sort: filters?.sort, cursor: filters?.cursor, limit: filters?.limit });
+      const buckets = [
+        { label_id: "ll-urgent", total: 2 },
+        { label_id: null, total: 0 },
+      ];
+      if (filters?.limit === 1) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: localCatalog.revision,
+          label_buckets: buckets,
+          page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
+        };
+      }
+      if (filters?.label_bucket !== "ll-urgent") {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: localCatalog.revision,
+          label_buckets: buckets,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
+        };
+      }
+      if (filters?.sort === "name") {
+        return {
+          sessions: [alphaOlder, zuluNewer],
+          ancestors: [],
+          label_catalog_revision: localCatalog.revision,
+          label_buckets: buckets,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 2, unit: "thread" },
+        };
+      }
+      if (filters?.cursor === "cur-recent-2") {
+        return {
+          sessions: [alphaOlder],
+          ancestors: [],
+          label_catalog_revision: localCatalog.revision,
+          label_buckets: buckets,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 2, unit: "thread" },
+        };
+      }
+      return {
+        sessions: [zuluNewer],
+        ancestors: [],
+        label_catalog_revision: localCatalog.revision,
+        label_buckets: buckets,
+        page: { has_more: true, next_cursor: "cur-recent-2", limit: 50, total: 2, unit: "thread" },
+      };
+    });
+
+    const labelSources = {
+      sources: [localCatalog],
+      facets: buildSharedLabelFacets([localCatalog]),
+      bySourceKey: new Map([[sourceCatalogKey("local", "default"), localCatalog]]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderBoard = (boardSort: "last_activity" | "name") => (
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            boardSort={boardSort}
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderBoard("last_activity"));
+    const urgentCol = await screen.findByTestId("board-label-column-ll-urgent");
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Zulu newer")).toBeInTheDocument();
+    });
+    // Advance pagination under last_activity.
+    await user.click(within(urgentCol).getByRole("button", { name: /Load more/i }));
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Alpha older")).toBeInTheDocument();
+    });
+    const cursorReqsBeforeSwitch = requests.filter(r => r.cursor === "cur-recent-2").length;
+    expect(cursorReqsBeforeSwitch).toBe(1);
+
+    // Switch boardSort to "name" -> must send sort="name", order Alpha before Zulu, and NEVER replay cur-recent-2.
+    rerender(renderBoard("name"));
+    await waitFor(() => {
+      const cards = within(urgentCol).getAllByTestId(/^board-label-card-local-/);
+      expect(cards.map(el => el.getAttribute("data-testid"))).toEqual([
+        "board-label-card-local-alpha",
+        "board-label-card-local-zulu",
+      ]);
+    });
+    expect(requests.some(r => r.sort === "name" && r.cursor === "cur-recent-2")).toBe(false);
+    expect(requests.some(r => r.sort === "name" && r.cursor === undefined && r.limit === 50)).toBe(
+      true
+    );
+  });
+
+  it("Should hide label column count instead of displaying cached roots.length when offline in open and folded states", async () => {
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const offlinePeer: SessionLabelSourceCatalog = {
+      ...omarchyCatalog,
+      status: "offline",
+    };
+    const cachedPeerRoot = {
+      ...card("offline-high-1"),
+      name: "Cached Offline High",
+      computerId: "cmp_omarchy",
+      label_root_id: "offline-high-1",
+      label_revision: "r1",
+      session_labels: [omarchyCatalog.labels[1]!],
+    };
+
+    const labelSources = {
+      sources: [localCatalog, offlinePeer],
+      facets: buildSharedLabelFacets([localCatalog, offlinePeer]),
+      bySourceKey: new Map([
+        [sourceCatalogKey("local", "default"), localCatalog],
+        [sourceCatalogKey("cmp_omarchy", "default"), offlinePeer],
+      ]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Seed cached thread page for offline peer's High bucket.
+    qc.setQueryData(
+      sessionCatalogPageQueryOptions(
+        {
+          all_workspaces: true,
+          profile: "default",
+          include_labels: true,
+          label_catalog_revision: "c7",
+          label_view: "threads",
+          label_group_by: "og-prio",
+          label_bucket: "ol-high",
+          sort: "last_activity",
+          limit: 50,
+        },
+        undefined,
+        "cmp_omarchy"
+      ).queryKey,
+      {
+        sessions: [cachedPeerRoot],
+        ancestors: [],
+        label_catalog_revision: "c7",
+        label_buckets: [
+          { label_id: "ol-urgent", total: 0 },
+          { label_id: "ol-high", total: 1 },
+          { label_id: null, total: 0 },
+        ],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
+      }
+    );
+
+    const openRender = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId="cmp_omarchy"
+            bandComputerId="cmp_omarchy"
+            offline
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const highCol = await screen.findByTestId("board-label-column-ol-high");
+    expect(within(highCol).getByText("Cached Offline High")).toBeInTheDocument();
+    // Offline band must NEVER show cached roots.length (1) as an exact count.
+    expect(within(highCol).queryByTestId("board-label-column-count-ol-high")).toBeNull();
+    openRender.unmount();
+
+    // Folded offline band also omits count.
+    const foldKey = `board-column:local:default:lg-prio:ol-high:cmp_omarchy`;
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId="cmp_omarchy"
+            bandComputerId="cmp_omarchy"
+            offline
+            labelView={{
+              ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+              columnGroup: groupRef,
+              folds: { [foldKey]: true },
+            }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const foldedHighCol = await screen.findByTestId("board-label-column-ol-high");
+    expect(within(foldedHighCol).queryByTestId("board-label-column-count-ol-high")).toBeNull();
   });
 });
