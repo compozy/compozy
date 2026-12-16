@@ -33,6 +33,13 @@ function extractOrderedIds(
   return ids;
 }
 
+function isInfiniteCatalogEnvelope(value: unknown): value is CatalogEnvelope {
+  if (!value || typeof value !== "object") return false;
+  return (
+    Array.isArray(Reflect.get(value, "pages")) && Array.isArray(Reflect.get(value, "pageParams"))
+  );
+}
+
 function activePinnedOrder(
   queryClient: ReturnType<typeof useQueryClient>,
   catalogPrefix: readonly unknown[],
@@ -46,11 +53,17 @@ function activePinnedOrder(
     if (visible.length === sessionIds.length) return visible;
   }
   for (const queryType of ["active", "all"] as const) {
-    for (const [key, envelope] of queryClient.getQueriesData<CatalogEnvelope>({
+    for (const [key, envelope] of queryClient.getQueriesData<unknown>({
       queryKey: catalogPrefix,
       type: queryType,
     })) {
-      if (!envelope || (key.at(-1) as { sort?: string } | undefined)?.sort !== "pinned") continue;
+      if (
+        !isInfiniteCatalogEnvelope(envelope) ||
+        key.length !== catalogPrefix.length + 1 ||
+        (key.at(-1) as { sort?: string } | undefined)?.sort !== "pinned"
+      ) {
+        continue;
+      }
       const before = extractOrderedIds(sessionCatalogPagesRows(envelope.pages), wanted);
       if (before.length === sessionIds.length) return before;
     }
@@ -113,7 +126,7 @@ export function useSessionPinnedOrder(
       ),
     onMutate: async ({ sessionIds }: PinnedReorderVariables) => {
       await queryClient.cancelQueries({ queryKey: keys.workspaceLists(workspaceId) });
-      const previous = queryClient.getQueriesData<CatalogEnvelope>({ queryKey: catalogPrefix });
+      const previous = queryClient.getQueriesData<unknown>({ queryKey: catalogPrefix });
       // Each patched envelope with what it held and what the patch wrote, so a failure restores
       // only envelopes still showing the patch and keeps any newer read.
       const patched: Array<{
@@ -122,7 +135,13 @@ export function useSessionPinnedOrder(
         written: CatalogEnvelope;
       }> = [];
       for (const [key, envelope] of previous) {
-        if (!envelope || (key.at(-1) as { sort?: string } | undefined)?.sort !== "pinned") continue;
+        if (
+          !isInfiniteCatalogEnvelope(envelope) ||
+          key.length !== catalogPrefix.length + 1 ||
+          (key.at(-1) as { sort?: string } | undefined)?.sort !== "pinned"
+        ) {
+          continue;
+        }
         const written: CatalogEnvelope = {
           ...envelope,
           pages: patchCatalogPages(envelope.pages, sessions =>

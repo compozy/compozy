@@ -2,10 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
-import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import type { SessionBoardPayload } from "./session-board-contract";
-import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
-import type { TogetherFlatPageEntry } from "./session-list-together";
 import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
@@ -426,58 +423,4 @@ export function isLocalOnlySource(computerId: ComputerId): boolean {
   return normalizeComputerId(computerId) === LOCAL_COMPUTER_ID;
 }
 
-export function collectBoardShelfEntries(options: {
-  answered: readonly ComputerSessionsSource[];
-  slots: readonly {
-    source: ComputerSessionsSource;
-    filters: SessionListFilters;
-    emptyRemoteMatch: boolean;
-  }[];
-  summary: {
-    firstPageTotal: number;
-    hasFirstPageTotal: boolean;
-    sessionsBySource: Map<ComputerId, SessionBoardPayload[]>;
-    lastPageBySource: Map<ComputerId, SessionCatalogPageResponse>;
-  };
-  queryClient: QueryClient | undefined;
-  shelf: "archive" | "later";
-}) {
-  const { answered, slots, summary, queryClient, shelf } = options;
-  const firstSlotsByComputer = new Map<ComputerId, (typeof slots)[number]>();
-  for (const slot of slots) {
-    if (!firstSlotsByComputer.has(slot.source.key)) firstSlotsByComputer.set(slot.source.key, slot);
-  }
-  const entries: TogetherFlatPageEntry[] = [];
-  let total = summary.firstPageTotal;
-  let hasTotal = summary.hasFirstPageTotal;
-  for (const source of answered) {
-    const slot = firstSlotsByComputer.get(source.key);
-    if (!slot || slot.emptyRemoteMatch) continue;
-    if (source.read === "offline") {
-      const cached = readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters);
-      const first = queryClient?.getQueryData(
-        sessionCatalogPageQueryOptions(slot.filters, undefined, source.key).queryKey
-      );
-      const cachedTotal = first?.page.total ?? (shelf === "later" ? source.laterCount : undefined);
-      if (cachedTotal !== undefined) {
-        hasTotal = true;
-        total += cachedTotal;
-      }
-      entries.push({ source, sessions: cached, hasMore: false, nextCursor: null });
-      continue;
-    }
-    const bucket = summary.sessionsBySource.get(source.key) ?? [];
-    const last = summary.lastPageBySource.get(source.key);
-    if (shelf === "later" && !last) {
-      hasTotal = true;
-      total += source.laterCount;
-    }
-    entries.push({
-      source,
-      sessions: bucket,
-      hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
-      nextCursor: last?.page.next_cursor ?? null,
-    });
-  }
-  return { entries, total, hasTotal };
-}
+export { collectBoardShelfEntries } from "./session-board-multi-summary";

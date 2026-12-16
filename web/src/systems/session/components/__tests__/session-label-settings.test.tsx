@@ -677,4 +677,164 @@ describe("SessionLabelSettings manager (UT-004)", () => {
 
     qc.clear();
   });
+
+  it("Should recover from first-page archived 503 via Retry and keep Load more accessible while searching across 51 archived labels", async () => {
+    const user = userEvent.setup();
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const page1Archived = Array.from({ length: 50 }, (_, index) => ({
+      id: `arch-${index + 1}`,
+      name: `Archived ${String(index + 1).padStart(2, "0")}`,
+      name_key: `archived ${String(index + 1).padStart(2, "0")}`,
+      color: "#64748B",
+      group_id: null,
+      position: index,
+      archived: true,
+    }));
+    const page2Archived = [
+      {
+        id: "arch-51",
+        name: "PageTwoOnly",
+        name_key: "pagetwoonly",
+        color: "#64748B",
+        group_id: null,
+        position: 50,
+        archived: true,
+      },
+    ];
+    let firstArchivedAttempts = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/profiles")) return jsonResp([{ id: "default", name: "default" }]);
+      if (url.includes("/api/computers")) return jsonResp({ computers: [] });
+      if (url.includes("/api/session-labels") && url.includes("archived=true")) {
+        if (url.includes("cursor=cur-arch-2")) {
+          return jsonResp({
+            revision: "c5",
+            groups: [],
+            labels: page2Archived,
+            page: { limit: 50, has_more: false },
+          });
+        }
+        firstArchivedAttempts += 1;
+        if (firstArchivedAttempts === 1) {
+          return jsonResp({ error: { message: "archived store busy" } }, 503);
+        }
+        return jsonResp({
+          revision: "c5",
+          groups: [],
+          labels: page1Archived,
+          page: { limit: 50, has_more: true, next_cursor: "cur-arch-2" },
+        });
+      }
+      if (url.includes("/api/session-labels")) {
+        return jsonResp({ revision: "c5", groups: [], labels: [] });
+      }
+      return jsonResp({});
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelSettings initialProfile="default" />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText(/No labels yet/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Archived" }));
+
+    // First-page 503 surfaces recoverable Retry and NEVER shows "No archived labels".
+    expect(await screen.findByText(/Couldn’t load archived labels/i)).toBeInTheDocument();
+    expect(screen.queryByText(/No archived labels/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Archived 01")).toBeInTheDocument();
+
+    // Searching for item #51 (on page 2) keeps Load more accessible without claiming "No matching labels".
+    const searchInput = screen.getByLabelText("Search labels");
+    await user.type(searchInput, "PageTwoOnly");
+    expect(await screen.findByText(/No matches in loaded archived labels/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^No matching labels$/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Load more archived labels/i }));
+    expect(await screen.findByText("PageTwoOnly")).toBeInTheDocument();
+
+    // Once all pages are loaded, a truly absent search term confirms "No matching labels".
+    await user.clear(searchInput);
+    await user.type(searchInput, "TrulyAbsentName");
+    expect(await screen.findByText(/No matching labels/i)).toBeInTheDocument();
+
+    qc.clear();
+  });
+
+  it("Should immediately hide cached archived labels and Restore actions when page 2 returns 403 forbidden", async () => {
+    const user = userEvent.setup();
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/profiles")) return jsonResp([{ id: "default", name: "default" }]);
+      if (url.includes("/api/computers")) return jsonResp({ computers: [] });
+      if (url.includes("/api/session-labels") && url.includes("archived=true")) {
+        if (url.includes("cursor=cur-revoked")) {
+          return jsonResp(
+            { error: { code: "session_label_forbidden", message: "Access revoked" } },
+            403
+          );
+        }
+        return jsonResp({
+          revision: "c5",
+          groups: [],
+          labels: [
+            {
+              id: "arch-legacy",
+              name: "LegacySecret",
+              name_key: "legacysecret",
+              color: "#64748B",
+              group_id: null,
+              position: 0,
+              archived: true,
+            },
+          ],
+          page: { limit: 50, has_more: true, next_cursor: "cur-revoked" },
+        });
+      }
+      if (url.includes("/api/session-labels")) {
+        return jsonResp({ revision: "c5", groups: [], labels: [] });
+      }
+      return jsonResp({});
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelSettings initialProfile="default" />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText(/No labels yet/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Archived" }));
+    expect(await screen.findByText("LegacySecret")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Restore/i })).toBeInTheDocument();
+
+    // Page 2 returns 403 after permission revocation -> immediately hides cached rows, Restore, and Retry!
+    await user.click(screen.getByRole("button", { name: /Load more archived labels/i }));
+    expect(
+      await screen.findByText(/You can’t manage labels for this profile/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText("LegacySecret")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Restore/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New label/i })).not.toBeInTheDocument();
+
+    qc.clear();
+  });
 });

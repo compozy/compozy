@@ -1,0 +1,783 @@
+// Suite: Multi-computer label facets aggregation and failure isolation (UT-008)
+// Invariant: Active label filters sum only exact successful eligible per-(computer, profile)
+//            facets, never fall back to unfiltered counts or stale cached data on error/403/
+//            disabled specs, flag partial/uncounted sources, disallow retry on denied reads,
+//            preserve healthy profiles/computers, and keep true zero distinct from partial zero.
+// Owning layer: hook (systems/session/hooks/use-multi-computer-label-facets)
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
+import type { ComputerFixture } from "@/systems/computers/mocks/remote-computers-types";
+
+import {
+  filterMatchesNothing,
+  listComputerCounts,
+} from "../../components/session-list/session-list-computer-counts";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import type {
+  SessionLabelSourceCatalog,
+  SessionLabelViewState,
+} from "../../lib/session-labels-types";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
+import type {
+  ComputerSessionsSource,
+  ComputerSessionsSourcesResult,
+  SessionCatalogFacetsPayload,
+} from "../use-computer-sessions-sources";
+import { useMultiComputerLabelFacets } from "../use-multi-computer-label-facets";
+import type { useSessionListComputers } from "../use-session-list-computers";
+import type { SessionListViewModel } from "../use-session-list-view";
+
+const LOCAL_HOST = { ...LOCAL_COMPUTER, name: "This computer" };
+
+function makeRemoteComputer(
+  id: string,
+  name: string,
+  overrides: Partial<ComputerFixture> = {}
+): ComputerFixture {
+  return {
+    id,
+    name,
+    platform: "darwin_arm64",
+    iconKind: "desktop",
+    status: "connected",
+    scopes: ["sessions:operate", "settings:write"],
+    diagnosis: null,
+    enabled: true,
+    ...overrides,
+  } as ComputerFixture;
+}
+
+function makeFacetsPayload(
+  all: number,
+  options: {
+    working?: number;
+    needs_you?: number;
+    idle?: number;
+    later?: number;
+    profileId?: string;
+    workspaceId?: string;
+  } = {}
+): SessionCatalogFacetsPayload {
+  const working = options.working ?? 0;
+  const needsYou = options.needs_you ?? 0;
+  const idle = options.idle ?? Math.max(0, all - working - needsYou);
+  const counts = {
+    all,
+    working,
+    needs_you: needsYou,
+    idle,
+    finished: 0,
+    terminal_approvals: 0,
+    instances_needing_attention: 0,
+    board: { needs_you: needsYou, working, waiting: 0, in_review: 0, done: 0 },
+  };
+  return {
+    facets: counts,
+    by_workspace: options.workspaceId
+      ? [{ workspace_id: options.workspaceId, facets: counts }]
+      : [],
+    by_profile: options.profileId ? [{ profile_id: options.profileId, facets: counts }] : [],
+    later: options.later ?? 0,
+    label_catalog_revision: "c2",
+  };
+}
+
+function makeSource(
+  key: ComputerId,
+  name: string,
+  unfilteredAll: number,
+  overrides: Partial<ComputerSessionsSource> = {}
+): ComputerSessionsSource {
+  const isLocal = key === LOCAL_COMPUTER_ID;
+  const rawFacets = makeFacetsPayload(unfilteredAll, { working: Math.min(1, unfilteredAll) });
+  return {
+    key,
+    isLocal,
+    name,
+    computer: isLocal ? LOCAL_HOST : makeRemoteComputer(key, name),
+    read: "ok",
+    detail: "",
+    canOperate: true,
+    canCreate: true,
+    facets: rawFacets,
+    count: unfilteredAll,
+    needsYou: rawFacets.facets.needs_you,
+    working: rawFacets.facets.working,
+    laterCount: 2,
+    workspaces: [],
+    workspacesLoading: false,
+    workspacesError: false,
+    matchedWorkspaceIds: null,
+    retry: vi.fn(),
+    ...overrides,
+  };
+}
+
+function makeCatalog(
+  computerId: ComputerId,
+  computerName: string,
+  profileId: string,
+  overrides: Partial<SessionLabelSourceCatalog> = {}
+): SessionLabelSourceCatalog {
+  const groupId = `grp-${computerId}-${profileId}`;
+  const labelId = `lbl-${computerId}-${profileId}-urgent`;
+  return {
+    computerId,
+    computerName,
+    profileId,
+    profileName: profileId,
+    revision: "c2",
+    groups: [
+      {
+        id: groupId,
+        name: "Priority",
+        name_key: "priority",
+        mode: "single",
+        position: 0,
+      },
+    ],
+    labels: [
+      {
+        id: labelId,
+        group_id: groupId,
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        position: 0,
+        archived: false,
+      },
+    ],
+    status: "ok",
+    canManage: true,
+    ...overrides,
+  };
+}
+
+function makeLookup(
+  sources: readonly SessionLabelSourceCatalog[],
+  retrySource?: (sourceKey: string) => void
+) {
+  const bySourceKey = new Map(
+    sources.map(item => [sourceCatalogKey(item.computerId, item.profileId), item])
+  );
+  return {
+    sources,
+    bySourceKey,
+    facets: buildSharedLabelFacets(sources),
+    hasAnySupportedSource: sources.some(item => item.status === "ok"),
+    retrySource,
+  };
+}
+
+function makeUnlabeledFilterView(): SessionLabelViewState {
+  return {
+    ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+    unlabeled: true,
+  };
+}
+
+function makeUrgentFilterView(
+  catalogs: readonly SessionLabelSourceCatalog[]
+): SessionLabelViewState {
+  const facets = buildSharedLabelFacets(catalogs);
+  const urgentOption = facets[0]?.options[0];
+  if (!urgentOption) throw new Error("Expected Urgent facet option");
+  return {
+    ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+    include: [urgentOption.anchor],
+  };
+}
+
+function makeComputerSourcesResult(
+  sources: readonly ComputerSessionsSource[],
+  uncountedNames: readonly string[] = []
+): ComputerSessionsSourcesResult {
+  return {
+    hasRemoteComputers: true,
+    local: LOCAL_HOST,
+    sources,
+    remoteComputers: sources
+      .filter(source => !source.isLocal)
+      .map(source => source.computer as ComputerFixture),
+    uncountedNames,
+  };
+}
+
+function createWrapper(qc: QueryClient) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+  };
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("useMultiComputerLabelFacets (UT-008)", () => {
+  it("Should preserve ordinary browsing untouched and clear only offline counts under label sort/group", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 12);
+    const offline = makeSource("cmp_off", "Offline box", 9, {
+      read: "offline",
+      computer: makeRemoteComputer("cmp_off", "Offline box", { status: "offline" }),
+    });
+    const baseResult = makeComputerSourcesResult([local, offline]);
+    const localCat = makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default");
+    const offlineCat = makeCatalog("cmp_off", "Offline box", "default", {
+      status: "offline",
+    });
+    const lookup = makeLookup([localCat, offlineCat]);
+
+    const { result, rerender } = renderHook(
+      ({ labelView }: { labelView: SessionLabelViewState }) =>
+        useMultiComputerLabelFacets({
+          computerSources: baseResult,
+          scope: { kind: "all" },
+          localLens: { all_profiles: true },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView,
+          labelSources: lookup,
+        }),
+      {
+        initialProps: { labelView: DEFAULT_SESSION_LABEL_VIEW_STATE },
+        wrapper: createWrapper(qc),
+      }
+    );
+
+    // Ordinary browsing keeps base counts verbatim and emits zero label facet fetches.
+    expect(result.current.sources).toBe(baseResult.sources);
+    expect(result.current.uncountedNames).toEqual([]);
+    expect(result.current.hasPartialCounts).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Label sort without active filters clears offline counts and marks Offline box uncounted.
+    const priorityGroupRef = lookup.facets[0]!.anchor;
+    rerender({
+      labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, sortGroup: priorityGroupRef },
+    });
+    expect(result.current.sources[0]?.count).toBe(12);
+    expect(result.current.sources[1]?.count).toBeNull();
+    expect(result.current.sources[1]?.facets).toBeUndefined();
+    expect(result.current.sources[1]?.laterCount).toBe(0);
+    expect(result.current.uncountedNames).toEqual(["Offline box"]);
+    expect(result.current.hasPartialCounts).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    qc.clear();
+  });
+
+  it("Should never fall back to unfiltered counts when catalogs are missing, while returning true zero for noRepoMatch", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      fetchedUrls.push(url);
+      return jsonResponse(makeFacetsPayload(2, { working: 1, profileId: "default" }));
+    });
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 15, {
+      matchedWorkspaceIds: ["ws_local"],
+    });
+    const studioNoCatalog = makeSource("cmp_studio", "Studio", 20, {
+      matchedWorkspaceIds: ["ws_studio"],
+    });
+    const localCat = makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default");
+    const labelView = makeUrgentFilterView([localCat]);
+
+    const { result, rerender } = renderHook(
+      ({ studio }: { studio: ComputerSessionsSource }) =>
+        useMultiComputerLabelFacets({
+          computerSources: makeComputerSourcesResult([local, studio]),
+          scope: { kind: "project", workspaceId: "ws_local" },
+          localLens: { all_profiles: true },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView,
+          labelSources: makeLookup([localCat]),
+        }),
+      {
+        initialProps: { studio: studioNoCatalog },
+        wrapper: createWrapper(qc),
+      }
+    );
+
+    await waitFor(() => expect(result.current.sources[0]?.count).toBe(2));
+
+    // Missing catalog on Studio MUST NOT fall back to unfiltered count 20.
+    expect(result.current.sources[1]?.count).toBeNull();
+    expect(result.current.sources[1]?.facets).toBeUndefined();
+    expect(result.current.uncountedNames).toEqual(["Studio"]);
+    expect(result.current.hasPartialCounts).toBe(true);
+
+    // Focused project with no matching repository on Studio resolves cleanly to true zero (0 fetches).
+    const studioNoRepo = makeSource("cmp_studio", "Studio", 20, { matchedWorkspaceIds: [] });
+    rerender({ studio: studioNoRepo });
+    expect(result.current.sources[1]?.count).toBe(0);
+    expect(result.current.sources[1]?.facets?.facets.all).toBe(0);
+    expect(result.current.uncountedNames).toEqual([]);
+    expect(result.current.hasPartialCounts).toBe(false);
+    expect(fetchedUrls.some(url => url.includes("/c/cmp_studio/"))).toBe(false);
+
+    qc.clear();
+  });
+
+  it("Should isolate first-fetch 503 and failed background refresh with stale cache on a 2-profile computer, preserve healthy profiles and unrelated computer, and recover on retry", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let workMode: "503" | "ok-5" | "ok-7" = "503";
+    const callCounts = { localDefault: 0, studioDefault: 0, studioWork: 0 };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      const profile = url.searchParams.get("profile");
+      if (url.pathname.startsWith("/c/cmp_studio/")) {
+        if (profile === "default") {
+          callCounts.studioDefault += 1;
+          return jsonResponse(
+            makeFacetsPayload(3, {
+              working: 1,
+              needs_you: 1,
+              idle: 1,
+              later: 1,
+              profileId: "default",
+            })
+          );
+        }
+        if (profile === "work") {
+          callCounts.studioWork += 1;
+          if (workMode === "503") {
+            return jsonResponse({ error: "upstream unavailable" }, 503);
+          }
+          const n = workMode === "ok-5" ? 5 : 7;
+          return jsonResponse(
+            makeFacetsPayload(n, {
+              working: 2,
+              needs_you: 0,
+              idle: n - 2,
+              later: 2,
+              profileId: "work",
+            })
+          );
+        }
+      }
+      callCounts.localDefault += 1;
+      return jsonResponse(
+        makeFacetsPayload(4, { working: 2, needs_you: 0, idle: 2, later: 0, profileId: "default" })
+      );
+    });
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 30);
+    const studio = makeSource("cmp_studio", "Studio", 25);
+    const catalogs = [
+      makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default"),
+      makeCatalog("cmp_studio", "Studio", "default"),
+      makeCatalog("cmp_studio", "Studio", "work"),
+    ];
+    const lookup = makeLookup(catalogs);
+    const labelView = makeUnlabeledFilterView();
+
+    const { result } = renderHook(
+      () =>
+        useMultiComputerLabelFacets({
+          computerSources: makeComputerSourcesResult([local, studio]),
+          scope: { kind: "all" },
+          localLens: { all_profiles: true },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView,
+          labelSources: lookup,
+        }),
+      { wrapper: createWrapper(qc) }
+    );
+
+    // 1. First-fetch 503 on Studio (work): Studio preserves healthy default (3), never leaks unfiltered 25.
+    await waitFor(() => expect(result.current.failedLabelFacets).toHaveLength(1));
+    expect(result.current.sources[0]?.count).toBe(4);
+    expect(result.current.sources[1]?.count).toBe(3);
+    expect(result.current.sources[1]?.needsYou).toBe(1);
+    expect(result.current.sources[1]?.working).toBe(1);
+    expect(result.current.sources[1]?.laterCount).toBe(1);
+    expect(result.current.sources[1]?.facets?.by_profile?.map(p => p.profile_id)).toEqual([
+      "default",
+    ]);
+    expect(result.current.uncountedNames).toEqual(["Studio (work)"]);
+    expect(result.current.hasPartialCounts).toBe(true);
+    expect(result.current.deniedLabelFacets).toEqual([]);
+    expect(
+      result.current.unavailableLabelFacetKeys.has(sourceCatalogKey("cmp_studio", "work"))
+    ).toBe(true);
+
+    // 2. Retry retries ONLY failed Studio (work) and sums exact 3 + 5 = 8.
+    const countsBeforeRetry = { ...callCounts };
+    workMode = "ok-5";
+    act(() => {
+      result.current.failedLabelFacets[0]?.retry();
+    });
+    await waitFor(() => expect(result.current.sources[1]?.count).toBe(8));
+    expect(callCounts.studioWork).toBe(countsBeforeRetry.studioWork + 1);
+    expect(callCounts.studioDefault).toBe(countsBeforeRetry.studioDefault);
+    expect(callCounts.localDefault).toBe(countsBeforeRetry.localDefault);
+    expect(result.current.uncountedNames).toEqual([]);
+    expect(result.current.hasPartialCounts).toBe(false);
+    expect(result.current.failedLabelFacets).toEqual([]);
+
+    // 3. Background refresh fails with 503 while stale cached data (5) remains in QueryClient:
+    //    stale 5 MUST be discarded so Studio drops back to healthy default (3).
+    workMode = "503";
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => expect(result.current.failedLabelFacets).toHaveLength(1));
+    expect(result.current.sources[1]?.count).toBe(3);
+    expect(result.current.sources[1]?.facets?.by_profile?.map(p => p.profile_id)).toEqual([
+      "default",
+    ]);
+    expect(result.current.uncountedNames).toEqual(["Studio (work)"]);
+    expect(result.current.hasPartialCounts).toBe(true);
+
+    // 4. Fresh recovery via source.retry() brings Studio cleanly to 3 + 7 = 10.
+    workMode = "ok-7";
+    act(() => {
+      result.current.sources[1]?.retry();
+    });
+    await waitFor(() => expect(result.current.sources[1]?.count).toBe(10));
+    expect(result.current.uncountedNames).toEqual([]);
+    expect(result.current.hasPartialCounts).toBe(false);
+    expect(result.current.sources[0]?.count).toBe(4);
+
+    qc.clear();
+  });
+
+  it("Should discard stale cache on 403 denied reads, disallow retry for denied reads, and ignore stale cache on disabled specs", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let workStatus: 200 | 403 = 200;
+    let workCalls = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      const profile = url.searchParams.get("profile");
+      if (url.pathname.startsWith("/c/cmp_studio/")) {
+        if (profile === "work") {
+          workCalls += 1;
+          if (workStatus === 403) {
+            return jsonResponse({ code: "remote_scope_denied", error: "forbidden" }, 403);
+          }
+          return jsonResponse(makeFacetsPayload(5, { working: 1, profileId: "work" }));
+        }
+        return jsonResponse(makeFacetsPayload(3, { working: 1, profileId: "default" }));
+      }
+      return jsonResponse(makeFacetsPayload(4, { working: 1, profileId: "default" }));
+    });
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 14);
+    const studio = makeSource("cmp_studio", "Studio", 19);
+    const retryCatalog = vi.fn();
+    const baseCatalogs = [
+      makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default"),
+      makeCatalog("cmp_studio", "Studio", "default"),
+      makeCatalog("cmp_studio", "Studio", "work"),
+    ];
+    const labelView = makeUnlabeledFilterView();
+
+    const { result, rerender } = renderHook(
+      ({ catalogs }: { catalogs: readonly SessionLabelSourceCatalog[] }) =>
+        useMultiComputerLabelFacets({
+          computerSources: makeComputerSourcesResult([local, studio]),
+          scope: { kind: "all" },
+          localLens: { all_profiles: true },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView,
+          labelSources: makeLookup(catalogs, retryCatalog),
+        }),
+      {
+        initialProps: { catalogs: baseCatalogs },
+        wrapper: createWrapper(qc),
+      }
+    );
+
+    // Seed successful cached facets for both profiles (3 + 5 = 8).
+    await waitFor(() => expect(result.current.sources[1]?.count).toBe(8));
+
+    // 1. Disabled spec (work catalog transitions to error while cached facet 5 still sits in QueryClient):
+    //    must ignore stale 5 and route retry to exact failed catalog key.
+    rerender({
+      catalogs: [
+        baseCatalogs[0]!,
+        baseCatalogs[1]!,
+        makeCatalog("cmp_studio", "Studio", "work", { status: "error", groups: [], labels: [] }),
+      ],
+    });
+    expect(result.current.sources[1]?.count).toBe(3);
+    expect(result.current.uncountedNames).toEqual(["Studio (work)"]);
+    expect(result.current.failedLabelFacets).toHaveLength(1);
+    expect(result.current.deniedLabelFacets).toEqual([]);
+    act(() => {
+      result.current.failedLabelFacets[0]?.retry();
+    });
+    expect(retryCatalog).toHaveBeenCalledTimes(1);
+    expect(retryCatalog).toHaveBeenCalledWith(sourceCatalogKey("cmp_studio", "work"));
+
+    // 2. Restore catalog ok, then background refresh on work returns 403 denied:
+    //    must discard stale 5, expose deniedLabelFacets without retry, and make source.retry() a no-op.
+    rerender({ catalogs: baseCatalogs });
+    await waitFor(() => expect(result.current.sources[1]?.count).toBe(8));
+    workStatus = 403;
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => expect(result.current.deniedLabelFacets).toHaveLength(1));
+    expect(result.current.sources[1]?.count).toBe(3);
+    expect(result.current.uncountedNames).toEqual(["Studio (work)"]);
+    expect(result.current.failedLabelFacets).toEqual([]);
+    expect(result.current.deniedLabelFacets[0]?.sourceKey).toBe(
+      sourceCatalogKey("cmp_studio", "work")
+    );
+    expect("retry" in (result.current.deniedLabelFacets[0] ?? {})).toBe(false);
+
+    const callsAfter403 = workCalls;
+    act(() => {
+      result.current.sources[1]?.retry();
+    });
+    expect(workCalls).toBe(callsAfter403);
+
+    // 3. All profiles on Studio become forbidden: zero stale counts, canOperate=false, zero retry calls.
+    rerender({
+      catalogs: [
+        baseCatalogs[0]!,
+        makeCatalog("cmp_studio", "Studio", "default", {
+          status: "forbidden",
+          groups: [],
+          labels: [],
+        }),
+        makeCatalog("cmp_studio", "Studio", "work", {
+          status: "forbidden",
+          groups: [],
+          labels: [],
+        }),
+      ],
+    });
+    expect(result.current.sources[1]?.count).toBeNull();
+    expect(result.current.sources[1]?.facets).toBeUndefined();
+    expect(result.current.sources[1]?.canOperate).toBe(false);
+    expect(result.current.sources[1]?.canCreate).toBe(false);
+    expect(result.current.uncountedNames).toEqual(["Studio"]);
+    expect(result.current.failedLabelFacets).toEqual([]);
+    expect(result.current.deniedLabelFacets).toHaveLength(2);
+    expect(result.current.sources[0]?.count).toBe(4);
+    act(() => {
+      result.current.sources[1]?.retry();
+    });
+    expect(workCalls).toBe(callsAfter403);
+
+    qc.clear();
+  });
+
+  it("Should keep true zero distinct from partial zero across listComputerCounts and filterMatchesNothing", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let workFails = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      if (url.pathname.startsWith("/c/cmp_studio/") && url.searchParams.get("profile") === "work") {
+        if (workFails) return jsonResponse({ error: "unavailable" }, 503);
+      }
+      return jsonResponse(makeFacetsPayload(0));
+    });
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 8);
+    const studio = makeSource("cmp_studio", "Studio", 11);
+    const catalogs = [
+      makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default"),
+      makeCatalog("cmp_studio", "Studio", "default"),
+      makeCatalog("cmp_studio", "Studio", "work"),
+    ];
+    const lookup = makeLookup(catalogs);
+    const labelView = makeUnlabeledFilterView();
+
+    const { result } = renderHook(
+      () =>
+        useMultiComputerLabelFacets({
+          computerSources: makeComputerSourcesResult([local, studio]),
+          scope: { kind: "all" },
+          localLens: { all_profiles: true },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView,
+          labelSources: lookup,
+        }),
+      { wrapper: createWrapper(qc) }
+    );
+
+    const fakeView = {
+      shelf: "active",
+      filtering: true,
+      totals: undefined,
+      laterCount: 0,
+      groupBy: "none",
+      groups: [],
+      groupsLoading: false,
+      groupsError: false,
+    } as unknown as SessionListViewModel;
+
+    // 1. True zero: every eligible profile returned 200 with all=0 -> filterMatchesNothing is true.
+    await waitFor(() => {
+      expect(result.current.sources[0]?.count).toBe(0);
+      expect(result.current.sources[1]?.count).toBe(0);
+    });
+    const trueZeroMulti = {
+      multiComputerVisible: true,
+      computerSources: result.current,
+    } as unknown as ReturnType<typeof useSessionListComputers>;
+    expect(result.current.uncountedNames).toEqual([]);
+    expect(result.current.hasPartialCounts).toBe(false);
+    expect(filterMatchesNothing(fakeView, undefined, trueZeroMulti, null)).toBe(true);
+    expect(listComputerCounts(fakeView, trueZeroMulti, null).effectiveTotals).toEqual({
+      needsYou: 0,
+      working: 0,
+      idle: 0,
+    });
+
+    // 2. Partial zero: Studio (default) is 0 while Studio (work) fails 503 -> Studio count MUST be null
+    //    and filterMatchesNothing MUST be false (never claim zero matches when a profile failed).
+    workFails = true;
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => expect(result.current.failedLabelFacets).toHaveLength(1));
+    const partialZeroMulti = {
+      multiComputerVisible: true,
+      computerSources: result.current,
+    } as unknown as ReturnType<typeof useSessionListComputers>;
+    expect(result.current.sources[1]?.count).toBeNull();
+    expect(result.current.sources[1]?.facets).toBeUndefined();
+    expect(result.current.uncountedNames).toEqual(["Studio (work)"]);
+    expect(result.current.hasPartialCounts).toBe(true);
+    expect(filterMatchesNothing(fakeView, undefined, partialZeroMulti, null)).toBe(false);
+
+    qc.clear();
+  });
+
+  it("Should exclude offline computers under active label filters while preserving healthy computers and blocking retry on computer-level denial", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchedPaths: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      fetchedPaths.push(url.pathname);
+      return jsonResponse(makeFacetsPayload(2, { working: 1, profileId: "default" }));
+    });
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 10);
+    const offline = makeSource("cmp_off", "Offline box", 9, {
+      read: "offline",
+      computer: makeRemoteComputer("cmp_off", "Offline box", { status: "offline" }),
+    });
+    const revokedRetry = vi.fn();
+    const revoked = makeSource("cmp_revoked", "Revoked box", 7, {
+      read: "failed",
+      retry: revokedRetry,
+      computer: makeRemoteComputer("cmp_revoked", "Revoked box", {
+        status: "needs_attention",
+        scopes: [],
+        diagnosis: {
+          failingStep: "computer",
+          code: "device_revoked",
+          message: "Revoked",
+          at: "2026-12-15T00:00:00Z",
+          steps: [],
+        },
+      }),
+    });
+    const catalogs = [
+      makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default"),
+      makeCatalog("cmp_off", "Offline box", "default", { status: "offline" }),
+      makeCatalog("cmp_revoked", "Revoked box", "default", {
+        status: "forbidden",
+        groups: [],
+        labels: [],
+      }),
+    ];
+    const lookup = makeLookup(catalogs);
+    const labelView: SessionLabelViewState = {
+      ...makeUrgentFilterView(catalogs),
+      groupBy: lookup.facets[0]!.anchor,
+      sortGroup: lookup.facets[0]!.anchor,
+    };
+
+    const { result } = renderHook(
+      () =>
+        useMultiComputerLabelFacets({
+          computerSources: makeComputerSourcesResult([local, offline, revoked], ["Revoked box"]),
+          scope: { kind: "all" },
+          localLens: { all_profiles: true },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView,
+          labelSources: lookup,
+        }),
+      { wrapper: createWrapper(qc) }
+    );
+
+    await waitFor(() => expect(result.current.sources[0]?.count).toBe(2));
+    // Facet aggregation never requests grouped label_buckets or label_sort_group on /api/sessions/facets.
+    expect(
+      fetchedPaths.some(p => p.includes("label_group_by=") || p.includes("label_sort_group="))
+    ).toBe(false);
+
+    // Offline box clears stale counts and sends zero facet requests.
+    expect(result.current.sources[1]?.count).toBeNull();
+    expect(result.current.sources[1]?.facets).toBeUndefined();
+    expect(result.current.sources[1]?.laterCount).toBe(0);
+    // Revoked box clears stale counts, disables operate/create, exposes deniedLabelFacets, and disallows retry.
+    expect(result.current.sources[2]?.count).toBeNull();
+    expect(result.current.sources[2]?.facets).toBeUndefined();
+    expect(result.current.sources[2]?.canOperate).toBe(false);
+    expect(result.current.deniedLabelFacets).toHaveLength(1);
+    expect(result.current.deniedLabelFacets[0]?.computerId).toBe("cmp_revoked");
+    expect(result.current.failedLabelFacets).toEqual([]);
+    expect(result.current.uncountedNames).toEqual(
+      expect.arrayContaining(["Offline box", "Revoked box"])
+    );
+    expect(result.current.hasPartialCounts).toBe(true);
+
+    act(() => {
+      result.current.sources[2]?.retry();
+    });
+    expect(revokedRetry).not.toHaveBeenCalled();
+    expect(fetchedPaths.some(p => p.includes("cmp_off") || p.includes("cmp_revoked"))).toBe(false);
+
+    qc.clear();
+  });
+});

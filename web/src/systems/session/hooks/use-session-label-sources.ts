@@ -4,14 +4,16 @@ import { useSelector } from "@xstate/store-react";
 
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import { normalizeComputerId } from "@/lib/computer-scope";
-import { useProfileReadScope, useProfiles } from "@/systems/profiles";
+import { useProfileReadScope, useProfiles, type ProfilePayload } from "@/systems/profiles";
 
+import { isProfilesDeniedError } from "../lib/computer-sessions-source-helpers";
 import {
   buildLabelCatalogSourcePlans,
   resolveLabelSourceCatalog,
   sourceNeedsArchivedVerification,
   type ArchivedLabelActivationView,
   type LabelCatalogSourcePlan,
+  type LocalProfilesDiscoveryState,
 } from "../lib/session-label-sources-plan";
 import {
   buildSharedLabelFacets,
@@ -144,6 +146,8 @@ export interface SessionLabelSourcesModel {
  * Archived catalog verification is scoped to consumers that activate it (`includeArchived` or
  * `labelView`) and keyed by catalog revision without periodic polling.
  */
+const EMPTY_LOCAL_PROFILES: readonly ProfilePayload[] = [];
+
 export function useSessionLabelSources({
   multiSources = null,
   enabled = true,
@@ -151,17 +155,46 @@ export function useSessionLabelSources({
   labelView = null,
 }: UseSessionLabelSourcesOptions = {}): SessionLabelSourcesModel {
   const profileScope = useProfileReadScope();
-  const { data: localProfiles = [] } = useProfiles();
+  const localProfilesQuery = useProfiles(enabled);
+  const localProfiles = localProfilesQuery.isError
+    ? EMPTY_LOCAL_PROFILES
+    : (localProfilesQuery.data ?? EMPTY_LOCAL_PROFILES);
+  const localProfilesState = useMemo<LocalProfilesDiscoveryState>(() => {
+    if (localProfilesQuery.isError) {
+      if (isProfilesDeniedError(localProfilesQuery.error)) {
+        return {
+          status: "forbidden",
+          error:
+            localProfilesQuery.error instanceof Error
+              ? localProfilesQuery.error.message
+              : "Access to profiles is denied",
+        };
+      }
+      return {
+        status: "error",
+        error:
+          localProfilesQuery.error instanceof Error
+            ? localProfilesQuery.error.message
+            : "Failed to load profiles",
+        retry: () => void localProfilesQuery.refetch(),
+      };
+    }
+    if (localProfilesQuery.isSuccess) {
+      return { status: "ok", retry: () => void localProfilesQuery.refetch() };
+    }
+    return { status: "loading" };
+  }, [localProfilesQuery]);
 
   const plans = useMemo<LabelCatalogSourcePlan[]>(
-    () => buildLabelCatalogSourcePlans(multiSources, profileScope, localProfiles),
-    [localProfiles, multiSources, profileScope]
+    () =>
+      buildLabelCatalogSourcePlans(multiSources, profileScope, localProfiles, localProfilesState),
+    [localProfiles, localProfilesState, multiSources, profileScope]
   );
 
   const queries = useQueries({
     queries: plans.map(plan => ({
       ...sessionLabelCatalogOptions(plan.profileId || undefined, plan.computerId),
-      enabled: enabled && plan.readState === "ok",
+      enabled: enabled && plan.readState === "ok" && plan.profileId !== "",
     })),
   });
 

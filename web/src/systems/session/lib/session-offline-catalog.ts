@@ -1,19 +1,27 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { ComputerId } from "@/lib/computer-scope";
+import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import type { DataScope } from "@/systems/workspace";
 
+import { scopedCatalogFilters } from "../hooks/use-session-catalog";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { asListContext, sessionCatalogPageRows } from "./session-catalog-ancestors";
 import { sessionListParentId } from "./session-hierarchy";
-import { matchesOfflineLabelPredicates } from "./session-labels-model";
+import {
+  compileLabelReadForSource,
+  matchesOfflineLabelPredicates,
+  sourceCatalogKey,
+} from "./session-labels-model";
+import { stripLabelQueryParams, type LabelSourcesLookup } from "./session-labels-target-query";
 import type {
   SessionLabelCatalogResponse,
   SessionLabelSourceCatalog,
+  SessionLabelViewState,
 } from "./session-labels-types";
 import { sessionKeys } from "./query-keys";
 import { matchesOfflineSessionQuery } from "./session-list-computer-filter";
 import { normalizeSessionListFilters } from "./session-list-query";
-import { withSessionComputer } from "./session-row-ref";
+import { sessionRowKeyFor, withSessionComputer } from "./session-row-ref";
 
 function extractCachedSessions(data: unknown): readonly SessionPayload[] {
   if (!data || typeof data !== "object") return [];
@@ -64,7 +72,8 @@ export function readCachedOfflineRowsForComputer(
 export function readCachedOfflineThreadsForComputer(
   queryClient: QueryClient | undefined,
   computerId: ComputerId,
-  filters: SessionListFilters
+  filters: SessionListFilters,
+  catalogOverride?: SessionLabelSourceCatalog
 ): { sessions: SessionPayload[]; ancestors: SessionPayload[] } {
   if (!queryClient) return { sessions: [], ancestors: [] };
   const keys = sessionKeys.forComputer(computerId);
@@ -72,37 +81,50 @@ export function readCachedOfflineThreadsForComputer(
   const byId = new Map<string, SessionPayload>();
   const cachedById = new Map<string, SessionPayload>();
   const wanted = normalizeSessionListFilters(filters);
-  const offlineCatalog = readCachedOfflineLabelCatalog(queryClient, computerId, wanted.profile);
-  const latest = [...queries].sort(
-    ([left], [right]) =>
-      (queryClient.getQueryState(right)?.dataUpdatedAt ?? 0) -
-      (queryClient.getQueryState(left)?.dataUpdatedAt ?? 0)
-  );
-  const candidates = new Map<string, SessionPayload>();
-  for (const [key, data] of latest) {
-    const cached = key[6];
-    if ((key[5] !== "page" && key[5] !== "board") || !cached || typeof cached !== "object")
-      continue;
-    if (!compatibleOfflinePopulation(cached as SessionListFilters, wanted)) continue;
-    for (const session of extractCachedSessions(data)) {
-      if (!cachedById.has(session.id)) {
-        cachedById.set(session.id, withSessionComputer(session, computerId));
-      }
-      if (!candidates.has(session.id) && matchesOfflineSessionQuery(session, wanted.q ?? "")) {
-        candidates.set(session.id, withSessionComputer(session, computerId));
-      }
-    }
-  }
   const hasLabelConstraint =
     wanted.unlabeled === true ||
     (wanted.label?.length ?? 0) > 0 ||
     (wanted.exclude_label?.length ?? 0) > 0 ||
     (wanted.without_label_group?.length ?? 0) > 0 ||
     wanted.label_bucket !== undefined;
-  const allowIndependentPinned = wanted.pinned === "only";
-  for (const [id, session] of candidates) {
-    if (wanted.profile && session.profile_name && session.profile_name !== wanted.profile) {
+  const offlineCatalog =
+    catalogOverride ?? readCachedOfflineLabelCatalog(queryClient, computerId, wanted.profile);
+  if (hasLabelConstraint && (!offlineCatalog || !offlineCatalog.revision.trim())) {
+    return { sessions: [], ancestors: [] };
+  }
+  const latest = [...queries].sort(
+    ([left], [right]) =>
+      (queryClient.getQueryState(right)?.dataUpdatedAt ?? 0) -
+      (queryClient.getQueryState(left)?.dataUpdatedAt ?? 0)
+  );
+  const candidates = new Map<string, { session: SessionPayload; fromExactProfile: boolean }>();
+  for (const [key, data] of latest) {
+    const cached = key[6];
+    if ((key[5] !== "page" && key[5] !== "board") || !cached || typeof cached !== "object")
       continue;
+    const cachedFilters = cached as SessionListFilters;
+    if (!compatibleOfflinePopulation(cachedFilters, wanted)) continue;
+    const fromExactProfile = Boolean(wanted.profile && cachedFilters.profile === wanted.profile);
+    for (const session of extractCachedSessions(data)) {
+      if (!cachedById.has(session.id)) {
+        cachedById.set(session.id, withSessionComputer(session, computerId));
+      }
+      if (!candidates.has(session.id) && matchesOfflineSessionQuery(session, wanted.q ?? "")) {
+        candidates.set(session.id, {
+          session: withSessionComputer(session, computerId),
+          fromExactProfile,
+        });
+      }
+    }
+  }
+  const allowIndependentPinned = wanted.pinned === "only";
+  for (const [id, { session, fromExactProfile }] of candidates) {
+    if (wanted.profile) {
+      if (session.profile_name) {
+        if (session.profile_name !== wanted.profile) continue;
+      } else if (hasLabelConstraint && !fromExactProfile) {
+        continue;
+      }
     }
     if (!hasPermittedCachedAncestry(session, cachedById, allowIndependentPinned)) continue;
     if (hasLabelConstraint) {
@@ -115,6 +137,118 @@ export function readCachedOfflineThreadsForComputer(
   }
   const sessions = [...byId.values()];
   return { sessions, ancestors: cachedAncestors(sessions, byId, cachedById) };
+}
+
+export interface OfflineLabelProfileMatch {
+  sourceKey: string;
+  profileId: string;
+  catalog: SessionLabelSourceCatalog;
+  sourceGroupId: string | null;
+  missingGroupingAxis: boolean;
+  sessions: SessionPayload[];
+  ancestors: SessionPayload[];
+}
+
+/**
+ * Evaluates active label predicates offline per `(computerId, profileId)` using each profile's
+ * own cached catalog and revision. Fails closed whenever a profile lacks a cached catalog revision,
+ * is blocked, is impossible, or holds rows with unknown `session_labels` membership.
+ */
+export function readCachedOfflineLabelMatchesForComputer(options: {
+  queryClient: QueryClient | undefined;
+  computerId: ComputerId;
+  scope: DataScope | null;
+  matchedWorkspaceIds?: readonly string[] | null;
+  baseFilters: SessionListFilters;
+  labelView: SessionLabelViewState | undefined;
+  labelSources: LabelSourcesLookup | undefined;
+  mode?: "list" | "board";
+  bucketIdBySource?: ReadonlyMap<string, string | null>;
+}): {
+  sessions: SessionPayload[];
+  ancestors: SessionPayload[];
+  byProfile: OfflineLabelProfileMatch[];
+} {
+  const {
+    queryClient,
+    computerId,
+    scope,
+    matchedWorkspaceIds,
+    baseFilters,
+    labelView,
+    labelSources,
+    mode = "list",
+    bucketIdBySource,
+  } = options;
+  if (!queryClient || !scope || !labelView || !labelSources) {
+    return { sessions: [], ancestors: [], byProfile: [] };
+  }
+  const normalizedComputer = normalizeComputerId(computerId);
+  const stripped = stripLabelQueryParams(baseFilters);
+  const catalogs = labelSources.sources.filter(
+    src => normalizeComputerId(src.computerId) === normalizedComputer
+  );
+  const byProfile: OfflineLabelProfileMatch[] = [];
+  const seenSessions = new Set<string>();
+  const seenAncestors = new Set<string>();
+  const sessions: SessionPayload[] = [];
+  const ancestors: SessionPayload[] = [];
+
+  for (const catalog of catalogs) {
+    const usable = catalog.status === "offline" || catalog.status === "ok";
+    if (!usable || !catalog.revision.trim()) continue;
+    const sk = sourceCatalogKey(normalizedComputer, catalog.profileId);
+    if (bucketIdBySource !== undefined && !bucketIdBySource.has(sk)) continue;
+    const compiled = compileLabelReadForSource({
+      view: { ...labelView, columnGroup: null },
+      facets: labelSources.facets,
+      source: catalog,
+      mode,
+      useCommonSortOrder: false,
+      isPinnedQuery: false,
+      ...(bucketIdBySource !== undefined ? { bucketId: bucketIdBySource.get(sk) } : {}),
+    });
+    if (compiled.impossible || compiled.blockedByCatalog) continue;
+    const { scoped, emptyRemoteMatch } = scopedCatalogFilters(
+      scope,
+      { ...stripped, ...compiled.params },
+      { profile: catalog.profileId },
+      normalizedComputer,
+      matchedWorkspaceIds
+    );
+    if (emptyRemoteMatch) continue;
+    const matched = readCachedOfflineThreadsForComputer(
+      queryClient,
+      normalizedComputer,
+      scoped,
+      catalog
+    );
+    byProfile.push({
+      sourceKey: sk,
+      profileId: catalog.profileId,
+      catalog,
+      sourceGroupId: compiled.sourceGroupId,
+      missingGroupingAxis: compiled.missingGroupingAxis,
+      sessions: matched.sessions,
+      ancestors: matched.ancestors,
+    });
+    for (const row of matched.sessions) {
+      const key = sessionRowKeyFor(row);
+      if (!seenSessions.has(key)) {
+        seenSessions.add(key);
+        sessions.push(row);
+      }
+    }
+    for (const row of matched.ancestors) {
+      const key = sessionRowKeyFor(row);
+      if (!seenAncestors.has(key) && !seenSessions.has(key)) {
+        seenAncestors.add(key);
+        ancestors.push(row);
+      }
+    }
+  }
+
+  return { sessions, ancestors, byProfile };
 }
 
 /**
