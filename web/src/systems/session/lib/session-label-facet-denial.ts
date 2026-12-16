@@ -118,6 +118,7 @@ function profileDenialKey(computerId: ComputerId, filters: SessionListFilters): 
 interface ParsedFacetDenialQuery {
   stableKey: string;
   profileKey: string | null;
+  requiresLabelAuth: boolean;
 }
 
 function parseFacetDenialQueryKey(queryKey: readonly unknown[]): ParsedFacetDenialQuery | null {
@@ -134,31 +135,43 @@ function parseFacetDenialQueryKey(queryKey: readonly unknown[]): ParsedFacetDeni
   const filters = queryKey[6];
   if (!filters || typeof filters !== "object") return null;
   const typedFilters = filters as SessionListFilters;
+  const normalized = normalizeSessionListFilters(typedFilters);
   return {
-    stableKey: canonicalLabelFacetDenialKey(queryKey[1], typedFilters),
-    profileKey: profileDenialKey(queryKey[1], typedFilters),
+    stableKey: canonicalLabelFacetDenialKey(queryKey[1], normalized),
+    profileKey: profileDenialKey(queryKey[1], normalized),
+    requiresLabelAuth:
+      Boolean(normalized.label_catalog_revision) || normalized.label_view !== undefined,
   };
 }
 
 /**
  * QueryClient-scoped sticky denial store for per-profile label facet 403s
- * (`#634`, `#662`, `#664`, `#701`, `#706`, `#715`, `#716`).
+ * (`#634`, `#662`, `#664`, `#701`, `#706`, `#715`, `#716`, `#739`, `#740`).
  *
  * Online release is keyed by exact revision-independent `(computer, profile, population, selector)`
  * identity plus a label-authorization flag so neither narrower populations nor plain facets can
- * release a 403, while revision bumps and search text changes never grow entries. Offline fallback
- * applies a coarse fail-closed `(computer, profile)` veto for every label-constrained read while
- * any denial exists for that `(computer, profile)`, leaving ordinary unfiltered reads untouched.
+ * release a mounted identity's 403, while revision bumps and search text changes never grow
+ * entries. While any denial exists for `(computer, profile)`, other label-authorized identities of
+ * that `(computer, profile)` also stay denied until they obtain their own post-denial 200 (`#739`).
+ * On a post-denial label-authorized 200, inactive unmounted sibling entries of the same
+ * `(computer, profile)` are pruned so offline recovery is not blocked by stale populations (`#740`),
+ * while mounted denied identities keep precise release. Offline fallback applies a coarse
+ * fail-closed `(computer, profile)` veto for every label-constrained read (`isLabeledCatalogQuery`),
+ * leaving ordinary unfiltered reads untouched.
  */
 export class LabelFacetDenialStore {
+  private readonly queryClient: QueryClient;
   private readonly deniedEpoch = new Map<string, number>();
   private readonly deniedByProfile = new Map<string, Set<string>>();
+  private readonly authorizedEpoch = new Map<string, number>();
+  private readonly authorizedProfileKeys = new Map<string, string>();
   private readonly activeFetchEpoch = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
   private eventEpoch = 0;
   private version = 0;
 
   constructor(queryClient: QueryClient) {
+    this.queryClient = queryClient;
     queryClient.getQueryCache().subscribe(event => {
       if (event.type === "removed") {
         this.activeFetchEpoch.delete(event.query.queryHash);
@@ -167,7 +180,7 @@ export class LabelFacetDenialStore {
       if (event.type !== "updated") return;
       const parsed = parseFacetDenialQueryKey(event.query.queryKey);
       if (!parsed) return;
-      const { stableKey, profileKey } = parsed;
+      const { stableKey, profileKey, requiresLabelAuth } = parsed;
       const hash = event.query.queryHash;
 
       if (event.action.type === "fetch") {
@@ -187,12 +200,38 @@ export class LabelFacetDenialStore {
 
       if (event.action.type === "success") {
         if (event.action.manual === true) return;
-        const deniedAt = this.deniedEpoch.get(stableKey);
-        if (deniedAt === undefined) return;
         const startedAt = this.activeFetchEpoch.get(hash) ?? 0;
-        if (startedAt <= deniedAt) return;
-        this.clearDenial(stableKey, profileKey);
-        this.emit();
+        let changed = false;
+
+        const deniedAt = this.deniedEpoch.get(stableKey);
+        if (deniedAt !== undefined && startedAt > deniedAt) {
+          this.clearDenial(stableKey, profileKey);
+          changed = true;
+        }
+
+        if (requiresLabelAuth && profileKey && this.deniedByProfile.has(profileKey)) {
+          const entries = this.deniedByProfile.get(profileKey);
+          if (entries) {
+            for (const siblingKey of entries) {
+              const siblingDeniedAt = this.deniedEpoch.get(siblingKey) ?? 0;
+              if (startedAt > siblingDeniedAt && !this.hasActiveObserverForKey(siblingKey)) {
+                this.clearDenial(siblingKey, profileKey);
+                changed = true;
+              }
+            }
+          }
+          const remainingLatest = this.latestProfileDenialEpoch(profileKey);
+          if (remainingLatest !== undefined && startedAt > remainingLatest) {
+            const prevAuth = this.authorizedEpoch.get(stableKey) ?? 0;
+            if (startedAt > prevAuth) {
+              this.authorizedEpoch.set(stableKey, startedAt);
+              this.authorizedProfileKeys.set(stableKey, profileKey);
+              changed = true;
+            }
+          }
+        }
+
+        if (changed) this.emit();
       }
     });
 
@@ -210,7 +249,13 @@ export class LabelFacetDenialStore {
   isDeniedKey(queryKey: readonly unknown[]): boolean {
     if (this.deniedEpoch.size === 0) return false;
     const parsed = parseFacetDenialQueryKey(queryKey);
-    return parsed !== null && this.deniedEpoch.has(parsed.stableKey);
+    if (!parsed) return false;
+    if (this.deniedEpoch.has(parsed.stableKey)) return true;
+    if (!parsed.requiresLabelAuth || !parsed.profileKey) return false;
+    const latestProfileDenial = this.latestProfileDenialEpoch(parsed.profileKey);
+    if (latestProfileDenial === undefined) return false;
+    const authorizedAt = this.authorizedEpoch.get(parsed.stableKey) ?? 0;
+    return authorizedAt <= latestProfileDenial;
   }
 
   isDeniedFilters(computerId: ComputerId, filters: SessionListFilters): boolean {
@@ -237,6 +282,26 @@ export class LabelFacetDenialStore {
     };
   };
 
+  private latestProfileDenialEpoch(profileKey: string): number | undefined {
+    const entries = this.deniedByProfile.get(profileKey);
+    if (!entries || entries.size === 0) return undefined;
+    let latest = 0;
+    for (const key of entries) {
+      const epoch = this.deniedEpoch.get(key) ?? 0;
+      if (epoch > latest) latest = epoch;
+    }
+    return latest;
+  }
+
+  private hasActiveObserverForKey(stableKey: string): boolean {
+    for (const query of this.queryClient.getQueryCache().getAll()) {
+      if (!query.isActive()) continue;
+      const parsed = parseFacetDenialQueryKey(query.queryKey);
+      if (parsed?.stableKey === stableKey) return true;
+    }
+    return false;
+  }
+
   private recordDenial(stableKey: string, profileKey: string | null, epoch: number): void {
     this.deniedEpoch.set(stableKey, epoch);
     if (!profileKey) return;
@@ -256,6 +321,12 @@ export class LabelFacetDenialStore {
     entries.delete(stableKey);
     if (entries.size === 0) {
       this.deniedByProfile.delete(profileKey);
+      for (const [authKey, authProfile] of this.authorizedProfileKeys) {
+        if (authProfile === profileKey) {
+          this.authorizedProfileKeys.delete(authKey);
+          this.authorizedEpoch.delete(authKey);
+        }
+      }
     }
   }
 
