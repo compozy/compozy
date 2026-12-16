@@ -64,7 +64,7 @@ func TestExtensionToolCallErrorShouldRestoreStructuredOperatorFailure(t *testing
 func TestExtensionToolCallErrorMapsStandardRPCErrorsToDeterministicToolCodes(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Maps JSON-RPC invalid params to tool_invalid_input", func(t *testing.T) {
+	t.Run("Should map JSON-RPC invalid params to tool_invalid_input", func(t *testing.T) {
 		t.Parallel()
 
 		// open-design reports a missing artifact as a standard JSON-RPC -32602 with the
@@ -96,7 +96,7 @@ func TestExtensionToolCallErrorMapsStandardRPCErrorsToDeterministicToolCodes(t *
 		}
 	})
 
-	t.Run("Maps JSON-RPC method not found to tool_not_found", func(t *testing.T) {
+	t.Run("Should map JSON-RPC method not found to tool_not_found", func(t *testing.T) {
 		t.Parallel()
 
 		rpcErr := subprocess.NewRPCError(-32601, "Method not found", map[string]any{
@@ -117,7 +117,7 @@ func TestExtensionToolCallErrorMapsStandardRPCErrorsToDeterministicToolCodes(t *
 		}
 	})
 
-	t.Run("Uses data.message when data.error is absent", func(t *testing.T) {
+	t.Run("Should use data.message when data.error is absent", func(t *testing.T) {
 		t.Parallel()
 
 		rpcErr := subprocess.NewRPCError(-32602, "Invalid params", map[string]any{
@@ -134,35 +134,43 @@ func TestExtensionToolCallErrorMapsStandardRPCErrorsToDeterministicToolCodes(t *
 		}
 	})
 
-	t.Run("Maps standard codes when data is a non-object JSON value", func(t *testing.T) {
+	t.Run("Should map standard codes for non-object JSON data", func(t *testing.T) {
 		t.Parallel()
 
-		for _, data := range []json.RawMessage{
-			json.RawMessage(`"file missing"`),
-			json.RawMessage(`["a","b"]`),
-			json.RawMessage(`42`),
+		for _, tc := range []struct {
+			name        string
+			data        json.RawMessage
+			wantMessage string
+		}{
+			{name: "Should preserve a bare string as the detail", data: json.RawMessage(`"file missing"`), wantMessage: "file missing"},
+			{name: "Should fall back to the protocol message for an array payload", data: json.RawMessage(`["a","b"]`), wantMessage: "Invalid params"},
+			{name: "Should fall back to the protocol message for a numeric payload", data: json.RawMessage(`42`), wantMessage: "Invalid params"},
 		} {
-			rpcErr := subprocess.NewRPCError(-32602, "Invalid params", nil)
-			rpcErr.Data = data
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 
-			restored := extensionToolCallError("ext__open_design__lint_artifact", rpcErr)
-			toolErr, ok := errors.AsType[*toolspkg.ToolError](restored)
-			if !ok {
-				t.Fatalf("data=%s type = %T, want *tools.ToolError", data, restored)
-			}
-			if toolErr.Code != toolspkg.ErrorCodeInvalidInput {
-				t.Fatalf("data=%s Code = %q, want %q", data, toolErr.Code, toolspkg.ErrorCodeInvalidInput)
-			}
-			if !errors.Is(restored, rpcErr) || !errors.Is(restored, toolspkg.ErrToolInvalidInput) {
-				t.Fatalf("data=%s cause chain lost rpc/sentinel", data)
-			}
-			if string(data) == `"file missing"` && toolErr.Message != "file missing" {
-				t.Fatalf("string data Message = %q, want the scalar reason", toolErr.Message)
-			}
+				rpcErr := subprocess.NewRPCError(-32602, "Invalid params", nil)
+				rpcErr.Data = tc.data
+
+				restored := extensionToolCallError("ext__open_design__lint_artifact", rpcErr)
+				toolErr, ok := errors.AsType[*toolspkg.ToolError](restored)
+				if !ok {
+					t.Fatalf("data=%s type = %T, want *tools.ToolError", tc.data, restored)
+				}
+				if toolErr.Code != toolspkg.ErrorCodeInvalidInput {
+					t.Fatalf("data=%s Code = %q, want %q", tc.data, toolErr.Code, toolspkg.ErrorCodeInvalidInput)
+				}
+				if !errors.Is(restored, rpcErr) || !errors.Is(restored, toolspkg.ErrToolInvalidInput) {
+					t.Fatalf("data=%s cause chain lost rpc/sentinel", tc.data)
+				}
+				if toolErr.Message != tc.wantMessage {
+					t.Fatalf("data=%s Message = %q, want %q", tc.data, toolErr.Message, tc.wantMessage)
+				}
+			})
 		}
 	})
 
-	t.Run("Maps standard codes even without a data payload", func(t *testing.T) {
+	t.Run("Should map standard codes even without a data payload", func(t *testing.T) {
 		t.Parallel()
 
 		rpcErr := subprocess.NewRPCError(-32602, "Invalid params", nil)
@@ -178,7 +186,7 @@ func TestExtensionToolCallErrorMapsStandardRPCErrorsToDeterministicToolCodes(t *
 		}
 	})
 
-	t.Run("Leaves JSON-RPC internal errors generic so they stay retryable", func(t *testing.T) {
+	t.Run("Should leave JSON-RPC internal errors generic so they stay retryable", func(t *testing.T) {
 		t.Parallel()
 
 		rpcErr := subprocess.NewRPCError(-32603, "Internal error", map[string]any{
@@ -187,6 +195,38 @@ func TestExtensionToolCallErrorMapsStandardRPCErrorsToDeterministicToolCodes(t *
 
 		if got := extensionToolCallError("ext__open_design__lint_artifact", rpcErr); got != rpcErr {
 			t.Fatalf("extensionToolCallError(-32603) = %T %v, want original RPC error", got, got)
+		}
+	})
+
+	t.Run("Should keep data.error when data.message has the wrong type", func(t *testing.T) {
+		t.Parallel()
+
+		rpcErr := subprocess.NewRPCError(-32602, "Invalid params", nil)
+		rpcErr.Data = json.RawMessage(`{"error":"specific reason","message":42}`)
+
+		restored := extensionToolCallError("ext__x__y", rpcErr)
+		toolErr, ok := errors.AsType[*toolspkg.ToolError](restored)
+		if !ok {
+			t.Fatalf("type = %T, want *tools.ToolError", restored)
+		}
+		if toolErr.Message != "specific reason" {
+			t.Fatalf("Message = %q, want the valid data.error despite mistyped data.message", toolErr.Message)
+		}
+	})
+
+	t.Run("Should keep data.message when data.error has the wrong type", func(t *testing.T) {
+		t.Parallel()
+
+		rpcErr := subprocess.NewRPCError(-32602, "Invalid params", nil)
+		rpcErr.Data = json.RawMessage(`{"error":{},"message":"specific reason"}`)
+
+		restored := extensionToolCallError("ext__x__y", rpcErr)
+		toolErr, ok := errors.AsType[*toolspkg.ToolError](restored)
+		if !ok {
+			t.Fatalf("type = %T, want *tools.ToolError", restored)
+		}
+		if toolErr.Message != "specific reason" {
+			t.Fatalf("Message = %q, want the valid data.message despite mistyped data.error", toolErr.Message)
 		}
 	})
 }

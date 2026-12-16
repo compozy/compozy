@@ -180,15 +180,21 @@ func standardRPCErrorToolError(id toolspkg.ToolID, rpcErr *subprocess.RPCError) 
 // generic protocol message such as "Invalid params".
 func extensionRPCErrorMessage(rpcErr *subprocess.RPCError) string {
 	if len(rpcErr.Data) > 0 {
-		var detail struct {
-			Error   string `json:"error"`
-			Message string `json:"message"`
+		// Decode each candidate independently so a mistyped sibling field cannot
+		// make the whole payload fail and discard a valid detail string.
+		var errorDetail struct {
+			Error string `json:"error"`
 		}
-		if json.Unmarshal(rpcErr.Data, &detail) == nil {
-			if msg := strings.TrimSpace(detail.Error); msg != "" {
+		if json.Unmarshal(rpcErr.Data, &errorDetail) == nil {
+			if msg := strings.TrimSpace(errorDetail.Error); msg != "" {
 				return msg
 			}
-			if msg := strings.TrimSpace(detail.Message); msg != "" {
+		}
+		var messageDetail struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(rpcErr.Data, &messageDetail) == nil {
+			if msg := strings.TrimSpace(messageDetail.Message); msg != "" {
 				return msg
 			}
 		}
