@@ -6,9 +6,8 @@ import {
   useQuery,
   type InfiniteQueryObserverResult,
   type InfiniteData,
-  type QueryClient,
 } from "@tanstack/react-query";
-import { useContext, useEffect, useRef, useSyncExternalStore } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
@@ -23,14 +22,16 @@ import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import {
   getLabeledCatalogGateStore,
+  isLabeledCatalogDeniedError,
   isLabeledCatalogQuery,
+  LABELED_CATALOG_GATED_QUERY_OPTIONS,
   type LabeledCatalogGateEntry,
 } from "../lib/session-labeled-catalog-gate";
 import type { SessionLabelBucket } from "../lib/session-labels-types";
 import type { SessionFacetsData } from "../lib/session-list-multi-profile-merge";
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
-import { isDeniedLabelQueryError } from "./use-multi-profile-cursor-pages";
+import { useLabeledCatalogGate } from "./use-labeled-catalog-gate";
 
 export interface SessionCatalogPageView {
   sessions: SessionPayload[];
@@ -57,20 +58,6 @@ export interface SessionCatalogResult extends SessionCatalogPageView {
 }
 
 const NOOP = () => undefined;
-const NOOP_SUBSCRIBE = () => NOOP;
-
-function useLabeledCatalogGate(
-  queryClient: QueryClient | undefined,
-  queryHash: string,
-  enabled: boolean
-): LabeledCatalogGateEntry | null {
-  const store = enabled ? getLabeledCatalogGateStore(queryClient) : null;
-  return useSyncExternalStore(
-    store ? store.subscribe : NOOP_SUBSCRIBE,
-    () => (store ? store.get(queryHash) : null),
-    () => null
-  );
-}
 
 function unavailableCatalogResult(
   overrides: Pick<SessionCatalogResult, "loading" | "retry"> & { denied?: boolean }
@@ -250,15 +237,7 @@ export function useSessionCatalog(
   const page = useInfiniteQuery({
     ...pageOptions,
     enabled: queryEnabled,
-    ...(storedGate !== null
-      ? {
-          staleTime: Infinity,
-          retryOnMount: false,
-          refetchOnMount: false,
-          refetchOnWindowFocus: false,
-          refetchOnReconnect: false,
-        }
-      : {}),
+    ...(storedGate !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
     placeholderData: (previousData, previousQuery) => {
       if (storedGate !== null) return undefined;
       if (previousQuery?.queryKey[1] !== computerId) return undefined;
@@ -278,8 +257,8 @@ export function useSessionCatalog(
 
   const livePageError = active && (page.isError || page.isFetchNextPageError);
   const liveDenied =
-    (livePageError && isDeniedLabelQueryError(page.error)) ||
-    (active && withFacets && facets.isError && isDeniedLabelQueryError(facets.error));
+    (livePageError && isLabeledCatalogDeniedError(page.error)) ||
+    (active && withFacets && facets.isError && isLabeledCatalogDeniedError(facets.error));
   const livePostSuccessRetryable =
     labeledQuery &&
     livePageError &&
@@ -290,21 +269,42 @@ export function useSessionCatalog(
   const effectiveGate: LabeledCatalogGateEntry | null = !labeledQuery
     ? null
     : liveDenied
-      ? { kind: "denied", retrying: false }
+      ? {
+          kind: "denied",
+          retrying: false,
+          fromHead: storedGate?.fromHead ?? page.data === undefined,
+        }
       : storedGate?.kind === "denied"
         ? storedGate
         : livePostSuccessRetryable && !storedGate?.retrying
-          ? { kind: "retryable", retrying: false }
+          ? {
+              kind: "retryable",
+              retrying: false,
+              fromHead: storedGate?.fromHead ?? !page.isFetchNextPageError,
+            }
           : storedGate;
 
   const gateKind = effectiveGate?.kind ?? null;
   const gateRetrying = effectiveGate?.retrying ?? false;
+  const gateFromHead = effectiveGate?.fromHead ?? false;
   useEffect(() => {
     if (!labeledQuery || gateKind === null) return;
     const store = getLabeledCatalogGateStore(queryClient);
     if (!store) return;
-    store.set(targetQueryHash, { kind: gateKind, retrying: gateRetrying }, liveGateError);
-  }, [gateKind, gateRetrying, labeledQuery, liveGateError, queryClient, targetQueryHash]);
+    store.set(
+      targetQueryHash,
+      { kind: gateKind, retrying: gateRetrying, fromHead: gateFromHead },
+      liveGateError
+    );
+  }, [
+    gateFromHead,
+    gateKind,
+    gateRetrying,
+    labeledQuery,
+    liveGateError,
+    queryClient,
+    targetQueryHash,
+  ]);
 
   const catalog = sessionCatalogPageView(page);
   const autoFill = useSessionCatalogAutoFill({
@@ -321,23 +321,11 @@ export function useSessionCatalog(
 
   if (effectiveGate?.kind === "retryable") {
     const retryFromPageOne = () => {
-      if (effectiveGate.retrying) return;
-      autoFill.resetBudget();
       const store = getLabeledCatalogGateStore(queryClient);
-      store?.set(targetQueryHash, { kind: "retryable", retrying: true });
+      if (effectiveGate.retrying || (store && !store.markRetrying(targetQueryHash))) return;
+      autoFill.resetBudget();
       void page.refetch().then(result => {
-        if (result.isError) {
-          const deniedNow = isDeniedLabelQueryError(result.error);
-          store?.set(
-            targetQueryHash,
-            { kind: deniedNow ? "denied" : "retryable", retrying: false },
-            result.error
-          );
-          return;
-        }
-        if (result.data) {
-          store?.clear(targetQueryHash);
-        }
+        store?.applyRetryOutcome(targetQueryHash, result);
       });
       if (withFacets) void facets.refetch();
     };
@@ -371,7 +359,8 @@ export function useSessionCatalog(
     facets: withFacets ? facets.data?.facets : undefined,
     total: (withFacets ? facets.data?.facets.all : undefined) ?? catalog.total,
     failed: autoFill.hasError || (withFacets && facets.isError),
-    ...(catalog.denied || (withFacets && facets.isError && isDeniedLabelQueryError(facets.error))
+    ...(catalog.denied ||
+    (withFacets && facets.isError && isLabeledCatalogDeniedError(facets.error))
       ? { denied: true as boolean }
       : {}),
     loadMore: autoFill.loadMore,
@@ -391,7 +380,7 @@ export function sessionCatalogPageView(
   page: InfiniteQueryObserverResult<InfiniteData<SessionCatalogPageResponse>>
 ): SessionCatalogPageView {
   const pageDenied =
-    (page.isError || page.isFetchNextPageError) && isDeniedLabelQueryError(page.error);
+    (page.isError || page.isFetchNextPageError) && isLabeledCatalogDeniedError(page.error);
   if (pageDenied) {
     return {
       sessions: [],
