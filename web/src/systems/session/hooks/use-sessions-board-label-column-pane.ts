@@ -92,8 +92,9 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       : sourceCatalog
         ? [sourceCatalog]
         : [];
+  const settledCatalogs = sources.filter(src => src.status !== "loading");
   const sortContext = resolveBoardLabelSortContextForCatalogs(
-    sources,
+    settledCatalogs,
     labelSources.facets,
     labelView.sortGroup
   );
@@ -296,6 +297,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   let isFetchingNextPage = false;
 
   const seenPageIndexBySource = new Map<string, number>();
+  const validatedCursorsBySource = new Map<string, Set<string>>();
 
   slots.forEach((slot, index) => {
     if (!slot.cursor && !firstSlotBySource.has(slot.sk)) {
@@ -348,6 +350,14 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     if (!page || !isValidSessionCatalogPageLabelContract(slot.filters, page)) {
       return;
     }
+    if (slot.cursor) {
+      let validatedCursors = validatedCursorsBySource.get(slot.sk);
+      if (!validatedCursors) {
+        validatedCursors = new Set<string>();
+        validatedCursorsBySource.set(slot.sk, validatedCursors);
+      }
+      validatedCursors.add(slot.cursor);
+    }
     if (!slot.cursor && page.page.total != null) {
       hasTotal = true;
       summedTotal += page.page.total;
@@ -357,11 +367,11 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       ...withSessionsComputer([...page.sessions, ...(page.ancestors ?? [])], slot.src.computerId)
     );
     rowsBySource.set(slot.sk, list);
-    const seen = paging.cursors[slot.sk] ?? [];
+    const validatedCursors = validatedCursorsBySource.get(slot.sk);
+    const rawNextCursor =
+      page.page.has_more && page.page.next_cursor ? page.page.next_cursor : null;
     const nextCursor =
-      page.page.has_more && page.page.next_cursor && !seen.includes(page.page.next_cursor)
-        ? page.page.next_cursor
-        : null;
+      rawNextCursor && !validatedCursors?.has(rawNextCursor) ? rawNextCursor : null;
     pagingBySource.set(slot.sk, { hasMore: nextCursor !== null, nextCursor });
   });
 
@@ -408,8 +418,9 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     sortFacet: sortContext.sortFacet,
     boardSort,
   });
+  const hasPendingDiscovery = sourcePlans.some(plan => plan.src.status === "loading");
   const totalCount =
-    allFrontiersKnown || column.count !== undefined
+    !hasPendingDiscovery && (allFrontiersKnown || column.count !== undefined)
       ? resolveBoardLabelColumnPaneTotalCount({
           columnBucketId: column.bucketId,
           columnCount: column.count,
@@ -450,7 +461,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     }
   };
   const fetchNextPage = () => {
-    if (!nextTarget || nextTarget.specKey in activeFailed) return;
+    if (isFetchingNextPage || !nextTarget || nextTarget.specKey in activeFailed) return;
     const targetSk = nextTarget.specKey;
     const targetCursor = nextTarget.cursor;
     setPagingState(prev => {
