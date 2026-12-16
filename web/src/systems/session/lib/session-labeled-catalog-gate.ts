@@ -8,15 +8,16 @@ import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
 import {
   classifyLabeledCatalogKey,
   defaultLabeledCatalogGateError,
+  findLabeledCatalogQueryByGateHash,
+  isEqualGateEntry,
   isLabeledCatalogDeniedError,
   isLabeledCatalogQuery,
   isLabeledCatalogStaleError,
-  LABELED_CATALOG_GATED_QUERY_OPTIONS,
-  labeledCatalogDenialSelectorHash,
-  labeledCatalogHeadQueryHash,
-  labeledCatalogPageHeadHash,
+  purgeDeniedSelectorQueries,
+  purgeLabeledCatalogFamilyQueries,
   purgeLabeledCatalogQueryData,
   type LabeledCatalogGateEntry,
+  type LabeledCatalogKeyInfo,
 } from "./session-labeled-catalog-gate-keys";
 
 export {
@@ -28,7 +29,7 @@ export {
   labeledCatalogHeadQueryHash,
   labeledCatalogPageHeadHash,
   type LabeledCatalogGateEntry,
-};
+} from "./session-labeled-catalog-gate-keys";
 
 export class LabeledCatalogGateStore {
   private readonly entries = new Map<string, LabeledCatalogGateEntry>();
@@ -42,17 +43,33 @@ export class LabeledCatalogGateStore {
       computerId: string;
     }
   >();
-  private readonly deniedSelectors = new Map<string, { error: Error; computerId: string }>();
+  private readonly deniedSelectors = new Map<
+    string,
+    { error: Error; computerId: string; epoch: number }
+  >();
+  private readonly activeFetchEpoch = new Map<string, number>();
+  private readonly lastHeadFetchEpoch = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
   private readonly queryClient: QueryClient;
+  private eventEpoch = 0;
   private version = 0;
 
   constructor(queryClient: QueryClient) {
     this.queryClient = queryClient;
     queryClient.getQueryCache().subscribe(event => {
+      if (event.type === "removed") {
+        this.activeFetchEpoch.delete(event.query.queryHash);
+        return;
+      }
       if (event.type !== "updated") return;
       const info = classifyLabeledCatalogKey(event.query.queryKey);
       if (!info) return;
+      if (event.action.type === "fetch") {
+        this.eventEpoch += 1;
+        this.activeFetchEpoch.set(event.query.queryHash, this.eventEpoch);
+        if (info.isHead) this.lastHeadFetchEpoch.set(info.gateHash, this.eventEpoch);
+        return;
+      }
       const existing = this.entries.get(info.gateHash);
       const selectorDenied = this.deniedSelectors.get(info.denialSelectorHash);
 
@@ -90,13 +107,14 @@ export class LabeledCatalogGateStore {
               selectorDenied?.error ??
               defaultLabeledCatalogGateError());
         this.errors.set(info.gateHash, err);
-        this.prefixes.set(info.gateHash, {
-          prefix: info.prefix,
-          isMultiPage: info.isMultiPage,
-          denialSelectorHash: info.denialSelectorHash,
-          computerId: info.computerId,
-        });
-        this.purgeFamily(info.gateHash, info.prefix, info.isMultiPage, err);
+        this.recordPrefix(info.gateHash, info);
+        purgeLabeledCatalogFamilyQueries(
+          this.queryClient,
+          info.gateHash,
+          info.prefix,
+          info.isMultiPage,
+          err
+        );
         if (staleContinuation) {
           this.entries.set(info.gateHash, {
             kind: "retryable",
@@ -107,24 +125,12 @@ export class LabeledCatalogGateStore {
           this.emit();
           return;
         }
-        let selectorChanged = false;
-        if (nextKind === "denied") {
-          selectorChanged = !this.deniedSelectors.has(info.denialSelectorHash);
-          this.deniedSelectors.set(info.denialSelectorHash, {
-            error: err,
-            computerId: info.computerId,
-          });
-          this.purgeDeniedSelector(info.computerId, info.denialSelectorHash, err);
-        }
-        if (
-          selectorChanged ||
-          !existing ||
-          existing.kind !== nextKind ||
-          existing.retrying ||
-          existing.staleRestart ||
-          existing.fromHead !== fromHead
-        ) {
-          this.entries.set(info.gateHash, { kind: nextKind, retrying: false, fromHead });
+        const selectorChanged =
+          nextKind === "denied" &&
+          this.recordSelectorDenial(info.computerId, info.denialSelectorHash, err);
+        const nextEntry: LabeledCatalogGateEntry = { kind: nextKind, retrying: false, fromHead };
+        if (selectorChanged || !isEqualGateEntry(existing, nextEntry)) {
+          this.entries.set(info.gateHash, nextEntry);
           this.emit();
         }
         return;
@@ -138,6 +144,12 @@ export class LabeledCatalogGateStore {
             event.query,
             this.errors.get(info.gateHash) ?? selectorDenied?.error
           );
+          return;
+        }
+        const startedEpoch = this.activeFetchEpoch.get(event.query.queryHash) ?? 0;
+        if (selectorDenied && startedEpoch <= selectorDenied.epoch) {
+          // Drop any 200 outcome whose request started before the 403 denial epoch (#487).
+          purgeLabeledCatalogQueryData(event.query, selectorDenied.error);
           return;
         }
 
@@ -157,13 +169,14 @@ export class LabeledCatalogGateStore {
             if (invalidContract) {
               const err = new Error("Invalid labeled catalog continuation page");
               this.errors.set(info.gateHash, err);
-              this.prefixes.set(info.gateHash, {
-                prefix: info.prefix,
-                isMultiPage: true,
-                denialSelectorHash: info.denialSelectorHash,
-                computerId: info.computerId,
-              });
-              this.purgeFamily(info.gateHash, info.prefix, true, err);
+              this.recordPrefix(info.gateHash, info);
+              purgeLabeledCatalogFamilyQueries(
+                this.queryClient,
+                info.gateHash,
+                info.prefix,
+                true,
+                err
+              );
               this.entries.set(info.gateHash, {
                 kind: "retryable",
                 retrying: false,
@@ -179,27 +192,24 @@ export class LabeledCatalogGateStore {
             const nextKind: LabeledCatalogGateEntry["kind"] =
               existing?.kind === "denied" || selectorDenied !== undefined ? "denied" : "retryable";
             this.errors.set(info.gateHash, err);
-            this.prefixes.set(info.gateHash, {
-              prefix: info.prefix,
-              isMultiPage: true,
-              denialSelectorHash: info.denialSelectorHash,
-              computerId: info.computerId,
-            });
-            this.purgeFamily(info.gateHash, info.prefix, true, err);
+            this.recordPrefix(info.gateHash, info);
+            purgeLabeledCatalogFamilyQueries(
+              this.queryClient,
+              info.gateHash,
+              info.prefix,
+              true,
+              err
+            );
             if (nextKind === "denied") {
               this.purgeDeniedSelector(info.computerId, info.denialSelectorHash, err);
             }
-            if (
-              !existing ||
-              existing.kind !== nextKind ||
-              existing.retrying ||
-              !existing.fromHead
-            ) {
-              this.entries.set(info.gateHash, {
-                kind: nextKind,
-                retrying: false,
-                fromHead: true,
-              });
+            const nextEntry: LabeledCatalogGateEntry = {
+              kind: nextKind,
+              retrying: false,
+              fromHead: true,
+            };
+            if (!isEqualGateEntry(existing, nextEntry)) {
+              this.entries.set(info.gateHash, nextEntry);
               this.emit();
             }
             return;
@@ -272,34 +282,30 @@ export class LabeledCatalogGateStore {
     if (err) this.errors.set(gateHash, err);
     if (queryKey) {
       const info = classifyLabeledCatalogKey(queryKey);
-      if (info) {
-        this.prefixes.set(gateHash, {
-          prefix: info.prefix,
-          isMultiPage: info.isMultiPage,
-          denialSelectorHash: info.denialSelectorHash,
-          computerId: info.computerId,
-        });
-      }
+      if (info) this.recordPrefix(gateHash, info);
     }
     let family = this.prefixes.get(gateHash);
     if (family) {
-      this.purgeFamily(gateHash, family.prefix, family.isMultiPage, err);
+      purgeLabeledCatalogFamilyQueries(
+        this.queryClient,
+        gateHash,
+        family.prefix,
+        family.isMultiPage,
+        err
+      );
     } else {
-      const query = this.queryClient.getQueryCache().findAll({
-        predicate: q =>
-          q.queryHash === gateHash || classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
-      })[0];
+      const query = findLabeledCatalogQueryByGateHash(this.queryClient, gateHash);
       if (query) {
         const info = classifyLabeledCatalogKey(query.queryKey);
         if (info) {
-          family = {
-            prefix: info.prefix,
-            isMultiPage: info.isMultiPage,
-            denialSelectorHash: info.denialSelectorHash,
-            computerId: info.computerId,
-          };
-          this.prefixes.set(gateHash, family);
-          this.purgeFamily(gateHash, info.prefix, info.isMultiPage, err);
+          family = this.recordPrefix(gateHash, info);
+          purgeLabeledCatalogFamilyQueries(
+            this.queryClient,
+            gateHash,
+            info.prefix,
+            info.isMultiPage,
+            err
+          );
         } else {
           purgeLabeledCatalogQueryData(query, err);
         }
@@ -309,24 +315,15 @@ export class LabeledCatalogGateStore {
       family && this.deniedSelectors.has(family.denialSelectorHash) && entry.kind !== "denied"
         ? { kind: "denied", retrying: false, fromHead: true }
         : entry;
-    let selectorChanged = false;
-    if (effectiveEntry.kind === "denied" && family) {
-      selectorChanged = !this.deniedSelectors.has(family.denialSelectorHash);
-      this.deniedSelectors.set(family.denialSelectorHash, {
-        error: err ?? defaultLabeledCatalogGateError(),
-        computerId: family.computerId,
-      });
-      this.purgeDeniedSelector(family.computerId, family.denialSelectorHash, err);
-    }
-    const prev = this.entries.get(gateHash);
-    if (
-      !selectorChanged &&
-      prev &&
-      prev.kind === effectiveEntry.kind &&
-      prev.retrying === effectiveEntry.retrying &&
-      prev.fromHead === effectiveEntry.fromHead &&
-      Boolean(prev.staleRestart) === Boolean(effectiveEntry.staleRestart)
-    ) {
+    const selectorChanged =
+      effectiveEntry.kind === "denied" &&
+      family !== undefined &&
+      this.recordSelectorDenial(
+        family.computerId,
+        family.denialSelectorHash,
+        err ?? defaultLabeledCatalogGateError()
+      );
+    if (!selectorChanged && isEqualGateEntry(this.entries.get(gateHash), effectiveEntry)) {
       return;
     }
     this.entries.set(gateHash, effectiveEntry);
@@ -359,6 +356,13 @@ export class LabeledCatalogGateStore {
       return;
     }
     if (outcome.data !== undefined) {
+      const family = this.prefixes.get(gateHash);
+      const selectorDenied = family
+        ? this.deniedSelectors.get(family.denialSelectorHash)
+        : undefined;
+      if (selectorDenied && (this.lastHeadFetchEpoch.get(gateHash) ?? 0) <= selectorDenied.epoch) {
+        return;
+      }
       if (
         filters &&
         !isValidSessionCatalogPageLabelContract(filters, outcome.data as SessionCatalogPageResponse)
@@ -406,6 +410,33 @@ export class LabeledCatalogGateStore {
     if (changed) this.emit();
   }
 
+  private recordPrefix(gateHash: string, info: LabeledCatalogKeyInfo) {
+    const family = {
+      prefix: info.prefix,
+      isMultiPage: info.isMultiPage,
+      denialSelectorHash: info.denialSelectorHash,
+      computerId: info.computerId,
+    };
+    this.prefixes.set(gateHash, family);
+    return family;
+  }
+
+  private recordSelectorDenial(
+    computerId: string,
+    denialSelectorHash: string,
+    error: Error
+  ): boolean {
+    const selectorChanged = !this.deniedSelectors.has(denialSelectorHash);
+    this.eventEpoch += 1;
+    this.deniedSelectors.set(denialSelectorHash, {
+      error,
+      computerId,
+      epoch: this.eventEpoch,
+    });
+    this.purgeDeniedSelector(computerId, denialSelectorHash, error);
+    return selectorChanged;
+  }
+
   private purgeDeniedSelector(
     computerId: string,
     denialSelectorHash: string,
@@ -418,14 +449,7 @@ export class LabeledCatalogGateStore {
         this.entries.delete(hash);
       }
     }
-    const queries = this.queryClient.getQueryCache().findAll({
-      queryKey: ["computer", computerId, "sessions", "list"],
-      predicate: q =>
-        classifyLabeledCatalogKey(q.queryKey)?.denialSelectorHash === denialSelectorHash,
-    });
-    for (const query of queries) {
-      purgeLabeledCatalogQueryData(query, preserveError);
-    }
+    purgeDeniedSelectorQueries(this.queryClient, computerId, denialSelectorHash, preserveError);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -434,27 +458,6 @@ export class LabeledCatalogGateStore {
       this.listeners.delete(listener);
     };
   };
-
-  private purgeFamily(
-    gateHash: string,
-    prefix: readonly unknown[],
-    isMultiPage: boolean,
-    preserveError?: Error
-  ): void {
-    const cache = this.queryClient.getQueryCache();
-    if (!isMultiPage) {
-      const query = cache.findAll({ predicate: q => q.queryHash === gateHash })[0];
-      if (query) purgeLabeledCatalogQueryData(query, preserveError);
-      return;
-    }
-    const queries = cache.findAll({
-      queryKey: prefix,
-      predicate: q => classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
-    });
-    for (const query of queries) {
-      purgeLabeledCatalogQueryData(query, preserveError);
-    }
-  }
 
   private emit(): void {
     this.version += 1;

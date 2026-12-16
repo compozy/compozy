@@ -1,4 +1,4 @@
-import { hashKey, type Query } from "@tanstack/react-query";
+import { hashKey, type Query, type QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
@@ -53,6 +53,64 @@ export function purgeLabeledCatalogQueryData(
     error: effectiveError,
     errorUpdatedAt: query.state.errorUpdatedAt || Date.now(),
   });
+}
+
+export function purgeLabeledCatalogFamilyQueries(
+  queryClient: QueryClient,
+  gateHash: string,
+  prefix: readonly unknown[],
+  isMultiPage: boolean,
+  preserveError?: Error
+): void {
+  const cache = queryClient.getQueryCache();
+  if (!isMultiPage) {
+    const query = cache.findAll({ predicate: q => q.queryHash === gateHash })[0];
+    if (query) purgeLabeledCatalogQueryData(query, preserveError);
+    return;
+  }
+  const queries = cache.findAll({
+    queryKey: prefix,
+    predicate: q => classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
+  });
+  for (const query of queries) {
+    purgeLabeledCatalogQueryData(query, preserveError);
+  }
+}
+
+export function purgeDeniedSelectorQueries(
+  queryClient: QueryClient,
+  computerId: string,
+  denialSelectorHash: string,
+  preserveError?: Error
+): void {
+  const queries = queryClient.getQueryCache().findAll({
+    queryKey: ["computer", computerId, "sessions", "list"],
+    predicate: q =>
+      classifyLabeledCatalogKey(q.queryKey)?.denialSelectorHash === denialSelectorHash,
+  });
+  for (const query of queries) {
+    purgeLabeledCatalogQueryData(query, preserveError);
+  }
+}
+
+export function isEqualGateEntry(
+  a: LabeledCatalogGateEntry | undefined,
+  b: LabeledCatalogGateEntry
+): boolean {
+  return (
+    a !== undefined &&
+    a.kind === b.kind &&
+    a.retrying === b.retrying &&
+    a.fromHead === b.fromHead &&
+    Boolean(a.staleRestart) === Boolean(b.staleRestart)
+  );
+}
+
+export function findLabeledCatalogQueryByGateHash(queryClient: QueryClient, gateHash: string) {
+  return queryClient.getQueryCache().findAll({
+    predicate: q =>
+      q.queryHash === gateHash || classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
+  })[0];
 }
 
 export function defaultLabeledCatalogGateError(): Error {
