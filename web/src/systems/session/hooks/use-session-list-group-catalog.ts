@@ -4,10 +4,12 @@ import { sessionListGroupFilters, type SessionListGroupSpec } from "../lib/sessi
 
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { translateLabelFiltersForTarget } from "../lib/session-labels-query-model";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { sessionListPartitionFolders } from "../lib/session-list-partitions";
 import { SESSION_LIST_MIN_THREADS } from "../lib/session-list-view-helpers";
 import { folderComputerFoldKey, type SessionFoldSet } from "../lib/session-sidebar-scope";
 import type { SessionFoldersState } from "./use-session-folders";
+import { useMultiProfileLabelCatalog } from "./use-session-list-multi-profile-labels";
 import { useSessionListPartitions } from "./use-session-list-partitions";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 
@@ -83,6 +85,17 @@ export function useSessionListContainerCatalog(
       : computerCatalogs.length === 1
         ? computerCatalogs[0]!.profileId
         : undefined);
+  const hasLabelConstraints =
+    view.labelView !== undefined &&
+    (hasActiveLabelFilters(view.labelView) ||
+      view.labelView.sortGroup !== null ||
+      view.labelView.groupBy !== null);
+  const useMultiProfile =
+    enabled &&
+    concreteProfile === undefined &&
+    hasLabelConstraints &&
+    computerCatalogs.length > 1 &&
+    view.labelView?.groupBy === null;
   const translated = translateLabelFiltersForTarget({
     baseFilters: rawFilters,
     computerId,
@@ -90,15 +103,25 @@ export function useSessionListContainerCatalog(
     labelView: view.labelView,
     labelSources: view.labelSources,
     mode: "list",
+    includeGroupBy: true,
   });
   const effectiveLens =
     concreteProfile && translated.filters.label_catalog_revision
       ? { profile: concreteProfile }
       : group.lens;
   const filters = translated.filters;
-  const labelBucketHeadOnly = Boolean(filters.label_group_by && !filters.label_bucket);
-  const catalogFilters = labelBucketHeadOnly ? { ...filters, limit: 1 } : filters;
-  const effectiveEnabled = enabled && translated.enabled;
+  const labelBucketHeadOnly = Boolean(
+    (filters.label_group_by && !filters.label_bucket) ||
+    (view.labelView?.groupBy && translated.missingGroupingAxis)
+  );
+  const catalogFilters = labelBucketHeadOnly
+    ? {
+        ...filters,
+        limit: 1,
+        ...(translated.missingGroupingAxis ? { skip_total: false } : {}),
+      }
+    : filters;
+  const effectiveEnabled = enabled && !useMultiProfile && translated.enabled;
   const searchUnsettled = search.trim() !== (filters.q ?? "").trim();
   const partitions = useSessionListPartitions(
     sessionCatalogScopedFilters(group.scope, filters, effectiveLens),
@@ -122,6 +145,20 @@ export function useSessionListContainerCatalog(
       minThreads: searchUnsettled || labelBucketHeadOnly ? undefined : SESSION_LIST_MIN_THREADS,
     }
   );
+  const multiProfileCatalog = useMultiProfileLabelCatalog({
+    scope: group.scope,
+    computerId,
+    matchedWorkspaceIds: group.matchedWorkspaceIds,
+    baseFilters: rawFilters,
+    sort: view.sort,
+    shelf: view.shelf,
+    labelView: view.labelView,
+    labelSources: view.labelSources,
+    enabled: useMultiProfile,
+  });
+  if (useMultiProfile) {
+    return { catalog: multiProfileCatalog, partitions: undefined };
+  }
   if (translated.impossible) {
     return { catalog: settledEmptyCatalog(read), partitions: undefined };
   }

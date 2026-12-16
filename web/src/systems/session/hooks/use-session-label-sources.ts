@@ -3,20 +3,26 @@ import { useQueries } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
 
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
-import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import { normalizeComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope, useProfiles } from "@/systems/profiles";
 
 import {
-  isSessionLabelUnsupportedError,
-  SessionLabelApiError,
-} from "../adapters/session-labels-api";
+  buildLabelCatalogSourcePlans,
+  resolveLabelSourceCatalog,
+  sourceNeedsArchivedVerification,
+  type ArchivedLabelActivationView,
+  type LabelCatalogSourcePlan,
+} from "../lib/session-label-sources-plan";
 import {
   buildSharedLabelFacets,
   findFacetByGroupRef,
   sourceCatalogKey,
   type SharedLabelFacet,
 } from "../lib/session-labels-model";
-import { sessionLabelCatalogOptions } from "../lib/session-labels-query-options";
+import {
+  sessionLabelCatalogOptions,
+  sessionVerifiedArchivedLabelsOptions,
+} from "../lib/session-labels-query-options";
 import type {
   SessionLabelRef,
   SessionLabelSourceCatalog,
@@ -30,14 +36,7 @@ import {
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { resolveSessionSidebarScope, sessionSidebarStore } from "./use-session-sidebar-state";
 
-export interface LabelCatalogSourcePlan {
-  computerId: ComputerId;
-  computerName: string;
-  profileId: string;
-  profileName: string;
-  offline: boolean;
-  canManage: boolean;
-}
+export type { LabelCatalogSourcePlan };
 
 /**
  * Per-window `labelViews` state hook (`_spec.md` §Web state and live updates).
@@ -110,6 +109,16 @@ export interface UseSessionLabelSourcesOptions {
   /** Multi-computer sources from `useComputerSessionsSources`, or null when single local computer. */
   multiSources?: readonly ComputerSessionsSource[] | null;
   enabled?: boolean;
+  /**
+   * Explicitly activate complete revision-verified archived catalog reads (e.g. Kanban label
+   * columns). Defaults to `false` so ordinary browsing issues zero archived catalog requests.
+   */
+  includeArchived?: boolean;
+  /**
+   * Optional active label view: activates revision-verified archived reads only when label-column
+   * mode is active (`columnGroup !== null`) or a filter references an archived/non-active label ID.
+   */
+  labelView?: ArchivedLabelActivationView | null;
 }
 
 export interface SessionLabelSourcesModel {
@@ -120,6 +129,8 @@ export interface SessionLabelSourcesModel {
   hasAnySupportedSource: boolean;
   /** True when every eligible source confirmed it does not expose Session Labels routes. */
   allUnsupported: boolean;
+  /** Retries the catalog read for one exact `sourceCatalogKey(computerId, profileId)` owner. Always populated by `useSessionLabelSources`. */
+  retrySource?: (sourceKey: string) => void;
   /** Checks whether a persisted group ref was confirmed deleted or turned into Multiple when Single is required. */
   confirmedGroupInvalidation: (
     ref: SessionLabelRef | null,
@@ -130,179 +141,69 @@ export interface SessionLabelSourcesModel {
 /**
  * Loads active label catalogs for every eligible `(computer, profile)` source in the current scope
  * (`_spec.md` §Combined reads #1–2) and derives shared ADR-002 facets.
+ * Archived catalog verification is scoped to consumers that activate it (`includeArchived` or
+ * `labelView`) and keyed by catalog revision without periodic polling.
  */
 export function useSessionLabelSources({
   multiSources = null,
   enabled = true,
+  includeArchived = false,
+  labelView = null,
 }: UseSessionLabelSourcesOptions = {}): SessionLabelSourcesModel {
   const profileScope = useProfileReadScope();
   const { data: localProfiles = [] } = useProfiles();
 
-  const plans = useMemo<LabelCatalogSourcePlan[]>(() => {
-    if (multiSources && multiSources.length > 0) {
-      const list: LabelCatalogSourcePlan[] = [];
-      for (const source of multiSources) {
-        if (source.isLocal) {
-          if (profileScope.aggregate) {
-            const activeLocal = localProfiles.filter(p => !p.archived_at);
-            if (activeLocal.length > 0) {
-              for (const profile of activeLocal) {
-                list.push({
-                  computerId: LOCAL_COMPUTER_ID,
-                  computerName: source.name,
-                  profileId: profile.name,
-                  profileName: profile.name,
-                  offline: false,
-                  canManage: true,
-                });
-              }
-            } else {
-              list.push({
-                computerId: LOCAL_COMPUTER_ID,
-                computerName: source.name,
-                profileId: profileScope.destination || "default",
-                profileName: profileScope.destination || "default",
-                offline: false,
-                canManage: true,
-              });
-            }
-          } else {
-            const prof = profileScope.scopeLabel || profileScope.destination || "default";
-            list.push({
-              computerId: LOCAL_COMPUTER_ID,
-              computerName: source.name,
-              profileId: prof,
-              profileName: prof,
-              offline: false,
-              canManage: true,
-            });
-          }
-          continue;
-        }
-        if (source.read !== "offline" && !(source.read === "ok" && source.canOperate)) {
-          continue;
-        }
-        const remoteProfiles = (source.profiles ?? []).filter(p => !p.archived);
-        if (remoteProfiles.length > 0) {
-          for (const profile of remoteProfiles) {
-            list.push({
-              computerId: source.key,
-              computerName: source.name,
-              profileId: profile.name,
-              profileName: profile.name,
-              offline: source.read === "offline",
-              canManage: source.canOperate && source.read === "ok",
-            });
-          }
-        } else {
-          list.push({
-            computerId: source.key,
-            computerName: source.name,
-            profileId: "",
-            profileName: "default",
-            offline: source.read === "offline",
-            canManage: source.canOperate && source.read === "ok",
-          });
-        }
-      }
-      return list;
-    }
-
-    // Single local computer path.
-    if (profileScope.aggregate) {
-      const activeLocal = localProfiles.filter(p => !p.archived_at);
-      if (activeLocal.length > 0) {
-        return activeLocal.map(profile => ({
-          computerId: LOCAL_COMPUTER_ID,
-          computerName: "This computer",
-          profileId: profile.name,
-          profileName: profile.name,
-          offline: false,
-          canManage: true,
-        }));
-      }
-    }
-    const active = profileScope.scopeLabel || profileScope.destination || "default";
-    return [
-      {
-        computerId: LOCAL_COMPUTER_ID,
-        computerName: "This computer",
-        profileId: active,
-        profileName: active,
-        offline: false,
-        canManage: true,
-      },
-    ];
-  }, [localProfiles, multiSources, profileScope]);
+  const plans = useMemo<LabelCatalogSourcePlan[]>(
+    () => buildLabelCatalogSourcePlans(multiSources, profileScope, localProfiles),
+    [localProfiles, multiSources, profileScope]
+  );
 
   const queries = useQueries({
     queries: plans.map(plan => ({
       ...sessionLabelCatalogOptions(plan.profileId || undefined, plan.computerId),
-      enabled: enabled && !plan.offline,
+      enabled: enabled && plan.readState === "ok",
     })),
   });
 
-  const sources = useMemo<SessionLabelSourceCatalog[]>(() => {
-    return plans.map((plan, index) => {
-      const query = queries[index];
-      const data = query?.data;
-      if (plan.offline) {
-        return {
-          computerId: plan.computerId,
-          computerName: plan.computerName,
-          profileId: plan.profileId,
-          profileName: plan.profileName,
-          revision: data?.revision ?? "",
-          groups: data?.groups ?? [],
-          labels: data?.labels ?? [],
-          status: "offline",
-          canManage: false,
-        };
-      }
-      if (query?.error) {
-        const unsupported = isSessionLabelUnsupportedError(query.error);
-        const forbidden =
-          query.error instanceof SessionLabelApiError &&
-          (query.error.status === 403 || query.error.labelCode === "session_label_forbidden");
-        return {
-          computerId: plan.computerId,
-          computerName: plan.computerName,
-          profileId: plan.profileId,
-          profileName: plan.profileName,
-          revision: forbidden ? "" : (data?.revision ?? ""),
-          groups: forbidden ? [] : (data?.groups ?? []),
-          labels: forbidden ? [] : (data?.labels ?? []),
-          status: unsupported ? "unsupported" : forbidden ? "forbidden" : "error",
-          error: query.error instanceof Error ? query.error.message : "Failed to load labels",
-          canManage: false,
-        };
-      }
-      if (!data) {
-        return {
-          computerId: plan.computerId,
-          computerName: plan.computerName,
-          profileId: plan.profileId,
-          profileName: plan.profileName,
-          revision: "",
-          groups: [],
-          labels: [],
-          status: "loading",
-          canManage: plan.canManage,
-        };
-      }
+  const archiveFlags = plans.map((plan, index) => {
+    const activeQuery = queries[index];
+    const activeData = activeQuery?.data;
+    const activeRevision = activeData?.revision ?? "";
+    const activeReady =
+      enabled &&
+      plan.readState === "ok" &&
+      !activeQuery?.error &&
+      !activeQuery?.isError &&
+      Boolean(activeData && activeRevision);
+    const needed =
+      activeReady && sourceNeedsArchivedVerification(plan, activeData, includeArchived, labelView);
+    return { needed, activeRevision, activeFetching: Boolean(activeQuery?.isFetching) };
+  });
+
+  const archivedQueries = useQueries({
+    queries: plans.map((plan, index) => {
+      const flag = archiveFlags[index]!;
       return {
-        computerId: plan.computerId,
-        computerName: plan.computerName,
-        profileId: plan.profileId,
-        profileName: plan.profileName,
-        revision: data.revision,
-        groups: data.groups,
-        labels: data.labels,
-        status: "ok",
-        canManage: plan.canManage,
+        ...sessionVerifiedArchivedLabelsOptions(
+          plan.profileId || undefined,
+          plan.computerId,
+          flag.activeRevision
+        ),
+        enabled: flag.needed && !flag.activeFetching,
       };
-    });
-  }, [plans, queries]);
+    }),
+  });
+
+  const sources = useMemo<SessionLabelSourceCatalog[]>(() => {
+    return plans.map((plan, index) =>
+      resolveLabelSourceCatalog(
+        plan,
+        queries[index],
+        archivedQueries[index],
+        archiveFlags[index]!.needed
+      )
+    );
+  }, [archiveFlags, archivedQueries, plans, queries]);
 
   const facets = useMemo(() => buildSharedLabelFacets(sources), [sources]);
 
@@ -344,7 +245,6 @@ export function useSessionLabelSources({
           reason: `“${group.name}” now allows multiple labels and can’t be used for grouping.`,
         };
       }
-      // Also confirm facet is reachable if any other source shares it.
       const resolved = findFacetByGroupRef(facets, ref);
       if (!resolved) {
         return {
@@ -357,6 +257,34 @@ export function useSessionLabelSources({
     [bySourceKey, facets]
   );
 
+  const retrySource = useCallback(
+    (sourceKey: string) => {
+      const index = plans.findIndex(
+        plan => sourceCatalogKey(plan.computerId, plan.profileId) === sourceKey
+      );
+      if (index < 0) return;
+      const plan = plans[index];
+      if (!plan) return;
+      if (plan.readState === "error") {
+        plan.onRetryComputer?.();
+        return;
+      }
+      if (plan.readState !== "ok") return;
+      const activeQuery = queries[index];
+      const archivedQuery = archivedQueries[index];
+      if (activeQuery?.error || activeQuery?.isError || !activeQuery?.data) {
+        void activeQuery?.refetch();
+        return;
+      }
+      if (archivedQuery?.error || archivedQuery?.isError) {
+        void archivedQuery.refetch();
+        return;
+      }
+      void activeQuery.refetch();
+    },
+    [archivedQueries, plans, queries]
+  );
+
   return {
     sources,
     facets,
@@ -364,6 +292,7 @@ export function useSessionLabelSources({
     isLoading,
     hasAnySupportedSource,
     allUnsupported,
+    retrySource,
     confirmedGroupInvalidation,
   };
 }

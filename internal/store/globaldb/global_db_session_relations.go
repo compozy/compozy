@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -22,11 +23,11 @@ func (g *SessionRepo) SessionCatalogRelations(
 	}
 	result.Children = make(map[string]store.SessionBoardCounts)
 	result.ParentTitles = make(map[string]string)
-	result.ContinuedTreeParents = make(map[string]string)
+	result.ContinuedTreeParents = make(map[store.SessionContinuationSource]string)
 	if len(query.SessionIDs) == 0 {
 		return result, nil
 	}
-	if err := g.readContinuedTreeParents(ctx, query.ContinuedSourceIDs, result.ContinuedTreeParents); err != nil {
+	if err := g.readContinuedTreeParents(ctx, query, result.ContinuedTreeParents); err != nil {
 		return result, err
 	}
 	displayParentIDs := append([]string(nil), query.ParentIDs...)
@@ -223,45 +224,55 @@ func (g *SessionRepo) readReplacementDisplayParents(
 	return result, nil
 }
 
-// sessionContinuationChainLimit bounds a continue chain walk so malformed cyclic lineage terminates.
-const sessionContinuationChainLimit = 64
-
-// sessionContinuedTreeParentsQuery walks each source back through its continue chain to the
-// first session that is not a continuation, and returns that session's hierarchy parent. A
-// continuation deleted from the catalog is stepped over through its durable derivation
-// receipt, so removing an intermediate continuation does not split the thread. A chain that
-// began top-level or at a fork yields no row: forks and top-level sessions name their source
-// as provenance only (store.HierarchyParentSessionID).
-var sessionContinuedTreeParentsQuery = fmt.Sprintf(`WITH RECURSIVE continuation_chain(source_id, current_id, hops) AS (
- SELECT value, value, 0 FROM json_each(?)
- UNION ALL
- SELECT chain.source_id, COALESCE(predecessor.parent_session_id, receipt.source_session_id), chain.hops + 1
+// UNION visits each predecessor once per scoped source. Repeating an edge
+// terminates a malformed cycle without cutting off a valid long chain.
+// Only a deleted continuation can supply a missing predecessor. A fork
+// and a top-level origin have no hierarchy parent.
+var sessionContinuedTreeParentsQuery = fmt.Sprintf(
+	`WITH RECURSIVE continuation_chain(source_id,current_id,ws,profile) AS (
+ SELECT value->>'ID',value->>'ID',value->>'WorkspaceID',value->>'ProfileID' FROM json_each(?)
+ UNION
+ SELECT chain.source_id, COALESCE(predecessor.parent_session_id, receipt.source_session_id), chain.ws, chain.profile
  FROM continuation_chain AS chain
  LEFT JOIN sessions AS predecessor INDEXED BY sqlite_autoindex_sessions_1 ON predecessor.id = chain.current_id
  LEFT JOIN session_derivations AS receipt
   ON predecessor.id IS NULL AND receipt.child_session_id = chain.current_id AND receipt.kind = '%[1]s'
- WHERE chain.hops < %[3]d
-  AND ((predecessor.lineage_kind = '%[1]s' AND COALESCE(predecessor.parent_session_id, '') <> '')
-   OR (predecessor.id IS NULL AND COALESCE(receipt.source_session_id, '') <> ''))
+  AND receipt.child_deleted_at IS NOT NULL AND receipt.workspace_id=chain.ws AND receipt.profile_id=chain.profile
+ WHERE (predecessor.lineage_kind = '%[1]s' AND COALESCE(predecessor.parent_session_id, '') <> ''
+        AND predecessor.workspace_id=chain.ws AND predecessor.profile_id=chain.profile)
+    OR (predecessor.id IS NULL AND COALESCE(receipt.source_session_id, '') <> '')
 )
-SELECT chain.source_id, origin.parent_session_id
+SELECT chain.source_id, chain.ws, chain.profile, origin.parent_session_id
 FROM continuation_chain AS chain
 CROSS JOIN sessions AS origin INDEXED BY sqlite_autoindex_sessions_1 ON origin.id = chain.current_id
-WHERE COALESCE(origin.parent_session_id, '') <> ''
+JOIN sessions AS parent ON parent.id=origin.parent_session_id AND parent.workspace_id=chain.ws AND parent.profile_id=chain.profile
+WHERE origin.workspace_id=chain.ws AND origin.profile_id=chain.profile
+ AND COALESCE(origin.parent_session_id, '') <> ''
  AND origin.lineage_kind NOT IN ('%[1]s', '%[2]s')`,
-	store.LineageKindContinue, store.LineageKindFork, sessionContinuationChainLimit)
+	store.LineageKindContinue,
+	store.LineageKindFork,
+)
 
 // readContinuedTreeParents resolves the tree position each continued source stands in for.
 // Only identifiers cross the read: a parent outside the caller's page or scope stays unrendered.
 func (g *SessionRepo) readContinuedTreeParents(
 	ctx context.Context,
-	sourceIDs []string,
-	treeParents map[string]string,
+	query store.SessionCatalogRelationsQuery,
+	treeParents map[store.SessionContinuationSource]string,
 ) (err error) {
-	if len(sourceIDs) == 0 {
+	sources := make([]store.SessionContinuationSource, 0, len(query.ContinuedSources))
+	for _, source := range query.ContinuedSources {
+		workspace := labelWorkspace(source.WorkspaceID)
+		if query.ReadScope.Matches(source.ProfileID) &&
+			(query.WorkspaceID == "" || query.WorkspaceID == workspace) &&
+			(len(query.WorkspaceIDs) == 0 || slices.Contains(query.WorkspaceIDs, workspace)) {
+			sources = append(sources, source)
+		}
+	}
+	if len(sources) == 0 {
 		return nil
 	}
-	encoded, err := json.Marshal(sourceIDs)
+	encoded, err := json.Marshal(sources)
 	if err != nil {
 		return fmt.Errorf("store: encode continued source ids: %w", err)
 	}
@@ -276,11 +287,12 @@ func (g *SessionRepo) readContinuedTreeParents(
 		}
 	}()
 	for rows.Next() {
-		var sourceID, parentID string
-		if err := rows.Scan(&sourceID, &parentID); err != nil {
+		var source store.SessionContinuationSource
+		var parentID string
+		if err := rows.Scan(&source.ID, &source.WorkspaceID, &source.ProfileID, &parentID); err != nil {
 			return fmt.Errorf("store: scan continued tree parents: %w", err)
 		}
-		treeParents[sourceID] = parentID
+		treeParents[source] = parentID
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("store: iterate continued tree parents: %w", err)

@@ -30,6 +30,7 @@ import (
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -4505,6 +4506,47 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 		)
 		if err == nil || !strings.Contains(stderr, "session_label_stale") {
 			t.Fatalf("stale CLI %q %v", stderr, err)
+		}
+
+		for _, id := range []string{first.Label.ID, second.Label.ID} {
+			var archived store.SessionLabelResult
+			cli(&archived, "session", "label", "archive", id)
+		}
+		var archive store.SessionLabelCatalog
+		invoke(&archive, "label_catalog", map[string]any{"archived": true, "limit": 1})
+		if archive.Page == nil || !archive.Page.HasMore || archive.Page.NextCursor == "" || len(archive.Labels) != 1 {
+			t.Fatalf("expected a paged archive, got %+v", archive)
+		}
+		cursor := archive.Page.NextCursor
+		input = map[string]any{"archived": true, "limit": 1, "cursor": cursor}
+		var next store.SessionLabelCatalog
+		invoke(&next, "label_catalog", input)
+		if len(next.Labels) != 1 || next.Labels[0].ID == archive.Labels[0].ID {
+			t.Fatalf("wrong archive continuation %+v", next)
+		}
+		var restored store.SessionLabelResult
+		cli(&restored, "session", "label", "restore", archive.Labels[0].ID)
+		path := "/api/session-labels?archived=true&limit=1&cursor=" + url.QueryEscape(cursor)
+		for _, request := range []func(context.Context, string, string, any, any) error{h.HTTPJSON, h.UDSJSON} {
+			err := request(ctx, http.MethodGet, path, nil, nil)
+			if err == nil || !strings.Contains(err.Error(), " status 400: ") ||
+				!strings.Contains(err.Error(), listcursor.ErrInvalid.Error()) {
+				t.Fatalf("expired archive continuation: %v", err)
+			}
+			err = request(
+				ctx,
+				http.MethodPost,
+				"/api/tools/compozy__session_label_catalog/invoke",
+				map[string]any{"input": input},
+				nil,
+			)
+			if err == nil || !strings.Contains(err.Error(), " status 400: ") ||
+				!strings.Contains(
+					err.Error(),
+					"tool_invalid_input",
+				) || !strings.Contains(err.Error(), listcursor.ErrInvalid.Error()) {
+				t.Fatalf("expired native archive continuation: %v", err)
+			}
 		}
 	})
 }

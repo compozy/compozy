@@ -5002,6 +5002,14 @@ func TestSessionLabelReplacement(t *testing.T) {
 		if err != nil || page.Total != 1 || page.Labels.Members[child.ID].RootID != owner.SessionID {
 			t.Fatalf("carried child %+v %v", page, err)
 		}
+		broad, err := h.manager.ListPage(ctx, ListQuery{
+			WorkspaceID: h.workspaceID, ReadScope: store.ReadScope{ProfileID: owner.ProfileID},
+			Labels: store.LabelQuery{View: "threads"}, Limit: 1,
+		})
+		if err != nil || broad.Total != 1 || broad.Labels.Members[child.ID].RootID != owner.SessionID ||
+			broad.Labels.Members[owner.SessionID].Revision != page.Labels.Members[owner.SessionID].Revision {
+			t.Fatalf("all-thread replacement projection %+v %v", broad, err)
+		}
 		updated, err := h.manager.ChangeRootLabels(
 			ctx,
 			owner,

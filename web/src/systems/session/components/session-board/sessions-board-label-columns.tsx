@@ -11,6 +11,7 @@ import { getSessionDisplayTitle } from "../../lib/session-display-title";
 import { formatSharedGroupTitle } from "../../lib/session-labels-model";
 import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
+import type { SessionListSort } from "../../lib/session-list-preferences";
 import type { SessionListFilters } from "../../types";
 import { SessionLabelRemoteCreateDialog } from "../session-labels/session-label-remote-create-dialog";
 import { BoardLabelColumnPane } from "./sessions-board-label-column-pane";
@@ -28,6 +29,8 @@ export interface SessionsBoardLabelColumnsProps {
   onLabelViewChange: (next: SessionLabelViewState) => void;
   onToggleFold: (foldKey: string, defaultCollapsed?: boolean) => void;
   baseFilters?: SessionListFilters;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+  boardSort?: SessionListSort;
   currentSessionId?: string | null;
   workspaceNameOf: (session: SessionBoardPayload) => string | null;
   onOpen: (session: SessionBoardPayload) => void;
@@ -52,6 +55,8 @@ export function SessionsBoardLabelColumns({
   onLabelViewChange,
   onToggleFold,
   baseFilters = EMPTY_FILTERS,
+  matchedWorkspaceIdsByComputer,
+  boardSort = "last_activity",
   currentSessionId = null,
   workspaceNameOf,
   onOpen,
@@ -68,6 +73,7 @@ export function SessionsBoardLabelColumns({
     labelView,
     labelSources,
     baseFilters,
+    matchedWorkspaceIdsByComputer,
     offline,
     canOperate,
   });
@@ -94,7 +100,45 @@ export function SessionsBoardLabelColumns({
     );
   }
 
+  const failedNames = [
+    ...new Set([
+      ...model.sourceStatus.errorSources.map(src => src.computerName),
+      ...model.headFailedSources.map(src => src.computerName),
+    ]),
+  ];
+  const deniedNames = [
+    ...new Set([
+      ...model.sourceStatus.forbiddenSources.map(src => src.computerName),
+      ...model.headDeniedSources.map(src => src.computerName),
+    ]),
+  ];
+  const unsupportedNames = [
+    ...new Set(model.sourceStatus.unsupportedSources.map(src => src.computerName)),
+  ];
+  const offlineNames = [...new Set(model.sourceStatus.offlineSources.map(src => src.computerName))];
+
   if (!model.facet || !model.facet.group) {
+    if ((failedNames.length > 0 || deniedNames.length > 0) && !labelSources.isLoading) {
+      return (
+        <div className="flex flex-col gap-2 p-4">
+          {failedNames.length > 0 ? (
+            <Alert role="alert" variant="destructive" data-testid="board-label-source-error">
+              <AlertDescription>
+                Couldn’t load session labels from {failedNames.join(", ")}.
+              </AlertDescription>
+              <Button size="xs" variant="secondary" onClick={model.retryFailedSources}>
+                Retry
+              </Button>
+            </Alert>
+          ) : null}
+          {deniedNames.length > 0 ? (
+            <Alert role="status" data-testid="board-label-source-denied">
+              <AlertDescription>Access denied for {deniedNames.join(", ")}.</AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+      );
+    }
     return (
       <div className="flex items-center gap-2 p-6 text-small-body text-subtle" role="status">
         <Spinner className="size-4" />
@@ -112,6 +156,48 @@ export function SessionsBoardLabelColumns({
       data-testid={`sessions-board-label-columns-${model.facet.group.name_key}`}
       aria-label={`Sessions by ${groupTitle}`}
     >
+      {failedNames.length > 0 ? (
+        <div
+          role="alert"
+          data-testid="board-label-source-error"
+          className="mx-4 flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive-tint px-3 py-1.5 text-eyebrow text-destructive"
+        >
+          <span>Not counted — couldn’t load labels from {failedNames.join(", ")}.</span>
+          <Button size="xs" variant="secondary" onClick={model.retryFailedSources}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      {deniedNames.length > 0 ? (
+        <div
+          role="status"
+          data-testid="board-label-source-denied"
+          className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-fg-2"
+        >
+          Access denied — not counted: {deniedNames.join(", ")}.
+        </div>
+      ) : null}
+
+      {unsupportedNames.length > 0 ? (
+        <div
+          role="status"
+          data-testid="board-label-source-unsupported"
+          className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-fg-2"
+        >
+          Not counted — {unsupportedNames.join(", ")} doesn’t support session labels yet.
+        </div>
+      ) : null}
+
+      {offlineNames.length > 0 ? (
+        <div
+          role="status"
+          data-testid="board-label-source-offline"
+          className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-subtle"
+        >
+          Offline cached view — not counted: {offlineNames.join(", ")}.
+        </div>
+      ) : null}
       {model.boardNotice ? (
         <div
           role={model.boardNotice.tone === "error" ? "alert" : "status"}
@@ -156,6 +242,10 @@ export function SessionsBoardLabelColumns({
               labelView={labelView}
               labelSources={labelSources}
               baseFilters={baseFilters}
+              matchedWorkspaceIdsByComputer={matchedWorkspaceIdsByComputer}
+              headStatusBySource={model.headStatusBySource}
+              boardSort={boardSort}
+              together={together}
               currentSessionId={currentSessionId}
               workspaceNameOf={workspaceNameOf}
               onOpen={onOpen}

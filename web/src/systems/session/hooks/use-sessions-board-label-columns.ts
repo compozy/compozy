@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useIsFetching, useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -13,41 +13,38 @@ import {
   type BoardLabelDropPlan,
   type SessionBoardLabelColumnIdentity,
 } from "../lib/session-board-label-columns";
+import {
+  boardSourceStatusSummary,
+  buildBoardLabelHeadSpecs,
+  emptyBoardOwnerUiState,
+  evaluateBoardLabelHeadQueries,
+  focusMovedBoardLabelTarget,
+  reconcileRemoteCreateRetry,
+  resolveBoardLabelFacet,
+  resolveBoardSourceBucketId,
+  resolveBoardTargetBucketId,
+  type BoardOwnerUiState,
+  type RemoteCreatePendingState,
+} from "../lib/session-board-label-query";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
-import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
-import {
-  buildSharedLabelFacets,
-  findFacetByGroupRef,
-  sourceCatalogKey,
-} from "../lib/session-labels-model";
-import { compileLabelReadForSource } from "../lib/session-labels-query-model";
-import type {
-  SessionLabelBucket,
-  SessionLabelSourceCatalog,
-  SessionLabelViewState,
-} from "../lib/session-labels-types";
+import { sourceCatalogKey } from "../lib/session-labels-model";
+import type { SessionLabelSourceCatalog, SessionLabelViewState } from "../lib/session-labels-types";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../types";
 
-export interface RemoteCreatePendingState {
-  card: SessionPayload;
-  plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
-  createdLabelId?: string;
-  createdCatalogRevision?: string;
-  error?: string;
-}
+export type { RemoteCreatePendingState };
 
 export interface UseSessionsBoardLabelColumnsInput {
   scope: DataScope | null;
   lens: ProfileScopeParams;
   computerId?: ComputerId;
   bandComputerId?: ComputerId;
-  /** True in All computers + Together mode so every linked computer's catalogs merge into one row of columns. */
   together?: boolean;
   labelView: SessionLabelViewState;
   labelSources: SessionLabelSourcesModel;
   baseFilters: SessionListFilters;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
   offline: boolean;
   canOperate: boolean;
 }
@@ -61,148 +58,121 @@ export function useSessionsBoardLabelColumns({
   labelView,
   labelSources,
   baseFilters,
+  matchedWorkspaceIdsByComputer,
   offline,
   canOperate,
 }: UseSessionsBoardLabelColumnsInput) {
   const groupRef = labelView.columnGroup;
   const queryClient = useQueryClient();
   const mutations = useSessionRootLabelsMutation();
-  const [draggingCard, setDraggingCard] = useState<SessionPayload | null>(null);
-  const [hoverColumnKey, setHoverColumnKey] = useState<string | null>(null);
-  const [pendingCardId, setPendingCardId] = useState<string | null>(null);
-  const [focusMoveCardId, setFocusMoveCardId] = useState<string | null>(null);
-  const [successFocus, setSuccessFocus] = useState<{
-    cardId: string;
-    targetBucketId: string | null;
-    sourceBucketId: string | null;
-  } | null>(null);
-  const [boardNotice, setBoardNotice] = useState<{ tone: "error" | "status"; text: string } | null>(
-    null
-  );
-  const [remoteCreate, setRemoteCreate] = useState<RemoteCreatePendingState | null>(null);
-
   const normalizedComputer = normalizeComputerId(computerId);
   const profileId =
     "profile" in lens && lens.profile ? lens.profile : (groupRef?.profileId ?? "default");
   const sk = sourceCatalogKey(normalizedComputer, profileId);
-  const ownerEpochRef = useRef(0);
-  const prevOwnerKeyRef = useRef(sk);
-  if (prevOwnerKeyRef.current !== sk) {
-    prevOwnerKeyRef.current = sk;
-    ownerEpochRef.current += 1;
-  }
 
-  useEffect(() => {
-    setDraggingCard(null);
-    setHoverColumnKey(null);
-    setPendingCardId(null);
-    setFocusMoveCardId(null);
-    setSuccessFocus(null);
-    setRemoteCreate(null);
-    setBoardNotice(null);
+  const [rawUi, setRawUi] = useState<BoardOwnerUiState>(() => emptyBoardOwnerUiState(sk));
+  const ui = rawUi.ownerKey === sk ? rawUi : emptyBoardOwnerUiState(sk);
+  const updateUi = (
+    patch: Partial<BoardOwnerUiState> | ((prev: BoardOwnerUiState) => BoardOwnerUiState)
+  ) => {
+    setRawUi(prev => {
+      const base = prev.ownerKey === sk ? prev : emptyBoardOwnerUiState(sk);
+      return typeof patch === "function" ? patch(base) : { ...base, ...patch };
+    });
+  };
+  const setDraggingCard = (draggingCard: SessionPayload | null) => updateUi({ draggingCard });
+  const setHoverColumnKey = (next: string | null | ((prev: string | null) => string | null)) =>
+    updateUi(prev => ({
+      ...prev,
+      hoverColumnKey: typeof next === "function" ? next(prev.hoverColumnKey) : next,
+    }));
+  const setBoardNotice = (boardNotice: { tone: "error" | "status"; text: string } | null) =>
+    updateUi({ boardNotice });
+  const setRemoteCreate = (
+    next:
+      | RemoteCreatePendingState
+      | null
+      | ((prev: RemoteCreatePendingState | null) => RemoteCreatePendingState | null)
+  ) =>
+    updateUi(prev => ({
+      ...prev,
+      remoteCreate: typeof next === "function" ? next(prev.remoteCreate) : next,
+    }));
+
+  const pendingFocusFetches = useIsFetching({
+    queryKey: ui.successFocus
+      ? sessionKeys.forComputer(ui.successFocus.cardComputer).lists()
+      : ["__board-focus-idle__"],
+  });
+
+  const ownerEpochRef = useRef(0);
+  const focusSeqRef = useRef(0);
+  const handledMoveFocusRef = useRef(0);
+  const handledSuccessFocusRef = useRef(0);
+
+  useLayoutEffect(() => {
+    ownerEpochRef.current += 1;
   }, [sk]);
 
   useEffect(() => {
-    if (!focusMoveCardId || pendingCardId !== null) return;
-    const targetId = focusMoveCardId;
-    setFocusMoveCardId(null);
+    const target = ui.focusMoveCard;
+    if (!target || ui.pendingCardId !== null) return;
+    if (handledMoveFocusRef.current === target.seq) return;
+    handledMoveFocusRef.current = target.seq;
     const button = document.querySelector<HTMLElement>(
-      `[data-testid="board-label-card-move-${targetId}"]`
+      `[data-testid="board-label-card-move-${target.cardId}"]`
     );
     button?.focus();
-  }, [focusMoveCardId, pendingCardId]);
+  }, [ui.focusMoveCard, ui.pendingCardId]);
 
   useEffect(() => {
-    if (!successFocus || pendingCardId !== null) return;
-    const { cardId, targetBucketId, sourceBucketId } = successFocus;
-    setSuccessFocus(null);
-    const bandRoot = bandComputerId
-      ? document.querySelector(`[data-testid="sessions-board-label-band-${bandComputerId}"]`)
-      : document;
-    const root = bandRoot ?? document;
-    const destCol = root.querySelector(
-      `[data-testid="board-label-column-${targetBucketId ?? "none"}"]`
-    );
-    const movedTarget =
-      destCol?.querySelector<HTMLElement>(`[data-testid="board-label-card-move-${cardId}"]`) ??
-      destCol?.querySelector<HTMLElement>(`[data-testid="session-board-card-${cardId}"]`);
-    if (movedTarget) {
-      movedTarget.focus();
-      return;
-    }
-    const sourceHeading =
-      root.querySelector<HTMLElement>(
-        `[data-testid="board-label-column-heading-${sourceBucketId ?? "none"}"]`
-      ) ??
-      root.querySelector<HTMLElement>(
-        `[data-testid="board-label-column-${sourceBucketId ?? "none"}"] header button`
-      );
-    sourceHeading?.focus();
-  }, [bandComputerId, pendingCardId, successFocus]);
+    const target = ui.successFocus;
+    if (!target || ui.pendingCardId !== null || pendingFocusFetches > 0) return;
+    if (handledSuccessFocusRef.current === target.seq) return;
+    const listKey = sessionKeys.forComputer(target.cardComputer).lists();
+    if (queryClient.isFetching({ queryKey: listKey }) > 0) return;
+    handledSuccessFocusRef.current = target.seq;
+    focusMovedBoardLabelTarget({ ...target, bandComputerId });
+  }, [bandComputerId, pendingFocusFetches, queryClient, ui.pendingCardId, ui.successFocus]);
 
   useEffect(() => {
-    if (!draggingCard) return;
+    if (!ui.draggingCard) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        setDraggingCard(null);
-        setHoverColumnKey(null);
+        setRawUi(prev =>
+          prev.ownerKey === sk ? { ...prev, draggingCard: null, hoverColumnKey: null } : prev
+        );
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [draggingCard]);
+  }, [sk, ui.draggingCard]);
   const sourceCatalog = labelSources.bySourceKey.get(sk);
   const activeSources: readonly SessionLabelSourceCatalog[] = together
     ? labelSources.sources.filter(src => src.status === "ok" || src.status === "offline")
     : sourceCatalog
       ? [sourceCatalog]
       : [];
-  const sharedFacet = groupRef ? findFacetByGroupRef(labelSources.facets, groupRef) : undefined;
-  const ownerOnlyFacet =
-    !together && bandComputerId !== undefined && sourceCatalog
-      ? (() => {
-          const ownGroupId = sharedFacet?.bySource.get(sk)?.group?.id ?? null;
-          const ownFacets = buildSharedLabelFacets([sourceCatalog]);
-          return (
-            (ownGroupId
-              ? ownFacets.find(candidate => candidate.group?.id === ownGroupId)
-              : undefined) ?? findFacetByGroupRef(ownFacets, groupRef)
-          );
-        })()
-      : undefined;
-  const facet = ownerOnlyFacet ?? sharedFacet;
+  const facet = resolveBoardLabelFacet({
+    groupRef,
+    facets: labelSources.facets,
+    together,
+    bandComputerId,
+    sourceCatalog,
+    sk,
+  });
 
-  const headSpecs = activeSources.map(src => {
-    const compiled = compileLabelReadForSource({
-      view: labelView,
-      facets: labelSources.facets,
-      source: src,
-      mode: "board",
-      useCommonSortOrder: false,
-    });
-    const headScope: DataScope | null =
-      src.computerId === LOCAL_COMPUTER_ID
-        ? scope
-        : scope?.kind === "user"
-          ? scope
-          : { kind: "all" };
-    const headFilters: SessionListFilters = sessionCatalogScopedFilters(
-      headScope,
-      { ...baseFilters, ...compiled.params, limit: 1, label_view: "threads" },
-      { profile: src.profileId }
-    );
-    return {
-      src,
-      sk: sourceCatalogKey(src.computerId, src.profileId),
-      filters: headFilters,
-      enabled:
-        Boolean(groupRef && facet) &&
-        src.status === "ok" &&
-        !compiled.blockedByCatalog &&
-        !compiled.impossible &&
-        scope !== null,
-    };
+  const headSpecs = buildBoardLabelHeadSpecs({
+    activeSources,
+    labelView,
+    facets: labelSources.facets,
+    useCommonSort: together && activeSources.length > 1,
+    scope,
+    matchedWorkspaceIdsByComputer,
+    baseFilters,
+    groupRef,
+    facet,
   });
   const headQueries = useQueries({
     queries: headSpecs.map(spec => ({
@@ -211,25 +181,66 @@ export function useSessionsBoardLabelColumns({
     })),
   });
 
-  const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
-  headSpecs.forEach((spec, index) => {
-    const buckets = headQueries[index]?.data?.label_buckets;
-    if (buckets) sourceBuckets.set(spec.sk, buckets);
-  });
+  const {
+    sourceBuckets,
+    missingAxisTotals,
+    headStatusBySource,
+    headFailedSources,
+    headDeniedSources,
+  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries);
   const columns =
-    groupRef && facet ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets }) : [];
+    groupRef && facet
+      ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets, missingAxisTotals })
+      : [];
 
-  const resolveSourceBucketId = (card: SessionPayload, cardComputer: ComputerId): string | null => {
-    const cardSk = sourceCatalogKey(cardComputer, card.profile_name || profileId);
-    const localGroupId = facet?.bySource.get(cardSk)?.group?.id ?? null;
-    const currentInGroup = localGroupId
-      ? (card.session_labels ?? []).find(label => label.group_id === localGroupId)
-      : undefined;
-    if (!currentInGroup) return null;
-    const matchedCol = columns.find(
-      col => col.bucketId !== null && col.sourceLabelId.get(cardSk) === currentInGroup.id
-    );
-    return matchedCol?.bucketId ?? currentInGroup.id;
+  const sourceStatus = boardSourceStatusSummary(
+    labelSources.sources,
+    together ? undefined : (bandComputerId ?? normalizedComputer)
+  );
+  const retryFailedSources = () => {
+    const retryCatalog = (
+      labelSources as SessionLabelSourcesModel & { retrySource?: (key: string) => void }
+    ).retrySource;
+    for (const src of sourceStatus.errorSources) {
+      const key = sourceCatalogKey(src.computerId, src.profileId);
+      retryCatalog?.(key);
+      void queryClient.refetchQueries({
+        queryKey: sessionKeys.forComputer(src.computerId).labelCatalogForProfile(src.profileId),
+      });
+    }
+    headSpecs.forEach((spec, index) => {
+      const status = headStatusBySource.get(spec.sk);
+      if (spec.enabled && status?.error && !status.denied) void headQueries[index]?.refetch();
+    });
+  };
+
+  const refetchComputer = async (targetComputer: ComputerId, includeCatalogs = false) => {
+    if (includeCatalogs) {
+      await queryClient.refetchQueries({
+        queryKey: sessionKeys.forComputer(targetComputer).labelCatalogs(),
+      });
+    }
+    await queryClient.refetchQueries({
+      queryKey: sessionKeys.forComputer(targetComputer).lists(),
+    });
+  };
+
+  const completeMoveSuccess = (
+    text: string,
+    focus: {
+      cardId: string;
+      cardComputer: ComputerId;
+      targetBucketId: string | null;
+      sourceBucketId: string | null;
+    },
+    clearRemoteCreate = false
+  ) => {
+    focusSeqRef.current += 1;
+    updateUi({
+      ...(clearRemoteCreate ? { remoteCreate: null } : {}),
+      boardNotice: { tone: "status", text },
+      successFocus: { seq: focusSeqRef.current, ...focus },
+    });
   };
 
   const executeTransition = async (
@@ -243,26 +254,32 @@ export function useSessionsBoardLabelColumns({
       return;
     }
     if (plan.kind === "remote_create") {
-      setRemoteCreate({ card, plan });
+      setRemoteCreate({
+        card,
+        rootId: card.id,
+        workspaceId: card.workspace_id ?? "",
+        plan,
+      });
       return;
     }
     const capturedEpoch = ownerEpochRef.current;
     const cardComputer = sessionComputerOf(card, normalizedComputer);
-    const sourceBucketId = resolveSourceBucketId(card, cardComputer);
-    const targetBucketId =
-      targetColumn !== undefined
-        ? targetColumn.bucketId
-        : plan.kind === "clear"
-          ? null
-          : (columns.find(
-              col =>
-                col.bucketId !== null &&
-                col.sourceLabelId.get(
-                  sourceCatalogKey(cardComputer, card.profile_name || profileId)
-                ) === plan.labelId
-            )?.bucketId ?? plan.labelId);
-    setPendingCardId(card.id);
-    setBoardNotice(null);
+    const sourceBucketId = resolveBoardSourceBucketId({
+      card,
+      cardComputer,
+      fallbackProfileId: profileId,
+      facet,
+      columns,
+    });
+    const targetBucketId = resolveBoardTargetBucketId({
+      card,
+      cardComputer,
+      fallbackProfileId: profileId,
+      plan,
+      columns,
+      targetColumn,
+    });
+    updateUi({ pendingCardId: card.id, boardNotice: null });
     try {
       await mutations.patchRoot(
         {
@@ -284,87 +301,101 @@ export function useSessionsBoardLabelColumns({
         cardComputer
       );
       if (ownerEpochRef.current !== capturedEpoch) return;
-      await queryClient.refetchQueries({
-        queryKey: sessionKeys.forComputer(cardComputer).lists(),
-      });
+      await refetchComputer(cardComputer);
       if (ownerEpochRef.current !== capturedEpoch) return;
-      setBoardNotice({ tone: "status", text: `${plan.preview}.` });
-      setSuccessFocus({ cardId: card.id, targetBucketId, sourceBucketId });
+      completeMoveSuccess(`${plan.preview}.`, {
+        cardId: card.id,
+        cardComputer,
+        targetBucketId,
+        sourceBucketId,
+      });
     } catch (err) {
       if (ownerEpochRef.current !== capturedEpoch) return;
       const message = err instanceof Error ? err.message : "Couldn't move session.";
-      setBoardNotice({ tone: "error", text: message });
+      focusSeqRef.current += 1;
+      updateUi({
+        boardNotice: { tone: "error", text: message },
+        focusMoveCard: { seq: focusSeqRef.current, cardId: card.id },
+      });
       void queryClient.invalidateQueries({
         queryKey: sessionKeys.forComputer(cardComputer).lists(),
       });
-      setFocusMoveCardId(card.id);
     } finally {
       if (ownerEpochRef.current === capturedEpoch) {
-        setPendingCardId(null);
+        updateUi({ pendingCardId: null });
       }
     }
   };
 
   const handleConfirmRemoteCreate = async () => {
-    if (!remoteCreate) return;
+    if (!ui.remoteCreate) return;
     const capturedEpoch = ownerEpochRef.current;
-    const { card, plan, createdLabelId, createdCatalogRevision } = remoteCreate;
-    const sourceBucketId = resolveSourceBucketId(card, plan.computerId);
+    const { card, rootId, workspaceId, plan, createdLabelId, createdCatalogRevision } =
+      ui.remoteCreate;
+    if (card.id !== rootId || (card.workspace_id ?? "") !== workspaceId) {
+      setRemoteCreate(prev =>
+        prev ? { ...prev, error: "Target session changed. Cancel and try again." } : null
+      );
+      return;
+    }
+    const sourceBucketId = resolveBoardSourceBucketId({
+      card,
+      cardComputer: plan.computerId,
+      fallbackProfileId: profileId,
+      facet,
+      columns,
+    });
     const targetBucketId =
       columns.find(col => col.bucketId !== null && col.label === plan.proposedName)?.bucketId ??
       null;
-    setPendingCardId(card.id);
+    updateUi({ pendingCardId: card.id });
 
     if (createdLabelId && createdCatalogRevision) {
       try {
+        const reconciled = await reconcileRemoteCreateRetry({
+          workspaceId,
+          sessionId: rootId,
+          computerId: plan.computerId,
+          computerName: plan.computerName,
+          profileId: plan.profileId,
+          groupId: plan.groupId,
+          proposedName: plan.proposedName,
+          createdLabelId,
+        });
+        if (ownerEpochRef.current !== capturedEpoch) return;
+        if (!reconciled.ok) {
+          setRemoteCreate(prev => (prev ? { ...prev, error: reconciled.error } : null));
+          return;
+        }
         await mutations.patchRoot(
+          { workspaceId, sessionId: rootId, profile: plan.profileId },
           {
-            workspaceId: card.workspace_id ?? "",
-            sessionId: card.id,
-            profile: plan.profileId,
-          },
-          {
-            expected_revision: card.label_revision ?? "r0",
-            catalog_revision: createdCatalogRevision,
-            add: [createdLabelId],
+            expected_revision: reconciled.expectedRootRevision,
+            catalog_revision: reconciled.expectedCatalogRevision,
+            add: [reconciled.labelId],
           },
           plan.computerId
         );
         if (ownerEpochRef.current !== capturedEpoch) return;
-        await queryClient.refetchQueries({
-          queryKey: sessionKeys.forComputer(plan.computerId).lists(),
-        });
+        await refetchComputer(plan.computerId, true);
         if (ownerEpochRef.current !== capturedEpoch) return;
-        setRemoteCreate(null);
-        setBoardNotice({
-          tone: "status",
-          text: `Moved to ${plan.proposedName} on ${plan.computerName}.`,
-        });
-        setSuccessFocus({ cardId: card.id, targetBucketId, sourceBucketId });
+        completeMoveSuccess(
+          `Moved to ${plan.proposedName} on ${plan.computerName}.`,
+          { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
+          true
+        );
       } catch (err) {
         if (ownerEpochRef.current !== capturedEpoch) return;
-        setRemoteCreate(prev =>
-          prev
-            ? {
-                ...prev,
-                error: err instanceof Error ? err.message : "Assignment failed. Try again.",
-              }
-            : null
-        );
+        const msg = err instanceof Error ? err.message : "Assignment failed. Try again.";
+        setRemoteCreate(prev => (prev ? { ...prev, error: msg } : null));
       } finally {
-        if (ownerEpochRef.current === capturedEpoch) {
-          setPendingCardId(null);
-        }
+        if (ownerEpochRef.current === capturedEpoch) updateUi({ pendingCardId: null });
       }
       return;
     }
 
     const result = await mutations.createAndApply({
-      scope: {
-        workspaceId: card.workspace_id ?? "",
-        sessionId: card.id,
-        profile: plan.profileId,
-      },
+      scope: { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile: plan.profileId },
       computerId: plan.computerId,
       expectedCatalogRevision: plan.catalogRevision,
       expectedRootRevision: card.label_revision ?? "r0",
@@ -374,15 +405,10 @@ export function useSessionsBoardLabelColumns({
     });
     if (ownerEpochRef.current !== capturedEpoch) return;
     if (!result.createError && !result.applyError) {
-      await queryClient.refetchQueries({
-        queryKey: sessionKeys.forComputer(plan.computerId).labelCatalogs(),
-      });
-      await queryClient.refetchQueries({
-        queryKey: sessionKeys.forComputer(plan.computerId).lists(),
-      });
+      await refetchComputer(plan.computerId, true);
     }
     if (ownerEpochRef.current !== capturedEpoch) return;
-    setPendingCardId(null);
+    updateUi({ pendingCardId: null });
 
     if (result.createError) {
       setRemoteCreate(prev => (prev ? { ...prev, error: result.createError!.message } : null));
@@ -401,12 +427,11 @@ export function useSessionsBoardLabelColumns({
       );
       return;
     }
-    setRemoteCreate(null);
-    setBoardNotice({
-      tone: "status",
-      text: `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
-    });
-    setSuccessFocus({ cardId: card.id, targetBucketId, sourceBucketId });
+    completeMoveSuccess(
+      `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
+      { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
+      true
+    );
   };
 
   const planFor = (
@@ -438,14 +463,19 @@ export function useSessionsBoardLabelColumns({
     activeSources,
     facet,
     columns,
-    draggingCard,
+    headStatusBySource,
+    headFailedSources,
+    headDeniedSources,
+    sourceStatus,
+    retryFailedSources,
+    draggingCard: ui.draggingCard,
     setDraggingCard,
-    hoverColumnKey,
+    hoverColumnKey: ui.hoverColumnKey,
     setHoverColumnKey,
-    pendingCardId,
-    boardNotice,
+    pendingCardId: ui.pendingCardId,
+    boardNotice: ui.boardNotice,
     setBoardNotice,
-    remoteCreate,
+    remoteCreate: ui.remoteCreate,
     setRemoteCreate,
     planFor,
     executeTransition,
