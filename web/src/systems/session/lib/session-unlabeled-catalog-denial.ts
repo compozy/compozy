@@ -43,13 +43,40 @@ interface CatalogListKeyInfo {
   filters: SessionListFilters;
 }
 
+function isSessionsListQueryKey(queryKey: readonly unknown[]): boolean {
+  return (
+    queryKey.length === 6 &&
+    typeof queryKey[4] === "string" &&
+    queryKey[5] !== null &&
+    typeof queryKey[5] === "object" &&
+    !Array.isArray(queryKey[5])
+  );
+}
+
 function classifyCatalogListKey(queryKey: readonly unknown[]): CatalogListKeyInfo | null {
   if (
-    queryKey.length < 7 ||
+    queryKey.length < 6 ||
     queryKey[0] !== "computer" ||
     typeof queryKey[1] !== "string" ||
     queryKey[2] !== "sessions" ||
     queryKey[3] !== "list" ||
+    typeof queryKey[4] !== "string"
+  ) {
+    return null;
+  }
+  if (isSessionsListQueryKey(queryKey)) {
+    const typedFilters = queryKey[5] as SessionListFilters;
+    return {
+      computerId: normalizeComputerId(queryKey[1]),
+      isHead: true,
+      isLabeled: isLabeledCatalogQuery(typedFilters),
+      isMultiPage: false,
+      isFacets: false,
+      filters: typedFilters,
+    };
+  }
+  if (
+    queryKey.length < 7 ||
     (queryKey[5] !== "page" && queryKey[5] !== "board" && queryKey[5] !== "facets")
   ) {
     return null;
@@ -102,8 +129,8 @@ function purgeUnlabeledQuery(
  * List and Kanban (`_spec.md:225`, `_uiux.md:80`, `#538`/`#539`).
  *
  * - An unlabeled 403 or any link-wide 403 (`remote_scope_denied`, `device_revoked`, etc.) on
- *   either labeled or unlabeled pages immediately purges every cached `page`/`board` list query
- *   for that computer and keeps the source denied without Retry until a genuine post-403
+ *   either labeled or unlabeled pages immediately purges every cached `page`/`board`/`facets`/`list`
+ *   query for that computer and keeps the source denied without Retry until a genuine post-403
  *   authorized head 200 settles on either family.
  * - Label-specific `session_label_forbidden` errors stay isolated in `LabeledCatalogGateStore`.
  * - Tracks a monotonic denial epoch per computer across both families so pre-403 in-flight 200s
@@ -246,7 +273,8 @@ export class UnlabeledCatalogDenialStore {
     if (sourceQueryHash) siblingFacets.delete(sourceQueryHash);
     for (const query of this.queryClient.getQueryCache().findAll({ queryKey: listPrefix })) {
       const kind = query.queryKey[5];
-      if (kind !== "page" && kind !== "board" && kind !== "facets") continue;
+      const isListObject = isSessionsListQueryKey(query.queryKey);
+      if (kind !== "page" && kind !== "board" && kind !== "facets" && !isListObject) continue;
       if (kind === "facets" && query.queryHash !== sourceQueryHash) {
         siblingFacets.add(query.queryHash);
       }
