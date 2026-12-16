@@ -6,9 +6,15 @@ import {
 } from "@/lib/api-client";
 
 import {
+  expectedActiveGroupLabelIds,
+  isValidLabelBucketsContract,
   isValidSessionCatalogPageLabelContract,
+  isValidSourceGroupedBuckets,
+  validateLabelBucketsContract,
   validateSessionCatalogPageLabelContract,
   validateSessionFacetsLabelContract,
+  validateSourceGroupedBuckets,
+  type LabelBucketsValidationOptions,
   type LabelProjectionFailure,
 } from "../lib/session-catalog-label-contract";
 import { normalizeSessionListFilters } from "../lib/session-list-query";
@@ -16,9 +22,15 @@ import type { SessionCatalogPageResponse, SessionsQuery, SessionsResponse } from
 import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
 
 export {
+  expectedActiveGroupLabelIds,
+  isValidLabelBucketsContract,
   isValidSessionCatalogPageLabelContract,
+  isValidSourceGroupedBuckets,
+  validateLabelBucketsContract,
   validateSessionCatalogPageLabelContract,
   validateSessionFacetsLabelContract,
+  validateSourceGroupedBuckets,
+  type LabelBucketsValidationOptions,
   type LabelProjectionFailure,
 };
 

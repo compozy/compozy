@@ -5,6 +5,7 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { SessionPayload } from "../../types";
 import {
+  evaluateBoardLabelHeadQueries,
   isHeadConfirmedZeroBucket,
   isValidBoardLabelProjectionPage,
   mergeBoardOrderedEntries,
@@ -103,7 +104,10 @@ describe("session-board-label-query", () => {
       ancestors: [validContextualRoot],
       page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
       label_catalog_revision: "c2",
-      label_buckets: [{ label_id: "l-web", total: 1 }],
+      label_buckets: [
+        { label_id: "l-web", total: 1 },
+        { label_id: null, total: 0 },
+      ],
     };
 
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResp(validPayload));
@@ -364,6 +368,22 @@ describe("session-board-label-query", () => {
         false
       )
     ).toBe(false);
+    // Absent bucket ID or absent null entry is NEVER a confirmed zero; only explicit total: 0 or confirmedEmpty suppresses reads.
+    expect(
+      isHeadConfirmedZeroBucket(
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "l-urgent", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+        },
+        "l-empty",
+        false
+      )
+    ).toBe(false);
     expect(
       isHeadConfirmedZeroBucket(
         {
@@ -371,6 +391,50 @@ describe("session-board-label-query", () => {
           error: false,
           missingAxis: false,
           buckets: [{ label_id: "l-urgent", total: 1 }],
+        },
+        null,
+        true
+      )
+    ).toBe(false);
+    expect(
+      isHeadConfirmedZeroBucket(
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "l-urgent", total: 1 },
+            { label_id: "l-empty", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+        },
+        "l-empty",
+        false
+      )
+    ).toBe(true);
+    expect(
+      isHeadConfirmedZeroBucket(
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "l-urgent", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+        },
+        null,
+        true
+      )
+    ).toBe(true);
+    expect(
+      isHeadConfirmedZeroBucket(
+        {
+          settled: true,
+          error: false,
+          confirmedEmpty: true,
+          missingAxis: false,
+          buckets: [],
         },
         "l-empty",
         false
@@ -389,6 +453,199 @@ describe("session-board-label-query", () => {
         null,
         true
       )
+    ).toBe(true);
+  });
+
+  it("Should reject incomplete board head label_buckets (omitted active ID, missing null, duplicates, unsafe totals) while keeping explicit-zero optimization and archived/missing-axis support", () => {
+    const prioCatalog: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "Default",
+      revision: "c5",
+      status: "ok",
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-low",
+          group_id: "lg-prio",
+          name: "Low",
+          name_key: "low",
+          color: "#3B82F6",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+    const sk = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const headSpec = {
+      src: prioCatalog,
+      sk,
+      compiled: {
+        impossible: false,
+        blockedByCatalog: false,
+        params: {
+          include_labels: true,
+          label_catalog_revision: "c5",
+          label_view: "threads" as const,
+          label_group_by: "lg-prio",
+        },
+        sourceGroupId: "lg-prio",
+        missingGroupingAxis: false,
+        sourceSortGroupId: null,
+      },
+      emptyRemoteMatch: false,
+      enabled: true,
+    };
+
+    // 1. Omitted active ID (Priority has High + Low, peer returns only Low=1 + null=0) -> unavailable!
+    const omittedActive = evaluateBoardLabelHeadQueries(
+      [headSpec],
+      [
+        {
+          isLoading: false,
+          isError: false,
+          data: {
+            sessions: [],
+            label_catalog_revision: "c5",
+            label_buckets: [
+              { label_id: "ll-low", total: 1 },
+              { label_id: null, total: 0 },
+            ],
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
+          },
+        },
+      ]
+    );
+    expect(omittedActive.headFailedSources).toEqual([prioCatalog]);
+    expect(omittedActive.sourceBuckets.has(sk)).toBe(false);
+    expect(
+      isHeadConfirmedZeroBucket(omittedActive.headStatusBySource.get(sk), "ll-high", false)
+    ).toBe(false);
+
+    // 2. Missing explicit null bucket -> unavailable!
+    const missingNull = evaluateBoardLabelHeadQueries(
+      [headSpec],
+      [
+        {
+          isLoading: false,
+          isError: false,
+          data: {
+            sessions: [],
+            label_catalog_revision: "c5",
+            label_buckets: [
+              { label_id: "ll-high", total: 0 },
+              { label_id: "ll-low", total: 1 },
+            ],
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
+          },
+        },
+      ]
+    );
+    expect(missingNull.headFailedSources).toEqual([prioCatalog]);
+    expect(isHeadConfirmedZeroBucket(missingNull.headStatusBySource.get(sk), null, true)).toBe(
+      false
+    );
+
+    // 3. Complete buckets with explicit total: 0 + legitimate archived bucket + explicit null -> valid!
+    const complete = evaluateBoardLabelHeadQueries(
+      [headSpec],
+      [
+        {
+          isLoading: false,
+          isError: false,
+          data: {
+            sessions: [],
+            label_catalog_revision: "c5",
+            label_buckets: [
+              { label_id: "ll-high", total: 0 },
+              { label_id: "ll-low", total: 1 },
+              {
+                label_id: "ll-arch",
+                total: 2,
+                archived_label: {
+                  id: "ll-arch",
+                  group_id: "lg-prio",
+                  name: "Legacy",
+                  name_key: "legacy",
+                  color: "#6B7280",
+                  position: 2,
+                  archived: true,
+                },
+              },
+              { label_id: null, total: 0 },
+            ],
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
+          },
+        },
+      ]
+    );
+    expect(complete.headFailedSources).toEqual([]);
+    expect(complete.sourceBuckets.get(sk)).toHaveLength(4);
+    expect(isHeadConfirmedZeroBucket(complete.headStatusBySource.get(sk), "ll-high", false)).toBe(
+      true
+    );
+    expect(isHeadConfirmedZeroBucket(complete.headStatusBySource.get(sk), "ll-low", false)).toBe(
+      false
+    );
+    expect(isHeadConfirmedZeroBucket(complete.headStatusBySource.get(sk), null, true)).toBe(true);
+
+    // 4. Missing-axis source preserves page.total semantics without requiring label_buckets.
+    const missingAxisCatalog: SessionLabelSourceCatalog = {
+      ...prioCatalog,
+      computerId: "cmp_plain",
+      groups: [],
+      labels: [],
+    };
+    const skPlain = sourceCatalogKey("cmp_plain", "default");
+    const missingAxisResult = evaluateBoardLabelHeadQueries(
+      [
+        {
+          src: missingAxisCatalog,
+          sk: skPlain,
+          compiled: {
+            impossible: false,
+            blockedByCatalog: false,
+            params: {
+              include_labels: true,
+              label_catalog_revision: "c5",
+              label_view: "threads",
+            },
+            sourceGroupId: null,
+            missingGroupingAxis: true,
+            sourceSortGroupId: null,
+          },
+          emptyRemoteMatch: false,
+          enabled: true,
+        },
+      ],
+      [
+        {
+          isLoading: false,
+          isError: false,
+          data: {
+            sessions: [],
+            label_catalog_revision: "c5",
+            page: { has_more: false, next_cursor: "", limit: 1, total: 0, unit: "thread" },
+          },
+        },
+      ]
+    );
+    expect(missingAxisResult.headFailedSources).toEqual([]);
+    expect(missingAxisResult.missingAxisTotals.get(skPlain)).toBe(0);
+    expect(
+      isHeadConfirmedZeroBucket(missingAxisResult.headStatusBySource.get(skPlain), null, true)
     ).toBe(true);
   });
 
