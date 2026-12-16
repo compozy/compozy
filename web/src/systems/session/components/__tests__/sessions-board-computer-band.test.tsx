@@ -119,4 +119,34 @@ describe("SessionsBoardComputerBandView (T-F13)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
+
+  it("Should render denied computer inline inside its band without Retry and no fabricated count (#546)", () => {
+    const retry = vi.fn();
+    const source = makeSource({
+      key: "cmp_denied",
+      name: "locked-band",
+      read: "denied",
+      detail: "Access denied",
+      count: null,
+      needsYou: 0,
+      canOperate: false,
+      canCreate: false,
+      retry,
+    });
+    renderBand({
+      source,
+      collapsed: false,
+      onToggle: vi.fn(),
+      baseFilters: {},
+      lanes: null,
+      boardCounts: undefined,
+      workspaceNameOf: () => null,
+    });
+
+    expect(screen.queryByTestId("sessions-board-band-cmp_denied-count")).not.toBeInTheDocument();
+    const deniedRow = screen.getByTestId("computer-load-denied-cmp_denied");
+    expect(deniedRow).toHaveAttribute("role", "status");
+    expect(deniedRow).toHaveTextContent("Access to sessions on locked-band was denied.");
+    expect(deniedRow.querySelector("button")).toBeNull();
+  });
 });

@@ -39,6 +39,7 @@ export function SessionListRemoteFooter({
           className="mx-1 mt-1"
           computerId={computer.id}
           computerName={computer.name}
+          denied={computer.denied}
           key={computer.id}
           onRetry={computer.retry}
         />

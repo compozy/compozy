@@ -437,7 +437,7 @@ export function resolveTogetherBoardFailures(options: {
     }
   }
   return options.sources.flatMap(source => {
-    if (deniedComputers.has(source.key)) {
+    if (source.read === "denied" || deniedComputers.has(source.key)) {
       return [{ id: source.key, name: source.name, retry: source.retry, denied: true }];
     }
     return source.read === "failed"

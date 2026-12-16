@@ -203,7 +203,7 @@ export function buildTogetherFlatAvailability<
     const denied: TogetherDeniedFailure[] = [];
     const unavailable = new Set<string>();
     for (const source of sources) {
-      if (failedSpecs[source.key]?.kind === "denied") {
+      if (source.read === "denied" || failedSpecs[source.key]?.kind === "denied") {
         unavailable.add(source.key);
         denied.push({ id: source.key, specKey: source.key, name: source.name });
         continue;
@@ -253,6 +253,11 @@ export function buildTogetherFlatAvailability<
   const unavailable = new Set<string>();
 
   for (const source of sources) {
+    if (includeSourceFailures && source.read === "denied") {
+      unavailable.add(source.key);
+      denied.push({ id: source.key, specKey: source.key, name: source.name });
+      continue;
+    }
     if (includeSourceFailures && source.read === "failed") {
       unavailable.add(source.key);
       failed.push({

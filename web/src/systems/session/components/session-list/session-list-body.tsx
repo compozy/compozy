@@ -302,7 +302,7 @@ export function SessionListMultiComputerBody({
   const footerUncountedNames = new Set<string>();
   if (together) {
     for (const source of sources) {
-      if (source.read === "failed") footerFailedIds.add(source.key);
+      if (source.read === "failed" || source.read === "denied") footerFailedIds.add(source.key);
       if (source.read === "connecting") footerLoadingIds.add(source.key);
       if (source.read !== "ok") footerUncountedNames.add(source.name);
     }

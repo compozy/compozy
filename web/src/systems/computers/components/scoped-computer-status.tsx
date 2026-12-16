@@ -80,7 +80,7 @@ export function ScopedComputerError({
         <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
         <span className="min-w-0 text-pretty wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
           {denied
-            ? `Access denied for ${computerName}`
+            ? `Access to sessions on ${computerName} was denied.`
             : `Couldn't load sessions from ${computerName}`}
         </span>
       </span>

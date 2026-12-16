@@ -79,7 +79,11 @@ function computerDetail(source: ComputerSessionsSource) {
         className={cn(
           "min-w-0 flex-1 truncate text-eyebrow",
           (offline || source.read === "ok") && "@max-[224px]/computer:sr-only",
-          source.read === "incompatible" ? "text-warning" : quiet ? "text-faint" : "text-subtle"
+          source.read === "incompatible" || source.read === "denied"
+            ? "text-warning"
+            : quiet
+              ? "text-faint"
+              : "text-subtle"
         )}
       >
         {source.detail}
