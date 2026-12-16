@@ -4,14 +4,29 @@
 //            and omit counts rather than fabricating 0; offline bands dim.
 // Owning layer: component (systems/session/components/session-board)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { UIProvider } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
-import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
+import {
+  LOCAL_COMPUTER,
+  makeComputerFixture,
+} from "@/systems/computers/mocks/remote-computers-fixtures";
 
+vi.mock("../../adapters/session-catalog-api", () => ({
+  fetchSessionCatalogPage: vi.fn(),
+  fetchSessionFacets: vi.fn(),
+}));
+
+import { SessionApiError } from "../../adapters/session-api-errors";
+import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionsBoardComputerBand } from "../../hooks/use-sessions-board-computers";
+import { buildRemoteSource } from "../../lib/computer-sessions-source-helpers";
+import { primarySessionFixture } from "../../mocks/fixtures";
+import { SessionBoardCard } from "../session-board/session-board-card";
+import { SessionBoardCardSlot } from "../session-board/session-board-card-slot";
 import { SessionsBoardComputerBandView } from "../session-board/sessions-board-computer-band";
 import type { SessionsBoardRow } from "../session-board/sessions-board-view";
 
@@ -148,5 +163,171 @@ describe("SessionsBoardComputerBandView (T-F13)", () => {
     expect(deniedRow).toHaveAttribute("role", "status");
     expect(deniedRow).toHaveTextContent("Access to sessions on locked-band was denied.");
     expect(deniedRow.querySelector("button")).toBeNull();
+  });
+
+  it("propagates a column-page 403 remote_scope_denied through buildRemoteSource, band header, folded counts and 503 while preserving 200 recovery (#563)", async () => {
+    const peerId = "cmp_peer_sep";
+    const peerComputer = makeComputerFixture({
+      id: peerId,
+      name: "peer-box",
+      status: "connected",
+    });
+    const validFacets = {
+      facets: {
+        all: 5,
+        working: 5,
+        needs_you: 0,
+        board: { needs_you: 0, working: 5, waiting: 0, in_review: 0, done: 0 },
+      },
+      later: 0,
+    } as NonNullable<ComputerSessionsSource["facets"]>;
+    const workingRow = {
+      ...primarySessionFixture,
+      id: "sess-sep-working-1",
+      name: "Peer Working Session",
+      board_column: "working" as const,
+      created_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T10:00:00Z",
+    };
+
+    let pageMode: "ok" | "403" | "503" = "ok";
+    vi.mocked(fetchSessionFacets).mockResolvedValue(validFacets);
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (pageMode === "403") {
+        throw new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" });
+      }
+      if (pageMode === "503") {
+        throw new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" });
+      }
+      if (filters?.board_column?.[0] === "working" || filters?.limit === 1) {
+        return {
+          sessions: [workingRow],
+          ancestors: [],
+          page: { has_more: false, limit: 10, total: 5 },
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, limit: 10, total: 0 },
+      };
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const buildSource = () =>
+      buildRemoteSource({
+        computer: peerComputer,
+        facetsQuery: {
+          status: "success",
+          isError: false,
+          error: null,
+          data: validFacets,
+          refetch: vi.fn(),
+        } as unknown as Parameters<typeof buildRemoteSource>[0]["facetsQuery"],
+        wsQuery: undefined,
+        profilesQuery: undefined,
+        includeProfiles: false,
+        scope: { kind: "all" },
+        focusedRepoKey: null,
+        queryClient: client,
+      });
+
+    const makeBand = (collapsed: boolean): SessionsBoardComputerBand => {
+      const source = buildSource();
+      return {
+        source,
+        collapsed,
+        onToggle: vi.fn(),
+        baseFilters: { exclude_instance_main: true },
+        lanes: null,
+        boardCounts: source.facets?.facets.board,
+        workspaceNameOf: () => null,
+      };
+    };
+
+    const renderWithState = (collapsed: boolean) => (
+      <QueryClientProvider client={client}>
+        <UIProvider>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <SessionsBoardComputerBandView band={makeBand(collapsed)} rank={0} row={BASE_ROW} />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const rendered = render(renderWithState(false));
+
+    // 1. Initial 200: header count = 5, Working column count = 5, card visible, buildRemoteSource = "ok".
+    await waitFor(() => {
+      expect(screen.getByTestId(`sessions-board-band-${peerId}-count`)).toHaveTextContent("5");
+      expect(
+        screen.getByTestId(`sessions-board-band-${peerId}-column-count-working`)
+      ).toHaveTextContent("5");
+      expect(screen.getByText("Peer Working Session")).toBeInTheDocument();
+    });
+    expect(buildSource().read).toBe("ok");
+
+    // 2. Column page returns 403 remote_scope_denied while registry and facets remain 200 (Working=5):
+    //    buildRemoteSource becomes read:"denied", counts disappear, denial notice renders without Retry.
+    pageMode = "403";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(buildSource().read).toBe("denied");
+      expect(buildSource().count).toBeNull();
+      const deniedNotice = screen.getByTestId(`computer-load-denied-${peerId}`);
+      expect(deniedNotice).toHaveAttribute("role", "status");
+      expect(deniedNotice).toHaveTextContent("Access to sessions on peer-box was denied.");
+      expect(deniedNotice.querySelector("button")).toBeNull();
+    });
+    expect(screen.queryByTestId(`sessions-board-band-${peerId}-count`)).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId(`sessions-board-band-${peerId}-column-count-working`)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
+    // 3. Collapsing the denied band MUST NOT bring back folded Working=5 or header count=5.
+    rendered.rerender(renderWithState(true));
+    expect(screen.queryByTestId(`sessions-board-band-${peerId}-count`)).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId(`sessions-board-band-${peerId}-folded-counts`)
+    ).not.toBeInTheDocument();
+
+    // 4. Re-opening and hitting 503 keeps denial without Retry or stale Working=5.
+    pageMode = "503";
+    rendered.rerender(renderWithState(false));
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(buildSource().read).toBe("denied");
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+        "Access to sessions on peer-box was denied."
+      );
+    });
+    expect(screen.queryByTestId(`sessions-board-band-${peerId}-count`)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
+    // 5. Authorized 200 clears the denial store and restores Working=5 and the working card.
+    pageMode = "ok";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(buildSource().read).toBe("ok");
+    });
+    rendered.rerender(renderWithState(false));
+    await waitFor(() => {
+      expect(screen.getByTestId(`sessions-board-band-${peerId}-count`)).toHaveTextContent("5");
+      expect(
+        screen.getByTestId(`sessions-board-band-${peerId}-column-count-working`)
+      ).toHaveTextContent("5");
+      expect(screen.getByText("Peer Working Session")).toBeInTheDocument();
+      expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+    });
+
+    rendered.unmount();
+    client.clear();
   });
 });

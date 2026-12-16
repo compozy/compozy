@@ -13,6 +13,7 @@ import {
 import { useSessionsBoardColumns } from "../../hooks/use-sessions-board";
 import type { SessionsBoardComputerBand } from "../../hooks/use-sessions-board-computers";
 import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns";
+import { useDeniedComputerSource } from "../../hooks/use-unlabeled-catalog-denial";
 import {
   SESSION_BOARD_COLUMNS,
   type SessionBoardColumnId,
@@ -228,7 +229,13 @@ export function SessionsBoardComputerBandView({
   rank: number;
   focusedWorkspaceId?: string | null;
 }) {
-  const { source, collapsed, onToggle } = band;
+  const source = useDeniedComputerSource(
+    band.source,
+    { ...band.baseFilters, limit: 1 },
+    !band.emptyRemoteMatch
+  );
+  const effectiveBand = source === band.source ? band : { ...band, source, boardCounts: undefined };
+  const { collapsed, onToggle } = effectiveBand;
   const counted = isComputerCounted(source.read);
   const testId = `sessions-board-band-${source.key}`;
 
@@ -288,13 +295,18 @@ export function SessionsBoardComputerBandView({
       {collapsed ? (
         counted ? (
           <FoldedBoardBandCounts
-            boardCounts={band.boardCounts}
+            boardCounts={effectiveBand.boardCounts}
             needsYou={source.needsYou}
             testIdPrefix={testId}
           />
         ) : null
       ) : (
-        <BandBody band={band} focusedWorkspaceId={focusedWorkspaceId} rank={rank} row={row} />
+        <BandBody
+          band={effectiveBand}
+          focusedWorkspaceId={focusedWorkspaceId}
+          rank={rank}
+          row={row}
+        />
       )}
     </section>
   );

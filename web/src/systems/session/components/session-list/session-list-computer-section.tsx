@@ -165,7 +165,7 @@ function ComputerSectionAction({
  * Folded sections never mount `SessionListComputerBody`, so they cost at most one facets read (`C7`).
  */
 export function SessionListComputerSection({
-  source,
+  source: rawSource,
   groupBy,
   search,
   scope = null,
@@ -196,7 +196,7 @@ export function SessionListComputerSection({
 
   const filtering = search.trim() !== "";
   const searchState = useComputerSectionSearch({
-    source,
+    source: rawSource,
     scope,
     localLens,
     search,
@@ -205,6 +205,7 @@ export function SessionListComputerSection({
     filterParams,
     worktreeId,
   });
+  const source = searchState.source;
   if (searchState.hidden) return null;
 
   const foldKey = computerFoldKey(source.key);

@@ -6,12 +6,19 @@
 //            and refuses real cross-computer row drags with the canonical message (F7, Astra 21).
 // Owning layer: component (systems/session/components/session-list)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
-import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
+import {
+  LOCAL_COMPUTER,
+  makeComputerFixture,
+} from "@/systems/computers/mocks/remote-computers-fixtures";
+
+import { SessionApiError } from "../../adapters/session-api-errors";
+import { buildRemoteSource } from "../../lib/computer-sessions-source-helpers";
+import { getUnlabeledCatalogDenialStore } from "../../lib/session-unlabeled-catalog-denial";
 
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
@@ -917,6 +924,87 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
     );
     hookRender.unmount();
 
+    client.clear();
+  });
+
+  it("propagates computer-wide catalog 403 through Separate List buildRemoteSource and SessionListComputerSection without Retry (#564)", async () => {
+    const peerId = "cmp_peer_sep_list";
+    const peerComputer = makeComputerFixture({
+      id: peerId,
+      name: "peer-list",
+      status: "connected",
+    });
+    const validFacets = {
+      facets: {
+        all: 5,
+        working: 2,
+        needs_you: 1,
+        board: { needs_you: 1, working: 2, waiting: 2, in_review: 0, done: 0 },
+      },
+      later: 0,
+    } as NonNullable<ComputerSessionsSource["facets"]>;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const buildSource = () =>
+      buildRemoteSource({
+        computer: peerComputer,
+        facetsQuery: {
+          status: "success",
+          isError: false,
+          error: null,
+          data: validFacets,
+          refetch: vi.fn(),
+        } as unknown as Parameters<typeof buildRemoteSource>[0]["facetsQuery"],
+        wsQuery: undefined,
+        profilesQuery: undefined,
+        includeProfiles: false,
+        scope: { kind: "all" },
+        focusedRepoKey: null,
+        queryClient: client,
+      });
+
+    expect(buildSource().read).toBe("ok");
+    expect(buildSource().count).toBe(5);
+
+    const store = getUnlabeledCatalogDenialStore(client);
+    const rendered = render(
+      <QueryClientProvider client={client}>
+        <SessionListComputerSection
+          collapsedThreads={new Set()}
+          groupBy="none"
+          onNewSession={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          search=""
+          sessionActions={sessionLifecycleActionsFixture()}
+          source={buildSource()}
+          subagentThreads={{ has: () => false }}
+          testIdPrefix="session-sidebar"
+        />
+      </QueryClientProvider>
+    );
+
+    // Record computer-wide 403 while facets stay 200 (all = 5).
+    await act(async () => {
+      store?.recordDenied(
+        peerId,
+        new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" })
+      );
+    });
+
+    await waitFor(() => {
+      expect(buildSource().read).toBe("denied");
+      expect(buildSource().count).toBeNull();
+      const deniedRow = screen.getByTestId(`computer-load-denied-${peerId}`);
+      expect(deniedRow).toHaveAttribute("role", "status");
+      expect(deniedRow).toHaveTextContent("Access to sessions on peer-list was denied.");
+      expect(deniedRow.querySelector("button")).toBeNull();
+    });
+    expect(screen.queryByTestId(`session-sidebar-computer-${peerId}-toggle`)).not.toHaveTextContent(
+      "5"
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
+    rendered.unmount();
     client.clear();
   });
 });

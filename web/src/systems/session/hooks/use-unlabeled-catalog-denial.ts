@@ -1,13 +1,22 @@
-import type { QueryClient } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
+import { useContext, useSyncExternalStore } from "react";
 
+import { computerReadDetail } from "@/systems/computers";
+
+import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import {
   getUnlabeledCatalogDenialStore,
+  isUnlabeledCatalogDenied,
   type UnlabeledCatalogDenialStore,
 } from "../lib/session-unlabeled-catalog-denial";
+import type { SessionListFilters } from "../types";
+import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 
 const NOOP_SUBSCRIBE = () => () => undefined;
 const ZERO_SNAPSHOT = () => 0;
+const NOOP_QUERY_CLIENT = new QueryClient({
+  defaultOptions: { queries: { enabled: false, retry: false } },
+});
 
 /** Subscribes a React hook/component to the QueryClient-scoped unlabeled denial store. */
 export function useUnlabeledCatalogDenialStore(
@@ -21,4 +30,40 @@ export function useUnlabeledCatalogDenialStore(
     ZERO_SNAPSHOT
   );
   return store;
+}
+
+/**
+ * Coerces a remote `ComputerSessionsSource` to `read: "denied"` whenever the QueryClient's
+ * computer-wide denial store marks it denied (even while registry/facets stay 200) and keeps
+ * a lightweight head `/api/sessions` probe mounted so an authorized 200 clears denial (`#563`).
+ */
+export function useDeniedComputerSource(
+  rawSource: ComputerSessionsSource,
+  probeFilters: SessionListFilters,
+  probeAllowed = true
+): ComputerSessionsSource {
+  const queryClient = useContext(QueryClientContext);
+  useUnlabeledCatalogDenialStore(queryClient, !rawSource.isLocal);
+  const storeDenied = !rawSource.isLocal && isUnlabeledCatalogDenied(queryClient, rawSource.key);
+  useQuery(
+    {
+      ...sessionCatalogPageQueryOptions(probeFilters, undefined, rawSource.key),
+      enabled: queryClient !== undefined && storeDenied && probeAllowed,
+      retry: false,
+    },
+    queryClient ?? NOOP_QUERY_CLIENT
+  );
+  if (!storeDenied || rawSource.read === "denied") return rawSource;
+  return {
+    ...rawSource,
+    read: "denied",
+    detail: computerReadDetail(null, "denied", false),
+    canOperate: false,
+    canCreate: false,
+    facets: undefined,
+    count: null,
+    needsYou: 0,
+    working: 0,
+    laterCount: 0,
+  };
 }

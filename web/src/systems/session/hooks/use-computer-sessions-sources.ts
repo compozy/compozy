@@ -22,6 +22,7 @@ import {
 import type { fetchSessionFacets } from "../adapters/session-catalog-api";
 import {
   buildLocalSource,
+  buildRemoteDenialRecoveryQuerySpec,
   buildRemoteFacetsQuerySpec,
   buildRemoteSource,
   enabledComputerViews,
@@ -39,6 +40,7 @@ import {
 } from "../lib/session-list-computer-filter";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilters } from "../types";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 export type SessionCatalogFacetsPayload = Awaited<ReturnType<typeof fetchSessionFacets>>;
 
@@ -130,6 +132,7 @@ export function useComputerSessionsSources(options: {
   const { localView } = registry;
   const remoteViews = enabledComputerViews(registry);
   const hasRemoteComputers = remoteViews.length > 0;
+  useUnlabeledCatalogDenialStore(contextClient, enabled && hasRemoteComputers);
   const { workspaces: registeredWorkspaces, focusedRepoKey } = sourceWorkspaces(
     options,
     queryClient,
@@ -172,6 +175,26 @@ export function useComputerSessionsSources(options: {
           scope,
           basePopulation,
           enabled,
+        })
+      ),
+    },
+    queryClient
+  );
+
+  // Keep a lightweight head `/api/sessions` recovery probe mounted while a connected remote
+  // computer is denied in `UnlabeledCatalogDenialStore` so an authorized 200 clears denial.
+  useQueries(
+    {
+      queries: remoteViews.map((computer, index) =>
+        buildRemoteDenialRecoveryQuerySpec({
+          computer,
+          remoteWorkspaces: remoteWorkspaceQueries[index]?.data ?? [],
+          focusedRepoKey,
+          scope,
+          basePopulation,
+          enabled,
+          facetsError: remoteFacetsQueries[index]?.error,
+          queryClient,
         })
       ),
     },

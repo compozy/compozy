@@ -365,14 +365,28 @@ export function useSessionsBoardComputers(options: {
     labelSources: activeLabelSources,
   });
 
-  const failedComputers = resolveTogetherBoardFailures({
-    together,
-    sources: sourcesResult.sources,
-    deniedSpecSets:
-      !labelColumnsActive && !labelGroupByActive
-        ? [togetherBoard.deniedSpecs, multiArchiveRaw?.deniedSpecs, multiLaterRaw?.deniedSpecs]
-        : [],
-  });
+  const failedComputers =
+    scopedRemoteSource?.read === "denied"
+      ? [
+          {
+            id: scopedRemoteSource.key,
+            name: scopedRemoteSource.name,
+            retry: scopedRemoteSource.retry,
+            denied: true,
+          },
+        ]
+      : resolveTogetherBoardFailures({
+          together,
+          sources: sourcesResult.sources,
+          deniedSpecSets:
+            !labelColumnsActive && !labelGroupByActive
+              ? [
+                  togetherBoard.deniedSpecs,
+                  multiArchiveRaw?.deniedSpecs,
+                  multiLaterRaw?.deniedSpecs,
+                ]
+              : [],
+        });
 
   const workspaceNameOf = boardWorkspaceNameResolver(sourcesResult.sources, allProjects);
 
