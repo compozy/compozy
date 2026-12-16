@@ -117,8 +117,7 @@ export function resolveTogetherWorkspaceMatchState(
   if (
     source.matchedWorkspaceIds !== undefined &&
     source.matchedWorkspaceIds !== null &&
-    source.matchedWorkspaceIds.length === 0 &&
-    !source.workspacesError
+    source.matchedWorkspaceIds.length === 0
   ) {
     return "confirmed_empty";
   }

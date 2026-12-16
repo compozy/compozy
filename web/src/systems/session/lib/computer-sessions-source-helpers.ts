@@ -260,7 +260,7 @@ export function buildRemoteSource(input: {
   const noRepoMatch =
     computer.status === "connected" &&
     scope?.kind === "project" &&
-    wsQuery?.isSuccess === true &&
+    wsQuery?.data !== undefined &&
     matchedWorkspaceIds !== null &&
     matchedWorkspaceIds.length === 0;
   const denied = isRemoteSessionScopeDenied(computer, facetsQuery?.error);

@@ -40,7 +40,11 @@ import {
 } from "../use-sessions-board-multi-pages";
 import { buildTogetherColumnSlots } from "../../lib/session-board-multi-specs";
 import { resolveBoardLabelActiveSources } from "../../lib/session-board-label-owners";
-import { resolveTogetherWorkspaceMatchState } from "../../lib/session-together-frontier";
+import { buildRemoteSource } from "../../lib/computer-sessions-source-helpers";
+import {
+  hasPendingTogetherDiscovery,
+  resolveTogetherWorkspaceMatchState,
+} from "../../lib/session-together-frontier";
 import { useBoardLabelColumnPaneData } from "../use-sessions-board-label-column-pane";
 import { useSessionsBoardStatusLane, useTogetherBoardColumns } from "../use-together-board-columns";
 import { SessionsBoardLabelColumns } from "../../components/session-board/sessions-board-label-columns";
@@ -5853,6 +5857,230 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     expect(remoteCalls).toHaveLength(0);
     confirmedEmptyCol.unmount();
     qc2.clear();
+
+    // 2b. #516 Offline project-scope cache isolation: an offline peer with an undefined workspace
+    //     match map and an All-projects cache entry from project B MUST emit 0 remote roots in
+    //     project A, and emit project B's root ONLY when its workspace ID is in the confirmed match.
+    const peerOfflineCat: SessionLabelSourceCatalog = {
+      ...peerReadyCat,
+      status: "offline",
+    };
+    const peerBCard = {
+      ...makeSession("peer-b-11h", "2026-12-15T11:30:00Z"),
+      workspace_id: "ws_peer_b",
+      profile_id: "default",
+      profile_name: "default",
+      label_root_id: "peer-b-11h",
+      session_labels: [peerReadyCat.labels[1]!],
+    };
+    const qcOffline = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const peerAllCacheOpts = sessionCatalogPageQueryOptions(
+      { all_workspaces: true, profile: "default", include_labels: true, sort: "created" },
+      undefined,
+      "cmp_peer_proj"
+    );
+    const peerProjectBCacheOpts = sessionCatalogPageQueryOptions(
+      {
+        all_workspaces: true,
+        workspace_ids: ["ws_peer_b"],
+        profile: "default",
+        include_labels: true,
+        sort: "created",
+      },
+      undefined,
+      "cmp_peer_proj"
+    );
+    qcOffline.setQueryData(peerAllCacheOpts.queryKey, {
+      sessions: [
+        {
+          ...peerBCard,
+          id: "peer-b-from-all",
+          name: "peer-b-from-all",
+          label_root_id: "peer-b-from-all",
+        },
+      ],
+      ancestors: [],
+      label_catalog_revision: "rp-1",
+      page: { has_more: false, limit: 50, total: 1 },
+    });
+    qcOffline.setQueryData(peerProjectBCacheOpts.queryKey, {
+      sessions: [peerBCard],
+      ancestors: [],
+      label_catalog_revision: "rp-1",
+      page: { has_more: false, limit: 50, total: 1 },
+    });
+    const offlineCol = renderHook(
+      ({ matched }: { matched: ReadonlyMap<string, readonly string[] | undefined> }) =>
+        useBoardLabelColumnPaneData({
+          column: {
+            kind: "label" as const,
+            groupRef: stageRef,
+            key: `${LOCAL_COMPUTER_ID}:default:l-open`,
+            bucketId: "l-open",
+            label: "Open",
+            nameKey: "open",
+            color: "#2563EB",
+            archived: false,
+            count: 1,
+            sourceLabelId: new Map<string, string | null>([
+              [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), "l-open"],
+              [sourceCatalogKey("cmp_peer_proj", "default"), "p-open"],
+            ]),
+          },
+          collapsed: false,
+          scope: projectScope,
+          sourceCatalog: localCat,
+          activeSources: resolveBoardLabelActiveSources({
+            sources: [localCat, peerOfflineCat],
+            computerId: LOCAL_COMPUTER_ID,
+            lens: { profile: "default" },
+            together: true,
+          }),
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: stageRef },
+          labelSources: mkLabelSources([localCat, peerOfflineCat]),
+          baseFilters: {},
+          matchedWorkspaceIdsByComputer: matched,
+          boardSort: "created",
+          together: true,
+        }),
+      {
+        initialProps: {
+          matched: new Map<string, readonly string[] | undefined>([["cmp_peer_proj", undefined]]),
+        },
+        wrapper: wrap(qcOffline),
+      }
+    );
+    await waitFor(() => {
+      expect(offlineCol.result.current.roots.map(s => s.id)).toEqual(["local-10h"]);
+      expect(offlineCol.result.current.isLoading).toBe(false);
+    });
+    offlineCol.rerender({
+      matched: new Map<string, readonly string[] | undefined>([["cmp_peer_proj", ["ws_peer_b"]]]),
+    });
+    await waitFor(() => {
+      expect(offlineCol.result.current.roots.map(s => s.id)).toEqual(["peer-b-11h", "local-10h"]);
+    });
+    offlineCol.unmount();
+    qcOffline.clear();
+
+    // 2c. R13 (#524/#525): connected peer previously resolved with zero workspace match, then its
+    //     workspaces refetch fails once while keeping cached workspace data -> stays confirmed_empty
+    //     (read: "ok", NOT "connecting"/"pending") so local rows stay visible in List and Kanban!
+    const qcR13 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const peerFixture = makeComputerFixture({
+      id: "cmp_peer_proj",
+      name: "Peer",
+      status: "connected",
+    });
+    const peerCachedNoMatchRefetchError = buildRemoteSource({
+      computer: peerFixture,
+      facetsQuery: undefined,
+      wsQuery: {
+        data: [
+          {
+            id: "ws_peer_other",
+            name: "other-repo",
+            root_dir: "/srv/other-repo",
+            repository_key: "github.com/acme/other-repo",
+          },
+        ],
+        isSuccess: false,
+        isError: true,
+        isLoading: false,
+        refetch: vi.fn(),
+      } as never,
+      profilesQuery: undefined,
+      includeProfiles: false,
+      scope: projectScope,
+      focusedRepoKey: "github.com/acme/local-repo",
+      queryClient: qcR13,
+    });
+    expect(peerCachedNoMatchRefetchError.read).toBe("ok");
+    expect(peerCachedNoMatchRefetchError.matchedWorkspaceIds).toEqual([]);
+    expect(peerCachedNoMatchRefetchError.workspacesError).toBe(true);
+    expect(resolveTogetherWorkspaceMatchState(peerCachedNoMatchRefetchError, true)).toBe(
+      "confirmed_empty"
+    );
+    expect(
+      hasPendingTogetherDiscovery({
+        sources: [
+          makeSource({
+            key: LOCAL_COMPUTER_ID,
+            name: "This computer",
+            read: "ok",
+            matchedWorkspaceIds: ["ws_local_1"],
+          }),
+          peerCachedNoMatchRefetchError,
+        ],
+        labelCatalogs: [localCat, peerLoadingCat],
+        projectScoped: true,
+      })
+    ).toBe(false);
+
+    // Initial workspace fetch failure with NO cached data marks peer "failed" (releases healthy sources).
+    const peerInitialWsError = buildRemoteSource({
+      computer: peerFixture,
+      facetsQuery: undefined,
+      wsQuery: {
+        data: undefined,
+        isSuccess: false,
+        isError: true,
+        isLoading: false,
+        refetch: vi.fn(),
+      } as never,
+      profilesQuery: undefined,
+      includeProfiles: false,
+      scope: projectScope,
+      focusedRepoKey: "github.com/acme/local-repo",
+      queryClient: qcR13,
+    });
+    expect(peerInitialWsError.read).toBe("failed");
+    expect(
+      hasPendingTogetherDiscovery({
+        sources: [
+          makeSource({
+            key: LOCAL_COMPUTER_ID,
+            name: "This computer",
+            read: "ok",
+            matchedWorkspaceIds: ["ws_local_1"],
+          }),
+          peerInitialWsError,
+        ],
+        labelCatalogs: [localCat, peerLoadingCat],
+        projectScoped: true,
+      })
+    ).toBe(false);
+
+    // Verify Kanban Status keeps local-10h visible under R13 failed workspace refetch with cached data.
+    const r13StatusHook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [
+            makeSource({
+              key: LOCAL_COMPUTER_ID,
+              name: "This computer",
+              read: "ok",
+              matchedWorkspaceIds: ["ws_local_1"],
+            }),
+            peerCachedNoMatchRefetchError,
+          ],
+          scope: projectScope,
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, sortGroup: prioRef },
+          labelSources: mkLabelSources([localCat, peerLoadingCat]),
+        }),
+      { wrapper: wrap(qcR13) }
+    );
+    await waitFor(() => {
+      const working = r13StatusHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-10h"]);
+      expect(working?.loading).toBe(false);
+    });
+    r13StatusHook.unmount();
+    qcR13.clear();
 
     // 3. #494 Status Together & Archive shelf with label sort under project scope:
     //    confirmed-empty peer with pending profiles/catalog does NOT hold back local-10h,
