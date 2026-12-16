@@ -25,7 +25,11 @@ import { primaryWorkspaceFixture } from "@/systems/workspace/mocks/fixtures";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
+import { sessionKeys } from "../../lib/query-keys";
+import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
+import { getLabeledCatalogGateStore } from "../../lib/session-labeled-catalog-gate";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import { getUnlabeledCatalogDenialStore } from "../../lib/session-unlabeled-catalog-denial";
 import type {
   SessionLabelSourceCatalog,
   SessionLabelViewState,
@@ -36,6 +40,7 @@ import { sessionListGroupFiltersFor } from "../../lib/session-list-view-helpers"
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../../types";
 import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
+import { useSessionCatalog } from "../use-session-catalog";
 import { useSessionListTogetherFlatPages } from "../use-session-list-together-flat-pages";
 
 const ACTIVE_GROUP_FILTERS = sessionListGroupFiltersFor(
@@ -3774,5 +3779,139 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect(result.current.initialLoading).toBe(false);
     });
     expect(remoteSessionCalls).toBe(0);
+  });
+
+  it("Should not persist link-wide remote_scope_denied as a selector denial when useSessionCatalog is mounted, allowing High reads after ordinary 200 recovery (#570)", async () => {
+    const peerId = "cmp_peer_hook_link_denial";
+    const client = createTestClient();
+    const gateStore = getLabeledCatalogGateStore(client)!;
+    const denialStore = getUnlabeledCatalogDenialStore(client)!;
+    const highFilters: SessionListFilters = {
+      profile: "default",
+      label_catalog_revision: "c7",
+      label: ["ol-high"],
+      label_view: "threads",
+      sort: "created",
+    };
+    const plainFilters: SessionListFilters = {
+      profile: "default",
+      include_labels: true,
+      sort: "created",
+    };
+    const highSession = makeSession({
+      id: "peer-high-recovered",
+      computerId: peerId,
+      profile_name: "default",
+      label_root_id: "peer-high-recovered",
+    });
+
+    let highMode: "remote_scope_denied" | "ok" | "label_forbidden" = "remote_scope_denied";
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      if (cid === peerId && filters?.label?.includes("ol-high")) {
+        if (highMode === "remote_scope_denied") {
+          throw Object.assign(new Error("Scope denied"), {
+            status: 403,
+            code: "remote_scope_denied",
+          });
+        }
+        if (highMode === "label_forbidden") {
+          throw Object.assign(new Error("Label forbidden"), {
+            status: 403,
+            code: "session_label_forbidden",
+          });
+        }
+        return makeCatalogPage([highSession], { revision: "c7", unit: "thread" });
+      }
+      return makeCatalogPage([makeSession({ id: "peer-plain-ok", computerId: peerId })]);
+    });
+
+    const { result } = renderHook(
+      () =>
+        useSessionCatalog({ kind: "all" }, highFilters, true, {
+          computerId: peerId,
+          lens: { profile: "default" },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    // 1. High receives 403 remote_scope_denied and useSessionCatalog's effect runs ->
+    //    computer is denied, High is denied, and NO selector-specific denial was persisted.
+    await waitFor(() => expect(result.current.denied).toBe(true));
+    expect(denialStore.isDenied(peerId)).toBe(true);
+    expect(gateStore.getForFilters(highFilters, peerId)?.kind).toBe("denied");
+    expect(gateStore.trackedPrefixCount).toBe(0);
+
+    // 2. An ordinary authorized 200 on plain releases the computer-wide denial ->
+    //    getForFilters(High, peer) MUST immediately return null (not stuck in deniedSelectors).
+    const plainOpts = sessionCatalogPageQueryOptions(plainFilters, undefined, peerId);
+    await client.fetchQuery({
+      queryKey: plainOpts.queryKey,
+      queryFn: async () =>
+        makeCatalogPage([makeSession({ id: "peer-plain-recovered", computerId: peerId })]),
+    });
+    expect(denialStore.isDenied(peerId)).toBe(false);
+    expect(gateStore.getForFilters(highFilters, peerId)).toBeNull();
+
+    // 3. A new High read on the mounted hook succeeds cleanly after link recovery.
+    highMode = "ok";
+    await client.refetchQueries({ queryKey: sessionKeys.forComputer(peerId).lists() });
+    await waitFor(() => {
+      expect(result.current.denied).toBeFalsy();
+      expect(result.current.sessions.map(s => s.id)).toEqual(["peer-high-recovered"]);
+    });
+
+    // 4. Genuine selector-specific 403 (session_label_forbidden) STILL persists in deniedSelectors
+    //    without denying unlabeled plain reads.
+    highMode = "label_forbidden";
+    await client.refetchQueries({ queryKey: sessionKeys.forComputer(peerId).lists() });
+    await waitFor(() => expect(result.current.denied).toBe(true));
+    expect(denialStore.isDenied(peerId)).toBe(false);
+    expect(gateStore.getForFilters(highFilters, peerId)?.kind).toBe("denied");
+  });
+
+  it("Should keep a confirmed zero-match peer out of unlabeled Together denial notes in project scope (#579)", async () => {
+    const client = createTestClient();
+    const denialStore = getUnlabeledCatalogDenialStore(client)!;
+    denialStore.recordDenied(
+      "cmp_devbox",
+      Object.assign(new Error("Scope denied"), { status: 403, code: "remote_scope_denied" })
+    );
+    expect(denialStore.isDenied("cmp_devbox")).toBe(true);
+
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const zeroMatchPeer = makeSource({
+      key: "cmp_devbox",
+      name: "devbox",
+      read: "ok",
+      matchedWorkspaceIds: [],
+    });
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, cid) => {
+      if (!cid || cid === LOCAL_COMPUTER_ID) {
+        return makeCatalogPage([makeSession({ id: "local-proj-1" })]);
+      }
+      throw new Error("Should not fetch zero-match peer");
+    });
+
+    const { result } = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [local, zeroMatchPeer],
+          scope: { kind: "project", workspaceId: "ws_1" },
+          view: {
+            sort: "last_activity",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    await waitFor(() =>
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["local-proj-1"])
+    );
+    expect(result.current.denied).toEqual([]);
+    expect(result.current.failed).toEqual([]);
+    expect(result.current.unavailableSpecKeys.has("cmp_devbox")).toBe(false);
   });
 });
