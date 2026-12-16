@@ -27,6 +27,7 @@ import {
   type TogetherLabelSectionBucket,
 } from "../lib/session-list-together-label-sections";
 import type { SessionListFilters, SessionPayload } from "../types";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import type { SessionListViewModel } from "./session-list-view-types";
 
@@ -63,8 +64,9 @@ function collectOfflineBucketCounts(options: {
   facet: SharedLabelFacet | undefined;
   queryClient: QueryClient | undefined;
   scope: DataScope | null;
+  isHeadDenied: (computerId: ComputerId, profileId: string) => boolean;
 }): Map<string, number> {
-  const { specs, facet, queryClient, scope } = options;
+  const { specs, facet, queryClient, scope, isHeadDenied } = options;
   const counts = new Map<string, number>();
   if (!queryClient || scope === null) return counts;
 
@@ -75,7 +77,8 @@ function collectOfflineBucketCounts(options: {
       spec.catalog.revision === "" ||
       spec.emptyRemoteMatch ||
       spec.compiled.impossible ||
-      spec.compiled.blockedByCatalog
+      spec.compiled.blockedByCatalog ||
+      isHeadDenied(spec.source.key, spec.catalog.profileId)
     ) {
       continue;
     }
@@ -152,6 +155,9 @@ export function useSessionListTogetherLabelSections({
   const labelView = view.labelView;
   const labelSources = view.labelSources;
   const groupRef = labelView?.groupBy ?? null;
+  const gateStore = useLabeledCatalogGateStore(queryClient, Boolean(groupRef));
+  const isHeadDenied = (computerId: ComputerId, profileId: string) =>
+    Boolean(gateStore?.isHeadDenied(computerId, profileId));
 
   const invalidation =
     groupRef && labelSources
@@ -284,20 +290,26 @@ export function useSessionListTogetherLabelSections({
       });
       continue;
     }
-    if (
-      spec.source.read === "offline" &&
-      spec.catalog.status === "offline" &&
-      spec.catalog.revision !== "" &&
-      !spec.compiled.blockedByCatalog
-    ) {
-      eligibleSourceKeys.add(spec.specKey);
+    if (spec.source.read === "offline" && spec.catalog.status === "offline") {
+      if (isHeadDenied(spec.source.key, spec.catalog.profileId)) {
+        recordHeadUnavailable(index, spec, () => Promise.resolve(), true);
+        continue;
+      }
+      if (spec.catalog.revision !== "" && !spec.compiled.blockedByCatalog) {
+        eligibleSourceKeys.add(spec.specKey);
+      }
       continue;
     }
     if (!spec.enabled) continue;
     enabledCount += 1;
     // A failed, denied, or contract-invalid head MUST NOT reuse stale data, infer zero, or query sections.
     if (query?.isError) {
-      recordHeadUnavailable(index, spec, query.refetch, isHeadDenialError(query.error));
+      recordHeadUnavailable(
+        index,
+        spec,
+        query.refetch,
+        isHeadDenialError(query.error) || isHeadDenied(spec.source.key, spec.catalog.profileId)
+      );
       continue;
     }
     if (query?.isLoading && !query.data) {
@@ -356,6 +368,7 @@ export function useSessionListTogetherLabelSections({
     facet,
     queryClient,
     scope,
+    isHeadDenied,
   });
 
   const buckets: TogetherLabelSectionBucket[] = resolveTogetherLabelBuckets({

@@ -11,6 +11,7 @@ import {
   useBoardLabelDeniedPanes,
   useBoardLabelUiEffects,
 } from "./use-board-label-ui-effects";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import { useSessionRootLabelsMutation } from "./use-session-label-catalog";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import {
@@ -75,6 +76,7 @@ export function useSessionsBoardLabelColumns({
 }: UseSessionsBoardLabelColumnsInput) {
   const groupRef = labelView.columnGroup;
   const queryClient = useQueryClient();
+  const gateStore = useLabeledCatalogGateStore(queryClient, Boolean(groupRef));
   const mutations = useSessionRootLabelsMutation();
   const normalizedComputer = normalizeComputerId(computerId);
   const activeSources = resolveBoardLabelActiveSources({
@@ -216,7 +218,9 @@ export function useSessionsBoardLabelColumns({
     headStatusBySource,
     headFailedSources,
     headDeniedSources,
-  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries);
+  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries, (cid, pid) =>
+    Boolean(gateStore?.isHeadDenied(cid, pid))
+  );
   const columns =
     groupRef && facet
       ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets, missingAxisTotals })

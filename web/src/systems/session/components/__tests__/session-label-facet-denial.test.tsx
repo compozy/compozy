@@ -1162,7 +1162,8 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         scopes: ["sessions:operate"],
       });
       let peerOffline = false;
-      let workFacetsMode: "ok" | "403" = "ok";
+      let workFacetsMode: "ok" | "403" | "503" = "ok";
+      let workFacets503Hits = 0;
       let sawChildrenExcludeOnWorkFacet = false;
       const computersList = () => ({
         ...DEFAULT_COMPUTERS_LIST,
@@ -1288,6 +1289,10 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
             if (workFacetsMode === "403") {
               return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
             }
+            if (workFacetsMode === "503") {
+              workFacets503Hits += 1;
+              return jsonResp({ code: "unavailable", error: "temporary outage" }, 503);
+            }
           }
           if (isStudio && url.searchParams.get("all_profiles") === "true") {
             const base = makeFacets(2, "default");
@@ -1387,16 +1392,20 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         );
         const store = getLabelFacetDenialStore(qc)!;
 
-        // 1. Online 200: both Studio default + work cards render in the Urgent column.
+        // 1. Online 200: both Studio default + work cards render, and Urgent counts Local + Work (2).
         await waitFor(() => {
           expect(screen.getByText("Studio Default Card 716")).toBeVisible();
           expect(screen.getByText("Studio Work Secret Card 716")).toBeVisible();
+          expect(screen.getByTestId("board-label-column-count-lbl-urgent-loc").textContent).toBe(
+            "2"
+          );
         });
         if (hideChildren) {
           expect(sawChildrenExcludeOnWorkFacet).toBe(true);
         }
 
-        // 2. work /facets returns 403 while pane pages remain mounted in cache.
+        // 2. work /facets returns 403 while still online (#729): work card and its count vanish
+        //    immediately, default stays visible, denial notice shows with zero Retry.
         workFacetsMode = "403";
         await act(async () => {
           await qc.invalidateQueries({
@@ -1405,10 +1414,70 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         });
         await waitFor(() => {
           expect(store.getDeniedCount()).toBe(1);
+          expect(screen.queryByText("Studio Work Secret Card 716")).toBeNull();
+          expect(screen.getByText("Studio Default Card 716")).toBeVisible();
+          expect(screen.getByTestId("board-label-column-count-lbl-urgent-loc").textContent).toBe(
+            "1"
+          );
+          expect(screen.getByTestId("board-label-source-denied")).toBeVisible();
         });
+        expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
-        // 3. Peer goes offline with no 200: default card stays visible from offline cache,
-        //    while denied work card MUST NOT appear regardless of hideChildren.
+        // 3. Online 503 on the same facet stays denied (#729): work stays hidden, zero Retry.
+        workFacetsMode = "503";
+        await act(async () => {
+          await qc.invalidateQueries({
+            predicate: q => q.queryKey[5] === "facets",
+          });
+        });
+        await waitFor(() => {
+          expect(workFacets503Hits).toBeGreaterThanOrEqual(1);
+        });
+        expect(screen.queryByText("Studio Work Secret Card 716")).toBeNull();
+        expect(screen.getByText("Studio Default Card 716")).toBeVisible();
+        expect(screen.getByTestId("board-label-column-count-lbl-urgent-loc").textContent).toBe("1");
+        expect(screen.getByTestId("board-label-source-denied")).toBeVisible();
+        expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+
+        // 4. Peer goes offline with no 200 (#716): even if a cached work pane page exists in
+        //    QueryClient (e.g. from another window), default stays visible from offline cache while
+        //    denied work card MUST NOT appear regardless of hideChildren.
+        qc.setQueryData(
+          [
+            "computer",
+            "cmp_studio",
+            "sessions",
+            "list",
+            "all",
+            "page",
+            {
+              all_workspaces: true,
+              exclude_instance_main: true,
+              include_labels: true,
+              label_bucket: "lbl-urgent-work",
+              label_catalog_revision: "c2",
+              label_group_by: "grp-prio-work",
+              label_view: "threads",
+              limit: 50,
+              profile: "work",
+              skip_total: true,
+              sort: "last_activity",
+              status: "active",
+            },
+            "first-page",
+          ],
+          {
+            sessions: [
+              makeBoardRow("sess-work-716", "Studio Work Secret Card 716", "work", "work"),
+            ],
+            label_catalog_revision: "c2",
+            label_buckets: [
+              { label_id: "lbl-urgent-work", total: 1 },
+              { label_id: null, total: 0 },
+            ],
+            page: { has_more: false, limit: 50, total: 1, unit: "thread" },
+          }
+        );
         peerOffline = true;
         await act(async () => {
           qc.setQueryData(computerRegistryKeys.list(), computersList());
@@ -1417,6 +1486,27 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
           expect(screen.queryByText("Studio Work Secret Card 716")).toBeNull();
           expect(screen.getByText("Studio Default Card 716")).toBeVisible();
         });
+
+        // 5. Peer reconnects and the same facet returns 200 (#729): work card and count restore.
+        peerOffline = false;
+        workFacetsMode = "ok";
+        await act(async () => {
+          qc.setQueryData(computerRegistryKeys.list(), computersList());
+        });
+        await act(async () => {
+          await qc.invalidateQueries({
+            predicate: q => q.queryKey[5] === "facets",
+          });
+        });
+        await waitFor(() => {
+          expect(store.getDeniedCount()).toBe(0);
+          expect(screen.getByText("Studio Work Secret Card 716")).toBeVisible();
+          expect(screen.getByText("Studio Default Card 716")).toBeVisible();
+          expect(screen.getByTestId("board-label-column-count-lbl-urgent-loc").textContent).toBe(
+            "2"
+          );
+        });
+        expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
       } finally {
         qc.clear();
       }

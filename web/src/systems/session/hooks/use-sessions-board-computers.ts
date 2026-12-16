@@ -40,6 +40,7 @@ import { useMultiComputerLabelFacets } from "./use-multi-computer-label-facets";
 import { useSessionComputerScope } from "./use-session-computer-scope";
 import { sessionGroupFoldLens } from "./use-session-group-folds";
 import { useSessionLabelSources, type SessionLabelSourcesModel } from "./use-session-label-sources";
+import { applyDeniedLabelFacets } from "./use-session-list-computers";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
 import { useSessionWindowOrder } from "./use-session-window-order";
 import type {
@@ -214,7 +215,7 @@ export function useSessionsBoardComputers(options: {
         : rawSourcesResult.sources;
   const labelSourcesEnabled =
     enabled && (scopedLabelMultiSources !== undefined || labelView !== undefined);
-  const multiLabelSources = useSessionLabelSources({
+  const rawLabelSources = useSessionLabelSources({
     multiSources: scopedLabelMultiSources,
     enabled: labelSourcesEnabled,
     labelView,
@@ -227,8 +228,12 @@ export function useSessionsBoardComputers(options: {
     showAutomation,
     filterParams: population ?? {},
     labelView: enabled && hasRemoteRaw && effectiveScope !== "local" ? labelView : undefined,
-    labelSources: multiLabelSources,
+    labelSources: rawLabelSources,
   });
+  const multiLabelSources = applyDeniedLabelFacets(
+    rawLabelSources,
+    sourcesResult.deniedLabelFacets
+  );
   const labelGroupByActive =
     !labelColumnsActive && isBoardSingleLabelGroup(labelView?.groupBy, multiLabelSources);
   const effectiveGroupBy: SessionListGroupBy =

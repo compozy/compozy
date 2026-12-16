@@ -3867,7 +3867,8 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
         expect(u.searchParams.get("label_catalog_revision")).toBe("c1");
         expect(["default", "work"]).toContain(u.searchParams.get("profile"));
         if (expectedWorkspaceId) {
-          expect(u.searchParams.get("workspace_ids")).toBe(expectedWorkspaceId);
+          expect(u.searchParams.getAll("workspace_ids")).toEqual([expectedWorkspaceId]);
+          expect(u.searchParams.get("workspace_id")).toBeNull();
         }
       }
     };
@@ -3916,7 +3917,8 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       assertEveryLimitOneIsScoped(limitOnePeerUrls.slice(beforeProjectIdx), "ws_peer_focus");
 
       // 3. Recovery via authorized facets 200: Unlabeled Peer Root appears, Labeled Peer Root
-      //    stays excluded, and still zero wide limit=1 URLs during recovery.
+      //    stays excluded, and every project-scope limit=1 URL (including recovery) keeps workspace_ids.
+      const beforeRecoveryIdx = limitOnePeerUrls.length;
       peerSessionsDenied = false;
       await act(async () => {
         await qc.invalidateQueries({ queryKey: sessionKeys.forComputer(peerId).all });
@@ -3927,7 +3929,9 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
         expect(screen.getByText("Unlabeled Peer Root")).toBeInTheDocument();
       });
       expect(screen.queryByText("Labeled Peer Root")).not.toBeInTheDocument();
-      assertEveryLimitOneIsScoped(limitOnePeerUrls);
+      assertEveryLimitOneIsScoped(limitOnePeerUrls.slice(0, beforeProjectIdx));
+      assertEveryLimitOneIsScoped(limitOnePeerUrls.slice(beforeProjectIdx), "ws_peer_focus");
+      assertEveryLimitOneIsScoped(limitOnePeerUrls.slice(beforeRecoveryIdx), "ws_peer_focus");
 
       rendered.unmount();
     } finally {
@@ -4077,7 +4081,8 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       );
 
       await waitFor(() => {
-        expect(bandLimitOneUrls.length).toBeGreaterThanOrEqual(2);
+        const seenProfiles = new Set(bandLimitOneUrls.map(u => u.searchParams.get("profile")));
+        expect(seenProfiles).toEqual(new Set(["default", "work"]));
       });
       assertEveryLimitOneIsScoped(bandLimitOneUrls);
 
@@ -4097,18 +4102,29 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       );
 
       await waitFor(() => {
-        expect(bandLimitOneUrls.length).toBeGreaterThan(beforeBandProjectIdx);
+        const projectProfiles = new Set(
+          bandLimitOneUrls.slice(beforeBandProjectIdx).map(u => u.searchParams.get("profile"))
+        );
+        expect(projectProfiles).toEqual(new Set(["default", "work"]));
       });
       assertEveryLimitOneIsScoped(bandLimitOneUrls.slice(beforeBandProjectIdx), "ws_peer_focus");
 
+      const beforeBandRecoveryIdx = bandLimitOneUrls.length;
       bandProbeDenied = false;
       await act(async () => {
         await qcBand.invalidateQueries({ queryKey: sessionKeys.forComputer(bandPeerId).all });
       });
       await waitFor(() => {
         expect(bandStore?.isDenied(bandPeerId)).toBe(false);
+        expect(bandLimitOneUrls.length).toBeGreaterThan(beforeBandRecoveryIdx);
       });
-      assertEveryLimitOneIsScoped(bandLimitOneUrls);
+      const recoveryUrls = bandLimitOneUrls.slice(beforeBandRecoveryIdx);
+      expect(new Set(recoveryUrls.map(u => u.searchParams.get("profile")))).toEqual(
+        new Set(["default", "work"])
+      );
+      assertEveryLimitOneIsScoped(bandLimitOneUrls.slice(0, beforeBandProjectIdx));
+      assertEveryLimitOneIsScoped(bandLimitOneUrls.slice(beforeBandProjectIdx), "ws_peer_focus");
+      assertEveryLimitOneIsScoped(recoveryUrls, "ws_peer_focus");
 
       bandRender.unmount();
     } finally {
@@ -4136,7 +4152,8 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
     qcNoCat.setQueryData(computersListOptions(true).queryKey, noCatRegistry);
 
     let noCatLabelsStatus: 503 | 200 = 503;
-    let noCatFacetsDenied = true;
+    let noCatLabels503Hits = 0;
+    let noCatFacetsDenied = false;
     const noCatLimitOneUrls: URL[] = [];
 
     const noCatFetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
@@ -4161,7 +4178,10 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
         return jsonResp(makeCatalog("c1", "loc"));
       }
       if (url.pathname === `/c/${peerNoCatId}/api/session-labels`) {
-        if (noCatLabelsStatus === 503) return jsonResp({ error: "catalog down" }, 503);
+        if (noCatLabelsStatus === 503) {
+          noCatLabels503Hits += 1;
+          return jsonResp({ error: "catalog down" }, 503);
+        }
         return jsonResp(makeCatalog("c1", "peer"));
       }
       if (url.pathname === "/api/sessions/facets") {
@@ -4213,6 +4233,24 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
         </QueryClientProvider>
       );
 
+      // First prove the simulated 503 from /session-labels genuinely arrives and settles in QueryClient
+      // before the peer enters the denied state (#738).
+      await waitFor(() => {
+        expect(noCatLabels503Hits).toBeGreaterThanOrEqual(1);
+        const catalogQueries = qcNoCat
+          .getQueryCache()
+          .findAll({ queryKey: sessionKeys.forComputer(peerNoCatId).labelCatalogs() });
+        expect(catalogQueries.some(q => q.state.status === "error")).toBe(true);
+      });
+
+      // Now peer facets return 403 remote_scope_denied while the catalog remains failed (503).
+      noCatFacetsDenied = true;
+      await act(async () => {
+        await qcNoCat.invalidateQueries({
+          predicate: q => q.queryKey[1] === peerNoCatId && q.queryKey[5] === "facets",
+        });
+      });
+
       await waitFor(() => {
         expect(screen.getByTestId(`computer-load-denied-${peerNoCatId}`)).toHaveTextContent(
           "Access to sessions on StudioNoCat686 was denied."
@@ -4221,7 +4259,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       await act(async () => {
         await Promise.resolve();
       });
-      // ZERO limit=1 probes while no valid catalog exists.
+      // ZERO limit=1 probes while denied with a settled 503 catalog error.
       expect(noCatLimitOneUrls).toEqual([]);
 
       // Authorized facets 200 + catalog 200 recover cleanly without any wide probe.
