@@ -115,6 +115,10 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
 	m.finishFinalization(session.ID, nil)
+	// Drain in-flight prompt or work-supervision lifecycle-edge callbacks before Stop()
+	// returns so a pre-stop edge cannot observe post-return observer rewiring.
+	session.supervisionInspectMu.Lock()
+	session.supervisionInspectMu.Unlock()
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")

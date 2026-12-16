@@ -239,6 +239,10 @@ func (m *Manager) prepareSessionStopRun(ctx context.Context, run *sessionStopRun
 	}
 	close(run.ready)
 	if stopped {
+		if session != nil {
+			session.supervisionInspectMu.Lock()
+			session.supervisionInspectMu.Unlock()
+		}
 		run.outcome.FinalState, run.outcome.Verified = StateStopped, true
 		close(run.done)
 		return
@@ -287,6 +291,12 @@ func (m *Manager) startSessionStopTermination(
 		reconcileObservedTerminalStop(session, requested, waitErr)
 		m.awaitDaemonShutdownTurnTerminal(ctx, promptDone)
 		run.err = errors.Join(run.err, m.finalizeObservedStop(context.WithoutCancel(ctx), session, observed, waitErr))
+		if run.err == nil && session.Info().State == StateStopped {
+			// Drain in-flight prompt or work-supervision lifecycle-edge callbacks before
+			// Stop() returns, even when another goroutine owned finalization.
+			session.supervisionInspectMu.Lock()
+			session.supervisionInspectMu.Unlock()
+		}
 		run.outcome.FinalState = session.Info().State
 		if errors.Is(run.err, ErrStopVerificationFailed) {
 			run.outcome.Verified = false

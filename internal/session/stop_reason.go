@@ -144,6 +144,9 @@ func (m *Manager) guardedStopWithCauseReceipt(
 			}
 		}
 	}
+	// Snapshot the subagent observer before waiting so a concurrent stop caller
+	// cannot observe post-Stop observer rewiring after run.done closes.
+	subagentService := m.subagentService()
 	previousRun := m.finalizedStopRun(id)
 	run, err := m.requestGuardedSessionStop(ctx, id, cause, detail, guard, onCommitted)
 	if err != nil || run == nil {
@@ -158,10 +161,8 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	if previousRun == run && outcome.Verified && outcome.FinalState == StateStopped {
 		err = nil
 	}
-	if err == nil {
-		if service := m.subagentService(); service != nil {
-			err = service.OnChildSettled(ctx, id)
-		}
+	if err == nil && previousRun != run && subagentService != nil {
+		err = subagentService.OnChildSettled(ctx, id)
 	}
 	if cascade && cause == CauseUserRequested {
 		sideErr = errors.Join(sideErr, m.stopSideSessions(ctx, id, true))
