@@ -128,10 +128,29 @@ export function resolveTogetherLabelBuckets(options: {
   facet: SharedLabelFacet | undefined;
   fallbackGroupName?: string;
   sources: readonly TogetherLabelHeadSourceInput[];
+  eligibleSourceKeys?: ReadonlySet<string>;
   offlineBucketCounts?: ReadonlyMap<string, number>;
   multiSource: boolean;
 }): TogetherLabelSectionBucket[] {
-  const { facet, fallbackGroupName, sources, offlineBucketCounts, multiSource } = options;
+  const {
+    facet,
+    fallbackGroupName,
+    sources,
+    eligibleSourceKeys,
+    offlineBucketCounts,
+    multiSource,
+  } = options;
+
+  function filterEligibleSources(
+    sourceMap: ReadonlyMap<string, string | null>
+  ): Map<string, string | null> {
+    if (!eligibleSourceKeys) return new Map(sourceMap);
+    const filtered = new Map<string, string | null>();
+    for (const [sk, labelId] of sourceMap) {
+      if (eligibleSourceKeys.has(sk)) filtered.set(sk, labelId);
+    }
+    return filtered;
+  }
 
   if (!facet || !facet.group) {
     const missingTotal = sources.reduce(
@@ -142,7 +161,15 @@ export function resolveTogetherLabelBuckets(options: {
     if (missingTotal === 0 && offlineCount === 0) return [];
     const labelIdBySource = new Map<string, string | null>();
     for (const src of sources) {
-      labelIdBySource.set(sourceCatalogKey(src.computerId, src.profileId), null);
+      const sk = sourceCatalogKey(src.computerId, src.profileId);
+      if (!eligibleSourceKeys || eligibleSourceKeys.has(sk)) {
+        labelIdBySource.set(sk, null);
+      }
+    }
+    if (eligibleSourceKeys) {
+      for (const sk of eligibleSourceKeys) {
+        if (!labelIdBySource.has(sk)) labelIdBySource.set(sk, null);
+      }
     }
     return [
       {
@@ -206,6 +233,7 @@ export function resolveTogetherLabelBuckets(options: {
 
     activeAndKnown.push({
       ...bucket,
+      labelIdBySource: filterEligibleSources(bucket.labelIdBySource),
       name: choice ? choice.label.name : bucket.name,
       sectionTestId,
       foldBucketId: bucket.key,
@@ -245,7 +273,7 @@ export function resolveTogetherLabelBuckets(options: {
       const sectionTestId = allocateTestId(labelId, `${cid}-${labelId}`);
       archivedExtras.push({
         key,
-        labelIdBySource: new Map([[sk, labelId]]),
+        labelIdBySource: filterEligibleSources(new Map([[sk, labelId]])),
         name: archivedLabel.name,
         color: archivedLabel.color,
         archived: true,
@@ -264,8 +292,15 @@ export function resolveTogetherLabelBuckets(options: {
   if (missingEntry) {
     const offlineCount = offlineBucketCounts?.get("none") ?? 0;
     if (missingEntry.total > 0 || offlineCount > 0) {
+      const missingSources = filterEligibleSources(missingEntry.labelIdBySource);
+      if (eligibleSourceKeys) {
+        for (const sk of eligibleSourceKeys) {
+          if (!missingSources.has(sk)) missingSources.set(sk, null);
+        }
+      }
       result.push({
         ...missingEntry,
+        labelIdBySource: missingSources,
         sectionTestId: "none",
         foldBucketId: null,
         isMissing: true,

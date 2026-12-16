@@ -246,6 +246,61 @@ describe("Together List label section helpers (UT-009)", () => {
     ]);
   });
 
+  it("Should exclude ineligible source keys from labelIdBySource for both named and No-group buckets", () => {
+    const plainCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_plain",
+      computerName: "plain-box",
+      profileId: "work",
+      profileName: "work",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [],
+    };
+    const facets = buildSharedLabelFacets([LOCAL_CATALOG, OMARCHY_CATALOG, plainCatalog]);
+    const prioFacet = facets.find(facet => facet.group?.name_key === "priority")!;
+    const localKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const omarchyKey = sourceCatalogKey("cmp_omarchy", "default");
+    const plainKey = sourceCatalogKey("cmp_plain", "work");
+
+    const sections = resolveTogetherLabelBuckets({
+      facet: prioFacet,
+      multiSource: true,
+      eligibleSourceKeys: new Set([localKey, plainKey]),
+      sources: [
+        {
+          computerId: LOCAL_COMPUTER_ID,
+          computerName: "This computer",
+          profileId: "default",
+          profileName: "default",
+          hasGroup: true,
+          buckets: [
+            { label_id: "ll-urgent", total: 1 },
+            { label_id: null, total: 1 },
+          ],
+        },
+        {
+          computerId: "cmp_plain",
+          computerName: "plain-box",
+          profileId: "work",
+          profileName: "work",
+          hasGroup: false,
+          buckets: [],
+          missingAxisTotal: 2,
+        },
+      ],
+    });
+
+    const urgent = sections.find(s => s.name === "Urgent")!;
+    const none = sections.find(s => s.isMissing)!;
+    expect(urgent.labelIdBySource.get(localKey)).toBe("ll-urgent");
+    expect(urgent.labelIdBySource.has(omarchyKey)).toBe(false);
+    expect(none.labelIdBySource.get(localKey)).toBeNull();
+    expect(none.labelIdBySource.get(plainKey)).toBeNull();
+    expect(none.labelIdBySource.has(omarchyKey)).toBe(false);
+  });
+
   it("Should scope remote project queries to matchedWorkspaceIds, flag emptyRemoteMatch, and never set all_profiles", () => {
     const base = stripSingleSourceLabelParams({
       pinned: "exclude",
