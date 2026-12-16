@@ -8,6 +8,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
@@ -1153,18 +1154,49 @@ describe("SessionListLabelSectionsBody", () => {
     });
 
     const normalFoldKey = sessionLabelFoldKey("list", GROUP_REF, "ll-normal");
-    renderBody({
-      view: {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function FoldHarness() {
+      const [folds, setFolds] = useState<Record<string, boolean>>({ [normalFoldKey]: true });
+      const view = sessionListViewFixture({
+        sort: "created",
+        groupBy: "project",
+        allProjects: true,
         aggregate: true,
         groupFilters: { pinned: "exclude", include_labels: true },
         labelView: {
           ...DEFAULT_SESSION_LABEL_VIEW_STATE,
           groupBy: GROUP_REF,
-          folds: { [normalFoldKey]: true },
+          folds,
         },
+        toggleLabelFold: (key, defaultCollapsed = false) =>
+          setFolds(prev => ({ ...prev, [key]: !(prev[key] ?? defaultCollapsed) })),
         labelSources: sources,
-      },
-    });
+      });
+      return (
+        <SessionListLabelSectionsBody
+          embedded={false}
+          testIdPrefix="session-sidebar"
+          pinnedSection={null}
+          threads={[]}
+          folders={NO_FOLDERS}
+          filtering={false}
+          normalizedFilter=""
+          collapsedThreads={EMPTY_SET}
+          subagentThreads={{ has: () => false }}
+          onThreadBranchChange={vi.fn()}
+          onSelectSession={vi.fn()}
+          onNewSession={vi.fn()}
+          onProjectFolderDialog={vi.fn()}
+          sessionActions={sessionLifecycleActionsFixture()}
+          view={view}
+        />
+      );
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <FoldHarness />
+      </QueryClientProvider>
+    );
 
     const noneSection = await screen.findByTestId("session-sidebar-label-section-none");
     await screen.findByTestId("session-sidebar-session-sess-per-n1");
@@ -1192,6 +1224,20 @@ describe("SessionListLabelSectionsBody", () => {
     expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
       "1"
     );
+
+    // Fold No Priority (#297): ZERO fetches on fold, healthy count (2) and partial aria-label stay intact.
+    const callsBeforeFold = calls.length;
+    await user.click(within(noneSection).getByRole("button", { name: "No Priority, 2 (partial)" }));
+    expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("2");
+    expect(
+      within(noneSection).getByRole("button", { name: "No Priority, 2 (partial)" })
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(calls.length).toBe(callsBeforeFold);
+
+    // Reopen No Priority: failed profile stays gated until explicit Retry.
+    await user.click(within(noneSection).getByRole("button", { name: "No Priority, 2 (partial)" }));
+    expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("2");
+    expect(screen.queryByTestId("session-sidebar-session-sess-per-n1")).not.toBeInTheDocument();
 
     // Retry rebuilds personal from page 1 (byte-identical page 1) and restores count to 4.
     failPersonalPage2 = false;
@@ -1269,8 +1315,10 @@ describe("SessionListLabelSectionsBody", () => {
       label_root_id: "sess-per-n1",
     };
 
+    const calls: (SessionListFilters & { cursor?: string })[] = [];
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      calls.push(req);
       if (req.profile === "default") {
         if (req.limit === 1) {
           return pageResponse([defNone1], {
@@ -1315,17 +1363,49 @@ describe("SessionListLabelSectionsBody", () => {
       return pageResponse([]);
     });
 
-    renderBody({
-      view: {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Fold403Harness() {
+      const [folds, setFolds] = useState<Record<string, boolean>>({});
+      const view = sessionListViewFixture({
+        sort: "created",
+        groupBy: "project",
+        allProjects: true,
         aggregate: true,
         groupFilters: { pinned: "exclude", include_labels: true },
         labelView: {
           ...DEFAULT_SESSION_LABEL_VIEW_STATE,
           groupBy: GROUP_REF,
+          folds,
         },
+        toggleLabelFold: (key, defaultCollapsed = false) =>
+          setFolds(prev => ({ ...prev, [key]: !(prev[key] ?? defaultCollapsed) })),
         labelSources: sources,
-      },
-    });
+      });
+      return (
+        <SessionListLabelSectionsBody
+          embedded={false}
+          testIdPrefix="session-sidebar"
+          pinnedSection={null}
+          threads={[]}
+          folders={NO_FOLDERS}
+          filtering={false}
+          normalizedFilter=""
+          collapsedThreads={EMPTY_SET}
+          subagentThreads={{ has: () => false }}
+          onThreadBranchChange={vi.fn()}
+          onSelectSession={vi.fn()}
+          onNewSession={vi.fn()}
+          onProjectFolderDialog={vi.fn()}
+          sessionActions={sessionLifecycleActionsFixture()}
+          view={view}
+        />
+      );
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Fold403Harness />
+      </QueryClientProvider>
+    );
 
     const noneSection = await screen.findByTestId("session-sidebar-label-section-none");
     await screen.findByTestId("session-sidebar-session-sess-per-n1");
@@ -1339,6 +1419,23 @@ describe("SessionListLabelSectionsBody", () => {
     );
     expect(within(noneSection).queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
     expect(screen.getByTestId("session-sidebar-session-sess-def-n1")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-session-sess-per-n1")).not.toBeInTheDocument();
+
+    // Fold and reopen after 403 (#297): zero fetches on fold, denied profile stays uncounted & hidden.
+    const callsBeforeFold = calls.length;
+    await user.click(within(noneSection).getByRole("button", { name: "No Priority, 2 (partial)" }));
+    expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("2");
+    expect(
+      within(noneSection).getByRole("button", { name: "No Priority, 2 (partial)" })
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(calls.length).toBe(callsBeforeFold);
+
+    await user.click(within(noneSection).getByRole("button", { name: "No Priority, 2 (partial)" }));
+    expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("2");
+    expect(screen.getByTestId("session-sidebar-label-section-none-denied")).toHaveTextContent(
+      /Personal.*denied/i
+    );
+    expect(within(noneSection).queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-session-sess-per-n1")).not.toBeInTheDocument();
   });
 
@@ -1514,5 +1611,81 @@ describe("SessionListLabelSectionsBody", () => {
     expect(deniedNotes).toHaveLength(2);
     expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
     expect(screen.queryByText(/No matching sessions/i)).not.toBeInTheDocument();
+  });
+
+  it("Should reject unsafe, negative, and absent missing-axis totals into Retry while preserving explicit 0, and surface view.catalog 403 denial without Retry (#297)", async () => {
+    const missingGroupRef = {
+      computerId: "comp_other" as const,
+      profileId: "default",
+      id: "lg-remote-only",
+      fallbackGroupName: "Severity",
+      fallbackGroupNameKey: "severity",
+      fallbackGroupMode: "single" as const,
+    };
+    const localNoAxis: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "Default",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const noAxisSources: SessionLabelSourcesModel = {
+      sources: [localNoAxis],
+      bySourceKey: new Map([[sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localNoAxis]]),
+      facets: [],
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    for (const invalidTotal of [undefined, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      const { unmount } = renderBody({
+        view: {
+          catalog: sessionListCatalogFixture({ total: invalidTotal }),
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: missingGroupRef },
+          labelSources: noAxisSources,
+        },
+      });
+      expect(await screen.findByTestId("session-sidebar-label-groups-retry")).toBeInTheDocument();
+      unmount();
+    }
+
+    // Explicit 0 renders clean empty state without Retry.
+    const zeroRender = renderBody({
+      view: {
+        catalog: sessionListCatalogFixture({ total: 0 }),
+        labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: missingGroupRef },
+        labelSources: noAxisSources,
+      },
+    });
+    expect(await screen.findByText(/No matching sessions in Severity/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
+    zeroRender.unmount();
+
+    // view.catalog denial renders explicit denial without Retry.
+    const viewDeniedRender = renderBody({
+      view: {
+        catalog: sessionListCatalogFixture({ failed: true, denied: true }),
+      },
+    });
+    expect(await screen.findByTestId("session-sidebar-label-groups-denied")).toHaveTextContent(
+      /denied/i
+    );
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
+    viewDeniedRender.unmount();
+
+    // Standalone bucketHead 403 renders explicit denial without Retry.
+    vi.mocked(fetchSessionCatalogPage).mockRejectedValueOnce(
+      new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" })
+    );
+    renderBody();
+    expect(await screen.findByTestId("session-sidebar-label-groups-denied")).toHaveTextContent(
+      /denied/i
+    );
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
   });
 });
