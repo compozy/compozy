@@ -834,7 +834,7 @@ describe("OsSessionsModal", () => {
       instancesNeedingAttention: 0,
       scope: { kind: "project", workspaceId },
       lens: { profile: "default" },
-      pair: { workspaceId, profileName: "default" },
+      pair: { workspaceId, profile: "default" },
     });
     const view = listView({
       groupBy: "project",
@@ -855,7 +855,7 @@ describe("OsSessionsModal", () => {
     const unreported = session({
       id: "session-unreported",
       name: "Unreporting provider",
-      badge: "provider-state-unreported",
+      badge: "provider-state-unreported" as SessionPayload["badge"],
     });
 
     renderModal(createShell(), true, listView(), vi.fn(), [unreported]);
