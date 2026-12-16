@@ -13,6 +13,7 @@ import {
 } from "./session-labels-query-model";
 import type { SessionLabelSourceCatalog, SessionLabelViewState } from "./session-labels-types";
 import type { SessionListSort } from "./session-list-preferences";
+import { compareSessionThreadUnits } from "./session-thread-sort";
 import type { SessionPayload } from "../types";
 
 export type SessionFacetsData = Awaited<ReturnType<typeof fetchSessionFacets>>;
@@ -78,30 +79,14 @@ export interface ThreadUnit {
   sortTuple: CommonLabelSortTuple | null;
 }
 
-function parseTimestampMs(iso: string | undefined): number {
-  if (!iso) return 0;
-  const parsed = Date.parse(iso);
-  return Number.isNaN(parsed) ? 0 : parsed;
-}
-
 export function compareThreadUnits(a: ThreadUnit, b: ThreadUnit, sort: SessionListSort): number {
   if (a.sortTuple && b.sortTuple) {
     return compareCommonLabelSortTuples(a.sortTuple, b.sortTuple);
   }
-  if (sort === "name") {
-    const left = (a.root.name ?? a.root.id).toLowerCase();
-    const right = (b.root.name ?? b.root.id).toLowerCase();
-    return left.localeCompare(right) || b.rootId.localeCompare(a.rootId);
-  }
-  if (sort === "created") {
-    return (
-      parseTimestampMs(b.root.created_at) - parseTimestampMs(a.root.created_at) ||
-      b.rootId.localeCompare(a.rootId)
-    );
-  }
-  return (
-    parseTimestampMs(b.root.updated_at ?? b.root.created_at) -
-      parseTimestampMs(a.root.updated_at ?? a.root.created_at) || b.rootId.localeCompare(a.rootId)
+  return compareSessionThreadUnits(
+    { owner: a.root, ownerId: a.rootId, sourceKey: a.sourceKey },
+    { owner: b.root, ownerId: b.rootId, sourceKey: b.sourceKey },
+    sort
   );
 }
 

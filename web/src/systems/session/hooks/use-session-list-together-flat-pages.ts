@@ -1,5 +1,5 @@
-import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { hashKey, QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
+import { useContext, useEffect, useEffectEvent, useState } from "react";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope } from "@/systems/profiles";
@@ -60,7 +60,7 @@ interface TogetherPageResult {
   isLoading: boolean;
   isError: boolean;
   error?: unknown;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<{ data?: SessionCatalogPageResponse; isError: boolean }>;
 }
 
 function togetherFlatPages(
@@ -324,6 +324,51 @@ export function useSessionListTogetherFlatPages({
   }
   const activeFailed = hasLabelConstraints ? reconciled.failed : {};
 
+  // Observe QueryCache success events for gated head queries so byte-identical page-1
+  // recoveries (where TanStack Query structural sharing keeps `query.data` referentially equal)
+  // still trigger a re-render and clear the failed/denied gate for the current view.
+  const failedHeads: Array<{ specKey: string; hash: string; filters: SessionListFilters }> = [];
+  if (queryClient && hasLabelConstraints && enabled) {
+    for (let index = 0; index < slots.length; index++) {
+      const slot = slots[index]!;
+      if (slot.cursor === undefined && slot.specKey in activeFailed) {
+        failedHeads.push({
+          specKey: slot.specKey,
+          hash: hashKey(slotQueryOptions[index]!.queryKey),
+          filters: slot.filters,
+        });
+      }
+    }
+  }
+  const failedHeadMap = new Map(failedHeads.map(item => [item.hash, item]));
+  const hasGatedHeads = failedHeadMap.size > 0;
+  const onHeadQueryCacheSuccess = useEffectEvent(
+    (queryHash: string, queryKey: readonly unknown[]) => {
+      const match = failedHeadMap.get(queryHash);
+      if (!match || !queryClient) return;
+      const data = queryClient.getQueryData<SessionCatalogPageResponse>(queryKey);
+      if (!data || !isValidTogetherLabelPage(match.filters, data)) return;
+      setCursorState(previous => {
+        if (previous.key !== continuationSignature) return previous;
+        if (!(match.specKey in previous.failed) && !(match.specKey in previous.bySource)) {
+          return previous;
+        }
+        const nextFailed = { ...previous.failed };
+        delete nextFailed[match.specKey];
+        const nextBySource = { ...previous.bySource };
+        delete nextBySource[match.specKey];
+        return { ...previous, bySource: nextBySource, failed: nextFailed };
+      });
+    }
+  );
+  useEffect(() => {
+    if (!queryClient || !hasGatedHeads) return;
+    return queryClient.getQueryCache().subscribe(event => {
+      if (event.type !== "updated" || event.action.type !== "success") return;
+      onHeadQueryCacheSuccess(event.query.queryHash, event.query.queryKey);
+    });
+  }, [queryClient, hasGatedHeads]);
+
   const {
     entries,
     loadingMore,
@@ -391,7 +436,7 @@ export function useSessionListTogetherFlatPages({
     includeSourceFailures: !labelBucket,
     hasLabelConstraints,
     failedSpecs: activeFailed,
-    onRetrySpec: (specKey, headQuery) => {
+    onRetrySpec: (specKey, headQuery, headFilters) => {
       setCursorState(previous => {
         if (previous.key !== continuationSignature || !(specKey in previous.bySource)) {
           return previous;
@@ -400,7 +445,23 @@ export function useSessionListTogetherFlatPages({
         delete nextBySource[specKey];
         return { ...previous, bySource: nextBySource };
       });
-      if (headQuery) void headQuery.refetch();
+      if (!headQuery || !headFilters) return;
+      void headQuery.refetch().then(result => {
+        if (result.isError || !result.data || !isValidTogetherLabelPage(headFilters, result.data)) {
+          return;
+        }
+        setCursorState(previous => {
+          if (previous.key !== continuationSignature) return previous;
+          if (!(specKey in previous.failed) && !(specKey in previous.bySource)) {
+            return previous;
+          }
+          const nextFailed = { ...previous.failed };
+          delete nextFailed[specKey];
+          const nextBySource = { ...previous.bySource };
+          delete nextBySource[specKey];
+          return { ...previous, bySource: nextBySource, failed: nextFailed };
+        });
+      });
     },
   });
   return {

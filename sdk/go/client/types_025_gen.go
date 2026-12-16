@@ -104,6 +104,7 @@ type SessionPayload struct {
 	LabelRevision             string                           `json:"label_revision,omitempty"`
 	SessionLabels             []SessionLabel                   `json:"session_labels,omitzero"`
 	LabelSortKey              *SessionLabelSortKey             `json:"label_sort_key,omitzero"`
+	LabelLastActivityAt       *time.Time                       `json:"label_last_activity_at,omitzero"`
 	ComputerMove              *ComputerMovePayload             `json:"computer_move,omitempty"`
 	ComputerMoveRequest       *ComputerMoveRequestPayload      `json:"computer_move_request,omitempty"`
 	Annotation                *SessionAnnotationPayload        `json:"annotation,omitempty"`

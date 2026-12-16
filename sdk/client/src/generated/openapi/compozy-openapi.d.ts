@@ -19380,6 +19380,8 @@ export interface components {
       health?: components["schemas"]["SessionHealthPayload"] | null;
       id: string;
       instance_id?: string;
+      /** Format: date-time */
+      label_last_activity_at?: string | null;
       label_revision?: string;
       label_root_id?: string;
       label_sort_key?: components["schemas"]["SessionLabelSortKey"] | null;

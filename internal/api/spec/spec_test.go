@@ -2988,7 +2988,9 @@ func addSessionLabelFields(t *testing.T, baseline, components map[string]any) {
 		component         string
 		signature, fields []string
 	}{
-		{"SessionPayload", []string{"agent_name", "attachable", "runtime", "state"}, []string{"label_root_id", "session_labels", "label_revision", "label_sort_key"}},
+		{"SessionPayload", []string{"agent_name", "attachable", "runtime", "state"}, []string{
+			"label_root_id", "session_labels", "label_revision", "label_sort_key", "label_last_activity_at",
+		}},
 		{"SessionCatalogResponse", []string{"sessions", "page", "ancestors"}, []string{"label_buckets", "label_catalog_revision"}},
 		{"SessionCatalogPagePayload", []string{"has_more", "next_cursor", "working", "needs_you"}, []string{"unit"}},
 		{"SessionCatalogFacetsResponse", []string{"by_profile", "by_workspace", "facets"}, []string{"label_buckets", "label_catalog_revision"}},

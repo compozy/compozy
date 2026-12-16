@@ -10149,6 +10149,7 @@ export type SessionPayload = {
   health?: SessionHealthPayload | null;
   id: string;
   instance_id?: string;
+  label_last_activity_at?: string | null;
   label_revision?: string;
   label_root_id?: string;
   label_sort_key?: SessionLabelSortKey | null;

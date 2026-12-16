@@ -37206,6 +37206,11 @@
           "instance_id": {
             "type": "string"
           },
+          "label_last_activity_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "label_revision": {
             "type": "string"
           },

@@ -50,7 +50,8 @@ func labelSortColumns(sort string) string {
 	case "last_activity", "pinned":
 		primary = "COALESCE(last_update_at,updated_at)"
 	}
-	return band + " AS disk_band," + primary + " AS disk_primary," + title + " AS disk_title," + folder + " AS folder_rank," + manual + " AS manual_rank"
+	return band + " AS disk_band," + primary + " AS disk_primary," + title + " AS disk_title," +
+		folder + " AS folder_rank," + manual + " AS manual_rank"
 }
 
 func labelFolderPartition(q store.SessionCatalogPageQuery) (string, []any) {
@@ -181,18 +182,21 @@ func (f *labelFilter) matchingRows(
  ), counts AS (
  SELECT COALESCE(MAX(ordinal),0) AS total,
  COUNT(DISTINCT unit) FILTER (WHERE signal='running') AS working,
- COUNT(DISTINCT unit) FILTER (WHERE signal IN ('needs-attention','waiting-for-auth','waiting-for-input','failed')) AS needs
+ COUNT(DISTINCT unit) FILTER (WHERE signal IN
+ ('needs-attention','waiting-for-auth','waiting-for-input','failed')) AS needs
  FROM numbered
  ), buckets AS (
  SELECT bucket,count(DISTINCT owner) AS size FROM numbered WHERE bucket<>'' GROUP BY bucket
  ), selected AS (
- SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,
- row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
+ SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,
+ row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,
+ primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
  FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
  )
- SELECT '', '', '', '', 0, previous,start,total,working,needs,` + labelBucketSummary + `,` + cycle + ` AS cyclic,0 AS member_order
+ SELECT '', '', '', '', '', 0, previous,start,total,working,needs,
+ ` + labelBucketSummary + `,` + cycle + ` AS cyclic,0 AS member_order
  FROM boundary,counts
- UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',0,member_order FROM selected
+ UNION ALL SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,0,0,0,'',0,member_order FROM selected
  ORDER BY member_order`
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
 	return tx.QueryContext(ctx, statement, slices.Concat(bindings, []any{string(live)}, args)...)
@@ -254,6 +258,9 @@ func (f *labelFilter) cut(
 	defer func() { joinCleanupError(&err, rows.Close()) }()
 	p := &page.Labels
 	p.Members = map[string]store.LabelProjection{}
+	if q.Sort == "last_activity" {
+		p.LastActivityAt = make(map[string]*time.Time)
+	}
 	p.Revision = q.Labels.Revision
 	if q.Labels.View == "threads" {
 		p.Unit = "thread"
@@ -261,7 +268,7 @@ func (f *labelFilter) cut(
 	var anchor *store.SessionCatalogPosition
 	var cursorUnit int
 	for rows.Next() {
-		var id, root, unit, stamp, tuple, buckets string
+		var id, root, unit, stamp, primary, tuple, buckets string
 		var pin, ordinal, total, working, needs, memberOrder int
 		var cyclic bool
 		if err = rows.Scan(
@@ -269,6 +276,7 @@ func (f *labelFilter) cut(
 			&root,
 			&unit,
 			&stamp,
+			&primary,
 			&pin,
 			&tuple,
 			&ordinal,
@@ -296,29 +304,17 @@ func (f *labelFilter) cut(
 			cursorUnit = ordinal + q.Limit
 			continue
 		}
-		first := anchor == nil || anchor.ID != unit
-		created, parseErr := store.ParseTimestamp(stamp)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		if first {
-			anchor = &store.SessionCatalogPosition{
-				ID:           unit,
-				CreatedAt:    created,
-				PrimaryAt:    created,
-				SecondaryAt:  created,
-				LabelVersion: f.catalog.version(), LabelAnchor: labelTupleDigest(tuple),
-			}
-			if q.Sort == "pinned" {
-				anchor.PinRootID = unit
-				anchor.PinPosition = new(pin)
+		if anchor == nil || anchor.ID != unit {
+			anchor, err = f.pageAnchor(p, q.Sort, unit, stamp, primary, tuple, pin)
+			if err != nil {
+				return nil, err
 			}
 		}
 		if !f.projectRows {
 			p.Members[id] = store.LabelProjection{RootID: root}
 			if q.Sort == "label" {
 				if f.winners[root] == nil {
-					f.winners[root] = &store.SessionLabelSortKey{RootID: root, CreatedAt: created}
+					f.winners[root] = &store.SessionLabelSortKey{RootID: root, CreatedAt: anchor.CreatedAt}
 				}
 				anchor.LabelKey = f.winners[root]
 			}
@@ -335,6 +331,32 @@ func (f *labelFilter) cut(
 		p.Next = anchor
 	}
 	return ids, nil
+}
+
+func (f *labelFilter) pageAnchor(
+	p *store.LabelPage, sort, unit, stamp, primary, tuple string, pin int,
+) (*store.SessionCatalogPosition, error) {
+	created, err := store.ParseTimestamp(stamp)
+	if err != nil {
+		return nil, err
+	}
+	anchor := &store.SessionCatalogPosition{
+		ID: unit, CreatedAt: created, PrimaryAt: created, SecondaryAt: created,
+		LabelVersion: f.catalog.version(), LabelAnchor: labelTupleDigest(tuple),
+	}
+	switch sort {
+	case "last_activity":
+		// Use the rank snapshot even if the owner is loaded as context after this read.
+		at, err := store.ParseTimestamp(primary)
+		if err != nil {
+			return nil, err
+		}
+		p.LastActivityAt[unit] = &at
+	case "pinned":
+		anchor.PinRootID = unit
+		anchor.PinPosition = new(pin)
+	}
+	return anchor, nil
 }
 
 // Keep names and other sort data out of the cursor. A changed anchor invalidates the page.

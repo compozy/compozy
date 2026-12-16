@@ -6438,6 +6438,47 @@ func TestSessionLabelPopulation(t *testing.T) {
 
 func TestSessionLabelBucketsAndOrder(t *testing.T) {
 	t.Parallel()
+	t.Run("Should expose only the selected activity timestamp at nanosecond page boundaries", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		base := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
+		first := sessionInfoForWorkspaceStateIndexTest("A", f.scope.WorkspaceID, globalDBSessionStateStopped, base)
+		renamed := sessionInfoForWorkspaceStateIndexTest("Z", f.scope.WorkspaceID, globalDBSessionStateStopped, base)
+		activity := first.UpdatedAt.Add(-time.Nanosecond)
+		renamed.Liveness = &store.SessionLivenessMeta{LastUpdateAt: &activity}
+		renamed.UpdatedAt = first.UpdatedAt.Add(time.Hour)
+		for _, row := range []*store.SessionInfo{&first, &renamed} {
+			if err := f.db.RegisterSession(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		q := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: first.ProfileID}, WorkspaceID: first.WorkspaceID,
+			Sort: "last_activity", Limit: 1, Labels: store.LabelQuery{View: "threads"},
+		}
+		check := func(id string, want time.Time, more bool) *store.SessionCatalogPosition {
+			t.Helper()
+			page, err := f.db.PageSessions(ctx, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := page.Labels.LastActivityAt[id]
+			if page.Total != 2 || len(page.Sessions) != 1 || page.Sessions[0].ID != id ||
+				len(
+					page.Labels.LastActivityAt,
+				) != 1 || got == nil || !got.Equal(want) || (page.Labels.Next != nil) != more {
+				t.Fatalf("page %v activity %v, want only %s at %s, more=%v",
+					sessionIDsFromInfos(page.Sessions), got, id, want, more)
+			}
+			return page.Labels.Next
+		}
+		q.After = check(first.ID, first.UpdatedAt, true)
+		check(renamed.ID, activity, false)
+		q.After = nil
+		q.Labels = store.LabelQuery{Include: true}
+		check(first.ID, first.UpdatedAt, true)
+	})
 	t.Run("Should intersect independent selections and rank every eligible owner before cutting", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

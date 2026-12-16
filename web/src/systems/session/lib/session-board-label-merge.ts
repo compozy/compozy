@@ -26,6 +26,11 @@ import type { SessionLabelRef, SessionLabelSourceCatalog } from "./session-label
 import type { SessionListSort } from "./session-list-preferences";
 import { readCachedOfflineRowsForComputer } from "./session-offline-catalog";
 import { sessionComputerOf, sessionRowKey } from "./session-row-ref";
+import {
+  compareSessionThreadSortKeys,
+  sessionThreadSortKey,
+  type SessionThreadSortKey,
+} from "./session-thread-sort";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 
 export interface BoardMergeSourceEntry {
@@ -72,20 +77,19 @@ export function groupBoardColumnThreadRows(
   return { roots, childrenByRoot };
 }
 
-function defaultCardTimestamp(session: SessionPayload, sort: SessionListSort): number {
-  const iso = sort === "created" ? session.created_at : session.updated_at || session.created_at;
-  const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? 0 : ms;
-}
-
-function compareDefaultBoardRoots(
-  left: SessionPayload,
-  right: SessionPayload,
+function boardRootSortKey(
+  entry: Pick<BoardMergeSourceEntry, "computerId" | "profileId">,
+  session: SessionPayload,
   sort: SessionListSort
-): number {
-  return (
-    defaultCardTimestamp(right, sort) - defaultCardTimestamp(left, sort) ||
-    right.id.localeCompare(left.id)
+): SessionThreadSortKey {
+  return sessionThreadSortKey(
+    {
+      owner: session,
+      ownerId: session.label_root_id || session.id,
+      computerId: entry.computerId,
+      profileId: entry.profileId,
+    },
+    sort
   );
 }
 
@@ -106,8 +110,17 @@ export function mergeBoardOrderedEntries(options: {
   const { entries, sortGroup, facets, boardSort } = options;
   if (entries.length === 1) {
     const only = entries[0]!;
+    const sessions = sortGroup
+      ? (only.sessions as SessionBoardPayload[])
+      : only.sessions
+          .map(session => ({
+            session,
+            key: boardRootSortKey(only, session, boardSort),
+          }))
+          .sort((left, right) => compareSessionThreadSortKeys(left.key, right.key))
+          .map(item => item.session as SessionBoardPayload);
     return {
-      sessions: only.sessions as SessionBoardPayload[],
+      sessions,
       nextTarget:
         only.hasMore && only.nextCursor
           ? { specKey: only.specKey, computerId: only.computerId, cursor: only.nextCursor }
@@ -122,6 +135,7 @@ export function mergeBoardOrderedEntries(options: {
     entry: BoardMergeSourceEntry;
     session: SessionPayload;
     tuple: CommonLabelSortTuple | null;
+    threadKey: SessionThreadSortKey | null;
   }
 
   const keyedByEntry = entries.map((entry, sourceIndex) => ({
@@ -139,15 +153,13 @@ export function mergeBoardOrderedEntries(options: {
             sourceIndex,
           })
         : null,
+      threadKey: sortGroup ? null : boardRootSortKey(entry, session, boardSort),
     })),
   }));
 
   const compareRows = (a: KeyedRow, b: KeyedRow): number => {
     if (a.tuple && b.tuple) return compareCommonLabelSortTuples(a.tuple, b.tuple);
-    return (
-      compareDefaultBoardRoots(a.session, b.session, boardSort) ||
-      a.entry.specKey.localeCompare(b.entry.specKey)
-    );
+    return compareSessionThreadSortKeys(a.threadKey!, b.threadKey!);
   };
 
   let boundary: KeyedRow | null = null;
@@ -155,8 +167,11 @@ export function mergeBoardOrderedEntries(options: {
 
   for (const item of keyedByEntry) {
     if (!item.entry.hasMore || !item.entry.nextCursor) continue;
-    const last = item.rows.at(-1);
-    if (!last) {
+    let tail: KeyedRow | null = null;
+    for (const row of item.rows) {
+      if (!tail || compareRows(row, tail) > 0) tail = row;
+    }
+    if (!tail) {
       limiting = {
         specKey: item.entry.specKey,
         computerId: item.entry.computerId,
@@ -165,8 +180,8 @@ export function mergeBoardOrderedEntries(options: {
       boundary = null;
       break;
     }
-    if (!boundary || compareRows(last, boundary) < 0) {
-      boundary = last;
+    if (!boundary || compareRows(tail, boundary) < 0) {
+      boundary = tail;
       limiting = {
         specKey: item.entry.specKey,
         computerId: item.entry.computerId,
