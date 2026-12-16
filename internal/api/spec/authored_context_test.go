@@ -325,9 +325,6 @@ func TestAuthoredContextOpenAPIContracts(t *testing.T) {
 func authoredContextDocument(t *testing.T) *openapi3.T {
 	t.Helper()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	return doc
 }

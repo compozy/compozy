@@ -9,10 +9,7 @@ import (
 
 func TestMarketplaceOperations(t *testing.T) {
 	t.Parallel()
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	t.Run("Should publish experimental source operations with complete diagnostic arrays", func(t *testing.T) {
 		t.Parallel()
 
