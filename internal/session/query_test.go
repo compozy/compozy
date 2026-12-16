@@ -8164,6 +8164,7 @@ func TestSessionLabelThreads(t *testing.T) {
 		if err != nil || len(second.Sessions) != 1 || second.Sessions[0].ID != "sess-read-001" {
 			t.Fatalf("second %+v %v", second, err)
 		}
+		next.Labels = new(*q.Labels)
 		next.Labels.Order = []string{high.ID, urgent.ID}
 		if _, err = m.ListPage(ctx, next); !errors.Is(err, ErrListCursorInvalid) {
 			t.Fatalf("swapped cursor: %v", err)

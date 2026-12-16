@@ -108,9 +108,9 @@ func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []
 		return relation + `, membership AS MATERIALIZED (
  SELECT id AS mid,id AS owner,'' AS bucket FROM edges WHERE receipt=0 AND successor='')`, args, nil
 	}
-	// A corrupt population needs only the cycle marker. Skip winner lookup,
-	// ranking and membership construction for every otherwise valid root.
-	roots := []string{"NOT " + labelCycleSQL, "mid=owner"}
+	// Pages and facets read the cycle marker separately. Repeating its recursive
+	// walk here exceeds SQLite's subquery limit on sorted bucket continuations.
+	roots := []string{"mid=owner"}
 	// Each group is an independent condition. Its values are alternatives.
 	for _, ids := range f.sets {
 		values, err := json.Marshal(ids)
