@@ -12,11 +12,15 @@ import {
   useComputerSessionsSources,
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
+import { sourceCatalogKey } from "../lib/session-labels-model";
 import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
-import { useMultiComputerLabelFacets } from "./use-multi-computer-label-facets";
+import {
+  useMultiComputerLabelFacets,
+  type LabelFacetDeniedEntry,
+} from "./use-multi-computer-label-facets";
 import { useMultiComputerPinned } from "./use-multi-computer-pinned";
 import { useSessionComputerScope } from "./use-session-computer-scope";
-import { useSessionLabelSources } from "./use-session-label-sources";
+import { useSessionLabelSources, type SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionListViewModel } from "./use-session-list-view";
 import { computerFilterParams } from "../lib/session-list-filter";
 
@@ -41,7 +45,7 @@ export function useSessionListComputers(view: SessionListViewModel) {
     includeProfiles: true,
     workspaces: registeredWorkspaces,
   });
-  const multiLabelSources = useSessionLabelSources({
+  const rawLabelSources = useSessionLabelSources({
     multiSources: rawComputerSources.sources,
     enabled: rawComputerSources.hasRemoteComputers,
     labelView: view.labelView
@@ -62,8 +66,12 @@ export function useSessionListComputers(view: SessionListViewModel) {
     search: view.groupFilters.q,
     worktreeId: view.worktreeId,
     labelView: view.labelView,
-    labelSources: multiLabelSources,
+    labelSources: rawLabelSources,
   });
+  const multiLabelSources = applyDeniedLabelFacets(
+    rawLabelSources,
+    computerSources.deniedLabelFacets
+  );
   const hasRemote = computerSources.hasRemoteComputers;
   const effectiveComputerScope = hasRemote ? computerScopeState.scope : "all";
   const isScopedToLocal = hasRemote && effectiveComputerScope === LOCAL_COMPUTER_ID;
@@ -111,6 +119,40 @@ export function useSessionListComputers(view: SessionListViewModel) {
     reconnectScopedComputer,
     scopedOfflineComputer: offlineComputer(scopedRemoteSource),
     scopedRemoteSource,
+  };
+}
+
+export function applyDeniedLabelFacets<T extends SessionLabelSourcesModel>(
+  labelSources: T,
+  deniedLabelFacets: readonly LabelFacetDeniedEntry[]
+): T {
+  if (deniedLabelFacets.length === 0) return labelSources;
+  const deniedKeys = new Set(deniedLabelFacets.map(entry => entry.sourceKey));
+  let changed = false;
+  const sources = labelSources.sources.map(catalog => {
+    const sk = sourceCatalogKey(catalog.computerId, catalog.profileId);
+    if (catalog.status !== "ok" || !deniedKeys.has(sk)) return catalog;
+    changed = true;
+    return {
+      ...catalog,
+      status: "forbidden" as const,
+      canManage: false,
+      error: "Access denied",
+    };
+  });
+  if (!changed) return labelSources;
+  const bySourceKey = new Map(
+    sources.map(catalog => [sourceCatalogKey(catalog.computerId, catalog.profileId), catalog])
+  );
+  return {
+    ...labelSources,
+    sources,
+    bySourceKey,
+    hasAnySupportedSource: sources.some(
+      catalog => catalog.status === "ok" || catalog.status === "offline"
+    ),
+    allUnsupported:
+      sources.length > 0 && sources.every(catalog => catalog.status === "unsupported"),
   };
 }
 

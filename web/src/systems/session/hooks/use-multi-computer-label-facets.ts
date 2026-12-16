@@ -7,7 +7,7 @@ import type { DataScope } from "@/systems/workspace";
 
 import {
   emptyFacetsPayload,
-  evictDeniedProfileSessionRows,
+  guardDeniedProfileSessionRows,
   mergeFacets,
 } from "../lib/computer-sessions-source-helpers";
 
@@ -82,11 +82,12 @@ const NOOP_RETRY = () => undefined;
 
 function isDeniedFacetError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  const code = Reflect.get(error, "code");
+  const code = Reflect.get(error, "code") ?? Reflect.get(error, "labelCode");
   return (
     Reflect.get(error, "status") === 403 ||
     code === "device_revoked" ||
-    code === "remote_scope_denied"
+    code === "remote_scope_denied" ||
+    code === "session_label_forbidden"
   );
 }
 
@@ -420,21 +421,25 @@ export function useMultiComputerLabelFacets(options: {
           return countedSource(source, mergedHealthy, retryFailedOnly);
         });
 
-  const deniedRowTargets = active
-    ? deniedLabelFacets
-        .map(entry => `${normalizeComputerId(entry.computerId)}\u0000${entry.profileId}`)
-        .sort()
-        .join("\n")
-    : "";
+  const deniedRowTargets =
+    active || labelViewActive
+      ? deniedLabelFacets
+          .map(entry => `${normalizeComputerId(entry.computerId)}\u0000${entry.profileId}`)
+          .sort()
+          .join("\n")
+      : "";
   useEffect(() => {
     if (!queryClient || !deniedRowTargets) return;
-    evictDeniedProfileSessionRows(queryClient, deniedRowTargets);
+    return guardDeniedProfileSessionRows(queryClient, deniedRowTargets);
   }, [deniedRowTargets, queryClient]);
+
+  const baseUncounted = computerSources.uncountedNames ?? [];
 
   if (!active && !labelViewActive) {
     return {
       ...computerSources,
-      hasPartialCounts: computerSources.uncountedNames.length > 0,
+      uncountedNames: baseUncounted,
+      hasPartialCounts: baseUncounted.length > 0,
       failedLabelFacets: [],
       deniedLabelFacets: [],
       unavailableLabelFacetKeys: new Set<string>(),
@@ -442,9 +447,7 @@ export function useMultiComputerLabelFacets(options: {
   }
 
   const uncountedNames =
-    addedUncounted.length > 0
-      ? [...new Set([...computerSources.uncountedNames, ...addedUncounted])]
-      : computerSources.uncountedNames;
+    addedUncounted.length > 0 ? [...new Set([...baseUncounted, ...addedUncounted])] : baseUncounted;
 
   return {
     ...computerSources,
