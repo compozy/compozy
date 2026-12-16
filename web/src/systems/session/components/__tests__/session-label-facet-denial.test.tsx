@@ -310,7 +310,6 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         );
       });
       expect(winA().queryByRole("button", { name: /Retry/i })).toBeNull();
-      expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
       const deniedFacetQueries = qc
         .getQueryCache()
         .getAll()
@@ -320,11 +319,11 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
       expect(deniedFacetQueries.every(f => f.profile === "work" && f.subagents === "include")).toBe(
         true
       );
-      const countAfter403 = facetDenialStore.getDeniedCount();
-      expect(countAfter403).toBe(deniedFacetQueries.length);
+      expect(facetDenialStore.getDeniedCount()).toBe(deniedFacetQueries.length);
 
-      // 3. Window B (no search, subagents=exclude) refreshes with 200 AFTER Window A's 403,
-      //    then Window A receives 503 while pages still return 200.
+      // 3. Window B (no search, subagents=exclude) refreshes with its own post-denial 200 AFTER
+      //    Window A's 403 -> Window B shows work, while Window A's mounted denial stays active.
+      //    Then Window A receives 503 while pages still return 200.
       const excludeHitsBeforeRefresh = workExclude200Hits;
       await act(async () => {
         await qc.refetchQueries({
@@ -339,8 +338,10 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
       });
       await waitFor(() => {
         expect(workExclude200Hits).toBeGreaterThan(excludeHitsBeforeRefresh);
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
       });
-      expect(facetDenialStore.getDeniedCount()).toBe(countAfter403);
+      const countAfterWindowB200 = facetDenialStore.getDeniedCount();
+      expect(countAfterWindowB200).toBe(1);
 
       workIncludeMode = "503";
       await act(async () => {
@@ -357,7 +358,7 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
       );
       expect(winA().queryByRole("button", { name: /Retry/i })).toBeNull();
       expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
-      expect(facetDenialStore.getDeniedCount()).toBe(countAfter403);
+      expect(facetDenialStore.getDeniedCount()).toBe(countAfterWindowB200);
 
       // 4. Changing Window A's search text ("ABC" -> "DEF") does not grow store entries.
       const include503BeforeSearchChange = workInclude503Hits;
@@ -371,7 +372,7 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
       });
       expect(winA().queryByText(/Studio Work Secret/)).toBeNull();
       expect(winA().queryByRole("button", { name: /Retry/i })).toBeNull();
-      expect(facetDenialStore.getDeniedCount()).toBe(countAfter403);
+      expect(facetDenialStore.getDeniedCount()).toBe(countAfterWindowB200);
 
       // 5. Window A's own post-denial 200 (subagents=include) releases its veto and restores work.
       workIncludeMode = "ok";
@@ -648,6 +649,419 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
           subagents: "exclude",
         }).map(row => row.id)
       ).toEqual(["sess-work-offline-733"]);
+    } finally {
+      qc.clear();
+    }
+  });
+
+  it.each([
+    { direction: "no-search-to-search" as const, initialSearch: "", nextSearch: "ABC" },
+    { direction: "search-to-no-search" as const, initialSearch: "ABC", nextSearch: "" },
+  ])(
+    "carries a profile 403 across search-created facet identity switches ($direction) when the new facet returns 503 until its own 200 (#739)",
+    async ({ direction, initialSearch, nextSearch }) => {
+      const scopeId = `win-739-${direction}`;
+      clearActiveWorkspaceSelection();
+
+      const unlabeledView = {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        unlabeled: true,
+      };
+      const labelViewKey = sessionLabelViewKey("all", "default");
+      sessionSidebarStore.trigger.groupByChanged({ scopeId, groupBy: "none" });
+      sessionSidebarStore.trigger.computersChanged({ scopeId, computers: "separate" });
+      sessionSidebarStore.trigger.computerScopeChanged({ scopeId, computerScope: "all" });
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId,
+        viewKey: labelViewKey,
+        view: unlabeledView,
+      });
+
+      const studio = makeComputerFixture({
+        id: "cmp_studio",
+        name: "Studio",
+        status: "connected",
+        scopes: ["sessions:operate"],
+      });
+      const computersListResponse = { ...DEFAULT_COMPUTERS_LIST, computers: [studio] };
+      const makeRow = (id: string, name: string, profileName: string) => ({
+        ...primarySessionFixture,
+        id,
+        name,
+        state: "running" as const,
+        workspace_id: "ws_739",
+        profile_name: profileName,
+        label_root_id: id,
+        session_labels: [] as const,
+      });
+
+      const initialSubagents = initialSearch ? "include" : "exclude";
+      const nextSubagents = nextSearch ? "include" : "exclude";
+      let phase: "initial_200" | "initial_403" | "next_503" | "next_200" = "initial_200";
+      let next503Hits = 0;
+      let next200Hits = 0;
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL(
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+          "http://localhost"
+        );
+        const isStudio = url.pathname.startsWith("/c/cmp_studio/");
+        const profile = url.searchParams.get("profile") ?? "default";
+        const subagents = url.searchParams.get("subagents");
+
+        if (url.pathname.endsWith("/api/computers")) return jsonResp(computersListResponse);
+        if (url.pathname.endsWith("/api/profiles/selection")) {
+          return jsonResp({ active: "default", view: "default" });
+        }
+        if (url.pathname.endsWith("/api/profiles")) {
+          return jsonResp(
+            isStudio
+              ? [
+                  { id: "default", name: "default", default: true },
+                  { id: "work", name: "work" },
+                ]
+              : [{ id: "default", name: "default", default: true }]
+          );
+        }
+        if (url.pathname.endsWith("/api/workspaces")) return jsonResp({ workspaces: [] });
+        if (url.pathname.endsWith("/api/session-labels")) {
+          return jsonResp({
+            revision: "c2",
+            groups: [],
+            labels: [],
+            page: { has_more: false, limit: 100 },
+          });
+        }
+        if (url.pathname.endsWith("/api/sessions/facets")) {
+          const isActiveShelf =
+            url.searchParams.get("archive") !== "only" && url.searchParams.get("later") !== "only";
+          if (isStudio && profile === "work" && isActiveShelf) {
+            if (phase === "initial_403" && subagents === initialSubagents) {
+              return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+            }
+            if (phase === "next_503" && subagents === nextSubagents) {
+              next503Hits += 1;
+              return jsonResp({ error: "temporary outage" }, 503);
+            }
+            if (phase === "next_200" && subagents === nextSubagents) {
+              next200Hits += 1;
+            }
+          }
+          return jsonResp(makeFacets(1, profile));
+        }
+        if (url.pathname.endsWith("/api/sessions")) {
+          if (url.searchParams.get("pinned") === "only") {
+            return jsonResp({
+              sessions: [],
+              label_catalog_revision: "c2",
+              page: { has_more: false, limit: 50, total: 0, unit: "thread" },
+            });
+          }
+          const rows = isStudio
+            ? profile === "work"
+              ? [makeRow("sess-work-739", "Studio Work Secret ABC", "work")]
+              : [makeRow("sess-def-739", "Studio Default Visible ABC", "default")]
+            : [makeRow("sess-loc-739", "Local Visible ABC", "default")];
+          return jsonResp({
+            sessions: rows,
+            label_catalog_revision: "c2",
+            page: { has_more: false, limit: 50, total: rows.length, unit: "thread" },
+          });
+        }
+        if (url.pathname.endsWith("/api/settings/shell")) {
+          return jsonResp({ config: { sessions: {} } });
+        }
+        if (url.pathname.endsWith("/session-folders")) return jsonResp({ folders: [] });
+        return jsonResp({});
+      });
+
+      const qc = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: 60_000, staleTime: 0 } },
+      });
+      qc.setQueryData(computerRegistryKeys.list(), computersListResponse);
+      const emptyIds: readonly string[] = [];
+
+      function Harness739({ search }: { search: string }) {
+        const view = useSessionListView({ scope: { kind: "all" }, search });
+        return (
+          <SessionList
+            collapsedThreadIds={emptyIds}
+            disconnected={false}
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            sessionActions={sessionLifecycleActionsFixture()}
+            sessions={view.catalog?.sessions ?? []}
+            subagentThreadIds={emptyIds}
+            testIdPrefix="win-739"
+            view={view}
+          />
+        );
+      }
+
+      try {
+        const { rerender } = render(
+          <QueryClientProvider client={qc}>
+            <UIProvider reducedMotion="never" skipAnimations>
+              <WindowScopeContext value={scopeId}>
+                <Harness739 search={initialSearch} />
+              </WindowScopeContext>
+            </UIProvider>
+          </QueryClientProvider>
+        );
+        const store = getLabelFacetDenialStore(qc)!;
+
+        // 1. Initial population healthy (200).
+        await waitFor(() => {
+          expect(screen.getByText(/Studio Default Visible/)).toBeVisible();
+          expect(screen.getByText(/Studio Work Secret/)).toBeVisible();
+        });
+
+        // 2. Initial facet gets 403 -> work hidden, zero Retry.
+        phase = "initial_403";
+        await act(async () => {
+          await qc.invalidateQueries();
+        });
+        await waitFor(() => {
+          expect(screen.queryByText(/Studio Work Secret/)).toBeNull();
+          expect(screen.getByTestId("win-739-not-counted")).toHaveTextContent(
+            "Not counted: Studio (work)"
+          );
+        });
+        expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
+        expect(store.getDeniedCount()).toBeGreaterThanOrEqual(1);
+
+        // 3. Switch search (subagents exclude <-> include); new facet gets 503 while pages return 200.
+        phase = "next_503";
+        rerender(
+          <QueryClientProvider client={qc}>
+            <UIProvider reducedMotion="never" skipAnimations>
+              <WindowScopeContext value={scopeId}>
+                <Harness739 search={nextSearch} />
+              </WindowScopeContext>
+            </UIProvider>
+          </QueryClientProvider>
+        );
+        await waitFor(() => {
+          expect(next503Hits).toBeGreaterThanOrEqual(1);
+          expect(screen.getByText(/Studio Default Visible/)).toBeVisible();
+        });
+        expect(screen.queryByText(/Studio Work Secret/)).toBeNull();
+        expect(screen.getByTestId("win-739-not-counted")).toHaveTextContent(
+          "Not counted: Studio (work)"
+        );
+        expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
+
+        // 4. New facet's own post-denial 200 releases the profile and shows work.
+        phase = "next_200";
+        await act(async () => {
+          await qc.invalidateQueries();
+        });
+        await waitFor(() => {
+          expect(next200Hits).toBeGreaterThanOrEqual(1);
+          expect(screen.getByText(/Studio Work Secret/)).toBeVisible();
+          expect(screen.queryByTestId("win-739-not-counted")).toBeNull();
+        });
+        expect(store.getDeniedCount()).toBe(0);
+      } finally {
+        qc.clear();
+      }
+    }
+  );
+
+  it("prunes unmounted stale denial entries on a post-denial 200 so offline recovery shows cached work rows (#740)", async () => {
+    const scopeId = "win-740-offline-recovery";
+    clearActiveWorkspaceSelection();
+
+    const unlabeledView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const labelViewKey = sessionLabelViewKey("all", "default");
+    sessionSidebarStore.trigger.groupByChanged({ scopeId, groupBy: "none" });
+    sessionSidebarStore.trigger.computersChanged({ scopeId, computers: "separate" });
+    sessionSidebarStore.trigger.computerScopeChanged({ scopeId, computerScope: "all" });
+    sessionSidebarStore.trigger.labelViewChanged({
+      scopeId,
+      viewKey: labelViewKey,
+      view: unlabeledView,
+    });
+
+    const studioConnected = makeComputerFixture({
+      id: "cmp_studio",
+      name: "Studio",
+      status: "connected",
+      scopes: ["sessions:operate"],
+    });
+    const studioOffline = makeComputerFixture({
+      id: "cmp_studio",
+      name: "Studio",
+      status: "offline",
+      scopes: ["sessions:operate"],
+    });
+    let peerOffline = false;
+    let workFacetsMode: "403" | "ok" = "403";
+    let include403Hits = 0;
+    const computersList = () => ({
+      ...DEFAULT_COMPUTERS_LIST,
+      computers: [peerOffline ? studioOffline : studioConnected],
+    });
+    const makeRow = (id: string, name: string, profileName: string) => ({
+      ...primarySessionFixture,
+      id,
+      name,
+      state: "running" as const,
+      workspace_id: "ws_740",
+      profile_name: profileName,
+      label_root_id: id,
+      session_labels: [] as const,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      const isStudio = url.pathname.startsWith("/c/cmp_studio/");
+      const profile = url.searchParams.get("profile") ?? "default";
+      const subagents = url.searchParams.get("subagents");
+
+      if (url.pathname.endsWith("/api/computers")) return jsonResp(computersList());
+      if (url.pathname.endsWith("/api/profiles/selection")) {
+        return jsonResp({ active: "default", view: "default" });
+      }
+      if (url.pathname.endsWith("/api/profiles")) {
+        return jsonResp(
+          isStudio
+            ? [
+                { id: "default", name: "default", default: true },
+                { id: "work", name: "work" },
+              ]
+            : [{ id: "default", name: "default", default: true }]
+        );
+      }
+      if (url.pathname.endsWith("/api/workspaces")) return jsonResp({ workspaces: [] });
+      if (url.pathname.endsWith("/api/session-labels")) {
+        return jsonResp({
+          revision: "c2",
+          groups: [],
+          labels: [],
+          page: { has_more: false, limit: 100 },
+        });
+      }
+      if (url.pathname.endsWith("/api/sessions/facets")) {
+        const isActiveShelf =
+          url.searchParams.get("archive") !== "only" && url.searchParams.get("later") !== "only";
+        if (isStudio && profile === "work" && isActiveShelf && workFacetsMode === "403") {
+          if (subagents === "include") include403Hits += 1;
+          return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+        }
+        return jsonResp(makeFacets(1, profile));
+      }
+      if (url.pathname.endsWith("/api/sessions")) {
+        if (url.searchParams.get("pinned") === "only") {
+          return jsonResp({
+            sessions: [],
+            label_catalog_revision: "c2",
+            page: { has_more: false, limit: 50, total: 0, unit: "thread" },
+          });
+        }
+        const rows = isStudio
+          ? profile === "work"
+            ? [makeRow("sess-work-740", "Studio Work Recovered ABC", "work")]
+            : [makeRow("sess-def-740", "Studio Default Visible ABC", "default")]
+          : [makeRow("sess-loc-740", "Local Visible ABC", "default")];
+        return jsonResp({
+          sessions: rows,
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 50, total: rows.length, unit: "thread" },
+        });
+      }
+      if (url.pathname.endsWith("/api/settings/shell")) {
+        return jsonResp({ config: { sessions: {} } });
+      }
+      if (url.pathname.endsWith("/session-folders")) return jsonResp({ folders: [] });
+      return jsonResp({});
+    });
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000, staleTime: 0 } },
+    });
+    qc.setQueryData(computerRegistryKeys.list(), computersList());
+    const emptyIds: readonly string[] = [];
+
+    function Harness740({ search }: { search: string }) {
+      const view = useSessionListView({ scope: { kind: "all" }, search });
+      return (
+        <SessionList
+          collapsedThreadIds={emptyIds}
+          disconnected={false}
+          onNewSession={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          sessionActions={sessionLifecycleActionsFixture()}
+          sessions={view.catalog?.sessions ?? []}
+          subagentThreadIds={emptyIds}
+          testIdPrefix="win-740"
+          view={view}
+        />
+      );
+    }
+
+    try {
+      const { rerender } = render(
+        <QueryClientProvider client={qc}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <WindowScopeContext value={scopeId}>
+              <Harness740 search="" />
+            </WindowScopeContext>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      const store = getLabelFacetDenialStore(qc)!;
+
+      // 1. Population A (no search, subagents=exclude) gets 403.
+      await waitFor(() => {
+        expect(screen.getByText(/Studio Default Visible/)).toBeVisible();
+        expect(screen.queryByText(/Studio Work Recovered/)).toBeNull();
+        expect(store.getDeniedCount()).toBe(1);
+      });
+
+      // 2. Switch to population B (search="ABC", subagents=include) while still 403 -> entry B added.
+      rerender(
+        <QueryClientProvider client={qc}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <WindowScopeContext value={scopeId}>
+              <Harness740 search="ABC" />
+            </WindowScopeContext>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      await waitFor(() => {
+        expect(include403Hits).toBeGreaterThanOrEqual(1);
+        expect(store.getDeniedCount()).toBeGreaterThanOrEqual(2);
+      });
+
+      // 3. Access recovers online on population B (200) -> B released AND unmounted A pruned.
+      workFacetsMode = "ok";
+      await act(async () => {
+        await qc.invalidateQueries();
+      });
+      await waitFor(() => {
+        expect(screen.getByText(/Studio Work Recovered/)).toBeVisible();
+        expect(store.getDeniedCount()).toBe(0);
+      });
+
+      // 4. Peer goes offline -> cached work row MUST stay visible (not stuck behind stale entry A).
+      peerOffline = true;
+      await act(async () => {
+        qc.setQueryData(computerRegistryKeys.list(), computersList());
+      });
+      await waitFor(() => {
+        expect(screen.getByText(/Studio Default Visible/)).toBeVisible();
+        expect(screen.getByText(/Studio Work Recovered/)).toBeVisible();
+      });
     } finally {
       qc.clear();
     }
