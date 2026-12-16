@@ -239,8 +239,9 @@ export async function runRemoteCreateConfirmation(options: {
   } = options;
   const { card, rootId, workspaceId, plan, createdLabelId, createdCatalogRevision } =
     activeRemoteCreate;
-  if (!isOwnerStillAccessible(plan)) {
-    setRemoteCreate(null);
+  const canContinue = () => isStillCurrent() && isOwnerStillAccessible(plan);
+  if (!canContinue()) {
+    if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
     return;
   }
   if (card.id !== rootId || (card.workspace_id ?? "") !== workspaceId) {
@@ -272,12 +273,16 @@ export async function runRemoteCreateConfirmation(options: {
         proposedName: plan.proposedName,
         createdLabelId,
       });
-      if (!isStillCurrent() || !isOwnerStillAccessible(plan)) {
-        if (isStillCurrent()) setRemoteCreate(null);
+      if (!canContinue()) {
+        if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
         return;
       }
       if (!reconciled.ok) {
         setRemoteCreate(prev => (prev ? { ...prev, error: reconciled.error } : null));
+        return;
+      }
+      if (!canContinue()) {
+        if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
         return;
       }
       await mutations.patchRoot(
@@ -289,16 +294,16 @@ export async function runRemoteCreateConfirmation(options: {
         },
         plan.computerId
       );
-      if (!isStillCurrent() || !isOwnerStillAccessible(plan)) return;
+      if (!canContinue()) return;
       await refetchComputer(plan.computerId, true);
-      if (!isStillCurrent() || !isOwnerStillAccessible(plan)) return;
+      if (!canContinue()) return;
       completeMoveSuccess(
         `Moved to ${plan.proposedName} on ${plan.computerName}.`,
         { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
         true
       );
     } catch (err) {
-      if (!isStillCurrent() || !isOwnerStillAccessible(plan)) return;
+      if (!canContinue()) return;
       const msg = err instanceof Error ? err.message : "Assignment failed. Try again.";
       setRemoteCreate(prev => (prev ? { ...prev, error: msg } : null));
     } finally {
@@ -307,45 +312,49 @@ export async function runRemoteCreateConfirmation(options: {
     return;
   }
 
-  const result = await mutations.createAndApply({
-    scope: { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile: plan.profileId },
-    computerId: plan.computerId,
-    expectedCatalogRevision: plan.catalogRevision,
-    expectedRootRevision: card.label_revision ?? "r0",
-    name: plan.proposedName,
-    color: plan.proposedColor,
-    groupId: plan.groupId,
-  });
-  if (!isStillCurrent() || !isOwnerStillAccessible(plan)) {
-    if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
-    return;
-  }
-  if (!result.createError && !result.applyError) {
-    await refetchComputer(plan.computerId, true);
-  }
-  if (!isStillCurrent() || !isOwnerStillAccessible(plan)) return;
-  updateUi({ pendingCardId: null });
+  try {
+    const result = await mutations.createAndApply({
+      scope: { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile: plan.profileId },
+      computerId: plan.computerId,
+      expectedCatalogRevision: plan.catalogRevision,
+      expectedRootRevision: card.label_revision ?? "r0",
+      name: plan.proposedName,
+      color: plan.proposedColor,
+      groupId: plan.groupId,
+      shouldContinue: canContinue,
+    });
+    if (result.aborted || !canContinue()) {
+      if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
+      return;
+    }
+    if (!result.createError && !result.applyError) {
+      await refetchComputer(plan.computerId, true);
+    }
+    if (!canContinue()) return;
 
-  if (result.createError) {
-    setRemoteCreate(prev => (prev ? { ...prev, error: result.createError!.message } : null));
-    return;
-  }
-  if (result.applyError && result.createdLabel && result.newCatalogRevision) {
-    setRemoteCreate(prev =>
-      prev
-        ? {
-            ...prev,
-            createdLabelId: result.createdLabel!.id,
-            createdCatalogRevision: result.newCatalogRevision!,
-            error: `${result.createdLabel!.name} was created on ${plan.computerName}, but assigning it failed: ${result.applyError!.message}`,
-          }
-        : null
+    if (result.createError) {
+      setRemoteCreate(prev => (prev ? { ...prev, error: result.createError!.message } : null));
+      return;
+    }
+    if (result.applyError && result.createdLabel && result.newCatalogRevision) {
+      setRemoteCreate(prev =>
+        prev
+          ? {
+              ...prev,
+              createdLabelId: result.createdLabel!.id,
+              createdCatalogRevision: result.newCatalogRevision!,
+              error: `${result.createdLabel!.name} was created on ${plan.computerName}, but assigning it failed: ${result.applyError!.message}`,
+            }
+          : null
+      );
+      return;
+    }
+    completeMoveSuccess(
+      `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
+      { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
+      true
     );
-    return;
+  } finally {
+    if (isStillCurrent()) updateUi({ pendingCardId: null });
   }
-  completeMoveSuccess(
-    `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
-    { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
-    true
-  );
 }

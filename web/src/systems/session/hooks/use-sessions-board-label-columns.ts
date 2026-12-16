@@ -114,16 +114,33 @@ export function useSessionsBoardLabelColumns({
     }));
   const setBoardNotice = (boardNotice: { tone: "error" | "status"; text: string } | null) =>
     updateUi({ boardNotice });
+  const ownerEpochRef = useRef(0);
+  const remoteCreateOpIdRef = useRef(0);
+  const activeRemoteCreateOpRef = useRef<{
+    id: number;
+    plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
+    ownerKey: string;
+  } | null>(null);
   const setRemoteCreate = (
     next:
       | RemoteCreatePendingState
       | null
       | ((prev: RemoteCreatePendingState | null) => RemoteCreatePendingState | null)
-  ) =>
-    updateUi(prev => ({
-      ...prev,
-      remoteCreate: typeof next === "function" ? next(prev.remoteCreate) : next,
-    }));
+  ) => {
+    if (next === null) {
+      remoteCreateOpIdRef.current += 1;
+      activeRemoteCreateOpRef.current = null;
+    }
+    updateUi(prev => {
+      const resolved = typeof next === "function" ? next(prev.remoteCreate) : next;
+      const clearingId = resolved === null ? prev.remoteCreate?.card.id : undefined;
+      return {
+        ...prev,
+        remoteCreate: resolved,
+        ...(clearingId && prev.pendingCardId === clearingId ? { pendingCardId: null } : {}),
+      };
+    });
+  };
 
   const pendingFocusFetches = useIsFetching({
     queryKey: ui.successFocus
@@ -131,13 +148,14 @@ export function useSessionsBoardLabelColumns({
       : ["__board-focus-idle__"],
   });
 
-  const ownerEpochRef = useRef(0);
   const focusSeqRef = useRef(0);
   const handledMoveFocusRef = useRef(0);
   const handledSuccessFocusRef = useRef(0);
 
   useLayoutEffect(() => {
     ownerEpochRef.current += 1;
+    remoteCreateOpIdRef.current += 1;
+    activeRemoteCreateOpRef.current = null;
   }, [ownerKey]);
 
   useEffect(() => {
@@ -221,14 +239,25 @@ export function useSessionsBoardLabelColumns({
   const latestAccessRef = useRef(canConfirmRemoteCreate);
   useLayoutEffect(() => {
     latestAccessRef.current = canConfirmRemoteCreate;
+    const op = activeRemoteCreateOpRef.current;
+    if (op && (op.ownerKey !== ownerKey || !canConfirmRemoteCreate(op.plan))) {
+      remoteCreateOpIdRef.current += 1;
+      activeRemoteCreateOpRef.current = null;
+    }
   });
   const activeRemoteCreate =
     ui.remoteCreate && canConfirmRemoteCreate(ui.remoteCreate.plan) ? ui.remoteCreate : null;
-  // Permanently clear an invalidated confirmation so reconnect or re-grant cannot resurrect it.
+  // Permanently clear an invalidated confirmation and its pending card state so reconnect or
+  // re-grant cannot resurrect the dialog or leave busy state stuck.
   if (ui.remoteCreate !== null && activeRemoteCreate === null) {
+    const invalidatedCardId = ui.remoteCreate.card.id;
     setRawUi(prev =>
       prev.ownerKey === ownerKey && prev.remoteCreate !== null
-        ? { ...prev, remoteCreate: null }
+        ? {
+            ...prev,
+            remoteCreate: null,
+            pendingCardId: prev.pendingCardId === invalidatedCardId ? null : prev.pendingCardId,
+          }
         : prev
     );
   }
@@ -385,20 +414,29 @@ export function useSessionsBoardLabelColumns({
   };
 
   const handleConfirmRemoteCreate = async () => {
-    if (!activeRemoteCreate) return;
+    if (!activeRemoteCreate || activeRemoteCreateOpRef.current !== null) return;
     const capturedEpoch = ownerEpochRef.current;
-    await runRemoteCreateConfirmation({
-      activeRemoteCreate,
-      facet,
-      columns,
-      mutations,
-      isStillCurrent: () => ownerEpochRef.current === capturedEpoch,
-      isOwnerStillAccessible: plan => latestAccessRef.current(plan),
-      refetchComputer,
-      updateUi,
-      setRemoteCreate,
-      completeMoveSuccess,
-    });
+    const opId = ++remoteCreateOpIdRef.current;
+    activeRemoteCreateOpRef.current = { id: opId, plan: activeRemoteCreate.plan, ownerKey };
+    try {
+      await runRemoteCreateConfirmation({
+        activeRemoteCreate,
+        facet,
+        columns,
+        mutations,
+        isStillCurrent: () =>
+          ownerEpochRef.current === capturedEpoch && remoteCreateOpIdRef.current === opId,
+        isOwnerStillAccessible: plan => latestAccessRef.current(plan),
+        refetchComputer,
+        updateUi,
+        setRemoteCreate,
+        completeMoveSuccess,
+      });
+    } finally {
+      if (activeRemoteCreateOpRef.current?.id === opId) {
+        activeRemoteCreateOpRef.current = null;
+      }
+    }
   };
 
   const planFor = (
