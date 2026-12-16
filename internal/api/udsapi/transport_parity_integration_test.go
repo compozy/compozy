@@ -4137,6 +4137,43 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 func TestUDSTransportSessionLabels(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
+	t.Run("Should deny labeled lists and facets without the session list grant", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath: writeTransportNavigationFixture(t), FixtureAgent: "navigation-runner",
+			AgentName: "catalog-reader", Tools: []string{"compozy__session_label_catalog"},
+		}}})
+		caller, err := h.CreateSession(t.Context(), compozycontract.CreateSessionRequest{
+			AgentName: "catalog-reader", WorkspacePath: h.WorkspaceRoot,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		headers := map[string]string{
+			agentidentity.HeaderSessionID: caller.ID,
+			agentidentity.HeaderAgent:     caller.AgentName,
+		}
+		for _, route := range []struct {
+			client *http.Client
+			url    func(string) string
+		}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+			for _, path := range []string{
+				"/api/sessions?all_workspaces=true&unlabeled=true",
+				"/api/workspaces/" + url.PathEscape(h.WorkspaceID) + "/sessions?unlabeled=true",
+				"/api/sessions/facets?all_workspaces=true&unlabeled=true",
+			} {
+				resp := mustUnixRequest(t, route.client, http.MethodGet, route.url(path), nil, headers)
+				var refusal compozycontract.ErrorPayload
+				err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&refusal)
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					t.Fatal(closeErr)
+				}
+				if err != nil || resp.StatusCode != http.StatusForbidden || refusal.Code != "session_label_forbidden" {
+					t.Fatalf("%s: status %d, code %q, err %v", route.url(path), resp.StatusCode, refusal.Code, err)
+				}
+			}
+		}
+	})
 	t.Run("Should continue ordinary and projected pages over UDS after pinning the HTTP boundary", func(t *testing.T) {
 		t.Parallel()
 		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{

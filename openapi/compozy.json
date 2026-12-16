@@ -87512,6 +87512,16 @@
             },
             "description": "Invalid session list query or cursor"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -88471,6 +88481,16 @@
               }
             },
             "description": "Invalid catalog scope or filters"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
           },
           "404": {
             "content": {
@@ -109484,6 +109504,16 @@
               }
             },
             "description": "Invalid session list query or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Catalog access denied (session_label_forbidden for label queries)"
           },
           "404": {
             "content": {
