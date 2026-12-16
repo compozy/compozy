@@ -23,7 +23,7 @@ const (
 	sessionMessageProjectionVersion = 2
 	// costProjectionVersion missed provider reported costs; version 4 projects them (#1437).
 	costProjectionVersion = 3
-	// mcpChangedProjectionVersion split text parts on session.mcp_changed and dropped following whitespace; version 5 preserves continuity.
+	// mcpChangedProjectionVersion split text on session.mcp_changed and dropped whitespace; version 5 keeps it continuous.
 	mcpChangedProjectionVersion = 4
 )
 
@@ -62,37 +62,10 @@ func upgradeTranscriptProjectionTx(ctx context.Context, tx *store.WriteTx, sessi
 			transcript.ErrProjectionIncompatible, row.ProjectionVersion, transcript.ProjectionVersion)
 	}
 
-	keys := make(map[string]struct{})
-	if row.ProjectionVersion <= whitespaceProjectionVersion {
-		if err := collectWhitespaceProjectionEntryKeys(ctx, queries, keys); err != nil {
-			return err
-		}
+	orderedKeys, err := collectTranscriptUpgradeEntryKeys(ctx, queries, row.ProjectionVersion)
+	if err != nil {
+		return err
 	}
-	if row.ProjectionVersion <= sessionMessageProjectionVersion {
-		if err := collectSessionMessageProjectionEntryKeys(ctx, queries, keys); err != nil {
-			return err
-		}
-	}
-	if row.ProjectionVersion <= costProjectionVersion {
-		costKeys, err := queries.ListTranscriptCostEntryKeysForUpgrade(ctx)
-		if err != nil {
-			return fmt.Errorf("store: read transcript cost entries for upgrade: %w", err)
-		}
-		for _, key := range costKeys {
-			keys[key] = struct{}{}
-		}
-	}
-	if row.ProjectionVersion <= mcpChangedProjectionVersion {
-		mcpKeys, err := queries.ListTranscriptMCPChangedEntryKeysForUpgrade(ctx)
-		if err != nil {
-			return fmt.Errorf("store: read transcript mcp-changed entries for upgrade: %w", err)
-		}
-		for _, key := range mcpKeys {
-			keys[key] = struct{}{}
-		}
-	}
-	orderedKeys := slices.AppendSeq(make([]string, 0, len(keys)), maps.Keys(keys))
-	slices.Sort(orderedKeys)
 
 	resolver := projectionSQLResolver{db: tx}
 	for _, key := range orderedKeys {
@@ -125,6 +98,45 @@ func upgradeTranscriptProjectionTx(ctx context.Context, tx *store.WriteTx, sessi
 		return fmt.Errorf("store: finish transcript projection upgrade: %w", err)
 	}
 	return nil
+}
+
+func collectTranscriptUpgradeEntryKeys(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	projectionVersion int64,
+) ([]string, error) {
+	keys := make(map[string]struct{})
+	if projectionVersion <= whitespaceProjectionVersion {
+		if err := collectWhitespaceProjectionEntryKeys(ctx, queries, keys); err != nil {
+			return nil, err
+		}
+	}
+	if projectionVersion <= sessionMessageProjectionVersion {
+		if err := collectSessionMessageProjectionEntryKeys(ctx, queries, keys); err != nil {
+			return nil, err
+		}
+	}
+	if projectionVersion <= costProjectionVersion {
+		costKeys, err := queries.ListTranscriptCostEntryKeysForUpgrade(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("store: read transcript cost entries for upgrade: %w", err)
+		}
+		for _, key := range costKeys {
+			keys[key] = struct{}{}
+		}
+	}
+	if projectionVersion <= mcpChangedProjectionVersion {
+		mcpKeys, err := queries.ListTranscriptMCPChangedEntryKeysForUpgrade(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("store: read transcript mcp-changed entries for upgrade: %w", err)
+		}
+		for _, key := range mcpKeys {
+			keys[key] = struct{}{}
+		}
+	}
+	orderedKeys := slices.AppendSeq(make([]string, 0, len(keys)), maps.Keys(keys))
+	slices.Sort(orderedKeys)
+	return orderedKeys, nil
 }
 
 func collectWhitespaceProjectionEntryKeys(
