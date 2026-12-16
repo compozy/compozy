@@ -163,7 +163,7 @@ export function buildTogetherFlatAvailability<
   TQuery extends {
     data?: SessionCatalogPageResponse;
     isError: boolean;
-    refetch: () => Promise<unknown>;
+    refetch: () => Promise<{ data?: SessionCatalogPageResponse; isError: boolean }>;
   },
 >(options: {
   sources: readonly ComputerSessionsSource[];
@@ -186,7 +186,11 @@ export function buildTogetherFlatAvailability<
   includeSourceFailures: boolean;
   hasLabelConstraints: boolean;
   failedSpecs: Readonly<Record<string, TogetherLabelSpecFailure>>;
-  onRetrySpec: (specKey: string, headQuery: TQuery | undefined) => void;
+  onRetrySpec: (
+    specKey: string,
+    headQuery: TQuery | undefined,
+    headFilters: SessionListFilters | undefined
+  ) => void;
 }): {
   failed: TogetherRetryableFailure[];
   denied: TogetherDeniedFailure[];
@@ -244,11 +248,11 @@ export function buildTogetherFlatAvailability<
   for (const spec of querySpecs) {
     specCountBySource.set(spec.source.key, (specCountBySource.get(spec.source.key) ?? 0) + 1);
   }
-  const headQueryBySpec = new Map<string, TQuery>();
+  const headBySpec = new Map<string, { query: TQuery; filters: SessionListFilters }>();
   for (let index = 0; index < slots.length; index++) {
     const slot = slots[index]!;
     if (slot.cursor === undefined && queries[index]) {
-      headQueryBySpec.set(slot.specKey, queries[index]!);
+      headBySpec.set(slot.specKey, { query: queries[index]!, filters: slot.filters });
     }
   }
 
@@ -280,12 +284,12 @@ export function buildTogetherFlatAvailability<
         denied.push({ id: spec.specKey, specKey: spec.specKey, name });
         continue;
       }
-      const headQuery = headQueryBySpec.get(spec.specKey);
+      const head = headBySpec.get(spec.specKey);
       failed.push({
         id: spec.specKey,
         specKey: spec.specKey,
         name,
-        retry: () => onRetrySpec(spec.specKey, headQuery),
+        retry: () => onRetrySpec(spec.specKey, head?.query, head?.filters),
       });
     }
   }
