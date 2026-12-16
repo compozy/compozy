@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -137,9 +138,7 @@ func integrationSubShardEnv(
 		}
 	}
 	env := make(map[string]string, len(dirs)+5)
-	for key, dir := range dirs {
-		env[key] = dir
-	}
+	maps.Copy(env, dirs)
 	if goCache != "" {
 		env["GOCACHE"] = goCache
 	}
