@@ -235,7 +235,10 @@ export function isBoardOwnerSourceAccessible(
     return false;
   }
   const head = options.headStatusBySource.get(ownerSk);
-  if (head?.denied || head?.error) return false;
+  // Only an explicit 403 access denial on the owner's head or source column invalidates a drag
+  // or `Create and move`; transient 409 revision conflicts (`session_label_stale`) or 503 read
+  // errors while the catalog refreshes must not abort the write before PATCH completes.
+  if (head?.denied) return false;
   return !(
     options.sourceColumnKey &&
     options.deniedSourcesByColumn?.get(options.sourceColumnKey)?.has(ownerSk)
