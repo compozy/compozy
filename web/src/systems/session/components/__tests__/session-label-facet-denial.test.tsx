@@ -319,11 +319,12 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
       expect(deniedFacetQueries.every(f => f.profile === "work" && f.subagents === "include")).toBe(
         true
       );
-      expect(facetDenialStore.getDeniedCount()).toBe(deniedFacetQueries.length);
+      const countAfter403 = facetDenialStore.getDeniedCount();
+      expect(countAfter403).toBe(deniedFacetQueries.length);
 
       // 3. Window B (no search, subagents=exclude) refreshes with its own post-denial 200 AFTER
-      //    Window A's 403 -> Window B shows work, while Window A's mounted denial stays active.
-      //    Then Window A receives 503 while pages still return 200.
+      //    Window A's 403 -> Window B shows work, while Window A's denial entries stay intact
+      //    (#701, #753). Then Window A receives 503 while pages still return 200.
       const excludeHitsBeforeRefresh = workExclude200Hits;
       await act(async () => {
         await qc.refetchQueries({
@@ -341,7 +342,7 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
       });
       const countAfterWindowB200 = facetDenialStore.getDeniedCount();
-      expect(countAfterWindowB200).toBe(1);
+      expect(countAfterWindowB200).toBe(countAfter403);
 
       workIncludeMode = "503";
       await act(async () => {
@@ -853,7 +854,7 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         );
         expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
 
-        // 4. New facet's own post-denial 200 releases the profile and shows work.
+        // 4. New facet's own post-denial 200 authorizes this identity online and shows work (#739).
         phase = "next_200";
         await act(async () => {
           await qc.invalidateQueries();
@@ -863,14 +864,15 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
           expect(screen.getByText(/Studio Work Secret/)).toBeVisible();
           expect(screen.queryByTestId("win-739-not-counted")).toBeNull();
         });
-        expect(store.getDeniedCount()).toBe(0);
+        // Earlier population's denial entry remains intact until its own 200 (#753/#754).
+        expect(store.getDeniedCount()).toBeGreaterThanOrEqual(1);
       } finally {
         qc.clear();
       }
     }
   );
 
-  it("prunes unmounted stale denial entries on a post-denial 200 so offline recovery shows cached work rows (#740)", async () => {
+  it("keeps unmounted stale denial entries fail-closed offline after another population recovers online (#740 accepted residual, #754)", async () => {
     const scopeId = "win-740-offline-recovery";
     clearActiveWorkspaceSelection();
 
@@ -1043,24 +1045,1016 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         expect(store.getDeniedCount()).toBeGreaterThanOrEqual(2);
       });
 
-      // 3. Access recovers online on population B (200) -> B released AND unmounted A pruned.
+      // 3. Access recovers online on population B (200) -> B recovers online while unmounted A
+      //    is NOT pruned (#753/#754 accepted residual).
       workFacetsMode = "ok";
       await act(async () => {
         await qc.invalidateQueries();
       });
       await waitFor(() => {
         expect(screen.getByText(/Studio Work Recovered/)).toBeVisible();
-        expect(store.getDeniedCount()).toBe(0);
       });
+      expect(store.getDeniedCount()).toBe(1);
 
-      // 4. Peer goes offline -> cached work row MUST stay visible (not stuck behind stale entry A).
+      // 4. Peer goes offline -> coarse offline veto (#719) stays fail-closed behind stale entry A:
+      //    default shows while work stays hidden until reconnect/reload (#754).
       peerOffline = true;
       await act(async () => {
         qc.setQueryData(computerRegistryKeys.list(), computersList());
       });
       await waitFor(() => {
         expect(screen.getByText(/Studio Default Visible/)).toBeVisible();
-        expect(screen.getByText(/Studio Work Recovered/)).toBeVisible();
+        expect(screen.queryByText(/Studio Work Recovered/)).toBeNull();
+      });
+    } finally {
+      qc.clear();
+    }
+  });
+
+  it("keeps monotonic profileLatestDenialEpoch across three mounted windows and rejects pre-403 in-flight 200s (#747)", async () => {
+    const scopeA = "win-747-a";
+    const scopeB = "win-747-b";
+    const scopeC = "win-747-c";
+    clearActiveWorkspaceSelection();
+
+    const unlabeledView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const labelViewKey = sessionLabelViewKey("all", "default");
+    for (const sid of [scopeA, scopeB, scopeC]) {
+      sessionSidebarStore.trigger.groupByChanged({ scopeId: sid, groupBy: "none" });
+      sessionSidebarStore.trigger.computersChanged({ scopeId: sid, computers: "separate" });
+      sessionSidebarStore.trigger.computerScopeChanged({ scopeId: sid, computerScope: "all" });
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId: sid,
+        viewKey: labelViewKey,
+        view: unlabeledView,
+      });
+    }
+    sessionSidebarStore.trigger.showAutomationChanged({ scopeId: scopeC, show: true });
+
+    const studio = makeComputerFixture({
+      id: "cmp_studio",
+      name: "Studio",
+      status: "connected",
+      scopes: ["sessions:operate"],
+    });
+    const computersListResponse = { ...DEFAULT_COMPUTERS_LIST, computers: [studio] };
+    const makeRow = (id: string, name: string, profileName: string, workspaceId: string) => ({
+      ...primarySessionFixture,
+      id,
+      name,
+      state: "running" as const,
+      workspace_id: workspaceId,
+      profile_name: profileName,
+      label_root_id: id,
+      session_labels: [] as const,
+    });
+
+    let modeA: "ok" | "403" = "ok";
+    let modeB: "ok" | "hold" | "503" = "ok";
+    let modeC: "ok" | "403" = "ok";
+    let b200Hits = 0;
+    let b503Hits = 0;
+    let c403Hits = 0;
+    let c200Hits = 0;
+    let resolveHeldB: ((resp: Response) => void) | null = null;
+    let heldBStartedResolve: (() => void) | null = null;
+    const heldBStarted = new Promise<void>(resolve => {
+      heldBStartedResolve = resolve;
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      const isStudio = url.pathname.startsWith("/c/cmp_studio/");
+      const profile = url.searchParams.get("profile") ?? "default";
+      const subagents = url.searchParams.get("subagents");
+      const isWindowC = url.searchParams.get("exclude_automation") !== "true";
+
+      if (url.pathname.endsWith("/api/computers")) return jsonResp(computersListResponse);
+      if (url.pathname.endsWith("/api/profiles/selection")) {
+        return jsonResp({ active: "default", view: "default" });
+      }
+      if (url.pathname.endsWith("/api/profiles")) {
+        return jsonResp(
+          isStudio
+            ? [
+                { id: "default", name: "default", default: true },
+                { id: "work", name: "work" },
+              ]
+            : [{ id: "default", name: "default", default: true }]
+        );
+      }
+      if (url.pathname.endsWith("/api/workspaces")) {
+        return jsonResp({
+          workspaces: isStudio
+            ? [
+                {
+                  id: "ws_peer_747",
+                  name: "Project C",
+                  path: "/peer/c",
+                  repository_key: "github.com/acme/project-747",
+                },
+              ]
+            : [
+                {
+                  id: "ws_local_747",
+                  name: "Project C",
+                  path: "/local/c",
+                  repository_key: "github.com/acme/project-747",
+                },
+              ],
+        });
+      }
+      if (url.pathname.endsWith("/api/session-labels")) {
+        return jsonResp({
+          revision: "c2",
+          groups: [],
+          labels: [],
+          page: { has_more: false, limit: 100 },
+        });
+      }
+      if (url.pathname.endsWith("/api/sessions/facets")) {
+        const isActiveShelf =
+          url.searchParams.get("archive") !== "only" && url.searchParams.get("later") !== "only";
+        if (isStudio && profile === "work" && isActiveShelf) {
+          if (isWindowC) {
+            if (modeC === "403") {
+              c403Hits += 1;
+              return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+            }
+            c200Hits += 1;
+            return jsonResp(makeFacets(1, "work"));
+          }
+          if (subagents === "include") {
+            if (modeB === "hold" && resolveHeldB === null) {
+              return await new Promise<Response>(resolve => {
+                resolveHeldB = resolve;
+                heldBStartedResolve?.();
+              });
+            }
+            if (modeB === "503") {
+              b503Hits += 1;
+              return jsonResp({ error: "temporary outage" }, 503);
+            }
+            b200Hits += 1;
+            return jsonResp(makeFacets(1, "work"));
+          }
+          if (subagents === "exclude" && modeA === "403") {
+            return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+          }
+        }
+        return jsonResp(makeFacets(1, profile));
+      }
+      if (url.pathname.endsWith("/api/sessions")) {
+        if (url.searchParams.get("pinned") === "only") {
+          return jsonResp({
+            sessions: [],
+            label_catalog_revision: "c2",
+            page: { has_more: false, limit: 50, total: 0, unit: "thread" },
+          });
+        }
+        const rows = isStudio
+          ? profile === "work"
+            ? [makeRow("sess-work-747", "Studio Work Secret ABC", "work", "ws_peer_747")]
+            : [makeRow("sess-def-747", "Studio Default Visible ABC", "default", "ws_peer_747")]
+          : [makeRow("sess-loc-747", "Local Visible ABC", "default", "ws_local_747")];
+        return jsonResp({
+          sessions: rows,
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 50, total: rows.length, unit: "thread" },
+        });
+      }
+      if (url.pathname.endsWith("/api/settings/shell")) {
+        return jsonResp({ config: { sessions: {} } });
+      }
+      if (url.pathname.endsWith("/session-folders")) return jsonResp({ folders: [] });
+      return jsonResp({});
+    });
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000, staleTime: 0 } },
+    });
+    qc.setQueryData(computerRegistryKeys.list(), computersListResponse);
+    const emptyIds: readonly string[] = [];
+
+    function ThreeWindowPane({ search, prefix }: { search: string; prefix: string }) {
+      const view = useSessionListView({ scope: { kind: "all" }, search });
+      return (
+        <div data-testid={prefix}>
+          <SessionList
+            collapsedThreadIds={emptyIds}
+            disconnected={false}
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            sessionActions={sessionLifecycleActionsFixture()}
+            sessions={view.catalog?.sessions ?? []}
+            subagentThreadIds={emptyIds}
+            testIdPrefix={prefix}
+            view={view}
+          />
+        </div>
+      );
+    }
+
+    try {
+      render(
+        <QueryClientProvider client={qc}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <WindowScopeContext value={scopeA}>
+              <ThreeWindowPane prefix="win747-a" search="" />
+            </WindowScopeContext>
+            <WindowScopeContext value={scopeB}>
+              <ThreeWindowPane prefix="win747-b" search="ABC" />
+            </WindowScopeContext>
+            <WindowScopeContext value={scopeC}>
+              <ThreeWindowPane prefix="win747-c" search="" />
+            </WindowScopeContext>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      const winA = () => within(screen.getByTestId("win747-a"));
+      const winB = () => within(screen.getByTestId("win747-b"));
+      const winC = () => within(screen.getByTestId("win747-c"));
+
+      // Initial healthy render across A, B, and C.
+      await waitFor(() => {
+        expect(winA().getByText(/Studio Work Secret/)).toBeVisible();
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+        expect(winC().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+
+      // 1. A (no search, exclude_automation=true) gets 403.
+      modeA = "403";
+      await act(async () => {
+        await qc.refetchQueries({
+          predicate: q => {
+            const f = q.queryKey[6] as
+              | { profile?: string; subagents?: string; exclude_automation?: boolean }
+              | undefined;
+            return (
+              q.queryKey[5] === "facets" &&
+              f?.profile === "work" &&
+              f.subagents === "exclude" &&
+              f.exclude_automation === true
+            );
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(winA().queryByText(/Studio Work Secret/)).toBeNull();
+      });
+
+      // 2. B (with search) gets its own post-denial 200 -> shows work.
+      const b200BeforeStep2 = b200Hits;
+      await act(async () => {
+        await qc.refetchQueries({
+          predicate: q => {
+            const f = q.queryKey[6] as { profile?: string; subagents?: string } | undefined;
+            return q.queryKey[5] === "facets" && f?.profile === "work" && f.subagents === "include";
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(b200Hits).toBeGreaterThan(b200BeforeStep2);
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+
+      // 3. Start an in-flight fetch of B BEFORE C's 403, then C (showAutomation=true) gets 403.
+      modeB = "hold";
+      const heldBRefetchPromise = qc.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as
+            | { profile?: string; subagents?: string; exclude_automation?: boolean }
+            | undefined;
+          return (
+            q.queryKey[5] === "facets" &&
+            f?.profile === "work" &&
+            f.subagents === "include" &&
+            f.exclude_automation === true
+          );
+        },
+      });
+      await heldBStarted;
+
+      modeC = "403";
+      await act(async () => {
+        await qc.refetchQueries({
+          predicate: q => {
+            const f = q.queryKey[6] as
+              | { profile?: string; subagents?: string; exclude_automation?: boolean }
+              | undefined;
+            return (
+              q.queryKey[5] === "facets" &&
+              f?.profile === "work" &&
+              f.subagents === "exclude" &&
+              f.exclude_automation !== true
+            );
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(c403Hits).toBeGreaterThanOrEqual(1);
+        expect(winC().queryByText(/Studio Work Secret/)).toBeNull();
+        expect(winB().queryByText(/Studio Work Secret/)).toBeNull();
+      });
+
+      // 4. C recovers with 200 while A stays denied.
+      const c200BeforeStep4 = c200Hits;
+      modeC = "ok";
+      await act(async () => {
+        await qc.refetchQueries({
+          predicate: q => {
+            const f = q.queryKey[6] as
+              | { profile?: string; subagents?: string; exclude_automation?: boolean }
+              | undefined;
+            return (
+              q.queryKey[5] === "facets" &&
+              f?.profile === "work" &&
+              f.subagents === "exclude" &&
+              f.exclude_automation !== true
+            );
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(c200Hits).toBeGreaterThan(c200BeforeStep4);
+        expect(winC().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+
+      // 5. B's in-flight response (started BEFORE C's 403) finishes AFTER C's 200 -> MUST NOT
+      //    re-authorize B! Then B gets 503 with pages 200 -> B stays hidden with zero Retry.
+      await act(async () => {
+        resolveHeldB?.(jsonResp(makeFacets(1, "work")));
+        await heldBRefetchPromise;
+      });
+      expect(winB().queryByText(/Studio Work Secret/)).toBeNull();
+
+      modeB = "503";
+      await act(async () => {
+        await qc.refetchQueries({
+          predicate: q => {
+            const f = q.queryKey[6] as { profile?: string; subagents?: string } | undefined;
+            return q.queryKey[5] === "facets" && f?.profile === "work" && f.subagents === "include";
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(b503Hits).toBeGreaterThanOrEqual(1);
+      });
+      expect(winB().queryByText(/Studio Work Secret/)).toBeNull();
+      expect(winB().getByText(/Studio Default Visible/)).toBeVisible();
+      expect(winB().queryByRole("button", { name: /Retry/i })).toBeNull();
+
+      // 6. A fresh 200 of B started AFTER C's 403 restores work in B.
+      const b200BeforeStep6 = b200Hits;
+      modeB = "ok";
+      await act(async () => {
+        await qc.refetchQueries({
+          predicate: q => {
+            const f = q.queryKey[6] as { profile?: string; subagents?: string } | undefined;
+            return q.queryKey[5] === "facets" && f?.profile === "work" && f.subagents === "include";
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(b200Hits).toBeGreaterThan(b200BeforeStep6);
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+    } finally {
+      qc.clear();
+    }
+  });
+
+  it("keeps Window A denied across transient all_profiles 503 while Window B gets 200, and hides work offline in B while A stays denied (#753, #751)", async () => {
+    const scopeA = "win-753-a";
+    const scopeB = "win-753-b";
+    clearActiveWorkspaceSelection();
+
+    const unlabeledView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const labelViewKey = sessionLabelViewKey("all", "default");
+    for (const sid of [scopeA, scopeB]) {
+      sessionSidebarStore.trigger.groupByChanged({ scopeId: sid, groupBy: "none" });
+      sessionSidebarStore.trigger.computersChanged({ scopeId: sid, computers: "separate" });
+      sessionSidebarStore.trigger.computerScopeChanged({ scopeId: sid, computerScope: "all" });
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId: sid,
+        viewKey: labelViewKey,
+        view: unlabeledView,
+      });
+    }
+
+    const studioConnected = makeComputerFixture({
+      id: "cmp_studio",
+      name: "Studio",
+      status: "connected",
+      scopes: ["sessions:operate"],
+    });
+    const studioOffline = makeComputerFixture({
+      id: "cmp_studio",
+      name: "Studio",
+      status: "offline",
+      scopes: ["sessions:operate"],
+    });
+    let peerOffline = false;
+    let aggregateA503 = false;
+    let workAMode: "ok" | "403" | "503" = "ok";
+    let aggregateA503Hits = 0;
+    let workA503Hits = 0;
+    let workB200Hits = 0;
+    const computersList = () => ({
+      ...DEFAULT_COMPUTERS_LIST,
+      computers: [peerOffline ? studioOffline : studioConnected],
+    });
+    const makeRow = (id: string, name: string, profileName: string) => ({
+      ...primarySessionFixture,
+      id,
+      name,
+      state: "running" as const,
+      workspace_id: "ws_753",
+      profile_name: profileName,
+      label_root_id: id,
+      session_labels: [] as const,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      const isStudio = url.pathname.startsWith("/c/cmp_studio/");
+      const profile = url.searchParams.get("profile") ?? "default";
+      const subagents = url.searchParams.get("subagents");
+
+      if (url.pathname.endsWith("/api/computers")) return jsonResp(computersList());
+      if (url.pathname.endsWith("/api/profiles/selection")) {
+        return jsonResp({ active: "default", view: "default" });
+      }
+      if (url.pathname.endsWith("/api/profiles")) {
+        return jsonResp(
+          isStudio
+            ? [
+                { id: "default", name: "default", default: true },
+                { id: "work", name: "work" },
+              ]
+            : [{ id: "default", name: "default", default: true }]
+        );
+      }
+      if (url.pathname.endsWith("/api/workspaces")) return jsonResp({ workspaces: [] });
+      if (url.pathname.endsWith("/api/session-labels")) {
+        return jsonResp({
+          revision: "c2",
+          groups: [],
+          labels: [],
+          page: { has_more: false, limit: 100 },
+        });
+      }
+      if (url.pathname.endsWith("/api/sessions/facets")) {
+        const isActiveShelf =
+          url.searchParams.get("archive") !== "only" && url.searchParams.get("later") !== "only";
+        if (
+          isStudio &&
+          url.searchParams.get("all_profiles") === "true" &&
+          subagents === "include" &&
+          isActiveShelf &&
+          aggregateA503
+        ) {
+          aggregateA503Hits += 1;
+          return jsonResp({ error: "aggregate outage" }, 503);
+        }
+        if (isStudio && profile === "work" && isActiveShelf) {
+          if (subagents === "include") {
+            if (workAMode === "403") {
+              return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+            }
+            if (workAMode === "503") {
+              workA503Hits += 1;
+              return jsonResp({ error: "work outage" }, 503);
+            }
+          } else if (subagents === "exclude") {
+            workB200Hits += 1;
+          }
+        }
+        return jsonResp(makeFacets(1, profile));
+      }
+      if (url.pathname.endsWith("/api/sessions")) {
+        if (url.searchParams.get("pinned") === "only") {
+          return jsonResp({
+            sessions: [],
+            label_catalog_revision: "c2",
+            page: { has_more: false, limit: 50, total: 0, unit: "thread" },
+          });
+        }
+        const rows = isStudio
+          ? profile === "work"
+            ? [makeRow("sess-work-753", "Studio Work Secret ABC", "work")]
+            : [makeRow("sess-def-753", "Studio Default Visible ABC", "default")]
+          : [makeRow("sess-loc-753", "Local Visible ABC", "default")];
+        return jsonResp({
+          sessions: rows,
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 50, total: rows.length, unit: "thread" },
+        });
+      }
+      if (url.pathname.endsWith("/api/settings/shell")) {
+        return jsonResp({ config: { sessions: {} } });
+      }
+      if (url.pathname.endsWith("/session-folders")) return jsonResp({ folders: [] });
+      return jsonResp({});
+    });
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000, staleTime: 0 } },
+    });
+    qc.setQueryData(computerRegistryKeys.list(), computersList());
+    const emptyIds: readonly string[] = [];
+
+    function Window753({ search, prefix }: { search: string; prefix: string }) {
+      const view = useSessionListView({ scope: { kind: "all" }, search });
+      return (
+        <div data-testid={prefix}>
+          <SessionList
+            collapsedThreadIds={emptyIds}
+            disconnected={false}
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            sessionActions={sessionLifecycleActionsFixture()}
+            sessions={view.catalog?.sessions ?? []}
+            subagentThreadIds={emptyIds}
+            testIdPrefix={prefix}
+            view={view}
+          />
+        </div>
+      );
+    }
+
+    try {
+      render(
+        <QueryClientProvider client={qc}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <WindowScopeContext value={scopeA}>
+              <Window753 prefix="win753-a" search="ABC" />
+            </WindowScopeContext>
+            <WindowScopeContext value={scopeB}>
+              <Window753 prefix="win753-b" search="" />
+            </WindowScopeContext>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      const winA = () => within(screen.getByTestId("win753-a"));
+      const winB = () => within(screen.getByTestId("win753-b"));
+      const store = getLabelFacetDenialStore(qc)!;
+
+      // 1. Both start healthy; then Window A gets 403 on work.
+      await waitFor(() => {
+        expect(winA().getByText(/Studio Work Secret/)).toBeVisible();
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+      workAMode = "403";
+      await act(async () => {
+        await qc.invalidateQueries();
+      });
+      await waitFor(() => {
+        expect(winA().queryByText(/Studio Work Secret/)).toBeNull();
+        expect(store.getDeniedCount()).toBeGreaterThanOrEqual(1);
+      });
+
+      // 2. Window A's aggregate all_profiles facet fails with 503 -> source becomes failed and
+      //    temporarily unmounts Window A's work facet observer.
+      aggregateA503 = true;
+      await act(async () => {
+        await qc.refetchQueries({
+          predicate: q => {
+            const f = q.queryKey[6] as { all_profiles?: boolean; subagents?: string } | undefined;
+            return (
+              q.queryKey[5] === "facets" && f?.all_profiles === true && f.subagents === "include"
+            );
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(aggregateA503Hits).toBeGreaterThanOrEqual(1);
+      });
+
+      // 3. Window B refreshes work with 200 while Window A's observer is absent -> Window B
+      //    recovers online, MUST NOT prune Window A's denial entry (#753).
+      const bHitsBefore = workB200Hits;
+      await act(async () => {
+        await qc.refetchQueries({
+          predicate: q => {
+            const f = q.queryKey[6] as { profile?: string; subagents?: string } | undefined;
+            return q.queryKey[5] === "facets" && f?.profile === "work" && f.subagents === "exclude";
+          },
+        });
+      });
+      await waitFor(() => {
+        expect(workB200Hits).toBeGreaterThan(bHitsBefore);
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+      expect(store.getDeniedCount()).toBeGreaterThanOrEqual(1);
+
+      // 4. Window A's aggregate recovers (200), while Window A's work facet gets 503 and pages
+      //    return 200 -> Window A MUST keep work hidden with ZERO Retry (#753).
+      aggregateA503 = false;
+      workAMode = "503";
+      await act(async () => {
+        await qc.invalidateQueries();
+      });
+      await waitFor(() => {
+        expect(workA503Hits).toBeGreaterThanOrEqual(1);
+        expect(winA().getByText(/Studio Default Visible/)).toBeVisible();
+      });
+      expect(winA().queryByText(/Studio Work Secret/)).toBeNull();
+      expect(winA().queryByRole("button", { name: /Retry/i })).toBeNull();
+
+      // 5. #751 decision: with A still denied and peer offline, B also hides work fail-closed.
+      peerOffline = true;
+      await act(async () => {
+        qc.setQueryData(computerRegistryKeys.list(), computersList());
+      });
+      const user = userEvent.setup();
+      const bToggle = await waitFor(() =>
+        winB().getByTestId("win753-b-computer-cmp_studio-toggle")
+      );
+      if (bToggle.getAttribute("aria-expanded") === "false") {
+        await user.click(bToggle);
+      }
+      await waitFor(() => {
+        expect(winB().getByText(/Studio Default Visible/)).toBeVisible();
+      });
+      expect(winB().queryByText(/Studio Work Secret/)).toBeNull();
+
+      // 6. Reconnect + Window A's own post-denial 200 releases Window A and clears the profile.
+      peerOffline = false;
+      workAMode = "ok";
+      await act(async () => {
+        qc.setQueryData(computerRegistryKeys.list(), computersList());
+      });
+      await act(async () => {
+        await qc.invalidateQueries();
+      });
+      await waitFor(() => {
+        expect(winA().getByText(/Studio Work Secret/)).toBeVisible();
+        expect(store.getDeniedCount()).toBe(0);
+      });
+    } finally {
+      qc.clear();
+    }
+  });
+
+  it("drops stale authorizations on query GC and on new 403s while keeping active authorizations intact (#757)", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000 } },
+    });
+    const store = getLabelFacetDenialStore(qc)!;
+
+    let failA403 = true;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      if (url.pathname === "/c/cmp_studio/api/sessions/facets") {
+        const subagents = url.searchParams.get("subagents");
+        if (subagents === "exclude" && failA403) {
+          return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+        }
+        return jsonResp(makeFacets(1, "work", "c2"), 200);
+      }
+      return jsonResp({});
+    });
+
+    const baseFacet = {
+      all_workspaces: true as const,
+      exclude_instance_main: true as const,
+      exclude_automation: true as const,
+      include_labels: true as const,
+      label_view: "threads" as const,
+      label_catalog_revision: "c2",
+      profile: "work",
+      unlabeled: true as const,
+    };
+
+    try {
+      // 1. Keep one denial mounted for (cmp_studio, work).
+      const deniedAOpts = sessionFacetsOptions(
+        { ...baseFacet, subagents: "exclude" },
+        "cmp_studio"
+      );
+      await expect(qc.fetchQuery(deniedAOpts)).rejects.toMatchObject({ status: 403 });
+      expect(store.getDeniedCount()).toBe(1);
+      expect(store.getAuthorizedCount()).toBe(0);
+
+      // 2. Vary authorized populations in B (distinct agent filters) -> each gets 200.
+      const authActiveOpts = sessionFacetsOptions(
+        { ...baseFacet, subagents: "include", agents: ["agent-active"] },
+        "cmp_studio"
+      );
+      const authTemp1Opts = sessionFacetsOptions(
+        { ...baseFacet, subagents: "include", agents: ["agent-temp-1"] },
+        "cmp_studio"
+      );
+      const authTemp2Opts = sessionFacetsOptions(
+        { ...baseFacet, subagents: "include", agents: ["agent-temp-2"] },
+        "cmp_studio"
+      );
+      await qc.fetchQuery(authActiveOpts);
+      await qc.fetchQuery(authTemp1Opts);
+      await qc.fetchQuery(authTemp2Opts);
+      expect(store.getAuthorizedCount()).toBe(3);
+      expect(store.isDeniedKey(authActiveOpts.queryKey)).toBe(false);
+
+      // 3. GC / remove inactive temp queries -> stale authorizations drop immediately while the
+      //    still-cached active authorization stays intact.
+      qc.removeQueries({ queryKey: authTemp1Opts.queryKey, exact: true });
+      qc.removeQueries({ queryKey: authTemp2Opts.queryKey, exact: true });
+      expect(store.getAuthorizedCount()).toBe(1);
+      expect(store.isDeniedKey(authActiveOpts.queryKey)).toBe(false);
+
+      // 4a. Repeated 403 on already-denied A does NOT clear active authorizations (#770-2).
+      await expect(qc.fetchQuery(deniedAOpts)).rejects.toMatchObject({ status: 403 });
+      expect(store.getAuthorizedCount()).toBe(1);
+      expect(store.isDeniedKey(authActiveOpts.queryKey)).toBe(false);
+
+      // 4b. A transition into denied (new identity C) immediately clears earlier authorizations (#757).
+      const deniedCOpts = sessionFacetsOptions(
+        { ...baseFacet, subagents: "exclude", agents: ["agent-c"] },
+        "cmp_studio"
+      );
+      await expect(qc.fetchQuery(deniedCOpts)).rejects.toMatchObject({ status: 403 });
+      expect(store.getAuthorizedCount()).toBe(0);
+      expect(store.isDeniedKey(authActiveOpts.queryKey)).toBe(true);
+
+      // 5. Re-authorizing after the transition works cleanly.
+      failA403 = false;
+      await qc.fetchQuery({ ...authActiveOpts, staleTime: 0 });
+      expect(store.getAuthorizedCount()).toBe(1);
+      expect(store.isDeniedKey(authActiveOpts.queryKey)).toBe(false);
+    } finally {
+      qc.clear();
+    }
+  });
+
+  it("does not clear or re-deny authorized sibling Window B on repeated 403 polls of already-denied Window A (#770-2)", async () => {
+    const scopeA = "win-770-a";
+    const scopeB = "win-770-b";
+    clearActiveWorkspaceSelection();
+
+    const unlabeledView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const labelViewKey = sessionLabelViewKey("all", "default");
+    for (const sid of [scopeA, scopeB]) {
+      sessionSidebarStore.trigger.groupByChanged({ scopeId: sid, groupBy: "none" });
+      sessionSidebarStore.trigger.computersChanged({ scopeId: sid, computers: "separate" });
+      sessionSidebarStore.trigger.computerScopeChanged({ scopeId: sid, computerScope: "all" });
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId: sid,
+        viewKey: labelViewKey,
+        view: unlabeledView,
+      });
+    }
+
+    const studio = makeComputerFixture({
+      id: "cmp_studio",
+      name: "Studio",
+      status: "connected",
+      scopes: ["sessions:operate"],
+    });
+    const computersListResponse = { ...DEFAULT_COMPUTERS_LIST, computers: [studio] };
+    const makeRow = (id: string, name: string, profileName: string) => ({
+      ...primarySessionFixture,
+      id,
+      name,
+      state: "running" as const,
+      workspace_id: "ws_770",
+      profile_name: profileName,
+      label_root_id: id,
+      session_labels: [] as const,
+    });
+
+    let modeA: "ok" | "403" = "ok";
+    let a403Hits = 0;
+    let a200Hits = 0;
+    let b200Hits = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      const isStudio = url.pathname.startsWith("/c/cmp_studio/");
+      const profile = url.searchParams.get("profile") ?? "default";
+      const subagents = url.searchParams.get("subagents");
+
+      if (url.pathname.endsWith("/api/computers")) return jsonResp(computersListResponse);
+      if (url.pathname.endsWith("/api/profiles/selection")) {
+        return jsonResp({ active: "default", view: "default" });
+      }
+      if (url.pathname.endsWith("/api/profiles")) {
+        return jsonResp(
+          isStudio
+            ? [
+                { id: "default", name: "default", default: true },
+                { id: "work", name: "work" },
+              ]
+            : [{ id: "default", name: "default", default: true }]
+        );
+      }
+      if (url.pathname.endsWith("/api/workspaces")) return jsonResp({ workspaces: [] });
+      if (url.pathname.endsWith("/api/session-labels")) {
+        return jsonResp({
+          revision: "c2",
+          groups: [],
+          labels: [],
+          page: { has_more: false, limit: 100 },
+        });
+      }
+      if (url.pathname.endsWith("/api/sessions/facets")) {
+        const isActiveShelf =
+          url.searchParams.get("archive") !== "only" && url.searchParams.get("later") !== "only";
+        if (isStudio && profile === "work" && isActiveShelf) {
+          if (subagents === "exclude") {
+            if (modeA === "403") {
+              a403Hits += 1;
+              return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+            }
+            a200Hits += 1;
+            return jsonResp(makeFacets(1, "work"));
+          }
+          if (subagents === "include") {
+            b200Hits += 1;
+            return jsonResp(makeFacets(1, "work"));
+          }
+        }
+        return jsonResp(makeFacets(1, profile));
+      }
+      if (url.pathname.endsWith("/api/sessions")) {
+        if (url.searchParams.get("pinned") === "only") {
+          return jsonResp({
+            sessions: [],
+            label_catalog_revision: "c2",
+            page: { has_more: false, limit: 50, total: 0, unit: "thread" },
+          });
+        }
+        const rows = isStudio
+          ? profile === "work"
+            ? [makeRow("sess-work-770", "Studio Work Secret ABC", "work")]
+            : [makeRow("sess-def-770", "Studio Default Visible ABC", "default")]
+          : [makeRow("sess-loc-770", "Local Visible ABC", "default")];
+        return jsonResp({
+          sessions: rows,
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 50, total: rows.length, unit: "thread" },
+        });
+      }
+      if (url.pathname.endsWith("/api/settings/shell")) {
+        return jsonResp({ config: { sessions: {} } });
+      }
+      if (url.pathname.endsWith("/session-folders")) return jsonResp({ folders: [] });
+      return jsonResp({});
+    });
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000, staleTime: 0 } },
+    });
+    qc.setQueryData(computerRegistryKeys.list(), computersListResponse);
+    const emptyIds: readonly string[] = [];
+
+    function Window770({ search, prefix }: { search: string; prefix: string }) {
+      const view = useSessionListView({ scope: { kind: "all" }, search });
+      return (
+        <div data-testid={prefix}>
+          <SessionList
+            collapsedThreadIds={emptyIds}
+            disconnected={false}
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            sessionActions={sessionLifecycleActionsFixture()}
+            sessions={view.catalog?.sessions ?? []}
+            subagentThreadIds={emptyIds}
+            testIdPrefix={prefix}
+            view={view}
+          />
+        </div>
+      );
+    }
+
+    const refetchAWorkFacet = () =>
+      qc.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as { profile?: string; subagents?: string } | undefined;
+          return q.queryKey[5] === "facets" && f?.profile === "work" && f.subagents === "exclude";
+        },
+      });
+    const refetchBWorkFacet = () =>
+      qc.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as { profile?: string; subagents?: string } | undefined;
+          return q.queryKey[5] === "facets" && f?.profile === "work" && f.subagents === "include";
+        },
+      });
+
+    try {
+      render(
+        <QueryClientProvider client={qc}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <WindowScopeContext value={scopeA}>
+              <Window770 prefix="win770-a" search="" />
+            </WindowScopeContext>
+            <WindowScopeContext value={scopeB}>
+              <Window770 prefix="win770-b" search="ABC" />
+            </WindowScopeContext>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      const winA = () => within(screen.getByTestId("win770-a"));
+      const winB = () => within(screen.getByTestId("win770-b"));
+
+      await waitFor(() => {
+        expect(winA().getByText(/Studio Work Secret/)).toBeVisible();
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+
+      // Poll 1: Window A transitions into 403 -> both A and B hide work until B gets its own 200.
+      modeA = "403";
+      await act(async () => {
+        await refetchAWorkFacet();
+      });
+      await waitFor(() => {
+        expect(a403Hits).toBe(1);
+        expect(winA().queryByText(/Studio Work Secret/)).toBeNull();
+        expect(winB().queryByText(/Studio Work Secret/)).toBeNull();
+      });
+
+      const bBeforePoll1 = b200Hits;
+      await act(async () => {
+        await refetchBWorkFacet();
+      });
+      await waitFor(() => {
+        expect(b200Hits).toBeGreaterThan(bBeforePoll1);
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+
+      // Polls 2 and 3: Window A gets repeated 403s while already denied, and Window B gets 200.
+      // Window B MUST keep showing work right after each A 403 (before B even polls) with no
+      // hide/show cycle (#770-2).
+      for (const expectedA403 of [2, 3]) {
+        await act(async () => {
+          await refetchAWorkFacet();
+        });
+        expect(a403Hits).toBe(expectedA403);
+        expect(winA().queryByText(/Studio Work Secret/)).toBeNull();
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+
+        const bBeforePoll = b200Hits;
+        await act(async () => {
+          await refetchBWorkFacet();
+        });
+        expect(b200Hits).toBeGreaterThan(bBeforePoll);
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
+      }
+
+      // Transition check: releasing A (200) and then denying A again (403) IS a new transition into
+      // denied, so B hides work until its fresh post-transition 200.
+      const aBeforeRelease = a200Hits;
+      modeA = "ok";
+      await act(async () => {
+        await refetchAWorkFacet();
+      });
+      await waitFor(() => {
+        expect(a200Hits).toBeGreaterThan(aBeforeRelease);
+        expect(winA().getByText(/Studio Work Secret/)).toBeVisible();
+      });
+
+      modeA = "403";
+      await act(async () => {
+        await refetchAWorkFacet();
+      });
+      await waitFor(() => {
+        expect(a403Hits).toBe(4);
+        expect(winA().queryByText(/Studio Work Secret/)).toBeNull();
+        expect(winB().queryByText(/Studio Work Secret/)).toBeNull();
+      });
+
+      const bBeforeFinal = b200Hits;
+      await act(async () => {
+        await refetchBWorkFacet();
+      });
+      await waitFor(() => {
+        expect(b200Hits).toBeGreaterThan(bBeforeFinal);
+        expect(winB().getByText(/Studio Work Secret/)).toBeVisible();
       });
     } finally {
       qc.clear();
@@ -1793,6 +2787,19 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
           return jsonResp(makeFacets(1, profile));
         }
         if (url.pathname.endsWith("/api/sessions")) {
+          if (isStudio && url.searchParams.get("all_profiles") === "true") {
+            const rows = [
+              {
+                ...makeBoardRow("sess-def-716", "Studio Default Card 716", "default", "def"),
+                session_labels: [],
+              },
+              makeBoardRow("sess-work-716", "Studio Work Secret Card 716", "work", "work"),
+            ];
+            return jsonResp({
+              sessions: rows,
+              page: { has_more: false, limit: 50, total: rows.length },
+            });
+          }
           const bucket = url.searchParams.get("label_bucket");
           const suffix = !isStudio ? "loc" : profile === "work" ? "work" : "def";
           const isStudioDefault = isStudio && profile !== "work";
@@ -1845,23 +2852,45 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
           groupBy: "none",
           labelView: boardLabelView,
         });
+        // Independent active all_profiles observer matching real Label columns offline population
+        // (`exclude_instance_main: true`, `exclude_automation: true`) so `guardDeniedProfileSessionRows`
+        // keeps this page cached across denial (#755).
+        const independentObserver = useInfiniteQuery(
+          sessionCatalogOptions(
+            {
+              all_workspaces: true,
+              all_profiles: true,
+              exclude_instance_main: true,
+              exclude_automation: true,
+            },
+            "cmp_studio"
+          )
+        );
         return (
-          <SessionsBoard
-            board={board}
-            labelBoard={
-              board.labelSources
-                ? {
-                    scope: { kind: "all" },
-                    lens: { profile: "default" },
-                    labelView: boardLabelView,
-                    labelSources: board.labelSources,
-                    onLabelViewChange: vi.fn(),
-                    onToggleFold: vi.fn(),
-                  }
-                : undefined
-            }
-            onOpen={vi.fn()}
-          />
+          <div>
+            <div data-testid="independent-board-716-cache">
+              {(independentObserver.data?.pages ?? [])
+                .flatMap(p => p.sessions)
+                .map(s => s.id)
+                .join(",")}
+            </div>
+            <SessionsBoard
+              board={board}
+              labelBoard={
+                board.labelSources
+                  ? {
+                      scope: { kind: "all" },
+                      lens: { profile: "default" },
+                      labelView: boardLabelView,
+                      labelSources: board.labelSources,
+                      onLabelViewChange: vi.fn(),
+                      onToggleFold: vi.fn(),
+                    }
+                  : undefined
+              }
+              onOpen={vi.fn()}
+            />
+          </div>
         );
       }
 
@@ -1877,20 +2906,49 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         );
         const store = getLabelFacetDenialStore(qc)!;
 
-        // 1. Online 200: both Studio default + work cards render, and Urgent counts Local + Work (2).
+        // 1. Online 200: both Studio default + work cards render, Urgent counts Local + Work (2),
+        //    and the independent observer caches both Studio roots.
         await waitFor(() => {
           expect(screen.getByText("Studio Default Card 716")).toBeVisible();
           expect(screen.getByText("Studio Work Secret Card 716")).toBeVisible();
           expect(screen.getByTestId("board-label-column-count-lbl-urgent-loc").textContent).toBe(
             "2"
           );
+          expect(screen.getByTestId("independent-board-716-cache")).toHaveTextContent(
+            "sess-def-716,sess-work-716"
+          );
         });
         if (hideChildren) {
           expect(sawChildrenExcludeOnWorkFacet).toBe(true);
         }
 
+        // 1b. Control phase (no veto, #755): disconnect with no denial and prove the independent
+        //     observer's cached page actually restores Studio Work Secret Card 716 offline.
+        peerOffline = true;
+        await act(async () => {
+          qc.setQueryData(computerRegistryKeys.list(), computersList());
+        });
+        await waitFor(() => {
+          expect(screen.getByTestId("board-label-column-count-lbl-urgent-loc").textContent).toBe(
+            "1"
+          );
+          expect(screen.getByText("Studio Default Card 716")).toBeVisible();
+          expect(screen.getByText("Studio Work Secret Card 716")).toBeVisible();
+        });
+        peerOffline = false;
+        await act(async () => {
+          qc.setQueryData(computerRegistryKeys.list(), computersList());
+        });
+        await waitFor(() => {
+          expect(screen.getByText("Studio Work Secret Card 716")).toBeVisible();
+          expect(screen.getByTestId("board-label-column-count-lbl-urgent-loc").textContent).toBe(
+            "2"
+          );
+        });
+
         // 2. work /facets returns 403 while still online (#729): work card and its count vanish
-        //    immediately, default stays visible, denial notice shows with zero Retry.
+        //    immediately, default stays visible, denial notice shows with zero Retry, while the
+        //    independent observer keeps the work page cached in QueryClient (#755).
         workFacetsMode = "403";
         await act(async () => {
           await qc.invalidateQueries({
@@ -1907,6 +2965,9 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
           expect(screen.getByTestId("board-label-source-denied")).toBeVisible();
         });
         expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+        expect(screen.getByTestId("independent-board-716-cache")).toHaveTextContent(
+          "sess-def-716,sess-work-716"
+        );
 
         // 3. Online 503 on the same facet stays denied (#729): work stays hidden, zero Retry.
         workFacetsMode = "503";
@@ -1924,53 +2985,27 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
         expect(screen.getByTestId("board-label-source-denied")).toBeVisible();
         expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
-        // 4. Peer goes offline with no 200 (#716): even if a cached work pane page exists in
-        //    QueryClient (e.g. from another window), default stays visible from offline cache while
-        //    denied work card MUST NOT appear regardless of hideChildren.
-        qc.setQueryData(
-          [
-            "computer",
-            "cmp_studio",
-            "sessions",
-            "list",
-            "all",
-            "page",
-            {
-              all_workspaces: true,
-              exclude_instance_main: true,
-              include_labels: true,
-              label_bucket: "lbl-urgent-work",
-              label_catalog_revision: "c2",
-              label_group_by: "grp-prio-work",
-              label_view: "threads",
-              limit: 50,
-              profile: "work",
-              skip_total: true,
-              sort: "last_activity",
-              status: "active",
-            },
-            "first-page",
-          ],
-          {
-            sessions: [
-              makeBoardRow("sess-work-716", "Studio Work Secret Card 716", "work", "work"),
-            ],
-            label_catalog_revision: "c2",
-            label_buckets: [
-              { label_id: "lbl-urgent-work", total: 1 },
-              { label_id: null, total: 0 },
-            ],
-            page: { has_more: false, limit: 50, total: 1, unit: "thread" },
-          }
+        // 4. Peer goes offline with no 200 (#716, #755): the independent observer's compatible page
+        //    is STILL in QueryClient, default stays visible from offline cache, while denied work
+        //    card MUST NOT appear regardless of hideChildren.
+        expect(screen.getByTestId("independent-board-716-cache")).toHaveTextContent(
+          "sess-def-716,sess-work-716"
         );
         peerOffline = true;
         await act(async () => {
           qc.setQueryData(computerRegistryKeys.list(), computersList());
         });
         await waitFor(() => {
-          expect(screen.queryByText("Studio Work Secret Card 716")).toBeNull();
+          expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
+          expect(screen.getByTestId("board-label-column-count-lbl-urgent-loc").textContent).toBe(
+            "1"
+          );
           expect(screen.getByText("Studio Default Card 716")).toBeVisible();
         });
+        expect(screen.queryByText("Studio Work Secret Card 716")).toBeNull();
+        expect(screen.getByTestId("independent-board-716-cache")).toHaveTextContent(
+          "sess-def-716,sess-work-716"
+        );
 
         // 5. Peer reconnects and the same facet returns 200 (#729): work card and count restore.
         peerOffline = false;

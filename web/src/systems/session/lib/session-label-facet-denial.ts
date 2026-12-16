@@ -146,23 +146,27 @@ function parseFacetDenialQueryKey(queryKey: readonly unknown[]): ParsedFacetDeni
 
 /**
  * QueryClient-scoped sticky denial store for per-profile label facet 403s
- * (`#634`, `#662`, `#664`, `#701`, `#706`, `#715`, `#716`, `#739`, `#740`).
+ * (`#634`, `#662`, `#664`, `#701`, `#706`, `#715`, `#716`, `#739`, `#747`, `#753`, `#757`, `#770`).
  *
  * Online release is keyed by exact revision-independent `(computer, profile, population, selector)`
  * identity plus a label-authorization flag so neither narrower populations nor plain facets can
- * release a mounted identity's 403, while revision bumps and search text changes never grow
- * entries. While any denial exists for `(computer, profile)`, other label-authorized identities of
- * that `(computer, profile)` also stay denied until they obtain their own post-denial 200 (`#739`).
- * On a post-denial label-authorized 200, inactive unmounted sibling entries of the same
- * `(computer, profile)` are pruned so offline recovery is not blocked by stale populations (`#740`),
- * while mounted denied identities keep precise release. Offline fallback applies a coarse
- * fail-closed `(computer, profile)` veto for every label-constrained read (`isLabeledCatalogQuery`),
- * leaving ordinary unfiltered reads untouched.
+ * release a denial entry, while revision bumps and search text changes never grow entries.
+ * While any denial exists for `(computer, profile)`, other label-authorized identities of that
+ * `(computer, profile)` stay denied online unless they obtain their own post-denial 200 started
+ * strictly after the monotonic `profileLatestDenialEpoch` (`#739`, `#747`). Only a transition into
+ * denied (a newly denied identity or a previously released identity denied again) advances
+ * `profileLatestDenialEpoch` and clears earlier authorizations for that `(computer, profile)`, so
+ * repeated 403 polls on an already-denied identity never cause hide/show flicker in authorized
+ * sibling identities (`#770-2`). Query GC drops authorizations whose facet queries are no longer
+ * cached (`#757`). Offline fallback applies a coarse fail-closed `(computer, profile)` veto for
+ * every label-constrained read (`isLabeledCatalogQuery`), leaving ordinary unfiltered reads
+ * untouched (`#719`, `#751`).
  */
 export class LabelFacetDenialStore {
   private readonly queryClient: QueryClient;
   private readonly deniedEpoch = new Map<string, number>();
   private readonly deniedByProfile = new Map<string, Set<string>>();
+  private readonly profileLatestDenialEpoch = new Map<string, number>();
   private readonly authorizedEpoch = new Map<string, number>();
   private readonly authorizedProfileKeys = new Map<string, string>();
   private readonly activeFetchEpoch = new Map<string, number>();
@@ -175,6 +179,15 @@ export class LabelFacetDenialStore {
     queryClient.getQueryCache().subscribe(event => {
       if (event.type === "removed") {
         this.activeFetchEpoch.delete(event.query.queryHash);
+        const removedParsed = parseFacetDenialQueryKey(event.query.queryKey);
+        if (
+          removedParsed &&
+          this.authorizedEpoch.has(removedParsed.stableKey) &&
+          !this.hasCachedQueryForKey(removedParsed.stableKey, event.query.queryHash)
+        ) {
+          this.authorizedEpoch.delete(removedParsed.stableKey);
+          this.authorizedProfileKeys.delete(removedParsed.stableKey);
+        }
         return;
       }
       if (event.type !== "updated") return;
@@ -192,8 +205,9 @@ export class LabelFacetDenialStore {
       if (event.action.type === "error") {
         if (isProfileLabelFacetDeniedError(event.action.error)) {
           this.eventEpoch += 1;
-          this.recordDenial(stableKey, profileKey, this.eventEpoch);
-          this.emit();
+          if (this.recordDenial(stableKey, profileKey, this.eventEpoch)) {
+            this.emit();
+          }
         }
         return;
       }
@@ -209,19 +223,9 @@ export class LabelFacetDenialStore {
           changed = true;
         }
 
-        if (requiresLabelAuth && profileKey && this.deniedByProfile.has(profileKey)) {
-          const entries = this.deniedByProfile.get(profileKey);
-          if (entries) {
-            for (const siblingKey of entries) {
-              const siblingDeniedAt = this.deniedEpoch.get(siblingKey) ?? 0;
-              if (startedAt > siblingDeniedAt && !this.hasActiveObserverForKey(siblingKey)) {
-                this.clearDenial(siblingKey, profileKey);
-                changed = true;
-              }
-            }
-          }
-          const remainingLatest = this.latestProfileDenialEpoch(profileKey);
-          if (remainingLatest !== undefined && startedAt > remainingLatest) {
+        if (requiresLabelAuth && profileKey) {
+          const latestDenial = this.profileLatestDenialEpoch.get(profileKey);
+          if (latestDenial !== undefined && startedAt > latestDenial) {
             const prevAuth = this.authorizedEpoch.get(stableKey) ?? 0;
             if (startedAt > prevAuth) {
               this.authorizedEpoch.set(stableKey, startedAt);
@@ -252,7 +256,7 @@ export class LabelFacetDenialStore {
     if (!parsed) return false;
     if (this.deniedEpoch.has(parsed.stableKey)) return true;
     if (!parsed.requiresLabelAuth || !parsed.profileKey) return false;
-    const latestProfileDenial = this.latestProfileDenialEpoch(parsed.profileKey);
+    const latestProfileDenial = this.profileLatestDenialEpoch.get(parsed.profileKey);
     if (latestProfileDenial === undefined) return false;
     const authorizedAt = this.authorizedEpoch.get(parsed.stableKey) ?? 0;
     return authorizedAt <= latestProfileDenial;
@@ -273,6 +277,10 @@ export class LabelFacetDenialStore {
     return this.deniedEpoch.size;
   }
 
+  getAuthorizedCount(): number {
+    return this.authorizedEpoch.size;
+  }
+
   getVersion = (): number => this.version;
 
   subscribe = (listener: () => void): (() => void) => {
@@ -282,35 +290,42 @@ export class LabelFacetDenialStore {
     };
   };
 
-  private latestProfileDenialEpoch(profileKey: string): number | undefined {
-    const entries = this.deniedByProfile.get(profileKey);
-    if (!entries || entries.size === 0) return undefined;
-    let latest = 0;
-    for (const key of entries) {
-      const epoch = this.deniedEpoch.get(key) ?? 0;
-      if (epoch > latest) latest = epoch;
-    }
-    return latest;
-  }
-
-  private hasActiveObserverForKey(stableKey: string): boolean {
+  private hasCachedQueryForKey(stableKey: string, excludeHash: string): boolean {
     for (const query of this.queryClient.getQueryCache().getAll()) {
-      if (!query.isActive()) continue;
+      if (query.queryHash === excludeHash) continue;
       const parsed = parseFacetDenialQueryKey(query.queryKey);
       if (parsed?.stableKey === stableKey) return true;
     }
     return false;
   }
 
-  private recordDenial(stableKey: string, profileKey: string | null, epoch: number): void {
+  private clearProfileAuthorizations(profileKey: string): void {
+    for (const [authKey, authProfile] of this.authorizedProfileKeys) {
+      if (authProfile === profileKey) {
+        this.authorizedProfileKeys.delete(authKey);
+        this.authorizedEpoch.delete(authKey);
+      }
+    }
+  }
+
+  private recordDenial(stableKey: string, profileKey: string | null, epoch: number): boolean {
+    const isTransitionIntoDenied = !this.deniedEpoch.has(stableKey);
     this.deniedEpoch.set(stableKey, epoch);
-    if (!profileKey) return;
+    if (!profileKey) return isTransitionIntoDenied;
     let entries = this.deniedByProfile.get(profileKey);
     if (!entries) {
       entries = new Set<string>();
       this.deniedByProfile.set(profileKey, entries);
     }
     entries.add(stableKey);
+    if (isTransitionIntoDenied) {
+      const prevLatest = this.profileLatestDenialEpoch.get(profileKey) ?? 0;
+      if (epoch > prevLatest) {
+        this.profileLatestDenialEpoch.set(profileKey, epoch);
+      }
+      this.clearProfileAuthorizations(profileKey);
+    }
+    return isTransitionIntoDenied;
   }
 
   private clearDenial(stableKey: string, profileKey: string | null): void {
@@ -321,12 +336,8 @@ export class LabelFacetDenialStore {
     entries.delete(stableKey);
     if (entries.size === 0) {
       this.deniedByProfile.delete(profileKey);
-      for (const [authKey, authProfile] of this.authorizedProfileKeys) {
-        if (authProfile === profileKey) {
-          this.authorizedProfileKeys.delete(authKey);
-          this.authorizedEpoch.delete(authKey);
-        }
-      }
+      this.profileLatestDenialEpoch.delete(profileKey);
+      this.clearProfileAuthorizations(profileKey);
     }
   }
 
