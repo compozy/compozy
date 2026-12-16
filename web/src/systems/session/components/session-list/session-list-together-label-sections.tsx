@@ -139,9 +139,7 @@ function SessionListTogetherLabelSection({
     enabled: !collapsed,
   });
 
-  const effectiveTotal = collapsed
-    ? bucket.total
-    : togetherBucketEffectiveTotal(bucket, unavailableSpecKeys);
+  const effectiveTotal = togetherBucketEffectiveTotal(bucket, unavailableSpecKeys);
   const ariaLabel = formatTogetherBucketAriaLabel(
     bucket,
     facet,
