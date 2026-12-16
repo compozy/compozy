@@ -19,6 +19,7 @@ import { SHELL_WORKTREE_SCOPE, type DataScope } from "@/systems/workspace";
 
 import { SessionBoardCard } from "../../components/session-board/session-board-card";
 import { SessionBoardCardSlot } from "../../components/session-board/session-board-card-slot";
+import { SessionsBoard } from "../../components/session-board/sessions-board";
 import { SessionsBoardComputerBandView } from "../../components/session-board/sessions-board-computer-band";
 import { SessionsBoardSwimlane } from "../../components/session-board/sessions-board-swimlane";
 import { sessionKeys } from "../../lib/query-keys";
@@ -1552,6 +1553,300 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       expect(screen.queryByText("Band Work Card")).toBeNull();
     });
     expect(remoteBandUrls.slice(beforeLocalOnly)).toEqual([]);
+
+    qc.clear();
+  });
+
+  it("Should keep This computer local-only in Kanban Columns Priority and Status Group by Priority when an eligible peer is connected, while All computers still includes the peer", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const peerId = "cmp_peer_scope_iso";
+    qc.setQueryData(computersListOptions(true).queryKey, {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "Studio Peer",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+    sessionSidebarStore.trigger.computersChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computers: "together",
+    });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "local",
+    });
+
+    const localCat = makeCatalog("lc-iso-1", "loc");
+    const peerCatBase = makeCatalog("pc-iso-1", "peer");
+    const peerCat = {
+      ...peerCatBase,
+      labels: [
+        ...peerCatBase.labels,
+        {
+          id: "peer-lbl-exclusive",
+          group_id: "peer-grp-prio",
+          name: "PeerExclusive",
+          name_key: "peerexclusive",
+          color: "#0EA5E9",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+
+    const localUrgent = makeSession("s-local-prio", "Local Priority Card", {
+      profile: "default",
+      labels: [localCat.labels[0]!],
+    });
+    const peerUrgent = makeSession("s-peer-prio", "Peer Priority Card", {
+      profile: "default",
+      computerId: peerId,
+      labels: [peerCat.labels[0]!],
+    });
+
+    const peerSessionUrls: URL[] = [];
+    const peerCatalogUrls: URL[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+        "http://localhost"
+      );
+      const common = defaultShellSettingsResponse(url, "together");
+      if (common) return common;
+
+      const isPeer = url.pathname.startsWith(`/c/${peerId}/`);
+      if (url.pathname.endsWith("/api/profiles")) {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: null,
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname.endsWith("/api/workspaces")) {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname.endsWith("/api/session-labels")) {
+        if (isPeer) {
+          peerCatalogUrls.push(url);
+          if (url.searchParams.get("archived") === "true") {
+            return jsonResp({ revision: "pc-iso-1", groups: [], labels: [], has_more: false });
+          }
+          return jsonResp(peerCat);
+        }
+        if (url.searchParams.get("archived") === "true") {
+          return jsonResp({ revision: "lc-iso-1", groups: [], labels: [], has_more: false });
+        }
+        return jsonResp(localCat);
+      }
+      if (url.pathname.endsWith("/api/sessions/facets")) {
+        return jsonResp(makeFacetsBody(1, isPeer ? "pc-iso-1" : "lc-iso-1"));
+      }
+      if (url.pathname.endsWith("/api/sessions")) {
+        if (isPeer) peerSessionUrls.push(url);
+        const catRev = isPeer ? "pc-iso-1" : "lc-iso-1";
+        const urgentId = isPeer ? "peer-lbl-urgent" : "loc-lbl-urgent";
+        const row = isPeer ? peerUrgent : localUrgent;
+        const bucket = url.searchParams.get("label_bucket");
+        const isHead =
+          url.searchParams.get("limit") === "1" && url.searchParams.has("label_group_by");
+        const view = url.searchParams.get("label_view");
+        const unit = view === "threads" ? "thread" : "row";
+        const buckets = isPeer
+          ? [
+              { label_id: urgentId, total: 1 },
+              { label_id: "peer-lbl-exclusive", total: 0 },
+              { label_id: null, total: 0 },
+            ]
+          : [
+              { label_id: urgentId, total: 1 },
+              { label_id: null, total: 0 },
+            ];
+        if (isHead) {
+          return jsonResp({
+            sessions: [],
+            ancestors: [],
+            label_catalog_revision: catRev,
+            label_buckets: buckets,
+            page: { has_more: false, limit: 1, total: 1, unit },
+          });
+        }
+        if (bucket === urgentId) {
+          const col = url.searchParams.get("board_column");
+          const matchesCol = !col || col === "working";
+          return jsonResp({
+            sessions: matchesCol ? [row] : [],
+            ancestors: [],
+            label_catalog_revision: catRev,
+            label_buckets: buckets,
+            page: { has_more: false, limit: 40, total: matchesCol ? 1 : 0, unit },
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: catRev,
+          label_buckets: buckets,
+          page: { has_more: false, limit: 40, total: 0, unit },
+        });
+      }
+      return jsonResp({});
+    });
+
+    const priorityRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "loc-grp-prio",
+      fallbackGroupName: "Priority",
+      fallbackGroupNameKey: "priority",
+      fallbackGroupMode: "single",
+    };
+
+    const columnsView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      columnGroup: priorityRef,
+    };
+    const swimlanesView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      groupBy: priorityRef,
+    };
+
+    function BoardScopeHarness({ labelView }: { labelView: SessionLabelViewState }) {
+      const board = useSessionsBoard({
+        scope: SCOPE_ALL,
+        hideChildren: false,
+        sort: "created",
+        groupBy: "none",
+        labelView,
+      });
+      const facetOptionNames = (board.labelSources?.facets ?? []).flatMap(f =>
+        f.options.map(o => o.label.name)
+      );
+      return (
+        <div>
+          <output data-testid="board-together-flag">{String(Boolean(board.together))}</output>
+          <output data-testid="board-label-source-computers">
+            {(board.labelSources?.sources ?? []).map(s => s.computerId).join(",")}
+          </output>
+          <output data-testid="board-facet-options">{facetOptionNames.join(",")}</output>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <SessionsBoard
+              board={board}
+              labelBoard={
+                board.labelSources
+                  ? {
+                      scope: SCOPE_ALL,
+                      lens: { profile: "default" },
+                      labelView,
+                      labelSources: board.labelSources,
+                      onLabelViewChange: () => undefined,
+                      onToggleFold: () => undefined,
+                    }
+                  : undefined
+              }
+              onOpen={() => undefined}
+            />
+          </SessionBoardCardSlot>
+        </div>
+      );
+    }
+
+    // 1. This computer + All projects + Columns: Priority -> local only (zero peer cards/counts/queries/choices).
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <BoardScopeHarness labelView={columnsView} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Local Priority Card")).toBeVisible();
+    });
+    expect(screen.getByTestId("board-together-flag")).toHaveTextContent("false");
+    expect(screen.getByTestId("board-label-source-computers")).toHaveTextContent(LOCAL_COMPUTER_ID);
+    expect(screen.getByTestId("board-facet-options")).not.toHaveTextContent("PeerExclusive");
+    expect(screen.getByTestId("board-label-column-count-loc-lbl-urgent")).toHaveTextContent("1");
+    expect(screen.queryByText("Peer Priority Card")).toBeNull();
+    expect(peerSessionUrls).toEqual([]);
+    expect(peerCatalogUrls).toEqual([]);
+
+    // 2. This computer + All projects + Status -> Group by: Priority -> local only (zero peer cards/counts/queries).
+    rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <BoardScopeHarness labelView={swimlanesView} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sessions-board-label-lane-loc-lbl-urgent")).toBeVisible();
+      expect(screen.getByText("Local Priority Card")).toBeVisible();
+    });
+    expect(screen.getByTestId("board-together-flag")).toHaveTextContent("false");
+    expect(screen.getByTestId("sessions-board-label-lane-loc-lbl-urgent-count")).toHaveTextContent(
+      "1"
+    );
+    expect(screen.queryByText("Peer Priority Card")).toBeNull();
+    expect(peerSessionUrls).toEqual([]);
+    expect(peerCatalogUrls).toEqual([]);
+
+    // 3. Switch to All computers (Together) -> both Columns Priority and Status Group by Priority include the peer.
+    act(() => {
+      sessionSidebarStore.trigger.computerScopeChanged({
+        scopeId: SHELL_WORKTREE_SCOPE,
+        computerScope: "all",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("board-together-flag")).toHaveTextContent("true");
+      expect(screen.getByText("Local Priority Card")).toBeVisible();
+      expect(screen.getByText("Peer Priority Card")).toBeVisible();
+    });
+    expect(screen.getByTestId("board-facet-options")).toHaveTextContent("PeerExclusive");
+    expect(screen.getByTestId("sessions-board-label-lane-urgent-count")).toHaveTextContent("2");
+    expect(peerSessionUrls.length).toBeGreaterThan(0);
+
+    rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <BoardScopeHarness labelView={columnsView} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-column-count-loc-lbl-urgent")).toHaveTextContent("2");
+      expect(screen.getByText("Local Priority Card")).toBeVisible();
+      expect(screen.getByText("Peer Priority Card")).toBeVisible();
+    });
 
     qc.clear();
   });

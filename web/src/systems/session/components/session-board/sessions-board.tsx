@@ -64,6 +64,9 @@ export function SessionsBoard(props: SessionsBoardProps) {
     ...props.board.archive.sessions,
   ];
   const labelBoard = props.labelBoard;
+  const labelTogether =
+    props.board.together ??
+    (props.board.hasRemoteComputers === true && !props.board.scopedComputerId);
   const labelGroupsLookup = (
     computerId: Parameters<typeof sourceCatalogKey>[0],
     profileId: string
@@ -136,7 +139,7 @@ export function SessionsBoard(props: SessionsBoardProps) {
           onOpen={props.onOpen}
           onToggleFold={labelBoard.onToggleFold}
           scope={labelBoard.scope}
-          together={props.board.hasRemoteComputers === true && !props.board.scopedComputerId}
+          together={labelTogether}
           workspaceNameOf={props.board.workspaceNameOf}
         />
       )
@@ -215,7 +218,7 @@ export function SessionsBoard(props: SessionsBoardProps) {
           onOpen={props.onOpen}
           onToggleFold={labelBoard.onToggleFold}
           scope={labelBoard.scope}
-          together={props.board.hasRemoteComputers === true && !props.board.scopedComputerId}
+          together={labelTogether}
           workspaceNameOf={props.board.workspaceNameOf}
         />
       )
