@@ -300,12 +300,10 @@ export function useSessionListTogetherFlatPages({
             filters: slot.filters,
             active: slot.source.read === "ok" && !slot.emptyRemoteMatch,
           })),
-          queries: queries.map((query, index) => ({
+          queries: queries.map(query => ({
             data: query.data,
             isError: query.isError,
             error: query.error,
-            dataUpdateCount:
-              queryClient?.getQueryState(slotQueryOptions[index]!.queryKey)?.dataUpdateCount ?? 0,
           })),
           previousFailed,
           previousBySource: extraCursors,
@@ -341,7 +339,6 @@ export function useSessionListTogetherFlatPages({
     }
   }
   const failedHeadMap = new Map(failedHeads.map(item => [item.hash, item]));
-  const hasGatedHeads = failedHeadMap.size > 0;
   const onHeadQueryCacheSuccess = useEffectEvent(
     (queryHash: string, queryKey: readonly unknown[]) => {
       const match = failedHeadMap.get(queryHash);
@@ -362,12 +359,14 @@ export function useSessionListTogetherFlatPages({
     }
   );
   useEffect(() => {
-    if (!queryClient || !hasGatedHeads) return;
+    if (!queryClient || !hasLabelConstraints || !enabled) return;
     return queryClient.getQueryCache().subscribe(event => {
-      if (event.type !== "updated" || event.action.type !== "success") return;
+      if (event.type !== "updated" || event.action.type !== "success" || event.action.manual) {
+        return;
+      }
       onHeadQueryCacheSuccess(event.query.queryHash, event.query.queryKey);
     });
-  }, [queryClient, hasGatedHeads]);
+  }, [queryClient, hasLabelConstraints, enabled]);
 
   const {
     entries,
