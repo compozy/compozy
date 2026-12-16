@@ -26,12 +26,14 @@ import {
 } from "../lib/session-list-computer-filter";
 import { computerReadFilters } from "../lib/session-list-filter";
 import type { SessionListShelf } from "../lib/session-list-shelf";
+import { isComputerLinkDeniedError } from "../lib/session-unlabeled-catalog-denial";
 import type { SessionListFilters } from "../types";
 import type {
   ComputerSessionsSource,
   ComputerSessionsSourcesResult,
   SessionCatalogFacetsPayload,
 } from "./use-computer-sessions-sources";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 export interface LabelFacetDeniedEntry {
   id: string;
@@ -78,19 +80,16 @@ interface LabelFacetSpec {
 type ClassifiedSpec =
   | { kind: "healthy"; payload: SessionCatalogFacetsPayload }
   | { kind: "query_error"; query: UseQueryResult<SessionCatalogFacetsPayload> }
-  | { kind: "catalog_error" | "denied" | "offline" | "unsupported" | "loading" };
+  | { kind: "denied"; computerWide: boolean }
+  | { kind: "catalog_error" | "offline" | "unsupported" | "loading" };
 
 const NOOP_RETRY = () => undefined;
 
 function isDeniedFacetError(error: unknown): boolean {
+  if (isComputerLinkDeniedError(error)) return true;
   if (!error || typeof error !== "object") return false;
   const code = Reflect.get(error, "code") ?? Reflect.get(error, "labelCode");
-  return (
-    Reflect.get(error, "status") === 403 ||
-    code === "device_revoked" ||
-    code === "remote_scope_denied" ||
-    code === "session_label_forbidden"
-  );
+  return Reflect.get(error, "status") === 403 || code === "session_label_forbidden";
 }
 
 function isRemoteNoRepoMatch(source: ComputerSessionsSource, scope: DataScope | null): boolean {
@@ -138,7 +137,7 @@ function classifyFacetSpec(
   spec: LabelFacetSpec,
   query: UseQueryResult<SessionCatalogFacetsPayload> | undefined
 ): ClassifiedSpec {
-  if (spec.catalogStatus === "forbidden") return { kind: "denied" };
+  if (spec.catalogStatus === "forbidden") return { kind: "denied", computerWide: false };
   if (spec.catalogStatus === "offline") return { kind: "offline" };
   if (spec.catalogStatus === "unsupported") return { kind: "unsupported" };
   if (spec.catalogStatus === "error") return { kind: "catalog_error" };
@@ -150,7 +149,9 @@ function classifyFacetSpec(
   if (!query) return { kind: "loading" };
   // Check error before data so failed background refreshes with stale cached data never count.
   if (query.isError) {
-    return isDeniedFacetError(query.error) ? { kind: "denied" } : { kind: "query_error", query };
+    return isDeniedFacetError(query.error)
+      ? { kind: "denied", computerWide: isComputerLinkDeniedError(query.error) }
+      : { kind: "query_error", query };
   }
   if (query.isSuccess && query.data !== undefined) {
     return { kind: "healthy", payload: query.data };
@@ -282,6 +283,7 @@ export function useMultiComputerLabelFacets(options: {
     computerSources.hasRemoteComputers &&
     labelView !== undefined &&
     (hasFilters || labelView.sortGroup !== null || labelView.groupBy !== null);
+  const denialStore = useUnlabeledCatalogDenialStore(queryClient, active || labelViewActive);
 
   const catalogsByComputer = new Map<ComputerId, SessionLabelSourceCatalog[]>();
   for (const item of labelSources.sources) {
@@ -315,11 +317,36 @@ export function useMultiComputerLabelFacets(options: {
   const deniedLabelFacets: LabelFacetDeniedEntry[] = [];
   const unavailableLabelFacetKeys = new Set<string>();
 
+  const denyWholeComputer = (
+    source: ComputerSessionsSource,
+    catalogs: readonly SessionLabelSourceCatalog[]
+  ): ComputerSessionsSource => {
+    addedUncounted.push(source.name);
+    const deniedTargets = catalogs.length > 0 ? catalogs : [{ profileId: "", profileName: "" }];
+    for (const catalog of deniedTargets) {
+      const entry: LabelFacetDeniedEntry = {
+        ...toFacetEntry(source, catalog, deniedTargets.length),
+        computerWide: true,
+      };
+      unavailableLabelFacetKeys.add(entry.sourceKey);
+      deniedLabelFacets.push(entry);
+    }
+    return unknownCountSource(source, {
+      read: "denied",
+      canOperate: false,
+      canCreate: false,
+      retry: NOOP_RETRY,
+    });
+  };
+
   const sources: readonly ComputerSessionsSource[] =
     !active && !labelViewActive
       ? computerSources.sources
       : computerSources.sources.map(source => {
           const catalogs = catalogsByComputer.get(normalizeComputerId(source.key)) ?? [];
+          if (denialStore?.isDenied(source.key) || source.read === "denied") {
+            return denyWholeComputer(source, catalogs);
+          }
 
           if (source.read === "offline" || source.read === "offline_empty") {
             addedUncounted.push(source.name);
@@ -330,24 +357,9 @@ export function useMultiComputerLabelFacets(options: {
           }
 
           if (source.read !== "ok") {
-            if (isSourceScopeDenied(source, catalogs)) {
-              const deniedTargets =
-                catalogs.length > 0 ? catalogs : [{ profileId: "", profileName: "" }];
-              for (const catalog of deniedTargets) {
-                const entry: LabelFacetDeniedEntry = {
-                  ...toFacetEntry(source, catalog, deniedTargets.length),
-                  computerWide: true,
-                };
-                unavailableLabelFacetKeys.add(entry.sourceKey);
-                deniedLabelFacets.push(entry);
-              }
-              return unknownCountSource(source, {
-                canOperate: false,
-                canCreate: false,
-                retry: NOOP_RETRY,
-              });
-            }
-            return source;
+            return isSourceScopeDenied(source, catalogs)
+              ? denyWholeComputer(source, catalogs)
+              : source;
           }
 
           if (!active) return source;
@@ -366,14 +378,24 @@ export function useMultiComputerLabelFacets(options: {
           }
 
           const profileCount = matchedIndices.length;
+          const classifiedSpecs = matchedIndices.map(index => ({
+            spec: specs[index]!,
+            classified: classifyFacetSpec(specs[index]!, queries[index]),
+          }));
+          if (
+            classifiedSpecs.some(
+              item => item.classified.kind === "denied" && item.classified.computerWide
+            )
+          ) {
+            return denyWholeComputer(source, catalogs);
+          }
+
           const healthyPayloads: SessionCatalogFacetsPayload[] = [];
           const retryCallbacks: Array<() => void> = [];
           const unavailableProfileNames: string[] = [];
           let deniedCount = 0;
 
-          for (const index of matchedIndices) {
-            const spec = specs[index]!;
-            const classified = classifyFacetSpec(spec, queries[index]);
+          for (const { spec, classified } of classifiedSpecs) {
             if (classified.kind === "healthy") {
               healthyPayloads.push(classified.payload);
               continue;

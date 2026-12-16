@@ -10,10 +10,10 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
-import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
+import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionCatalogPageResponse } from "../../types";
-import { sessionCatalogPageQueryOptions } from "../session-catalog-options";
+import { sessionCatalogPageQueryOptions, sessionFacetsOptions } from "../session-catalog-options";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import {
   getUnlabeledCatalogDenialStore,
@@ -22,6 +22,7 @@ import {
 
 vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
+  fetchSessionFacets: vi.fn(),
 }));
 
 function makePage(id: string): SessionCatalogPageResponse {
@@ -48,6 +49,7 @@ function makePage(id: string): SessionCatalogPageResponse {
 describe("UnlabeledCatalogDenialStore", () => {
   beforeEach(() => {
     vi.mocked(fetchSessionCatalogPage).mockReset();
+    vi.mocked(fetchSessionFacets).mockReset();
   });
 
   it("Should preserve cached data on plain 200 -> 503, purge and stay denied on 200 -> 403 -> 503 and offline, and drop late pre-403 200s", async () => {
@@ -132,5 +134,87 @@ describe("UnlabeledCatalogDenialStore", () => {
         sort: "created",
       }).sessions.map(s => s.id)
     ).toEqual(["peer-fresh"]);
+  });
+
+  it("Should record computer-wide denial from link-wide facets 403 and purge sibling facets/pages while keeping session_label_forbidden isolated (#574)", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getUnlabeledCatalogDenialStore(client)!;
+    const defaultFacetOpts = {
+      ...sessionFacetsOptions(
+        { all_workspaces: true, profile: "default", unlabeled: true, label_view: "threads" },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+    };
+    const workFacetOpts = {
+      ...sessionFacetsOptions(
+        { all_workspaces: true, profile: "work", unlabeled: true, label_view: "threads" },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+    };
+    const pageOpts = {
+      ...sessionCatalogPageQueryOptions(
+        { all_workspaces: true, profile: "default", sort: "created" },
+        undefined,
+        "cmp_peer"
+      ),
+      staleTime: 0,
+    };
+    const facetPayload = (all: number) => ({
+      facets: { all, working: 0, needs_you: 0, idle: all, total: all, waiting: 0, done: all },
+      later: 0,
+    });
+
+    vi.mocked(fetchSessionFacets).mockResolvedValueOnce(facetPayload(3) as never);
+    await client.fetchQuery(defaultFacetOpts);
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValueOnce(makePage("peer-default-1"));
+    await client.fetchQuery(pageOpts);
+
+    // 1. Label-specific session_label_forbidden on labeled work facet stays isolated (no computer denial).
+    vi.mocked(fetchSessionFacets).mockRejectedValueOnce(
+      new SessionApiError("Label forbidden", 403, undefined, { code: "session_label_forbidden" })
+    );
+    await expect(client.fetchQuery(workFacetOpts)).rejects.toThrow("Label forbidden");
+    expect(store.isDenied("cmp_peer")).toBe(false);
+    expect(client.getQueryData(defaultFacetOpts.queryKey)).toBeDefined();
+    expect(client.getQueryData(pageOpts.queryKey)).toBeDefined();
+
+    // 2. Start a pre-denial in-flight page read, then return link-wide remote_scope_denied on work
+    //    facet -> records computer denial, purges sibling facets + cached pages, and drops late pre-denial 200.
+    const latePageOpts = {
+      ...sessionCatalogPageQueryOptions(
+        { all_workspaces: true, profile: "default", sort: "last_activity" },
+        undefined,
+        "cmp_peer"
+      ),
+      staleTime: 0,
+    };
+    let resolveLatePage: ((page: SessionCatalogPageResponse) => void) | null = null;
+    vi.mocked(fetchSessionCatalogPage).mockImplementationOnce(
+      () =>
+        new Promise<SessionCatalogPageResponse>(resolve => {
+          resolveLatePage = resolve;
+        })
+    );
+    const latePagePromise = client.fetchQuery(latePageOpts);
+    await Promise.resolve();
+
+    vi.mocked(fetchSessionFacets).mockRejectedValueOnce(
+      new SessionApiError("Scope denied", 403, undefined, { code: "remote_scope_denied" })
+    );
+    await expect(client.fetchQuery(workFacetOpts)).rejects.toThrow("Scope denied");
+    expect(store.isDenied("cmp_peer")).toBe(true);
+    expect(client.getQueryData(defaultFacetOpts.queryKey)).toBeUndefined();
+    expect(client.getQueryData(pageOpts.queryKey)).toBeUndefined();
+
+    // 3. Post-denial authorized 200 on facets clears computer denial; late pre-denial 200 stays dropped.
+    vi.mocked(fetchSessionFacets).mockResolvedValueOnce(facetPayload(5) as never);
+    await client.fetchQuery(workFacetOpts);
+    expect(store.isDenied("cmp_peer")).toBe(false);
+
+    resolveLatePage!(makePage("peer-late-pre-403"));
+    await latePagePromise;
+    expect(client.getQueryData(latePageOpts.queryKey)).toBeUndefined();
   });
 });

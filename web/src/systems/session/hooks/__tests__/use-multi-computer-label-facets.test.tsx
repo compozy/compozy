@@ -30,13 +30,20 @@ import type {
   SessionLabelViewState,
 } from "../../lib/session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
+import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-catalog";
+import { isUnlabeledCatalogDenied } from "../../lib/session-unlabeled-catalog-denial";
+import { primarySessionFixture } from "../../mocks/fixtures";
+import type { SessionCatalogPageResponse } from "../../types";
 import type {
   ComputerSessionsSource,
   ComputerSessionsSourcesResult,
   SessionCatalogFacetsPayload,
 } from "../use-computer-sessions-sources";
 import { useMultiComputerLabelFacets } from "../use-multi-computer-label-facets";
-import type { useSessionListComputers } from "../use-session-list-computers";
+import {
+  applyDeniedLabelFacets,
+  type useSessionListComputers,
+} from "../use-session-list-computers";
 import type { SessionListViewModel } from "../use-session-list-view";
 
 const LOCAL_HOST = { ...LOCAL_COMPUTER, name: "This computer" };
@@ -549,22 +556,30 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
     expect(retryCatalog).toHaveBeenCalledTimes(1);
     expect(retryCatalog).toHaveBeenCalledWith(sourceCatalogKey("cmp_studio", "work"));
 
-    // 2. Restore catalog ok, then background refresh on work returns 403 denied:
-    //    must discard stale 5, expose deniedLabelFacets without retry, and make source.retry() a no-op.
+    // 2. Restore catalog ok, then background refresh on work returns link-wide 403 remote_scope_denied:
+    //    must revoke the whole Studio peer (discarding default's cached 3 too), record computer-wide
+    //    denial in the shared store, disallow retry, and keep This computer intact.
     rerender({ catalogs: baseCatalogs });
     await waitFor(() => expect(result.current.sources[1]?.count).toBe(8));
     workStatus = 403;
     await act(async () => {
       await qc.invalidateQueries();
     });
-    await waitFor(() => expect(result.current.deniedLabelFacets).toHaveLength(1));
-    expect(result.current.sources[1]?.count).toBe(3);
-    expect(result.current.uncountedNames).toEqual(["Studio (work)"]);
+    await waitFor(() => expect(result.current.deniedLabelFacets).toHaveLength(2));
+    expect(isUnlabeledCatalogDenied(qc, "cmp_studio")).toBe(true);
+    expect(result.current.sources[1]?.read).toBe("denied");
+    expect(result.current.sources[1]?.count).toBeNull();
+    expect(result.current.sources[1]?.facets).toBeUndefined();
+    expect(result.current.sources[1]?.canOperate).toBe(false);
+    expect(result.current.sources[1]?.canCreate).toBe(false);
+    expect(result.current.uncountedNames).toEqual(["Studio"]);
     expect(result.current.failedLabelFacets).toEqual([]);
-    expect(result.current.deniedLabelFacets[0]?.sourceKey).toBe(
-      sourceCatalogKey("cmp_studio", "work")
+    expect(result.current.deniedLabelFacets.every(entry => entry.computerWide)).toBe(true);
+    expect(result.current.deniedLabelFacets.map(entry => entry.sourceKey).sort()).toEqual(
+      [sourceCatalogKey("cmp_studio", "default"), sourceCatalogKey("cmp_studio", "work")].sort()
     );
     expect("retry" in (result.current.deniedLabelFacets[0] ?? {})).toBe(false);
+    expect(result.current.sources[0]?.count).toBe(4);
 
     const callsAfter403 = workCalls;
     act(() => {
@@ -991,6 +1006,219 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
     await waitFor(() => expect(result.current.failedLabelFacets).toHaveLength(1));
     expect(result.current.deniedLabelFacets).toEqual([]);
     expect(qc.getQueryData(workFirstPageKey)).toEqual({ sessions: [{ id: "w-restored" }] });
+
+    qc.clear();
+  });
+
+  it("Should revoke the whole peer across cached default facets and session pages on work remote_scope_denied while keeping healthy peers and session_label_forbidden isolated (#574)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let workMode: "ok" | "remote_scope_denied" | "session_label_forbidden" = "ok";
+    let resolvePreDenialPage: ((resp: Response) => void) | null = null;
+
+    const studioPagePayload = (id: string): SessionCatalogPageResponse => ({
+      sessions: [
+        {
+          ...primarySessionFixture,
+          id,
+          created_at: "2026-12-10T12:00:00.000Z",
+          updated_at: "2026-12-10T12:00:00.000Z",
+        },
+      ],
+      page: { has_more: false, next_cursor: "", limit: 50, total: 1, working: 0, needs_you: 0 },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      const profile = url.searchParams.get("profile");
+      if (url.pathname === "/c/cmp_studio/api/sessions") {
+        if (url.searchParams.get("sort") === "last_activity") {
+          return new Promise<Response>(resolve => {
+            resolvePreDenialPage = resolve;
+          });
+        }
+        return jsonResponse(studioPagePayload("studio-default-cached"));
+      }
+      if (url.pathname.startsWith("/c/cmp_studio/")) {
+        if (profile === "work") {
+          if (workMode === "remote_scope_denied") {
+            return jsonResponse({ code: "remote_scope_denied", error: "link scope revoked" }, 403);
+          }
+          if (workMode === "session_label_forbidden") {
+            return jsonResponse({ code: "session_label_forbidden", error: "label denied" }, 403);
+          }
+          return jsonResponse(makeFacetsPayload(5, { working: 1, profileId: "work" }));
+        }
+        return jsonResponse(makeFacetsPayload(3, { working: 1, profileId: "default" }));
+      }
+      if (url.pathname.startsWith("/c/cmp_mini/")) {
+        return jsonResponse(makeFacetsPayload(6, { working: 2, profileId: "default" }));
+      }
+      return jsonResponse(makeFacetsPayload(4, { working: 1, profileId: "default" }));
+    });
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 14);
+    const studio = makeSource("cmp_studio", "Studio", 19);
+    const mini = makeSource("cmp_mini", "MacMini", 12);
+    const catalogs = [
+      makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default"),
+      makeCatalog("cmp_studio", "Studio", "default"),
+      makeCatalog("cmp_studio", "Studio", "work"),
+      makeCatalog("cmp_mini", "MacMini", "default"),
+    ];
+    const lookup = makeLookup(catalogs);
+    const labelView = makeUnlabeledFilterView();
+
+    const { result } = renderHook(
+      () =>
+        useMultiComputerLabelFacets({
+          computerSources: makeComputerSourcesResult([local, studio, mini]),
+          scope: { kind: "all" },
+          localLens: { all_profiles: true },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView,
+          labelSources: lookup,
+        }),
+      { wrapper: createWrapper(qc) }
+    );
+
+    // 1. Both Studio profiles (3 + 5 = 8), local (4), and healthy peer MacMini (6) load cleanly.
+    await waitFor(() => {
+      expect(result.current.sources[0]?.count).toBe(4);
+      expect(result.current.sources[1]?.count).toBe(8);
+      expect(result.current.sources[2]?.count).toBe(6);
+    });
+
+    // Seed a cached Studio session page AND start a pre-denial in-flight Studio page read.
+    const studioCachedPageOpts = {
+      ...sessionCatalogPageQueryOptions(
+        { all_workspaces: true, profile: "default", sort: "created" },
+        undefined,
+        "cmp_studio"
+      ),
+      staleTime: 60_000,
+    };
+    const studioPreDenialPageOpts = {
+      ...sessionCatalogPageQueryOptions(
+        { all_workspaces: true, profile: "default", sort: "last_activity" },
+        undefined,
+        "cmp_studio"
+      ),
+      staleTime: 0,
+    };
+    await qc.fetchQuery(studioCachedPageOpts);
+    expect(qc.getQueryData(studioCachedPageOpts.queryKey)).toBeDefined();
+    const preDenialPromise = qc.fetchQuery(studioPreDenialPageOpts).catch(() => undefined);
+    await Promise.resolve();
+
+    // 2. Refresh ONLY Studio (work) facet with link-wide 403 remote_scope_denied while keeping
+    //    Studio (default) facet, Studio page, and MacMini cached (no other query invalidated).
+    const workFacetQuery = qc
+      .getQueryCache()
+      .findAll({ queryKey: sessionKeys.forComputer("cmp_studio").lists() })
+      .find(
+        q =>
+          q.queryKey[5] === "facets" &&
+          (q.queryKey[6] as { profile?: string } | undefined)?.profile === "work"
+      );
+    expect(workFacetQuery).toBeDefined();
+
+    workMode = "remote_scope_denied";
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: workFacetQuery!.queryKey, exact: true });
+    });
+
+    await waitFor(() => expect(isUnlabeledCatalogDenied(qc, "cmp_studio")).toBe(true));
+    expect(result.current.sources[1]?.read).toBe("denied");
+    expect(result.current.sources[1]?.count).toBeNull();
+    expect(result.current.sources[1]?.facets).toBeUndefined();
+    expect(result.current.sources[1]?.canOperate).toBe(false);
+    expect(result.current.uncountedNames).toEqual(["Studio"]);
+    expect(result.current.deniedLabelFacets).toHaveLength(2);
+    expect(result.current.deniedLabelFacets.every(entry => entry.computerWide)).toBe(true);
+    // Applying denied label facets removes Studio (default) from available label sources too.
+    const appliedAfterLinkDenial = applyDeniedLabelFacets(
+      {
+        ...lookup,
+        isLoading: false,
+        hasAnySupportedSource: true,
+        allUnsupported: false,
+        confirmedGroupInvalidation: () => ({ invalid: false }),
+      },
+      result.current.deniedLabelFacets
+    );
+    expect(
+      appliedAfterLinkDenial.bySourceKey.get(sourceCatalogKey("cmp_studio", "default"))?.status
+    ).toBe("forbidden");
+    expect(
+      appliedAfterLinkDenial.bySourceKey.get(sourceCatalogKey("cmp_studio", "work"))?.status
+    ).toBe("forbidden");
+    // Cached Studio session pages & offline fallback are purged immediately.
+    expect(qc.getQueryData(studioCachedPageOpts.queryKey)).toBeUndefined();
+    expect(
+      readCachedOfflineThreadsForComputer(qc, "cmp_studio", {
+        all_workspaces: true,
+        profile: "default",
+        sort: "created",
+      }).sessions
+    ).toEqual([]);
+    // Healthy local computer and second peer MacMini remain fully visible & counted.
+    expect(result.current.sources[0]?.count).toBe(4);
+    expect(result.current.sources[2]?.count).toBe(6);
+    expect(isUnlabeledCatalogDenied(qc, "cmp_mini")).toBe(false);
+
+    // Late pre-denial 200 page arriving after work's 403 is dropped and does not clear denial.
+    await act(async () => {
+      resolvePreDenialPage!(jsonResponse(studioPagePayload("studio-pre-denial-stale")));
+      await preDenialPromise;
+    });
+    expect(isUnlabeledCatalogDenied(qc, "cmp_studio")).toBe(true);
+    expect(qc.getQueryData(studioPreDenialPageOpts.queryKey)).toBeUndefined();
+
+    // 3. Post-denial authorized 200 on Studio (work) clears link denial and recovers Studio (3+5=8).
+    workMode = "ok";
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: workFacetQuery!.queryKey, exact: true });
+    });
+    await waitFor(() => {
+      expect(isUnlabeledCatalogDenied(qc, "cmp_studio")).toBe(false);
+      expect(result.current.sources[1]?.count).toBe(8);
+    });
+    expect(result.current.deniedLabelFacets).toEqual([]);
+    expect(result.current.sources[2]?.count).toBe(6);
+
+    // 4. Label-specific 403 session_label_forbidden on work stays profile-isolated: Studio keeps
+    //    default's 3 sessions and default remains ok in applyDeniedLabelFacets.
+    workMode = "session_label_forbidden";
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: workFacetQuery!.queryKey, exact: true });
+    });
+    await waitFor(() => expect(result.current.deniedLabelFacets).toHaveLength(1));
+    expect(isUnlabeledCatalogDenied(qc, "cmp_studio")).toBe(false);
+    expect(result.current.sources[1]?.count).toBe(3);
+    expect(result.current.uncountedNames).toEqual(["Studio (work)"]);
+    expect(result.current.deniedLabelFacets[0]?.computerWide).toBeUndefined();
+    const appliedAfterLabelDenial = applyDeniedLabelFacets(
+      {
+        ...lookup,
+        isLoading: false,
+        hasAnySupportedSource: true,
+        allUnsupported: false,
+        confirmedGroupInvalidation: () => ({ invalid: false }),
+      },
+      result.current.deniedLabelFacets
+    );
+    expect(
+      appliedAfterLabelDenial.bySourceKey.get(sourceCatalogKey("cmp_studio", "default"))?.status
+    ).toBe("ok");
+    expect(
+      appliedAfterLabelDenial.bySourceKey.get(sourceCatalogKey("cmp_studio", "work"))?.status
+    ).toBe("forbidden");
+    expect(result.current.sources[2]?.count).toBe(6);
 
     qc.clear();
   });
