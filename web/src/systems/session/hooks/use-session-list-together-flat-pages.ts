@@ -16,7 +16,6 @@ import {
   compileLabelReadForSource,
   stripLabelQueryParams,
 } from "../lib/session-labels-query-model";
-import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { sessionListSortParam } from "../lib/session-list-preferences";
 import {
   buildTogetherComputerFilters,
@@ -27,7 +26,11 @@ import {
 import {
   buildTogetherFlatPages,
   type TogetherFlatSourceSpec,
-} from "../lib/session-list-together-availability";
+} from "../lib/session-list-together-pages";
+import {
+  hasPendingTogetherDiscovery,
+  isLabelConstrainedTogetherRead,
+} from "../lib/session-together-frontier";
 import {
   buildTogetherContinuationSignature,
   buildTogetherFlatAvailability,
@@ -75,10 +78,11 @@ export function useSessionListTogetherFlatPages({
   const hasLabelConstraints =
     labelView !== undefined &&
     labelSources !== undefined &&
-    (hasActiveLabelFilters(labelView) ||
-      labelView.sortGroup !== null ||
-      labelView.groupBy !== null ||
-      labelBucket !== undefined);
+    isLabelConstrainedTogetherRead({
+      labelView,
+      hasLabelBucket: labelBucket !== undefined,
+      includeGroupBy: true,
+    });
   const baseFilters: SessionListFilters = {
     ...(hasLabelConstraints ? stripLabelQueryParams(view.groupFilters) : view.groupFilters),
     sort: sortParam,
@@ -246,15 +250,14 @@ export function useSessionListTogetherFlatPages({
   }
 
   const canReadOnline = enabled && scope !== null && view.shelf !== "pinned";
-  const catalogsLoading =
+  const discoveryPending =
     canReadOnline &&
     hasLabelConstraints &&
-    answeredSources.some(source => {
-      if (source.read !== "ok") return false;
-      const sourceId = normalizeComputerId(source.key);
-      return labelSources.sources.some(
-        item => normalizeComputerId(item.computerId) === sourceId && item.status === "loading"
-      );
+    hasPendingTogetherDiscovery({
+      sources,
+      localLens: profile.params,
+      labelCatalogs: labelSources.sources,
+      projectScoped: scope?.kind === "project",
     });
   const {
     entries,
@@ -270,7 +273,8 @@ export function useSessionListTogetherFlatPages({
     scope,
     enabled,
     canReadOnline,
-    catalogsLoading,
+    hasLabelConstraints,
+    discoveryPending,
     failedSpecs: activeFailed,
   });
 
@@ -299,18 +303,19 @@ export function useSessionListTogetherFlatPages({
       setCursorState({ key: continuationSignature, bySource: nextBySource });
     }
   }
-  const initialLoading = pagesInitialLoading || catalogsLoading;
+  const initialLoading = pagesInitialLoading || discoveryPending;
 
-  const { rows, next: nextToLoad } = !frontiersKnown
-    ? { rows: [], next: null }
-    : hasLabelConstraints
-      ? labelView.sortGroup
-        ? mergeTogetherLabelThreads(entries, {
-            facet: labelSortFacet,
-            sourceOrder: querySpecs.map(spec => spec.specKey),
-          })
-        : mergeTogetherThreadUnits(entries, view.sort)
-      : mergeTogetherFlatRows(entries, view.sort);
+  const { rows, next: nextToLoad } =
+    hasLabelConstraints && !frontiersKnown
+      ? { rows: [], next: null }
+      : hasLabelConstraints
+        ? labelView?.sortGroup
+          ? mergeTogetherLabelThreads(entries, {
+              facet: labelSortFacet,
+              sourceOrder: querySpecs.map(spec => spec.specKey),
+            })
+          : mergeTogetherThreadUnits(entries, view.sort)
+        : mergeTogetherFlatRows(entries, view.sort);
   const handleLoadMore = () => {
     if (!enabled || !nextToLoad?.nextCursor || loadingMore) return;
     const cursorKey = nextToLoad.sourceKey;
