@@ -4,6 +4,10 @@ import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
+import {
+  buildGatedBoardHeads,
+  useBoardLabelGatedHeadRecovery,
+} from "./use-board-label-gated-recovery";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionBoardLabelColumnIdentity } from "../lib/session-board-label-columns";
 import {
@@ -13,6 +17,7 @@ import {
   isHeadConfirmedZeroBucket,
   mergeBoardOrderedEntries,
   reconcileBoardLabelPagingFailures,
+  resolveBoardLabelColumnPaneTotalCount,
   scopeLabelBoardFilters,
   serializeMatchedWorkspaces,
   type BoardLabelPagingState,
@@ -108,8 +113,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       column.bucketId === null
     );
     const waitingForHead = Boolean(head && !head.settled && !head.error);
-    const enabled =
-      !collapsed &&
+    const eligibleWhenOpen =
       scope !== null &&
       src.status === "ok" &&
       !compiled.impossible &&
@@ -119,7 +123,16 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       !headConfirmedZero &&
       !waitingForHead &&
       !head?.error;
-    return { src, sk, localBucketId, compiled, scoped, enabled };
+    const enabled = !collapsed && eligibleWhenOpen;
+    return {
+      src,
+      sk,
+      localBucketId,
+      compiled,
+      scoped,
+      enabled,
+      paused: collapsed && eligibleWhenOpen,
+    };
   });
 
   const resetKey = JSON.stringify([
@@ -163,6 +176,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     filters: SessionListFilters;
     cursor: string | undefined;
     enabled: boolean;
+    paused: boolean;
   }> = [];
   for (const plan of sourcePlans) {
     slots.push({
@@ -174,6 +188,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       filters: plan.scoped.filters,
       cursor: undefined,
       enabled: plan.enabled,
+      paused: plan.paused,
     });
     if (!(plan.sk in previousFailed)) {
       for (const cursor of extraCursors[plan.sk] ?? []) {
@@ -186,6 +201,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
           filters: plan.scoped.filters,
           cursor,
           enabled: plan.enabled,
+          paused: plan.paused,
         });
       }
     }
@@ -204,6 +220,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       cursor: slot.cursor,
       filters: slot.filters,
       active: slot.enabled,
+      paused: slot.paused,
       labelConstrained: true,
     })),
     queries: queries.map(query => ({
@@ -224,11 +241,39 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   }
   const activeFailed = reconciled.failed;
 
+  useBoardLabelGatedHeadRecovery({
+    queryClient,
+    resetKey,
+    gatedHeads: queryClient
+      ? buildGatedBoardHeads(
+          slots
+            .filter(slot => slot.cursor === undefined)
+            .map(slot => ({
+              key: slot.sk,
+              computerId: slot.src.computerId,
+              filters: slot.filters,
+              active: slot.enabled,
+            })),
+          activeFailed
+        )
+      : [],
+    onNetworkSuccess: (entry, data) => {
+      setPagingState(prev =>
+        applyBoardLabelRetryResult({
+          prev,
+          capturedResetKey: resetKey,
+          key: entry.key,
+          filters: entry.filters,
+          result: { isError: false, data },
+        })
+      );
+    },
+  });
+
   const rowsBySource = new Map<string, SessionPayload[]>();
   const offlineSourcesSeen = new Set<string>();
   const pagingBySource = new Map<string, { hasMore: boolean; nextCursor: string | null }>();
   const firstSlotBySource = new Map<string, { index: number; filters: SessionListFilters }>();
-  const localBucketBySource = new Map<string, string | null>();
   const unavailableSources = new Set<string>();
   const deniedSources: Array<{ sk: string; name: string }> = [];
   const failedFirstSources: Array<{ sk: string; name: string }> = [];
@@ -242,7 +287,6 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   slots.forEach((slot, index) => {
     if (!slot.cursor && !firstSlotBySource.has(slot.sk)) {
       firstSlotBySource.set(slot.sk, { index, filters: slot.filters });
-      localBucketBySource.set(slot.sk, slot.localBucketId);
     }
     const offlineEligible =
       slot.src.status === "offline" &&
@@ -258,7 +302,8 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       const cached = readCachedOfflineThreadsForComputer(
         queryClient,
         slot.src.computerId,
-        slot.filters
+        slot.filters,
+        slot.src
       );
       const list = rowsBySource.get(slot.sk) ?? [];
       list.push(
@@ -299,9 +344,13 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   });
 
   for (const plan of sourcePlans) {
+    if (plan.src.status !== "ok") {
+      unavailableSources.add(plan.sk);
+    }
     const failure = activeFailed[plan.sk];
-    if (!failure || !plan.enabled) continue;
+    if (!failure) continue;
     unavailableSources.add(plan.sk);
+    if (!plan.enabled) continue;
     if (failure.kind === "denied") {
       deniedSources.push({ sk: plan.sk, name: plan.src.computerName });
       continue;
@@ -348,22 +397,23 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     facets: labelSources.facets,
     boardSort,
   });
-  let unavailableHeadCount = 0;
-  for (const sk of unavailableSources) {
-    const head = headStatusBySource?.get(sk);
-    if (!head || head.error) continue;
-    if (head.missingAxis) {
-      if (column.bucketId === null) unavailableHeadCount += head.missingAxisTotal ?? 0;
-    } else if (head.buckets) {
-      const targetId = column.bucketId === null ? null : (localBucketBySource.get(sk) ?? null);
-      const entry = head.buckets.find(bucket => bucket.label_id === targetId);
-      unavailableHeadCount += entry?.total ?? 0;
-    }
-  }
-  const adjustedColumnCount =
-    column.count !== undefined ? Math.max(0, column.count - unavailableHeadCount) : undefined;
-  const totalCount: number | undefined =
-    adjustedColumnCount !== undefined ? adjustedColumnCount : hasTotal ? summedTotal : undefined;
+  const totalCount = resolveBoardLabelColumnPaneTotalCount({
+    columnBucketId: column.bucketId,
+    columnCount: column.count,
+    plans: sourcePlans.map(plan => ({
+      sk: plan.sk,
+      srcStatus: plan.src.status,
+      emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
+      impossible: plan.compiled.impossible,
+      localBucketId: plan.localBucketId,
+    })),
+    unavailableSources,
+    activeFailed,
+    pagingBySource,
+    headStatusBySource,
+    hasTotal,
+    summedTotal,
+  });
   const isError =
     deniedSources.length > 0 || failedFirstSources.length > 0 || failedMoreSources.length > 0;
   const canRetry = retryTargets.length > 0;

@@ -43,6 +43,10 @@ import type { SessionLabelViewState } from "../lib/session-labels-types";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
 import { mergeTogetherFlatRows } from "../lib/session-list-together";
 import type { SessionListFilters } from "../types";
+import {
+  buildGatedBoardHeads,
+  useBoardLabelGatedHeadRecovery,
+} from "./use-board-label-gated-recovery";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
 import type { SessionsBoardShelf } from "./use-sessions-board";
 
@@ -187,6 +191,37 @@ export function useMultiComputerBoardShelf(
   if (reconciled.changed && pagingState.resetKey === resetKey) {
     setPagingState({ resetKey, cursors: reconciled.cursors, failed: reconciled.failed });
   }
+
+  useBoardLabelGatedHeadRecovery({
+    queryClient,
+    resetKey,
+    gatedHeads:
+      queryClient && enabled && scope !== null
+        ? buildGatedBoardHeads(
+            slots
+              .filter(slot => slot.cursor === undefined)
+              .map(slot => ({
+                key: slot.specKey ?? slot.source.key,
+                computerId: slot.source.key,
+                filters: slot.filters,
+                active: slot.source.read === "ok" && !slot.emptyRemoteMatch,
+              })),
+            reconciled.failed
+          )
+        : [],
+    onNetworkSuccess: (entry, data) => {
+      setPagingState(prev =>
+        applyBoardLabelRetryResult({
+          prev,
+          capturedResetKey: resetKey,
+          key: entry.key,
+          filters: entry.filters,
+          result: { isError: false, data },
+        })
+      );
+    },
+  });
+
   if (!enabled) return undefined;
 
   const labelConstrained = hasBoardLabelConstraints(labelView);
