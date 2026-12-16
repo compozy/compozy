@@ -3,11 +3,13 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import { asListContext, withCatalogAncestors } from "./session-catalog-ancestors";
+import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import { getSessionDisplayTitle } from "./session-display-title";
 import { sessionBadgeSignal } from "./session-badge";
 import { parseTimestampNanos } from "./session-labels-query-model";
 import type { SessionRowComputerInfo } from "./session-list-computer";
+import { computerReadFilters } from "./session-list-filter";
 import {
   profileSessionGroups,
   projectSessionGroups,
@@ -16,7 +18,7 @@ import {
 } from "./session-list-groups";
 import type { SessionListSort } from "./session-list-preferences";
 import { sessionRowKey } from "./session-row-ref";
-import type { SessionPayload } from "../types";
+import type { SessionListFilters, SessionPayload } from "../types";
 
 export interface TogetherFlatPageEntry {
   /** Exact continuation/source identity (e.g. `sourceCatalogKey(computerId, profileId)` or `computerId`). Defaults to `source.key`. */
@@ -395,4 +397,62 @@ export function buildTogetherComputerMap(
     }
   }
   return map;
+}
+
+/** Computes scope-aware query filters for one computer participating in a Together read. */
+export function buildTogetherComputerFilters(
+  source: ComputerSessionsSource,
+  scope: DataScope | null,
+  baseFilters: SessionListFilters,
+  localLens: ProfileScopeParams
+): { filters: SessionListFilters; emptyRemoteMatch: boolean } {
+  if (!source.isLocal) {
+    const remoteFilters = computerReadFilters(baseFilters, false);
+    if (scope?.kind === "project") {
+      const matched = source.matchedWorkspaceIds ?? [];
+      if (matched.length === 0) {
+        return {
+          filters: { ...remoteFilters, all_workspaces: true, all_profiles: true },
+          emptyRemoteMatch: true,
+        };
+      }
+      return {
+        filters: {
+          ...remoteFilters,
+          all_workspaces: true,
+          workspace_ids: [...matched],
+          all_profiles: true,
+        },
+        emptyRemoteMatch: false,
+      };
+    }
+    return {
+      filters: sessionCatalogScopedFilters(
+        scope?.kind === "user" ? scope : { kind: "all" },
+        remoteFilters,
+        { all_profiles: true }
+      ),
+      emptyRemoteMatch: false,
+    };
+  }
+  return {
+    filters: sessionCatalogScopedFilters(scope, baseFilters, localLens),
+    emptyRemoteMatch: false,
+  };
+}
+
+/** Expands source specs with any loaded continuation cursors into ordered query slots. */
+export function buildTogetherPageSlots<TSpec extends { specKey: string }>(
+  specs: readonly TSpec[],
+  extraCursors: Readonly<Record<string, readonly string[]>>
+): Array<TSpec & { sourceIndex: number; cursor: string | undefined }> {
+  const slots: Array<TSpec & { sourceIndex: number; cursor: string | undefined }> = [];
+  for (let index = 0; index < specs.length; index++) {
+    const spec = specs[index]!;
+    slots.push({ sourceIndex: index, ...spec, cursor: undefined });
+    for (const cursor of extraCursors[spec.specKey] ?? []) {
+      slots.push({ sourceIndex: index, ...spec, cursor });
+    }
+  }
+  return slots;
 }

@@ -351,6 +351,169 @@ describe("fetchSessions", () => {
       })
     ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
 
+    // Plural unit "threads" is rejected: Go emits singular "thread".
+    mockJsonResponse({
+      sessions: [{ ...mockSession, label_root_id: mockSession.id }],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "threads" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        unlabeled: true,
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    // Invalid label_sort_key fields (root mismatch, empty created_at, non-boolean archived, non-numeric position) are rejected.
+    for (const invalidSortKey of [
+      {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "other-root",
+        created_at: mockSession.created_at,
+      },
+      {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: mockSession.id,
+        created_at: "",
+      },
+      {
+        value_id: "ll-urgent",
+        position: "0",
+        archived: false,
+        root_id: mockSession.id,
+        created_at: mockSession.created_at,
+      },
+      {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: "false",
+        root_id: mockSession.id,
+        created_at: mockSession.created_at,
+      },
+    ]) {
+      mockJsonResponse({
+        sessions: [
+          {
+            ...mockSession,
+            label_root_id: mockSession.id,
+            label_sort_key: invalidSortKey,
+          },
+        ],
+        label_catalog_revision: "c4",
+        page: { has_more: false, limit: 50, unit: "thread" },
+      });
+      await expect(
+        fetchSessionCatalogPage({
+          label_catalog_revision: "c4",
+          label_view: "threads",
+          label_sort_group: "lg-prio",
+          sort: "label",
+        })
+      ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    }
+
+    // Child-only search sorted by label must include its contextual root owner with a valid label_sort_key.
+    const childOnlySession = {
+      ...mockSession,
+      id: "sess-child",
+      label_root_id: "sess-root",
+      label_sort_key: {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "sess-root",
+        created_at: mockSession.created_at,
+      },
+    };
+    const rootContextWithoutKey = {
+      ...mockSession,
+      id: "sess-root",
+      label_root_id: "sess-root",
+    };
+    const rootContextWithKey = {
+      ...rootContextWithoutKey,
+      label_sort_key: {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "sess-root",
+        created_at: mockSession.created_at,
+      },
+    };
+
+    mockJsonResponse({
+      sessions: [childOnlySession],
+      ancestors: [],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_sort_group: "lg-prio",
+        sort: "label",
+        include_ancestors: true,
+        q: "child-hit",
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    mockJsonResponse({
+      sessions: [childOnlySession],
+      ancestors: [rootContextWithoutKey],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    });
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_sort_group: "lg-prio",
+        sort: "label",
+        include_ancestors: true,
+        q: "child-hit",
+      })
+    ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+    const validChildOnlyResponse = {
+      sessions: [childOnlySession],
+      ancestors: [rootContextWithKey],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50, unit: "thread" },
+    };
+    mockJsonResponse(validChildOnlyResponse);
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "threads",
+        label_sort_group: "lg-prio",
+        sort: "label",
+        include_ancestors: true,
+        q: "child-hit",
+      })
+    ).resolves.toEqual(validChildOnlyResponse);
+
+    // Rows view (Board without columnGroup) with sort=label does not require unit="thread".
+    const boardRowsResponse = {
+      sessions: [rootContextWithKey],
+      label_catalog_revision: "c4",
+      page: { has_more: false, limit: 50 },
+    };
+    mockJsonResponse(boardRowsResponse);
+    await expect(
+      fetchSessionCatalogPage({
+        label_catalog_revision: "c4",
+        label_view: "rows",
+        label_sort_group: "lg-prio",
+        sort: "label",
+      })
+    ).resolves.toEqual(boardRowsResponse);
+
     // Compliant response passes cleanly (including after reconnect/upgrade).
     const compliant = {
       sessions: [

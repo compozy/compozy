@@ -1,5 +1,7 @@
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import type { DataScope } from "@/systems/workspace";
 
+import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import { asListContext, withCatalogAncestors } from "./session-catalog-ancestors";
 import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model";
 import {
@@ -8,6 +10,7 @@ import {
   compareCommonLabelSortTuples,
   type CommonLabelSortTuple,
 } from "./session-labels-query-model";
+import { normalizeSessionListFilters } from "./session-list-query";
 import {
   togetherPageTarget,
   type NextTogetherComputer,
@@ -16,33 +19,201 @@ import {
 } from "./session-list-together";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 
-/**
- * Verifies a live Together page satisfies the requested label projection contract before
- * admission into the merge (`_dx.md:104`, IT-010). Returns `false` when a legacy or stale
- * response omits or mismatches the requested catalog revision, thread unit, root ownership,
- * or label sort key.
- */
+/** Re-exports the single shared catalog page label contract check for wire and cached reads. */
 export function isValidTogetherLabelPage(
   filters: SessionListFilters,
   page: SessionCatalogPageResponse
 ): boolean {
-  const expectedRevision = filters.label_catalog_revision?.trim();
-  if (expectedRevision && page.label_catalog_revision?.trim() !== expectedRevision) {
-    return false;
+  return isValidSessionCatalogPageLabelContract(filters, page);
+}
+
+/** True when a catalog read error represents revoked/forbidden access (403) rather than a retryable failure. */
+export function isDeniedLabelReadError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if (Reflect.get(error, "status") === 403) return true;
+  const code = Reflect.get(error, "code") ?? Reflect.get(error, "labelCode");
+  return code === "session_label_forbidden";
+}
+
+export interface TogetherLabelSpecFailure {
+  kind: "error" | "denied";
+  sinceDataUpdateCount: number;
+}
+
+export interface TogetherLabelQuerySlotState {
+  specKey: string;
+  cursor: string | undefined;
+  filters: SessionListFilters;
+  active: boolean;
+}
+
+export interface TogetherLabelQueryResultState {
+  data?: SessionCatalogPageResponse;
+  isError: boolean;
+  error?: unknown;
+  dataUpdateCount: number;
+}
+
+export function isFailedTogetherLabelSlot(
+  filters: SessionListFilters,
+  query: Pick<TogetherLabelQueryResultState, "data" | "isError"> | undefined
+): boolean {
+  if (!query) return false;
+  if (query.isError) return true;
+  return Boolean(query.data && !isValidTogetherLabelPage(filters, query.data));
+}
+
+/**
+ * Reconciles per-profile failure gating for label-constrained Together reads:
+ * - Any failed or invalid head/continuation page removes the whole profile (`specKey`) from live
+ *   merge/counts and drops its saved continuation cursors so stale rows never leak and failed
+ *   cursors never replay.
+ * - Healthy sibling profiles on the same computer keep both their rows and continuation cursors.
+ * - A failed/denied profile recovers only when its page-1 (`cursor: undefined`) query delivers a
+ *   newer valid response (`dataUpdateCount > sinceDataUpdateCount`).
+ */
+export function reconcileTogetherLabelFailures(options: {
+  slots: readonly TogetherLabelQuerySlotState[];
+  queries: readonly (TogetherLabelQueryResultState | undefined)[];
+  previousFailed: Readonly<Record<string, TogetherLabelSpecFailure>>;
+  previousBySource: Readonly<Record<string, string[]>>;
+}): {
+  failed: Record<string, TogetherLabelSpecFailure>;
+  bySource: Record<string, string[]>;
+  changed: boolean;
+} {
+  const { slots, queries, previousFailed, previousBySource } = options;
+  const headBySpec = new Map<
+    string,
+    { slot: TogetherLabelQuerySlotState; query: TogetherLabelQueryResultState | undefined }
+  >();
+  const detectedBySpec = new Map<string, "error" | "denied">();
+
+  for (let index = 0; index < slots.length; index++) {
+    const slot = slots[index]!;
+    const query = queries[index];
+    if (slot.cursor === undefined) {
+      headBySpec.set(slot.specKey, { slot, query });
+    }
+    if (!slot.active || !isFailedTogetherLabelSlot(slot.filters, query)) continue;
+    const kind = isDeniedLabelReadError(query?.error) ? "denied" : "error";
+    if (detectedBySpec.get(slot.specKey) !== "denied") {
+      detectedBySpec.set(slot.specKey, kind);
+    }
   }
-  if (
-    (filters.label_view === "threads" || filters.sort === "label") &&
-    page.page.unit !== undefined &&
-    page.page.unit !== "thread"
-  ) {
-    return false;
+
+  const nextFailed: Record<string, TogetherLabelSpecFailure> = {};
+  const nextBySource: Record<string, string[]> = { ...previousBySource };
+  let changed = false;
+
+  for (const [specKey, entry] of Object.entries(previousFailed)) {
+    const head = headBySpec.get(specKey);
+    if (!head || !head.slot.active) {
+      changed = true;
+      continue;
+    }
+    const detected = detectedBySpec.get(specKey);
+    if (detected) {
+      const sinceDataUpdateCount = head.query?.dataUpdateCount ?? entry.sinceDataUpdateCount;
+      nextFailed[specKey] = { kind: detected, sinceDataUpdateCount };
+      if (entry.kind !== detected || entry.sinceDataUpdateCount !== sinceDataUpdateCount) {
+        changed = true;
+      }
+      if (specKey in nextBySource) {
+        delete nextBySource[specKey];
+        changed = true;
+      }
+      continue;
+    }
+    const headQuery = head.query;
+    const headRecovered =
+      Boolean(headQuery) &&
+      !headQuery!.isError &&
+      Boolean(headQuery!.data) &&
+      isValidTogetherLabelPage(head.slot.filters, headQuery!.data!) &&
+      headQuery!.dataUpdateCount > entry.sinceDataUpdateCount;
+    if (headRecovered) {
+      changed = true;
+      if (specKey in nextBySource) {
+        delete nextBySource[specKey];
+        changed = true;
+      }
+    } else {
+      nextFailed[specKey] = entry;
+      if (specKey in nextBySource) {
+        delete nextBySource[specKey];
+        changed = true;
+      }
+    }
   }
-  const requiresSortKey = filters.sort === "label" || Boolean(filters.label_sort_group);
-  for (const session of page.sessions) {
-    if (expectedRevision && !session.label_root_id?.trim()) return false;
-    if (requiresSortKey && !session.label_sort_key?.root_id?.trim()) return false;
+
+  for (const [specKey, kind] of detectedBySpec) {
+    if (specKey in nextFailed) continue;
+    const head = headBySpec.get(specKey);
+    nextFailed[specKey] = {
+      kind,
+      sinceDataUpdateCount: head?.query?.dataUpdateCount ?? 0,
+    };
+    changed = true;
+    if (specKey in nextBySource) {
+      delete nextBySource[specKey];
+      changed = true;
+    }
   }
-  return true;
+
+  return {
+    failed: changed ? nextFailed : (previousFailed as Record<string, TogetherLabelSpecFailure>),
+    bySource: changed ? nextBySource : (previousBySource as Record<string, string[]>),
+    changed,
+  };
+}
+
+/** Builds a stable signature over translated per-source specs, revisions, order, and readiness. */
+export function buildTogetherContinuationSignature(input: {
+  scope: DataScope | null;
+  shelf: string;
+  sort: string;
+  hasLabelConstraints: boolean;
+  labelBucketKey: string | null;
+  querySpecs: readonly {
+    specKey: string;
+    source: { read: string };
+    emptyRemoteMatch: boolean;
+    filters: SessionListFilters;
+  }[];
+  labelSortFacet: SharedLabelFacet | undefined;
+}): string {
+  const specs = input.querySpecs.map(spec => ({
+    key: spec.specKey,
+    read: spec.source.read,
+    empty: spec.emptyRemoteMatch,
+    filters: normalizeSessionListFilters({
+      ...spec.filters,
+      skip_total: spec.filters.skip_total ?? true,
+    }),
+  }));
+  let labelOrder: string[][] | null = null;
+  if (input.hasLabelConstraints && input.labelSortFacet) {
+    labelOrder = [];
+    for (const choice of input.labelSortFacet.options) {
+      if (choice.archived) continue;
+      const entries: string[] = [];
+      for (const [sk, entry] of choice.bySource) {
+        entries.push(`${sk}\u0000${entry.label.id}`);
+      }
+      entries.sort();
+      labelOrder.push(entries);
+    }
+  }
+  return JSON.stringify([
+    input.scope,
+    input.shelf,
+    input.sort,
+    input.hasLabelConstraints,
+    input.labelBucketKey,
+    specs,
+    labelOrder,
+  ]);
 }
 
 export interface TogetherLabelThreadUnit {
@@ -125,13 +296,14 @@ export function mergeTogetherLabelThreads(
       const sk = sourceCatalogKey(computerId, bucket.profileId);
       const localGroupId = options.facet?.bySource.get(sk)?.group?.id ?? null;
       const rootId = bucket.rootSession.label_root_id || bucket.rootSession.id;
-      const sortKey =
-        bucket.rootSession.label_sort_key ??
-        bucket.rows.find(item => item.session.label_sort_key)?.session.label_sort_key;
       const labelSource =
         bucket.rootSession.id === rootId
           ? bucket.rootSession
           : (ancestorsById.get(rootId) ?? bucket.rootSession);
+      const sortKey =
+        labelSource.label_sort_key ??
+        bucket.rootSession.label_sort_key ??
+        bucket.rows.find(item => item.session.label_sort_key)?.session.label_sort_key;
       // Live label-sorted rows must carry the server's `label_sort_key`; only cached offline rows
       // may fall back to `session_labels` because offline reads reuse prior non-sorted pages.
       if (!offline && !sortKey?.root_id?.trim()) continue;
