@@ -174,10 +174,11 @@ func TestIntegration() error {
 		return err
 	}
 	fmt.Printf("Integration preparation (package and source discovery): %s\n", time.Since(preparedAt))
+	singleEnv := integrationGlobalDBUpgradeSlotsEnv(processes)
 	for index, invocation := range invocations {
 		args := goIntegrationInvocationArgs(jsonFileDir, index, invocation, packageLimit)
 		startedAt := time.Now()
-		err := runGotestsum(ctx, nil, args...)
+		err := runGotestsum(ctx, singleEnv, args...)
 		fmt.Printf(
 			"Integration invocation %d packages=%v wall=%s (remaining compilation, setup and execution)\n",
 			index,
@@ -265,6 +266,7 @@ func runIntegrationMultiProcess(
 			runCtx,
 			isoRoot,
 			sub,
+			processes,
 			goCache,
 			goModCache,
 			jsonFileDir,
@@ -278,13 +280,14 @@ func runIntegrationSubShardInvocations(
 	ctx context.Context,
 	isoRoot string,
 	sub goTestShard,
+	processes int,
 	goCache string,
 	goModCache string,
 	jsonFileDir string,
 	packageLimit string,
 	invocations []goUnitTestInvocation,
 ) error {
-	subEnv, err := integrationSubShardEnv(isoRoot, sub, goCache, goModCache)
+	subEnv, err := integrationSubShardEnv(isoRoot, sub, processes, goCache, goModCache)
 	if err != nil {
 		return err
 	}

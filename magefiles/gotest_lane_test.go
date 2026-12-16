@@ -1224,7 +1224,7 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 			for runner := range 6 {
 				for _, sub := range integrationSubShardSpecs(goTestShard{index: runner, total: 6}, 2) {
 					seenSubShards[sub.index]++
-					env, err := integrationSubShardEnv(isoRoot, sub, "/shared/gocache", "/shared/gomodcache")
+					env, err := integrationSubShardEnv(isoRoot, sub, 2, "/shared/gocache", "/shared/gomodcache")
 					if err != nil {
 						t.Fatalf("integrationSubShardEnv(%+v): %v", sub, err)
 					}
@@ -1236,6 +1236,13 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 							"sub-shard %d process guard = %q, want 1",
 							sub.index,
 							env[goIntegrationProcessesEnvVar],
+						)
+					}
+					if env[goGlobalDBUpgradeSlotsEnvVar] != "1" {
+						t.Fatalf(
+							"sub-shard %d upgrade slots = %q, want 1",
+							sub.index,
+							env[goGlobalDBUpgradeSlotsEnvVar],
 						)
 					}
 					for _, dirKey := range []string{"HOME", "TMPDIR", "GOTMPDIR"} {
@@ -1296,6 +1303,52 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 							seenTests[key],
 						)
 					}
+				}
+			}
+		},
+	)
+
+	t.Run(
+		"Should cap globaldb upgrade slots at 2 for single-process runs and 1 per process when multi-process",
+		func(t *testing.T) {
+			t.Parallel()
+			isoRoot := t.TempDir()
+			for _, tc := range []struct {
+				processes int
+				want      string
+			}{
+				{processes: 1, want: "2"},
+				{processes: 2, want: "1"},
+				{processes: 3, want: "1"},
+			} {
+				single := integrationGlobalDBUpgradeSlotsEnv(tc.processes)
+				if got := single[goGlobalDBUpgradeSlotsEnvVar]; got != tc.want {
+					t.Fatalf(
+						"integrationGlobalDBUpgradeSlotsEnv(%d)[%s] = %q, want %q",
+						tc.processes,
+						goGlobalDBUpgradeSlotsEnvVar,
+						got,
+						tc.want,
+					)
+				}
+				subEnv, err := integrationSubShardEnv(
+					isoRoot,
+					goTestShard{index: tc.processes, total: 12},
+					tc.processes,
+					"/shared/gocache",
+					"/shared/gomodcache",
+				)
+				if err != nil {
+					t.Fatalf("integrationSubShardEnv(processes=%d): %v", tc.processes, err)
+				}
+				if got := subEnv[goGlobalDBUpgradeSlotsEnvVar]; got != tc.want {
+					t.Fatalf(
+						"integrationSubShardEnv(processes=%d)[%s] = %q, want %q",
+						tc.processes,
+						goGlobalDBUpgradeSlotsEnvVar,
+						got,
+						tc.want,
+					)
 				}
 			}
 		},

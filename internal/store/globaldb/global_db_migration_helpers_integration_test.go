@@ -12,6 +12,9 @@ import (
 	"github.com/compozy/compozy/internal/store/telemetrydb"
 )
 
+// applyGlobalMigrationPrefix advances a seeded fixture across a short prefix
+// stream. Full-stream upgrades to head must use applyGlobalMigrationUpgrade so
+// they participate in globalMigrationTestUpgradeSlots.
 func applyGlobalMigrationPrefix(
 	t *testing.T,
 	db *sql.DB,

@@ -18,6 +18,7 @@ import (
 const (
 	goIntegrationGroupEnvVar         = "COMPOZY_GO_INTEGRATION_GROUP"
 	goIntegrationProcessesEnvVar     = "COMPOZY_GO_INTEGRATION_PROCESSES"
+	goGlobalDBUpgradeSlotsEnvVar     = "COMPOZY_GO_GLOBALDB_UPGRADE_SLOTS"
 	goIntegrationCloudAPIPackage     = compozyModulePath + "internal/cloud/api"
 	goIntegrationStorePackage        = compozyModulePath + "internal/store"
 	goIntegrationSplitShareThreshold = 0.5
@@ -112,6 +113,20 @@ func integrationSubShardSpecs(shard goTestShard, processes int) []goTestShard {
 	return specs
 }
 
+// integrationGlobalDBUpgradeSlotsEnv keeps runner-wide heavy globaldb migrations
+// bounded at 2 across both single-process (2 slots) and multi-process (1 slot
+// per process) invocations so concurrent -race upgrades do not thrash
+// modernc.org/libc allocatorMu or oversubscribe a 4-vCPU runner.
+func integrationGlobalDBUpgradeSlotsEnv(processes int) map[string]string {
+	slots := 2
+	if processes > 1 {
+		slots = 1
+	}
+	return map[string]string{
+		goGlobalDBUpgradeSlotsEnvVar: strconv.Itoa(slots),
+	}
+}
+
 // integrationSubShardEnv isolates temporary and home roots per concurrent
 // sub-shard OS process while sharing only GOCACHE (which holds Go build objects
 // and the flock-guarded, content-hashed globaldb migration seed cache) and
@@ -119,6 +134,7 @@ func integrationSubShardSpecs(shard goTestShard, processes int) []goTestShard {
 func integrationSubShardEnv(
 	baseDir string,
 	subShard goTestShard,
+	processes int,
 	goCache string,
 	goModCache string,
 ) (map[string]string, error) {
@@ -137,7 +153,7 @@ func integrationSubShardEnv(
 			return nil, fmt.Errorf("create integration sub-shard directory %q: %w", dir, err)
 		}
 	}
-	env := make(map[string]string, len(dirs)+5)
+	env := make(map[string]string, len(dirs)+6)
 	maps.Copy(env, dirs)
 	if goCache != "" {
 		env["GOCACHE"] = goCache
@@ -148,6 +164,7 @@ func integrationSubShardEnv(
 	env[goTestShardIndexEnvVar] = strconv.Itoa(subShard.index)
 	env[goTestShardTotalEnvVar] = strconv.Itoa(subShard.total)
 	env[goIntegrationProcessesEnvVar] = "1"
+	maps.Copy(env, integrationGlobalDBUpgradeSlotsEnv(processes))
 	return env, nil
 }
 

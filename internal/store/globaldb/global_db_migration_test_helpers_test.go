@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,12 +18,33 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 )
 
-const globalMigrationTestTimeout = 5 * time.Minute
+const (
+	globalMigrationTestTimeout         = 5 * time.Minute
+	globalMigrationUpgradeSlotsEnvVar  = "COMPOZY_GO_GLOBALDB_UPGRADE_SLOTS"
+	defaultGlobalMigrationUpgradeSlots = 2
+)
 
 // modernc.org/libc serializes malloc/free behind a process-global allocatorMu;
-// more than 2 concurrent full-stream -race migrations thrash allocatorMu and
-// slow every active migration past globalMigrationTestTimeout.
-var globalMigrationTestUpgradeSlots = make(chan struct{}, 2)
+// more than 2 concurrent full-stream -race migrations per runner thrash
+// allocatorMu and slow every active migration past its deadline. Single-process
+// runs default to 2 slots; multi-process CI runners pass
+// COMPOZY_GO_GLOBALDB_UPGRADE_SLOTS=1 so 2 processes stay at 2 runner-wide.
+var globalMigrationTestUpgradeSlots = make(
+	chan struct{},
+	parseGlobalMigrationUpgradeSlots(os.Getenv(globalMigrationUpgradeSlotsEnvVar)),
+)
+
+func parseGlobalMigrationUpgradeSlots(raw string) int {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return defaultGlobalMigrationUpgradeSlots
+	}
+	count, err := strconv.Atoi(trimmed)
+	if err != nil || count < 1 {
+		return defaultGlobalMigrationUpgradeSlots
+	}
+	return count
+}
 
 func globalMigrationTestContext(t *testing.T) context.Context {
 	t.Helper()
@@ -160,6 +182,44 @@ func openGlobalMigrationUpgradeWithSlot(
 	return OpenGlobalDB(globalMigrationTestContextFrom(ctx, t), path, merged...)
 }
 
+func applyGlobalMigrationUpgrade(
+	ctx context.Context,
+	t *testing.T,
+	db *sql.DB,
+	stream store.MigrationStream,
+	timeout time.Duration,
+) error {
+	t.Helper()
+	return applyGlobalMigrationUpgradeWithSlots(
+		ctx,
+		t,
+		db,
+		stream,
+		timeout,
+		globalMigrationTestUpgradeSlots,
+	)
+}
+
+func applyGlobalMigrationUpgradeWithSlots(
+	ctx context.Context,
+	t *testing.T,
+	db *sql.DB,
+	stream store.MigrationStream,
+	timeout time.Duration,
+	slots chan struct{},
+) error {
+	t.Helper()
+	release, err := acquireGlobalMigrationUpgradeSlot(ctx, slots, true)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	applyCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return store.Apply(applyCtx, db, stream)
+}
+
 func reopenGlobalMigrationDB(
 	ctx context.Context,
 	t *testing.T,
@@ -249,6 +309,46 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 		release()
 		if got := len(slots); got != 0 {
 			t.Fatalf("occupied slots after idempotent release = %d, want 0", got)
+		}
+	})
+
+	t.Run("Should parse configured upgrade slot count and gate direct store.Apply upgrades", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			raw  string
+			want int
+		}{
+			{raw: "", want: 2},
+			{raw: "1", want: 1},
+			{raw: " 1 ", want: 1},
+			{raw: "2", want: 2},
+			{raw: "0", want: 2},
+			{raw: "-1", want: 2},
+			{raw: "invalid", want: 2},
+		} {
+			if got := parseGlobalMigrationUpgradeSlots(tc.raw); got != tc.want {
+				t.Fatalf("parseGlobalMigrationUpgradeSlots(%q) = %d, want %d", tc.raw, got, tc.want)
+			}
+		}
+
+		fullSlots := make(chan struct{}, 1)
+		fullSlots <- struct{}{}
+		canceledCtx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := applyGlobalMigrationUpgradeWithSlots(
+			canceledCtx,
+			t,
+			nil,
+			MigrationStream(),
+			time.Second,
+			fullSlots,
+		)
+		if !errors.Is(err, context.Canceled) ||
+			!strings.Contains(err.Error(), "wait for global migration upgrade slot") {
+			t.Fatalf("applyGlobalMigrationUpgradeWithSlots(full, canceled) = %v, want slot wait cancellation", err)
+		}
+		if got := len(fullSlots); got != 1 {
+			t.Fatalf("occupied slots after canceled apply = %d, want 1", got)
 		}
 	})
 }

@@ -748,7 +748,13 @@ func TestGlobalDBSessionOriginMigration(t *testing.T) {
 			t.Fatalf("upgrade changed existing values: before=%v after=%v", before, after)
 		}
 		// The repository's queries target the head schema, so finish the upgrade before replaying.
-		if err := applyGlobalMigrationPrefix(t, db, MigrationStream()); err != nil {
+		if err := applyGlobalMigrationUpgrade(
+			t.Context(),
+			t,
+			db,
+			MigrationStream(),
+			globalMigrationTestTimeout,
+		); err != nil {
 			t.Fatal(err)
 		}
 		// IT-030: the real upgrade preserves a v4 receipt for the store replay boundary.

@@ -2535,7 +2535,13 @@ func TestUserScopeMigrationNamesAndKeepProject(t *testing.T) {
 				}
 			})
 			// Boundary reads use the current repository after the historical upgrade.
-			if err := applyGlobalMigrationPrefix(t, db, MigrationStream()); err != nil {
+			if err := applyGlobalMigrationUpgrade(
+				t.Context(),
+				t,
+				db,
+				MigrationStream(),
+				globalMigrationTestTimeout,
+			); err != nil {
 				t.Fatal(err)
 			}
 			repo := &WorkspaceRepo{repoBase: newRepoBase(db, db, nil, new(atomic.Int32))}
@@ -2728,12 +2734,10 @@ func TestGlobalAutomationRunProfileMigrationTail(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		// Fixture admission and copying do not consume the migration operation budget.
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		defer cancel()
+		seedCtx := t.Context()
 		stream := MigrationStream()
 		const secondary = "01K00000000000000000000091"
-		if _, err := db.ExecContext(ctx, `INSERT INTO profiles (id, name, color, icon, state, created_at)
+		if _, err := db.ExecContext(seedCtx, `INSERT INTO profiles (id, name, color, icon, state, created_at)
  VALUES (?, 'history', '#8E8EB5', 'circle', 'active', '2026-09-10T00:00:00Z')`, secondary); err != nil {
 			t.Fatalf("seed secondary profile: %v", err)
 		}
@@ -2741,22 +2745,28 @@ func TestGlobalAutomationRunProfileMigrationTail(t *testing.T) {
 			{"automation.job", "job-history", store.DefaultProfileID},
 			{"automation.trigger", "trigger-history", secondary},
 		} {
-			if _, err := db.ExecContext(ctx, `INSERT INTO resource_records
+			if _, err := db.ExecContext(seedCtx, `INSERT INTO resource_records
    (kind, id, version, scope_kind, owner_kind, owner_id, source_kind, source_id, spec_json, created_at, updated_at)
    VALUES (?, ?, 1, 'user', 'operator', 'operator', 'dynamic', ?, json_object('profile_id', ?),
     '2026-09-10T00:00:00Z', '2026-09-10T00:00:00Z')`, fixture.kind, fixture.id, fixture.id, fixture.profile); err != nil {
 				t.Fatalf("seed %s: %v", fixture.id, err)
 			}
 		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO automation_runs (id, job_id, trigger_id, status, metadata_json)
+		if _, err := db.ExecContext(
+			seedCtx,
+			`INSERT INTO automation_runs (id, job_id, trigger_id, status, metadata_json)
  VALUES ('run-job', 'job-history', NULL, 'completed', '{"preserved":true}'),
         ('run-trigger', NULL, 'trigger-history', 'failed', '{"preserved":true}'),
-        ('run-orphan', 'deleted-job', NULL, 'completed', '{"preserved":true}')`); err != nil {
+        ('run-orphan', 'deleted-job', NULL, 'completed', '{"preserved":true}')`,
+		); err != nil {
 			t.Fatalf("seed historical runs: %v", err)
 		}
-		if err := store.Apply(ctx, db, stream); err != nil {
+		// Fixture admission, copying, and upgrade-slot waits do not consume the migration operation budget.
+		if err := applyGlobalMigrationUpgrade(t.Context(), t, db, stream, 3*time.Minute); err != nil {
 			t.Fatalf("Apply(global owner tail): %v", err)
 		}
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+		defer cancel()
 		if _, err := db.ExecContext(
 			ctx,
 			`DELETE FROM resource_records WHERE id IN ('job-history', 'trigger-history')`,
@@ -2811,40 +2821,41 @@ func TestGlobalAgentSnapshotProfileMigrationConvergesUniqueKeyShapes(t *testing.
 					t.Error(err)
 				}
 			})
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-			defer cancel()
+			seedCtx := t.Context()
 			stream := MigrationStream()
 			if tc.autoindexed {
 				for _, name := range []string{
 					"agent_heartbeat_snapshots_workspace_id_agent_name_digest",
 					"agent_soul_snapshots_workspace_id_agent_name_digest",
 				} {
-					if _, err := db.ExecContext(ctx, `DROP INDEX `+name); err != nil {
+					if _, err := db.ExecContext(seedCtx, `DROP INDEX `+name); err != nil {
 						t.Fatalf("drop %s: %v", name, err)
 					}
 				}
 			}
-			if _, err := db.ExecContext(ctx, `INSERT INTO agent_soul_snapshots
+			if _, err := db.ExecContext(seedCtx, `INSERT INTO agent_soul_snapshots
  (id, workspace_id, agent_name, source_path, digest, created_at)
  VALUES ('soul-1', '', 'general', '/home/agents/general/SOUL.md', 'digest-1', '2026-10-01T00:00:00Z')`); err != nil {
 				t.Fatalf("seed soul snapshot: %v", err)
 			}
-			if _, err := db.ExecContext(ctx, `INSERT INTO agent_heartbeat_snapshots
+			if _, err := db.ExecContext(seedCtx, `INSERT INTO agent_heartbeat_snapshots
  (id, workspace_id, agent_name, source_path, digest, config_digest, body, frontmatter_json, resolved_json,
   diagnostics_json, created_at)
  VALUES ('beat-1', '', 'general', '/home/agents/general/HEARTBEAT.md', 'digest-1', 'config-1', 'body', '{}', '{}',
   '[]', '2026-10-01T00:00:00Z')`); err != nil {
 				t.Fatalf("seed heartbeat snapshot: %v", err)
 			}
-			if _, err := db.ExecContext(ctx, `INSERT INTO agent_heartbeat_revisions
+			if _, err := db.ExecContext(seedCtx, `INSERT INTO agent_heartbeat_revisions
  (id, workspace_id, agent_name, source_path, operation, new_snapshot_id, actor_kind, actor_id, created_at)
  VALUES ('revision-1', '', 'general', '/home/agents/general/HEARTBEAT.md', 'write', 'beat-1', 'system', 'qa',
   '2026-10-01T00:00:00Z')`); err != nil {
 				t.Fatalf("seed heartbeat revision: %v", err)
 			}
-			if err := store.Apply(ctx, db, stream); err != nil {
+			if err := applyGlobalMigrationUpgrade(t.Context(), t, db, stream, 3*time.Minute); err != nil {
 				t.Fatalf("Apply(global head): %v", err)
 			}
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+			defer cancel()
 			var snapshotID, owner string
 			if err := db.QueryRowContext(ctx, `SELECT r.new_snapshot_id, s.profile_id FROM agent_heartbeat_revisions r
  JOIN agent_heartbeat_snapshots s ON s.id = r.new_snapshot_id WHERE r.id = 'revision-1'`).
