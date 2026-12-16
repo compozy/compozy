@@ -321,6 +321,33 @@ bound and the reserved answer room) keep their own suites in
 `internal/store/session_attention_answer_test.go`. The scenario stays `untested`: no browser walk
 is claimed.
 
+Durable-mirror review 2026-12-15, second round (N2 — the canonical answer also has to fit): the
+canonical answer — `payload.answer.text` and every questionnaire item's
+`payload.answer.answers[].text` — was stored with no bound, so it became the payload's irreducible
+floor. Past ~524 KB the fit had nothing left to shorten and the loss record had no room either:
+the mirror came back with neither `answer_text` nor `answer_text_truncated`, and the note
+vanished from the mirror a second time, silently. The canonical answer now gives up its room like
+every other text, and every shortened copy carries the truncation marker.
+
+- **A shortened canonical note carries the marker.** Resolve a clarification whose canonical
+  answer is larger than the whole durable budget and read the stored payload. Confirm the stored
+  canonical note ends with exactly one truncation marker, and that the stored payload stays inside
+  the durable limit.
+- **The mirror never comes back with neither note nor marker.** Sweep the canonical answer's own
+  size across the durable budget — not the payload's shape — and confirm every size leaves the
+  mirror readable: the note survives whole, survives with the marker, or its loss is recorded.
+  A silent drop is the defect this closes.
+- **A questionnaire's item note follows the same rule.** Confirm a questionnaire whose item notes
+  exceed the durable budget keeps its item count and its marked set, and that each shortened item
+  note carries the marker.
+- **The structured winner is never touched.** Confirm the marked set keeps its meaning after the
+  canonical note is shortened: the choice and the marked indices are unchanged.
+
+Automated evidence: `internal/store/session_attention_canonical_answer_test.go` covers the
+canonical answer at and beyond the durable budget, the questionnaire item note, the marked set's
+survival, the sweep across the budget and the stored JSON the reader sees. The scenario stays
+`untested`: no browser walk is claimed.
+
 QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
 issuing turn ends. The card stays answerable once the original turn has finished; answering it
 makes codex-acp start a continuation turn inside its app-server on the same ACP session. Walk

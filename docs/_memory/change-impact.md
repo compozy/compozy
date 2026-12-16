@@ -102,6 +102,17 @@
   question's own text — gave up their room only after the labels, never before the answer. The fit
   now shortens a questionnaire's labels like the single-question ones, and the display-only details
   give up their room before the operator's note does.
+- **Correction from the durable-mirror review (N2).** The canonical answer — `payload.answer.text`
+  and every questionnaire item's `payload.answer.answers[].text` — was stored with no bound, so it
+  became the payload's irreducible floor. Past ~524 KB the fit had nothing left to shorten, and the
+  loss record had no room either: the mirror came back with neither `answer_text` nor
+  `answer_text_truncated`, and the note vanished from the mirror a second time, silently. The
+  canonical answer now gives up its room like every other text — after the labels and the
+  display-only details, and before the answer's own representation is sized — so a shortened copy
+  always carries the truncation marker and the loss record always has room to be written. The
+  structured winner is never touched: the choice and the marked indices keep their meaning. The
+  sweep over the canonical answer's own size (not the payload's shape) shows 0 silent drops against
+  the 57 the pre-fix code produced at the same boundary.
 
 ## Session questionnaires — 2026-12-15
 
