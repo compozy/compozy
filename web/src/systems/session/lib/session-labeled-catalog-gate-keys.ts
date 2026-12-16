@@ -105,7 +105,7 @@ function canonicalDenialSelectorHash(
   if (hasExplicitLabelSelector(filters)) {
     delete rest.label_sort_group;
   }
-  return hashKey(["denial-selector", computerId, workspaceSegment, rest]);
+  return hashKey(["denial-selector", computerId, workspaceSegment, filters.limit === 1, rest]);
 }
 
 export function classifyLabeledCatalogKey(

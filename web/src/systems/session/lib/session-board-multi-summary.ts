@@ -11,11 +11,18 @@ import {
 } from "./session-board-label-retry";
 import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
+import { isLabeledCatalogDeniedForOfflineFallback } from "./session-labeled-catalog-gate";
 import type { LabelSourcesLookup } from "./session-labels-query-model";
 import type { SessionRowComputerInfo } from "./session-list-computer";
 import type { TogetherFlatPageEntry } from "./session-list-together";
 import { readCachedOfflineRowsForComputer } from "./session-offline-catalog";
 import { sessionRowKey } from "./session-row-ref";
+import {
+  isTogetherSourceFrontierKnown,
+  validateTogetherCursorChain,
+} from "./session-together-frontier";
+
+export { hasLoadingBoardLabelCatalog, reconcileBoardCursorChains } from "./session-board-frontier";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
 export {
@@ -59,6 +66,8 @@ export interface MultiSlotSummary {
   lastPageBySource: Map<ComputerId, SessionCatalogPageResponse>;
   sessionsBySpec: Map<string, SessionBoardPayload[]>;
   lastPageBySpec: Map<string, SessionCatalogPageResponse>;
+  pendingHeadSpecs: Set<string>;
+  allFrontiersKnown: boolean;
   retryableSlotIndices: number[];
   resetSpecsOnRetry: Set<string>;
   deniedSpecs: Set<string>;
@@ -87,6 +96,9 @@ export function resolveScopedBoardTotal(options: {
   labelSources?: LabelSourcesLookup;
 }): { total: number; hasTotal: boolean } {
   const { summary, allSources, slots, localLens, labelSources } = options;
+  if (!summary.allFrontiersKnown) {
+    return { total: 0, hasTotal: false };
+  }
   if (summary.hasFirstPageTotal) {
     return { total: summary.firstPageTotal, hasTotal: true };
   }
@@ -175,6 +187,15 @@ export function summarizeMultiQuerySlots(
   let onlineActive = 0;
   let onlineFirstFailed = 0;
 
+  const validPagesBySpec = new Map<
+    string,
+    Array<{
+      slot: MultiPageSlot;
+      page: SessionCatalogPageResponse | undefined;
+      settled: boolean;
+    }>
+  >();
+
   for (let index = 0; index < slots.length; index++) {
     const slot = slots[index]!;
     const query = queries[index];
@@ -196,6 +217,7 @@ export function summarizeMultiQuerySlots(
     const persistedFailure = activeFailed?.[specKey];
     if (persistedFailure) {
       haltedSpecs.add(specKey);
+      validPagesBySpec.delete(specKey);
       sessionsBySpec.delete(specKey);
       lastPageBySpec.delete(specKey);
       totalBySpec.delete(specKey);
@@ -223,6 +245,7 @@ export function summarizeMultiQuerySlots(
       haltedSpecs.add(specKey);
       const denied = Boolean(query?.isError && isBoardForbiddenError(query?.error));
       if (denied || needsLabelCheck || !isMore) {
+        validPagesBySpec.delete(specKey);
         sessionsBySpec.delete(specKey);
         lastPageBySpec.delete(specKey);
         totalBySpec.delete(specKey);
@@ -232,7 +255,7 @@ export function summarizeMultiQuerySlots(
           retryableSlotSet.add(firstSlotBySpec.get(specKey) ?? index);
         }
       } else {
-        lastPageBySpec.delete(specKey);
+        // Unfiltered continuation error keeps earlier validated pages while pausing tail cursors.
         retryableSlotSet.add(index);
       }
       if (!denied) {
@@ -244,22 +267,55 @@ export function summarizeMultiQuerySlots(
       }
       continue;
     }
-    if (!page) continue;
-    lastPageBySpec.set(specKey, page);
-    if (!isMore && page.page.total != null) {
-      totalBySpec.set(specKey, page.page.total);
-    }
+    const specPages = validPagesBySpec.get(specKey) ?? [];
+    specPages.push({ slot, page, settled: page !== undefined });
+    validPagesBySpec.set(specKey, specPages);
+  }
+
+  for (const [specKey, specPages] of validPagesBySpec) {
+    const chain = validateTogetherCursorChain(
+      specPages.map(item => ({
+        cursor: item.slot.cursor,
+        settled: item.settled,
+        hasMore: Boolean(item.page?.page.has_more && item.page.page.next_cursor),
+        nextCursor: item.page?.page.next_cursor?.trim() || null,
+      }))
+    );
     const specBucket = sessionsBySpec.get(specKey) ?? [];
     const specSeen = seenBySpec.get(specKey) ?? new Set<string>();
-    for (const session of page.sessions) {
-      const key = sessionRowKey({ computerId: slot.source.key, sessionId: session.id });
-      if (!specSeen.has(key)) {
-        specSeen.add(key);
-        specBucket.push(session as SessionBoardPayload);
+    for (let pageIndex = 0; pageIndex < chain.validPageCount; pageIndex++) {
+      const item = specPages[pageIndex]!;
+      const page = item.page;
+      if (!page) continue;
+      if (!haltedSpecs.has(specKey)) lastPageBySpec.set(specKey, page);
+      if (item.slot.cursor === undefined && page.page.total != null) {
+        totalBySpec.set(specKey, page.page.total);
+      }
+      for (const session of page.sessions) {
+        const key = sessionRowKey({ computerId: item.slot.source.key, sessionId: session.id });
+        if (!specSeen.has(key)) {
+          specSeen.add(key);
+          specBucket.push(session as SessionBoardPayload);
+        }
       }
     }
-    sessionsBySpec.set(specKey, specBucket);
-    seenBySpec.set(specKey, specSeen);
+    if (chain.validPageCount > 0) {
+      sessionsBySpec.set(specKey, specBucket);
+      seenBySpec.set(specKey, specSeen);
+    }
+  }
+
+  const pendingHeadSpecs = new Set<string>();
+  for (const [specKey] of firstSlotBySpec) {
+    const known = isTogetherSourceFrontierKnown({
+      online: true,
+      failed: haltedSpecs.has(specKey),
+      hasSettledHead: lastPageBySpec.has(specKey),
+    });
+    if (!known) {
+      pendingHeadSpecs.add(specKey);
+      initialLoading = true;
+    }
   }
 
   let firstPageTotal = 0;
@@ -290,6 +346,8 @@ export function summarizeMultiQuerySlots(
     lastPageBySource,
     sessionsBySpec,
     lastPageBySpec,
+    pendingHeadSpecs,
+    allFrontiersKnown: pendingHeadSpecs.size === 0,
     retryableSlotIndices: [...retryableSlotSet],
     resetSpecsOnRetry,
     deniedSpecs,
@@ -340,6 +398,9 @@ export function collectBoardShelfEntries(options: {
     seenSpecs.add(specKey);
     const source = slot.source;
     if (source.read === "offline") {
+      if (isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key)) {
+        continue;
+      }
       const cached =
         slot.catalogRevision !== ""
           ? readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters)

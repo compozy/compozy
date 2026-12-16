@@ -22,8 +22,10 @@ import {
 } from "./session-labels-query-model";
 import type { SessionLabelRef, SessionLabelSourceCatalog } from "./session-labels-types";
 import type { SessionListSort } from "./session-list-preferences";
+import { isLabeledCatalogDeniedForOfflineFallback } from "./session-labeled-catalog-gate";
 import { readCachedOfflineRowsForComputer } from "./session-offline-catalog";
 import { sessionComputerOf, sessionRowKey } from "./session-row-ref";
+import { areAllTogetherSourceFrontiersKnown } from "./session-together-frontier";
 import {
   compareSessionThreadSortKeys,
   sessionThreadSortKey,
@@ -38,6 +40,8 @@ export interface BoardMergeSourceEntry {
   sessions: readonly SessionPayload[];
   hasMore: boolean;
   nextCursor: string | null;
+  /** False when an active online source's first page has not yet settled (`#414`). */
+  frontierKnown?: boolean;
 }
 
 /**
@@ -107,6 +111,14 @@ export function mergeBoardOrderedEntries(options: {
   nextTarget: { specKey: string; computerId: ComputerId; cursor: string } | null;
 } {
   const { entries, sortGroup, facets, boardSort } = options;
+  if (
+    entries.length === 0 ||
+    !areAllTogetherSourceFrontiersKnown(
+      entries.map(entry => ({ online: true, hasSettledHead: entry.frontierKnown ?? true }))
+    )
+  ) {
+    return { sessions: [], nextTarget: null };
+  }
   if (entries.length === 1) {
     const only = entries[0]!;
     const sessions = sortGroup
@@ -224,9 +236,10 @@ export function collectLabelSortedBoardEntries(options: {
   }[];
   sessionsBySpec: ReadonlyMap<string, SessionBoardPayload[]>;
   lastPageBySpec: ReadonlyMap<string, SessionCatalogPageResponse>;
+  pendingHeadSpecs?: ReadonlySet<string>;
   queryClient: QueryClient | undefined;
 }): BoardMergeSourceEntry[] {
-  const { slots, sessionsBySpec, lastPageBySpec, queryClient } = options;
+  const { slots, sessionsBySpec, lastPageBySpec, pendingHeadSpecs, queryClient } = options;
   const seenSpecs = new Set<string>();
   const entries: BoardMergeSourceEntry[] = [];
   for (const slot of slots) {
@@ -234,6 +247,9 @@ export function collectLabelSortedBoardEntries(options: {
     if (slot.cursor || slot.emptyRemoteMatch || seenSpecs.has(specKey)) continue;
     seenSpecs.add(specKey);
     if (slot.source.read === "offline") {
+      if (isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, slot.source.key)) {
+        continue;
+      }
       const cached =
         slot.catalogRevision !== ""
           ? readCachedOfflineRowsForComputer(queryClient, slot.source.key, slot.filters)
@@ -245,6 +261,7 @@ export function collectLabelSortedBoardEntries(options: {
         sessions: cached,
         hasMore: false,
         nextCursor: null,
+        frontierKnown: true,
       });
       continue;
     }
@@ -256,6 +273,7 @@ export function collectLabelSortedBoardEntries(options: {
       sessions: sessionsBySpec.get(specKey) ?? [],
       hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
       nextCursor: last?.page.next_cursor ?? null,
+      frontierKnown: !pendingHeadSpecs?.has(specKey),
     });
   }
   return entries;

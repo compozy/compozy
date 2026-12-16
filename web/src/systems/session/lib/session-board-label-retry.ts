@@ -210,7 +210,7 @@ export function reconcileBoardLabelPagingFailures(options: {
   };
 }
 
-/** Drops continuation cursor slots whose canonical head is gated in `LabeledCatalogGateStore`. */
+/** Drops continuation cursor slots whose canonical head or selector is gated in `LabeledCatalogGateStore`. */
 export function filterGatedBoardContinuationSlots<
   TSlot extends { cursor: string | undefined; filters: SessionListFilters },
 >(
@@ -221,8 +221,7 @@ export function filterGatedBoardContinuationSlots<
   if (!gateStore) return [...slots];
   return slots.filter(slot => {
     if (slot.cursor === undefined) return true;
-    const headHash = labeledCatalogPageHeadHash(slot.filters, computerIdOf(slot));
-    return headHash === null || gateStore.get(headHash) === null;
+    return gateStore.getForFilters(slot.filters, computerIdOf(slot)) === null;
   });
 }
 
@@ -234,14 +233,14 @@ export function boardHeadGateQueryOptions(
   computerId: ComputerId
 ): typeof LABELED_CATALOG_GATED_QUERY_OPTIONS | undefined {
   if (cursor !== undefined || !gateStore) return undefined;
-  const headHash = labeledCatalogPageHeadHash(filters, computerId);
-  if (headHash === null || gateStore.get(headHash) === null) return undefined;
+  if (gateStore.getForFilters(filters, computerId) === null) return undefined;
   return LABELED_CATALOG_GATED_QUERY_OPTIONS;
 }
 
 /**
  * Overlays `QueryClient`-scoped `LabeledCatalogGateStore` entries onto local board paging failures
- * so denials and continuation failures survive remounts, second windows, and filter toggles.
+ * so denials and continuation failures survive remounts, second windows, filter/sort toggles,
+ * and offline transitions (`#340`, `#421`).
  */
 export function mergeBoardGateStoreFailures(options: {
   localFailed: Readonly<Record<string, BoardSpecFailureState>>;
@@ -252,6 +251,7 @@ export function mergeBoardGateStoreFailures(options: {
     filters: SessionListFilters;
     active: boolean;
     paused?: boolean;
+    offline?: boolean;
   }[];
 }): {
   failed: Record<string, BoardSpecFailureState>;
@@ -262,10 +262,14 @@ export function mergeBoardGateStoreFailures(options: {
   if (!gateStore) return { failed: { ...localFailed }, gatedKeys };
   const merged: Record<string, BoardSpecFailureState> = { ...localFailed };
   for (const head of heads) {
+    if (head.offline) {
+      if (!gateStore.isDeniedForOfflineFallback(head.filters, head.computerId)) continue;
+      gatedKeys.add(head.key);
+      merged[head.key] = { kind: "denied", page1WasFailed: true };
+      continue;
+    }
     if (!head.active && !head.paused) continue;
-    const headHash = labeledCatalogPageHeadHash(head.filters, head.computerId);
-    if (headHash === null) continue;
-    const gate = gateStore.get(headHash);
+    const gate = gateStore.getForFilters(head.filters, head.computerId);
     if (!gate) continue;
     gatedKeys.add(head.key);
     const prev = merged[head.key];
@@ -296,7 +300,7 @@ export function retryGatedBoardLabelHead(options: {
     options;
   const headHash = labeledCatalogPageHeadHash(filters, computerId);
   if (headHash && gateStore) {
-    if (gateStore.get(headHash)?.kind === "denied") return;
+    if (gateStore.getForFilters(filters, computerId)?.kind === "denied") return;
     gateStore.markRetrying(headHash);
   }
   void refetch().then(result => {

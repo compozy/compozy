@@ -16,16 +16,18 @@ import {
   isLabelConstrainedBoardFilters,
   mergeBoardOrderedEntries,
   pruneMultiBoardCursors,
-  reconcileBoardLabelPagingFailures,
   type BoardLabelPagingState,
   type BoardSpecFailureState,
 } from "../lib/session-board-label-query";
 import {
   boardHeadGateQueryOptions,
   filterGatedBoardContinuationSlots,
-  mergeBoardGateStoreFailures,
   retryGatedBoardLabelHead,
 } from "../lib/session-board-label-retry";
+import {
+  hasLoadingBoardLabelCatalog,
+  reconcileBoardPagingAndChains,
+} from "../lib/session-board-frontier";
 import {
   boardFilterSpecsForSource,
   boardFiltersForSource,
@@ -187,25 +189,14 @@ export function useMultiComputerBoardShelf(
       enabled: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
     })),
   });
-  const headEntries = slots
-    .filter(slot => slot.cursor === undefined)
-    .map(slot => ({
+  const paging = reconcileBoardPagingAndChains({
+    slotEntries: slots.map(slot => ({
       key: slot.specKey ?? slot.source.key,
       computerId: slot.source.key,
-      filters: slot.filters,
-      active: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
-    }));
-  const { gatedKeys } = mergeBoardGateStoreFailures({
-    localFailed: activePaging.failed,
-    gateStore,
-    heads: headEntries,
-  });
-  const reconciled = reconcileBoardLabelPagingFailures({
-    slots: slots.map(slot => ({
-      key: slot.specKey ?? slot.source.key,
       cursor: slot.cursor,
       filters: slot.filters,
       active: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
+      offline: slot.source.read === "offline" && !slot.emptyRemoteMatch && scope !== null,
       labelConstrained: isLabelConstrainedBoardFilters(slot.filters),
     })),
     queries: queries.map(q => ({
@@ -216,16 +207,12 @@ export function useMultiComputerBoardShelf(
     })),
     previousFailed: activePaging.failed,
     previousCursors: activeCursors,
-    gatedKeys,
-  });
-  if (reconciled.changed && pagingState.resetKey === resetKey) {
-    setPagingState({ resetKey, cursors: reconciled.cursors, failed: reconciled.failed });
-  }
-  const effectiveFailed = mergeBoardGateStoreFailures({
-    localFailed: reconciled.failed,
     gateStore,
-    heads: headEntries,
-  }).failed;
+  });
+  if (paging.changed && pagingState.resetKey === resetKey) {
+    setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });
+  }
+  const { headEntries, effectiveFailed } = paging;
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
@@ -268,19 +255,24 @@ export function useMultiComputerBoardShelf(
         labelSources,
       })
     : { total: collected.total, hasTotal: collected.hasTotal };
+  const frontiersKnown =
+    summary.allFrontiersKnown &&
+    (!labelConstrained || !hasLoadingBoardLabelCatalog(answered, localLens, labelSources));
   const { entries } = collected;
-  const { total, hasTotal } = scopedTotals;
+  const total = scopedTotals.total;
+  const hasTotal = frontiersKnown && scopedTotals.hasTotal;
   const sort: SessionListSort =
     shared.sort === "created" || shared.sort === "attention" || shared.sort === "name"
       ? shared.sort
       : "last_activity";
   const labelMerge =
-    labelView?.sortGroup && labelSources
+    frontiersKnown && labelView?.sortGroup && labelSources
       ? mergeBoardOrderedEntries({
           entries: collectLabelSortedBoardEntries({
             slots,
             sessionsBySpec: summary.sessionsBySpec,
             lastPageBySpec: summary.lastPageBySpec,
+            pendingHeadSpecs: summary.pendingHeadSpecs,
             queryClient,
           }),
           sortGroup: labelView.sortGroup,
@@ -288,24 +280,31 @@ export function useMultiComputerBoardShelf(
           boardSort: sort,
         })
       : null;
-  const flatMerge = labelMerge
+  const flatMerge =
+    !frontiersKnown || labelMerge
+      ? null
+      : labelConstrained
+        ? mergeTogetherLabelRows(entries, sort)
+        : mergeTogetherFlatRows(entries, sort);
+  const allSessions = !frontiersKnown
+    ? []
+    : labelMerge
+      ? labelMerge.sessions
+      : flatMerge!.rows.map(row => row.session as SessionBoardPayload);
+  const nextBucketKey = !frontiersKnown
     ? null
-    : labelConstrained
-      ? mergeTogetherLabelRows(entries, sort)
-      : mergeTogetherFlatRows(entries, sort);
-  const allSessions = labelMerge
-    ? labelMerge.sessions
-    : flatMerge!.rows.map(row => row.session as SessionBoardPayload);
-  const nextBucketKey = labelMerge
-    ? (labelMerge.nextTarget?.specKey ?? null)
-    : (flatMerge!.next?.sourceKey ?? flatMerge!.next?.computerId ?? null);
-  const nextCursor = labelMerge
-    ? (labelMerge.nextTarget?.cursor ?? null)
-    : (flatMerge!.next?.nextCursor ?? null);
+    : labelMerge
+      ? (labelMerge.nextTarget?.specKey ?? null)
+      : (flatMerge!.next?.sourceKey ?? flatMerge!.next?.computerId ?? null);
+  const nextCursor = !frontiersKnown
+    ? null
+    : labelMerge
+      ? (labelMerge.nextTarget?.cursor ?? null)
+      : (flatMerge!.next?.nextCursor ?? null);
   const failure = resolveMultiBoardFailure(summary, allSessions.length);
   return {
     sessions: allSessions,
-    loading: summary.initialLoading && allSessions.length === 0,
+    loading: (summary.initialLoading || !frontiersKnown) && allSessions.length === 0,
     failure,
     retrying: failure !== null && summary.fetching,
     fetching: summary.fetching,

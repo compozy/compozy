@@ -24,6 +24,7 @@ import {
 
 import type { DataScope } from "@/systems/workspace";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
+import { sessionKeys } from "../../lib/query-keys";
 import {
   sessionCatalogPageQueryOptions,
   SESSION_BOARD_PAGE_SIZE,
@@ -3465,6 +3466,748 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
 
     colRemount.unmount();
     colWin2.unmount();
+    qc.clear();
+  });
+
+  it("Should hold back local High cards until a delayed online peer's Urgent first page settles, and release local as partial on real peer failure (#414)", async () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const peerSrc = makeSource({ key: "cmp_peer", name: "peer-box", read: "ok" });
+    const localCat: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          group_id: "lg-prio",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 1,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c1",
+    };
+    const peerCat: SessionLabelSourceCatalog = {
+      ...localCat,
+      computerId: "cmp_peer",
+      computerName: "peer-box",
+      revision: "c2",
+      archivedLabelsRevision: "c2",
+      groups: [{ ...localCat.groups[0]!, id: "pg-prio" }],
+      labels: [
+        { ...localCat.labels[0]!, id: "pl-urgent", group_id: "pg-prio" },
+        { ...localCat.labels[1]!, id: "pl-high", group_id: "pg-prio" },
+      ],
+    };
+    const labelSources = {
+      sources: [localCat, peerCat],
+      facets: buildSharedLabelFacets([localCat, peerCat]),
+      bySourceKey: new Map([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localCat],
+        [sourceCatalogKey("cmp_peer", "default"), peerCat],
+      ]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    const prioGroupRef = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" };
+    const statusSortView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: prioGroupRef,
+    };
+    const localHighSession = {
+      ...makeSession("local-high", "2026-04-01T12:00:00Z"),
+      label_root_id: "local-high",
+      label_sort_key: {
+        value_id: "ll-high",
+        position: 1,
+        archived: false,
+        created_at: "2026-04-01T12:00:00Z",
+        root_id: "local-high",
+      },
+    };
+    const peerUrgentSession = {
+      ...makeSession("peer-urgent", "2026-04-01T11:00:00Z"),
+      label_root_id: "peer-urgent",
+      label_sort_key: {
+        value_id: "pl-urgent",
+        position: 0,
+        archived: false,
+        created_at: "2026-04-01T11:00:00Z",
+        root_id: "peer-urgent",
+      },
+    };
+
+    let releasePeer: Array<(fail?: boolean) => void> = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      const isRemote = cid === "cmp_peer";
+      const rev = isRemote ? "c2" : "c1";
+      const isThreads = filters?.label_view === "threads";
+      const isWorking =
+        isThreads || !filters?.board_column || filters.board_column.includes("working");
+      const buckets = filters?.label_group_by
+        ? {
+            label_buckets: [
+              { label_id: isRemote ? "pl-urgent" : "ll-urgent", total: isRemote ? 1 : 0 },
+              { label_id: isRemote ? "pl-high" : "ll-high", total: isRemote ? 0 : 1 },
+              { label_id: null, total: 0 },
+            ],
+          }
+        : {};
+      if (!isWorking) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: rev,
+          ...buckets,
+          page: {
+            has_more: false,
+            next_cursor: "",
+            limit: 50,
+            total: 0,
+            ...(isThreads ? { unit: "thread" as const } : {}),
+          },
+        };
+      }
+      if (!isRemote) {
+        return {
+          sessions: [localHighSession],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          ...buckets,
+          page: {
+            has_more: false,
+            next_cursor: "",
+            limit: 50,
+            total: 1,
+            ...(isThreads ? { unit: "thread" as const } : {}),
+          },
+        };
+      }
+      const shouldFail = await new Promise<boolean>(resolve => {
+        releasePeer.push(fail => resolve(Boolean(fail)));
+      });
+      if (shouldFail) {
+        throw Object.assign(new Error("Peer unavailable"), { status: 503 });
+      }
+      return {
+        sessions: [peerUrgentSession],
+        ancestors: [],
+        label_catalog_revision: "c2",
+        ...buckets,
+        page: {
+          has_more: false,
+          next_cursor: "",
+          limit: 50,
+          total: 1,
+          ...(isThreads ? { unit: "thread" as const } : {}),
+        },
+      };
+    });
+
+    // 1. Status Together: local High settles first, peer Urgent is delayed -> no High card until Urgent arrives.
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const statusHook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [localSrc, peerSrc],
+          scope: { kind: "all" },
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView: statusSortView,
+          labelSources,
+        }),
+      { wrapper: wrap(qc1) }
+    );
+    await waitFor(() => expect(releasePeer.length).toBeGreaterThan(0));
+    const workingWhilePending = statusHook.result.current.columns?.find(c => c.id === "working");
+    expect(workingWhilePending?.sessions).toEqual([]);
+    expect(workingWhilePending?.loading).toBe(true);
+    expect(workingWhilePending?.total).toBeUndefined();
+
+    await act(async () => {
+      const pending = releasePeer;
+      releasePeer = [];
+      for (const done of pending) done(false);
+    });
+    await waitFor(() => {
+      const working = statusHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["peer-urgent", "local-high"]);
+      expect(working?.total).toBe(2);
+      expect(working?.loading).toBe(false);
+    });
+    statusHook.unmount();
+    qc1.clear();
+
+    // 2. Real failure on delayed peer releases local High as partial with failure indicator.
+    releasePeer = [];
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const statusFailHook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [localSrc, peerSrc],
+          scope: { kind: "all" },
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView: statusSortView,
+          labelSources,
+        }),
+      { wrapper: wrap(qc2) }
+    );
+    await waitFor(() => expect(releasePeer.length).toBeGreaterThan(0));
+    expect(statusFailHook.result.current.columns?.find(c => c.id === "working")?.sessions).toEqual(
+      []
+    );
+    await act(async () => {
+      const pending = releasePeer;
+      releasePeer = [];
+      for (const done of pending) done(true);
+    });
+    await waitFor(() => {
+      const working = statusFailHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-high"]);
+      expect(working?.total).toBe(1);
+      expect(working?.failure).toBe("refresh");
+    });
+    statusFailHook.unmount();
+    qc2.clear();
+
+    // 3. Label Column pane: same frontier holdback until peer settles, then exact order.
+    releasePeer = [];
+    const qc3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const colView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      columnGroup: prioGroupRef,
+      sortGroup: prioGroupRef,
+    };
+    const missingColumn = {
+      kind: "label" as const,
+      groupRef: prioGroupRef,
+      key: "none",
+      bucketId: null,
+      label: "No Priority",
+      color: null,
+      archived: false,
+      sourceLabelId: new Map<string, string | null>([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), null],
+        [sourceCatalogKey("cmp_peer", "default"), null],
+      ]),
+      count: undefined,
+    };
+    const colHook = renderHook(
+      () =>
+        useBoardLabelColumnPaneData({
+          column: missingColumn,
+          collapsed: false,
+          scope: { kind: "all" },
+          sourceCatalog: localCat,
+          activeSources: [localCat, peerCat],
+          labelView: colView,
+          labelSources,
+          baseFilters: { exclude_instance_main: true },
+          boardSort: "last_activity",
+          together: true,
+        }),
+      { wrapper: wrap(qc3) }
+    );
+    await waitFor(() => expect(releasePeer.length).toBeGreaterThan(0));
+    expect(colHook.result.current.roots).toEqual([]);
+    expect(colHook.result.current.isLoading).toBe(true);
+    expect(colHook.result.current.totalCount).toBeUndefined();
+
+    await act(async () => {
+      const pending = releasePeer;
+      releasePeer = [];
+      for (const done of pending) done(false);
+    });
+    await waitFor(() => {
+      expect(colHook.result.current.roots.map(s => s.id)).toEqual(["peer-urgent", "local-high"]);
+      expect(colHook.result.current.totalCount).toBe(2);
+      expect(colHook.result.current.isLoading).toBe(false);
+    });
+    colHook.unmount();
+    qc3.clear();
+  });
+
+  it("Should drop stale continuation cursors on refresh when a membership change shifts page 1 next_cursor and rebuild without losing the boundary root (#417)", async () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const localCat: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c1",
+    };
+    const labelSources = {
+      sources: [localCat],
+      facets: buildSharedLabelFacets([localCat]),
+      bySourceKey: new Map([[sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localCat]]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+    const highView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-high" }],
+    };
+
+    const row = (id: string, createdAt: string) => ({
+      ...makeSession(id, createdAt),
+      created_at: createdAt,
+      label_root_id: id,
+    });
+    const xRow = row("X", "2026-04-01T15:00:00Z");
+    const r1 = row("R1", "2026-04-01T14:00:00Z");
+    const r2 = row("R2", "2026-04-01T13:00:00Z");
+    const r3 = row("R3", "2026-04-01T12:00:00Z");
+    const r4 = row("R4", "2026-04-01T11:00:00Z");
+
+    let xAssigned = false;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (!filters?.board_column?.includes("working")) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, next_cursor: "", limit: 2, total: 0 },
+        };
+      }
+      // Same catalog revision "c1" before and after X gets High; both old and new cursors return 200.
+      if (!xAssigned) {
+        if (!filters.cursor) {
+          return {
+            sessions: [r1, r2],
+            ancestors: [],
+            label_catalog_revision: "c1",
+            page: { has_more: true, next_cursor: "cur-R2", limit: 2, total: 4 },
+          };
+        }
+        return {
+          sessions: [r3, r4],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, next_cursor: "", limit: 2, total: 4 },
+        };
+      }
+      if (!filters.cursor) {
+        return {
+          sessions: [xRow, r1],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: true, next_cursor: "cur-R1", limit: 2, total: 5 },
+        };
+      }
+      if (filters.cursor === "cur-R2") {
+        // Stale cursor returns R3, R4 (which would drop R2 if concatenated!).
+        return {
+          sessions: [r3, r4],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, next_cursor: "", limit: 2, total: 5 },
+        };
+      }
+      if (filters.cursor === "cur-R1") {
+        return {
+          sessions: [r2, r3],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: true, next_cursor: "cur-R3", limit: 2, total: 5 },
+        };
+      }
+      return {
+        sessions: [r4],
+        ancestors: [],
+        label_catalog_revision: "c1",
+        page: { has_more: false, next_cursor: "", limit: 2, total: 5 },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const hook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [localSrc],
+          scope: { kind: "all" },
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort: "created",
+          enabled: true,
+          labelView: highView,
+          labelSources,
+        }),
+      { wrapper: wrap(qc) }
+    );
+
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["R1", "R2"]);
+      expect(working?.hasMore).toBe(true);
+    });
+
+    act(() => hook.result.current.columns?.find(c => c.id === "working")?.loadMore());
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["R1", "R2", "R3", "R4"]);
+      expect(working?.total).toBe(4);
+      expect(working?.hasMore).toBe(false);
+    });
+
+    // Assign High to newer root X without changing catalog revision, then refresh all loaded pages.
+    xAssigned = true;
+    act(() => {
+      void qc.invalidateQueries({ queryKey: ["computer", LOCAL_COMPUTER_ID, "sessions", "list"] });
+    });
+
+    // Stale cur-R2 tail is dropped and automatically rebuilt from cur-R1 -> R2 is present, hasMore is true!
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["X", "R1", "R2", "R3"]);
+      expect(working?.total).toBe(5);
+      expect(working?.hasMore).toBe(true);
+    });
+
+    // Advance rebuilt chain to final page -> every root appears once and count equals total 5!
+    act(() => hook.result.current.columns?.find(c => c.id === "working")?.loadMore());
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["X", "R1", "R2", "R3", "R4"]);
+      expect(working?.sessions.length).toBe(working?.total);
+      expect(new Set(working?.sessions.map(s => s.id)).size).toBe(5);
+      expect(working?.hasMore).toBe(false);
+    });
+
+    hook.unmount();
+    qc.clear();
+  });
+
+  it("Should keep a 403 labeled read blocked across sort changes, offline cache fallback, and pending reconnection until the first authorized 200 in Kanban Together (#421)", async () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const peerOnlineSrc = makeSource({ key: "cmp_peer", name: "peer-box", read: "ok" });
+    const peerOfflineSrc = makeSource({ key: "cmp_peer", name: "peer-box", read: "offline" });
+    const localCat: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-bug",
+          group_id: null,
+          name: "Bug",
+          name_key: "bug",
+          color: "#EF4444",
+          position: 1,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c1",
+    };
+    const peerCatOnline: SessionLabelSourceCatalog = {
+      ...localCat,
+      computerId: "cmp_peer",
+      computerName: "peer-box",
+      revision: "c7",
+      archivedLabelsRevision: "c7",
+      groups: [{ ...localCat.groups[0]!, id: "pg-prio" }],
+      labels: [
+        { ...localCat.labels[0]!, id: "pl-high", group_id: "pg-prio" },
+        { ...localCat.labels[1]!, id: "pl-bug" },
+      ],
+    };
+    const peerCatOffline: SessionLabelSourceCatalog = { ...peerCatOnline, status: "offline" };
+
+    const makeLookup = (peerCat: SessionLabelSourceCatalog) => ({
+      sources: [localCat, peerCat],
+      facets: buildSharedLabelFacets([localCat, peerCat]),
+      bySourceKey: new Map([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localCat],
+        [sourceCatalogKey("cmp_peer", "default"), peerCat],
+      ]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    });
+
+    const viewHigh: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-high" }],
+    };
+    const viewBug: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-bug" }],
+    };
+
+    const peerHighRow = {
+      ...makeSession("peer-high-1", "2026-04-01T11:00:00Z"),
+      label_root_id: "peer-high-1",
+      session_labels: [peerCatOnline.labels[0]!],
+    };
+    const peerBugRow = {
+      ...makeSession("peer-bug-1", "2026-04-01T10:30:00Z"),
+      label_root_id: "peer-bug-1",
+      session_labels: [peerCatOnline.labels[1]!],
+    };
+
+    let deferPeerHead = false;
+    let releasePeerHeads: Array<() => void> = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      const isRemote = cid === "cmp_peer";
+      const rev = isRemote ? "c7" : "c1";
+      if (!filters?.board_column?.includes("working")) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        };
+      }
+      if (!isRemote) {
+        return {
+          sessions: [
+            { ...makeSession("local-1", "2026-04-01T12:00:00Z"), label_root_id: "local-1" },
+          ],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        };
+      }
+      if (filters.cursor === "cur-peer-2") {
+        throw Object.assign(new Error("Forbidden"), {
+          status: 403,
+          code: "session_label_forbidden",
+        });
+      }
+      if (deferPeerHead) {
+        await new Promise<void>(resolve => {
+          releasePeerHeads.push(resolve);
+        });
+      }
+      const isBug = Boolean(filters.label?.includes("pl-bug"));
+      return {
+        sessions: [isBug ? peerBugRow : peerHighRow],
+        ancestors: [],
+        label_catalog_revision: "c7",
+        page: {
+          has_more: !isBug,
+          next_cursor: isBug ? "" : "cur-peer-2",
+          limit: 50,
+          total: isBug ? 1 : 2,
+        },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Seed peer's cached label catalog and compatible unfiltered working-column cache on cmp_peer.
+    qc.setQueryData(sessionKeys.forComputer("cmp_peer").labelCatalog("default", false), {
+      revision: "c7",
+      groups: peerCatOnline.groups,
+      labels: peerCatOnline.labels,
+    });
+    qc.setQueryData(
+      sessionCatalogPageQueryOptions(
+        {
+          exclude_instance_main: true,
+          all_workspaces: true,
+          profile: "default",
+          board_column: ["working"],
+          limit: SESSION_BOARD_PAGE_SIZE,
+          skip_total: false,
+        },
+        undefined,
+        "cmp_peer"
+      ).queryKey,
+      {
+        sessions: [peerHighRow, peerBugRow],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 2 },
+      }
+    );
+
+    const hook = renderHook(
+      ({
+        peerSrc,
+        peerCat,
+        sort,
+        labelView,
+      }: {
+        peerSrc: ComputerSessionsSource;
+        peerCat: SessionLabelSourceCatalog;
+        sort: "created" | "last_activity";
+        labelView: SessionLabelViewState;
+      }) =>
+        useTogetherBoardColumns({
+          sources: [localSrc, peerSrc],
+          scope: { kind: "all" },
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort,
+          enabled: true,
+          labelView,
+          labelSources: makeLookup(peerCat),
+        }),
+      {
+        initialProps: {
+          peerSrc: peerOnlineSrc,
+          peerCat: peerCatOnline,
+          sort: "created" as "created" | "last_activity",
+          labelView: viewHigh,
+        },
+        wrapper: wrap(qc),
+      }
+    );
+
+    // 1. Load High by Created (caches Created page), then switch to Last activity and load page 1.
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-1", "peer-high-1"]);
+      expect(working?.total).toBe(3);
+    });
+    hook.rerender({
+      peerSrc: peerOnlineSrc,
+      peerCat: peerCatOnline,
+      sort: "last_activity",
+      labelView: viewHigh,
+    });
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-1", "peer-high-1"]);
+      expect(working?.hasMore).toBe(true);
+    });
+
+    // 2. Page 2 of Last activity returns 403 -> peer excluded and denied.
+    act(() => hook.result.current.columns?.find(c => c.id === "working")?.loadMore());
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["local-1"]);
+      expect(working?.total).toBe(1);
+      expect(working?.failure).toBeNull();
+      expect(hook.result.current.deniedSpecs.has(sourceCatalogKey("cmp_peer", "default"))).toBe(
+        true
+      );
+    });
+
+    // 3. Peer goes offline & sort switches to Created -> offline cache MUST NOT resurrect peer-high-1!
+    hook.rerender({
+      peerSrc: peerOfflineSrc,
+      peerCat: peerCatOffline,
+      sort: "created",
+      labelView: viewHigh,
+    });
+    const offlineHigh = hook.result.current.columns?.find(c => c.id === "working");
+    expect(offlineHigh?.sessions.map(s => s.id)).toEqual(["local-1"]);
+    expect(offlineHigh?.total).toBe(1);
+    expect(offlineHigh?.hasMore).toBe(false);
+    expect(hook.result.current.deniedSpecs.has(sourceCatalogKey("cmp_peer", "default"))).toBe(true);
+
+    // Unrelated authorized selector (Bug) on the same offline peer is NOT blocked!
+    hook.rerender({
+      peerSrc: peerOfflineSrc,
+      peerCat: peerCatOffline,
+      sort: "created",
+      labelView: viewBug,
+    });
+    await waitFor(() => {
+      const offlineBug = hook.result.current.columns?.find(c => c.id === "working");
+      expect(offlineBug?.sessions.map(s => s.id)).toEqual(["local-1", "peer-bug-1"]);
+      expect(hook.result.current.deniedSpecs.size).toBe(0);
+    });
+
+    // 4. Switch back to High and reconnect peer with head refetch PENDING -> still blocked until 200!
+    deferPeerHead = true;
+    releasePeerHeads = [];
+    hook.rerender({
+      peerSrc: peerOnlineSrc,
+      peerCat: peerCatOnline,
+      sort: "created",
+      labelView: viewHigh,
+    });
+    act(() => {
+      void qc.invalidateQueries({ queryKey: ["computer", "cmp_peer", "sessions", "list"] });
+    });
+    await waitFor(() => expect(releasePeerHeads.length).toBeGreaterThan(0));
+    const pendingReconnect = hook.result.current.columns?.find(c => c.id === "working");
+    expect(pendingReconnect?.sessions.map(s => s.id)).toEqual(["local-1"]);
+    expect(pendingReconnect?.total).toBe(1);
+    expect(hook.result.current.deniedSpecs.has(sourceCatalogKey("cmp_peer", "default"))).toBe(true);
+
+    // 5. First authorized 200 head arrives -> peer recovers cleanly!
+    await act(async () => {
+      const pending = releasePeerHeads;
+      releasePeerHeads = [];
+      for (const release of pending) release();
+    });
+    await waitFor(() => {
+      const recovered = hook.result.current.columns?.find(c => c.id === "working");
+      expect(recovered?.sessions.map(s => s.id)).toEqual(["local-1", "peer-high-1"]);
+      expect(recovered?.total).toBe(3);
+      expect(hook.result.current.deniedSpecs.size).toBe(0);
+    });
+
+    hook.unmount();
     qc.clear();
   });
 });
