@@ -428,23 +428,23 @@ type SupportBundleOperationResponse struct {
 	Operation SupportBundleOperationPayload `json:"operation"`
 }
 
-// TabID is a daemon API value.
-type TabID string
-
-// TargetKind is a daemon API value.
-type TargetKind string
-
-// TerminalActorKind is a daemon API value.
-type TerminalActorKind string
-
-// TerminalAnswerInputRequest is a daemon API value.
-type TerminalAnswerInputRequest struct {
-	Input string `json:"input"`
+// SurfaceActionRequest is a daemon API value.
+type SurfaceActionRequest struct {
+	Action           json.RawMessage `json:"action"`
+	ExpectedRevision int             `json:"expected_revision"`
+	IdempotencyKey   string          `json:"idempotency_key"`
 }
 
-// TerminalApprovalCountPayload is a daemon API value.
-type TerminalApprovalCountPayload struct {
-	WorkspaceID string `json:"workspace_id"`
-	ProfileID   string `json:"profile_id"`
-	Count       int    `json:"count"`
+// SurfaceInspectionPayload is a daemon API value.
+type SurfaceInspectionPayload struct {
+	SurfaceID      string `json:"surface_id"`
+	CatalogID      string `json:"catalog_id"`
+	Origin         string `json:"origin"`
+	Revision       int    `json:"revision"`
+	ComponentCount int    `json:"component_count"`
+}
+
+// SurfaceInventoryResponse is a daemon API value.
+type SurfaceInventoryResponse struct {
+	Surfaces []SurfaceInspectionPayload `json:"surfaces"`
 }
