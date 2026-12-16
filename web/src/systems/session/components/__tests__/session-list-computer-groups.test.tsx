@@ -5,7 +5,7 @@
 //            ordinary non-label flat browsing and true empty states unchanged.
 // Owning layer: component (systems/session/components/session-list)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,10 +16,14 @@ import {
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { primaryWorkspaceFixture } from "@/systems/workspace/mocks/fixtures";
 
+import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
+import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
+import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import { sessionListGroupRowsLogic } from "../../lib/session-list-group-rows";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
 import { primarySessionFixture } from "../../mocks/fixtures";
@@ -384,5 +388,314 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
     expect(await screen.findByText("No sessions yet.")).toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-together-flat-denied")).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-together-flat-uncounted")).not.toBeInTheDocument();
+  });
+
+  it("Should hold back local High rows and selection until a delayed peer Urgent first page settles, and release local as partial on peer failure", async () => {
+    const localHighCatalog: SessionLabelSourceCatalog = {
+      ...LOCAL_CATALOG,
+      labels: [
+        ...LOCAL_CATALOG.labels,
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+    const omarchyHighCatalog: SessionLabelSourceCatalog = {
+      ...OMARCHY_CATALOG,
+      labels: [
+        ...OMARCHY_CATALOG.labels,
+        {
+          id: "ol-high",
+          group_id: "og-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+    const localHighSession = {
+      ...primarySessionFixture,
+      id: "s-local-high",
+      name: "Local High",
+      created_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T12:00:00Z",
+      label_root_id: "s-local-high",
+      label_sort_key: {
+        value_id: "ll-high",
+        position: 1,
+        archived: false,
+        root_id: "s-local-high",
+        created_at: "2026-12-15T12:00:00Z",
+      },
+    };
+    const peerUrgentSession = {
+      ...primarySessionFixture,
+      id: "s-peer-urgent",
+      name: "Peer Urgent",
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-12-15T11:00:00Z",
+      updated_at: "2026-12-15T11:00:00Z",
+      label_root_id: "s-peer-urgent",
+      label_sort_key: {
+        value_id: "ol-urgent",
+        position: 0,
+        archived: false,
+        root_id: "s-peer-urgent",
+        created_at: "2026-12-15T11:00:00Z",
+      },
+    };
+
+    const renderWithSelection = (
+      labelSources: SessionLabelSourcesModel,
+      sources: ComputerSessionsSource[]
+    ) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const rowsStore = sessionListGroupRowsLogic.createStore();
+      const selection: SessionRowSelection = {
+        selectedIds: new Set<string>(),
+        mode: false,
+        toggle: vi.fn(),
+        toggleRange: vi.fn(),
+        selectOnly: vi.fn(),
+      };
+      const view = sessionListViewFixture({
+        sort: "created",
+        groupBy: "none",
+        allProjects: true,
+        groupFilters: { pinned: "exclude" },
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+          groupBy: null,
+        },
+        labelSources,
+      });
+      const rendered = render(
+        <QueryClientProvider client={client}>
+          <SessionListGroupSelectionContext value={{ rows: rowsStore, selection }}>
+            <SessionListTogetherFlatBody
+              collapsedThreads={EMPTY_SET}
+              emptyMessage="No matching sessions."
+              filtering={false}
+              onSelectSession={vi.fn()}
+              onThreadBranchChange={vi.fn()}
+              scope={{ kind: "all" }}
+              selection={selection}
+              sessionActions={sessionLifecycleActionsFixture()}
+              sources={sources}
+              subagentThreads={{ has: () => false }}
+              testIdPrefix="session-sidebar"
+              view={view}
+            />
+          </SessionListGroupSelectionContext>
+        </QueryClientProvider>
+      );
+      return { ...rendered, rowsStore };
+    };
+
+    const sources = [
+      makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+      makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+    ];
+    const labelSources = makeLabelSources([localHighCatalog, omarchyHighCatalog]);
+
+    // 1. Delayed peer first page with Urgent while local settles immediately with High:
+    //    NO High row and NO published selection may appear before Urgent settles!
+    let resolvePeer: ((page: SessionCatalogPageResponse) => void) | null = null;
+    let localSettled = false;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, computerId) => {
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        localSettled = true;
+        return makePage([localHighSession], { label_catalog_revision: "c3" });
+      }
+      return await new Promise<SessionCatalogPageResponse>(resolve => {
+        resolvePeer = resolve;
+      });
+    });
+
+    const first = renderWithSelection(labelSources, sources);
+    await waitFor(() => {
+      expect(localSettled).toBe(true);
+      expect(resolvePeer).not.toBeNull();
+    });
+    // Allow TanStack Query to settle the resolved local first-page promise and commit React state.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    });
+    expect(screen.queryByTestId("session-sidebar-session-s-local-high")).not.toBeInTheDocument();
+    const publishedWhilePending = first.rowsStore.getSnapshot().context.groups["together-flat"];
+    expect(publishedWhilePending?.sessions ?? []).toEqual([]);
+    expect(publishedWhilePending?.visibleOrder ?? []).toEqual([]);
+
+    // Once peer Urgent arrives, Urgent renders BEFORE Local High and selection publishes both in order.
+    await act(async () => {
+      resolvePeer!(makePage([peerUrgentSession], { label_catalog_revision: "c7" }));
+      resolvePeer = null;
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-session-s-peer-urgent")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-session-s-local-high")).toBeInTheDocument();
+    });
+    const renderedIds = screen
+      .getAllByTestId(/^session-sidebar-session-s-/)
+      .map(el => el.getAttribute("data-testid"));
+    expect(renderedIds).toEqual([
+      "session-sidebar-session-s-peer-urgent",
+      "session-sidebar-session-s-local-high",
+    ]);
+    const publishedAfterSettle = first.rowsStore.getSnapshot().context.groups["together-flat"];
+    expect(publishedAfterSettle?.sessions.map(s => s.id)).toEqual([
+      "s-peer-urgent",
+      "s-local-high",
+    ]);
+    first.unmount();
+
+    // 2. Peer failure (503) releases local High as partial with the existing partial notice & Retry.
+    let rejectPeer: ((err: Error) => void) | null = null;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, computerId) => {
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        return makePage([localHighSession], { label_catalog_revision: "c3" });
+      }
+      return await new Promise<SessionCatalogPageResponse>((_resolve, reject) => {
+        rejectPeer = reject;
+      });
+    });
+
+    const second = renderWithSelection(labelSources, sources);
+    await waitFor(() => expect(rejectPeer).not.toBeNull());
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    });
+    expect(screen.queryByTestId("session-sidebar-session-s-local-high")).not.toBeInTheDocument();
+
+    await act(async () => {
+      rejectPeer!(new Error("503 peer outage"));
+      rejectPeer = null;
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-session-s-local-high")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-together-flat-uncounted")).toHaveTextContent(
+        /Partial results · Not included: omarchy/i
+      );
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    });
+    second.unmount();
+  });
+
+  it("Should drop a stale chain on HTTP 409 session_label_stale continuation overflow without current_revision and restart cleanly at page 1 on Retry", async () => {
+    const user = userEvent.setup();
+    const localSession = {
+      ...primarySessionFixture,
+      id: "s-local-u",
+      name: "Local Urgent",
+      created_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T10:00:00Z",
+      label_root_id: "s-local-u",
+    };
+    const omarchyPage1 = {
+      ...primarySessionFixture,
+      id: "s-omarchy-u1",
+      name: "Omarchy Urgent 1",
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T12:00:00Z",
+      label_root_id: "s-omarchy-u1",
+    };
+    const omarchyFreshHead = {
+      ...primarySessionFixture,
+      id: "s-omarchy-fresh",
+      name: "Omarchy Fresh Head",
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-12-15T13:00:00Z",
+      updated_at: "2026-12-15T13:00:00Z",
+      label_root_id: "s-omarchy-fresh",
+    };
+
+    let omarchyHeadCalls = 0;
+    const omarchyCursors: Array<string | undefined> = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      const req = (filters ?? {}) as SessionsQuery;
+      if (cid === LOCAL_COMPUTER_ID) {
+        return makePage([localSession], { label_catalog_revision: "c3" });
+      }
+      omarchyCursors.push(req.cursor);
+      if (req.cursor === "cur-overflow") {
+        // Typed 409 session_label_stale cursor overflow WITHOUT current_revision.
+        throw new SessionApiError("Cursor exclusion budget exceeded", 409, undefined, {
+          code: "session_label_stale",
+        });
+      }
+      omarchyHeadCalls += 1;
+      if (omarchyHeadCalls === 1) {
+        return makePage([omarchyPage1], {
+          label_catalog_revision: "c7",
+          page: {
+            has_more: true,
+            next_cursor: "cur-overflow",
+            limit: 1,
+            total: 2,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      return makePage([omarchyFreshHead], { label_catalog_revision: "c7" });
+    });
+
+    renderFlatBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+      includeFilter: true,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-session-s-omarchy-u1")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-remote-load-more")).toBeInTheDocument();
+    });
+
+    // Advance continuation -> backend returns HTTP 409 session_label_stale (no current_revision).
+    await user.click(screen.getByTestId("session-sidebar-remote-load-more"));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("session-sidebar-session-s-omarchy-u1")).not.toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-session-s-local-u")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-together-flat-uncounted")).toHaveTextContent(
+        /Partial results · Not included: omarchy/i
+      );
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    });
+    // Existing notice only — never expose raw error codes/messages or misleading empty state.
+    expect(screen.queryByText(/session_label_stale/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cursor exclusion budget exceeded/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("No matching sessions.")).not.toBeInTheDocument();
+
+    const cursorsBeforeRetry = omarchyCursors.length;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-session-s-omarchy-fresh")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-session-s-local-u")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("session-sidebar-together-flat-uncounted")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    // Restarted strictly at page 1 (cursor: undefined); never replayed cur-overflow.
+    expect(omarchyCursors.slice(cursorsBeforeRetry)).toEqual([undefined]);
   });
 });

@@ -2150,17 +2150,17 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     expect(within(urgentSection).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(bucketRequests.length).toBe(callsBeforeFold);
 
-    // Collapsing again and changing continuation signature (sort) drops stale failure state cleanly
-    // without fetching the folded Urgent section.
+    // Collapsing again and changing sort keeps the 403-denied selector blocked across sorts
+    // without restoring the denied profile's count or fetching the folded Urgent section.
     await user.click(within(urgentSection).getByRole("button", { name: "Urgent, 2" }));
     const callsBeforeSortChange = bucketRequests.length;
     rerenderWith({ sort: "last_activity" });
     await waitFor(() => {
       const updatedUrgent = screen.getByTestId("session-sidebar-label-section-ll-urgent");
       expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
-        "4"
+        "2"
       );
-      expect(within(updatedUrgent).getByRole("button", { name: "Urgent, 4" })).toHaveAttribute(
+      expect(within(updatedUrgent).getByRole("button", { name: "Urgent, 2" })).toHaveAttribute(
         "aria-expanded",
         "false"
       );
