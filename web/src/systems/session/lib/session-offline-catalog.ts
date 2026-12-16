@@ -194,7 +194,11 @@ export function readCachedOfflineLabelMatchesForComputer(options: {
     return { sessions: [], ancestors: [], byProfile: [] };
   }
   const normalizedComputer = normalizeComputerId(computerId);
-  const stripped = stripLabelQueryParams(baseFilters);
+  const {
+    all_profiles: _allProfiles,
+    profile: _profile,
+    ...stripped
+  } = stripLabelQueryParams(baseFilters);
   const catalogs = labelSources.sources.filter(
     src => normalizeComputerId(src.computerId) === normalizedComputer
   );

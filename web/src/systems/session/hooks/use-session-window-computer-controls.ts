@@ -34,6 +34,7 @@ export function useSessionWindowComputerControls() {
       },
       true
     ),
+    disableDenialRecoveryProbe: true,
   });
   const scopeState = useSessionComputerScope();
 

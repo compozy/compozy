@@ -249,7 +249,9 @@ export function useComputerSectionSearch(input: {
         baseSearchFilters: probe.filters,
         labelView: input.labelView,
         labelSources: input.labelSources,
-        pages: labelSearchQueries.map(q => ({ isError: q.isError, data: q.data })),
+        pages: labelSearchEnabled
+          ? labelSearchQueries.map(q => ({ isError: q.isError, data: q.data }))
+          : [],
       }),
       source,
     };
