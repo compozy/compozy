@@ -18,6 +18,7 @@ import type {
   SessionLabelSourceCatalog,
   SessionLabelViewState,
 } from "./session-labels-types";
+import { isLabeledCatalogDeniedForOfflineFallback } from "./session-labeled-catalog-gate";
 import { sessionKeys } from "./query-keys";
 import { matchesOfflineSessionQuery } from "./session-list-computer-filter";
 import { normalizeSessionListFilters } from "./session-list-query";
@@ -76,11 +77,14 @@ export function readCachedOfflineThreadsForComputer(
   catalogOverride?: SessionLabelSourceCatalog
 ): { sessions: SessionPayload[]; ancestors: SessionPayload[] } {
   if (!queryClient) return { sessions: [], ancestors: [] };
+  const wanted = normalizeSessionListFilters(filters);
+  if (isLabeledCatalogDeniedForOfflineFallback(queryClient, wanted, computerId)) {
+    return { sessions: [], ancestors: [] };
+  }
   const keys = sessionKeys.forComputer(computerId);
   const queries = queryClient.getQueriesData({ queryKey: keys.lists() });
   const byId = new Map<string, SessionPayload>();
   const cachedById = new Map<string, SessionPayload>();
-  const wanted = normalizeSessionListFilters(filters);
   const hasLabelConstraint =
     wanted.unlabeled === true ||
     (wanted.label?.length ?? 0) > 0 ||

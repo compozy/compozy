@@ -1,0 +1,121 @@
+/**
+ * Shared frontier-readiness and cursor-chain validation helpers for Together combined reads
+ * (`_spec.md:224`, `US-009.AC-2`).
+ *
+ * - Frontier readiness: a participating online source whose first page has not yet settled has an
+ *   unknown sort frontier and is never treated as exhausted; sibling sources may not emit rows,
+ *   cards, totals, or selection past it until it produces a comparable page, confirms exhaustion,
+ *   or settles into a real failure/offline state (which releases healthy siblings marked partial).
+ * - Cursor-chain validation: when already-loaded pages refetch after a membership edit, every
+ *   continuation page's request cursor must match the refreshed `next_cursor` of its predecessor.
+ *   From the first mismatch onward, stale tail pages are ignored and rebuilt from the refreshed
+ *   predecessor so shifted boundary roots are never dropped.
+ */
+export interface TogetherSourceFrontierState {
+  /** True when the source is an active online participant (not offline, not skipped/emptyRemoteMatch). */
+  online: boolean;
+  /** True when the source failed, was denied, or was excluded into partial availability. */
+  failed?: boolean;
+  /** True once the source's first page has settled with a valid payload (including an empty exhausted page). */
+  hasSettledHead: boolean;
+}
+
+/**
+ * Returns `true` when one Together source's frontier is known for prefix merging:
+ * - Non-online (offline/skipped) and failed/denied sources do not hold back healthy siblings.
+ * - An active online source with a pending first page returns `false` (unknown frontier).
+ */
+export function isTogetherSourceFrontierKnown(source: TogetherSourceFrontierState): boolean {
+  if (!source.online || source.failed) return true;
+  return source.hasSettledHead;
+}
+
+/**
+ * Returns `true` only when every participating source has a known frontier (comparable head,
+ * confirmed exhaustion, offline cache, or settled failure/denial).
+ */
+export function areAllTogetherSourceFrontiersKnown(
+  sources: readonly TogetherSourceFrontierState[]
+): boolean {
+  return sources.every(isTogetherSourceFrontierKnown);
+}
+
+export interface TogetherCursorChainPage {
+  /** Request cursor for this page (`undefined` for page 1 / head). */
+  cursor: string | undefined;
+  /** True when this page has settled with a valid response payload. */
+  settled: boolean;
+  /** Whether the settled response advertised another page (`page.has_more`). */
+  hasMore: boolean;
+  /** The settled response's `page.next_cursor`, or `null` when absent/empty. */
+  nextCursor: string | null;
+}
+
+export interface TogetherCursorChainValidation {
+  /**
+   * Number of contiguous valid settled pages from page 1 (index 0) whose continuation cursors
+   * match their refreshed predecessor's `next_cursor`. Callers must ignore any pages at index
+   * `>= validPageCount` when concatenating rows, computing `lastPage`, or advertising `hasMore`.
+   */
+  validPageCount: number;
+  /** True when any loaded continuation slot diverged from its predecessor's `next_cursor`. */
+  mismatched: boolean;
+  /**
+   * Continuation cursors (`cursor` strings for pages 2+) to retain in state:
+   * - Unchanged when `mismatched === false`.
+   * - Truncated at the first mismatch and seeded with the refreshed predecessor's `nextCursor`
+   *   (when non-null and not already present) so the tail rebuilds automatically from the new boundary.
+   */
+  nextCursors: string[];
+}
+
+/**
+ * Validates one source's loaded page chain (`[head, cursor1, cursor2, ...]`) after refetches.
+ * Stops at the first cursor mismatch against the refreshed predecessor's `next_cursor`, drops the
+ * stale tail, and returns the replacement cursor chain starting from the refreshed predecessor.
+ */
+export function validateTogetherCursorChain(
+  pages: readonly TogetherCursorChainPage[]
+): TogetherCursorChainValidation {
+  const existingCursors: string[] = [];
+  for (let i = 1; i < pages.length; i++) {
+    const cursor = pages[i]?.cursor;
+    if (cursor) existingCursors.push(cursor);
+  }
+  const head = pages[0];
+  if (!head || !head.settled) {
+    return { validPageCount: 0, mismatched: false, nextCursors: existingCursors };
+  }
+
+  let validPageCount = 1;
+  let expectedNext = head.hasMore && head.nextCursor ? head.nextCursor : null;
+  const keptCursors: string[] = [];
+  const seenCursors = new Set<string>();
+
+  for (let i = 1; i < pages.length; i++) {
+    const page = pages[i]!;
+    const cursor = page.cursor ?? null;
+    if (!cursor || cursor !== expectedNext || seenCursors.has(cursor)) {
+      if (expectedNext && !seenCursors.has(expectedNext)) {
+        keptCursors.push(expectedNext);
+      }
+      return { validPageCount, mismatched: true, nextCursors: keptCursors };
+    }
+    keptCursors.push(cursor);
+    seenCursors.add(cursor);
+    if (!page.settled) {
+      for (let rest = i + 1; rest < pages.length; rest++) {
+        const tailCursor = pages[rest]?.cursor;
+        if (tailCursor && !seenCursors.has(tailCursor)) {
+          keptCursors.push(tailCursor);
+          seenCursors.add(tailCursor);
+        }
+      }
+      return { validPageCount, mismatched: false, nextCursors: keptCursors };
+    }
+    validPageCount = i + 1;
+    expectedNext = page.hasMore && page.nextCursor ? page.nextCursor : null;
+  }
+
+  return { validPageCount, mismatched: false, nextCursors: keptCursors };
+}

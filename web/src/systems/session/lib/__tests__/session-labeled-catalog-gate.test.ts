@@ -24,9 +24,12 @@ import {
 } from "../session-catalog-options";
 import {
   getLabeledCatalogGateStore,
+  isLabeledCatalogDeniedForOfflineFallback,
+  labeledCatalogDenialSelectorHash,
   labeledCatalogHeadQueryHash,
   labeledCatalogPageHeadHash,
 } from "../session-labeled-catalog-gate";
+import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../../types";
 
 function makeValidLabeledPage(id: string, revision = "c3"): SessionCatalogPageResponse {
@@ -179,6 +182,172 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     expect(
       (qc.getQueryData(headOpts.queryKey) as SessionCatalogPageResponse).sessions.map(s => s.id)
     ).toEqual(["s-recovered"]);
+
+    qc.clear();
+  });
+
+  it("Should scope 403 denials across sorts and offline fallback without blocking other selectors or sources (#421)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getLabeledCatalogGateStore(qc)!;
+    const peerId = "cmp_peer" as const;
+    const highCreated: SessionListFilters = {
+      profile: "default",
+      label: ["pl-high"],
+      label_catalog_revision: "c7",
+      label_view: "threads",
+      sort: "created",
+    };
+    const highLastActivity: SessionListFilters = {
+      profile: "default",
+      label: ["pl-high"],
+      label_catalog_revision: "c7",
+      label_view: "threads",
+      sort: "last_activity",
+    };
+    const bugCreated: SessionListFilters = {
+      profile: "default",
+      label: ["pl-bug"],
+      label_catalog_revision: "c7",
+      label_view: "threads",
+      sort: "created",
+    };
+    const peerCatalog = {
+      computerId: peerId,
+      computerName: "peer-box",
+      profileId: "default",
+      profileName: "default",
+      revision: "c7",
+      status: "offline" as const,
+      canManage: false,
+      groups: [],
+      labels: [
+        {
+          id: "pl-high",
+          group_id: null,
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "pl-bug",
+          group_id: null,
+          name: "Bug",
+          name_key: "bug",
+          color: "#EF4444",
+          position: 1,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified" as const,
+      archivedLabelsRevision: "c7",
+    };
+
+    expect(labeledCatalogDenialSelectorHash(highCreated, peerId)).toBe(
+      labeledCatalogDenialSelectorHash(highLastActivity, peerId)
+    );
+    expect(labeledCatalogDenialSelectorHash(highCreated, peerId)).not.toBe(
+      labeledCatalogDenialSelectorHash(bugCreated, peerId)
+    );
+    expect(labeledCatalogDenialSelectorHash(highCreated, peerId)).not.toBe(
+      labeledCatalogDenialSelectorHash(highCreated, LOCAL_COMPUTER_ID)
+    );
+
+    const createdOpts = sessionCatalogPageQueryOptions(highCreated, undefined, peerId);
+    const lastActHeadOpts = sessionCatalogPageQueryOptions(highLastActivity, undefined, peerId);
+    const lastActCur2Opts = sessionCatalogPageQueryOptions(highLastActivity, "cur-2", peerId);
+    const bugOpts = sessionCatalogPageQueryOptions(bugCreated, undefined, peerId);
+    const plainOpts = sessionCatalogPageQueryOptions(
+      { profile: "default", include_labels: true, sort: "created" },
+      undefined,
+      peerId
+    );
+
+    const highSession = {
+      ...makeValidLabeledPage("peer-high-1", "c7").sessions[0]!,
+      session_labels: [peerCatalog.labels[0]!],
+    };
+    const bugSession = {
+      ...makeValidLabeledPage("peer-bug-1", "c7").sessions[0]!,
+      session_labels: [peerCatalog.labels[1]!],
+    };
+
+    await qc.fetchQuery({
+      queryKey: createdOpts.queryKey,
+      queryFn: async () => ({
+        ...makeValidLabeledPage("peer-high-1", "c7"),
+        sessions: [highSession],
+      }),
+    });
+    await qc.fetchQuery({
+      queryKey: lastActHeadOpts.queryKey,
+      queryFn: async () => ({
+        ...makeValidLabeledPage("peer-high-1", "c7"),
+        sessions: [highSession],
+      }),
+    });
+    await qc.fetchQuery({
+      queryKey: bugOpts.queryKey,
+      queryFn: async () => ({
+        ...makeValidLabeledPage("peer-bug-1", "c7"),
+        sessions: [bugSession],
+      }),
+    });
+    await qc.fetchQuery({
+      queryKey: plainOpts.queryKey,
+      queryFn: async () => ({
+        ...makeValidLabeledPage("peer-high-1", "c7"),
+        sessions: [highSession, bugSession],
+      }),
+    });
+
+    // Page 2 of Last activity returns 403 -> purges BOTH Last activity and Created for High,
+    // blocks offline fallback even with compatible unfiltered cache, leaves Bug untouched.
+    await expect(
+      qc.fetchQuery({
+        queryKey: lastActCur2Opts.queryKey,
+        queryFn: async () => {
+          throw new SessionApiError("forbidden", 403, "session_label_forbidden");
+        },
+      })
+    ).rejects.toThrow();
+
+    expect(store.getForFilters(highLastActivity, peerId)?.kind).toBe("denied");
+    expect(store.getForFilters(highCreated, peerId)?.kind).toBe("denied");
+    expect(isLabeledCatalogDeniedForOfflineFallback(qc, highCreated, peerId)).toBe(true);
+    expect(isLabeledCatalogDeniedForOfflineFallback(qc, highLastActivity, peerId)).toBe(true);
+    expect(isLabeledCatalogDeniedForOfflineFallback(qc, bugCreated, peerId)).toBe(false);
+    expect(isLabeledCatalogDeniedForOfflineFallback(qc, highCreated, LOCAL_COMPUTER_ID)).toBe(
+      false
+    );
+
+    // Created cache purged & offline fallback returns empty for High, while Bug still reads offline!
+    expect(qc.getQueryState(createdOpts.queryKey)?.data).toBeUndefined();
+    expect(
+      readCachedOfflineThreadsForComputer(qc, peerId, highCreated, peerCatalog).sessions
+    ).toEqual([]);
+    expect(
+      readCachedOfflineThreadsForComputer(qc, peerId, highLastActivity, peerCatalog).sessions
+    ).toEqual([]);
+    expect(
+      readCachedOfflineThreadsForComputer(qc, peerId, bugCreated, peerCatalog).sessions.map(
+        s => s.id
+      )
+    ).toEqual(["peer-bug-1"]);
+
+    // First genuine authorized 200 head for High (even on Created sort) releases the denial!
+    await qc.fetchQuery({
+      queryKey: createdOpts.queryKey,
+      queryFn: async () => ({
+        ...makeValidLabeledPage("peer-high-1", "c7"),
+        sessions: [highSession],
+      }),
+    });
+    expect(store.getForFilters(highCreated, peerId)).toBeNull();
+    expect(store.getForFilters(highLastActivity, peerId)).toBeNull();
+    expect(isLabeledCatalogDeniedForOfflineFallback(qc, highCreated, peerId)).toBe(false);
 
     qc.clear();
   });
