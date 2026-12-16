@@ -21,6 +21,12 @@ import {
   type BoardSpecFailureState,
 } from "../lib/session-board-label-query";
 import {
+  boardHeadGateQueryOptions,
+  filterGatedBoardContinuationSlots,
+  mergeBoardGateStoreFailures,
+  retryGatedBoardLabelHead,
+} from "../lib/session-board-label-retry";
+import {
   boardFilterSpecsForSource,
   boardFiltersForSource,
   collectBoardShelfEntries,
@@ -49,6 +55,7 @@ import {
   buildGatedBoardHeads,
   useBoardLabelGatedHeadRecovery,
 } from "./use-board-label-gated-recovery";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
 import type { SessionsBoardShelf } from "./use-sessions-board";
 
@@ -131,6 +138,7 @@ export function useMultiComputerBoardShelf(
   labelSources?: LabelSourcesLookup
 ): SessionsBoardShelf | undefined {
   const queryClient = useContext(QueryClientContext);
+  const gateStore = useLabeledCatalogGateStore(queryClient);
   const shelfFilters = sessionListShelfFilters(shelf);
   const answered =
     enabled && scope !== null
@@ -155,23 +163,41 @@ export function useMultiComputerBoardShelf(
     pagingState.resetKey === resetKey ? pagingState : emptyBoardLabelPagingState(resetKey);
   const activeCursors = activePaging.cursors;
 
-  const slots = buildShelfSlots(
-    answered,
-    scope,
-    shared,
-    shelfFilters,
-    localLens,
-    activeCursors,
-    activePaging.failed,
-    labelView,
-    labelSources
+  const slots = filterGatedBoardContinuationSlots(
+    buildShelfSlots(
+      answered,
+      scope,
+      shared,
+      shelfFilters,
+      localLens,
+      activeCursors,
+      activePaging.failed,
+      labelView,
+      labelSources
+    ),
+    gateStore,
+    slot => slot.source.key
   );
   const queries = useQueries({
     queries: slots.map(slot => ({
       ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
       ...(slot.source.isLocal ? { refetchInterval: SESSION_BOARD_REFETCH_MS } : {}),
+      ...boardHeadGateQueryOptions(gateStore, slot.filters, slot.cursor, slot.source.key),
       enabled: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
     })),
+  });
+  const headEntries = slots
+    .filter(slot => slot.cursor === undefined)
+    .map(slot => ({
+      key: slot.specKey ?? slot.source.key,
+      computerId: slot.source.key,
+      filters: slot.filters,
+      active: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
+    }));
+  const { gatedKeys } = mergeBoardGateStoreFailures({
+    localFailed: activePaging.failed,
+    gateStore,
+    heads: headEntries,
   });
   const reconciled = reconcileBoardLabelPagingFailures({
     slots: slots.map(slot => ({
@@ -189,27 +215,23 @@ export function useMultiComputerBoardShelf(
     })),
     previousFailed: activePaging.failed,
     previousCursors: activeCursors,
+    gatedKeys,
   });
   if (reconciled.changed && pagingState.resetKey === resetKey) {
     setPagingState({ resetKey, cursors: reconciled.cursors, failed: reconciled.failed });
   }
+  const effectiveFailed = mergeBoardGateStoreFailures({
+    localFailed: reconciled.failed,
+    gateStore,
+    heads: headEntries,
+  }).failed;
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
     resetKey,
     gatedHeads:
       queryClient && enabled && scope !== null
-        ? buildGatedBoardHeads(
-            slots
-              .filter(slot => slot.cursor === undefined)
-              .map(slot => ({
-                key: slot.specKey ?? slot.source.key,
-                computerId: slot.source.key,
-                filters: slot.filters,
-                active: slot.source.read === "ok" && !slot.emptyRemoteMatch,
-              })),
-            reconciled.failed
-          )
+        ? buildGatedBoardHeads(headEntries, effectiveFailed)
         : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
@@ -227,7 +249,7 @@ export function useMultiComputerBoardShelf(
   if (!enabled) return undefined;
 
   const labelConstrained = hasBoardLabelConstraints(labelView);
-  const summary = summarizeMultiQuerySlots(slots, queries, reconciled.failed);
+  const summary = summarizeMultiQuerySlots(slots, queries, effectiveFailed);
   const collected = collectBoardShelfEntries({
     answered,
     slots,
@@ -289,7 +311,14 @@ export function useMultiComputerBoardShelf(
     hasMore: nextBucketKey !== null && nextCursor !== null,
     loadingMore: summary.loadingMore,
     loadMore: () => {
-      if (!nextBucketKey || !nextCursor || summary.loadingMore) return;
+      if (
+        !nextBucketKey ||
+        !nextCursor ||
+        summary.loadingMore ||
+        nextBucketKey in effectiveFailed
+      ) {
+        return;
+      }
       setPagingState(prev => {
         const base = prev.resetKey === resetKey ? prev : emptyBoardLabelPagingState(resetKey);
         if (nextBucketKey in base.failed) return base;
@@ -304,17 +333,15 @@ export function useMultiComputerBoardShelf(
         const query = queries[idx];
         if (!slot || slot.source.read !== "ok" || slot.emptyRemoteMatch || !query) continue;
         const key = slot.specKey ?? slot.source.key;
-        if (key in reconciled.failed) {
-          void query.refetch().then(result => {
-            setPagingState(prev =>
-              applyBoardLabelRetryResult({
-                prev,
-                capturedResetKey,
-                key,
-                filters: slot.filters,
-                result,
-              })
-            );
+        if (key in effectiveFailed) {
+          retryGatedBoardLabelHead({
+            gateStore,
+            computerId: slot.source.key,
+            key,
+            filters: slot.filters,
+            capturedResetKey,
+            refetch: () => query.refetch(),
+            setPagingState,
           });
         } else {
           void query.refetch();

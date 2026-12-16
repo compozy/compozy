@@ -3,6 +3,11 @@ import { type ComputerId } from "@/lib/computer-scope";
 import { fetchSessionLabelCatalog, fetchSessionRootLabels } from "../adapters/session-labels-api";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
+import {
+  LABELED_CATALOG_GATED_QUERY_OPTIONS,
+  labeledCatalogPageHeadHash,
+  type LabeledCatalogGateStore,
+} from "./session-labeled-catalog-gate";
 import type {
   SessionLabelCatalogResponse,
   SessionRootLabelsResponse,
@@ -108,12 +113,13 @@ export function reconcileBoardLabelPagingFailures(options: {
   queries: readonly (BoardReconcileQueryInput | undefined)[];
   previousFailed: Readonly<Record<string, BoardSpecFailureState>>;
   previousCursors: Readonly<Record<string, string[]>>;
+  gatedKeys?: ReadonlySet<string>;
 }): {
   failed: Record<string, BoardSpecFailureState>;
   cursors: Record<string, string[]>;
   changed: boolean;
 } {
-  const { slots, queries, previousFailed, previousCursors } = options;
+  const { slots, queries, previousFailed, previousCursors, gatedKeys } = options;
   const headByKey = new Map<
     string,
     { slot: BoardReconcileSlotInput; query: BoardReconcileQueryInput | undefined }
@@ -125,6 +131,7 @@ export function reconcileBoardLabelPagingFailures(options: {
     const query = queries[index];
     if (slot.cursor === undefined) headByKey.set(slot.key, { slot, query });
     if (!slot.active || !slot.labelConstrained || !query) continue;
+    if (gatedKeys?.has(slot.key)) continue;
     const invalid =
       !query.isError &&
       query.data !== undefined &&
@@ -144,6 +151,11 @@ export function reconcileBoardLabelPagingFailures(options: {
   let changed = false;
 
   for (const [key, prev] of Object.entries(previousFailed)) {
+    if (gatedKeys?.has(key)) {
+      changed = true;
+      if (key in nextCursors) delete nextCursors[key];
+      continue;
+    }
     const head = headByKey.get(key);
     if (!head || (!head.slot.active && !head.slot.paused) || !head.slot.labelConstrained) {
       changed = true;
@@ -182,11 +194,125 @@ export function reconcileBoardLabelPagingFailures(options: {
     }
   }
 
+  if (gatedKeys) {
+    for (const key of gatedKeys) {
+      if (key in nextCursors) {
+        delete nextCursors[key];
+        changed = true;
+      }
+    }
+  }
+
   return {
     failed: changed ? nextFailed : (previousFailed as Record<string, BoardSpecFailureState>),
     cursors: changed ? nextCursors : (previousCursors as Record<string, string[]>),
     changed,
   };
+}
+
+/** Drops continuation cursor slots whose canonical head is gated in `LabeledCatalogGateStore`. */
+export function filterGatedBoardContinuationSlots<
+  TSlot extends { cursor: string | undefined; filters: SessionListFilters },
+>(
+  slots: readonly TSlot[],
+  gateStore: LabeledCatalogGateStore | null,
+  computerIdOf: (slot: TSlot) => ComputerId
+): TSlot[] {
+  if (!gateStore) return [...slots];
+  return slots.filter(slot => {
+    if (slot.cursor === undefined) return true;
+    const headHash = labeledCatalogPageHeadHash(slot.filters, computerIdOf(slot));
+    return headHash === null || gateStore.get(headHash) === null;
+  });
+}
+
+/** Returns gated TanStack Query options for a head slot currently gated in `LabeledCatalogGateStore`. */
+export function boardHeadGateQueryOptions(
+  gateStore: LabeledCatalogGateStore | null,
+  filters: SessionListFilters,
+  cursor: string | undefined,
+  computerId: ComputerId
+): typeof LABELED_CATALOG_GATED_QUERY_OPTIONS | undefined {
+  if (cursor !== undefined || !gateStore) return undefined;
+  const headHash = labeledCatalogPageHeadHash(filters, computerId);
+  if (headHash === null || gateStore.get(headHash) === null) return undefined;
+  return LABELED_CATALOG_GATED_QUERY_OPTIONS;
+}
+
+/**
+ * Overlays `QueryClient`-scoped `LabeledCatalogGateStore` entries onto local board paging failures
+ * so denials and continuation failures survive remounts, second windows, and filter toggles.
+ */
+export function mergeBoardGateStoreFailures(options: {
+  localFailed: Readonly<Record<string, BoardSpecFailureState>>;
+  gateStore: LabeledCatalogGateStore | null;
+  heads: readonly {
+    key: string;
+    computerId: ComputerId;
+    filters: SessionListFilters;
+    active: boolean;
+    paused?: boolean;
+  }[];
+}): {
+  failed: Record<string, BoardSpecFailureState>;
+  gatedKeys: Set<string>;
+} {
+  const { localFailed, gateStore, heads } = options;
+  const gatedKeys = new Set<string>();
+  if (!gateStore) return { failed: { ...localFailed }, gatedKeys };
+  const merged: Record<string, BoardSpecFailureState> = { ...localFailed };
+  for (const head of heads) {
+    if (!head.active && !head.paused) continue;
+    const headHash = labeledCatalogPageHeadHash(head.filters, head.computerId);
+    if (headHash === null) continue;
+    const gate = gateStore.get(headHash);
+    if (!gate) continue;
+    gatedKeys.add(head.key);
+    const prev = merged[head.key];
+    const kind: "error" | "denied" =
+      prev?.kind === "denied" || gate.kind === "denied" ? "denied" : "error";
+    merged[head.key] = {
+      kind,
+      page1WasFailed: Boolean(prev?.page1WasFailed) || gate.fromHead,
+    };
+  }
+  return { failed: merged, gatedKeys };
+}
+
+/**
+ * Retries a failed label-constrained board head query, keeping `LabeledCatalogGateStore` and local
+ * `BoardLabelPagingState` in lockstep (no-op when denied).
+ */
+export function retryGatedBoardLabelHead(options: {
+  gateStore: LabeledCatalogGateStore | null;
+  computerId: ComputerId;
+  key: string;
+  filters: SessionListFilters;
+  capturedResetKey: string;
+  refetch: () => Promise<{ isError: boolean; error?: unknown; data?: SessionCatalogPageResponse }>;
+  setPagingState: (updater: (prev: BoardLabelPagingState) => BoardLabelPagingState) => void;
+}): void {
+  const { gateStore, computerId, key, filters, capturedResetKey, refetch, setPagingState } =
+    options;
+  const headHash = labeledCatalogPageHeadHash(filters, computerId);
+  if (headHash && gateStore) {
+    if (gateStore.get(headHash)?.kind === "denied") return;
+    gateStore.markRetrying(headHash);
+  }
+  void refetch().then(result => {
+    if (headHash && gateStore) {
+      gateStore.applyRetryOutcome(headHash, result, filters);
+    }
+    setPagingState(prev =>
+      applyBoardLabelRetryResult({
+        prev,
+        capturedResetKey,
+        key,
+        filters,
+        result,
+      })
+    );
+  });
 }
 
 /**
