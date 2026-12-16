@@ -26,7 +26,12 @@ import type {
 } from "../../lib/session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../../types";
+import type {
+  SessionCatalogPageResponse,
+  SessionFolderPayload,
+  SessionListFilters,
+  SessionPayload,
+} from "../../types";
 import type { SessionLabelSourcesModel } from "../use-session-label-sources";
 import { useMultiProfileLabelCatalog } from "../use-session-list-multi-profile-labels";
 import { useSessionListView } from "../use-session-list-view";
@@ -61,12 +66,16 @@ vi.mock("@/systems/profiles", async importOriginal => {
   };
 });
 
+let mockDataScope: { kind: "all" } | { kind: "workspace"; workspaceId: string } = {
+  kind: "all",
+};
+
 vi.mock("@/systems/workspace", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/workspace")>();
   return {
     ...actual,
     useActiveWorkspace: () => ({
-      dataScope: { kind: "all" as const },
+      dataScope: mockDataScope,
       registeredWorkspaces: [
         { id: "ws-alpha", name: "Alpha" },
         { id: "ws-beta", name: "Beta" },
@@ -99,10 +108,11 @@ vi.mock("../use-session-label-sources", async importOriginal => {
 });
 
 let mockWindowGroupBy: "none" | "project" = "none";
+let mockWindowSort: "updated" | "manual" = "updated";
 
 vi.mock("../use-session-window-order", () => ({
   useSessionWindowOrder: () => ({
-    sort: "updated" as const,
+    sort: mockWindowSort,
     groupBy: mockWindowGroupBy,
     computers: "all" as const,
     computerScope: "all",
@@ -132,12 +142,14 @@ vi.mock("../use-session-sidebar-state", async importOriginal => {
   };
 });
 
+let mockFoldersLayout: { folders: SessionFolderPayload[] } | undefined = undefined;
+
 vi.mock("../use-session-folders", () => ({
   useSessionFolders: () => ({
-    layout: undefined,
+    layout: mockFoldersLayout,
     loading: false,
     loadError: undefined,
-    pendingEdits: 0,
+    pendingEdits: [],
   }),
 }));
 
@@ -238,7 +250,10 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
   beforeEach(() => {
     vi.clearAllMocks();
     mockLabelView = DEFAULT_SESSION_LABEL_VIEW_STATE;
+    mockDataScope = { kind: "all" };
     mockWindowGroupBy = "none";
+    mockWindowSort = "updated";
+    mockFoldersLayout = undefined;
     mockProfileScope = {
       params: { profile: "default" },
       key: "profile:default",
@@ -323,6 +338,98 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     expect(result.current.catalog?.labelBuckets?.find(b => b.label_id === "ll-arch-1")?.total).toBe(
       1
     );
+  });
+
+  it("Should bypass folder partitions for label bucket-head reads in project scope with manual folders and restore partitions when grouping clears", async () => {
+    mockDataScope = { kind: "workspace", workspaceId: "ws-alpha" };
+    mockWindowSort = "manual";
+    mockFoldersLayout = {
+      folders: [
+        {
+          id: "f-release",
+          name: "Release prep",
+          workspace_id: "ws-alpha",
+          profile_id: "default",
+          position: 0,
+          session_count: 1,
+          created_at: "2026-10-17T00:00:00Z",
+          updated_at: "2026-10-17T00:00:00Z",
+        },
+      ],
+    };
+    const localSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c6",
+      status: "ok",
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-crit",
+          name: "Critical",
+          name_key: "critical",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const groupRef = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" };
+    setWindowLabelView("all", "profile:default", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      groupBy: groupRef,
+    });
+
+    const catalogCalls: SessionListFilters[] = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      catalogCalls.push(req);
+      if (req.pinned === "only") return makePage([]);
+      if (req.label_group_by === "lg-prio") {
+        return makePage([makeSession("sess-crit", "Critical thread")], {
+          label_catalog_revision: "c6",
+          label_buckets: [
+            { label_id: "ll-crit", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0, unit: "thread" },
+        });
+      }
+      return makePage([makeSession("sess-foldered", "Foldered thread")]);
+    });
+    vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(1, 0, 0, 1));
+
+    const { result, rerender } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([localSource]),
+        }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.catalog?.labelBuckets).toHaveLength(2));
+    expect(result.current.partitions).toBeUndefined();
+    expect(result.current.catalog?.failed).toBe(false);
+    const headCalls = catalogCalls.filter(req => req.pinned !== "only");
+    expect(headCalls).toHaveLength(1);
+    expect(headCalls[0]?.label_group_by).toBe("lg-prio");
+    expect(headCalls[0]?.limit).toBe(1);
+    expect(headCalls[0]?.folder).toBeUndefined();
+
+    // Clearing Group by restores folder partitions cleanly.
+    act(() => {
+      setWindowLabelView("all", "profile:default", {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        groupBy: null,
+      });
+    });
+    rerender();
+    await waitFor(() => expect(result.current.partitions?.has("f-release")).toBe(true));
   });
 
   it("Should fan out per-profile reads for local All profiles under No labels without ever sending all_profiles=true", async () => {

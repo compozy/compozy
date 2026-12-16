@@ -75,7 +75,12 @@ export function useSessionListContainerCatalog(
   const scopedFolds: SessionFoldSet = remote
     ? { has: id => folderFolds.has(folderComputerFoldKey(computerId, id)) }
     : folderFolds;
-  const rawFilters = sessionListGroupFilters(view, group, folders.layout !== undefined);
+  const isLabelGrouped = view.labelView?.groupBy != null;
+  const rawFilters = sessionListGroupFilters(
+    view,
+    group,
+    !isLabelGrouped && folders.layout !== undefined
+  );
   const computerCatalogs =
     view.labelSources?.sources.filter(item => item.computerId === computerId) ?? [];
   const concreteProfile =
@@ -125,7 +130,9 @@ export function useSessionListContainerCatalog(
   const searchUnsettled = search.trim() !== (filters.q ?? "").trim();
   const partitions = useSessionListPartitions(
     sessionCatalogScopedFilters(group.scope, filters, effectiveLens),
-    sessionListPartitionFolders(folders.layout?.folders, folders.pendingEdits),
+    labelBucketHeadOnly
+      ? undefined
+      : sessionListPartitionFolders(folders.layout?.folders, folders.pendingEdits),
     scopedFolds,
     effectiveEnabled && !labelBucketHeadOnly,
     searchUnsettled,
@@ -136,7 +143,7 @@ export function useSessionListContainerCatalog(
   const read = useSessionCatalog(
     group.scope,
     catalogFilters,
-    effectiveEnabled && !partitions && !folders.loading,
+    effectiveEnabled && !partitions && (labelBucketHeadOnly || !folders.loading),
     {
       facets: false,
       lens: effectiveLens,
@@ -164,7 +171,7 @@ export function useSessionListContainerCatalog(
   }
   const catalog = partitions?.catalog ?? {
     ...read,
-    loading: read.loading || folders.loading === true,
+    loading: read.loading || (!labelBucketHeadOnly && folders.loading === true),
   };
   return { catalog, partitions };
 }
