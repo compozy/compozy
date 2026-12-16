@@ -16,6 +16,7 @@ import { SettingsDisabledSkillsSkeleton } from "./settings-disabled-skills-secti
 import { SettingsGroup } from "./settings-group";
 import { SettingsHeroBoardSkeleton } from "./settings-hero-board";
 import { SettingsHeroGaugeSkeleton } from "./settings-hero-gauge";
+import { SettingsLabelsSectionSkeleton } from "./settings-labels-section-skeleton";
 import { SettingsGroupSkeleton, SettingsPageSkeleton } from "./settings-page-skeleton";
 import { SettingsSkillSourceRowSkeletons } from "./settings-skill-source-row";
 
@@ -38,10 +39,7 @@ const APPEARANCE_TEXT_ROWS = [
 const WALLPAPER_CARDS = ["flat", "ember", "mesh", "carbon"] as const;
 const SKILL_PRESET_ROWS = ["builtin", "universal", "claude"] as const;
 const SKILL_CUSTOM_ROWS = ["team"] as const;
-
-function pageTestId(slug: SettingsSectionSlug): string {
-  return `settings-page-${slug}-skeleton`;
-}
+const pageTestId = (slug: SettingsSectionSlug): string => `settings-page-${slug}-skeleton`;
 
 /** The icon well, title and description of an `Empty` state inside a group's panel. */
 function EmptyPanelSkeleton({ descriptionLines }: { descriptionLines: number }) {
@@ -464,28 +462,6 @@ function MarketplaceSkeleton() {
   );
 }
 
-function LabelsSkeleton() {
-  return (
-    <SettingsPageSkeleton testId={pageTestId("labels")}>
-      <SettingsGroupSkeleton
-        action
-        rows={[
-          { id: "a", control: "button" },
-          { id: "b", control: "button" },
-          { id: "c", control: "button" },
-        ]}
-      />
-      <SettingsGroupSkeleton
-        action
-        rows={[
-          { id: "d", control: "button" },
-          { id: "e", control: "button" },
-        ]}
-      />
-    </SettingsPageSkeleton>
-  );
-}
-
 const SECTION_SKELETONS: Record<SettingsSectionSlug, ComponentType> = {
   general: GeneralSkeleton,
   terminal: TerminalSkeleton,
@@ -495,7 +471,7 @@ const SECTION_SKELETONS: Record<SettingsSectionSlug, ComponentType> = {
   shortcuts: ShortcutsSkeleton,
   palette: PaletteSkeleton,
   profiles: ProfilesSkeleton,
-  labels: LabelsSkeleton,
+  labels: SettingsLabelsSectionSkeleton,
   providers: ProvidersSkeleton,
   "provider-usage": ProviderUsageSkeleton,
   roles: RolesSkeleton,
