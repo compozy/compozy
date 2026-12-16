@@ -9,7 +9,7 @@ import {
 } from "../adapters/session-labels-api";
 import { sessionKeys } from "./query-keys";
 import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
-import type { SessionLabelPayload } from "./session-labels-types";
+import type { SessionLabelCatalogResponse, SessionLabelPayload } from "./session-labels-types";
 import { invalidateWorkspaceSessionCatalog } from "./session-query-invalidation";
 
 const MAX_VERIFIED_ARCHIVE_PAGES = 500;
@@ -240,6 +240,31 @@ export function sessionRootLabelsOptions(
   });
 }
 
+function isStaleLabeledListQuery(
+  queryClient: QueryClient,
+  keys: ReturnType<typeof sessionKeys.forComputer>,
+  queryKey: readonly unknown[],
+  editedProfile: string
+): boolean {
+  for (const part of queryKey) {
+    if (!part || typeof part !== "object" || Array.isArray(part)) continue;
+    const rev = Reflect.get(part, "label_catalog_revision");
+    if (typeof rev !== "string" || rev.length === 0) continue;
+    const rawProfile = Reflect.get(part, "profile");
+    const queryProfile = typeof rawProfile === "string" ? rawProfile.trim() : "";
+    if (editedProfile && queryProfile !== editedProfile) return false;
+    const lookupProfile = editedProfile || queryProfile;
+    if (!lookupProfile) return false;
+    const cached = queryClient.getQueryData<SessionLabelCatalogResponse>(
+      keys.labelCatalog(lookupProfile, false)
+    );
+    return (
+      typeof cached?.revision === "string" && cached.revision.length > 0 && rev !== cached.revision
+    );
+  }
+  return false;
+}
+
 /** Invalidates catalog definitions and affected session lists after a catalog edit. */
 export async function invalidateSessionLabelCatalog(
   queryClient: QueryClient,
@@ -251,6 +276,8 @@ export async function invalidateSessionLabelCatalog(
   const catalogPrefix = normalizedProfile
     ? keys.labelCatalogForProfile(normalizedProfile)
     : keys.labelCatalogs();
+  // Refresh the catalog before invalidating lists so active list queries pinned to the superseded
+  // catalog revision are marked stale without triggering a 409 revision-conflict storm.
   await Promise.all([
     queryClient.invalidateQueries({
       queryKey: catalogPrefix,
@@ -264,7 +291,25 @@ export async function invalidateSessionLabelCatalog(
       },
       { cancelRefetch: false }
     ),
-    queryClient.invalidateQueries({ queryKey: keys.lists() }, { cancelRefetch: false }),
+  ]);
+  await Promise.all([
+    queryClient.invalidateQueries(
+      {
+        queryKey: keys.lists(),
+        predicate: query =>
+          !isStaleLabeledListQuery(queryClient, keys, query.queryKey, normalizedProfile),
+      },
+      { cancelRefetch: false }
+    ),
+    queryClient.invalidateQueries(
+      {
+        queryKey: keys.lists(),
+        predicate: query =>
+          isStaleLabeledListQuery(queryClient, keys, query.queryKey, normalizedProfile),
+        refetchType: "none",
+      },
+      { cancelRefetch: false }
+    ),
   ]);
 }
 

@@ -1747,4 +1747,250 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
     expect(patchCalls[0]?.url).toContain("/sessions/sess-local-drag/labels");
     expect(patchCalls[0]?.body).toMatchObject({ add: ["ll-high"] });
   });
+
+  it("Should finish Create and move with 1 PATCH during transient 409 revision conflicts or 503 head errors while cancelling with 0 PATCH on a real 403 head denial", async () => {
+    const peerNormalOnly: SessionLabelSourceCatalog = {
+      computerId: "cmp_peer",
+      computerName: "peer-box",
+      profileId: "work",
+      profileName: "work",
+      revision: "c5",
+      status: "ok",
+      canManage: true,
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c5",
+      groups: [
+        { id: "pw-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "pw-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "pw-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+
+    const peerCard = {
+      ...primarySessionFixture,
+      id: "sess-peer-409",
+      name: "Peer 409 Session",
+      computerId: "cmp_peer",
+      profile_name: "work",
+      label_root_id: "sess-peer-409",
+      label_revision: "r2",
+      session_labels: [peerNormalOnly.labels[0]!],
+    };
+
+    let peerHeadFailure: Error | null = null;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionsQuery;
+      if (computerId === "cmp_peer") {
+        if (peerHeadFailure) throw peerHeadFailure;
+        return makePage([], {
+          label_catalog_revision: req.label_catalog_revision ?? "c5",
+          label_buckets: [
+            { label_id: "pw-normal", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([], {
+        label_catalog_revision: "c3",
+        label_buckets: [
+          { label_id: "ll-urgent", total: 0 },
+          { label_id: "ll-high", total: 1 },
+          { label_id: null, total: 0 },
+        ],
+        page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+      });
+    });
+
+    const createCalls: string[] = [];
+    const patchCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    let handleCreate: () => Promise<Response> = async () => jsonResponse({}, 500);
+    let currentCatalogRev = "c5";
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "POST" && url.includes("/api/session-labels/edits")) {
+          createCalls.push(url);
+          return handleCreate();
+        }
+        if (method === "PATCH" && url.includes("/sessions/sess-peer-409/labels")) {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          patchCalls.push({ url, body });
+          return jsonResponse({
+            root_id: "sess-peer-409",
+            revision: "r3",
+            catalog_revision: body.catalog_revision ?? currentCatalogRev,
+            label_ids: (body.add as string[]) ?? [],
+          });
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sources = makeLabelSources([LOCAL_DEFAULT_PRIO, peerNormalOnly]);
+    const { result } = renderHook(
+      () =>
+        useSessionsBoardLabelColumns({
+          scope: { kind: "all" },
+          lens: { profile: "default" },
+          computerId: LOCAL_COMPUTER_ID,
+          together: true,
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: LOCAL_GROUP_REF },
+          labelSources: sources,
+          baseFilters: {},
+          offline: false,
+          canOperate: true,
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    await waitFor(() =>
+      expect(result.current.headStatusBySource.get("cmp_peer\0work")?.settled).toBe(true)
+    );
+
+    const highCol = result.current.columns.find(c => c.label === "High")!;
+    const plan = result.current.planFor(peerCard, highCol);
+    expect(plan.kind).toBe("remote_create");
+
+    // 1. Transient 409 (session_label_stale) on the peer's source head during catalog revision bump
+    // (c5 -> c6) must NOT invalidate Create and move; exactly 1 PATCH lands with revision c6.
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    expect(result.current.remoteCreate).not.toBeNull();
+
+    handleCreate = async () => {
+      currentCatalogRev = "c6";
+      peerHeadFailure = Object.assign(new Error("Label catalog revision mismatch"), {
+        status: 409,
+        code: "session_label_stale",
+      });
+      return jsonResponse({
+        revision: "c6",
+        label: {
+          id: "pw-high-409",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      });
+    };
+
+    await act(async () => {
+      await result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(patchCalls).toHaveLength(1);
+    expect(patchCalls[0]?.body).toMatchObject({
+      expected_revision: "r2",
+      catalog_revision: "c6",
+      add: ["pw-high-409"],
+    });
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    // 2. Transient 503 on the source head while Create and move is in flight also finishes with 1 PATCH.
+    peerHeadFailure = null;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    handleCreate = async () => {
+      currentCatalogRev = "c7";
+      peerHeadFailure = Object.assign(new Error("Service unavailable"), { status: 503 });
+      return jsonResponse({
+        revision: "c7",
+        label: {
+          id: "pw-high-503",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      });
+    };
+    await act(async () => {
+      await result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(patchCalls).toHaveLength(1);
+    expect(patchCalls[0]?.body).toMatchObject({
+      catalog_revision: "c7",
+      add: ["pw-high-503"],
+    });
+    expect(result.current.remoteCreate).toBeNull();
+
+    // 3. Real 403 on the source head STILL cancels immediately and sends 0 PATCH.
+    peerHeadFailure = null;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    let resolveForbiddenCreate!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveForbiddenCreate = resolve;
+      });
+    let confirmPromise!: Promise<void>;
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+
+    peerHeadFailure = Object.assign(new Error("Access denied"), {
+      status: 403,
+      code: "session_label_forbidden",
+    });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    await waitFor(() => expect(result.current.remoteCreate).toBeNull());
+    expect(result.current.pendingCardId).toBeNull();
+
+    resolveForbiddenCreate(
+      jsonResponse({
+        revision: "c8",
+        label: {
+          id: "pw-high-403",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
+    );
+    await act(async () => {
+      await confirmPromise;
+    });
+    expect(patchCalls).toHaveLength(0);
+  });
 });

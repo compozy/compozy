@@ -4,7 +4,7 @@
 //            positive verified status, matching revision, and server name_key before remote_create;
 //            unavailable/denied/failed peers never issue catalog requests or leak stale choices.
 // Owning layer: hooks & lib (systems/session/hooks, systems/session/lib)
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -23,6 +23,7 @@ import {
   isArchivedCatalogVerifiedForRevision,
   planBoardLabelDrop,
 } from "../../lib/session-board-label-columns";
+import { sessionKeys } from "../../lib/query-keys";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import {
   fetchVerifiedArchivedLabels,
@@ -726,6 +727,88 @@ describe("Verified owner archived catalog contract (UT-007)", () => {
     ).toEqual(["PeerLive"]);
     expect(hitCounts.local).toBe(localHitsBeforeRetry);
 
+    qc.clear();
+  });
+
+  it("Should refresh the label catalog before invalidating lists and skip refetching superseded labeled list revisions", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const keys = sessionKeys.forComputer("cmp_peer");
+    const order: string[] = [];
+    let activeRev = "c4";
+    let staleLabeledRefetches = 0;
+    let unlabeledRefetches = 0;
+
+    const catalogKey = keys.labelCatalog("default", false);
+    const staleLabeledKey = keys.catalogPage({
+      all_workspaces: true,
+      profile: "default",
+      label_catalog_revision: "c4",
+      label_group_by: "sg-1",
+    });
+    const unlabeledListKey = keys.catalogPage({
+      all_workspaces: true,
+      profile: "default",
+    });
+
+    await qc.fetchQuery({
+      queryKey: catalogKey,
+      queryFn: async () => {
+        order.push(`catalog:${activeRev}`);
+        return { revision: activeRev, groups: [], labels: [] };
+      },
+    });
+
+    // Mount active observers on catalog, a c4-pinned labeled query, and an unlabeled list query.
+    const staleHook = renderHook(
+      () => {
+        useQuery({
+          queryKey: catalogKey,
+          queryFn: async () => {
+            order.push(`catalog:${activeRev}`);
+            return { revision: activeRev, groups: [], labels: [] };
+          },
+        });
+        useQuery({
+          queryKey: staleLabeledKey,
+          queryFn: async () => {
+            staleLabeledRefetches += 1;
+            order.push("stale-labeled");
+            return { sessions: [] };
+          },
+        });
+        useQuery({
+          queryKey: unlabeledListKey,
+          queryFn: async () => {
+            unlabeledRefetches += 1;
+            order.push("unlabeled-list");
+            return { sessions: [] };
+          },
+        });
+      },
+      { wrapper: wrap(qc) }
+    );
+
+    await waitFor(() => {
+      expect(staleLabeledRefetches).toBe(1);
+      expect(unlabeledRefetches).toBe(1);
+    });
+    order.length = 0;
+    activeRev = "c5";
+
+    await act(async () => {
+      await invalidateSessionLabelCatalog(qc, "default", "cmp_peer");
+    });
+
+    // Catalog refreshed to c5 BEFORE unlabeled list refetched; superseded c4 query was marked stale
+    // without issuing a doomed 409 refetch.
+    expect(order).toEqual(["catalog:c5", "unlabeled-list"]);
+    expect(staleLabeledRefetches).toBe(1);
+    expect(unlabeledRefetches).toBe(2);
+    expect(qc.getQueryState(staleLabeledKey)?.isInvalidated).toBe(true);
+
+    staleHook.unmount();
     qc.clear();
   });
 });
