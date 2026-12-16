@@ -27,7 +27,7 @@ export type BoardLabelStatusGate =
   | { kind: "ready"; singleParams?: SessionListFilters }
   | { kind: "loading" }
   | { kind: "denied" }
-  | { kind: "blocked"; retry: () => void }
+  | { kind: "blocked"; retry?: () => void }
   | { kind: "impossible" };
 
 /** Per-lane or per-band multi-profile label reader descriptor (`useTogetherBoardColumns`). */
@@ -92,8 +92,15 @@ export function loadingBoardShelf(): SessionsBoardShelf {
   };
 }
 
-export function blockedBoardShelf(retry: () => void): SessionsBoardShelf {
-  return { ...emptyBoardShelf(), failure: "initial", retry, total: undefined, count: undefined };
+export function blockedBoardShelf(retry?: () => void): SessionsBoardShelf {
+  return {
+    ...emptyBoardShelf(),
+    failure: "initial",
+    canRetry: retry !== undefined,
+    retry: retry ?? NOOP,
+    total: undefined,
+    count: undefined,
+  };
 }
 
 export function deniedBoardShelf(): SessionsBoardShelf {
@@ -167,11 +174,11 @@ export function evaluateSingleProfileBoardLabelGate(options: {
 }): BoardLabelStatusGate {
   const { computerId, profileId, labelView, labelSources } = options;
   if (!hasStatusBoardLabelConstraints(labelView)) return { kind: "unconstrained" };
-  if (!labelSources) return { kind: "blocked", retry: NOOP };
+  if (!labelSources) return { kind: "blocked" };
 
   const source = labelSources.bySourceKey.get(sourceCatalogKey(computerId, profileId));
   if (!source) {
-    return labelSources.isLoading ? { kind: "loading" } : { kind: "blocked", retry: NOOP };
+    return labelSources.isLoading ? { kind: "loading" } : { kind: "blocked" };
   }
   if (source.status === "loading") return { kind: "loading" };
 
@@ -185,9 +192,10 @@ export function evaluateSingleProfileBoardLabelGate(options: {
   if (compiled.blockedByCatalog) {
     if (source.archivedLabelsStatus === "loading") return { kind: "loading" };
     const sourceKey = sourceCatalogKey(computerId, profileId);
+    const retryable = source.status === "error" || source.archivedLabelsStatus === "error";
     return {
       kind: "blocked",
-      retry: source.status === "error" ? () => labelSources.retrySource?.(sourceKey) : NOOP,
+      ...(retryable ? { retry: () => labelSources.retrySource?.(sourceKey) } : {}),
     };
   }
   if (compiled.impossible) return { kind: "impossible" };
@@ -207,7 +215,7 @@ export function evaluateMultiSourceBoardLabelGate(options: {
 }): BoardLabelStatusGate {
   const { sources, localLens, labelView, labelSources } = options;
   if (!hasStatusBoardLabelConstraints(labelView)) return { kind: "unconstrained" };
-  if (!labelSources) return { kind: "blocked", retry: NOOP };
+  if (!labelSources) return { kind: "blocked" };
 
   const activeSources = sources.filter(source => source.read === "ok" || source.read === "offline");
   if (activeSources.length === 0) {
@@ -218,12 +226,13 @@ export function evaluateMultiSourceBoardLabelGate(options: {
     const retries = sources.filter(source => source.read === "failed");
     return {
       kind: "blocked",
-      retry:
-        retries.length > 0
-          ? () => {
+      ...(retries.length > 0
+        ? {
+            retry: () => {
               for (const source of retries) source.retry();
-            }
-          : NOOP,
+            },
+          }
+        : {}),
     };
   }
 
@@ -311,12 +320,13 @@ export function evaluateMultiSourceBoardLabelGate(options: {
   }
   return {
     kind: "blocked",
-    retry:
-      retryables.length > 0
-        ? () => {
+    ...(retryables.length > 0
+      ? {
+          retry: () => {
             for (const fn of retryables) fn();
-          }
-        : NOOP,
+          },
+        }
+      : {}),
   };
 }
 

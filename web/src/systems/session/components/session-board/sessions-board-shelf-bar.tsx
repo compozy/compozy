@@ -86,16 +86,18 @@ export function SessionsBoardShelfBar({
       <SessionsBoardShelfStatus alert copy={copy} testId={testId}>
         <CircleSlash aria-hidden="true" className="size-3.5 text-subtle" />
         <span>{copy.failed}</span>
-        <Button
-          className="ml-auto"
-          data-testid={`${testId}-retry`}
-          onClick={page.retry}
-          size="sm"
-          type="button"
-          variant="quiet"
-        >
-          Retry
-        </Button>
+        {page.canRetry !== false ? (
+          <Button
+            className="ml-auto"
+            data-testid={`${testId}-retry`}
+            onClick={page.retry}
+            size="sm"
+            type="button"
+            variant="quiet"
+          >
+            Retry
+          </Button>
+        ) : null}
       </SessionsBoardShelfStatus>
     );
   }

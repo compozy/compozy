@@ -3002,7 +3002,9 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       </QueryClientProvider>
     );
     await waitFor(() => {
-      expect(screen.getByTestId("sessions-board-lanes-denied")).toHaveAttribute("role", "status");
+      const lanesDenied = screen.getByTestId("sessions-board-lanes-denied");
+      expect(lanesDenied).toHaveAttribute("role", "status");
+      expect(lanesDenied).toHaveTextContent("Access to sessions on Studio636 was denied.");
     });
     expect(screen.queryByTestId("sessions-board-lanes-empty")).not.toBeInTheDocument();
     expect(screen.queryByText("No sessions yet.")).not.toBeInTheDocument();
@@ -3381,5 +3383,138 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
     rendered.unmount();
     fetchSpy.mockRestore();
     qc.clear();
+  });
+
+  it("Should show blocked state without an inert Retry button when catalogs are only unsupported (#658)", async () => {
+    const peerId = "cmp_studio_658_unsupported";
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: peerId,
+    });
+    qc.setQueryData(computersListOptions(true).queryKey, {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "OldDaemon658",
+          platform: "darwin_arm64",
+          version: "0.9.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces" || url.pathname === `/c/${peerId}/api/workspaces`) {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === `/c/${peerId}/api/profiles`) {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("loc1", "loc"));
+      }
+      if (url.pathname === `/c/${peerId}/api/session-labels`) {
+        return jsonResp({ error: "not found" }, 404);
+      }
+      if (
+        url.pathname === "/api/sessions/facets" ||
+        url.pathname === `/c/${peerId}/api/sessions/facets`
+      ) {
+        return jsonResp(makeFacetsBody(1));
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    function UnsupportedBoardHarness({ groupBy }: { groupBy: SessionListGroupBy }) {
+      const board = useSessionsBoard({
+        scope: SCOPE_ALL,
+        hideChildren: false,
+        sort: "last_activity",
+        groupBy,
+        labelView: unlabeledView,
+      });
+      return <SessionsBoard board={board} onOpen={vi.fn()} />;
+    }
+
+    try {
+      const rendered = render(
+        <QueryClientProvider client={qc}>
+          <UIProvider>
+            <SessionBoardCardSlot value={SessionBoardCard}>
+              <UnsupportedBoardHarness groupBy="none" />
+            </SessionBoardCardSlot>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("sessions-board-column-error-working")).toHaveTextContent(
+          "Couldn't load working sessions."
+        );
+      });
+      expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
+      expect(screen.queryByTestId("sessions-board-later-retry")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("sessions-board-archive-retry")).not.toBeInTheDocument();
+
+      rendered.rerender(
+        <QueryClientProvider client={qc}>
+          <UIProvider>
+            <SessionBoardCardSlot value={SessionBoardCard}>
+              <UnsupportedBoardHarness groupBy="project" />
+            </SessionBoardCardSlot>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("sessions-board-lanes-error")).toHaveTextContent(
+          "Couldn't load sessions."
+        );
+      });
+      expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
+
+      rendered.unmount();
+    } finally {
+      fetchSpy.mockRestore();
+      qc.clear();
+    }
   });
 });

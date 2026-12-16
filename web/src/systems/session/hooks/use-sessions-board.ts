@@ -32,6 +32,7 @@ import {
   boardWorkspaceNames,
   resolveBoardColumns,
   resolveBoardLanes,
+  resolveBoardLanesDenied,
   resolveBoardRead,
   resolveBoardShelf,
 } from "../lib/session-board-read-helpers";
@@ -64,6 +65,8 @@ export interface SessionsBoardPage {
   failure: SessionsBoardFailure | null;
   /** True when access to this column/shelf was denied (403); suppresses Retry and stale counts. */
   denied?: boolean;
+  /** False when a blocked failure has no retryable source (e.g. unsupported or offline without revision). */
+  canRetry?: boolean;
   /** A retry of the failed read is in flight. */
   retrying: boolean;
   /** Any read of the page is in flight, a background re-read included. */
@@ -107,8 +110,8 @@ export interface SessionsBoardView {
   /** Computer bands under All computers + Separate (`F13`, `K2`, `K3`); `null` elsewhere. */
   computerBands?: SessionsBoardComputerBand[] | null;
   lanesLoading: boolean;
-  lanesDenied?: boolean;
-  lanesError?: { retry: () => void };
+  lanesDenied?: { computerName: string };
+  lanesError?: { retry?: () => void };
   /** The saved project order failed to load: lanes stay, in the served order, until a retry. */
   layoutError?: { retry: () => void };
   /** The grouping that renders: an inapplicable stored value renders ungrouped. */
@@ -454,8 +457,7 @@ export function useSessionsBoard({
         : singleGroupingActive
           ? grouping.loading
           : grouped && multi.scopedRemoteSource?.workspacesLoading === true,
-    lanesDenied:
-      grouped && (activeGate.kind === "denied" || multi.scopedRemoteSource?.read === "denied"),
+    lanesDenied: resolveBoardLanesDenied(grouped, activeGate, multi),
     lanesError:
       grouped && activeGate.kind === "blocked"
         ? { retry: activeGate.retry }
