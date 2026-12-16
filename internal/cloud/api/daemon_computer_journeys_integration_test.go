@@ -145,11 +145,16 @@ func TestDaemonComputerJourneys(t *testing.T) {
 			old,
 		)
 	})
+}
 
+// TestDaemonComputerLiveResourcePlacement runs serially because IT-091 samples real host CPU
+// utilization via /api/host/resources and fails when both local and remote samples read >= 95%
+// CPU, which concurrent multi-daemon -race tests can saturate on a 4-vCPU CI runner.
+func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
+	root := t.TempDir()
 	// IT-091. Rules 13 and 16, Safety Invariants 5, 11 and 16. Auto operates on
 	// the winning computer in the workspace that owns the project there.
 	t.Run("Should place a session using live resources and the matching repository", func(t *testing.T) {
-		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		host, _ := startSessionComputer(t, f, filepath.Join(root, "placement-host"), true)
 		id := linkSessionComputer(t, host)
