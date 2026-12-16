@@ -6240,12 +6240,18 @@ describe("SessionList breadth and Group by", () => {
       expect(screen.getByRole("menuitem", { name: "Archive project" })).toBeVisible();
     });
     await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("menuitem", { name: "Archive project" })).not.toBeInTheDocument()
+    );
 
     toggle.focus();
     await user.keyboard("{Shift>}{F10}{/Shift}");
     await user.click(await screen.findByRole("menuitem", { name: "Remove project" }));
     expect(await screen.findByRole("dialog", { name: "Remove Alpha?" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Remove Alpha?" })).not.toBeInTheDocument()
+    );
 
     // No project behind the User group: the click falls through and no project menu opens.
     expect(fireEvent.contextMenu(screen.getByTestId("session-sidebar-group-user"))).toBe(true);
@@ -6764,13 +6770,10 @@ describe("SessionList loading", () => {
       }
       if (url.includes("/labels") && method === "GET") {
         return jsonResp({
-          session_id: "root-1",
-          workspace_id: "ws-1",
-          profile_id: "default",
+          root_id: "root-1",
           revision: rootRev,
           catalog_revision: catalogRev,
           label_ids: rootLabelIds,
-          labels: catalogLabels.filter(l => rootLabelIds.includes(l.id)),
         });
       }
       if (url.includes("/labels") && method === "PATCH") {
@@ -6802,13 +6805,10 @@ describe("SessionList loading", () => {
         rootLabelIds = [...next];
         rootRev = `r${Number(rootRev.slice(1)) + 1}`;
         return jsonResp({
-          session_id: "root-1",
-          workspace_id: "ws-1",
-          profile_id: "default",
+          root_id: "root-1",
           revision: rootRev,
           catalog_revision: catalogRev,
           label_ids: rootLabelIds,
-          labels: catalogLabels.filter(l => rootLabelIds.includes(l.id)),
         });
       }
       return jsonResp({});
@@ -6924,6 +6924,10 @@ describe("SessionList loading", () => {
     ];
     let failRoot2Once = true;
     const patchedIds: string[] = [];
+    const rootStateById = new Map<string, { revision: string; labelIds: string[] }>([
+      ["root-1", { revision: "r1", labelIds: [] }],
+      ["root-2", { revision: "r1", labelIds: [] }],
+    ]);
 
     const jsonResp = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), {
@@ -6937,6 +6941,17 @@ describe("SessionList loading", () => {
       if (url.includes("/api/session-labels") && method === "GET") {
         return jsonResp({ revision: "c1", groups, labels: catalogLabels });
       }
+      if (url.includes("/labels") && method === "GET") {
+        const match = /\/sessions\/([^/]+)\/labels/.exec(url);
+        const sid = match?.[1] ?? "";
+        const state = rootStateById.get(sid) ?? { revision: "r1", labelIds: [] };
+        return jsonResp({
+          root_id: sid,
+          revision: state.revision,
+          catalog_revision: "c1",
+          label_ids: state.labelIds,
+        });
+      }
       if (url.includes("/labels") && method === "PATCH") {
         const match = /\/sessions\/([^/]+)\/labels/.exec(url);
         const sid = match?.[1] ?? "";
@@ -6945,14 +6960,12 @@ describe("SessionList loading", () => {
           failRoot2Once = false;
           return jsonResp({ code: "session_label_stale", error: "Stale revision" }, 409);
         }
+        rootStateById.set(sid, { revision: "r2", labelIds: ["l-urgent"] });
         return jsonResp({
-          session_id: sid,
-          workspace_id: "ws-1",
-          profile_id: "default",
+          root_id: sid,
           revision: "r2",
           catalog_revision: "c1",
           label_ids: ["l-urgent"],
-          labels: catalogLabels,
         });
       }
       return jsonResp({});

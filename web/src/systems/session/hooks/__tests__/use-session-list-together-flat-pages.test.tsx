@@ -2442,8 +2442,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
     });
 
-    // 2. Head 403 denies prof-b. A manual setQueryData write clears query.state.isError and
-    //    sets status=success in TanStack Query, but MUST NOT restore forbidden rows.
+    // 2. Head 403 denies prof-b. A manual setQueryData write is purged immediately by the
+    //    shared QueryClient gate (leaving status=error and data=undefined) and MUST NOT restore forbidden rows.
     profBHeadMode = "403";
     await act(async () => {
       await client.invalidateQueries();
@@ -2454,13 +2454,11 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
     });
 
-    const countBeforeManual2 = profBHeadQuery!.state.dataUpdateCount;
     act(() => {
       client.setQueryData(profBHeadQuery!.queryKey, identicalProfBPage1());
     });
-    expect(profBHeadQuery!.state.status).toBe("success");
-    expect(profBHeadQuery!.state.error).toBeNull();
-    expect(profBHeadQuery!.state.dataUpdateCount).toBe(countBeforeManual2 + 1);
+    expect(profBHeadQuery!.state.status).toBe("error");
+    expect(profBHeadQuery!.state.data).toBeUndefined();
     expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-none"]);
     expect(result.current.denied).toHaveLength(1);
     expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
@@ -2476,5 +2474,259 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
       expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-stable");
     });
+  });
+
+  it("Should keep page-2 403 and 503 gated across unmount/remount, second window, A->B->A filter toggle, manual setQueryData, and pending head refetch on the same QueryClient while preserving healthy profiles", async () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const profACat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "prof-a",
+      revision: "c1",
+      groupId: "ag-prio",
+      labels: [{ id: "al-urgent", name: "Urgent", position: 0 }],
+    });
+    const profBCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "prof-b",
+      revision: "c2",
+      groupId: "bg-prio",
+      labels: [
+        { id: "bl-urgent", name: "Urgent", position: 0 },
+        { id: "bl-high", name: "High", position: 1 },
+      ],
+    });
+    const labelSources = makeLabelSources([profACat, profBCat]);
+    const filterA: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const filterB: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "prof-b", id: "bl-urgent" }],
+    };
+
+    const profARow = makeSession({
+      id: "sess-a-healthy",
+      profile_name: "prof-a",
+      updated_at: "2026-12-10T10:00:00.000Z",
+      label_root_id: "sess-a-healthy",
+    });
+    const profBPage1 = (): SessionCatalogPageResponse => ({
+      sessions: [
+        makeSession({
+          id: "sess-b-p1",
+          profile_name: "prof-b",
+          updated_at: "2026-12-10T12:00:00.000Z",
+          label_root_id: "sess-b-p1",
+        }),
+      ],
+      label_catalog_revision: "c2",
+      page: { has_more: true, next_cursor: "cur-b-2", limit: 1, unit: "thread" },
+    });
+    const profBPage2 = makeSession({
+      id: "sess-b-p2",
+      profile_name: "prof-b",
+      updated_at: "2026-12-10T09:00:00.000Z",
+      label_root_id: "sess-b-p2",
+    });
+
+    let profBHeadCalls = 0;
+    let profBPage2Calls = 0;
+    let profBHeadMode: "ok" | "403" = "ok";
+    let profBPage2Mode: "403" | "503" | "ok" = "403";
+    let deferProfBHead = false;
+    let releaseProfBHead: (() => void) | null = null;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters): Promise<SessionCatalogPageResponse> => {
+        if (filters?.profile === "prof-a") {
+          return makeCatalogPage([profARow], { revision: "c1", unit: "thread" });
+        }
+        if (filters?.profile === "prof-b") {
+          if (filters.label?.includes("bl-urgent")) {
+            return makeCatalogPage(
+              [
+                makeSession({
+                  id: "sess-b-filter-b",
+                  profile_name: "prof-b",
+                  updated_at: "2026-12-10T11:00:00.000Z",
+                  label_root_id: "sess-b-filter-b",
+                }),
+              ],
+              { revision: "c2", unit: "thread" }
+            );
+          }
+          if (!filters.cursor) {
+            profBHeadCalls += 1;
+            if (deferProfBHead) {
+              await new Promise<void>(resolve => {
+                releaseProfBHead = resolve;
+              });
+            }
+            if (profBHeadMode === "403") {
+              throw new SessionApiError("Forbidden", 403, undefined, {
+                code: "session_label_forbidden",
+              });
+            }
+            return profBPage1();
+          }
+          profBPage2Calls += 1;
+          if (profBPage2Mode === "403") {
+            throw new SessionApiError("Forbidden", 403, undefined, {
+              code: "session_label_forbidden",
+            });
+          }
+          if (profBPage2Mode === "503") {
+            throw new SessionApiError("Unavailable", 503);
+          }
+          return makeCatalogPage([profBPage2], { revision: "c2", unit: "thread" });
+        }
+        throw new Error(`unexpected profile ${filters?.profile}`);
+      }
+    );
+
+    const profBSpecKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const client = createTestClient();
+    const useTogetherHook = (labelView: SessionLabelViewState) =>
+      useSessionListTogetherFlatPages({
+        sources: [local],
+        scope: { kind: "all" },
+        view: {
+          sort: "last_activity",
+          shelf: "active",
+          groupFilters: ACTIVE_GROUP_FILTERS,
+          labelView,
+          labelSources,
+        },
+      });
+
+    // 1. Page 1 succeeds (cached fresh within 5s staleTime); page 2 returns 403 -> gates prof-b.
+    const first = renderHook(({ labelView }) => useTogetherHook(labelView), {
+      initialProps: { labelView: filterA },
+      wrapper: wrap(client),
+    });
+    await waitFor(() => {
+      expect(first.result.current.rows.map(r => r.session.id)).toEqual(["sess-b-p1"]);
+      expect(first.result.current.nextToLoad?.nextCursor).toBe("cur-b-2");
+    });
+
+    const profBHeadKey = client
+      .getQueryCache()
+      .getAll()
+      .find(q => {
+        const key = q.queryKey;
+        const f = key[key.length - 2] as SessionListFilters | undefined;
+        return key[key.length - 1] === "first-page" && f?.profile === "prof-b";
+      })?.queryKey;
+    expect(profBHeadKey).toBeDefined();
+
+    act(() => first.result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(first.result.current.denied).toHaveLength(1);
+      expect(first.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+      expect([...first.result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    });
+    const headCallsAfterDeny = profBHeadCalls;
+    const page2CallsAfterDeny = profBPage2Calls;
+
+    // 2. Filter toggle A -> B -> A within <5s staleTime: returning to A MUST stay denied (0 stale rows, 0 auto fetches).
+    first.rerender({ labelView: filterB });
+    await waitFor(() => {
+      expect(first.result.current.rows.map(r => r.session.id)).toContain("sess-b-filter-b");
+    });
+    first.rerender({ labelView: filterA });
+    expect(first.result.current.denied).toHaveLength(1);
+    expect(first.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+    expect([...first.result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    expect(profBHeadCalls).toBe(headCallsAfterDeny);
+
+    // 3. Complete unmount -> manual setQueryData while unmounted -> immediate remount on SAME QueryClient (<5s):
+    //    prof-b MUST stay denied with 0 old rows and 0 automatic fetches, while prof-a stays healthy.
+    first.unmount();
+    act(() => {
+      client.setQueryData(profBHeadKey!, profBPage1());
+    });
+    const remounted = renderHook(() => useTogetherHook(filterA), { wrapper: wrap(client) });
+    expect(remounted.result.current.denied).toHaveLength(1);
+    expect(remounted.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+    expect([...remounted.result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    expect(profBHeadCalls).toBe(headCallsAfterDeny);
+
+    // 4. Second window mounted concurrently on the SAME QueryClient + pending authorized head refetch:
+    //    neither window leaks old rows while the head refetch is in flight; both recover cleanly on settlement.
+    const secondWindow = renderHook(() => useTogetherHook(filterA), { wrapper: wrap(client) });
+    expect(secondWindow.result.current.denied).toHaveLength(1);
+    expect(secondWindow.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+    expect(profBHeadCalls).toBe(headCallsAfterDeny);
+
+    deferProfBHead = true;
+    profBHeadMode = "ok";
+    profBPage2Mode = "ok";
+    let pendingInvalidate: Promise<void> | undefined;
+    act(() => {
+      pendingInvalidate = client.invalidateQueries({ queryKey: profBHeadKey! });
+    });
+    await waitFor(() => expect(releaseProfBHead).not.toBeNull());
+    // Still blocked in BOTH windows while head refetch is pending!
+    expect(remounted.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+    expect(secondWindow.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+
+    await act(async () => {
+      releaseProfBHead?.();
+      releaseProfBHead = null;
+      await pendingInvalidate;
+    });
+    await waitFor(() => {
+      expect(remounted.result.current.denied).toEqual([]);
+      expect(secondWindow.result.current.denied).toEqual([]);
+      expect(remounted.result.current.rows.map(r => r.session.id)).toEqual(["sess-b-p1"]);
+      expect(secondWindow.result.current.rows.map(r => r.session.id)).toEqual(["sess-b-p1"]);
+    });
+    expect(profBPage2Calls).toBe(page2CallsAfterDeny);
+
+    // 5. Continuation works again after genuine recovery.
+    act(() => remounted.result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(remounted.result.current.rows.map(r => r.session.id)).toEqual([
+        "sess-b-p1",
+        "sess-a-healthy",
+        "sess-b-p2",
+      ]);
+    });
+    remounted.unmount();
+    secondWindow.unmount();
+
+    // 6. Page-2 503 also persists across unmount/remount and second window without leaking stale rows,
+    //    and explicit Retry rebuilds from page 1 cleanly!
+    const client503 = createTestClient();
+    deferProfBHead = false;
+    profBPage2Mode = "503";
+    const first503 = renderHook(() => useTogetherHook(filterA), { wrapper: wrap(client503) });
+    await waitFor(() => {
+      expect(first503.result.current.rows.map(r => r.session.id)).toEqual(["sess-b-p1"]);
+      expect(first503.result.current.nextToLoad?.nextCursor).toBe("cur-b-2");
+    });
+    act(() => first503.result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(first503.result.current.failed).toHaveLength(1);
+      expect(first503.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+    });
+    const headCallsAfter503 = profBHeadCalls;
+    first503.unmount();
+
+    const remount503 = renderHook(() => useTogetherHook(filterA), { wrapper: wrap(client503) });
+    expect(remount503.result.current.failed).toHaveLength(1);
+    expect(remount503.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+    expect(profBHeadCalls).toBe(headCallsAfter503);
+
+    profBPage2Mode = "ok";
+    act(() => remount503.result.current.failed[0]!.retry());
+    await waitFor(() => {
+      expect(remount503.result.current.failed).toEqual([]);
+      expect(remount503.result.current.rows.map(r => r.session.id)).toEqual(["sess-b-p1"]);
+    });
+    remount503.unmount();
   });
 });

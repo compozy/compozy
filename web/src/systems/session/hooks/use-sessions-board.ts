@@ -125,6 +125,8 @@ export interface SessionsBoardView {
   /** Remote computers whose board read failed (Together mode strip only, `K6`). */
   failedComputers?: readonly ScopedComputerFailureItem[];
   hasRemoteComputers?: boolean;
+  /** True only under All computers + Together layout (false in This computer, Separate, or peer-scoped). */
+  together?: boolean;
   writableComputers?: ReadonlySet<ComputerId>;
   labelSources?: SessionLabelSourcesModel;
   labelReadContext?: SessionsBoardLabelReadContext;
@@ -459,6 +461,7 @@ export function useSessionsBoard({
     computerBySessionId: multi.computerBySessionId,
     failedComputers: multi.failedComputers,
     hasRemoteComputers: multi.hasRemoteComputers,
+    together: multi.together,
     writableComputers: multi.writableComputers,
     labelSources: multi.labelSources,
     labelReadContext: {

@@ -267,17 +267,14 @@ function openSessionCatalogStream(
     }
     if (payload && typeof payload === "object" && "labelCatalog" in payload) {
       // Profile-scoped label definition wake (`_spec.md` §Mutation and lifetime protocol):
-      // refresh the affected profile's catalog and session lists without touching transcripts.
+      // replace any in-flight catalog read so consecutive revisions never coalesce onto stale data.
       markLive();
       const profile = payload.profile_name?.trim();
-      void queryClient.invalidateQueries(
-        {
-          queryKey: profile
-            ? sessionKeys.labelCatalogForProfile(profile)
-            : sessionKeys.labelCatalogs(),
-        },
-        { cancelRefetch: false }
-      );
+      void queryClient.invalidateQueries({
+        queryKey: profile
+          ? sessionKeys.labelCatalogForProfile(profile)
+          : sessionKeys.labelCatalogs(),
+      });
       reconciler.wake(undefined, {
         workspace_id: "",
         profile_name: profile,

@@ -116,7 +116,8 @@ function makeSources(
   sources: SessionLabelSourceCatalog[],
   confirmedGroupInvalidation: SessionLabelSourcesModel["confirmedGroupInvalidation"] = () => ({
     invalid: false,
-  })
+  }),
+  retrySource?: SessionLabelSourcesModel["retrySource"]
 ): SessionLabelSourcesModel {
   return {
     sources,
@@ -127,6 +128,7 @@ function makeSources(
     isLoading: false,
     hasAnySupportedSource: sources.some(src => src.status === "ok" || src.status === "offline"),
     allUnsupported: false,
+    ...(retrySource ? { retrySource } : {}),
     confirmedGroupInvalidation,
   };
 }
@@ -270,7 +272,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
             },
             { label_id: null, total: 1 },
           ],
-          page: { has_more: true, limit: 1, total: 3, unit: "row", working: 1, needs_you: 1 },
+          page: { has_more: true, limit: 1, total: 3, unit: "thread", working: 1, needs_you: 1 },
         });
       }
       if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
@@ -331,30 +333,91 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
     );
     expect(calls.some(c => c.label_bucket === "ll-arch-old")).toBe(false);
 
-    // Every head and column read uses label_view="rows" and forwards subagents="exclude".
-    expect(calls.every(c => c.label_view === "rows" && c.subagents === "exclude")).toBe(true);
+    // Discovery heads use label_view="threads" (root unit), open columns use label_view="rows", and all forward subagents="exclude".
+    const headCalls = calls.filter(c => c.limit === 1 && !c.board_column);
+    const columnCalls = calls.filter(c => Boolean(c.board_column));
+    expect(headCalls.length).toBeGreaterThan(0);
+    expect(columnCalls.length).toBeGreaterThan(0);
+    expect(headCalls.every(c => c.label_view === "threads" && c.subagents === "exclude")).toBe(
+      true
+    );
+    expect(columnCalls.every(c => c.label_view === "rows" && c.subagents === "exclude")).toBe(true);
   });
 
-  it("Should honor independent hideChildren=false by forwarding row filters without subagents exclude and summing exact 5-column row totals", async () => {
-    const calls: SessionListFilters[] = [];
+  it("Should keep stable root-unit lane header counts across fold/reopen and no-axis peers while Status column headers show per-card counts", async () => {
+    const localCat = makeLocalCatalog();
+    const remoteNoAxisCat: SessionLabelSourceCatalog = {
+      computerId: REMOTE_ID,
+      computerName: "Omarchy",
+      profileId: "default",
+      profileName: "Default",
+      revision: "r1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const sources = makeSources([localCat, remoteNoAxisCat]);
+
+    const calls: Array<{ cid: string; req: SessionListFilters }> = [];
     const rootWorking = makeCard("sess-root-1", "High Root", "working");
     const childDone = makeCard("sess-child-1", "High Child", "done", {
       label_root_id: "sess-root-1",
       tree_parent_session_id: "sess-root-1",
     });
+    const localNoneRoot = makeCard("sess-loc-none", "Local Unlabeled Root", "needs_you");
+    const remoteNoneRoot = makeCard("sess-rem-root", "Remote No-Axis Root", "working", {
+      computerId: REMOTE_ID,
+    });
+    const remoteNoneChild = makeCard("sess-rem-child", "Remote No-Axis Child", "done", {
+      computerId: REMOTE_ID,
+      label_root_id: "sess-rem-root",
+      tree_parent_session_id: "sess-rem-root",
+    });
 
-    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
       const req = (filters ?? {}) as SessionListFilters;
-      calls.push(req);
+      const computerId = cid ?? LOCAL_COMPUTER_ID;
+      calls.push({ cid: computerId, req });
+      if (computerId === REMOTE_ID) {
+        if (req.limit === 1 && !req.board_column) {
+          // Real Go server returns 1 root thread on label_view="threads" vs 2 rows on label_view="rows".
+          const isThreads = req.label_view === "threads";
+          return pageResponse([remoteNoneRoot], {
+            label_catalog_revision: "r1",
+            label_buckets: undefined,
+            page: {
+              has_more: false,
+              limit: 1,
+              total: isThreads ? 1 : 2,
+              unit: isThreads ? "thread" : "row",
+              working: 1,
+              needs_you: 0,
+            },
+          });
+        }
+        if (req.board_column?.[0] === "working") {
+          return pageResponse([remoteNoneRoot], {
+            label_catalog_revision: "r1",
+            label_buckets: undefined,
+          });
+        }
+        if (req.board_column?.[0] === "done") {
+          return pageResponse([remoteNoneChild], {
+            label_catalog_revision: "r1",
+            label_buckets: undefined,
+          });
+        }
+        return pageResponse([], { label_catalog_revision: "r1", label_buckets: undefined });
+      }
       if (req.limit === 1 && !req.board_column) {
         return pageResponse([rootWorking], {
           label_buckets: [
             { label_id: "ll-urgent", total: 0 },
             { label_id: "ll-high", total: 1 },
             { label_id: "ll-normal", total: 0 },
-            { label_id: null, total: 0 },
+            { label_id: null, total: 1 },
           ],
-          page: { has_more: false, limit: 1, total: 1, unit: "row", working: 1, needs_you: 0 },
+          page: { has_more: false, limit: 1, total: 2, unit: "thread", working: 1, needs_you: 1 },
         });
       }
       if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
@@ -363,27 +426,93 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
       if (req.label_bucket === "ll-high" && req.board_column?.[0] === "done") {
         return pageResponse([childDone]);
       }
+      if (req.label_bucket === "none" && req.board_column?.[0] === "needs_you") {
+        return pageResponse([localNoneRoot]);
+      }
       return pageResponse([]);
     });
 
-    renderStatusLanes({
-      board: {
-        labelReadContext: {
-          baseFilters: { exclude_instance_main: true },
-          matchedWorkspaceIdsByComputer: new Map(),
-          sort: "last_activity",
-        },
-      },
-    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderWithFolds = (folds: Record<string, boolean>) => (
+      <QueryClientProvider client={client}>
+        <SessionsBoard
+          board={makeBoardModel({
+            hasRemoteComputers: true,
+            writableComputers: new Set([LOCAL_COMPUTER_ID, REMOTE_ID]),
+            labelSources: sources,
+            labelReadContext: {
+              baseFilters: { exclude_instance_main: true },
+              matchedWorkspaceIdsByComputer: new Map(),
+              sort: "last_activity",
+            },
+          })}
+          labelBoard={{
+            scope: { kind: "all" },
+            lens: { profile: "default" },
+            labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: GROUP_REF, folds },
+            labelSources: sources,
+            onLabelViewChange: vi.fn(),
+            onToggleFold: vi.fn(),
+          }}
+          onOpen={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderWithFolds({}));
 
     const highLane = await screen.findByTestId("sessions-board-label-lane-ll-high");
+    const noneLane = await screen.findByTestId("sessions-board-label-lane-none");
     await within(highLane).findByTestId("session-board-card-sess-root-1");
     await within(highLane).findByTestId("session-board-card-sess-child-1");
-    // Lane count sums exact 5-column row totals (1 working root + 1 done child = 2).
-    await waitFor(() =>
-      expect(screen.getByTestId("sessions-board-label-lane-ll-high-count")).toHaveTextContent("2")
+    await within(noneLane).findByTestId("session-board-card-sess-loc-none");
+    await within(noneLane).findByTestId("session-board-card-sess-rem-root");
+    await within(noneLane).findByTestId("session-board-card-sess-rem-child");
+
+    // Open state: lane headers show stable root counts (High=1, No Priority=2: 1 local + 1 peer root),
+    // while per-card counts stay in the Status column headers (Working=1, Done=1).
+    expect(screen.getByTestId("sessions-board-label-lane-ll-high-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("sessions-board-label-lane-ll-high-header")).toHaveAttribute(
+      "aria-label",
+      "High · This computer, 1"
     );
-    expect(calls.every(c => c.subagents === undefined && c.label_view === "rows")).toBe(true);
+    expect(
+      within(highLane).getByTestId("sessions-board-label-lane-ll-high-column-working")
+    ).toHaveAttribute("aria-label", "High, Working, 1 session");
+    expect(
+      within(highLane).getByTestId("sessions-board-label-lane-ll-high-column-done")
+    ).toHaveAttribute("aria-label", "High, Done, 1 session");
+    expect(screen.getByTestId("sessions-board-label-lane-none-count")).toHaveTextContent("2");
+    expect(
+      within(noneLane).getByTestId("sessions-board-label-lane-none-column-working")
+    ).toHaveAttribute("aria-label", "No Priority, Working, 1 session");
+    expect(
+      within(noneLane).getByTestId("sessions-board-label-lane-none-column-done")
+    ).toHaveAttribute("aria-label", "No Priority, Done, 1 session");
+
+    // Fold both lanes -> header counts stay identical (1 and 2, zero jump!).
+    const highFoldKey = sessionLabelFoldKey("board-lane", GROUP_REF, "ll-high");
+    const noneFoldKey = sessionLabelFoldKey("board-lane", GROUP_REF, null);
+    rerender(renderWithFolds({ [highFoldKey]: true, [noneFoldKey]: true }));
+    expect(screen.getByTestId("sessions-board-label-lane-ll-high-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("sessions-board-label-lane-none-count")).toHaveTextContent("2");
+
+    // Reopen both lanes -> header counts remain 1 and 2, and per-card Status columns stay 1+1.
+    rerender(renderWithFolds({}));
+    await within(highLane).findByTestId("session-board-card-sess-child-1");
+    expect(screen.getByTestId("sessions-board-label-lane-ll-high-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("sessions-board-label-lane-none-count")).toHaveTextContent("2");
+
+    // Verify wire contract: head queries (incl. no-axis peer) used label_view="threads", columns used "rows".
+    const headCalls = calls.filter(c => c.req.limit === 1 && !c.req.board_column);
+    const colCalls = calls.filter(c => Boolean(c.req.board_column));
+    expect(headCalls.some(c => c.cid === REMOTE_ID && c.req.label_view === "threads")).toBe(true);
+    expect(
+      headCalls.every(c => c.req.subagents === undefined && c.req.label_view === "threads")
+    ).toBe(true);
+    expect(colCalls.every(c => c.req.subagents === undefined && c.req.label_view === "rows")).toBe(
+      true
+    );
   });
 
   it("Should suspend Status swimlanes when Columns selects a Single label group and restore them on return to Status", async () => {
@@ -503,7 +632,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
           return pageResponse([remoteNone], {
             label_catalog_revision: "r1",
             label_buckets: undefined,
-            page: { has_more: false, limit: 1, total: 1, unit: "row", working: 0, needs_you: 0 },
+            page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         if (req.board_column?.[0] === "in_review") {
@@ -522,7 +651,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
             { label_id: "ll-normal", total: 0 },
             { label_id: null, total: 0 },
           ],
-          page: { has_more: false, limit: 1, total: 1, unit: "row", working: 1, needs_you: 0 },
+          page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 1, needs_you: 0 },
         });
       }
       if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
@@ -559,7 +688,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
           return pageResponse([highWorking], {
             // Incomplete: missing ll-normal and explicit null bucket.
             label_buckets: [{ label_id: "ll-high", total: 1 }],
-            page: { has_more: false, limit: 1, total: 1, unit: "row", working: 1, needs_you: 0 },
+            page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 1, needs_you: 0 },
           });
         }
         return pageResponse([highWorking], {
@@ -569,7 +698,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
             { label_id: "ll-normal", total: 0 },
             { label_id: null, total: 0 },
           ],
-          page: { has_more: false, limit: 1, total: 1, unit: "row", working: 1, needs_you: 0 },
+          page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 1, needs_you: 0 },
         });
       }
       if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
@@ -768,7 +897,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
           return pageResponse([cNone], {
             label_catalog_revision: "cc1",
             label_buckets: undefined,
-            page: { has_more: false, limit: 1, total: 1, unit: "row", working: 0, needs_you: 1 },
+            page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 0, needs_you: 1 },
           });
         }
         return pageResponse([aHigh], {
@@ -779,7 +908,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
             { label_id: "ll-normal", total: 0 },
             { label_id: null, total: 1 },
           ],
-          page: { has_more: false, limit: 1, total: 2, unit: "row", working: 1, needs_you: 1 },
+          page: { has_more: false, limit: 1, total: 2, unit: "thread", working: 1, needs_you: 1 },
         });
       }
 
@@ -986,7 +1115,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
               { label_id: "ll-normal", total: 0 },
               { label_id: null, total: 1 },
             ],
-            page: { has_more: false, limit: 1, total: 2, unit: "row", working: 1, needs_you: 1 },
+            page: { has_more: false, limit: 1, total: 2, unit: "thread", working: 1, needs_you: 1 },
           });
         }
         return pageResponse([bHigh1], {
@@ -997,7 +1126,7 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
             { label_id: "ll-normal", total: 0 },
             { label_id: null, total: 0 },
           ],
-          page: { has_more: false, limit: 1, total: 2, unit: "row", working: 2, needs_you: 0 },
+          page: { has_more: false, limit: 1, total: 2, unit: "thread", working: 2, needs_you: 0 },
         });
       }
 
@@ -1140,5 +1269,378 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
     await user.click(within(highLane).getByRole("button", { name: /Load more/i }));
     await within(highLane).findByTestId("session-board-card-sess-b-h2");
     expect(bPage2Requests).toBe(2);
+  });
+
+  it("Should surface catalog definitions 503/403/unsupported failures before session reads, keep healthy sibling visible with partial markers, and offer Retry only for 503", async () => {
+    const user = userEvent.setup();
+    const retrySource = vi.fn();
+    const profA = makeLocalCatalog({
+      profileId: "prof-a",
+      profileName: "Prof A",
+      revision: "ca1",
+    });
+    const profBError: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-b",
+      profileName: "Prof B",
+      revision: "",
+      status: "error",
+      error: "503 catalog outage",
+      groups: [],
+      labels: [],
+    };
+    const profCForbidden: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-c",
+      profileName: "Prof C",
+      revision: "",
+      status: "forbidden",
+      error: "403 denied",
+      groups: [],
+      labels: [],
+    };
+    const profDUnsupported: SessionLabelSourceCatalog = {
+      computerId: REMOTE_ID,
+      computerName: "LegacyBox",
+      profileId: "default",
+      profileName: "Default",
+      revision: "",
+      status: "unsupported",
+      groups: [],
+      labels: [],
+    };
+    const sources = makeSources(
+      [profA, profBError, profCForbidden, profDUnsupported],
+      undefined,
+      retrySource
+    );
+    const groupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "prof-a",
+      id: "lg-prio",
+    };
+
+    const aHigh = makeCard("sess-cat-a", "Prof A Healthy High", "working", {
+      profile_name: "prof-a",
+    });
+    const sessionCalls: SessionListFilters[] = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      sessionCalls.push(req);
+      if (req.limit === 1 && !req.board_column) {
+        return pageResponse([aHigh], {
+          label_catalog_revision: "ca1",
+          label_buckets: [
+            { label_id: "ll-urgent", total: 0 },
+            { label_id: "ll-high", total: 1 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 1, needs_you: 0 },
+        });
+      }
+      if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
+        return pageResponse([aHigh], { label_catalog_revision: "ca1" });
+      }
+      return pageResponse([], { label_catalog_revision: "ca1" });
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderAll = (
+      currentSources: SessionLabelSourcesModel,
+      folds: Record<string, boolean> = {}
+    ) => (
+      <QueryClientProvider client={client}>
+        <SessionsBoard
+          board={makeBoardModel({
+            hasRemoteComputers: true,
+            writableComputers: new Set([LOCAL_COMPUTER_ID]),
+            labelSources: currentSources,
+          })}
+          labelBoard={{
+            scope: { kind: "all" },
+            lens: { all_profiles: true },
+            labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: groupRef, folds },
+            labelSources: currentSources,
+            onLabelViewChange: vi.fn(),
+            onToggleFold: vi.fn(),
+          }}
+          onOpen={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderAll(sources));
+
+    // 1. Healthy Prof A renders; ZERO session requests issued for catalog-failed Prof B or catalog-denied Prof C.
+    const highLane = await screen.findByTestId("sessions-board-label-lane-ll-high");
+    await within(highLane).findByTestId("session-board-card-sess-cat-a");
+    expect(sessionCalls.some(c => c.profile === "prof-b" || c.profile === "prof-c")).toBe(false);
+
+    // Distinct catalog 503 alert (with Retry), 403 denial (no Retry), unsupported notice (no Retry), plus partial uncounted notice & lane aria-label.
+    const catError = screen.getByTestId("board-label-lanes-catalog-error");
+    expect(catError).toHaveTextContent(/definitions.*Prof B/i);
+    expect(screen.queryByTestId("board-label-lanes-error")).not.toBeInTheDocument();
+    const denied = screen.getByTestId("board-label-lanes-denied");
+    expect(denied).toHaveTextContent(/definitions.*Prof C/i);
+    expect(within(denied).queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
+    const unsupported = screen.getByTestId("board-label-lanes-unsupported");
+    expect(unsupported).toHaveTextContent(/LegacyBox/i);
+    expect(within(unsupported).queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId("board-label-lanes-uncounted")).toHaveTextContent(/Prof B/i);
+    expect(screen.getByTestId("board-label-lanes-uncounted")).toHaveTextContent(/Prof C/i);
+    expect(screen.getByTestId("board-label-lanes-uncounted")).toHaveTextContent(/LegacyBox/i);
+    expect(screen.getByTestId("sessions-board-label-lane-ll-high-header")).toHaveAttribute(
+      "aria-label",
+      "High · This computer, 1 (partial)"
+    );
+
+    // Clicking catalog Retry retries ONLY Prof B's catalog definitions, never Prof C or healthy session heads.
+    const callsBeforeRetry = sessionCalls.length;
+    await user.click(screen.getByTestId("board-label-lanes-catalog-retry"));
+    expect(retrySource).toHaveBeenCalledTimes(1);
+    expect(retrySource).toHaveBeenCalledWith(sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"));
+    expect(sessionCalls.length).toBe(callsBeforeRetry);
+
+    // 2. Partial 403-only catalog failure (Prof A ok, Prof C 403): NO Retry button anywhere, Prof A stays visible.
+    const partialForbiddenSources = makeSources([profA, profCForbidden], undefined, retrySource);
+    rerender(renderAll(partialForbiddenSources));
+    expect(screen.queryByTestId("board-label-lanes-catalog-error")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("board-label-lanes-catalog-retry")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("board-label-lanes-retry")).not.toBeInTheDocument();
+    expect(screen.getByTestId("board-label-lanes-denied")).toHaveTextContent(/Prof C/i);
+    expect(screen.getByTestId("sessions-board-label-lane-ll-high-header")).toHaveAttribute(
+      "aria-label",
+      "High · This computer, 1 (partial)"
+    );
+
+    // 3. All owner catalogs failed (503) before any session reads: NO "No matching sessions", offers catalog Retry.
+    sessionCalls.length = 0;
+    retrySource.mockClear();
+    const allErrorSources = makeSources([profBError], undefined, retrySource);
+    rerender(renderAll(allErrorSources));
+    expect(screen.queryByTestId("sessions-board-lanes-empty")).not.toBeInTheDocument();
+    expect(screen.getByTestId("board-label-lanes-catalog-error")).toHaveTextContent(/Prof B/i);
+    await user.click(screen.getByTestId("board-label-lanes-catalog-retry"));
+    expect(retrySource).toHaveBeenCalledWith(sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"));
+    expect(sessionCalls).toEqual([]);
+
+    // 4. All owner catalogs denied (403) before any session reads: NO "No matching sessions" and NO Retry.
+    const allDeniedSources = makeSources([profCForbidden], undefined, retrySource);
+    rerender(renderAll(allDeniedSources));
+    expect(screen.queryByTestId("sessions-board-lanes-empty")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("board-label-lanes-catalog-retry")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("board-label-lanes-retry")).not.toBeInTheDocument();
+    expect(screen.getByTestId("board-label-lanes-denied")).toHaveTextContent(/Prof C/i);
+    expect(sessionCalls).toEqual([]);
+
+    // 5. All owner catalogs unsupported before any session reads: NO "No matching sessions" and NO Retry.
+    const allUnsupportedSources = makeSources([profDUnsupported], undefined, retrySource);
+    rerender(renderAll(allUnsupportedSources));
+    expect(screen.queryByTestId("sessions-board-lanes-empty")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("board-label-lanes-catalog-retry")).not.toBeInTheDocument();
+    expect(screen.getByTestId("board-label-lanes-unsupported")).toHaveTextContent(/LegacyBox/i);
+    expect(sessionCalls).toEqual([]);
+  });
+
+  it("Should preserve cached offline peer cards as partial read-only in Together Status label swimlanes, drop them on 403 denial, and reconnect without duplicates", async () => {
+    const localCat = makeLocalCatalog({ revision: "lc1" });
+    const remoteOnlineCat = makeLocalCatalog({
+      computerId: REMOTE_ID,
+      computerName: "Omarchy",
+      profileId: "default",
+      profileName: "Default",
+      revision: "rc1",
+      status: "ok",
+    });
+    const remoteOfflineCat: SessionLabelSourceCatalog = {
+      ...remoteOnlineCat,
+      status: "offline",
+    };
+    const remoteDeniedCat: SessionLabelSourceCatalog = {
+      ...remoteOnlineCat,
+      revision: "",
+      status: "forbidden",
+      groups: [],
+      labels: [],
+    };
+
+    const localHigh = makeCard("sess-tog-loc-h1", "Local Online High", "working", {
+      updated_at: "2026-12-15T12:00:00Z",
+      session_labels: [localCat.labels[1]!],
+    });
+    const remoteHigh = makeCard("sess-tog-rem-h1", "Remote Cached High", "working", {
+      updated_at: "2026-12-15T11:00:00Z",
+      session_labels: [remoteOnlineCat.labels[1]!],
+    });
+    const remoteUrgent = makeCard("sess-tog-rem-u1", "Remote Cached Urgent", "working", {
+      updated_at: "2026-12-15T11:30:00Z",
+      session_labels: [remoteOnlineCat.labels[0]!],
+    });
+
+    const remoteCalls: SessionListFilters[] = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      const req = (filters ?? {}) as SessionListFilters;
+      const isRemote = cid === REMOTE_ID;
+      if (isRemote) {
+        remoteCalls.push(req);
+        if (req.limit === 1 && !req.board_column) {
+          return pageResponse([remoteHigh], {
+            label_catalog_revision: "rc1",
+            label_buckets: [
+              { label_id: "ll-urgent", total: 1 },
+              { label_id: "ll-high", total: 1 },
+              { label_id: "ll-normal", total: 0 },
+              { label_id: null, total: 0 },
+            ],
+            page: { has_more: false, limit: 1, total: 2, unit: "thread", working: 2, needs_you: 0 },
+          });
+        }
+        if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
+          return pageResponse([remoteHigh], {
+            label_catalog_revision: "rc1",
+            page: {
+              has_more: true,
+              next_cursor: "cur-rem-high-2",
+              limit: 50,
+              total: 2,
+              unit: "row",
+              working: 2,
+              needs_you: 0,
+            },
+          });
+        }
+        if (req.label_bucket === "ll-urgent" && req.board_column?.[0] === "working") {
+          return pageResponse([remoteUrgent], {
+            label_catalog_revision: "rc1",
+          });
+        }
+        return pageResponse([], { label_catalog_revision: "rc1" });
+      }
+      if (req.limit === 1 && !req.board_column) {
+        return pageResponse([localHigh], {
+          label_catalog_revision: "lc1",
+          label_buckets: [
+            { label_id: "ll-urgent", total: 0 },
+            { label_id: "ll-high", total: 1 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 1, needs_you: 0 },
+        });
+      }
+      if (req.label_bucket === "ll-high" && req.board_column?.[0] === "working") {
+        return pageResponse([localHigh], { label_catalog_revision: "lc1" });
+      }
+      return pageResponse([], { label_catalog_revision: "lc1" });
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Seed the exact production label catalog query key so offline cache verification resolves rc1.
+    client.setQueryData(sessionKeys.forComputer(REMOTE_ID).labelCatalog("default", false), {
+      revision: remoteOnlineCat.revision,
+      groups: remoteOnlineCat.groups,
+      labels: remoteOnlineCat.labels,
+    });
+
+    const renderWithSources = (
+      currentSources: SessionLabelSourcesModel,
+      writable: ComputerId[]
+    ) => (
+      <QueryClientProvider client={client}>
+        <SessionsBoard
+          board={makeBoardModel({
+            hasRemoteComputers: true,
+            writableComputers: new Set(writable),
+            labelSources: currentSources,
+          })}
+          labelBoard={{
+            scope: { kind: "all" },
+            lens: { profile: "default" },
+            labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: GROUP_REF },
+            labelSources: currentSources,
+            onLabelViewChange: vi.fn(),
+            onToggleFold: vi.fn(),
+          }}
+          onOpen={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    const onlineSources = makeSources([localCat, remoteOnlineCat]);
+    const { rerender } = render(renderWithSources(onlineSources, [LOCAL_COMPUTER_ID, REMOTE_ID]));
+
+    // 1. Both computers online: High has both cards (count=2, Load more from remote cursor), Urgent has remote card (count=1).
+    const highLane = await screen.findByTestId("sessions-board-label-lane-high");
+    const urgentLane = await screen.findByTestId("sessions-board-label-lane-urgent");
+    await within(highLane).findByTestId("session-board-card-sess-tog-loc-h1");
+    await within(highLane).findByTestId("session-board-card-sess-tog-rem-h1");
+    await within(urgentLane).findByTestId("session-board-card-sess-tog-rem-u1");
+    expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("2");
+    expect(screen.getByTestId("sessions-board-label-lane-urgent-count")).toHaveTextContent("1");
+    expect(within(highLane).getByRole("button", { name: /Load more/i })).toBeInTheDocument();
+
+    // 2. Peer goes offline while local stays online: cached remote cards STAY visible, read-only,
+    //    excluded from live totals (High drops 2 -> 1 partial, Urgent hides count) & cursors (no Load more),
+    //    offline notice renders, and ZERO new network calls hit the offline peer!
+    const remoteCallsBeforeOffline = remoteCalls.length;
+    const mixedOfflineSources = makeSources([localCat, remoteOfflineCat]);
+    rerender(renderWithSources(mixedOfflineSources, [LOCAL_COMPUTER_ID]));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-lanes-offline")).toHaveTextContent(/Omarchy/i);
+      expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("1");
+      expect(screen.getByTestId("sessions-board-label-lane-high-header")).toHaveAttribute(
+        "aria-label",
+        "High, 1 (partial)"
+      );
+    });
+    expect(within(highLane).getByTestId("session-board-card-sess-tog-loc-h1")).toBeInTheDocument();
+    const cachedRemoteHighCard = within(highLane).getByTestId("session-board-card-sess-tog-rem-h1");
+    expect(cachedRemoteHighCard).toHaveAttribute("data-computer-offline", "true");
+    expect(within(highLane).queryByRole("button", { name: /Load more/i })).not.toBeInTheDocument();
+    // Working column count drops 3 -> 1 (offline peer excluded from live column total too).
+    expect(
+      within(highLane).getByTestId("sessions-board-label-lane-high-column-count-working")
+    ).toHaveTextContent("1");
+    // Offline-only Urgent lane stays visible in catalog order from cache without fabricating a live count.
+    const urgentOfflineLane = screen.getByTestId("sessions-board-label-lane-urgent");
+    expect(urgentOfflineLane).toBeInTheDocument();
+    expect(screen.queryByTestId("sessions-board-label-lane-urgent-count")).not.toBeInTheDocument();
+    expect(
+      within(urgentOfflineLane).getByTestId("session-board-card-sess-tog-rem-u1")
+    ).toHaveAttribute("data-computer-offline", "true");
+    expect(remoteCalls.length).toBe(remoteCallsBeforeOffline);
+
+    // 3. Peer transitions to 403 denied: cached remote cards are immediately removed, no Retry.
+    const mixedDeniedSources = makeSources([localCat, remoteDeniedCat]);
+    rerender(renderWithSources(mixedDeniedSources, [LOCAL_COMPUTER_ID]));
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-lanes-denied")).toHaveTextContent(/Omarchy/i);
+      expect(
+        within(highLane).queryByTestId("session-board-card-sess-tog-rem-h1")
+      ).not.toBeInTheDocument();
+      expect(screen.queryByTestId("sessions-board-label-lane-urgent")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("board-label-lanes-catalog-retry")).not.toBeInTheDocument();
+
+    // 4. Peer reconnects (ok): both cards return cleanly with restored totals and ZERO duplicate cards!
+    rerender(renderWithSources(onlineSources, [LOCAL_COMPUTER_ID, REMOTE_ID]));
+    await waitFor(() => {
+      expect(screen.queryByTestId("board-label-lanes-offline")).not.toBeInTheDocument();
+      expect(screen.getByTestId("sessions-board-label-lane-high-count")).toHaveTextContent("2");
+      expect(screen.getByTestId("sessions-board-label-lane-high-header")).toHaveAttribute(
+        "aria-label",
+        "High, 2"
+      );
+      expect(screen.getByTestId("sessions-board-label-lane-urgent-count")).toHaveTextContent("1");
+    });
+    expect(within(highLane).getAllByTestId("session-board-card-sess-tog-loc-h1")).toHaveLength(1);
+    expect(within(highLane).getAllByTestId("session-board-card-sess-tog-rem-h1")).toHaveLength(1);
+    expect(screen.getAllByTestId("session-board-card-sess-tog-rem-u1")).toHaveLength(1);
   });
 });

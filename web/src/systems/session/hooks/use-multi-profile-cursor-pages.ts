@@ -1,26 +1,20 @@
-import { hashKey, QueryClientContext, useQueries } from "@tanstack/react-query";
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { QueryClientContext, useQueries } from "@tanstack/react-query";
+import { useContext, useEffect, useRef, useState } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
-import { SessionApiError } from "../adapters/session-api-errors";
-import { SessionLabelApiError } from "../adapters/session-labels-api";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import {
+  isLabeledCatalogDeniedError,
+  LABELED_CATALOG_GATED_QUERY_OPTIONS,
+  labeledCatalogPageHeadHash,
+  type LabeledCatalogGateEntry,
+} from "../lib/session-labeled-catalog-gate";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 
 export function isDeniedLabelQueryError(error: unknown): boolean {
-  if (error instanceof SessionApiError) {
-    return error.status === 403 || error.code === "session_label_forbidden";
-  }
-  if (error instanceof SessionLabelApiError) {
-    return error.status === 403 || error.labelCode === "session_label_forbidden";
-  }
-  if (typeof error === "object" && error !== null) {
-    const status = "status" in error ? (error as { status?: unknown }).status : undefined;
-    const code = "code" in error ? (error as { code?: unknown }).code : undefined;
-    return status === 403 || code === "session_label_forbidden";
-  }
-  return false;
+  return isLabeledCatalogDeniedError(error);
 }
 
 export interface MultiProfileCursorSpec {
@@ -105,18 +99,42 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
   }
   const activeFailed = failedState.sig === signature ? failedState.bySource : {};
 
+  const gateStore = useLabeledCatalogGateStore(queryClient, true);
+  const headGateBySpec = new Map<
+    string,
+    { headHash: string; entry: LabeledCatalogGateEntry | null }
+  >();
+  for (const spec of specs) {
+    const headHash = labeledCatalogPageHeadHash(spec.filters, computerId);
+    if (headHash) {
+      headGateBySpec.set(spec.sk, { headHash, entry: gateStore?.get(headHash) ?? null });
+    }
+  }
+
   const slotDefs = specs.flatMap(spec => {
-    const extraCursors = activeCursors[spec.sk] ?? [];
+    const gateEntry = headGateBySpec.get(spec.sk)?.entry ?? null;
+    const extraCursors = gateEntry !== null ? [] : (activeCursors[spec.sk] ?? []);
     return [
-      { spec, cursor: undefined as string | undefined },
-      ...extraCursors.map(cursor => ({ spec, cursor })),
+      { spec, cursor: undefined as string | undefined, gateEntry },
+      ...extraCursors.map(cursor => ({
+        spec,
+        cursor,
+        gateEntry: null as LabeledCatalogGateEntry | null,
+      })),
     ];
   });
 
   const queries = useQueries({
     queries: slotDefs.map(slot => ({
       ...sessionCatalogPageQueryOptions(slot.spec.filters, slot.cursor, computerId),
-      enabled,
+      ...(slot.gateEntry !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
+      enabled: !enabled
+        ? false
+        : slot.gateEntry === null
+          ? true
+          : slot.gateEntry.kind === "denied"
+            ? (query: { state: { isInvalidated: boolean } }) => query.state.isInvalidated
+            : false,
     })),
   });
 
@@ -141,10 +159,40 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
     const sourceQueries = queryBySource.get(spec.sk) ?? [];
     const firstQ = sourceQueries[0];
     const lastQ = sourceQueries.at(-1);
+    const gateInfo = headGateBySpec.get(spec.sk);
+    const storedGate = gateInfo?.entry ?? null;
     const erroredQueries = enabled ? sourceQueries.filter(q => q.isError) : [];
     const hasLiveError = erroredQueries.length > 0;
     const liveDenied = erroredQueries.some(q => isDeniedLabelQueryError(q.error));
     const liveFromContinuation = sourceQueries.length > 1 && erroredQueries.some(q => q !== firstQ);
+
+    if (storedGate !== null) {
+      if ((activeCursors[spec.sk]?.length ?? 0) > 0) {
+        cursorsToPrune.push(spec.sk);
+      }
+      const denied = storedGate.kind === "denied";
+      const retrying = storedGate.retrying;
+      const retryable = !denied && !retrying;
+      const fromContinuation = !storedGate.fromHead;
+      const entryLoading = enabled && retrying;
+      if (entryLoading) loading = true;
+      hasAnyFailure = true;
+      if (retryable) {
+        retryableFailed = true;
+        if (fromContinuation) loadMoreFailed = true;
+      }
+      entries.push({
+        spec,
+        status: "unavailable",
+        denied,
+        retryable,
+        loading: entryLoading,
+        loadingMore: false,
+        pages: [],
+        nextCursor: undefined,
+      });
+      continue;
+    }
 
     const recorded = activeFailed[spec.sk];
     if (hasLiveError) {
@@ -152,7 +200,8 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
         cursorsToPrune.push(spec.sk);
       }
       const nextKind = liveDenied || recorded?.kind === "denied" ? "denied" : "error";
-      if (!recorded || (!recorded.retrying && recorded.kind !== nextKind)) {
+      const gateOwned = gateInfo !== undefined && (liveDenied || liveFromContinuation);
+      if (!gateOwned && (!recorded || (!recorded.retrying && recorded.kind !== nextKind))) {
         nextFailedUpdates[spec.sk] = {
           kind: nextKind,
           fromContinuation: recorded?.fromContinuation || liveFromContinuation,
@@ -170,7 +219,8 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
     const retryable = unavailable && !denied && !retrying;
     const fromContinuation = effectiveFailure?.fromContinuation === true || liveFromContinuation;
 
-    const entryLoading = (firstQ?.isLoading === true && !unavailable) || retrying;
+    const entryLoading =
+      (enabled && firstQ?.isLoading === true && !unavailable) || (enabled && retrying);
     const entryLoadingMore = !unavailable && sourceQueries.length > 1 && lastQ?.isFetching === true;
     if (entryLoading) loading = true;
     if (entryLoadingMore) loadingMore = true;
@@ -229,85 +279,6 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
     });
   }
 
-  // Observe genuine non-manual network completions (`action.manual !== true`) for denied (403)
-  // head queries so same-revision reauthorization (including byte-identical page-1 payloads)
-  // restores page 1 only and re-enables continuation, while keeping explicit Retry required for
-  // retryable 503 errors and ignoring manual `setQueryData` writes.
-  const deniedHeadsByHash = new Map<string, Array<{ sk: string; filters: SessionListFilters }>>();
-  if (queryClient && enabled) {
-    for (const spec of specs) {
-      const effectiveFailure = nextFailedUpdates[spec.sk] ?? activeFailed[spec.sk];
-      if (effectiveFailure?.kind !== "denied") continue;
-      const headHash = hashKey(
-        sessionCatalogPageQueryOptions(spec.filters, undefined, computerId).queryKey
-      );
-      const list = deniedHeadsByHash.get(headHash);
-      if (list) list.push({ sk: spec.sk, filters: spec.filters });
-      else deniedHeadsByHash.set(headHash, [{ sk: spec.sk, filters: spec.filters }]);
-    }
-  }
-  const hasDeniedHeads = deniedHeadsByHash.size > 0;
-
-  const handleDeniedHeadNetworkSuccess = useEffectEvent(
-    (queryHash: string, data: SessionCatalogPageResponse | undefined) => {
-      const matches = deniedHeadsByHash.get(queryHash);
-      if (!matches || !data) return;
-      const recoveredKeys: string[] = [];
-      for (const match of matches) {
-        if (
-          match.filters.label_catalog_revision &&
-          data.label_catalog_revision &&
-          data.label_catalog_revision !== match.filters.label_catalog_revision
-        ) {
-          continue;
-        }
-        recoveredKeys.push(match.sk);
-      }
-      if (recoveredKeys.length === 0) return;
-      setCursorState(prev => {
-        if (prev.sig !== signature) return prev;
-        let removed = false;
-        const next: Record<string, string[]> = { ...prev.bySource };
-        for (const key of recoveredKeys) {
-          if (key in next) {
-            delete next[key];
-            removed = true;
-          }
-        }
-        return removed ? { sig: signature, bySource: next } : prev;
-      });
-      setFailedState(prev => {
-        if (prev.sig !== signature) return prev;
-        let removed = false;
-        const next: Record<string, SourceFailureRecord> = { ...prev.bySource };
-        for (const key of recoveredKeys) {
-          if (next[key]?.kind === "denied") {
-            delete next[key];
-            removed = true;
-          }
-        }
-        return removed ? { sig: signature, bySource: next } : prev;
-      });
-    }
-  );
-
-  useEffect(() => {
-    if (!queryClient || !enabled || !hasDeniedHeads) return;
-    return queryClient.getQueryCache().subscribe(event => {
-      if (
-        event.type !== "updated" ||
-        event.action.type !== "success" ||
-        event.action.manual === true
-      ) {
-        return;
-      }
-      handleDeniedHeadNetworkSuccess(
-        event.query.queryHash,
-        event.action.data as SessionCatalogPageResponse | undefined
-      );
-    });
-  }, [queryClient, enabled, hasDeniedHeads, signature]);
-
   const pushCursor = (targetKey: string, nextCursor: string) => {
     setCursorState(prev => {
       const base = prev.sig === signature ? prev.bySource : {};
@@ -338,8 +309,36 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
       return { sig: signature, bySource: next };
     });
 
-    const tokens = new Map<string, number>();
+    const localRetryKeys: string[] = [];
+    const gatedRetries: Array<{
+      key: string;
+      headHash: string;
+      filters: SessionListFilters;
+    }> = [];
     for (const key of retryableKeys) {
+      const gateInfo = headGateBySpec.get(key);
+      if (gateInfo?.entry && gateStore) {
+        const spec = specs.find(item => item.sk === key);
+        if (spec && gateStore.markRetrying(gateInfo.headHash)) {
+          gatedRetries.push({ key, headHash: gateInfo.headHash, filters: spec.filters });
+        }
+      } else {
+        localRetryKeys.push(key);
+      }
+    }
+
+    for (const item of gatedRetries) {
+      const firstQ = queryBySource.get(item.key)?.[0];
+      if (!firstQ) continue;
+      void firstQ.refetch().then(result => {
+        gateStore?.applyRetryOutcome(item.headHash, result, item.filters);
+      });
+    }
+
+    if (localRetryKeys.length === 0) return;
+
+    const tokens = new Map<string, number>();
+    for (const key of localRetryKeys) {
       retryTokenRef.current += 1;
       tokens.set(key, retryTokenRef.current);
     }
@@ -347,7 +346,7 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
     setFailedState(prev => {
       const base = prev.sig === signature ? prev.bySource : {};
       const next: Record<string, SourceFailureRecord> = { ...base };
-      for (const key of retryableKeys) {
+      for (const key of localRetryKeys) {
         const existing = base[key];
         next[key] = {
           kind: "error",
@@ -359,7 +358,7 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
       return { sig: signature, bySource: next };
     });
 
-    for (const key of retryableKeys) {
+    for (const key of localRetryKeys) {
       const firstQ = queryBySource.get(key)?.[0];
       const token = tokens.get(key)!;
       if (!firstQ) continue;

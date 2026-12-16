@@ -68,6 +68,8 @@ export interface SessionsBoardComputerBand {
 
 export interface MultiComputerBoardModel {
   hasRemoteComputers: boolean;
+  /** True only under All computers + Together layout (false in This computer, Separate, or peer-scoped). */
+  together: boolean;
   writableComputers: ReadonlySet<ComputerId>;
   /** Active effective computer scope (`"all"`, `"local"`, or a remote computer id). */
   effectiveScope: string;
@@ -186,10 +188,27 @@ export function useSessionsBoardComputers(options: {
     includeResidents: groupBy === "project" && !labelColumnsActive,
     enabled,
   });
+  const scopeState = useSessionComputerScope();
+  const hasRemoteRaw = rawSourcesResult.hasRemoteComputers;
+  const effectiveScope = hasRemoteRaw ? scopeState.scope : "all";
+  const rawSourcesById = new Map<ComputerId, ComputerSessionsSource>(
+    rawSourcesResult.sources.map(source => [source.key, source])
+  );
+  const rawScopedRemoteSource = scopedRemoteBoardSource(effectiveScope, rawSourcesById);
+  // Derive label catalogs strictly from the effective computer scope:
+  // - This computer (`local`): local catalogs only (concrete or local All profiles)
+  // - One remote peer: that peer's profiles only
+  // - All computers (`all`): every eligible computer
+  const scopedLabelMultiSources =
+    !hasRemoteRaw || effectiveScope === "local"
+      ? undefined
+      : rawScopedRemoteSource !== null
+        ? [rawScopedRemoteSource]
+        : rawSourcesResult.sources;
   const labelSourcesEnabled =
-    enabled && (rawSourcesResult.hasRemoteComputers || labelView !== undefined);
+    enabled && (scopedLabelMultiSources !== undefined || labelView !== undefined);
   const multiLabelSources = useSessionLabelSources({
-    multiSources: rawSourcesResult.hasRemoteComputers ? rawSourcesResult.sources : undefined,
+    multiSources: scopedLabelMultiSources,
     enabled: labelSourcesEnabled,
     labelView,
   });
@@ -200,16 +219,14 @@ export function useSessionsBoardComputers(options: {
     shelf: "active",
     showAutomation,
     filterParams: population ?? {},
-    labelView: enabled && rawSourcesResult.hasRemoteComputers ? labelView : undefined,
+    labelView: enabled && hasRemoteRaw && effectiveScope !== "local" ? labelView : undefined,
     labelSources: multiLabelSources,
   });
   const labelGroupByActive =
     !labelColumnsActive && isBoardSingleLabelGroup(labelView?.groupBy, multiLabelSources);
   const effectiveGroupBy: SessionListGroupBy =
     labelColumnsActive || labelGroupByActive ? "none" : groupBy;
-  const scopeState = useSessionComputerScope();
   const hasRemote = sourcesResult.hasRemoteComputers;
-  const effectiveScope = hasRemote ? scopeState.scope : "all";
   const sourcesById = new Map<ComputerId, ComputerSessionsSource>(
     sourcesResult.sources.map(source => [source.key, source])
   );
@@ -357,6 +374,7 @@ export function useSessionsBoardComputers(options: {
 
   return {
     hasRemoteComputers: hasRemote,
+    together,
     writableComputers: new Set(
       sourcesResult.sources.flatMap(source => (source.canOperate ? [source.key] : []))
     ),
@@ -376,9 +394,16 @@ export function useSessionsBoardComputers(options: {
     labelGroupByActive,
     multiProfileLocalActive,
     multiLabelGate,
-    matchedWorkspaceIdsByComputer: new Map(
-      sourcesResult.sources.map(source => [source.key, source.matchedWorkspaceIds ?? undefined])
-    ),
+    matchedWorkspaceIdsByComputer: isLocalOnlyScope
+      ? new Map()
+      : scopedRemoteSource
+        ? new Map([[scopedRemoteSource.key, scopedRemoteSource.matchedWorkspaceIds ?? undefined]])
+        : new Map(
+            sourcesResult.sources.map(source => [
+              source.key,
+              source.matchedWorkspaceIds ?? undefined,
+            ])
+          ),
   };
 }
 

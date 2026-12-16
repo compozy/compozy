@@ -7,6 +7,7 @@ import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
 } from "./session-board-label-columns";
+import { scopeSortFacetToEntries } from "./session-board-multi-specs";
 import {
   findFacetByGroupRef,
   isSessionLabelOwner,
@@ -99,6 +100,7 @@ export function mergeBoardOrderedEntries(options: {
   entries: readonly BoardMergeSourceEntry[];
   sortGroup: SessionLabelRef | null;
   facets: readonly SharedLabelFacet[];
+  sortFacet?: SharedLabelFacet;
   boardSort: SessionListSort;
 }): {
   sessions: SessionBoardPayload[];
@@ -124,8 +126,10 @@ export function mergeBoardOrderedEntries(options: {
           : null,
     };
   }
-  const sortFacet = sortGroup ? findFacetByGroupRef(facets, sortGroup) : undefined;
   const sourceOrder = entries.map(entry => entry.specKey);
+  const rawSortFacet =
+    options.sortFacet ?? (sortGroup ? findFacetByGroupRef(facets, sortGroup) : undefined);
+  const sortFacet = scopeSortFacetToEntries(rawSortFacet, sourceOrder);
   const rankMap = sortGroup ? buildCommonLabelRankMap(sortFacet, sourceOrder) : new Map();
 
   interface KeyedRow {
@@ -306,6 +310,7 @@ export interface RemoteCreatePendingState {
   card: SessionPayload;
   rootId: string;
   workspaceId: string;
+  sourceColumnKey?: string;
   plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
   createdLabelId?: string;
   createdCatalogRevision?: string;
@@ -360,6 +365,48 @@ export function resolveBoardSourceBucketId(options: {
     col => col.bucketId !== null && col.sourceLabelId.get(cardSk) === currentInGroup.id
   );
   return matchedCol?.bucketId ?? currentInGroup.id;
+}
+
+export function resolveBoardSourceColumnKey(options: {
+  card: SessionPayload;
+  cardComputer: ComputerId;
+  fallbackProfileId: string;
+  facet: SharedLabelFacet | undefined;
+  columns: readonly SessionBoardLabelColumnIdentity[];
+}): string {
+  const { card, cardComputer, fallbackProfileId, facet, columns } = options;
+  const cardSk = sourceCatalogKey(cardComputer, card.profile_name || fallbackProfileId);
+  const localGroupId = facet?.bySource.get(cardSk)?.group?.id ?? null;
+  const currentInGroup = localGroupId
+    ? (card.session_labels ?? []).find(label => label.group_id === localGroupId)
+    : undefined;
+  if (!currentInGroup) {
+    return columns.find(col => col.bucketId === null)?.key ?? "none";
+  }
+  const matchedCol = columns.find(
+    col => col.bucketId !== null && col.sourceLabelId.get(cardSk) === currentInGroup.id
+  );
+  return matchedCol?.key ?? "none";
+}
+
+export function updateDeniedSourcesByColumn(
+  prev: ReadonlyMap<string, ReadonlySet<string>>,
+  columnKey: string,
+  deniedSks: readonly string[]
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const existing = prev.get(columnKey);
+  if (deniedSks.length === 0) {
+    if (!existing) return prev;
+    const next = new Map(prev);
+    next.delete(columnKey);
+    return next;
+  }
+  if (existing && existing.size === deniedSks.length && deniedSks.every(sk => existing.has(sk))) {
+    return prev;
+  }
+  const next = new Map(prev);
+  next.set(columnKey, new Set(deniedSks));
+  return next;
 }
 
 export function resolveBoardTargetBucketId(options: {

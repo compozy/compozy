@@ -4137,6 +4137,69 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 func TestUDSTransportSessionLabels(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
+	t.Run("Should continue ordinary and projected pages over UDS after pinning the HTTP boundary", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{
+				FixturePath:  writeTransportNavigationFixture(t),
+				FixtureAgent: "navigation-runner",
+				AgentName:    "navigation-runner",
+			},
+		}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		var ids []string
+		for _, name := range []string{"First", "Boundary", "Newest"} {
+			v, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
+				AgentName: "navigation-runner", WorkspacePath: h.WorkspaceRoot, Name: name,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, v.ID)
+		}
+		base := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID) + "&sort=created&limit=2&pinned=exclude"
+		var paths []string
+		for _, path := range []string{base, base + "&include_labels=true"} {
+			var head compozycontract.SessionCatalogResponse
+			if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &head); err != nil {
+				t.Fatal(err)
+			}
+			if len(head.Sessions) != 2 || head.Sessions[0].ID != ids[2] || head.Sessions[1].ID != ids[1] ||
+				!head.Page.HasMore || head.Page.NextCursor == "" {
+				t.Fatalf(
+					"unexpected HTTP page for %s: %d sessions, has_more=%v",
+					path,
+					len(head.Sessions),
+					head.Page.HasMore,
+				)
+			}
+			paths = append(paths, path+"&cursor="+url.QueryEscape(head.Page.NextCursor))
+		}
+		var pinned compozycontract.SessionResponse
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPost,
+			transportHarnessSessionPath(t, h, ids[1], "/pin"),
+			nil,
+			&pinned,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if pinned.Session.ID != ids[1] || pinned.Session.PinnedAt == nil {
+			t.Fatal("boundary session was not pinned")
+		}
+		for i, path := range paths {
+			var tail compozycontract.SessionCatalogResponse
+			if err := h.UDSJSON(ctx, http.MethodGet, path, nil, &tail); err != nil {
+				t.Fatalf("include_labels=%v: %v", i == 1, err)
+			}
+			if len(tail.Sessions) != 1 || tail.Sessions[0].ID != ids[0] || tail.Page.HasMore ||
+				tail.Page.NextCursor != "" {
+				t.Fatalf("include_labels=%v: expected only the oldest session after the pinned boundary", i == 1)
+			}
+		}
+	})
 	t.Run("Should preserve settled owner activity across renames and child-only pages", func(t *testing.T) {
 		t.Parallel()
 		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { ChevronDown, ChevronRight } from "@compozy/ui/icons";
 
 import { Button, Pill, Spinner, cn } from "@compozy/ui";
@@ -64,6 +65,7 @@ export interface BoardLabelColumnPaneProps {
     target: SessionBoardLabelColumnIdentity
   ) => BoardLabelDropPlan;
   onMoveCard: (card: SessionPayload, target: SessionBoardLabelColumnIdentity) => void;
+  onDeniedSourcesChange?: (columnKey: string, deniedSks: readonly string[]) => void;
 }
 
 export function BoardLabelColumnPane({
@@ -97,6 +99,7 @@ export function BoardLabelColumnPane({
   onDragEndCard,
   planMoveForCard,
   onMoveCard,
+  onDeniedSourcesChange,
 }: BoardLabelColumnPaneProps) {
   const {
     roots,
@@ -126,6 +129,21 @@ export function BoardLabelColumnPane({
     boardSort,
     together,
   });
+
+  const onDeniedSourcesChangeRef = useRef(onDeniedSourcesChange);
+  useLayoutEffect(() => {
+    onDeniedSourcesChangeRef.current = onDeniedSourcesChange;
+  });
+  const deniedSksKey = JSON.stringify([...new Set(deniedSources.map(src => src.sk))].sort());
+  useLayoutEffect(() => {
+    onDeniedSourcesChangeRef.current?.(column.key, JSON.parse(deniedSksKey) as string[]);
+  }, [column.key, deniedSksKey]);
+  useLayoutEffect(
+    () => () => {
+      onDeniedSourcesChangeRef.current?.(column.key, []);
+    },
+    [column.key]
+  );
 
   return (
     <section

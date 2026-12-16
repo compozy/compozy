@@ -33,11 +33,11 @@ import { sessionRowKey } from "../../lib/session-row-ref";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
 import {
-  boardFilterSpecsForSource,
   boardFiltersForSource,
   summarizeMultiQuerySlots,
   useMultiComputerBoardShelf,
 } from "../use-sessions-board-multi-pages";
+import { buildTogetherColumnSlots } from "../../lib/session-board-multi-specs";
 import { useBoardLabelColumnPaneData } from "../use-sessions-board-label-column-pane";
 import { useSessionsBoardStatusLane, useTogetherBoardColumns } from "../use-together-board-columns";
 import { SessionsBoardLabelColumns } from "../../components/session-board/sessions-board-label-columns";
@@ -579,10 +579,11 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     expect(compiledRemote.params.label ?? []).not.toContain("ll-urgent");
   });
 
-  it("Should send sort=label with per-source permutations in Status Together mode and advance only the limiting cursor (UT-009)", () => {
+  it("Should keep peer-scoped Status and label-column sort in peer order while Together uses common local-first order across page boundaries (#344)", async () => {
     const localCat = mkCatalog("lc3", {
       groups: [
         { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        { id: "lg-stage", name: "Stage", name_key: "stage", mode: "single", position: 1 },
       ],
       labels: [
         {
@@ -603,13 +604,25 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
           position: 1,
           archived: false,
         },
+        {
+          id: "ll-open",
+          name: "Open",
+          name_key: "open",
+          color: "#2563EB",
+          group_id: "lg-stage",
+          position: 0,
+          archived: false,
+        },
       ],
     });
-    const remoteCat = mkCatalog("rc3", {
+    const remoteWorkCat = mkCatalog("rc-work", {
       computerId: "cmp_omarchy",
       computerName: "omarchy",
+      profileId: "work",
+      profileName: "Work",
       groups: [
         { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        { id: "og-stage", name: "Stage", name_key: "stage", mode: "single", position: 1 },
       ],
       labels: [
         {
@@ -630,53 +643,567 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
           position: 1,
           archived: false,
         },
+        {
+          id: "ol-open",
+          name: "Open",
+          name_key: "open",
+          color: "#2563EB",
+          group_id: "og-stage",
+          position: 0,
+          archived: false,
+        },
       ],
     });
-    const facets = buildSharedLabelFacets([localCat, remoteCat]);
-    const labelSources = {
-      sources: [localCat, remoteCat],
-      facets,
+    // Second peer profile has NO Priority and NO Stage: must NOT count toward common sort order.
+    const remotePersonalCat = mkCatalog("rc-personal", {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      profileId: "personal",
+      profileName: "Personal",
+      groups: [],
+      labels: [],
+    });
+
+    // Global facets put local first ([Urgent, High]); peer Work has opposing stored order [High, Urgent].
+    const allFacets = buildSharedLabelFacets([localCat, remoteWorkCat, remotePersonalCat]);
+    const globalLabelSources = {
+      sources: [localCat, remoteWorkCat, remotePersonalCat],
+      facets: allFacets,
       bySourceKey: new Map([
-        [sourceCatalogKey("local", "default"), localCat],
-        [sourceCatalogKey("cmp_omarchy", "default"), remoteCat],
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localCat],
+        [sourceCatalogKey("cmp_omarchy", "work"), remoteWorkCat],
+        [sourceCatalogKey("cmp_omarchy", "personal"), remotePersonalCat],
       ]),
       hasAnySupportedSource: true,
     };
-    const labelView = {
+    const sortGroupRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-prio",
+      fallbackGroupName: "Priority",
+      fallbackGroupNameKey: "priority",
+      fallbackGroupMode: "single" as const,
+    };
+    const labelView: SessionLabelViewState = {
       ...DEFAULT_SESSION_LABEL_VIEW_STATE,
-      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+      sortGroup: sortGroupRef,
     };
 
     const localSource = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
     const remoteSource = makeSource({ key: "cmp_omarchy", name: "omarchy" });
-    const localSpecs = boardFilterSpecsForSource(
-      localSource,
-      { kind: "all" },
-      { sort: "last_activity" },
-      { profile: "default" },
+
+    // 1. Peer-scoped buildTogetherColumnSlots (even with global local-first facets):
+    //    Work is the ONLY peer profile defining Priority, so NO label_sort_order is sent.
+    const peerSlots = buildTogetherColumnSlots({
+      answered: [remoteSource],
+      scope: { kind: "all" },
+      shared: { sort: "last_activity" },
+      localLens: { profile: "default" },
       labelView,
-      labelSources,
-      true
+      labelSources: globalLabelSources,
+      activeCursors: {},
+      activeFailed: {},
+    }).filter(slot => slot.columnId === "working");
+    expect(peerSlots).toHaveLength(2);
+    const peerWorkSlot = peerSlots.find(slot => slot.profileId === "work");
+    const peerPersonalSlot = peerSlots.find(slot => slot.profileId === "personal");
+    expect(peerWorkSlot?.filters.sort).toBe("label");
+    expect(peerWorkSlot?.filters.label_sort_group).toBe("og-prio");
+    expect(peerWorkSlot?.filters.label_sort_order).toBeUndefined();
+    expect(peerPersonalSlot?.filters.sort).toBe("label");
+    expect(peerPersonalSlot?.filters.label_sort_group).toBe("none");
+    expect(peerPersonalSlot?.filters.label_sort_order).toBeUndefined();
+
+    // 2. Peer with TWO profiles defining Priority (Work: [High, Urgent], Ops: [Urgent, High])
+    //    keeps them as distinct qualified groups on that computer (`ambiguousOnComputer: true`):
+    //    selecting Work's Priority sorts Work in its own stored order (never local's) while Ops
+    //    and Personal send label_sort_group="none", and vice versa for Ops's Priority.
+    const remoteOpsCat = mkCatalog("rc-ops", {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      profileId: "ops",
+      profileName: "Ops",
+      groups: [
+        { id: "oo-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ool-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#DC2626",
+          group_id: "oo-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ool-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "oo-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+    });
+    const peerTwoPrioSources = {
+      sources: [localCat, remoteWorkCat, remoteOpsCat, remotePersonalCat],
+      facets: buildSharedLabelFacets([localCat, remoteWorkCat, remoteOpsCat, remotePersonalCat]),
+      bySourceKey: new Map([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localCat],
+        [sourceCatalogKey("cmp_omarchy", "work"), remoteWorkCat],
+        [sourceCatalogKey("cmp_omarchy", "ops"), remoteOpsCat],
+        [sourceCatalogKey("cmp_omarchy", "personal"), remotePersonalCat],
+      ]),
+      hasAnySupportedSource: true,
+    };
+    const peerWorkOnlyView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: {
+        computerId: "cmp_omarchy",
+        profileId: "work",
+        id: "og-prio",
+        fallbackGroupName: "Priority",
+        fallbackGroupNameKey: "priority",
+        fallbackGroupMode: "single",
+      },
+    };
+    const peerTwoPrioSlots = buildTogetherColumnSlots({
+      answered: [remoteSource],
+      scope: { kind: "all" },
+      shared: { sort: "last_activity" },
+      localLens: { profile: "default" },
+      labelView: peerWorkOnlyView,
+      labelSources: peerTwoPrioSources,
+      activeCursors: {},
+      activeFailed: {},
+    }).filter(slot => slot.columnId === "working");
+    expect(peerTwoPrioSlots.find(s => s.profileId === "work")?.filters.label_sort_group).toBe(
+      "og-prio"
     );
-    const remoteSpecs = boardFilterSpecsForSource(
-      remoteSource,
-      { kind: "all" },
-      { sort: "last_activity" },
-      { profile: "default" },
-      labelView,
-      labelSources,
-      true
+    expect(
+      peerTwoPrioSlots.find(s => s.profileId === "work")?.filters.label_sort_order
+    ).toBeUndefined();
+    expect(peerTwoPrioSlots.find(s => s.profileId === "ops")?.filters.label_sort_group).toBe(
+      "none"
+    );
+    expect(
+      peerTwoPrioSlots.find(s => s.profileId === "ops")?.filters.label_sort_order
+    ).toBeUndefined();
+    expect(peerTwoPrioSlots.find(s => s.profileId === "personal")?.filters.label_sort_group).toBe(
+      "none"
     );
 
-    expect(localSpecs).toHaveLength(1);
-    expect(remoteSpecs).toHaveLength(1);
-    expect(localSpecs[0]?.filters.sort).toBe("label");
-    expect(localSpecs[0]?.filters.label_sort_group).toBe("lg-prio");
-    expect(localSpecs[0]?.filters.label_sort_order).toEqual(["ll-urgent", "ll-high"]);
-    expect(remoteSpecs[0]?.filters.sort).toBe("label");
-    expect(remoteSpecs[0]?.filters.label_sort_group).toBe("og-prio");
-    // Remote's opposing stored order [High, Urgent] is permuted to common order [Urgent, High].
-    expect(remoteSpecs[0]?.filters.label_sort_order).toEqual(["ol-urgent", "ol-high"]);
+    // 3. Together buildTogetherColumnSlots (Local + Peer Work + Peer Personal):
+    //    Common order starts at Urgent (local first); Personal stays label_sort_group="none".
+    const togetherSlots = buildTogetherColumnSlots({
+      answered: [localSource, remoteSource],
+      scope: { kind: "all" },
+      shared: { sort: "last_activity" },
+      localLens: { profile: "default" },
+      labelView,
+      labelSources: globalLabelSources,
+      activeCursors: {},
+      activeFailed: {},
+    }).filter(slot => slot.columnId === "working");
+    expect(togetherSlots.find(s => s.source.isLocal)?.filters.label_sort_order).toEqual([
+      "ll-urgent",
+      "ll-high",
+    ]);
+    expect(
+      togetherSlots.find(s => !s.source.isLocal && s.profileId === "work")?.filters.label_sort_order
+    ).toEqual(["ol-urgent", "ol-high"]);
+    expect(
+      togetherSlots.find(s => !s.source.isLocal && s.profileId === "personal")?.filters
+        .label_sort_group
+    ).toBe("none");
+
+    // 4. Live paging with 1 open slot per page:
+    //    - Peer scope starts at High ("s-peer-high"), then page 2 advances to Urgent ("s-peer-urgent") + Personal.
+    //    - Together starts at Urgent ("s-local-urgent", "s-peer-urgent"), then page 2 advances to High.
+    const mkLabeledRow = (
+      id: string,
+      createdAt: string,
+      sortKey: { value_id: string | null; position: number | null },
+      profileId: string
+    ) => ({
+      ...makeSession(id, createdAt),
+      profile_id: profileId,
+      profile_name: profileId,
+      board_column: "working" as const,
+      label_root_id: id,
+      label_sort_key: {
+        root_id: id,
+        value_id: sortKey.value_id,
+        archived: false,
+        position: sortKey.position,
+        created_at: createdAt,
+      },
+    });
+    const localUrgentRow = mkLabeledRow(
+      "s-local-urgent",
+      "2026-12-15T12:00:00Z",
+      { value_id: "ll-urgent", position: 0 },
+      "default"
+    );
+    const localHighRow = mkLabeledRow(
+      "s-local-high",
+      "2026-12-15T11:00:00Z",
+      { value_id: "ll-high", position: 1 },
+      "default"
+    );
+    const peerHighRow = mkLabeledRow(
+      "s-peer-high",
+      "2026-12-15T12:00:00Z",
+      { value_id: "ol-high", position: 0 },
+      "work"
+    );
+    const peerUrgentRow = mkLabeledRow(
+      "s-peer-urgent",
+      "2026-12-15T11:00:00Z",
+      { value_id: "ol-urgent", position: 1 },
+      "work"
+    );
+    const peerPersonalRow = mkLabeledRow(
+      "s-peer-personal",
+      "2026-12-15T13:00:00Z",
+      { value_id: null, position: null },
+      "personal"
+    );
+
+    const mockFetch = vi.mocked(fetchSessionCatalogPage);
+    const recordedCalls: Array<{
+      computerId: string;
+      profile?: string;
+      sortGroup?: string;
+      sortOrder?: readonly string[];
+      cursor?: string;
+      bucket?: string;
+    }> = [];
+
+    mockFetch.mockImplementation(async (filters, _signal, computerId) => {
+      const f = filters ?? {};
+      const cursor = f.cursor;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      const col = f.board_column?.[0];
+      const bucket = f.label_bucket;
+      if (col && col !== "working") {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: f.label_catalog_revision ?? "lc3",
+          page: { has_more: false, limit: 1, total: 0, unit: "row" },
+        };
+      }
+      recordedCalls.push({
+        computerId: cid,
+        profile: f.profile,
+        sortGroup: f.label_sort_group,
+        sortOrder: f.label_sort_order,
+        cursor,
+        bucket,
+      });
+      const isThreads = f.label_view === "threads";
+      const unit = isThreads ? "thread" : "row";
+      const bucketsForStage =
+        cid === LOCAL_COMPUTER_ID
+          ? [
+              { label_id: "ll-open", total: 0 },
+              { label_id: null, total: 2 },
+            ]
+          : f.profile === "work"
+            ? [
+                { label_id: "ol-open", total: 0 },
+                { label_id: null, total: 2 },
+              ]
+            : [];
+      const stageMeta = f.label_group_by ? { label_buckets: bucketsForStage } : {};
+
+      if (cid === LOCAL_COMPUTER_ID) {
+        const ordered =
+          f.label_sort_order?.[0] === "ll-high"
+            ? [localHighRow, localUrgentRow]
+            : [localUrgentRow, localHighRow];
+        const pageRows = cursor === "cur-local-2" ? [ordered[1]!] : [ordered[0]!];
+        return {
+          sessions: pageRows,
+          ancestors: [],
+          label_catalog_revision: "lc3",
+          ...stageMeta,
+          page: {
+            has_more: cursor !== "cur-local-2",
+            next_cursor: cursor !== "cur-local-2" ? "cur-local-2" : undefined,
+            limit: 1,
+            total: 2,
+            unit,
+          },
+        };
+      }
+      if (f.profile === "work") {
+        // Server obeys label_sort_order if sent, otherwise uses Work's stored order [High, Urgent].
+        const ordered =
+          f.label_sort_order?.[0] === "ol-urgent"
+            ? [peerUrgentRow, peerHighRow]
+            : [peerHighRow, peerUrgentRow];
+        const pageRows = cursor === "cur-work-2" ? [ordered[1]!] : [ordered[0]!];
+        return {
+          sessions: pageRows,
+          ancestors: [],
+          label_catalog_revision: "rc-work",
+          ...stageMeta,
+          page: {
+            has_more: cursor !== "cur-work-2",
+            next_cursor: cursor !== "cur-work-2" ? "cur-work-2" : undefined,
+            limit: 1,
+            total: 2,
+            unit,
+          },
+        };
+      }
+      return {
+        sessions: [peerPersonalRow],
+        ancestors: [],
+        label_catalog_revision: "rc-personal",
+        ...stageMeta,
+        page: { has_more: false, limit: 1, total: 1, unit },
+      };
+    });
+
+    // 4a. Peer-scoped Status board (one open slot per page -> starts at High, next page brings Urgent + Personal).
+    const peerQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const peerHook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [remoteSource],
+          scope: { kind: "all" },
+          shared: { sort: "last_activity" },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView,
+          labelSources: globalLabelSources,
+        }),
+      { wrapper: wrap(peerQc) }
+    );
+    await waitFor(() => {
+      const working = peerHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["s-peer-high"]);
+      expect(working?.hasMore).toBe(true);
+    });
+    expect(
+      recordedCalls.find(c => c.computerId === "cmp_omarchy" && c.profile === "work")
+    ).toMatchObject({
+      sortGroup: "og-prio",
+      sortOrder: undefined,
+      cursor: undefined,
+    });
+
+    act(() => {
+      peerHook.result.current.columns?.find(c => c.id === "working")?.loadMore();
+    });
+    await waitFor(() => {
+      const working = peerHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual([
+        "s-peer-high",
+        "s-peer-urgent",
+        "s-peer-personal",
+      ]);
+      expect(working?.hasMore).toBe(false);
+    });
+    expect(
+      recordedCalls.some(
+        c => c.computerId === "cmp_omarchy" && c.profile === "work" && c.cursor === "cur-work-2"
+      )
+    ).toBe(true);
+    peerHook.unmount();
+    peerQc.clear();
+
+    // 4b. Together Status board (one open slot per page -> starts at Urgent with local-first IDs, next page brings High).
+    recordedCalls.length = 0;
+    const togetherQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const togetherHook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [localSource, remoteSource],
+          scope: { kind: "all" },
+          shared: { sort: "last_activity" },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView,
+          labelSources: globalLabelSources,
+        }),
+      { wrapper: wrap(togetherQc) }
+    );
+    await waitFor(() => {
+      const working = togetherHook.result.current.columns?.find(c => c.id === "working");
+      // Local's incomplete page-1 boundary (Urgent @ 12:00) holds back older peer Urgent (11:00)
+      // until local's next page confirms no earlier Urgent card exists (ADR-002 frontier).
+      expect(working?.sessions.map(s => s.id)).toEqual(["s-local-urgent"]);
+      expect(working?.hasMore).toBe(true);
+    });
+    expect(recordedCalls.find(c => c.computerId === LOCAL_COMPUTER_ID)).toMatchObject({
+      sortGroup: "lg-prio",
+      sortOrder: ["ll-urgent", "ll-high"],
+    });
+    expect(
+      recordedCalls.find(c => c.computerId === "cmp_omarchy" && c.profile === "work")
+    ).toMatchObject({
+      sortGroup: "og-prio",
+      sortOrder: ["ol-urgent", "ol-high"],
+    });
+
+    act(() => {
+      togetherHook.result.current.columns?.find(c => c.id === "working")?.loadMore();
+    });
+    await waitFor(() => {
+      const working = togetherHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["s-local-urgent", "s-peer-urgent"]);
+      expect(working?.hasMore).toBe(true);
+    });
+    expect(
+      recordedCalls.some(c => c.computerId === LOCAL_COMPUTER_ID && c.cursor === "cur-local-2")
+    ).toBe(true);
+    act(() => {
+      togetherHook.result.current.columns?.find(c => c.id === "working")?.loadMore();
+    });
+    await waitFor(() => {
+      const working = togetherHook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual([
+        "s-local-urgent",
+        "s-peer-urgent",
+        "s-peer-high",
+        "s-local-high",
+        "s-peer-personal",
+      ]);
+      expect(working?.hasMore).toBe(false);
+    });
+    expect(
+      recordedCalls.some(
+        c => c.computerId === "cmp_omarchy" && c.profile === "work" && c.cursor === "cur-work-2"
+      )
+    ).toBe(true);
+    togetherHook.unmount();
+    togetherQc.clear();
+
+    // 4c. Label columns grouped by another group (No Stage) + Sort by Priority:
+    //     Both peer profiles (Work with Priority, Personal without Stage/Priority) participate in the pane.
+    //     Peer-scoped pane keeps peer order (High first, no local permutation), while Together starts at Urgent.
+    recordedCalls.length = 0;
+    const stageColumnRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-stage",
+      fallbackGroupName: "Stage",
+      fallbackGroupNameKey: "stage",
+      fallbackGroupMode: "single" as const,
+    };
+    const stageLabelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      columnGroup: stageColumnRef,
+      sortGroup: sortGroupRef,
+    };
+    const noStageColumn = {
+      kind: "label" as const,
+      groupRef: stageColumnRef,
+      key: "none",
+      bucketId: null,
+      label: "No Stage",
+      nameKey: "none",
+      color: null,
+      archived: false,
+      count: 3,
+      sourceLabelId: new Map<string, string | null>(),
+    };
+    const paneQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const paneHook = renderHook(
+      ({ activeSources }: { activeSources: SessionLabelSourceCatalog[] }) =>
+        useBoardLabelColumnPaneData({
+          column: noStageColumn,
+          collapsed: false,
+          scope: { kind: "all" },
+          sourceCatalog: activeSources[0],
+          activeSources,
+          labelView: stageLabelView,
+          labelSources: {
+            ...globalLabelSources,
+            isLoading: false,
+            allUnsupported: false,
+            retrySource: () => undefined,
+            confirmedGroupInvalidation: () => ({ invalid: false }),
+          },
+          baseFilters: {},
+          boardSort: "last_activity",
+          together: activeSources.length > 2,
+        }),
+      {
+        initialProps: { activeSources: [remoteWorkCat, remotePersonalCat] },
+        wrapper: wrap(paneQc),
+      }
+    );
+
+    await waitFor(() => {
+      expect(paneHook.result.current.roots.map(s => s.id)).toEqual(["s-peer-high"]);
+      expect(paneHook.result.current.nextTarget).not.toBeNull();
+    });
+    expect(
+      recordedCalls.find(c => c.computerId === "cmp_omarchy" && c.profile === "work")
+    ).toMatchObject({
+      bucket: "none",
+      sortGroup: "og-prio",
+      sortOrder: undefined,
+    });
+    act(() => {
+      paneHook.result.current.fetchNextPage();
+    });
+    await waitFor(() => {
+      expect(paneHook.result.current.roots.map(s => s.id)).toEqual([
+        "s-peer-high",
+        "s-peer-urgent",
+        "s-peer-personal",
+      ]);
+      expect(paneHook.result.current.nextTarget).toBeNull();
+    });
+
+    recordedCalls.length = 0;
+    paneHook.rerender({ activeSources: [localCat, remoteWorkCat, remotePersonalCat] });
+    await waitFor(() => {
+      expect(paneHook.result.current.roots.map(s => s.id)).toEqual(["s-local-urgent"]);
+      expect(paneHook.result.current.nextTarget?.cursor).toBe("cur-local-2");
+    });
+    expect(
+      recordedCalls.find(c => c.computerId === "cmp_omarchy" && c.profile === "work")
+    ).toMatchObject({
+      bucket: "none",
+      sortGroup: "og-prio",
+      sortOrder: ["ol-urgent", "ol-high"],
+    });
+    act(() => {
+      paneHook.result.current.fetchNextPage();
+    });
+    await waitFor(() => {
+      expect(paneHook.result.current.roots.map(s => s.id)).toEqual([
+        "s-local-urgent",
+        "s-peer-urgent",
+      ]);
+      expect(paneHook.result.current.nextTarget?.cursor).toBe("cur-work-2");
+    });
+    act(() => {
+      paneHook.result.current.fetchNextPage();
+    });
+    await waitFor(() => {
+      expect(paneHook.result.current.roots.map(s => s.id)).toEqual([
+        "s-local-urgent",
+        "s-peer-urgent",
+        "s-peer-high",
+        "s-local-high",
+        "s-peer-personal",
+      ]);
+      expect(paneHook.result.current.nextTarget).toBeNull();
+    });
+    paneHook.unmount();
+    paneQc.clear();
   });
 
   it("Should drop failed label profiles from merge/counts, rebuild from page 1 on retry, and never retry denied/excluded slots", () => {

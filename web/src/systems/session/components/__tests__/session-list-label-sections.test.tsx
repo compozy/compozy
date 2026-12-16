@@ -739,20 +739,22 @@ describe("SessionListLabelSectionsBody", () => {
       const req = (filters ?? {}) as SessionListFilters;
       calls.push(req);
       if (req.profile === "default") {
+        const defaultBuckets = [
+          { label_id: "ll-urgent", total: 1 },
+          { label_id: "ll-high", total: 0 },
+          { label_id: null, total: 1 },
+        ];
         if (req.limit === 1) {
           return pageResponse([defaultUrgent], {
             label_catalog_revision: "c3",
-            label_buckets: [
-              { label_id: "ll-urgent", total: 1 },
-              { label_id: "ll-high", total: 0 },
-              { label_id: null, total: 1 },
-            ],
+            label_buckets: defaultBuckets,
             page: { has_more: true, limit: 1, total: 2, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         if (req.label_bucket === "ll-urgent") {
           return pageResponse([defaultUrgent], {
             label_catalog_revision: "c3",
+            label_buckets: defaultBuckets,
             page: {
               has_more: false,
               limit: 50,
@@ -765,6 +767,7 @@ describe("SessionListLabelSectionsBody", () => {
         }
         return pageResponse([defaultUnlabeled], {
           label_catalog_revision: "c3",
+          label_buckets: defaultBuckets,
           page: { has_more: false, limit: 50, total: 1, unit: "thread", working: 0, needs_you: 0 },
         });
       }
@@ -1093,21 +1096,23 @@ describe("SessionListLabelSectionsBody", () => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
       calls.push(req);
       if (req.profile === "default") {
+        const defaultBuckets = [
+          { label_id: "ll-urgent", total: 1 },
+          { label_id: "ll-high", total: 0 },
+          { label_id: "ll-normal", total: 1 },
+          { label_id: null, total: 2 },
+        ];
         if (req.limit === 1) {
           return pageResponse([defUrg1], {
             label_catalog_revision: "c3",
-            label_buckets: [
-              { label_id: "ll-urgent", total: 1 },
-              { label_id: "ll-high", total: 0 },
-              { label_id: "ll-normal", total: 1 },
-              { label_id: null, total: 2 },
-            ],
+            label_buckets: defaultBuckets,
             page: { has_more: true, limit: 1, total: 4, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         if (req.label_bucket === "ll-urgent") {
           return pageResponse([defUrg1], {
             label_catalog_revision: "c3",
+            label_buckets: defaultBuckets,
             page: {
               has_more: false,
               limit: 50,
@@ -1120,6 +1125,7 @@ describe("SessionListLabelSectionsBody", () => {
         }
         return pageResponse([defNone1, defNone2], {
           label_catalog_revision: "c3",
+          label_buckets: defaultBuckets,
           page: { has_more: false, limit: 50, total: 2, unit: "thread", working: 0, needs_you: 0 },
         });
       }
@@ -1320,18 +1326,20 @@ describe("SessionListLabelSectionsBody", () => {
       const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
       calls.push(req);
       if (req.profile === "default") {
+        const defaultBuckets = [
+          { label_id: "ll-urgent", total: 0 },
+          { label_id: null, total: 2 },
+        ];
         if (req.limit === 1) {
           return pageResponse([defNone1], {
             label_catalog_revision: "c3",
-            label_buckets: [
-              { label_id: "ll-urgent", total: 0 },
-              { label_id: null, total: 2 },
-            ],
+            label_buckets: defaultBuckets,
             page: { has_more: true, limit: 1, total: 2, unit: "thread", working: 0, needs_you: 0 },
           });
         }
         return pageResponse([defNone1], {
           label_catalog_revision: "c3",
+          label_buckets: defaultBuckets,
           page: { has_more: false, limit: 50, total: 2, unit: "thread", working: 0, needs_you: 0 },
         });
       }

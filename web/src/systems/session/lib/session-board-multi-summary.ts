@@ -23,6 +23,9 @@ export {
   boardFiltersForSource,
   countParticipatingBoardLabelSources,
   hasBoardLabelConstraints,
+  resolveBoardLabelSortContext,
+  resolveBoardLabelSortContextForCatalogs,
+  type BoardLabelSortContext,
   type BoardSourceFilterSpec,
   type BoardStatusLaneBucket,
 } from "./session-board-multi-specs";

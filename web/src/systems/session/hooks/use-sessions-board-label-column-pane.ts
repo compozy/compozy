@@ -31,6 +31,7 @@ import {
   mergeBoardGateStoreFailures,
   retryGatedBoardLabelHead,
 } from "../lib/session-board-label-retry";
+import { resolveBoardLabelSortContextForCatalogs } from "../lib/session-board-multi-specs";
 import { isValidSessionCatalogPageLabelContract } from "../lib/session-catalog-label-contract";
 import {
   SESSION_BOARD_PAGE_SIZE,
@@ -39,6 +40,7 @@ import {
 import { sourceCatalogKey } from "../lib/session-labels-model";
 import {
   compileLabelReadForSource,
+  projectSortOrderForSource,
   type CompiledSourceLabelRead,
 } from "../lib/session-labels-query-model";
 import type { SessionLabelSourceCatalog, SessionLabelViewState } from "../lib/session-labels-types";
@@ -89,19 +91,34 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       : sourceCatalog
         ? [sourceCatalog]
         : [];
-  const useCommonSort = sources.length > 1;
+  const sortContext = resolveBoardLabelSortContextForCatalogs(
+    sources,
+    labelSources.facets,
+    labelView.sortGroup
+  );
   const effectiveBoardSort = sessionBoardSort(boardSort);
   const sourcePlans = sources.map(src => {
     const sk = sourceCatalogKey(src.computerId, src.profileId);
     const localBucketId = column.bucketId === null ? null : (column.sourceLabelId.get(sk) ?? null);
-    const compiled = compileLabelReadForSource({
+    const compiledRaw = compileLabelReadForSource({
       view: labelView,
       facets: labelSources.facets,
       source: src,
       mode: "board",
-      useCommonSortOrder: useCommonSort,
+      useCommonSortOrder: false,
       bucketId: localBucketId,
     });
+    const sortOrder =
+      sortContext.useCommonSortOrder && sortContext.sortFacet && compiledRaw.sourceSortGroupId
+        ? projectSortOrderForSource(sortContext.sortFacet, src, compiledRaw.sourceSortGroupId)
+        : [];
+    const compiled: CompiledSourceLabelRead =
+      sortOrder.length > 0
+        ? {
+            ...compiledRaw,
+            params: { ...compiledRaw.params, label_sort_order: sortOrder },
+          }
+        : compiledRaw;
     const scoped = scopeLabelBoardFilters({
       source: src,
       scope,
@@ -187,30 +204,20 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     paused: boolean;
   }> = [];
   for (const plan of sourcePlans) {
-    rawSlots.push({
+    const base = {
       sk: plan.sk,
       src: plan.src,
       compiled: plan.compiled,
       emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
       localBucketId: plan.localBucketId,
       filters: plan.scoped.filters,
-      cursor: undefined,
       enabled: plan.enabled,
       paused: plan.paused,
-    });
+    };
+    rawSlots.push({ ...base, cursor: undefined });
     if (!(plan.sk in previousFailed)) {
       for (const cursor of extraCursors[plan.sk] ?? []) {
-        rawSlots.push({
-          sk: plan.sk,
-          src: plan.src,
-          compiled: plan.compiled,
-          emptyRemoteMatch: plan.scoped.emptyRemoteMatch,
-          localBucketId: plan.localBucketId,
-          filters: plan.scoped.filters,
-          cursor,
-          enabled: plan.enabled,
-          paused: plan.paused,
-        });
+        rawSlots.push({ ...base, cursor });
       }
     }
   }
@@ -224,29 +231,23 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     })),
   });
 
-  const headEntries = slots
-    .filter(slot => slot.cursor === undefined)
-    .map(slot => ({
-      key: slot.sk,
-      computerId: slot.src.computerId,
-      filters: slot.filters,
-      active: slot.enabled,
-      paused: slot.paused,
-    }));
+  const slotEntries = slots.map(slot => ({
+    key: slot.sk,
+    computerId: slot.src.computerId,
+    cursor: slot.cursor,
+    filters: slot.filters,
+    active: slot.enabled,
+    paused: slot.paused,
+    labelConstrained: true,
+  }));
+  const headEntries = slotEntries.filter(entry => entry.cursor === undefined);
   const { gatedKeys } = mergeBoardGateStoreFailures({
     localFailed: previousFailed,
     gateStore,
     heads: headEntries,
   });
   const reconciled = reconcileBoardLabelPagingFailures({
-    slots: slots.map(slot => ({
-      key: slot.sk,
-      cursor: slot.cursor,
-      filters: slot.filters,
-      active: slot.enabled,
-      paused: slot.paused,
-      labelConstrained: true,
-    })),
+    slots: slotEntries,
     queries: queries.map(query => ({
       data: query.data,
       isError: query.isError,
@@ -411,7 +412,8 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   const { sessions: roots, nextTarget } = mergeBoardOrderedEntries({
     entries: mergeEntries,
     sortGroup: labelView.sortGroup,
-    facets: labelSources.facets,
+    facets: sortContext.facets.length > 0 ? sortContext.facets : labelSources.facets,
+    sortFacet: sortContext.sortFacet,
     boardSort,
   });
   const totalCount = resolveBoardLabelColumnPaneTotalCount({
