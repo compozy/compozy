@@ -2,16 +2,18 @@ package daemon
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/store"
 )
 
 type compactSessionListRecord struct {
-	LabelRootID   string                     `json:"label_root_id,omitempty"`
-	LabelRevision string                     `json:"label_revision,omitempty"`
-	LabelIDs      []string                   `json:"label_ids,omitzero"`
-	LabelSortKey  *store.SessionLabelSortKey `json:"label_sort_key,omitzero"`
+	LabelRootID         string                     `json:"label_root_id,omitempty"`
+	LabelRevision       string                     `json:"label_revision,omitempty"`
+	LabelIDs            []string                   `json:"label_ids,omitzero"`
+	LabelSortKey        *store.SessionLabelSortKey `json:"label_sort_key,omitzero"`
+	LabelLastActivityAt *time.Time                 `json:"label_last_activity_at,omitzero"`
 	compactSessionRecord
 	FolderID string                         `json:"folder_id,omitempty"`
 	Health   *contract.SessionHealthPayload `json:"health,omitzero"`
@@ -25,7 +27,10 @@ var sessionListViews = resultViews[contract.SessionCatalogResponse]{
 			Sessions             []compactSessionListRecord         `json:"sessions"`
 			Ancestors            []compactSessionListRecord         `json:"ancestors,omitempty"`
 			Page                 contract.SessionCatalogPagePayload `json:"page"`
-		}{LabelBuckets: p.LabelBuckets, LabelCatalogRevision: p.LabelCatalogRevision, Sessions: compactSessionListRows(p.Sessions), Ancestors: compactSessionListRows(p.Ancestors), Page: p.Page}
+		}{
+			LabelBuckets: p.LabelBuckets, LabelCatalogRevision: p.LabelCatalogRevision,
+			Sessions: compactSessionListRows(p.Sessions), Ancestors: compactSessionListRows(p.Ancestors), Page: p.Page,
+		}
 	},
 	Preview: func(p contract.SessionCatalogResponse) string {
 		return fmt.Sprintf("%d of %d sessions", len(p.Sessions), *p.Page.Total)
@@ -48,6 +53,7 @@ func compactSessionListRows(items []contract.SessionPayload) []compactSessionLis
 			LabelRevision:        item.LabelRevision,
 			LabelRootID:          item.LabelRootID,
 			LabelSortKey:         item.LabelSortKey,
+			LabelLastActivityAt:  item.LabelLastActivityAt,
 			compactSessionRecord: compactSession(item),
 			FolderID:             item.FolderID,
 			Health:               item.Health,

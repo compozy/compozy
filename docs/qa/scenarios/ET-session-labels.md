@@ -46,6 +46,15 @@ The [computer states scenario](RT-sessions-by-computer-states.md) covers differe
 between peers. The [scope scenario](RT-session-catalog-server-scope.md) covers denial
 and replay.
 
+## Last activity after a rename
+
+Finish a turn in the first root, then in the second. Rename the first root. Read
+`compozy session list --label-view threads --sort last_activity --limit 1 -o json`
+and follow the cursor. The second root comes first even though its `updated_at` is
+earlier. Search for the first root's child alone and verify the same
+`label_last_activity_at` on its owner in `ancestors`. In row view the matching child
+carries its own timestamp.
+
 ## Live verification log (2026-12-15)
 
 All five steps passed on `a8dbd3eafe973965ee6b397795d5e3a9dc6eadc5`. The walk used the
