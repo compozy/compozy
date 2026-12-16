@@ -27,146 +27,17 @@ export function isValidTogetherLabelPage(
   return isValidSessionCatalogPageLabelContract(filters, page);
 }
 
-/** True when a catalog read error represents revoked/forbidden access (403) rather than a retryable failure. */
-export function isDeniedLabelReadError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  if (Reflect.get(error, "status") === 403) return true;
-  const code = Reflect.get(error, "code") ?? Reflect.get(error, "labelCode");
-  return code === "session_label_forbidden";
-}
-
-export interface TogetherLabelSpecFailure {
-  kind: "error" | "denied";
-  sinceDataUpdateCount: number;
-}
-
-export interface TogetherLabelQuerySlotState {
-  specKey: string;
-  cursor: string | undefined;
-  filters: SessionListFilters;
-  active: boolean;
-}
-
-export interface TogetherLabelQueryResultState {
-  data?: SessionCatalogPageResponse;
-  isError: boolean;
-  error?: unknown;
-  dataUpdateCount: number;
-}
-
-export function isFailedTogetherLabelSlot(
-  filters: SessionListFilters,
-  query: Pick<TogetherLabelQueryResultState, "data" | "isError"> | undefined
-): boolean {
-  if (!query) return false;
-  if (query.isError) return true;
-  return Boolean(query.data && !isValidTogetherLabelPage(filters, query.data));
-}
-
-/**
- * Reconciles per-profile failure gating for label-constrained Together reads:
- * - Any failed or invalid head/continuation page removes the whole profile (`specKey`) from live
- *   merge/counts and drops its saved continuation cursors so stale rows never leak and failed
- *   cursors never replay.
- * - Healthy sibling profiles on the same computer keep both their rows and continuation cursors.
- * - A failed/denied profile recovers only when its page-1 (`cursor: undefined`) query delivers a
- *   newer valid response (`dataUpdateCount > sinceDataUpdateCount`).
- */
-export function reconcileTogetherLabelFailures(options: {
-  slots: readonly TogetherLabelQuerySlotState[];
-  queries: readonly (TogetherLabelQueryResultState | undefined)[];
-  previousFailed: Readonly<Record<string, TogetherLabelSpecFailure>>;
-  previousBySource: Readonly<Record<string, string[]>>;
-}): {
-  failed: Record<string, TogetherLabelSpecFailure>;
-  bySource: Record<string, string[]>;
-  changed: boolean;
-} {
-  const { slots, queries, previousFailed, previousBySource } = options;
-  const headBySpec = new Map<
-    string,
-    { slot: TogetherLabelQuerySlotState; query: TogetherLabelQueryResultState | undefined }
-  >();
-  const detectedBySpec = new Map<string, "error" | "denied">();
-
-  for (let index = 0; index < slots.length; index++) {
-    const slot = slots[index]!;
-    const query = queries[index];
-    if (slot.cursor === undefined) {
-      headBySpec.set(slot.specKey, { slot, query });
-    }
-    if (!slot.active || !isFailedTogetherLabelSlot(slot.filters, query)) continue;
-    const kind = isDeniedLabelReadError(query?.error) ? "denied" : "error";
-    if (detectedBySpec.get(slot.specKey) !== "denied") {
-      detectedBySpec.set(slot.specKey, kind);
-    }
-  }
-
-  const nextFailed: Record<string, TogetherLabelSpecFailure> = {};
-  const nextBySource: Record<string, string[]> = { ...previousBySource };
-  let changed = false;
-
-  for (const [specKey, entry] of Object.entries(previousFailed)) {
-    const head = headBySpec.get(specKey);
-    if (!head || !head.slot.active) {
-      changed = true;
-      continue;
-    }
-    const detected = detectedBySpec.get(specKey);
-    if (detected) {
-      const sinceDataUpdateCount = head.query?.dataUpdateCount ?? entry.sinceDataUpdateCount;
-      nextFailed[specKey] = { kind: detected, sinceDataUpdateCount };
-      if (entry.kind !== detected || entry.sinceDataUpdateCount !== sinceDataUpdateCount) {
-        changed = true;
-      }
-      if (specKey in nextBySource) {
-        delete nextBySource[specKey];
-        changed = true;
-      }
-      continue;
-    }
-    const headQuery = head.query;
-    const headRecovered =
-      Boolean(headQuery) &&
-      !headQuery!.isError &&
-      Boolean(headQuery!.data) &&
-      isValidTogetherLabelPage(head.slot.filters, headQuery!.data!) &&
-      headQuery!.dataUpdateCount > entry.sinceDataUpdateCount;
-    if (headRecovered) {
-      changed = true;
-      if (specKey in nextBySource) {
-        delete nextBySource[specKey];
-        changed = true;
-      }
-    } else {
-      nextFailed[specKey] = entry;
-      if (specKey in nextBySource) {
-        delete nextBySource[specKey];
-        changed = true;
-      }
-    }
-  }
-
-  for (const [specKey, kind] of detectedBySpec) {
-    if (specKey in nextFailed) continue;
-    const head = headBySpec.get(specKey);
-    nextFailed[specKey] = {
-      kind,
-      sinceDataUpdateCount: head?.query?.dataUpdateCount ?? 0,
-    };
-    changed = true;
-    if (specKey in nextBySource) {
-      delete nextBySource[specKey];
-      changed = true;
-    }
-  }
-
-  return {
-    failed: changed ? nextFailed : (previousFailed as Record<string, TogetherLabelSpecFailure>),
-    bySource: changed ? nextBySource : (previousBySource as Record<string, string[]>),
-    changed,
-  };
-}
+export {
+  buildTogetherFlatAvailability,
+  isDeniedLabelReadError,
+  isFailedTogetherLabelSlot,
+  reconcileTogetherLabelFailures,
+  type TogetherDeniedFailure,
+  type TogetherLabelQueryResultState,
+  type TogetherLabelQuerySlotState,
+  type TogetherLabelSpecFailure,
+  type TogetherRetryableFailure,
+} from "./session-list-together-availability";
 
 /** Builds a stable signature over translated per-source specs, revisions, order, and readiness. */
 export function buildTogetherContinuationSignature(input: {
