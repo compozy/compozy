@@ -285,6 +285,25 @@ export class LabeledCatalogGateStore {
       if (info) this.recordPrefix(gateHash, info);
     }
     let family = this.prefixes.get(gateHash);
+    if (!family) {
+      const query = findLabeledCatalogQueryByGateHash(this.queryClient, gateHash);
+      const info = query ? classifyLabeledCatalogKey(query.queryKey) : null;
+      if (info) family = this.recordPrefix(gateHash, info);
+      else if (query) purgeLabeledCatalogQueryData(query, err);
+    }
+    const alreadyDeniedSelector =
+      family !== undefined && this.deniedSelectors.has(family.denialSelectorHash);
+    const effectiveEntry: LabeledCatalogGateEntry =
+      alreadyDeniedSelector && entry.kind !== "denied"
+        ? { kind: "denied", retrying: false, fromHead: true }
+        : entry;
+    const prev = this.entries.get(gateHash);
+    if (
+      isEqualGateEntry(prev, effectiveEntry) &&
+      (effectiveEntry.kind !== "denied" || alreadyDeniedSelector)
+    ) {
+      return;
+    }
     if (family) {
       purgeLabeledCatalogFamilyQueries(
         this.queryClient,
@@ -293,37 +312,17 @@ export class LabeledCatalogGateStore {
         family.isMultiPage,
         err
       );
-    } else {
-      const query = findLabeledCatalogQueryByGateHash(this.queryClient, gateHash);
-      if (query) {
-        const info = classifyLabeledCatalogKey(query.queryKey);
-        if (info) {
-          family = this.recordPrefix(gateHash, info);
-          purgeLabeledCatalogFamilyQueries(
-            this.queryClient,
-            gateHash,
-            info.prefix,
-            info.isMultiPage,
-            err
-          );
-        } else {
-          purgeLabeledCatalogQueryData(query, err);
-        }
-      }
     }
-    const effectiveEntry: LabeledCatalogGateEntry =
-      family && this.deniedSelectors.has(family.denialSelectorHash) && entry.kind !== "denied"
-        ? { kind: "denied", retrying: false, fromHead: true }
-        : entry;
     const selectorChanged =
       effectiveEntry.kind === "denied" &&
       family !== undefined &&
+      !alreadyDeniedSelector &&
       this.recordSelectorDenial(
         family.computerId,
         family.denialSelectorHash,
         err ?? defaultLabeledCatalogGateError()
       );
-    if (!selectorChanged && isEqualGateEntry(this.entries.get(gateHash), effectiveEntry)) {
+    if (!selectorChanged && isEqualGateEntry(prev, effectiveEntry)) {
       return;
     }
     this.entries.set(gateHash, effectiveEntry);

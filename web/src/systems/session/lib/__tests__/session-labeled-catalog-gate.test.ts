@@ -776,14 +776,25 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     expect(qc.getQueryState(headC8Opts.queryKey)?.data).toBeUndefined();
     expect(readCachedOfflineThreadsForComputer(qc, peerId, highC8, catalogC8).sessions).toEqual([]);
 
-    // Fresh post-403 head 200 clears the denial cleanly.
-    await qc.fetchQuery({
+    // Fresh post-403 head 200 clears the denial cleanly even if an observer effect re-syncs
+    // store.set(denied) while the post-denial refetch is in flight (#313 + #487).
+    let resolvePostDenialHead!: () => void;
+    const postDenialHeadPromise = qc.fetchQuery({
       queryKey: headC8Opts.queryKey,
-      queryFn: async () => ({
-        ...makeValidLabeledPage("peer-high-1", "c8"),
-        sessions: [highSession],
-      }),
+      queryFn: async () => {
+        await new Promise<void>(resolve => {
+          resolvePostDenialHead = resolve;
+        });
+        return {
+          ...makeValidLabeledPage("peer-high-1", "c8"),
+          sessions: [highSession],
+        };
+      },
     });
+    const headC8GateHash = labeledCatalogHeadQueryHash(headC8Opts.queryKey)!;
+    store.set(headC8GateHash, { kind: "denied", retrying: false, fromHead: true });
+    resolvePostDenialHead();
+    await postDenialHeadPromise;
     expect(store.getForFilters(highC8, peerId)).toBeNull();
     expect(isLabeledCatalogDeniedForOfflineFallback(qc, highC8, peerId)).toBe(false);
 
