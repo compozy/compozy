@@ -18,7 +18,22 @@ import {
 } from "./session-list-groups";
 import type { SessionListSort } from "./session-list-preferences";
 import { sessionRowKey } from "./session-row-ref";
+import {
+  compareSessionThreadSortKeys,
+  compareSessionThreadUnits,
+  sessionThreadSortKey,
+  type SessionThreadSortInput,
+  type SessionThreadSortKey,
+} from "./session-thread-sort";
 import type { SessionListFilters, SessionPayload } from "../types";
+
+export {
+  compareSessionThreadSortKeys,
+  compareSessionThreadUnits,
+  sessionThreadSortKey,
+  type SessionThreadSortInput,
+  type SessionThreadSortKey,
+};
 
 export interface TogetherFlatPageEntry {
   /** Exact continuation/source identity (e.g. `sourceCatalogKey(computerId, profileId)` or `computerId`). Defaults to `source.key`. */
@@ -227,9 +242,9 @@ export function mergeTogetherThreadUnits(
   entries: readonly TogetherFlatPageEntry[],
   sort: SessionListSort
 ): TogetherFlatPage {
-  const units: Array<{ key: TogetherSortKey; rows: TogetherMergedRow[] }> = [];
+  const units: Array<{ key: SessionThreadSortKey; rows: TogetherMergedRow[] }> = [];
   let next: NextTogetherComputer | null = null;
-  let tailKey: TogetherSortKey | null = null;
+  let tailKey: SessionThreadSortKey | null = null;
 
   for (const entry of entries) {
     const computerId = normalizeComputerId(entry.source.key);
@@ -242,11 +257,20 @@ export function mergeTogetherThreadUnits(
       ancestorsById.set(ancestor.id, ancestor);
     }
 
-    const grouped = new Map<string, { ownerSession: SessionPayload; rows: TogetherMergedRow[] }>();
+    const grouped = new Map<
+      string,
+      {
+        ownerSession: SessionPayload;
+        ownerId: string;
+        profileId: string;
+        rows: TogetherMergedRow[];
+      }
+    >();
     const rootOrder: string[] = [];
 
     for (const session of entry.sessions) {
-      const profileId = entry.profileId ?? (session.profile_name || "default");
+      const profileId =
+        entry.profileId ?? (session.profile_id || session.profile_name || "default");
       const rootId = session.label_root_id || session.id;
       const rootKey = `${computerId}\u0000${profileId}\u0000${rootId}`;
       const row: TogetherMergedRow = {
@@ -262,41 +286,46 @@ export function mergeTogetherThreadUnits(
       } else {
         const ownerSession =
           session.id === rootId ? session : (ancestorsById.get(rootId) ?? session);
-        grouped.set(rootKey, { ownerSession, rows: [row] });
+        grouped.set(rootKey, { ownerSession, ownerId: rootId, profileId, rows: [row] });
         rootOrder.push(rootKey);
       }
     }
 
-    let sourceTail: TogetherSortKey | null = null;
+    let sourceTail: SessionThreadSortKey | null = null;
     for (const rootKey of rootOrder) {
       const bucket = grouped.get(rootKey)!;
-      const key = togetherSortKey(
-        { session: bucket.ownerSession, computerId: entry.source.key },
+      const key = sessionThreadSortKey(
+        {
+          owner: bucket.ownerSession,
+          ownerId: bucket.ownerId,
+          computerId,
+          profileId: bucket.profileId,
+        },
         sort
       );
       units.push({ key, rows: bucket.rows });
-      if (trackTail && (!sourceTail || compareTogetherKeys(key, sourceTail) > 0)) {
+      if (trackTail && (!sourceTail || compareSessionThreadSortKeys(key, sourceTail) > 0)) {
         sourceTail = key;
       }
     }
 
     if (
       target &&
-      (!next || (tailKey && (!sourceTail || compareTogetherKeys(sourceTail, tailKey) < 0)))
+      (!next || (tailKey && (!sourceTail || compareSessionThreadSortKeys(sourceTail, tailKey) < 0)))
     ) {
       next = target;
       tailKey = sourceTail;
     }
   }
 
-  units.sort((left, right) => compareTogetherKeys(left.key, right.key));
+  units.sort((left, right) => compareSessionThreadSortKeys(left.key, right.key));
 
   let end = units.length;
   if (tailKey) {
     let start = 0;
     while (start < end) {
       const mid = Math.floor((start + end) / 2);
-      if (compareTogetherKeys(units[mid]!.key, tailKey) > 0) end = mid;
+      if (compareSessionThreadSortKeys(units[mid]!.key, tailKey) > 0) end = mid;
       else start = mid + 1;
     }
   }
