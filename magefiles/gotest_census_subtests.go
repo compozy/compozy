@@ -37,9 +37,7 @@ func (o *goTestObservation) recordSplitTest(event gotestsumEvent, keyPrefix stri
 	case "pause":
 		state := o.subtest(fullKey)
 		state.running = false
-		if lastSlash >= 0 {
-			state.parallel = true
-		}
+		state.parallel = true
 		return
 	case "cont":
 		if state := o.subtests[fullKey]; state != nil && state.active {
@@ -62,11 +60,21 @@ func (o *goTestObservation) recordTopLevelSplitTest(event gotestsumEvent, fullKe
 	case "skip":
 		o.clearTestSubtests(fullKey)
 	case "pass", "fail":
-		var subTotal float64
+		var seconds float64
 		if state := o.subtests[fullKey]; state != nil {
-			subTotal = state.includedSeconds + state.exclusiveParSeconds
+			if state.parallel {
+				// Top-level t.Parallel() tests share the same -parallel slot pool as
+				// parallel subtests; divide both by parallelism so single-leaf parallel
+				// tests and parallel-subtest wrappers stay on the same wall-time scale.
+				own := max(event.Elapsed, state.includedSeconds)
+				seconds = (own + state.exclusiveParSeconds) / goUnitTestParallelism
+			} else {
+				subTotal := state.includedSeconds + state.exclusiveParSeconds
+				seconds = max(event.Elapsed, subTotal/goUnitTestParallelism)
+			}
+		} else {
+			seconds = event.Elapsed
 		}
-		seconds := max(event.Elapsed, subTotal/goUnitTestParallelism)
 		o.clearTestSubtests(fullKey)
 		if seconds > 0 {
 			o.stageSplitTest(event.Package, keyPrefix+event.Test, seconds)

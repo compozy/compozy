@@ -569,6 +569,60 @@ func TestGoTestObservation(t *testing.T) {
 		},
 	)
 
+	t.Run(
+		"Should scale top-level parallel tests like parallel subtests while keeping sequential tests unscaled",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
+			for _, event := range []gotestsumEvent{
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParLeaf"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParLeaf"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParLeaf"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParLeaf", Elapsed: 120},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParSeqChild"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParSeqChild"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParSeqChild"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParSeqChild/sub"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParSeqChild/sub", Elapsed: 120},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParSeqChild", Elapsed: 120},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParParChild"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParParChild"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParParChild"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParParChild/sub"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParParChild/sub"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParParChild/sub"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParParChild/sub", Elapsed: 120},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParParChild", Elapsed: 0},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParSetupChild"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParSetupChild"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParSetupChild"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParSetupChild/sub"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParSetupChild/sub"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParSetupChild/sub"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParSetupChild/sub", Elapsed: 100},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParSetupChild", Elapsed: 20},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopSequential"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopSequential", Elapsed: 120},
+			} {
+				observed.recordEvent(event)
+			}
+			wantParallel := 120.0 / goUnitTestParallelism
+			for _, name := range []string{
+				"TestTopParLeaf",
+				"TestTopParSeqChild",
+				"TestTopParParChild",
+				"TestTopParSetupChild",
+			} {
+				if got := observed.splitTests[name]; got != wantParallel {
+					t.Fatalf("%s weight = %v, want %v", name, got, wantParallel)
+				}
+			}
+			if got := observed.splitTests["TestTopSequential"]; got != 120 {
+				t.Fatalf("TestTopSequential weight = %v, want 120", got)
+			}
+		},
+	)
+
 	t.Run("Should fold observations into the census with median defaults", func(t *testing.T) {
 		t.Parallel()
 		census := &goTestCensus{

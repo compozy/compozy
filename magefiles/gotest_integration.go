@@ -221,9 +221,11 @@ func partitionIntegrationShardItems(
 	splitLayers [][]goShardItem,
 	total int,
 ) [][]goShardItem {
-	if len(wholeItems) >= total && len(splitLayers) > 0 {
+	if (len(wholeItems) >= total && len(splitLayers) > 0) || (len(wholeItems) == 0 && len(splitLayers) > 1) {
 		layers := make([][]goShardItem, 0, 1+len(splitLayers))
-		layers = append(layers, wholeItems)
+		if len(wholeItems) > 0 {
+			layers = append(layers, wholeItems)
+		}
 		layers = append(layers, splitLayers...)
 		return partitionLayeredGoShardItems(layers, total)
 	}

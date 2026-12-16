@@ -1018,4 +1018,62 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run(
+		"Should layer multi-split integration groups so store tests do not skew globaldb shards",
+		func(t *testing.T) {
+			t.Parallel()
+			tests := map[string][]string{
+				goSplitTestPackage: {
+					"TestG0", "TestG1", "TestG2", "TestG3", "TestG4", "TestG5",
+					"TestG6", "TestG7", "TestG8", "TestG9", "TestG10", "TestG11",
+				},
+				goIntegrationStorePackage: {"TestS0", "TestS1", "TestS2"},
+			}
+			census := &goTestCensus{
+				DefaultPackageSeconds:   10,
+				DefaultSplitTestSeconds: 10,
+				SplitTests: map[string]float64{
+					goSplitTestPackage + "#TestG0":        100,
+					goSplitTestPackage + "#TestG1":        100,
+					goSplitTestPackage + "#TestG2":        100,
+					goSplitTestPackage + "#TestG3":        100,
+					goSplitTestPackage + "#TestG4":        100,
+					goSplitTestPackage + "#TestG5":        100,
+					goSplitTestPackage + "#TestG6":        50,
+					goSplitTestPackage + "#TestG7":        50,
+					goSplitTestPackage + "#TestG8":        50,
+					goSplitTestPackage + "#TestG9":        50,
+					goSplitTestPackage + "#TestG10":       50,
+					goSplitTestPackage + "#TestG11":       50,
+					goIntegrationStorePackage + "#TestS0": 250,
+					goIntegrationStorePackage + "#TestS1": 240,
+					goIntegrationStorePackage + "#TestS2": 230,
+				},
+			}
+			for shardIndex := range 6 {
+				gdbLoad := 0.0
+				for _, inv := range partitionIntegrationInvocations(
+					[]string{goSplitTestPackage, goIntegrationStorePackage},
+					tests,
+					census,
+					goTestShard{index: shardIndex, total: 6},
+				) {
+					if inv.packages[0] == goSplitTestPackage {
+						for _, testName := range inv.tests {
+							gdbLoad += census.SplitTests[goSplitTestPackage+"#"+testName]
+						}
+					}
+				}
+				// Layered LPT gives every shard 150s of globaldb instead of pushing 250s+ onto store-free shards.
+				if gdbLoad != 150 {
+					t.Fatalf(
+						"shard %d globaldb load = %.1fs, want 150.0s (layered across 6 shards)",
+						shardIndex,
+						gdbLoad,
+					)
+				}
+			}
+		},
+	)
 }
