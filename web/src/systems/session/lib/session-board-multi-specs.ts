@@ -130,6 +130,42 @@ export function resolveBoardLabelSortContextForCatalogs(
   };
 }
 
+export function scopeSortFacetToEntries(
+  facet: SharedLabelFacet | undefined,
+  sourceOrder: readonly string[]
+): SharedLabelFacet | undefined {
+  if (!facet || sourceOrder.length === 0) return facet;
+  const sourceIndexOf = new Map(sourceOrder.map((key, index) => [key, index]));
+  const activeChoices = facet.options.filter(choice => !choice.archived);
+  const archivedChoices = facet.options.filter(choice => choice.archived);
+  const ranked = activeChoices.map((choice, originalIndex) => {
+    let firstSourceIndex = Number.MAX_SAFE_INTEGER;
+    let firstPosition = Number.MAX_SAFE_INTEGER;
+    for (const [sk, entry] of choice.bySource) {
+      const idx = sourceIndexOf.get(sk);
+      if (idx === undefined) continue;
+      if (
+        idx < firstSourceIndex ||
+        (idx === firstSourceIndex && entry.label.position < firstPosition)
+      ) {
+        firstSourceIndex = idx;
+        firstPosition = entry.label.position;
+      }
+    }
+    return { choice, originalIndex, firstSourceIndex, firstPosition };
+  });
+  ranked.sort(
+    (a, b) =>
+      a.firstSourceIndex - b.firstSourceIndex ||
+      a.firstPosition - b.firstPosition ||
+      a.originalIndex - b.originalIndex
+  );
+  return {
+    ...facet,
+    options: [...ranked.map(item => item.choice), ...archivedChoices],
+  };
+}
+
 export function resolveBoardLabelSortContext(
   answered: readonly ComputerSessionsSource[],
   localLens: ProfileScopeParams,
