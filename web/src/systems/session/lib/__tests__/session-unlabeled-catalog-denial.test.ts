@@ -6,7 +6,7 @@
 //      are dropped even if they arrive after recovery.
 //   3. Plain 200 -> 503 transient errors keep cached data untouched and never trigger denial.
 // Owning layer: lib (systems/session/lib)
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
@@ -216,5 +216,85 @@ describe("UnlabeledCatalogDenialStore", () => {
     resolveLatePage!(makePage("peer-late-pre-403"));
     await latePagePromise;
     expect(client.getQueryData(latePageOpts.queryKey)).toBeUndefined();
+  });
+
+  it("Should not re-invalidate a persistently 403 facet query when a sibling query settles 200 (#592)", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getUnlabeledCatalogDenialStore(client)!;
+    const defaultFacetOpts = {
+      ...sessionFacetsOptions(
+        { all_workspaces: true, profile: "default", unlabeled: true, label_view: "threads" },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+      refetchInterval: false as const,
+    };
+    const workFacetOpts = {
+      ...sessionFacetsOptions(
+        { all_workspaces: true, profile: "work", unlabeled: true, label_view: "threads" },
+        "cmp_peer"
+      ),
+      staleTime: 0,
+      refetchInterval: false as const,
+    };
+    const siblingPageOpts = {
+      ...sessionCatalogPageQueryOptions(
+        { all_workspaces: true, profile: "default", sort: "created" },
+        undefined,
+        "cmp_peer"
+      ),
+      staleTime: 0,
+    };
+    const facetPayload = (all: number) => ({
+      facets: { all, working: 0, needs_you: 0, idle: all, total: all, waiting: 0, done: all },
+      later: 0,
+    });
+
+    let workFacetFetches = 0;
+    let defaultFacetFetches = 0;
+    let siblingPageFetches = 0;
+    vi.mocked(fetchSessionFacets).mockImplementation(async filters => {
+      if (filters?.profile === "work") {
+        workFacetFetches += 1;
+        throw new SessionApiError("Scope denied", 403, undefined, { code: "remote_scope_denied" });
+      }
+      defaultFacetFetches += 1;
+      return facetPayload(3) as never;
+    });
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async () => {
+      siblingPageFetches += 1;
+      return makePage(`peer-sibling-${siblingPageFetches}`);
+    });
+
+    const unsubDefault = new QueryObserver(client, defaultFacetOpts).subscribe(() => undefined);
+    const unsubWork = new QueryObserver(client, workFacetOpts).subscribe(() => undefined);
+    const unsubPage = new QueryObserver(client, siblingPageOpts).subscribe(() => undefined);
+
+    await vi.waitFor(() => {
+      expect(workFacetFetches).toBe(1);
+      expect(defaultFacetFetches).toBe(1);
+      expect(siblingPageFetches).toBe(1);
+      expect(store.isDenied("cmp_peer")).toBe(true);
+    });
+
+    // Post-denial 200 on the sibling page releases the synthetically purged default facet once,
+    // but MUST NOT re-invalidate the persistently failing work facet query into a refetch loop.
+    await client.fetchQuery(siblingPageOpts);
+    await vi.waitFor(() => {
+      expect(store.isDenied("cmp_peer")).toBe(false);
+      expect(defaultFacetFetches).toBe(2);
+    });
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+
+    expect(workFacetFetches).toBe(1);
+    expect(defaultFacetFetches).toBe(2);
+    expect(siblingPageFetches).toBe(2);
+
+    unsubDefault();
+    unsubWork();
+    unsubPage();
+    client.clear();
   });
 });

@@ -114,6 +114,7 @@ export class UnlabeledCatalogDenialStore {
   private readonly deniedComputers = new Map<string, Error>();
   private readonly lastDeniedEpoch = new Map<string, number>();
   private readonly activeFetchEpoch = new Map<string, number>();
+  private readonly purgedSiblingFacets = new Map<string, Set<string>>();
   private readonly listeners = new Set<() => void>();
   private readonly queryClient: QueryClient;
   private eventEpoch = 0;
@@ -124,6 +125,10 @@ export class UnlabeledCatalogDenialStore {
     queryClient.getQueryCache().subscribe(event => {
       if (event.type === "removed") {
         this.activeFetchEpoch.delete(event.query.queryHash);
+        for (const [cid, hashes] of this.purgedSiblingFacets) {
+          hashes.delete(event.query.queryHash);
+          if (hashes.size === 0) this.purgedSiblingFacets.delete(cid);
+        }
         return;
       }
       if (event.type !== "updated") return;
@@ -141,7 +146,7 @@ export class UnlabeledCatalogDenialStore {
           isComputerLinkDeniedError(event.action.error) ||
           (!info.isLabeled && isDeniedLabelReadError(event.action.error));
         if (isComputerDenial) {
-          this.recordDenied(info.computerId, event.action.error);
+          this.recordDenied(info.computerId, event.action.error, event.query.queryHash);
           return;
         }
         const deniedError = this.deniedComputers.get(info.computerId);
@@ -191,19 +196,19 @@ export class UnlabeledCatalogDenialStore {
       }
       const err = query.state.error;
       if (isComputerLinkDeniedError(err) || (!info.isLabeled && isDeniedLabelReadError(err))) {
-        this.recordDenied(info.computerId, err);
+        this.recordDenied(info.computerId, err, query.queryHash);
       }
     }
   }
 
-  recordDenied(computerId: ComputerId, error: unknown): void {
+  recordDenied(computerId: ComputerId, error: unknown, sourceQueryHash?: string): void {
     const cid = normalizeComputerId(computerId);
     this.eventEpoch += 1;
     this.lastDeniedEpoch.set(cid, this.eventEpoch);
     const err = error instanceof Error ? error : DEFAULT_UNLABELED_DENIED_ERROR;
     const changed = !this.deniedComputers.has(cid);
     this.deniedComputers.set(cid, err);
-    this.purgeComputerListQueries(cid, err);
+    this.purgeComputerListQueries(cid, err, sourceQueryHash);
     if (changed) this.emit();
   }
 
@@ -235,13 +240,20 @@ export class UnlabeledCatalogDenialStore {
     for (const listener of this.listeners) listener();
   }
 
-  private purgeComputerListQueries(computerId: string, err: Error): void {
+  private purgeComputerListQueries(computerId: string, err: Error, sourceQueryHash?: string): void {
     const listPrefix = sessionKeys.forComputer(computerId).lists();
+    const siblingFacets = this.purgedSiblingFacets.get(computerId) ?? new Set<string>();
+    if (sourceQueryHash) siblingFacets.delete(sourceQueryHash);
     for (const query of this.queryClient.getQueryCache().findAll({ queryKey: listPrefix })) {
       const kind = query.queryKey[5];
       if (kind !== "page" && kind !== "board" && kind !== "facets") continue;
+      if (kind === "facets" && query.queryHash !== sourceQueryHash) {
+        siblingFacets.add(query.queryHash);
+      }
       purgeUnlabeledQuery(query, err);
     }
+    if (siblingFacets.size > 0) this.purgedSiblingFacets.set(computerId, siblingFacets);
+    else this.purgedSiblingFacets.delete(computerId);
   }
 
   private releasePurgedSiblingQueries(
@@ -249,10 +261,14 @@ export class UnlabeledCatalogDenialStore {
     recoveredQuery: Query<unknown, Error, unknown, readonly unknown[]>,
     deniedError: Error
   ): void {
+    const siblingFacets = this.purgedSiblingFacets.get(computerId);
+    this.purgedSiblingFacets.delete(computerId);
+    if (!siblingFacets || siblingFacets.size === 0) return;
     const listPrefix = sessionKeys.forComputer(computerId).lists();
-    let released = false;
+    const releasedHashes = new Set<string>();
     for (const query of this.queryClient.getQueryCache().findAll({ queryKey: listPrefix })) {
       if (query === recoveredQuery || query.queryKey[5] !== "facets") continue;
+      if (!siblingFacets.has(query.queryHash)) continue;
       if (query.state.status !== "error" || query.state.error !== deniedError) continue;
       query.setState({
         status: "pending",
@@ -260,16 +276,12 @@ export class UnlabeledCatalogDenialStore {
         errorUpdatedAt: 0,
         isInvalidated: true,
       });
-      released = true;
+      releasedHashes.add(query.queryHash);
     }
-    if (released) {
+    if (releasedHashes.size > 0) {
       void this.queryClient.invalidateQueries({
         queryKey: listPrefix,
-        predicate: query =>
-          query !== recoveredQuery &&
-          query.queryKey[5] === "facets" &&
-          query.state.status === "pending" &&
-          query.state.isInvalidated,
+        predicate: query => releasedHashes.has(query.queryHash),
       });
     }
   }

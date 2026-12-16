@@ -61,13 +61,13 @@ function matchesDeniedListRowQuery(
     if (key[i] !== listsPrefix[i]) return false;
   }
   const filters = catalogRowQueryFilters(key, listsPrefix.length);
-  if (!filters) return false;
+  if (!filters || query.isActive()) return false;
   if (rule.computerWide) return true;
   // List-specific per-profile facet denial never cancels or evicts Kanban queries (`board_column`
   // or `label_view: "rows"`) or queries with an active independent observer (e.g. a permitted
   // Kanban label column or second window). The denied List window's own observers unmount or
   // disable via `applyDeniedLabelFacets` and are evicted as soon as `query.isActive()` is false.
-  if (isBoardCatalogFilters(filters) || query.isActive()) return false;
+  if (isBoardCatalogFilters(filters)) return false;
   if (Reflect.get(filters, "all_profiles") === true) return true;
   const profile = Reflect.get(filters, "profile");
   return typeof profile === "string" && rule.profiles.has(profile);
