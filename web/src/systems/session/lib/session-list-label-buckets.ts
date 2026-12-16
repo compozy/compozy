@@ -1,16 +1,21 @@
+import { sessionListParentId } from "./session-hierarchy";
 import type { SharedLabelChoice, SharedLabelFacet } from "./session-labels-model";
 import type {
   SessionLabelBucket,
   SessionLabelPayload,
   SessionLabelRef,
 } from "./session-labels-types";
-import type { SessionCatalogPageResponse } from "../types";
+import type { OfflineLabelProfileMatch } from "./session-offline-catalog";
+import { sessionRowKeyFor } from "./session-row-ref";
+import type { SessionCatalogPageResponse, SessionPayload } from "../types";
 
 export interface LabelBucketSpec {
   key: string;
   bucketId: string | null;
   /** Per-profile bucket target map when aggregating multiple profiles on one computer. */
   bucketIdBySource?: ReadonlyMap<string, string | null>;
+  /** Per-profile server head counts when aggregating multiple profiles on one computer. */
+  countBySource?: ReadonlyMap<string, number>;
   /** Test ID suffix for `${testIdPrefix}-label-section-${testIdSuffix}`. */
   testIdSuffix: string;
   /** Fold key identifier (`null` for `No {group}`). */
@@ -18,7 +23,10 @@ export interface LabelBucketSpec {
   name: string;
   color: string | null;
   archived: boolean;
-  count: number;
+  /** Server-reported live total (`undefined` when offline or unavailable). */
+  count: number | undefined;
+  /** True when built strictly from cached offline matches (never displays cached length as total). */
+  offline?: boolean;
 }
 
 function sharedChoiceKey(choice: SharedLabelChoice): string {
@@ -131,6 +139,10 @@ export interface MultiProfileHeadEntry {
   response: SessionCatalogPageResponse;
 }
 
+function addSourceCount(map: Map<string, number>, key: string, delta: number) {
+  map.set(key, (map.get(key) ?? 0) + delta);
+}
+
 /**
  * Aggregates exact bucket totals across all healthy profiles on one computer, preserving that
  * computer's own active choice order, keeping archived IDs distinct from recreated active labels,
@@ -155,7 +167,12 @@ export function aggregateMultiProfileLabelBuckets(options: {
 
   const activeCounts = new Map<
     string,
-    { choice: SharedLabelChoice; count: number; bySource: Map<string, string | null> }
+    {
+      choice: SharedLabelChoice;
+      count: number;
+      bySource: Map<string, string | null>;
+      countBySource: Map<string, number>;
+    }
   >();
   const archivedEntries = new Map<
     string,
@@ -164,10 +181,12 @@ export function aggregateMultiProfileLabelBuckets(options: {
       label: SessionLabelPayload;
       count: number;
       bySource: Map<string, string | null>;
+      countBySource: Map<string, number>;
     }
   >();
   let noneCount = 0;
   const noneBySource = new Map<string, string | null>();
+  const noneCountBySource = new Map<string, number>();
 
   for (const entry of entries) {
     if (entry.missingGroupingAxis) {
@@ -175,6 +194,7 @@ export function aggregateMultiProfileLabelBuckets(options: {
       if (total > 0) {
         noneCount += total;
         noneBySource.set(entry.sourceKey, null);
+        addSourceCount(noneCountBySource, entry.sourceKey, total);
       }
       continue;
     }
@@ -183,6 +203,7 @@ export function aggregateMultiProfileLabelBuckets(options: {
       if (bucket.label_id === null) {
         noneCount += bucket.total;
         noneBySource.set(entry.sourceKey, null);
+        addSourceCount(noneCountBySource, entry.sourceKey, bucket.total);
         continue;
       }
       const choice = choiceBySourceLabel.get(`${entry.sourceKey}::${bucket.label_id}`);
@@ -190,11 +211,12 @@ export function aggregateMultiProfileLabelBuckets(options: {
         const key = sharedChoiceKey(choice);
         let acc = activeCounts.get(key);
         if (!acc) {
-          acc = { choice, count: 0, bySource: new Map() };
+          acc = { choice, count: 0, bySource: new Map(), countBySource: new Map() };
           activeCounts.set(key, acc);
         }
         acc.count += bucket.total;
         acc.bySource.set(entry.sourceKey, bucket.label_id);
+        addSourceCount(acc.countBySource, entry.sourceKey, bucket.total);
         continue;
       }
       const archivedLabel = bucket.archived_label ?? choice?.label;
@@ -202,11 +224,18 @@ export function aggregateMultiProfileLabelBuckets(options: {
       const archivedKey = `archived:${entry.sourceKey}:${bucket.label_id}`;
       let acc = archivedEntries.get(archivedKey);
       if (!acc) {
-        acc = { labelId: bucket.label_id, label: archivedLabel, count: 0, bySource: new Map() };
+        acc = {
+          labelId: bucket.label_id,
+          label: archivedLabel,
+          count: 0,
+          bySource: new Map(),
+          countBySource: new Map(),
+        };
         archivedEntries.set(archivedKey, acc);
       }
       acc.count += bucket.total;
       acc.bySource.set(entry.sourceKey, bucket.label_id);
+      addSourceCount(acc.countBySource, entry.sourceKey, bucket.total);
     }
   }
 
@@ -222,6 +251,7 @@ export function aggregateMultiProfileLabelBuckets(options: {
       key,
       bucketId: singleId,
       bucketIdBySource: acc.bySource,
+      countBySource: acc.countBySource,
       testIdSuffix: suffix,
       foldBucketId: suffix,
       name: choice.label.name,
@@ -237,6 +267,7 @@ export function aggregateMultiProfileLabelBuckets(options: {
       key,
       bucketId: acc.labelId,
       bucketIdBySource: acc.bySource,
+      countBySource: acc.countBySource,
       testIdSuffix: acc.labelId,
       foldBucketId: acc.labelId,
       name: acc.label.name,
@@ -251,12 +282,211 @@ export function aggregateMultiProfileLabelBuckets(options: {
       key: "__none__",
       bucketId: null,
       bucketIdBySource: noneBySource,
+      countBySource: noneCountBySource,
       testIdSuffix: "none",
       foldBucketId: null,
       name: `No ${missingName}`,
       color: null,
       archived: false,
       count: noneCount,
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Computes the effective section header count excluding unavailable profiles (`#212`).
+ * Offline buckets never report cached match counts as live totals (`#250`, `#254`).
+ */
+export function labelBucketEffectiveCount(
+  bucket: LabelBucketSpec,
+  unavailableSpecKeys?: ReadonlySet<string>,
+  healthyTotal?: number
+): number | undefined {
+  if (bucket.offline) return undefined;
+  if (!unavailableSpecKeys || unavailableSpecKeys.size === 0) {
+    return healthyTotal ?? bucket.count;
+  }
+  if (healthyTotal !== undefined) return healthyTotal;
+  if (!bucket.countBySource || bucket.countBySource.size === 0) return undefined;
+  let healthySum = 0;
+  let healthySources = 0;
+  for (const [sk, count] of bucket.countBySource) {
+    if (unavailableSpecKeys.has(sk)) continue;
+    healthySum += count;
+    healthySources += 1;
+  }
+  return healthySources > 0 ? healthySum : undefined;
+}
+
+/** Accessible label for a single-computer label section header. */
+export function formatLabelBucketAriaLabel(
+  bucket: LabelBucketSpec,
+  displayCount: number | undefined,
+  partial = false
+): string {
+  const base = bucket.archived ? `${bucket.name} · Archived` : bucket.name;
+  if (bucket.offline) return `${base}, cached offline matches`;
+  if (displayCount === undefined) return `${base}, count unavailable`;
+  return partial ? `${base}, ${displayCount} (partial)` : `${base}, ${displayCount}`;
+}
+
+export interface OfflineGroupedLabelBucket {
+  bucket: LabelBucketSpec;
+  sessions: SessionPayload[];
+}
+
+function appendBucketThreadRows(
+  target: Map<string, SessionPayload>,
+  session: SessionPayload,
+  rowsById: ReadonlyMap<string, SessionPayload>
+) {
+  target.set(sessionRowKeyFor(session), session);
+  const visited = new Set<string>([session.id]);
+  let parentId = sessionListParentId(session);
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = rowsById.get(parentId);
+    if (!parent) break;
+    const key = sessionRowKeyFor(parent);
+    if (!target.has(key)) target.set(key, parent);
+    parentId = sessionListParentId(parent);
+  }
+}
+
+/**
+ * Partitions cached offline label matches (`readCachedOfflineLabelMatchesForComputer`) into
+ * read-only grouped sections without fabricating live totals (`count: undefined`).
+ * Rows whose root lacks explicit `session_labels` on a profile that owns the grouping axis
+ * fail closed and are omitted rather than guessing `No {group}`.
+ */
+export function buildOfflineGroupedLabelBuckets(options: {
+  computerFacet: SharedLabelFacet | undefined;
+  fallbackFacet: SharedLabelFacet | undefined;
+  groupRef: SessionLabelRef;
+  byProfile: readonly OfflineLabelProfileMatch[];
+}): OfflineGroupedLabelBucket[] {
+  const { computerFacet, fallbackFacet, groupRef, byProfile } = options;
+  const facet = computerFacet ?? fallbackFacet;
+  const missingName = missingGroupDisplayName(facet, groupRef);
+
+  const choiceBySourceLabel = new Map<string, SharedLabelChoice>();
+  for (const choice of facet?.options ?? []) {
+    for (const [sk, match] of choice.bySource) {
+      choiceBySourceLabel.set(`${sk}::${match.label.id}`, choice);
+    }
+  }
+
+  const activeRows = new Map<
+    string,
+    { choice: SharedLabelChoice; singleLabelId: string | null; rows: Map<string, SessionPayload> }
+  >();
+  const archivedRows = new Map<
+    string,
+    { labelId: string; label: SessionLabelPayload; rows: Map<string, SessionPayload> }
+  >();
+  const noneRows = new Map<string, SessionPayload>();
+
+  for (const entry of byProfile) {
+    const rowsById = new Map<string, SessionPayload>();
+    for (const row of entry.sessions) rowsById.set(row.id, row);
+    for (const ancestor of entry.ancestors) {
+      if (!rowsById.has(ancestor.id)) rowsById.set(ancestor.id, ancestor);
+    }
+
+    for (const session of entry.sessions) {
+      if (entry.missingGroupingAxis || !entry.sourceGroupId) {
+        appendBucketThreadRows(noneRows, session, rowsById);
+        continue;
+      }
+      const rootId =
+        session.label_root_id ?? (!sessionListParentId(session) ? session.id : undefined);
+      const root = rootId ? rowsById.get(rootId) : undefined;
+      if (!root || !Array.isArray(root.session_labels)) continue;
+      const inGroup = root.session_labels.filter(label => label.group_id === entry.sourceGroupId);
+      if (inGroup.length === 0) {
+        appendBucketThreadRows(noneRows, session, rowsById);
+        continue;
+      }
+      const assigned = inGroup[0]!;
+      const choice = choiceBySourceLabel.get(`${entry.sourceKey}::${assigned.id}`);
+      if (choice && !choice.archived) {
+        const key = sharedChoiceKey(choice);
+        let acc = activeRows.get(key);
+        if (!acc) {
+          const singleLabelId = choice.bySource.size === 1 ? assigned.id : null;
+          acc = { choice, singleLabelId, rows: new Map() };
+          activeRows.set(key, acc);
+        }
+        appendBucketThreadRows(acc.rows, session, rowsById);
+        continue;
+      }
+      const archivedKey = `archived:${entry.sourceKey}:${assigned.id}`;
+      let acc = archivedRows.get(archivedKey);
+      if (!acc) {
+        acc = { labelId: assigned.id, label: choice?.label ?? assigned, rows: new Map() };
+        archivedRows.set(archivedKey, acc);
+      }
+      appendBucketThreadRows(acc.rows, session, rowsById);
+    }
+  }
+
+  const result: OfflineGroupedLabelBucket[] = [];
+  for (const choice of facet?.options ?? []) {
+    if (choice.archived) continue;
+    const key = sharedChoiceKey(choice);
+    const acc = activeRows.get(key);
+    if (!acc || acc.rows.size === 0) continue;
+    const suffix = acc.singleLabelId ?? key;
+    result.push({
+      bucket: {
+        key,
+        bucketId: acc.singleLabelId,
+        testIdSuffix: suffix,
+        foldBucketId: suffix,
+        name: choice.label.name,
+        color: choice.label.color,
+        archived: false,
+        count: undefined,
+        offline: true,
+      },
+      sessions: [...acc.rows.values()],
+    });
+  }
+
+  for (const [key, acc] of archivedRows) {
+    if (acc.rows.size === 0) continue;
+    result.push({
+      bucket: {
+        key,
+        bucketId: acc.labelId,
+        testIdSuffix: acc.labelId,
+        foldBucketId: acc.labelId,
+        name: acc.label.name,
+        color: acc.label.color,
+        archived: true,
+        count: undefined,
+        offline: true,
+      },
+      sessions: [...acc.rows.values()],
+    });
+  }
+
+  if (noneRows.size > 0) {
+    result.push({
+      bucket: {
+        key: "__none__",
+        bucketId: null,
+        testIdSuffix: "none",
+        foldBucketId: null,
+        name: `No ${missingName}`,
+        color: null,
+        archived: false,
+        count: undefined,
+        offline: true,
+      },
+      sessions: [...noneRows.values()],
     });
   }
 
