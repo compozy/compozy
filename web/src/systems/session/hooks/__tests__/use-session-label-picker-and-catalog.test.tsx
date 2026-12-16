@@ -609,6 +609,65 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
     });
     expect(patchCount).toBe(1);
     expect(result.current.applyFailure?.message).toMatch(/no longer available/i);
+
+    // 4. Blank root.catalog_revision -> ZERO PATCH sent, recovery stays visible.
+    currentCatalog = CATALOG;
+    serverState.catalog_revision = "   ";
+    await act(async () => {
+      await result.current.applySingleChange(result.current.applyFailure!.retryPatch!, undefined, {
+        refetchBeforeApply: true,
+      });
+    });
+    expect(patchCount).toBe(1);
+    expect(result.current.applyFailure?.message).toMatch(/incomplete/i);
+
+    // 5. Wrong root_id returned by fresh root GET -> ZERO PATCH sent, recovery stays visible.
+    serverState.catalog_revision = "c3";
+    serverState.root_id = "sess-wrong-root";
+    await act(async () => {
+      await result.current.applySingleChange(result.current.applyFailure!.retryPatch!, undefined, {
+        refetchBeforeApply: true,
+      });
+    });
+    expect(patchCount).toBe(1);
+    expect(result.current.applyFailure?.message).toMatch(/incomplete/i);
+
+    // 6. Bulk retry with wrong root_id or blank catalog_revision -> ZERO PATCH sent, bulk recovery stays visible.
+    const bulkTargetA = {
+      ...primarySessionFixture,
+      id: "sess-guard",
+      workspace_id: "ws-guard",
+      profile_name: "default",
+      label_revision: "r0",
+      session_labels: [],
+    };
+    const bulkTargetB = {
+      ...primarySessionFixture,
+      id: "sess-guard-b",
+      workspace_id: "ws-guard",
+      profile_name: "default",
+      label_revision: "r0",
+      session_labels: [],
+    };
+    const { result: bulkPicker } = renderHook(
+      () =>
+        useSessionLabelPicker({
+          targets: [bulkTargetA, bulkTargetB],
+          computerId: LOCAL_COMPUTER_ID,
+          profileName: "default",
+          onClose: vi.fn(),
+        }),
+      { wrapper: makeWrapper(client) }
+    );
+    await waitFor(() => expect(bulkPicker.current.catalog.revision).toBe("c3"));
+    const patchesBeforeBulkRetry = patchCount;
+    await act(async () => {
+      await bulkPicker.current.handleApplyBulk(["sess-guard"], [{ label: URGENT, add: true }]);
+    });
+    expect(patchCount).toBe(patchesBeforeBulkRetry);
+    expect(bulkPicker.current.bulkFailures).toHaveLength(1);
+    expect(bulkPicker.current.bulkFailures[0]?.sessionId).toBe("sess-guard");
+    expect(bulkPicker.current.bulkFailures[0]?.message).toMatch(/incomplete/i);
   });
 
   it("Should preserve explicit removal of an already-assigned archived label on retry without clear_group", async () => {
