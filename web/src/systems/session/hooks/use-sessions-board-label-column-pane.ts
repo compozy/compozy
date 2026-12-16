@@ -24,6 +24,7 @@ import {
   type BoardMergeSourceEntry,
   type HeadBucketStatus,
 } from "../lib/session-board-label-query";
+import { resolveBoardLabelSortContextForCatalogs } from "../lib/session-board-multi-specs";
 import { isValidSessionCatalogPageLabelContract } from "../lib/session-catalog-label-contract";
 import {
   SESSION_BOARD_PAGE_SIZE,
@@ -32,6 +33,7 @@ import {
 import { sourceCatalogKey } from "../lib/session-labels-model";
 import {
   compileLabelReadForSource,
+  projectSortOrderForSource,
   type CompiledSourceLabelRead,
 } from "../lib/session-labels-query-model";
 import type { SessionLabelSourceCatalog, SessionLabelViewState } from "../lib/session-labels-types";
@@ -81,19 +83,34 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       : sourceCatalog
         ? [sourceCatalog]
         : [];
-  const useCommonSort = sources.length > 1;
+  const sortContext = resolveBoardLabelSortContextForCatalogs(
+    sources,
+    labelSources.facets,
+    labelView.sortGroup
+  );
   const effectiveBoardSort = sessionBoardSort(boardSort);
   const sourcePlans = sources.map(src => {
     const sk = sourceCatalogKey(src.computerId, src.profileId);
     const localBucketId = column.bucketId === null ? null : (column.sourceLabelId.get(sk) ?? null);
-    const compiled = compileLabelReadForSource({
+    const compiledRaw = compileLabelReadForSource({
       view: labelView,
       facets: labelSources.facets,
       source: src,
       mode: "board",
-      useCommonSortOrder: useCommonSort,
+      useCommonSortOrder: false,
       bucketId: localBucketId,
     });
+    const sortOrder =
+      sortContext.useCommonSortOrder && sortContext.sortFacet && compiledRaw.sourceSortGroupId
+        ? projectSortOrderForSource(sortContext.sortFacet, src, compiledRaw.sourceSortGroupId)
+        : [];
+    const compiled: CompiledSourceLabelRead =
+      sortOrder.length > 0
+        ? {
+            ...compiledRaw,
+            params: { ...compiledRaw.params, label_sort_order: sortOrder },
+          }
+        : compiledRaw;
     const scoped = scopeLabelBoardFilters({
       source: src,
       scope,
@@ -394,7 +411,8 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   const { sessions: roots, nextTarget } = mergeBoardOrderedEntries({
     entries: mergeEntries,
     sortGroup: labelView.sortGroup,
-    facets: labelSources.facets,
+    facets: sortContext.facets.length > 0 ? sortContext.facets : labelSources.facets,
+    sortFacet: sortContext.sortFacet,
     boardSort,
   });
   const totalCount = resolveBoardLabelColumnPaneTotalCount({

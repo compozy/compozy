@@ -7,6 +7,7 @@ import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
 } from "./session-board-label-columns";
+import { scopeSortFacetToEntries } from "./session-board-multi-specs";
 import {
   findFacetByGroupRef,
   isSessionLabelOwner,
@@ -99,6 +100,7 @@ export function mergeBoardOrderedEntries(options: {
   entries: readonly BoardMergeSourceEntry[];
   sortGroup: SessionLabelRef | null;
   facets: readonly SharedLabelFacet[];
+  sortFacet?: SharedLabelFacet;
   boardSort: SessionListSort;
 }): {
   sessions: SessionBoardPayload[];
@@ -124,8 +126,10 @@ export function mergeBoardOrderedEntries(options: {
           : null,
     };
   }
-  const sortFacet = sortGroup ? findFacetByGroupRef(facets, sortGroup) : undefined;
   const sourceOrder = entries.map(entry => entry.specKey);
+  const rawSortFacet =
+    options.sortFacet ?? (sortGroup ? findFacetByGroupRef(facets, sortGroup) : undefined);
+  const sortFacet = scopeSortFacetToEntries(rawSortFacet, sourceOrder);
   const rankMap = sortGroup ? buildCommonLabelRankMap(sortFacet, sourceOrder) : new Map();
 
   interface KeyedRow {
