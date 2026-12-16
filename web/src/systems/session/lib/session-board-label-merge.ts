@@ -7,7 +7,6 @@ import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
 } from "./session-board-label-columns";
-import { scopeSortFacetToEntries } from "./session-board-multi-specs";
 import {
   findFacetByGroupRef,
   isSessionLabelOwner,
@@ -127,9 +126,8 @@ export function mergeBoardOrderedEntries(options: {
     };
   }
   const sourceOrder = entries.map(entry => entry.specKey);
-  const rawSortFacet =
+  const sortFacet =
     options.sortFacet ?? (sortGroup ? findFacetByGroupRef(facets, sortGroup) : undefined);
-  const sortFacet = scopeSortFacetToEntries(rawSortFacet, sourceOrder);
   const rankMap = sortGroup ? buildCommonLabelRankMap(sortFacet, sourceOrder) : new Map();
 
   interface KeyedRow {

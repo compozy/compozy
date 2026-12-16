@@ -1206,6 +1206,406 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     paneQc.clear();
   });
 
+  it("Should rank Kanban label merge with the full participating catalog order even when the first source has an empty bucket (#430 R10)", async () => {
+    const catA = mkCatalog("ra-1", {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "Default",
+      groups: [
+        { id: "ag-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        { id: "ag-stage", name: "Stage", name_key: "stage", mode: "single", position: 1 },
+      ],
+      labels: [
+        {
+          id: "a-low",
+          name: "Low",
+          name_key: "low",
+          color: "#64748B",
+          group_id: "ag-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "a-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "ag-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "a-open",
+          name: "Open",
+          name_key: "open",
+          color: "#2563EB",
+          group_id: "ag-stage",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const catB = mkCatalog("rb-1", {
+      computerId: "cmp_peer_b",
+      computerName: "Peer B",
+      profileId: "default",
+      profileName: "Default",
+      groups: [
+        { id: "bg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        { id: "bg-stage", name: "Stage", name_key: "stage", mode: "single", position: 1 },
+      ],
+      labels: [
+        {
+          id: "b-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "bg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "b-low",
+          name: "Low",
+          name_key: "low",
+          color: "#64748B",
+          group_id: "bg-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "b-open",
+          name: "Open",
+          name_key: "open",
+          color: "#2563EB",
+          group_id: "bg-stage",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const catC = mkCatalog("rc-1", {
+      computerId: "cmp_peer_c",
+      computerName: "Peer C",
+      profileId: "default",
+      profileName: "Default",
+      groups: [
+        { id: "cg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+        { id: "cg-stage", name: "Stage", name_key: "stage", mode: "single", position: 1 },
+      ],
+      labels: [
+        {
+          id: "c-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "cg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "c-low",
+          name: "Low",
+          name_key: "low",
+          color: "#64748B",
+          group_id: "cg-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "c-open",
+          name: "Open",
+          name_key: "open",
+          color: "#2563EB",
+          group_id: "cg-stage",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+
+    const threeSources = [catA, catB, catC];
+    const facets = buildSharedLabelFacets(threeSources);
+    const labelSources = {
+      sources: threeSources,
+      facets,
+      bySourceKey: new Map([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), catA],
+        [sourceCatalogKey("cmp_peer_b", "default"), catB],
+        [sourceCatalogKey("cmp_peer_c", "default"), catC],
+      ]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      retrySource: () => undefined,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    const prioRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "ag-prio",
+      fallbackGroupName: "Priority",
+      fallbackGroupNameKey: "priority",
+      fallbackGroupMode: "single" as const,
+    };
+    const stageRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "ag-stage",
+      fallbackGroupName: "Stage",
+      fallbackGroupNameKey: "stage",
+      fallbackGroupMode: "single" as const,
+    };
+
+    const mkRow = (id: string, createdAt: string, valueId: string, position: number) => ({
+      ...makeSession(id, createdAt),
+      profile_id: "default",
+      profile_name: "default",
+      board_column: "working" as const,
+      label_root_id: id,
+      label_sort_key: {
+        root_id: id,
+        value_id: valueId,
+        archived: false,
+        position,
+        created_at: createdAt,
+      },
+    });
+    const bLow1 = mkRow("b-low-1", "2026-12-15T12:00:00Z", "b-low", 1);
+    const bHigh2 = mkRow("b-high-2", "2026-12-15T11:00:00Z", "b-high", 0);
+    const cLow1 = mkRow("c-low-1", "2026-12-15T13:00:00Z", "c-low", 1);
+    const cHigh1 = mkRow("c-high-1", "2026-12-15T14:00:00Z", "c-high", 0);
+
+    const sentOrders: Array<{ computerId: string; order?: readonly string[]; cursor?: string }> =
+      [];
+    const mockFetch = vi.mocked(fetchSessionCatalogPage);
+    mockFetch.mockImplementation(async (filters, _signal, computerId) => {
+      const f = filters ?? {};
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      const col = f.board_column?.[0];
+      const unit = f.label_view === "threads" ? "thread" : "row";
+      if (col && col !== "working") {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: f.label_catalog_revision ?? "ra-1",
+          page: { has_more: false, limit: 1, total: 0, unit },
+        };
+      }
+      sentOrders.push({ computerId: cid, order: f.label_sort_order, cursor: f.cursor });
+      if (cid === LOCAL_COMPUTER_ID) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: "ra-1",
+          ...(f.label_group_by
+            ? {
+                label_buckets: [
+                  { label_id: "a-open", total: 0 },
+                  { label_id: null, total: 0 },
+                ],
+              }
+            : {}),
+          page: { has_more: false, limit: 1, total: 0, unit },
+        };
+      }
+      if (cid === "cmp_peer_b") {
+        // Daemon obeys A-first label_sort_order [b-low, b-high] across 2 pages.
+        const ordered = f.label_sort_order?.[0] === "b-low" ? [bLow1, bHigh2] : [bHigh2, bLow1];
+        const rows = f.cursor === "cur-b-2" ? [ordered[1]!] : [ordered[0]!];
+        return {
+          sessions: rows,
+          ancestors: [],
+          label_catalog_revision: "rb-1",
+          ...(f.label_group_by
+            ? {
+                label_buckets: [
+                  { label_id: "b-open", total: 2 },
+                  { label_id: null, total: 0 },
+                ],
+              }
+            : {}),
+          page: {
+            has_more: f.cursor !== "cur-b-2",
+            next_cursor: f.cursor !== "cur-b-2" ? "cur-b-2" : undefined,
+            limit: 1,
+            total: 2,
+            unit,
+          },
+        };
+      }
+      // Peer C obeys A-first label_sort_order [c-low, c-high].
+      const ordered = f.label_sort_order?.[0] === "c-low" ? [cLow1, cHigh1] : [cHigh1, cLow1];
+      return {
+        sessions: ordered,
+        ancestors: [],
+        label_catalog_revision: "rc-1",
+        ...(f.label_group_by
+          ? {
+              label_buckets: [
+                { label_id: "c-open", total: 2 },
+                { label_id: null, total: 0 },
+              ],
+            }
+          : {}),
+        page: { has_more: false, limit: 2, total: 2, unit },
+      };
+    });
+
+    // 1. Label column pane: source A has a confirmed-zero Open bucket (omitted from merge entries),
+    //    so only B and C carry data, yet merge MUST keep A-first [Low, High] order across page 1 -> page 2.
+    const openColumn = {
+      kind: "label" as const,
+      groupRef: stageRef,
+      key: `${LOCAL_COMPUTER_ID}:default:a-open`,
+      bucketId: "a-open",
+      label: "Open",
+      nameKey: "open",
+      color: "#2563EB",
+      archived: false,
+      count: 4,
+      sourceLabelId: new Map<string, string | null>([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), "a-open"],
+        [sourceCatalogKey("cmp_peer_b", "default"), "b-open"],
+        [sourceCatalogKey("cmp_peer_c", "default"), "c-open"],
+      ]),
+    };
+    const headStatusBySource = new Map([
+      [
+        sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "a-open", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+        },
+      ],
+      [
+        sourceCatalogKey("cmp_peer_b", "default"),
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "b-open", total: 2 },
+            { label_id: null, total: 0 },
+          ],
+        },
+      ],
+      [
+        sourceCatalogKey("cmp_peer_c", "default"),
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "c-open", total: 2 },
+            { label_id: null, total: 0 },
+          ],
+        },
+      ],
+    ]);
+
+    const paneQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const paneHook = renderHook(
+      () =>
+        useBoardLabelColumnPaneData({
+          column: openColumn,
+          collapsed: false,
+          scope: { kind: "all" },
+          sourceCatalog: catA,
+          activeSources: threeSources,
+          labelView: {
+            ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+            columnGroup: stageRef,
+            sortGroup: prioRef,
+          },
+          labelSources,
+          baseFilters: {},
+          headStatusBySource,
+          boardSort: "last_activity",
+          together: true,
+        }),
+      { wrapper: wrap(paneQc) }
+    );
+
+    let page1Ids: string[] = [];
+    await waitFor(() => {
+      page1Ids = paneHook.result.current.roots.map(s => s.id);
+      expect(page1Ids).toEqual(["c-low-1", "b-low-1"]);
+      expect(paneHook.result.current.nextTarget).toMatchObject({
+        computerId: "cmp_peer_b",
+        cursor: "cur-b-2",
+      });
+    });
+    expect(sentOrders.some(c => c.computerId === LOCAL_COMPUTER_ID)).toBe(false);
+    expect(sentOrders.find(c => c.computerId === "cmp_peer_b")?.order).toEqual(["b-low", "b-high"]);
+    expect(sentOrders.find(c => c.computerId === "cmp_peer_c")?.order).toEqual(["c-low", "c-high"]);
+
+    act(() => {
+      paneHook.result.current.fetchNextPage();
+    });
+    await waitFor(() => {
+      const page2Ids = paneHook.result.current.roots.map(s => s.id);
+      expect(page2Ids).toEqual(["c-low-1", "b-low-1", "c-high-1", "b-high-2"]);
+      // Previously visible rows stay at the exact same prefix: no later row sorted above them.
+      expect(page2Ids.slice(0, page1Ids.length)).toEqual(page1Ids);
+      expect(paneHook.result.current.nextTarget).toBeNull();
+    });
+    paneHook.unmount();
+    paneQc.clear();
+
+    // 2. Status Together columns: A returns 0 rows while B (2 pages) and C (1 page) return rows;
+    //    merge MUST keep A-first [Low, High] order matching the sent label_sort_order.
+    sentOrders.length = 0;
+    const statusQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const srcA = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const srcB = makeSource({ key: "cmp_peer_b", name: "Peer B" });
+    const srcC = makeSource({ key: "cmp_peer_c", name: "Peer C" });
+    const statusHook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [srcA, srcB, srcC],
+          scope: { kind: "all" },
+          shared: { sort: "last_activity" },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, sortGroup: prioRef },
+          labelSources,
+        }),
+      { wrapper: wrap(statusQc) }
+    );
+
+    let statusPage1Ids: string[] = [];
+    await waitFor(() => {
+      const working = statusHook.result.current.columns?.find(c => c.id === "working");
+      statusPage1Ids = working?.sessions.map(s => s.id) ?? [];
+      expect(statusPage1Ids).toEqual(["c-low-1", "b-low-1"]);
+      expect(working?.hasMore).toBe(true);
+    });
+    expect(sentOrders.find(c => c.computerId === "cmp_peer_b")?.order).toEqual(["b-low", "b-high"]);
+    expect(sentOrders.find(c => c.computerId === "cmp_peer_c")?.order).toEqual(["c-low", "c-high"]);
+
+    act(() => {
+      statusHook.result.current.columns?.find(c => c.id === "working")?.loadMore();
+    });
+    await waitFor(() => {
+      const working = statusHook.result.current.columns?.find(c => c.id === "working");
+      const statusPage2Ids = working?.sessions.map(s => s.id) ?? [];
+      expect(statusPage2Ids).toEqual(["c-low-1", "b-low-1", "c-high-1", "b-high-2"]);
+      expect(statusPage2Ids.slice(0, statusPage1Ids.length)).toEqual(statusPage1Ids);
+      expect(working?.hasMore).toBe(false);
+    });
+    statusHook.unmount();
+    statusQc.clear();
+  });
+
   it("Should drop failed label profiles from merge/counts, rebuild from page 1 on retry, and never retry denied/excluded slots", () => {
     const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
     const peerTransient = makeSource({ key: "cmp_peer_a", name: "peer-a" });
