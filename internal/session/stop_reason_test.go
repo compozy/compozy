@@ -530,13 +530,18 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 			stopDone <- h.manager.Stop(testutil.Context(t), sess.ID)
 		}()
 
-		testutil.Eventually(t, "stop releases finalization and waits for supervision drain", 5*time.Second, func() bool {
-			h.manager.mu.RLock()
-			_, active := h.manager.sessions[sess.ID]
-			_, finalizing := h.manager.finalizing[sess.ID]
-			h.manager.mu.RUnlock()
-			return sess.Info().State == StateStopped && !active && !finalizing
-		})
+		testutil.Eventually(
+			t,
+			"stop releases finalization and waits for supervision drain",
+			5*time.Second,
+			func() bool {
+				h.manager.mu.RLock()
+				_, active := h.manager.sessions[sess.ID]
+				_, finalizing := h.manager.finalizing[sess.ID]
+				h.manager.mu.RUnlock()
+				return sess.Info().State == StateStopped && !active && !finalizing
+			},
+		)
 
 		select {
 		case err := <-stopDone:
