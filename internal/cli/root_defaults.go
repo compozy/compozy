@@ -122,28 +122,33 @@ func (d commandDeps) withMCPRunnerDefaults() commandDeps {
 	return d
 }
 
-func (d commandDeps) withDaemonRuntimeDefaults() commandDeps {
-	if d.newDaemon == nil {
-		homeOverride := d.homeOverride
-		resolveHome := d.resolveHome
-		d.newDaemon = func() (daemonRunner, error) {
-			if homeOverride != "" {
-				var (
-					homePaths compozyconfig.HomePaths
-					err       error
-				)
-				if resolveHome != nil {
-					homePaths, err = resolveHome()
-				} else {
-					homePaths, err = compozyconfig.ResolveHomePathsFrom(homeOverride)
-				}
-				if err != nil {
-					return nil, err
-				}
-				return compozydaemon.New(compozydaemon.WithHomePaths(homePaths))
-			}
+func defaultDaemonFactory(
+	homeOverride string,
+	resolveHome func() (compozyconfig.HomePaths, error),
+) func() (daemonRunner, error) {
+	return func() (daemonRunner, error) {
+		if homeOverride == "" {
 			return compozydaemon.New()
 		}
+		var (
+			homePaths compozyconfig.HomePaths
+			err       error
+		)
+		if resolveHome != nil {
+			homePaths, err = resolveHome()
+		} else {
+			homePaths, err = compozyconfig.ResolveHomePathsFrom(homeOverride)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return compozydaemon.New(compozydaemon.WithHomePaths(homePaths))
+	}
+}
+
+func (d commandDeps) withDaemonRuntimeDefaults() commandDeps {
+	if d.newDaemon == nil {
+		d.newDaemon = defaultDaemonFactory(d.homeOverride, d.resolveHome)
 	}
 	if d.runRelaunchHelper == nil {
 		d.runRelaunchHelper = compozydaemon.RunRelaunchHelper
