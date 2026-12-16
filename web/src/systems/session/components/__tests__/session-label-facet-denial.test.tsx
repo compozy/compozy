@@ -24,11 +24,13 @@ import type { SessionCatalogFacetsPayload } from "../../hooks/use-computer-sessi
 import { sessionSidebarStore } from "../../hooks/use-session-sidebar-state";
 import { useSessionListView } from "../../hooks/use-session-list-view";
 import { useSessionsBoard } from "../../hooks/use-sessions-board";
+import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../../lib/session-catalog-options";
 import {
   getLabelFacetDenialStore,
   isLabelFacetDeniedForOfflineFallback,
 } from "../../lib/session-label-facet-denial";
+import { readCachedOfflineRowsForComputer } from "../../lib/session-offline-catalog";
 import {
   DEFAULT_SESSION_LABEL_VIEW_STATE,
   sessionLabelViewKey,
@@ -45,7 +47,7 @@ function jsonResp(body: unknown, status = 200): Response {
   });
 }
 
-function makeFacets(all: number, profileId: string): SessionCatalogFacetsPayload {
+function makeFacets(all: number, profileId: string, revision = "c2"): SessionCatalogFacetsPayload {
   const counts = {
     all,
     working: all,
@@ -61,7 +63,7 @@ function makeFacets(all: number, profileId: string): SessionCatalogFacetsPayload
     by_workspace: [],
     by_profile: [{ profile_id: profileId, facets: counts }],
     later: 0,
-    label_catalog_revision: "c2",
+    label_catalog_revision: revision,
   };
 }
 
@@ -386,14 +388,55 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
     }
   });
 
-  it("matches offline fallback populations without leaking across narrower/wider subagents or unfiltered windows (#701)", async () => {
+  it("enforces stale-revision contract on real sessionFacetsOptions adapter and blocks/restores offline rows across coarse profile vetoes (#701, #733)", async () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: 60_000 } },
     });
     const store = getLabelFacetDenialStore(qc)!;
-    const forbidden = Object.assign(new Error("forbidden"), {
-      status: 403,
-      code: "session_label_forbidden",
+
+    const workRow = {
+      ...primarySessionFixture,
+      id: "sess-work-offline-733",
+      name: "Studio Work Offline 733",
+      state: "active" as const,
+      workspace_id: "ws_peer_733",
+      profile_name: "work",
+      label_root_id: "sess-work-offline-733",
+      session_labels: [],
+    };
+    const unfilteredCacheKey = sessionCatalogOptions(
+      {
+        all_workspaces: true,
+        all_profiles: true,
+        exclude_instance_main: true,
+        exclude_automation: true,
+        pinned: "exclude",
+        subagents: "exclude",
+      },
+      "cmp_studio"
+    ).queryKey;
+    qc.setQueryData(unfilteredCacheKey, {
+      pages: [{ sessions: [workRow], page: { has_more: false, limit: 50, total: 1 } }],
+      pageParams: [undefined],
+    });
+    const workCatalogKey = sessionKeys.forComputer("cmp_studio").labelCatalogForProfile("work");
+    qc.setQueryData(workCatalogKey, {
+      revision: "c2",
+      groups: [],
+      labels: [],
+    });
+
+    let facetHttpResponse: () => Response = () =>
+      jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      if (url.pathname === "/c/cmp_studio/api/sessions/facets") {
+        return facetHttpResponse();
+      }
+      return jsonResp({});
     });
 
     const baseFacet = {
@@ -408,39 +451,38 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
     };
 
     try {
-      // Case A: 403 on subagents=exclude (normal List without search) vetoes offline body,
-      // Pinned shelf, grouped list, AND offline search (subagents=include, #684), but not all_profiles.
-      const excludeOpts = sessionFacetsOptions(
-        { ...baseFacet, subagents: "exclude" },
-        "cmp_studio"
-      );
+      // Control before denial: cached work row IS readable offline.
+      expect(
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          ...baseFacet,
+          pinned: "exclude",
+          subagents: "exclude",
+        }).map(row => row.id)
+      ).toEqual(["sess-work-offline-733"]);
+
+      // Case A: Real HTTP 403 on c2 subagents=exclude vetoes offline rows across List body,
+      // offline search (subagents=include, #684), Pinned shelf, and grouped list, while keeping
+      // the unfiltered all_profiles read open.
       await expect(
-        qc.fetchQuery({
-          queryKey: excludeOpts.queryKey,
-          queryFn: async () => {
-            throw forbidden;
-          },
-        })
-      ).rejects.toThrow("forbidden");
+        qc.fetchQuery(sessionFacetsOptions({ ...baseFacet, subagents: "exclude" }, "cmp_studio"))
+      ).rejects.toMatchObject({ status: 403, code: "session_label_forbidden" });
 
       expect(store.getDeniedCount()).toBe(1);
-      // List body offline (pinned=exclude, subagents=exclude)
       expect(
-        isLabelFacetDeniedForOfflineFallback(
-          qc,
-          { ...baseFacet, pinned: "exclude", subagents: "exclude" },
-          "cmp_studio"
-        )
-      ).toBe(true);
-      // Offline search after 403 without search (subagents=include, #684)
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          ...baseFacet,
+          pinned: "exclude",
+          subagents: "exclude",
+        })
+      ).toEqual([]);
       expect(
-        isLabelFacetDeniedForOfflineFallback(
-          qc,
-          { ...baseFacet, q: "ABC", pinned: "exclude", subagents: "include" },
-          "cmp_studio"
-        )
-      ).toBe(true);
-      // Offline Pinned shelf (pinned=only, label_view omitted)
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          ...baseFacet,
+          q: "Offline",
+          pinned: "exclude",
+          subagents: "include",
+        })
+      ).toEqual([]);
       expect(
         isLabelFacetDeniedForOfflineFallback(
           qc,
@@ -457,95 +499,128 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
           "cmp_studio"
         )
       ).toBe(true);
-      // Offline grouped by label (label_group_by set)
       expect(
-        isLabelFacetDeniedForOfflineFallback(
-          qc,
-          { ...baseFacet, pinned: "exclude", subagents: "exclude", label_group_by: "grp-priority" },
-          "cmp_studio"
-        )
-      ).toBe(true);
-      // Unfiltered all_profiles second window is never vetoed
-      expect(
-        isLabelFacetDeniedForOfflineFallback(
-          qc,
-          {
-            all_workspaces: true,
-            all_profiles: true,
-            exclude_instance_main: true,
-            exclude_automation: true,
-            pinned: "exclude",
-            subagents: "exclude",
-          },
-          "cmp_studio"
-        )
-      ).toBe(false);
-
-      // Post-denial 200 on subagents=exclude at revision c3 releases the denial.
-      const excludeC3Opts = sessionFacetsOptions(
-        { ...baseFacet, label_catalog_revision: "c3", subagents: "exclude" },
-        "cmp_studio"
-      );
-      await qc.fetchQuery({
-        queryKey: excludeC3Opts.queryKey,
-        queryFn: async () => makeFacets(1, "work"),
-      });
-      expect(store.getDeniedCount()).toBe(0);
-
-      // Case B: Coarse offline veto (#719, #723 Note A): while any denial exists for
-      // (cmp_studio, work), every label-constrained/label-authorized offline read for that
-      // profile is vetoed regardless of scope/population/sort/group, while ordinary unfiltered
-      // reads (including single-profile reads with no label auth params) remain untouched.
-      const includeOpts = sessionFacetsOptions(
-        { ...baseFacet, workspace_ids: ["ws_peer_p"], subagents: "include" },
-        "cmp_studio"
-      );
-      await expect(
-        qc.fetchQuery({
-          queryKey: includeOpts.queryKey,
-          queryFn: async () => {
-            throw forbidden;
-          },
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          ...baseFacet,
+          pinned: "exclude",
+          subagents: "exclude",
+          label_group_by: "grp-priority",
         })
-      ).rejects.toThrow("forbidden");
+      ).toEqual([]);
+      expect(
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          all_workspaces: true,
+          all_profiles: true,
+          exclude_instance_main: true,
+          exclude_automation: true,
+          pinned: "exclude",
+          subagents: "exclude",
+        }).map(row => row.id)
+      ).toEqual(["sess-work-offline-733"]);
+
+      // Stale c2 body answered for a c3 request MUST be rejected with 409 by the real adapter
+      // and MUST keep both the denial and the offline block active (#733).
+      qc.setQueryData(workCatalogKey, {
+        revision: "c3",
+        groups: [],
+        labels: [],
+      });
+      facetHttpResponse = () => jsonResp(makeFacets(1, "work", "c2"), 200);
+      await expect(
+        qc.fetchQuery(
+          sessionFacetsOptions(
+            { ...baseFacet, label_catalog_revision: "c3", subagents: "exclude" },
+            "cmp_studio"
+          )
+        )
+      ).rejects.toMatchObject({ status: 409, code: "session_label_revision_mismatch" });
+      expect(store.getDeniedCount()).toBe(1);
+      expect(
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          ...baseFacet,
+          label_catalog_revision: "c3",
+          pinned: "exclude",
+          subagents: "exclude",
+        })
+      ).toEqual([]);
+
+      // Later real c3 body answered for the c3 request succeeds, releases the denial, and
+      // restores the cached work row offline (#733).
+      facetHttpResponse = () => jsonResp(makeFacets(1, "work", "c3"), 200);
+      await qc.fetchQuery(
+        sessionFacetsOptions(
+          { ...baseFacet, label_catalog_revision: "c3", subagents: "exclude" },
+          "cmp_studio"
+        )
+      );
+      expect(store.getDeniedCount()).toBe(0);
+      expect(
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          ...baseFacet,
+          label_catalog_revision: "c3",
+          pinned: "exclude",
+          subagents: "exclude",
+        }).map(row => row.id)
+      ).toEqual(["sess-work-offline-733"]);
+
+      // Case B: Coarse offline veto (#719, #723 Note A / #724): while any denial exists for
+      // (cmp_studio, work), every label-constrained/label-authorized offline read for that
+      // profile returns zero rows regardless of scope/population/sort/group, while ordinary
+      // unfiltered single-profile reads remain untouched.
+      facetHttpResponse = () =>
+        jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+      await expect(
+        qc.fetchQuery(
+          sessionFacetsOptions(
+            {
+              ...baseFacet,
+              label_catalog_revision: "c3",
+              workspace_ids: ["ws_peer_733"],
+              subagents: "include",
+            },
+            "cmp_studio"
+          )
+        )
+      ).rejects.toMatchObject({ status: 403, code: "session_label_forbidden" });
 
       expect(store.getDeniedCount()).toBe(1);
       // Scope changed from project P to All projects (#715)
       expect(
-        isLabelFacetDeniedForOfflineFallback(
-          qc,
-          { ...baseFacet, pinned: "exclude", subagents: "exclude" },
-          "cmp_studio"
-        )
-      ).toBe(true);
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          ...baseFacet,
+          label_catalog_revision: "c3",
+          pinned: "exclude",
+          subagents: "exclude",
+        })
+      ).toEqual([]);
       // Label-sort-only read (no label predicates, #723 Note A / #724)
       expect(
-        isLabelFacetDeniedForOfflineFallback(
-          qc,
-          {
-            all_workspaces: true,
-            profile: "work",
-            label_sort_group: "grp-prio",
-            label_catalog_revision: "c2",
-            label_view: "threads",
-          },
-          "cmp_studio"
-        )
-      ).toBe(true);
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          all_workspaces: true,
+          exclude_instance_main: true,
+          exclude_automation: true,
+          pinned: "exclude",
+          subagents: "exclude",
+          profile: "work",
+          label_sort_group: "grp-prio",
+          label_catalog_revision: "c3",
+          label_view: "threads",
+        })
+      ).toEqual([]);
       // Group-by-only read (no label predicates, #723 Note A / #724)
       expect(
-        isLabelFacetDeniedForOfflineFallback(
-          qc,
-          {
-            all_workspaces: true,
-            profile: "work",
-            label_group_by: "grp-prio",
-            label_catalog_revision: "c2",
-            label_view: "threads",
-          },
-          "cmp_studio"
-        )
-      ).toBe(true);
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          all_workspaces: true,
+          exclude_instance_main: true,
+          exclude_automation: true,
+          pinned: "exclude",
+          subagents: "exclude",
+          profile: "work",
+          label_group_by: "grp-prio",
+          label_catalog_revision: "c3",
+          label_view: "threads",
+        })
+      ).toEqual([]);
       // Lane-bucket read (label_group_by + label_bucket, no predicates, #723 Note A / #724)
       expect(
         isLabelFacetDeniedForOfflineFallback(
@@ -555,7 +630,7 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
             profile: "work",
             label_group_by: "grp-prio",
             label_bucket: "lbl-urgent",
-            label_catalog_revision: "c2",
+            label_catalog_revision: "c3",
             label_view: "rows",
           },
           "cmp_studio"
@@ -563,20 +638,16 @@ describe("LabelFacetDenialStore population isolation (#701)", () => {
       ).toBe(true);
       // Ordinary unfiltered single-profile read (no label auth/filter params) stays open
       expect(
-        isLabelFacetDeniedForOfflineFallback(
-          qc,
-          {
-            all_workspaces: true,
-            profile: "work",
-            include_labels: true,
-            exclude_instance_main: true,
-            exclude_automation: true,
-            pinned: "exclude",
-            subagents: "exclude",
-          },
-          "cmp_studio"
-        )
-      ).toBe(false);
+        readCachedOfflineRowsForComputer(qc, "cmp_studio", {
+          all_workspaces: true,
+          profile: "work",
+          include_labels: true,
+          exclude_instance_main: true,
+          exclude_automation: true,
+          pinned: "exclude",
+          subagents: "exclude",
+        }).map(row => row.id)
+      ).toEqual(["sess-work-offline-733"]);
     } finally {
       qc.clear();
     }
