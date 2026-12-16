@@ -166,7 +166,7 @@ export function useSessionListContainerCatalog(
   if (useMultiProfile) {
     return { catalog: multiProfileCatalog, partitions: undefined };
   }
-  if (translated.impossible) {
+  if (translated.impossible || translated.blockedByCatalog) {
     return { catalog: settledEmptyCatalog(read), partitions: undefined };
   }
   const catalog = partitions?.catalog ?? {

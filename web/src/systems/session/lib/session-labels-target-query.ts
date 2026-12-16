@@ -53,6 +53,7 @@ export function translateLabelFiltersForTarget(options: {
   filters: SessionListFilters;
   enabled: boolean;
   impossible: boolean;
+  blockedByCatalog: boolean;
   missingGroupingAxis: boolean;
 } {
   const {
@@ -81,18 +82,31 @@ export function translateLabelFiltersForTarget(options: {
       filters: includeLabels ? { ...stripped, include_labels: true } : stripped,
       enabled: true,
       impossible: false,
+      blockedByCatalog: false,
       missingGroupingAxis: false,
     };
   }
 
   if (!labelSources || !profileId) {
-    return { filters: stripped, enabled: false, impossible: false, missingGroupingAxis: false };
+    return {
+      filters: stripped,
+      enabled: false,
+      impossible: false,
+      blockedByCatalog: false,
+      missingGroupingAxis: false,
+    };
   }
   const catalog = labelSources.bySourceKey.get(
     sourceCatalogKey(normalizeComputerId(computerId), profileId)
   );
   if (!catalog) {
-    return { filters: stripped, enabled: false, impossible: false, missingGroupingAxis: false };
+    return {
+      filters: stripped,
+      enabled: false,
+      impossible: false,
+      blockedByCatalog: false,
+      missingGroupingAxis: false,
+    };
   }
   const compiled = compileLabelReadForSource({
     view: isPinnedQuery
@@ -109,6 +123,7 @@ export function translateLabelFiltersForTarget(options: {
       filters: stripped,
       enabled: false,
       impossible: true,
+      blockedByCatalog: false,
       missingGroupingAxis: compiled.missingGroupingAxis,
     };
   }
@@ -117,6 +132,7 @@ export function translateLabelFiltersForTarget(options: {
       filters: stripped,
       enabled: false,
       impossible: false,
+      blockedByCatalog: true,
       missingGroupingAxis: compiled.missingGroupingAxis,
     };
   }
@@ -128,6 +144,7 @@ export function translateLabelFiltersForTarget(options: {
     },
     enabled: true,
     impossible: false,
+    blockedByCatalog: false,
     missingGroupingAxis: compiled.missingGroupingAxis,
   };
 }

@@ -346,6 +346,7 @@ export function SessionListMultiComputerBody({
             subagentThreads={subagentThreads}
             testIdPrefix={testIdPrefix}
             worktreeId={view.worktreeId}
+            labelSources={view.labelSources}
           />
         ) : computersLayout === "separate" ? (
           sources.map((source, index) => (
@@ -370,6 +371,7 @@ export function SessionListMultiComputerBody({
               subagentThreads={subagentThreads}
               testIdPrefix={testIdPrefix}
               worktreeId={view.worktreeId}
+              labelSources={view.labelSources}
             />
           ))
         ) : view.labelView?.groupBy ? (
