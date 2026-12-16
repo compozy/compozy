@@ -5,7 +5,12 @@
 //            API-denied profiles evict cached session rows without touching healthy siblings;
 //            ordinary non-label browsing stays unchanged.
 // Owning layer: component (systems/session/components/session-list)
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +37,10 @@ import {
 import { useSessionListTogetherFlatPages } from "../../hooks/use-session-list-together-flat-pages";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { sessionKeys } from "../../lib/query-keys";
+import {
+  sessionBoardPageOptions,
+  sessionCatalogPageQueryOptions,
+} from "../../lib/session-catalog-options";
 import { summarizeLabelSourceHealth } from "../../lib/session-label-source-health";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type {
@@ -534,6 +543,8 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
     let workFacetsMode: "ok" | "403" | "503" = "ok";
     let workRowFetches = 0;
     let workPinFetches = 0;
+    let kanbanStatusVersion = 1;
+    let kanbanLabelVersion = 1;
 
     const makeRow = (id: string, profile: string, pinned = false) => ({
       ...primarySessionFixture,
@@ -553,6 +564,10 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
       const isStudio = url.pathname.startsWith("/c/cmp_studio/");
       const isFacets = url.pathname.endsWith("/api/sessions/facets");
       const isPinned = url.searchParams.get("pinned") === "only";
+      const isBoardColumn = url.searchParams.has("board_column");
+      const isSecondWindowLabelCol =
+        url.searchParams.get("label_bucket") === "wl-urgent" ||
+        url.searchParams.get("label_bucket") === "wl-later";
 
       if (url.pathname.endsWith("/api/profiles")) {
         return jsonResp([]);
@@ -568,6 +583,29 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
           return jsonResp(makeFacets(2, { working: 1, idle: 1, later: 1, profileId: "work" }));
         }
         return jsonResp(makeFacets(2, { working: 1, idle: 1, later: 1, profileId: profile }));
+      }
+
+      // Independent Kanban Status column & second-window Kanban Label column remain permitted!
+      if (isStudio && profile === "work" && isBoardColumn) {
+        const id = `kb-status-v${kanbanStatusVersion}`;
+        return jsonResp({
+          sessions: [makeRow(id, "work")],
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 50, total: 1 },
+        });
+      }
+      if (isStudio && profile === "work" && isSecondWindowLabelCol) {
+        const bucket = url.searchParams.get("label_bucket") ?? "wl-urgent";
+        const id = bucket === "wl-later" ? "kb-late-label-v1" : `kb-label-v${kanbanLabelVersion}`;
+        return jsonResp({
+          sessions: [makeRow(id, "work")],
+          label_catalog_revision: "c2",
+          label_buckets: [
+            { label_id: bucket, total: 1 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 50, total: 1, unit: "thread" },
+        });
       }
 
       // Row & pinned endpoints ALWAYS continue serving 200 data even while work's /facets is 403!
@@ -613,7 +651,36 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
     ];
     const rawLabelSources = makeLabelLookup(rawCatalogs);
 
-    function MountedListBoundaryHarness({ labelView }: { labelView: SessionLabelViewState }) {
+    function LateKanbanLabelColumn() {
+      const lateColumn = useQuery(
+        sessionCatalogPageQueryOptions(
+          {
+            workspace_id: "ws-1",
+            profile: "work",
+            label_group_by: "wg-prio",
+            label_bucket: "wl-later",
+            label_catalog_revision: "c2",
+            label_view: "threads",
+            limit: 50,
+          },
+          undefined,
+          "cmp_studio"
+        )
+      );
+      return (
+        <div data-testid="mounted-late-kanban-label">
+          {(lateColumn.data?.sessions ?? []).map(s => s.id).join(",")}
+        </div>
+      );
+    }
+
+    function MountedListBoundaryHarness({
+      labelView,
+      mountLateKanbanLabel = false,
+    }: {
+      labelView: SessionLabelViewState;
+      mountLateKanbanLabel?: boolean;
+    }) {
       const computerSources = useMultiComputerLabelFacets({
         computerSources: baseResult,
         scope: { kind: "all" },
@@ -669,12 +736,64 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
       } as unknown as SessionListViewModel;
       const bulk = { active: false } as unknown as ReturnType<typeof useSessionListBulkSelection>;
 
+      // Independent second-window Kanban observers sharing the same QueryClient & profile:
+      // 1. Kanban Status column (`sessionCatalogPageQueryOptions` with `board_column` under `"page"`).
+      const kanbanStatusColumn = useQuery(
+        sessionCatalogPageQueryOptions(
+          {
+            workspace_id: "ws-1",
+            profile: "work",
+            board_column: ["needs_you"],
+            label_view: "rows",
+            limit: 50,
+          },
+          undefined,
+          "cmp_studio"
+        )
+      );
+      // 2. Second-window Kanban Label column (`sessionCatalogPageQueryOptions` with `label_view: "threads"` under `"page"`).
+      const kanbanLabelColumn = useQuery(
+        sessionCatalogPageQueryOptions(
+          {
+            workspace_id: "ws-1",
+            profile: "work",
+            label_group_by: "wg-prio",
+            label_bucket: "wl-urgent",
+            label_catalog_revision: "c2",
+            label_view: "threads",
+            limit: 50,
+          },
+          undefined,
+          "cmp_studio"
+        )
+      );
+      // 3. Single-computer Kanban Status board infinite query (`sessionBoardPageOptions` under `"board"`).
+      const kanbanBoardInfinite = useInfiniteQuery(
+        sessionBoardPageOptions(
+          { workspace_id: "ws-1", profile: "work", board_column: ["needs_you"] },
+          "cmp_studio"
+        )
+      );
+
       return (
         <div>
           <div data-testid="mounted-rows">{flat.rows.map(row => row.session.id).join(",")}</div>
           <div data-testid="mounted-pins">
             {(pinned?.sessions ?? []).map(session => session.id).join(",")}
           </div>
+          <div data-testid="mounted-kanban-status">
+            {(kanbanStatusColumn.data?.sessions ?? []).map(s => s.id).join(",")}
+          </div>
+          <div data-testid="mounted-kanban-label">
+            {(kanbanLabelColumn.data?.sessions ?? []).map(s => s.id).join(",")}
+          </div>
+          <div data-testid="mounted-kanban-board">
+            {(kanbanBoardInfinite.data?.pages ?? [])
+              .flatMap(page => page.sessions)
+              .map(s => s.id)
+              .join(",")}
+          </div>
+          {mountLateKanbanLabel ? <LateKanbanLabelColumn /> : null}
           <SessionLabelSourceNotices health={labelHealth} testIdPrefix="list" />
           <SessionListFooter
             bulk={bulk}
@@ -699,18 +818,22 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
       </QueryClientProvider>
     );
 
-    // 1. Initial healthy state: both Studio default & work rows and pins render.
+    // 1. Initial healthy state: both Studio default & work List rows/pins AND Kanban observers render.
     await waitFor(() => {
       expect(screen.getByTestId("mounted-rows")).toHaveTextContent("sess-default-row");
       expect(screen.getByTestId("mounted-rows")).toHaveTextContent("sess-work-row");
       expect(screen.getByTestId("mounted-pins")).toHaveTextContent("pin-default");
       expect(screen.getByTestId("mounted-pins")).toHaveTextContent("pin-work");
+      expect(screen.getByTestId("mounted-kanban-status")).toHaveTextContent("kb-status-v1");
+      expect(screen.getByTestId("mounted-kanban-label")).toHaveTextContent("kb-label-v1");
+      expect(screen.getByTestId("mounted-kanban-board")).toHaveTextContent("kb-status-v1");
     });
     expect(screen.queryByTestId("list-label-source-notices")).toBeNull();
     expect(screen.queryByTestId("list-label-facet-notices")).toBeNull();
 
     // 2. 403 on work /facets ALONE while /api/sessions (rows & pins) still returns 200:
-    //    work rows & pins vanish immediately, healthy default stays, ONE attributable notice w/o Retry!
+    //    work List rows & pins vanish immediately, healthy default stays, ONE attributable notice w/o Retry,
+    //    while ALL independently mounted Kanban observers stay intact!
     workFacetsMode = "403";
     await act(async () => {
       await qc.invalidateQueries();
@@ -722,18 +845,56 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
     });
     expect(screen.getByTestId("mounted-rows")).toHaveTextContent("sess-default-row");
     expect(screen.getByTestId("mounted-pins")).toHaveTextContent("pin-default");
+    // Unobserved List row caches for work were evicted once List observers detached.
+    const remainingWorkListRowCaches = qc
+      .getQueryCache()
+      .getAll()
+      .filter(q => {
+        const key = q.queryKey;
+        const filters = key[key.length - 2] as Record<string, unknown> | undefined;
+        return (
+          key[1] === "cmp_studio" &&
+          key[3] === "list" &&
+          key[5] === "page" &&
+          filters?.profile === "work" &&
+          !filters.board_column &&
+          filters.label_bucket !== "wl-urgent"
+        );
+      });
+    expect(remainingWorkListRowCaches).toEqual([]);
     // Exactly ONE attributable denial notice (SessionLabelSourceNotices) and NO duplicate in footer, NO Retry.
     expect(screen.queryByTestId("list-label-facet-notices")).toBeNull();
     expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
-    // Unrelated caches survive.
+    // Independently mounted Kanban observers & unrelated caches survive untouched!
+    expect(screen.getByTestId("mounted-kanban-status")).toHaveTextContent("kb-status-v1");
+    expect(screen.getByTestId("mounted-kanban-label")).toHaveTextContent("kb-label-v1");
+    expect(screen.getByTestId("mounted-kanban-board")).toHaveTextContent("kb-status-v1");
     expect(qc.getQueryData(launchPreviewKey)).toEqual({ sessions: [{ id: "launch-work" }] });
     expect(qc.getQueryData(detailKey)).toEqual({ id: "sess-work-row", name: "Work Detail" });
 
-    // 3. Invalidate/refetch while STILL denied: ZERO fetches to work's row or pin endpoints, ZERO resurrection!
+    // 3. Invalidate/refetch while STILL denied, AND mount a brand-new permitted Kanban Label column
+    //    AFTER 403 is already active: ZERO fetches to work's List row or pin endpoints, ZERO
+    //    resurrection, existing Kanban observers refresh cleanly, and the newly mounted Kanban
+    //    Label column loads without being dropped during QueryCache `"added"`!
     const rowFetchesWhileDenied = workRowFetches;
     const pinFetchesWhileDenied = workPinFetches;
+    kanbanStatusVersion = 2;
+    kanbanLabelVersion = 2;
+    rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <MountedListBoundaryHarness labelView={filteredView} mountLateKanbanLabel />
+        </UIProvider>
+      </QueryClientProvider>
+    );
     await act(async () => {
       await qc.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("mounted-kanban-status")).toHaveTextContent("kb-status-v2");
+      expect(screen.getByTestId("mounted-kanban-label")).toHaveTextContent("kb-label-v2");
+      expect(screen.getByTestId("mounted-kanban-board")).toHaveTextContent("kb-status-v2");
+      expect(screen.getByTestId("mounted-late-kanban-label")).toHaveTextContent("kb-late-label-v1");
     });
     expect(workRowFetches).toBe(rowFetchesWhileDenied);
     expect(workPinFetches).toBe(pinFetchesWhileDenied);
