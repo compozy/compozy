@@ -51,7 +51,7 @@ func (order labelOrder) tuple() string {
 	return strings.ReplaceAll(strings.Join(order, ","), " DESC", "")
 }
 
-func (order labelOrder) window(after *store.SessionCatalogPosition) (string, []any, error) {
+func (order labelOrder) window(after *store.SessionCatalogPosition, guard bool) (string, []any, error) {
 	number := func(source, prefix, boundary string) string {
 		return `numbered AS MATERIALIZED (
  SELECT *,dense_rank() OVER(ORDER BY ` + prefix + strings.Join(order, ",") + `) AS ordinal,
@@ -59,19 +59,30 @@ func (order labelOrder) window(after *store.SessionCatalogPosition) (string, []a
  ), boundary AS (` + boundary + `)`
 	}
 	if after == nil {
-		return number("ranked", "", "SELECT 0 AS start, '[]' AS displaced, '' AS previous"), nil, nil
+		return number("ranked", "", "SELECT 0 AS start, '[]' AS displaced, '' AS previous, NULL AS prefix"), nil, nil
+	}
+	if guard && labelPrefixRegistrationErr != nil {
+		return "", nil, labelPrefixRegistrationErr
 	}
 	if after.LabelTuple == "" {
 		// Digest-only cursors can still resume from an unchanged unit.
 		if len(after.LabelDisplaced) != 0 {
 			return "", nil, listcursor.ErrInvalid
 		}
+		if guard {
+			// Bootstrap a digest-only continuation from its unchanged anchor.
+			return number("ranked", "", `SELECT COALESCE(MAX(ordinal),0) AS start, json_array(?) AS displaced,
+ COALESCE(MAX(anchor) FILTER (WHERE unit=?),'') AS previous,
+ compozy_label_prefix(DISTINCT unit) FILTER (WHERE unit<>?) AS prefix
+ FROM numbered WHERE ordinal <= (SELECT MAX(ordinal) FROM numbered WHERE unit=?)`),
+				[]any{after.ID, after.ID, after.ID, after.ID}, nil
+		}
 		return number("ranked", "", `SELECT COALESCE(MAX(ordinal),0) AS start, '[]' AS displaced,
- COALESCE(MAX(anchor),'') AS previous FROM numbered WHERE unit=?`), []any{after.ID}, nil
+ COALESCE(MAX(anchor),'') AS previous,NULL AS prefix FROM numbered WHERE unit=?`), []any{after.ID}, nil
 	}
 	var values []json.RawMessage
 	var id string
-	if labelTupleDigest(after.LabelTuple, after.LabelDisplaced) != after.LabelAnchor ||
+	if labelTupleDigest(after.LabelTuple, after) != after.LabelAnchor ||
 		json.Unmarshal([]byte(after.LabelTuple), &values) != nil || len(values) != len(order) ||
 		json.Unmarshal(values[len(values)-1], &id) != nil || id != after.ID {
 		return "", nil, listcursor.ErrInvalid
@@ -85,8 +96,16 @@ func (order labelOrder) window(after *store.SessionCatalogPosition) (string, []a
 	// Keep only those still beyond that tuple for the next continuation.
 	source := `(SELECT ranked.*,unit IN (SELECT value FROM json_each(?)) AS issued,
  ` + order.through() + ` AS passed FROM ranked CROSS JOIN (SELECT ? AS saved))`
+	// Validate earlier label units in the existing boundary scan. The latest
+	// anchor and the bounded pending set can move independently of this hash.
+	filter, prefix := "issued AND NOT passed", "NULL"
+	if guard {
+		filter = "issued AND passed"
+		prefix = "compozy_label_prefix(DISTINCT unit) FILTER (WHERE passed AND NOT issued)"
+	}
 	boundary := `SELECT COALESCE(MAX(ordinal) FILTER (WHERE passed OR issued),0) AS start,
- json_group_array(DISTINCT unit) FILTER (WHERE issued AND NOT passed) AS displaced, ? AS previous FROM numbered`
+ json_group_array(DISTINCT unit) FILTER (WHERE ` + filter + `) AS displaced,
+ ? AS previous, ` + prefix + ` AS prefix FROM numbered`
 	return number(source, "issued DESC,", boundary), []any{string(excluded), after.LabelTuple, after.LabelTuple}, nil
 }
 

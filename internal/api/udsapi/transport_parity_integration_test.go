@@ -4796,6 +4796,15 @@ func assertDisplacedLabelThread(t *testing.T, h *e2etest.RuntimeHarness, ids []s
 	}
 	base := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID) +
 		"&label_view=threads&sort=label&label_sort_group=" + url.QueryEscape(group.ID) + "&limit=1"
+	// Keep an independent chain whose first root will move only after the second is read.
+	var delayed compozycontract.SessionCatalogResponse
+	delayedPath := strings.Replace(base, "&limit=1", "&limit=2", 1)
+	if err := h.HTTPJSON(ctx, http.MethodGet, delayedPath, nil, &delayed); err != nil ||
+		len(delayed.Sessions) != 2 || delayed.Sessions[0].ID != ids[0] || delayed.Sessions[1].ID != ids[2] ||
+		!delayed.Page.HasMore || delayed.Page.NextCursor == "" {
+		t.Fatalf("delayed head %+v, err %v", delayed.Page, err)
+	}
+	delayedPath += "&cursor=" + url.QueryEscape(delayed.Page.NextCursor)
 	path := base
 	for i, want := range []string{ids[0], ids[2], ids[1]} {
 		var httpPage, udsPage compozycontract.SessionCatalogResponse
@@ -4827,6 +4836,20 @@ func assertDisplacedLabelThread(t *testing.T, h *e2etest.RuntimeHarness, ids []s
 			}
 		}
 		path = base + "&cursor=" + url.QueryEscape(httpPage.Page.NextCursor)
+	}
+	for _, route := range []struct {
+		client *http.Client
+		url    func(string) string
+	}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+		resp := mustUnixRequest(t, route.client, http.MethodGet, route.url(delayedPath), nil, nil)
+		var rejection compozycontract.ErrorPayload
+		err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&rejection)
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil || resp.StatusCode != http.StatusConflict || rejection.Code != "session_label_stale" {
+			t.Fatalf("delayed move: status %d, code %q, err %v", resp.StatusCode, rejection.Code, err)
+		}
 	}
 }
 
