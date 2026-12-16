@@ -262,7 +262,7 @@ func shardGoMultiPackageUnitTestInvocations(
 	census *goTestCensus,
 	shard goTestShard,
 ) ([]goUnitTestInvocation, error) {
-	splitPackages, regularPackages, totalSplitTests, items, err := buildGoUnitShardItems(
+	splitPackages, regularPackages, totalSplitTests, layers, err := buildGoUnitShardLayers(
 		packages,
 		splitPackageTests,
 		census,
@@ -273,7 +273,7 @@ func shardGoMultiPackageUnitTestInvocations(
 
 	selectedPackages := make([]string, 0, len(regularPackages))
 	selectedTestsByPkg := make(map[string][]string, len(splitPackages))
-	for _, item := range partitionGoShardItems(items, shard.total)[shard.index] {
+	for _, item := range partitionLayeredGoShardItems(layers, shard.total)[shard.index] {
 		if item.splitTest {
 			pkg, testName, _ := strings.Cut(item.name, "#")
 			selectedTestsByPkg[pkg] = append(selectedTestsByPkg[pkg], testName)
@@ -310,11 +310,11 @@ func shardGoMultiPackageUnitTestInvocations(
 	return invocations, nil
 }
 
-func buildGoUnitShardItems(
+func buildGoUnitShardLayers(
 	packages []string,
 	splitPackageTests map[string][]string,
 	census *goTestCensus,
-) ([]string, []string, int, []goShardItem, error) {
+) ([]string, []string, int, [][]goShardItem, error) {
 	splitPackages := make([]string, 0, len(splitPackageTests))
 	for pkg := range splitPackageTests {
 		splitPackages = append(splitPackages, pkg)
@@ -341,20 +341,30 @@ func buildGoUnitShardItems(
 		totalSplitTests += len(splitPackageTests[splitPkg])
 	}
 
-	items := make([]goShardItem, 0, len(regularPackages)+totalSplitTests)
-	for _, packagePath := range regularPackages {
-		items = append(items, goShardItem{name: packagePath, weight: census.packageWeight(packagePath)})
+	layers := make([][]goShardItem, 0, 1+len(splitPackages))
+	if len(regularPackages) > 0 {
+		regularItems := make([]goShardItem, 0, len(regularPackages))
+		for _, packagePath := range regularPackages {
+			regularItems = append(
+				regularItems,
+				goShardItem{name: packagePath, weight: census.packageWeight(packagePath)},
+			)
+		}
+		layers = append(layers, regularItems)
 	}
 	for _, splitPkg := range splitPackages {
-		for _, testName := range splitPackageTests[splitPkg] {
-			items = append(items, goShardItem{
+		pkgTests := splitPackageTests[splitPkg]
+		splitItems := make([]goShardItem, 0, len(pkgTests))
+		for _, testName := range pkgTests {
+			splitItems = append(splitItems, goShardItem{
 				name:      splitPkg + "#" + testName,
 				weight:    census.unitSplitTestWeight(splitPkg, testName),
 				splitTest: true,
 			})
 		}
+		layers = append(layers, splitItems)
 	}
-	return splitPackages, regularPackages, totalSplitTests, items, nil
+	return splitPackages, regularPackages, totalSplitTests, layers, nil
 }
 
 func parseGoTestShard(indexRaw, totalRaw string) (goTestShard, bool, error) {

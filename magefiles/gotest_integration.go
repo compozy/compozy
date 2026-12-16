@@ -162,7 +162,8 @@ func partitionIntegrationInvocations(
 		packageWeights[packagePath] = weight
 		totalWeight += weight
 	}
-	var items []goShardItem
+	var wholeItems []goShardItem
+	var splitLayers [][]goShardItem
 	for _, packagePath := range packages {
 		packageTests := tests[packagePath]
 		if len(packageTests) == 0 {
@@ -176,22 +177,25 @@ func partitionIntegrationInvocations(
 			totalWeight,
 			shard.total,
 		) {
+			pkgItems := make([]goShardItem, 0, len(packageTests))
 			for _, test := range packageTests {
-				items = append(items, goShardItem{
+				pkgItems = append(pkgItems, goShardItem{
 					name:      packagePath + "#" + test,
 					weight:    integrationTestWeight(packagePath, test, len(packageTests), census),
 					splitTest: true,
 				})
 			}
+			splitLayers = append(splitLayers, pkgItems)
 			continue
 		}
-		items = append(items, goShardItem{
+		wholeItems = append(wholeItems, goShardItem{
 			name:   packagePath,
 			weight: packageWeights[packagePath],
 		})
 	}
+	partitioned := partitionIntegrationShardItems(wholeItems, splitLayers, shard.total)
 	grouped := map[string][]string{}
-	for _, item := range partitionGoShardItems(items, shard.total)[shard.index] {
+	for _, item := range partitioned[shard.index] {
 		if item.splitTest {
 			pkg, test, _ := strings.Cut(item.name, "#")
 			grouped[pkg] = append(grouped[pkg], test)
@@ -210,4 +214,23 @@ func partitionIntegrationInvocations(
 		result = append(result, goUnitTestInvocation{packages: []string{name}, tests: grouped[name]})
 	}
 	return result
+}
+
+func partitionIntegrationShardItems(
+	wholeItems []goShardItem,
+	splitLayers [][]goShardItem,
+	total int,
+) [][]goShardItem {
+	if len(wholeItems) >= total && len(splitLayers) > 0 {
+		layers := make([][]goShardItem, 0, 1+len(splitLayers))
+		layers = append(layers, wholeItems)
+		layers = append(layers, splitLayers...)
+		return partitionLayeredGoShardItems(layers, total)
+	}
+	flat := make([]goShardItem, 0, len(wholeItems))
+	flat = append(flat, wholeItems...)
+	for _, layer := range splitLayers {
+		flat = append(flat, layer...)
+	}
+	return partitionGoShardItems(flat, total)
 }

@@ -951,4 +951,71 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run(
+		"Should keep whole-package integration loads balanced despite parallel split-test inflation",
+		func(t *testing.T) {
+			t.Parallel()
+			cloudPkg := goIntegrationCloudAPIPackage
+			wholePkgs := []string{
+				compozyModulePath + "cmd/compozy-codegen",
+				compozyModulePath + "internal/api/core",
+				compozyModulePath + "internal/api/httpapi",
+				compozyModulePath + "internal/api/spec",
+				compozyModulePath + "internal/cli",
+				compozyModulePath + "internal/extension",
+			}
+			tests := map[string][]string{
+				cloudPkg: {"TestCloud0", "TestCloud1", "TestCloud2", "TestCloud3", "TestCloud4", "TestCloud5"},
+			}
+			packages := []string{cloudPkg}
+			for _, pkg := range wholePkgs {
+				packages = append(packages, pkg)
+				tests[pkg] = []string{"TestWholeA", "TestWholeB"}
+			}
+			// Simulate 6x parallel elapsed-sum inflation in cloud/api where one shard has
+			// a 400s apparent gap in split-test sum that must not pull all heavy whole packages onto it.
+			census := &goTestCensus{
+				DefaultPackageSeconds:   5,
+				DefaultSplitTestSeconds: 5,
+				Packages: map[string]float64{
+					compozyModulePath + "internal/api/httpapi": 230,
+					compozyModulePath + "cmd/compozy-codegen":  181,
+					compozyModulePath + "internal/api/spec":    158,
+					compozyModulePath + "internal/cli":         143,
+					compozyModulePath + "internal/extension":   110,
+					compozyModulePath + "internal/api/core":    107,
+				},
+				SplitTests: map[string]float64{
+					cloudPkg + "#TestCloud0": 900,
+					cloudPkg + "#TestCloud1": 500,
+					cloudPkg + "#TestCloud2": 480,
+					cloudPkg + "#TestCloud3": 470,
+					cloudPkg + "#TestCloud4": 460,
+					cloudPkg + "#TestCloud5": 450,
+				},
+			}
+			for shardIndex := range 3 {
+				wholeLoad := 0.0
+				for _, inv := range partitionIntegrationInvocations(
+					packages,
+					tests,
+					census,
+					goTestShard{index: shardIndex, total: 3},
+				) {
+					if inv.packages[0] != cloudPkg {
+						wholeLoad += census.Packages[inv.packages[0]]
+					}
+				}
+				// Total whole load = 929s across 3 shards (~310s ideal); flat LPT would dump >550s onto one shard.
+				if wholeLoad > 360 {
+					t.Fatalf(
+						"shard %d whole-package load = %.1fs, want <= 360s (layered balance)",
+						shardIndex,
+						wholeLoad,
+					)
+				}
+			}
+		},
+	)
 }
