@@ -27,12 +27,17 @@ import {
   LABELED_CATALOG_GATED_QUERY_OPTIONS,
   type LabeledCatalogGateEntry,
 } from "../lib/session-labeled-catalog-gate";
+import {
+  isLabeledHeadFilters,
+  LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS,
+  type LabeledHeadAcceptanceTarget,
+} from "../lib/session-labeled-head-denial";
 import type { SessionLabelBucket } from "../lib/session-labels-types";
 import type { SessionFacetsData } from "../lib/session-list-multi-profile-merge";
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import { isComputerLinkDeniedError } from "../lib/session-unlabeled-catalog-denial";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
-import { useLabeledCatalogGate } from "./use-labeled-catalog-gate";
+import { useLabeledCatalogGate, useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 export interface SessionCatalogPageView {
@@ -48,6 +53,8 @@ export interface SessionCatalogPageView {
   failed: boolean;
   denied?: boolean;
   countUnavailable?: boolean;
+  /** Present when a post-barrier `limit: 1` head candidate awaits consumer validation (`#783`). */
+  headAcceptanceTarget?: LabeledHeadAcceptanceTarget;
   loadMoreFailed: boolean;
   hasMore: boolean;
   paging: boolean;
@@ -234,6 +241,15 @@ export function useSessionCatalog(
   const computerDenialStore = useUnlabeledCatalogDenialStore(queryClient);
   const computerDenied = computerDenialStore?.isDenied(computerId) ?? false;
   const storedGate = useLabeledCatalogGate(queryClient, targetQueryHash, labeledQuery);
+  const gateStore = useLabeledCatalogGateStore(queryClient, labeledQuery);
+  const isHeadRead = labeledQuery && isLabeledHeadFilters(scoped);
+  const headDecision = isHeadRead
+    ? (gateStore?.evaluateHeadRead(scoped, computerId, scoped.profile, targetQueryHash) ?? "ok")
+    : "ok";
+  const pageBarrierBlocked =
+    !isHeadRead &&
+    labeledQuery &&
+    Boolean(gateStore?.isPageBlockedByHeadBarrier(scoped, undefined, computerId, targetQueryHash));
 
   const { q: _search, ...population } = pageOptions.queryKey[6];
   const populationKey = JSON.stringify(population);
@@ -241,9 +257,13 @@ export function useSessionCatalog(
   const page = useInfiniteQuery({
     ...pageOptions,
     enabled: queryEnabled,
-    ...(storedGate !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
+    ...(storedGate !== null
+      ? LABELED_CATALOG_GATED_QUERY_OPTIONS
+      : (isHeadRead && headDecision !== "ok") || pageBarrierBlocked
+        ? LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS
+        : {}),
     placeholderData: (previousData, previousQuery) => {
-      if (storedGate !== null) return undefined;
+      if (storedGate !== null || headDecision !== "ok" || pageBarrierBlocked) return undefined;
       if (previousQuery?.queryKey[1] !== computerId) return undefined;
       const previousFilters = previousQuery?.queryKey[6];
       if (!previousFilters || typeof previousFilters !== "object") return undefined;
@@ -297,7 +317,7 @@ export function useSessionCatalog(
   const gateRetrying = effectiveGate?.retrying ?? false;
   const gateFromHead = effectiveGate?.fromHead ?? false;
   useEffect(() => {
-    if (!labeledQuery || gateKind === null) return;
+    if (!labeledQuery || gateKind === null || headDecision === "validate_candidate") return;
     // Never write a link-wide or projected computer denial back as a persistent selector denial (#570).
     if (gateKind === "denied" && (liveLinkDenied || (computerDenied && !liveSelectorDenied))) {
       return;
@@ -314,6 +334,7 @@ export function useSessionCatalog(
     gateFromHead,
     gateKind,
     gateRetrying,
+    headDecision,
     labeledQuery,
     liveGateError,
     liveLinkDenied,
@@ -323,15 +344,28 @@ export function useSessionCatalog(
   ]);
 
   const catalog = sessionCatalogPageView(page);
+  const headCandidateReady =
+    active &&
+    !computerDenied &&
+    !livePageError &&
+    headDecision === "validate_candidate" &&
+    page.data !== undefined;
   const autoFill = useSessionCatalogAutoFill({
-    active: active && effectiveGate === null,
+    active: active && effectiveGate === null && headDecision === "ok" && !pageBarrierBlocked,
     minThreads: options.minThreads ?? 0,
     queryKeySignature,
     page,
-    sessions: effectiveGate !== null ? [] : catalog.sessions,
+    sessions:
+      effectiveGate !== null || headDecision !== "ok" || pageBarrierBlocked ? [] : catalog.sessions,
   });
 
-  if (effectiveGate?.kind === "denied" || (active && computerDenied)) {
+  if (
+    !headCandidateReady &&
+    (effectiveGate?.kind === "denied" ||
+      (active && computerDenied) ||
+      (active && (headDecision === "denied" || pageBarrierBlocked)) ||
+      (active && headDecision === "validate_candidate" && livePageError))
+  ) {
     return unavailableCatalogResult({ loading: false, denied: true, retry: NOOP });
   }
 
@@ -378,6 +412,16 @@ export function useSessionCatalog(
     ...(catalog.denied ||
     (withFacets && facets.isError && isLabeledCatalogDeniedError(facets.error))
       ? { denied: true as boolean }
+      : {}),
+    ...(headCandidateReady
+      ? {
+          headAcceptanceTarget: {
+            computerId,
+            profileId: scoped.profile,
+            filters: scoped,
+            queryHash: targetQueryHash,
+          },
+        }
       : {}),
     loadMore: autoFill.loadMore,
     retry: () => {

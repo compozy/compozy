@@ -7,6 +7,7 @@ import type { DataScope } from "@/systems/workspace";
 
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
+import { useAcceptValidatedLabeledHeads } from "./use-labeled-head-acceptance";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import {
   resolveBoardLabelActiveSources,
@@ -32,7 +33,10 @@ import {
 } from "../lib/session-catalog-label-contract";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
-import { labeledHeadRecoveryQueryOptions } from "../lib/session-labeled-head-denial";
+import {
+  labeledHeadRecoveryQueryOptions,
+  type LabeledHeadAcceptanceTarget,
+} from "../lib/session-labeled-head-denial";
 import { findFacetByGroupRef, sourceCatalogKey } from "../lib/session-labels-model";
 import { compileLabelReadForSource } from "../lib/session-labels-query-model";
 import type {
@@ -158,13 +162,54 @@ export function useSessionsBoardStatusLabelLanes({
   const multiComputer =
     new Set(ownerSources.map(src => normalizeComputerId(src.computerId))).size > 1;
 
+  const headView: SessionLabelViewState = {
+    ...labelView,
+    columnGroup: null,
+  };
+  const buildLaneHeadSpec = (src: SessionLabelSourceCatalog) => {
+    const compiled = compileLabelReadForSource({
+      view: headView,
+      facets: labelSources.facets,
+      source: src,
+      mode: "list",
+      useCommonSortOrder: false,
+    });
+    const scoped = scopeLabelBoardFilters({
+      source: src,
+      scope,
+      matchedWorkspaceIdsByComputer,
+      baseFilters,
+      compiled,
+      extra: {
+        limit: 1,
+        label_view: "threads",
+        ...(compiled.missingGroupingAxis ? { skip_total: false } : {}),
+      },
+    });
+    return {
+      src,
+      sk: sourceCatalogKey(src.computerId, src.profileId),
+      compiled,
+      emptyRemoteMatch: scoped.emptyRemoteMatch,
+      filters: scoped.filters,
+      enabled:
+        src.status === "ok" &&
+        !compiled.blockedByCatalog &&
+        !compiled.impossible &&
+        scoped.workspaceMatchState === "matched" &&
+        scope !== null,
+    };
+  };
+
   const onlineActiveSources = isOffline ? [] : activeSources.filter(src => src.status === "ok");
   const offlineActiveSources = isOffline
     ? activeSources
     : activeSources.filter(src => src.status === "offline");
-  const deniedOfflineSources = offlineActiveSources.filter(src =>
-    isHeadDenied(src.computerId, src.profileId)
-  );
+  const deniedOfflineSources = offlineActiveSources.filter(src => {
+    if (!groupRef) return isHeadDenied(src.computerId, src.profileId);
+    const spec = buildLaneHeadSpec(src);
+    return Boolean(gateStore?.isHeadQueryDenied(spec.filters, src.computerId, src.profileId));
+  });
   const deniedOfflineKeys = new Set(
     deniedOfflineSources.map(src => sourceCatalogKey(src.computerId, src.profileId))
   );
@@ -172,54 +217,13 @@ export function useSessionsBoardStatusLabelLanes({
     src => !deniedOfflineKeys.has(sourceCatalogKey(src.computerId, src.profileId))
   );
 
-  const headView: SessionLabelViewState = {
-    ...labelView,
-    columnGroup: null,
-  };
-  const headSpecs = !groupRef
-    ? []
-    : onlineActiveSources.map(src => {
-        const compiled = compileLabelReadForSource({
-          view: headView,
-          facets: labelSources.facets,
-          source: src,
-          mode: "list",
-          useCommonSortOrder: false,
-        });
-        const scoped = scopeLabelBoardFilters({
-          source: src,
-          scope,
-          matchedWorkspaceIdsByComputer,
-          baseFilters,
-          compiled,
-          extra: {
-            limit: 1,
-            label_view: "threads",
-            ...(compiled.missingGroupingAxis ? { skip_total: false } : {}),
-          },
-        });
-        return {
-          src,
-          sk: sourceCatalogKey(src.computerId, src.profileId),
-          compiled,
-          emptyRemoteMatch: scoped.emptyRemoteMatch,
-          filters: scoped.filters,
-          enabled:
-            src.status === "ok" &&
-            !compiled.blockedByCatalog &&
-            !compiled.impossible &&
-            scoped.workspaceMatchState === "matched" &&
-            scope !== null,
-        };
-      });
+  const headSpecs = !groupRef ? [] : onlineActiveSources.map(buildLaneHeadSpec);
 
   const headQueries = useQueries({
     queries: headSpecs.map(spec => ({
       ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.src.computerId),
       ...labeledHeadRecoveryQueryOptions(
-        spec.src,
-        spec.compiled,
-        isHeadDenied(spec.src.computerId, spec.src.profileId)
+        Boolean(gateStore?.isHeadQueryDenied(spec.filters, spec.src.computerId, spec.src.profileId))
       ),
       enabled: spec.enabled,
     })),
@@ -230,9 +234,18 @@ export function useSessionsBoardStatusLabelLanes({
   const healthySourceKeys = new Set<string>();
   const headFailedSources: SessionLabelSourceCatalog[] = [];
   const headDeniedSources: SessionLabelSourceCatalog[] = [...deniedOfflineSources];
+  const acceptedHeads: LabeledHeadAcceptanceTarget[] = [];
   const retryableHeadIndices: number[] = [];
   let anyHeadLoading = false;
   let settledHealthyHeads = 0;
+
+  const recordHeadIssue = (src: SessionLabelSourceCatalog, index: number, denied: boolean) => {
+    if (denied) headDeniedSources.push(src);
+    else {
+      headFailedSources.push(src);
+      retryableHeadIndices.push(index);
+    }
+  };
 
   headSpecs.forEach((spec, index) => {
     if (spec.emptyRemoteMatch || spec.compiled.impossible) {
@@ -243,7 +256,9 @@ export function useSessionsBoardStatusLabelLanes({
       return;
     }
     if (!spec.enabled) return;
-    if (gateStore?.isHeadQueryDenied(spec.filters, spec.src.computerId, spec.src.profileId)) {
+    const decision =
+      gateStore?.evaluateHeadRead(spec.filters, spec.src.computerId, spec.src.profileId) ?? "ok";
+    if (decision === "denied") {
       headDeniedSources.push(spec.src);
       return;
     }
@@ -253,17 +268,11 @@ export function useSessionsBoardStatusLabelLanes({
       return;
     }
     if (query.isError) {
-      if (isBoardForbiddenError(query.error)) {
-        headDeniedSources.push(spec.src);
-      } else {
-        headFailedSources.push(spec.src);
-        retryableHeadIndices.push(index);
-      }
+      recordHeadIssue(spec.src, index, decision !== "ok" || isBoardForbiddenError(query.error));
       return;
     }
     if (!query.data) {
-      headFailedSources.push(spec.src);
-      retryableHeadIndices.push(index);
+      recordHeadIssue(spec.src, index, decision !== "ok");
       return;
     }
     const bucketValidation =
@@ -286,9 +295,15 @@ export function useSessionsBoardStatusLabelLanes({
         Number.isSafeInteger(query.data.page.total) &&
         query.data.page.total >= 0);
     if (!validContract || !validMissingTotal) {
-      headFailedSources.push(spec.src);
-      retryableHeadIndices.push(index);
+      recordHeadIssue(spec.src, index, decision !== "ok");
       return;
+    }
+    if (decision === "validate_candidate") {
+      acceptedHeads.push({
+        computerId: spec.src.computerId,
+        profileId: spec.src.profileId,
+        filters: spec.filters,
+      });
     }
     settledHealthyHeads += 1;
     healthySourceKeys.add(spec.sk);
@@ -298,6 +313,7 @@ export function useSessionsBoardStatusLabelLanes({
       sourceBuckets.set(spec.sk, query.data.label_buckets);
     }
   });
+  useAcceptValidatedLabeledHeads(gateStore, acceptedHeads);
 
   const offlineBuckets =
     groupRef && eligibleOfflineSources.length > 0
@@ -325,7 +341,9 @@ export function useSessionsBoardStatusLabelLanes({
                 labelView: headView,
                 labelSources,
                 mode: "list",
-              }).byProfile.filter(entry => !isHeadDenied(cid, entry.profileId))
+              }).byProfile.filter(
+                entry => !deniedOfflineKeys.has(sourceCatalogKey(cid, entry.profileId))
+              )
             );
           }),
         })

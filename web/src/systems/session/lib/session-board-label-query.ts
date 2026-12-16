@@ -19,6 +19,10 @@ import type {
   SessionLabelViewState,
 } from "./session-labels-types";
 import { isBoardForbiddenError, type BoardSpecFailureState } from "./session-board-label-retry";
+import type {
+  LabeledHeadAcceptanceTarget,
+  LabeledHeadGateDecision,
+} from "./session-labeled-head-denial";
 import type { SessionListSort } from "./session-list-preferences";
 import type { TogetherWorkspaceMatchState } from "./session-together-frontier";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
@@ -201,13 +205,18 @@ export interface HeadQueryResultLike {
 export function evaluateBoardLabelHeadQueries(
   headSpecs: readonly HeadSpecInput[],
   headQueries: readonly (HeadQueryResultLike | undefined)[],
-  isHeadDenied?: (computerId: ComputerId, profileId: string, filters: SessionListFilters) => boolean
+  evaluateHeadRead?: (
+    computerId: ComputerId,
+    profileId: string,
+    filters: SessionListFilters
+  ) => LabeledHeadGateDecision
 ) {
   const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
   const missingAxisTotals = new Map<string, number>();
   const headStatusBySource = new Map<string, HeadBucketStatus>();
   const headFailedSources: SessionLabelSourceCatalog[] = [];
   const headDeniedSources: SessionLabelSourceCatalog[] = [];
+  const acceptedHeads: LabeledHeadAcceptanceTarget[] = [];
 
   headSpecs.forEach((spec, index) => {
     if (spec.emptyRemoteMatch || spec.compiled.impossible) {
@@ -223,10 +232,9 @@ export function evaluateBoardLabelHeadQueries(
       else sourceBuckets.set(spec.sk, []);
       return;
     }
-    if (
-      spec.src.status === "offline" &&
-      isHeadDenied?.(spec.src.computerId, spec.src.profileId, spec.filters)
-    ) {
+    const decision =
+      evaluateHeadRead?.(spec.src.computerId, spec.src.profileId, spec.filters) ?? "ok";
+    if (spec.src.status === "offline" && decision !== "ok") {
       headStatusBySource.set(spec.sk, {
         settled: true,
         error: true,
@@ -237,7 +245,7 @@ export function evaluateBoardLabelHeadQueries(
       return;
     }
     if (spec.src.status !== "ok" || !spec.enabled) return;
-    if (isHeadDenied?.(spec.src.computerId, spec.src.profileId, spec.filters)) {
+    if (decision === "denied") {
       headStatusBySource.set(spec.sk, {
         settled: true,
         error: true,
@@ -275,7 +283,7 @@ export function evaluateBoardLabelHeadQueries(
       ) ||
       !validMissingAxisTotal
     ) {
-      const denied = query.isError && isBoardForbiddenError(query.error);
+      const denied = decision !== "ok" || (query.isError && isBoardForbiddenError(query.error));
       headStatusBySource.set(spec.sk, {
         settled: true,
         error: true,
@@ -285,6 +293,13 @@ export function evaluateBoardLabelHeadQueries(
       if (denied) headDeniedSources.push(spec.src);
       else headFailedSources.push(spec.src);
       return;
+    }
+    if (decision === "validate_candidate") {
+      acceptedHeads.push({
+        computerId: spec.src.computerId,
+        profileId: spec.src.profileId,
+        filters: spec.filters,
+      });
     }
     if (spec.compiled.missingGroupingAxis) {
       const total = query.data.page.total;
@@ -317,6 +332,7 @@ export function evaluateBoardLabelHeadQueries(
     headStatusBySource,
     headFailedSources,
     headDeniedSources,
+    acceptedHeads,
   };
 }
 

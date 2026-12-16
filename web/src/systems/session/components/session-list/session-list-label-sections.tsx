@@ -7,12 +7,18 @@ import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/c
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
+import { useLabeledCatalogGateStore } from "../../hooks/use-labeled-catalog-gate";
+import { useAcceptValidatedLabeledHeads } from "../../hooks/use-labeled-head-acceptance";
 import { isDeniedLabelQueryError } from "../../hooks/use-multi-profile-cursor-pages";
 import { scopedCatalogFilters, useSessionCatalog } from "../../hooks/use-session-catalog";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import { computerProfileCatalogs } from "../../hooks/use-session-list-multi-profile-labels";
 import { isValidSourceGroupedBuckets } from "../../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
+import {
+  labeledHeadRecoveryQueryOptions,
+  type LabeledHeadAcceptanceTarget,
+} from "../../lib/session-labeled-head-denial";
 import {
   findFacetByGroupRef,
   formatSharedGroupTitle,
@@ -148,6 +154,7 @@ function SingleProfileLabelSectionsBody({
     view.matchedWorkspaceIds
   );
   const sourceHealthy = sourceCatalog?.status === "ok";
+  const gateStore = useLabeledCatalogGateStore(queryClient, true);
   const needsBucketHead =
     !isOffline &&
     view.catalog === undefined &&
@@ -156,10 +163,55 @@ function SingleProfileLabelSectionsBody({
     !view.labelCompiled?.impossible &&
     dataScope !== null &&
     !headEmptyRemote;
+  const bucketHeadDecision = needsBucketHead
+    ? (gateStore?.evaluateHeadRead(headScoped, computerId, profileId) ?? "ok")
+    : "ok";
   const bucketHead = useQuery({
     ...sessionCatalogPageQueryOptions(headScoped, undefined, computerId),
+    ...labeledHeadRecoveryQueryOptions(bucketHeadDecision !== "ok"),
     enabled: needsBucketHead,
   });
+
+  const serverBuckets = view.labelCompiled?.impossible
+    ? []
+    : (view.catalog?.labelBuckets ?? bucketHead.data?.label_buckets);
+  const missingAxisTotal = view.labelCompiled?.impossible
+    ? 0
+    : (view.catalog?.total ?? bucketHead.data?.page.total ?? undefined);
+  const headActive = view.catalog !== undefined || needsBucketHead;
+  const headInvalidBuckets =
+    !view.labelCompiled?.impossible &&
+    headActive &&
+    !missingAxis &&
+    Boolean(sourceCatalog) &&
+    !isValidSourceGroupedBuckets(serverBuckets, sourceCatalog!, sourceGroupId);
+  const headInvalidMissingTotal =
+    !view.labelCompiled?.impossible &&
+    headActive &&
+    missingAxis &&
+    (typeof missingAxisTotal !== "number" ||
+      !Number.isSafeInteger(missingAxisTotal) ||
+      missingAxisTotal < 0);
+  const headValidOnline =
+    !isOffline &&
+    sourceHealthy &&
+    !headInvalidBuckets &&
+    !headInvalidMissingTotal &&
+    (view.catalog
+      ? !view.catalog.loading && !view.catalog.denied && !view.catalog.failed
+      : needsBucketHead &&
+        !bucketHead.isLoading &&
+        !bucketHead.isError &&
+        Boolean(bucketHead.data));
+  const acceptedHeads: LabeledHeadAcceptanceTarget[] = [];
+  if (headValidOnline) {
+    if (view.catalog?.headAcceptanceTarget) {
+      acceptedHeads.push(view.catalog.headAcceptanceTarget);
+    } else if (needsBucketHead && bucketHeadDecision === "validate_candidate") {
+      acceptedHeads.push({ computerId, profileId, filters: headScoped });
+    }
+  }
+  useAcceptValidatedLabeledHeads(gateStore, acceptedHeads);
 
   if (labelSources.isLoading && !sourceCatalog) {
     return (
@@ -185,6 +237,20 @@ function SingleProfileLabelSectionsBody({
     : missingGroupDisplayName(facet, groupRef);
 
   if (isOffline) {
+    if (gateStore?.isHeadQueryDenied(headScoped, computerId, profileId)) {
+      return (
+        <div className={containerClass}>
+          {pinnedSection}
+          <SessionListComputerNote
+            icon={Ban}
+            testId={`${testIdPrefix}-label-groups-denied`}
+            tone="warning"
+          >
+            Access to sessions in {sourceCatalog.profileName} was denied.
+          </SessionListComputerNote>
+        </div>
+      );
+    }
     const matched = readCachedOfflineLabelMatchesForComputer({
       queryClient,
       computerId,
@@ -232,8 +298,15 @@ function SingleProfileLabelSectionsBody({
 
   const headDenied = view.catalog
     ? Boolean(view.catalog.denied)
-    : needsBucketHead && bucketHead.isError && isDeniedLabelQueryError(bucketHead.error);
-  if (headDenied) {
+    : needsBucketHead &&
+      (bucketHeadDecision === "denied" ||
+        (bucketHead.isError &&
+          (bucketHeadDecision !== "ok" || isDeniedLabelQueryError(bucketHead.error))));
+  const headCandidateRejected =
+    (headInvalidBuckets || headInvalidMissingTotal) &&
+    (Boolean(view.catalog?.headAcceptanceTarget) ||
+      (needsBucketHead && bucketHeadDecision !== "ok"));
+  if (headDenied || headCandidateRejected) {
     return (
       <div className={containerClass}>
         {pinnedSection}
@@ -248,25 +321,6 @@ function SingleProfileLabelSectionsBody({
     );
   }
 
-  const serverBuckets = view.labelCompiled?.impossible
-    ? []
-    : (view.catalog?.labelBuckets ?? bucketHead.data?.label_buckets);
-  const missingAxisTotal = view.labelCompiled?.impossible
-    ? 0
-    : (view.catalog?.total ?? bucketHead.data?.page.total ?? undefined);
-  const headActive = view.catalog !== undefined || needsBucketHead;
-  const headInvalidBuckets =
-    !view.labelCompiled?.impossible &&
-    headActive &&
-    !missingAxis &&
-    !isValidSourceGroupedBuckets(serverBuckets, sourceCatalog, sourceGroupId);
-  const headInvalidMissingTotal =
-    !view.labelCompiled?.impossible &&
-    headActive &&
-    missingAxis &&
-    (typeof missingAxisTotal !== "number" ||
-      !Number.isSafeInteger(missingAxisTotal) ||
-      missingAxisTotal < 0);
   const headFailed =
     (view.catalog ? view.catalog.failed : needsBucketHead && bucketHead.isError) ||
     headInvalidBuckets ||
