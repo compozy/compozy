@@ -13,6 +13,7 @@ import (
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -674,6 +675,9 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		if err := h.manager.Stop(ctx, child.ID); err != nil {
 			t.Fatalf("suppressed Stop() error = %v", err)
 		}
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatalf("WaitForPromptDrains(suppressed stop) error = %v", err)
+		}
 		got, err := h.db.GetSubagent(ctx, h.workspaceID, subagentID)
 		if err != nil {
 			t.Fatalf("GetSubagent(suppressed) error = %v", err)
@@ -688,6 +692,9 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		release()
 		if err := h.manager.Stop(ctx, child.ID); err != nil {
 			t.Fatalf("retry Stop() error = %v", err)
+		}
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatalf("WaitForPromptDrains(retry stop) error = %v", err)
 		}
 		got, err = h.db.GetSubagent(ctx, h.workspaceID, subagentID)
 		if err != nil {
@@ -725,6 +732,9 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		if err := h.manager.Stop(ctx, child.ID); err != nil {
 			t.Fatalf("delivery-fenced Stop() error = %v", err)
 		}
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatalf("WaitForPromptDrains(fenced stop) error = %v", err)
+		}
 		got, err := h.db.GetSubagent(ctx, h.workspaceID, subagentID)
 		if err != nil {
 			t.Fatalf("GetSubagent(fenced) error = %v", err)
@@ -739,6 +749,9 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 		clearFence()
 		if err := h.manager.Stop(ctx, child.ID); err != nil {
 			t.Fatalf("retry Stop() after fence release error = %v", err)
+		}
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatalf("WaitForPromptDrains(post-fence retry stop) error = %v", err)
 		}
 		got, err = h.db.GetSubagent(ctx, h.workspaceID, subagentID)
 		if err != nil {
@@ -760,7 +773,9 @@ func createLinkedSubagentChildForStop(
 	t.Helper()
 
 	ctx := testutil.Context(t)
-	h := newDeriveHarness(t)
+	h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+		return WithSessionInputQueueStore(db)
+	})
 	parent := createSession(t, h.harness)
 	child, err := h.manager.Create(ctx, &CreateOpts{
 		AgentName: "coder",
