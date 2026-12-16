@@ -397,6 +397,7 @@ export function collectBoardShelfEntries(options: {
     hasFirstPageTotal: boolean;
     sessionsBySpec: Map<string, SessionBoardPayload[]>;
     lastPageBySpec: Map<string, SessionCatalogPageResponse>;
+    deniedSpecs?: ReadonlySet<string>;
   };
   queryClient: QueryClient | undefined;
   shelf: "archive" | "later";
@@ -416,13 +417,14 @@ export function collectBoardShelfEntries(options: {
     if (seenSpecs.has(specKey)) continue;
     seenSpecs.add(specKey);
     const source = slot.source;
+    const denied =
+      summary.deniedSpecs?.has(specKey) ||
+      (!labelConstrained && isUnlabeledCatalogDenied(queryClient, source.key)) ||
+      (source.read === "offline" &&
+        (isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key) ||
+          isUnlabeledCatalogDenied(queryClient, source.key)));
+    if (denied) continue;
     if (source.read === "offline") {
-      if (
-        isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key) ||
-        isUnlabeledCatalogDenied(queryClient, source.key)
-      ) {
-        continue;
-      }
       const cached =
         slot.catalogRevision !== ""
           ? readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters)

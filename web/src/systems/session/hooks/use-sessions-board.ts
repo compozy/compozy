@@ -73,7 +73,10 @@ export interface SessionsBoardPage {
   total: number | undefined;
 }
 
-export type SessionsBoardShelf = SessionsBoardPage & { count: number | undefined };
+export type SessionsBoardShelf = SessionsBoardPage & {
+  count: number | undefined;
+  deniedSpecs?: ReadonlySet<string>;
+};
 
 export interface SessionsBoardColumnView extends SessionsBoardPage {
   id: SessionBoardColumnId;

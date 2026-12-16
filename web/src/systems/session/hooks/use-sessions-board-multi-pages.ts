@@ -360,5 +360,6 @@ export function useMultiComputerBoardShelf(
     },
     total: hasTotal ? total : undefined,
     count: hasTotal ? total : undefined,
+    deniedSpecs: summary.deniedSpecs,
   };
 }

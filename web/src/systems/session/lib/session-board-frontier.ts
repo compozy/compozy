@@ -327,6 +327,7 @@ export function collectTogetherColumnEntries(options: {
     lastPageBySpec: ReadonlyMap<string, SessionCatalogPageResponse>;
     sessionsBySource: ReadonlyMap<ComputerId, SessionBoardPayload[]>;
     lastPageBySource: ReadonlyMap<ComputerId, SessionCatalogPageResponse>;
+    deniedSpecs?: ReadonlySet<string>;
   };
   queryClient: QueryClient | undefined;
 }): { entries: TogetherFlatPageEntry[]; count: number; hasCount: boolean } {
@@ -385,13 +386,13 @@ export function collectTogetherColumnEntries(options: {
   for (const source of answered) {
     const slot = firstSlotsByComputer.get(source.key);
     if (!slot) continue;
-    if (
-      source.read === "offline" &&
-      (isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key) ||
-        isUnlabeledCatalogDenied(queryClient, source.key))
-    ) {
-      continue;
-    }
+    const denied =
+      colFailed[source.key]?.kind === "denied" ||
+      summary.deniedSpecs?.has(source.key) ||
+      isUnlabeledCatalogDenied(queryClient, source.key) ||
+      (source.read === "offline" &&
+        isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, source.key));
+    if (denied) continue;
     const facetCount = source.facets?.facets.board?.[columnId];
     if (facetCount !== undefined) {
       hasCount = true;
