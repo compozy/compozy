@@ -464,6 +464,7 @@ test("E2E-006: Done pages 50 cards with Load more and archived sessions stay in 
   const host = await createLiveSession(runtime, workspace.id, "Board host session");
   const { frame } = await openBoardPage(appPage, runtime, host);
   await switchToKanban(frame);
+  console.log(`E2E-006_BASE_URL=${new URL(appPage.url()).origin}`);
 
   const done = column(frame, "done");
   // The runtime fixture owns a few sessions of its own; counts come from the daemon.
@@ -623,6 +624,7 @@ test("E2E-007: child sessions start hidden under a highlighted rollup, and showi
   const host = await createLiveSession(runtime, workspace.id, "Board host session");
   const { frame } = await openBoardPage(appPage, runtime, host);
   await switchToKanban(frame);
+  console.log(`E2E-006_BASE_URL=${new URL(appPage.url()).origin}`);
 
   const hide = await openHideChildren(appPage, frame);
   await expect(hide).toHaveAttribute("aria-checked", "true");
@@ -661,6 +663,7 @@ test("E2E-008: operator multi-selects board cards and stops and archives them in
   const second = await createLiveSession(runtime, workspace.id, "Board bulk second");
   const { frame } = await openBoardPage(appPage, runtime, host);
   await switchToKanban(frame);
+  console.log(`E2E-006_BASE_URL=${new URL(appPage.url()).origin}`);
 
   const firstCard = frame.getByTestId(`session-board-card-${first}`);
   const secondCard = frame.getByTestId(`session-board-card-${second}`);
@@ -693,7 +696,7 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await resolveWorkspace(runtime);
 
-  // Seed Priority (Single: Urgent, High, Normal) and standalone Release.
+  // Seed Priority (Single: Urgent, High, Normal), Tags (Multiple: Backend), and standalone Release.
   const cat0 = await runtime.requestJSON<{ revision: string }>(
     "/api/session-labels?profile=default"
   );
@@ -709,12 +712,25 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
       }),
     }
   );
-  let rev = grp.revision;
+  const tagsGrp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+    "/api/session-labels/edits?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        op: "create_group",
+        expected_revision: grp.revision,
+        name: "Tags",
+        mode: "multiple",
+      }),
+    }
+  );
+  let rev = tagsGrp.revision;
   const ids: Record<string, string> = {};
   for (const [name, color, group_id] of [
     ["Urgent", "#EF4444", grp.group.id],
     ["High", "#F97316", grp.group.id],
     ["Normal", "#3B82F6", grp.group.id],
+    ["Backend", "#8B5CF6", tagsGrp.group.id],
     ["Release", "#10B981", null],
   ] as const) {
     const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
@@ -787,6 +803,7 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
 
   const { frame } = await openBoardPage(appPage, runtime, host);
   await switchToKanban(frame);
+  console.log(`E2E-006_BASE_URL=${new URL(appPage.url()).origin}`);
 
   // Start in Status mode with separate child cards visible AND a folded Status column (Done)
   // so return to Status proves both settings survive label-column mode.
@@ -801,20 +818,21 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
   await expect(column(frame, "done")).toHaveAttribute("data-collapsed", "true");
 
   // Cap real daemon page size for No Priority to 2 so per-column Load more continuation runs
-  // against real server cursors and totals.
-  let failHighColumnOnce = true;
+  // against real server cursors and totals, and fail the populated Urgent column once with 503
+  // to verify per-column Retry recovery while sibling columns remain healthy.
+  let failUrgentColumnOnce = true;
   const boardRoutes = async (route: Route) => {
     const url = new URL(route.request().url());
     if (url.pathname !== "/api/sessions" || route.request().method() !== "GET") {
       return route.fallback();
     }
     const bucket = url.searchParams.get("label_bucket");
-    if (bucket === ids.High && failHighColumnOnce) {
-      failHighColumnOnce = false;
+    if (bucket === ids.Urgent && failUrgentColumnOnce) {
+      failUrgentColumnOnce = false;
       return route.fulfill({
         status: 503,
         contentType: "application/json",
-        body: JSON.stringify({ code: "unavailable", message: "High column temporarily failed" }),
+        body: JSON.stringify({ code: "unavailable", message: "Urgent column temporarily failed" }),
       });
     }
     if (bucket === "none") {
@@ -840,18 +858,18 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await expect(highCol).toBeVisible();
     await expect(normalCol).toBeVisible();
     await expect(noneCol).toBeVisible();
-    await expect(frame.getByTestId(`board-label-column-count-${ids.Urgent}`)).toHaveText("1");
+    await expect(frame.getByTestId(`board-label-column-count-${ids.High}`)).toHaveText("0");
     await expect(frame.getByTestId(`board-label-column-count-${ids.Normal}`)).toHaveText("0");
     await expect(frame.getByTestId("board-label-column-count-none")).toHaveText("3");
+
+    // Per-column read error recovery: Urgent column shows inline error + Retry while others work.
+    await expect(urgentCol.getByText("Couldn’t load Urgent.")).toBeVisible();
+    await urgentCol.getByRole("button", { name: "Retry" }).click();
+    await expect(urgentCol.getByText("Couldn’t load Urgent.")).toHaveCount(0);
+    await expect(frame.getByTestId(`board-label-column-count-${ids.Urgent}`)).toHaveText("1");
     await expect(urgentCol.getByTestId(`board-label-card-${parent}`)).toBeVisible();
     await expect(frame.getByTestId(`board-label-card-${child}`)).toHaveCount(0);
     await expect(frame.getByTestId(`board-label-card-${grandchild}`)).toHaveCount(0);
-
-    // Per-column read error recovery: High column shows inline error + Retry while others work.
-    await expect(highCol.getByText("Couldn’t load High.")).toBeVisible();
-    await highCol.getByRole("button", { name: "Retry" }).click();
-    await expect(highCol.getByText("Couldn’t load High.")).toHaveCount(0);
-    await expect(frame.getByTestId(`board-label-column-count-${ids.High}`)).toHaveText("0");
 
     // Per-column continuation: No Priority initially loads 2 of 3 roots; Load more fetches the 3rd.
     await expect(noneCol.locator('[data-testid^="board-label-card-sess-"]')).toHaveCount(2);
@@ -1057,6 +1075,106 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await expect(column(activeBoardFrame, "done")).not.toHaveAttribute("data-collapsed", "true");
     await expect(activeBoardFrame.getByTestId(`session-board-card-${child}`)).toBeVisible();
     await expect(activeBoardFrame.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
+
+    // Status label swimlanes: Single group `Priority` is offered (never Multiple `Tags`),
+    // keyboard Enter activates Priority swimlanes while preserving `Hide children = false`.
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    const priorityGroupBy = appPage.getByTestId("sessions-board-group-by-label-priority");
+    await expect(priorityGroupBy).toBeVisible();
+    await expect(appPage.getByTestId("sessions-board-group-by-label-tags")).toHaveCount(0);
+    await expect(appPage.getByTestId("sessions-board-columns-label-tags")).toHaveCount(0);
+    await priorityGroupBy.focus();
+    await expect(priorityGroupBy).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    await expect(priorityGroupBy).toHaveAttribute("aria-checked", "true");
+    await appPage.keyboard.press("Escape");
+
+    const labelLanes = activeBoardFrame.getByTestId("sessions-board-label-lanes");
+    const highLane = labelLanes.getByTestId(`sessions-board-label-lane-${ids.High}`);
+    const noneLane = labelLanes.getByTestId("sessions-board-label-lane-none");
+    await expect(highLane).toBeVisible();
+    await expect(noneLane).toBeVisible();
+    await expect(labelLanes.getByTestId(`sessions-board-label-lane-${ids.Urgent}`)).toHaveCount(0);
+    await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
+      "3"
+    );
+    await expect(noneLane.getByTestId("sessions-board-label-lane-none-count")).toHaveText("3");
+    await expect(highLane.getByTestId(`session-board-card-${parent}`)).toBeVisible();
+    await expect(highLane.getByTestId(`session-board-card-${child}`)).toBeVisible();
+    await expect(highLane.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
+    await expect(activeBoardFrame.getByTestId("sessions-board-collapse-all")).toBeVisible();
+
+    // Fold and reopen a Status label swimlane.
+    await highLane.getByTestId(`sessions-board-label-lane-${ids.High}-header`).click();
+    await expect(highLane).toHaveAttribute("data-collapsed", "true");
+    await highLane.getByTestId(`sessions-board-label-lane-${ids.High}-header`).click();
+    await expect(highLane).not.toHaveAttribute("data-collapsed", "true");
+
+    // Toggle Hide child sessions ON inside Status label swimlanes -> child/grandchild hide and
+    // High lane count updates from 3 to 1 while No Priority remains 3.
+    const hideChildrenInLanes = await openHideChildren(appPage, activeBoardFrame);
+    await hideChildrenInLanes.click();
+    await expect(hideChildrenInLanes).toHaveAttribute("aria-checked", "true");
+    await appPage.keyboard.press("Escape");
+    await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
+      "1"
+    );
+    await expect(highLane.getByTestId(`session-board-card-${parent}`)).toBeVisible();
+    await expect(highLane.getByTestId(`session-board-card-${child}`)).toHaveCount(0);
+    await expect(highLane.getByTestId(`session-board-card-${grandchild}`)).toHaveCount(0);
+
+    // Switching Columns -> Priority -> Status suspends Group by & Hide children in label-column
+    // mode and restores BOTH Status label swimlanes and Hide children = true on return.
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    await appPage.getByTestId("sessions-board-columns-label-priority").click();
+    await expect(appPage.getByTestId("sessions-board-group-by-label-priority")).toHaveCount(0);
+    await expect(appPage.getByTestId("sessions-board-hide-children")).toHaveCount(0);
+    await appPage.keyboard.press("Escape");
+    await expect(activeBoardFrame.getByTestId(`board-label-column-${ids.High}`)).toBeVisible();
+
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    await appPage.getByTestId("sessions-board-columns-status").click();
+    await expect(appPage.getByTestId("sessions-board-group-by-label-priority")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await expect(appPage.getByTestId("sessions-board-hide-children")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    // Clear Status label swimlanes back to Group by -> None via keyboard.
+    const noneGroupBy = appPage.getByTestId("sessions-board-group-by-none");
+    await noneGroupBy.focus();
+    await expect(noneGroupBy).toBeFocused();
+    await appPage.keyboard.press("Enter");
+    await expect(noneGroupBy).toHaveAttribute("aria-checked", "true");
+    await appPage.keyboard.press("Escape");
+    await expect(activeBoardFrame.getByTestId("sessions-board-label-lanes")).toHaveCount(0);
+    await expect(activeBoardFrame.getByTestId(`session-board-card-${parent}`)).toBeVisible();
+    await expect(activeBoardFrame.getByTestId(`session-board-card-${child}`)).toHaveCount(0);
+
+    // Status mode Sort by -> Labels -> Priority orders labeled root ahead of unlabeled roots.
+    const sortByPriorityReq = appPage.waitForResponse(response => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === "/api/sessions" &&
+        url.searchParams.get("sort") === "label" &&
+        url.searchParams.get("label_sort_group") === grp.group.id &&
+        response.ok()
+      );
+    });
+    await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
+    const sortLabelsTrigger = appPage.getByTestId("sessions-board-sort-labels");
+    await sortLabelsTrigger.hover();
+    await sortLabelsTrigger.focus();
+    await appPage.keyboard.press("ArrowRight");
+    await appPage.getByTestId("sessions-board-sort-label-priority").click();
+    await sortByPriorityReq;
+    await appPage.keyboard.press("Escape");
+    const doneCards = column(activeBoardFrame, "done").locator(
+      '[data-testid^="session-board-card-sess-"]'
+    );
+    await expect(doneCards.first()).toHaveAttribute("data-testid", `session-board-card-${parent}`);
   } finally {
     if (!appPage.isClosed()) {
       await appPage.unroute("**/api/sessions**", boardRoutes);
