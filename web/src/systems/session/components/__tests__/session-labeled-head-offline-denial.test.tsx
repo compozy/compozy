@@ -22,6 +22,7 @@ import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionsBoardView as SessionsBoardModel } from "../../hooks/use-sessions-board";
+import { useSessionsBoardPage } from "../../hooks/use-sessions-board-page";
 import type { SessionBoardColumnId, SessionBoardPayload } from "../../lib/session-board-contract";
 import {
   getLabeledCatalogGateStore,
@@ -1573,5 +1574,537 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
     expect(
       within(screen.getByTestId("window-a")).queryByRole("button", { name: /retry/i })
     ).toBeNull();
+  });
+
+  it("Should not reuse a fresh pre-denial cached head online when switching back to Priority within 5s after Scope head 403, staying denied across held fetch and 503 until fresh 200 (#759)", async () => {
+    const scopeGroupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-scope",
+      fallbackGroupName: "Scope",
+      fallbackGroupNameKey: "scope",
+      fallbackGroupMode: "single",
+    };
+
+    const makeTwoGroupCatalog = (options: {
+      computerId: ComputerId;
+      computerName: string;
+      profileId: string;
+      revision: string;
+      prefix: string;
+    }): SessionLabelSourceCatalog => {
+      const base = makePriorityCatalog({ ...options, status: "ok" });
+      const scopeGroupId = `${options.prefix}-scope`;
+      return {
+        ...base,
+        groups: [
+          ...base.groups,
+          { id: scopeGroupId, name: "Scope", name_key: "scope", mode: "single", position: 1 },
+        ],
+        labels: [
+          ...base.labels,
+          {
+            id: `${options.prefix}-backend`,
+            name: "Backend",
+            name_key: "backend",
+            color: "#3B82F6",
+            group_id: scopeGroupId,
+            position: 0,
+            archived: false,
+          },
+        ],
+      };
+    };
+
+    const localUrgentCard = makeLabeledSession({
+      id: "card-759-loc-urgent",
+      name: "Local Urgent 759",
+      profileName: "default",
+      groupId: "lg-prio",
+      labelId: "ll-urgent",
+      labelName: "Urgent",
+    });
+    const peerWorkUrgentCard = makeLabeledSession({
+      id: "card-759-work-urgent",
+      name: "Peer Work Urgent 759",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-urgent",
+      labelName: "Urgent",
+    });
+    const localBackendCard = makeLabeledSession({
+      id: "card-759-loc-backend",
+      name: "Local Backend 759",
+      profileName: "default",
+      groupId: "lg-scope",
+      labelId: "ll-backend",
+      labelName: "Backend",
+    });
+
+    const localPrioBuckets = [
+      { label_id: "ll-urgent", total: 1 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const workPrioBuckets = [
+      { label_id: "pw-urgent", total: 1 },
+      { label_id: "pw-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const localScopeBuckets = [
+      { label_id: "ll-backend", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+
+    let workPrioHeadMode: "ok" | "held-then-503" | "ok-recovered" = "ok";
+    let heldPrioStarted = false;
+    let rejectHeldPrio: ((err: Error) => void) | null = null;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _cursor, computerId) => {
+      const filters = query as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        if (filters.label_group_by === "lg-scope") {
+          return makePageResponse([localBackendCard], "c3", {
+            label_buckets: localScopeBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          });
+        }
+        return makePageResponse(
+          filters.limit === 1 || filters.label_bucket === "ll-urgent" ? [localUrgentCard] : [],
+          "c3",
+          {
+            label_buckets: localPrioBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          }
+        );
+      }
+      if (filters.label_group_by === "pw-scope" && filters.limit === 1) {
+        throw new SessionApiError("Forbidden", 403, undefined, {
+          code: "session_label_forbidden",
+        });
+      }
+      if (filters.label_group_by === "pw-prio" && filters.limit === 1) {
+        if (workPrioHeadMode === "held-then-503") {
+          heldPrioStarted = true;
+          return await new Promise<SessionCatalogPageResponse>((_resolve, reject) => {
+            rejectHeldPrio = reject;
+          });
+        }
+        return makePageResponse([peerWorkUrgentCard], "c5", {
+          label_buckets: workPrioBuckets,
+          page: { has_more: false, limit: 1, total: 1, working: 1, needs_you: 0, unit: "thread" },
+        });
+      }
+      return makePageResponse(
+        filters.label_bucket === "pw-urgent" ? [peerWorkUrgentCard] : [],
+        "c5",
+        { label_buckets: workPrioBuckets }
+      );
+    });
+
+    const queryClient = makeQueryClient();
+    const localCatalog = makeTwoGroupCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      revision: "c3",
+      prefix: "lg",
+    });
+    localCatalog.labels[0]!.id = "ll-urgent";
+    localCatalog.labels[1]!.id = "ll-high";
+    localCatalog.labels[2]!.id = "ll-backend";
+    const peerWorkCatalog = makeTwoGroupCatalog({
+      computerId: PEER_ID,
+      computerName: "peer-box",
+      profileId: "work",
+      revision: "c5",
+      prefix: "pw",
+    });
+    const labelSources = makeLabelSources([localCatalog, peerWorkCatalog]);
+
+    const buildBoard = (columnGroup: SessionLabelRef) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionsBoardLabelColumns
+          baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
+          labelSources={labelSources}
+          labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup }}
+          lens={{ profile: "default" }}
+          onLabelViewChange={vi.fn()}
+          onOpen={vi.fn()}
+          onToggleFold={vi.fn()}
+          scope={{ kind: "all" }}
+          together
+          workspaceNameOf={() => null}
+        />
+      </QueryClientProvider>
+    );
+
+    // 1. Load Priority columns: peer/work head & pane succeed (fresh for 5s).
+    const { rerender } = render(buildBoard(GROUP_REF));
+    await waitFor(() => {
+      expect(screen.getByText("Local Urgent 759")).toBeTruthy();
+      expect(screen.getByText("Peer Work Urgent 759")).toBeTruthy();
+      expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("2");
+    });
+
+    // 2. Switch to Scope columns: peer/work Scope head returns 403 session_label_forbidden.
+    rerender(buildBoard(scopeGroupRef));
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+    });
+    const gateStore = getLabeledCatalogGateStore(queryClient)!;
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+
+    // 3. Switch back to Priority within 5s with recovery response held: pre-denial cached 200
+    //    MUST NOT show work card or work count, and zero Retry shows while denied.
+    workPrioHeadMode = "held-then-503";
+    rerender(buildBoard(GROUP_REF));
+    await waitFor(() => {
+      expect(heldPrioStarted).toBe(true);
+      expect(rejectHeldPrio).not.toBeNull();
+    });
+    expect(screen.queryByText("Peer Work Urgent 759")).toBeNull();
+    expect(screen.getByText("Local Urgent 759")).toBeTruthy();
+    expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("1");
+    expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+    expect(screen.queryByTestId("board-label-source-error")).toBeNull();
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+
+    // 4. Held Priority recovery head fails with transient 503: still hidden, still zero Retry.
+    await act(async () => {
+      rejectHeldPrio!(new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" }));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work Urgent 759")).toBeNull();
+    expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("1");
+    expect(screen.queryByTestId("board-label-source-error")).toBeNull();
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+
+    // 5. Fresh Priority head returns complete valid 200: work card & count restore.
+    workPrioHeadMode = "ok-recovered";
+    await act(async () => {
+      await queryClient.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as SessionListFilters | undefined;
+          return (
+            q.queryKey[1] === PEER_ID && f?.profile === "work" && f.label_group_by === "pw-prio"
+          );
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent 759")).toBeTruthy();
+      expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("2");
+      expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
+    });
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+  });
+
+  it("Should keep profile head-403 denial active when a 200 head omits an active label bucket (or omits missing-axis total), staying denied offline until a complete 200 (#761)", async () => {
+    const localUrgent = makeLabeledSession({
+      id: "sess-761-loc-urgent",
+      name: "Local Urgent 761",
+      profileName: "default",
+      groupId: "lg-prio",
+      labelId: "ll-urgent",
+      labelName: "Urgent",
+    });
+    const workUrgent = makeLabeledSession({
+      id: "sess-761-work-urgent",
+      name: "Peer Work Urgent 761",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-urgent",
+      labelName: "Urgent",
+    });
+    const workHigh = makeLabeledSession({
+      id: "sess-761-work-high",
+      name: "Peer Work High 761",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-high",
+      labelName: "High",
+    });
+
+    const localBuckets = [
+      { label_id: "ll-urgent", total: 1 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const completeWorkBuckets = [
+      { label_id: "pw-urgent", total: 1 },
+      { label_id: "pw-high", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    // Incomplete: omits active label pw-high!
+    const incompleteWorkBuckets = [
+      { label_id: "pw-urgent", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+
+    let workHeadMode: "ok" | "403" | "incomplete-200" = "ok";
+    let incomplete200Hits = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _cursor, computerId) => {
+      const filters = query as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        return makePageResponse(
+          filters.limit === 1 || filters.label_bucket === "ll-urgent" ? [localUrgent] : [],
+          "c3",
+          {
+            label_buckets: localBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          }
+        );
+      }
+      if (filters.limit === 1) {
+        if (workHeadMode === "403") {
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        if (workHeadMode === "incomplete-200") {
+          incomplete200Hits += 1;
+          return makePageResponse([workUrgent], "c5", {
+            label_buckets: incompleteWorkBuckets,
+            page: { has_more: false, limit: 1, total: 1, working: 1, needs_you: 0, unit: "thread" },
+          });
+        }
+        return makePageResponse([workUrgent], "c5", {
+          label_buckets: completeWorkBuckets,
+          page: { has_more: false, limit: 1, total: 2, working: 2, needs_you: 0, unit: "thread" },
+        });
+      }
+      if (filters.label_bucket === "pw-urgent") {
+        return makePageResponse([workUrgent], "c5", { label_buckets: completeWorkBuckets });
+      }
+      if (filters.label_bucket === "pw-high") {
+        return makePageResponse([workHigh], "c5", { label_buckets: completeWorkBuckets });
+      }
+      return makePageResponse([], "c5", { label_buckets: completeWorkBuckets });
+    });
+
+    const queryClient = makeQueryClient();
+    const buildElement = (peerStatus: "ok" | "offline") => {
+      const localCatalog = makePriorityCatalog({
+        computerId: LOCAL_COMPUTER_ID,
+        computerName: "This computer",
+        profileId: "default",
+        revision: "c3",
+        status: "ok",
+        prefix: "lg",
+      });
+      localCatalog.labels[0]!.id = "ll-urgent";
+      localCatalog.labels[1]!.id = "ll-high";
+      const peerWorkCatalog = makePriorityCatalog({
+        computerId: PEER_ID,
+        computerName: "peer-box",
+        profileId: "work",
+        revision: "c5",
+        status: peerStatus,
+        prefix: "pw",
+      });
+      const labelSources = makeLabelSources([localCatalog, peerWorkCatalog]);
+      const sources = [
+        makeComputerSource(LOCAL_COMPUTER_ID, "This computer", "ok"),
+        makeComputerSource(PEER_ID, "peer-box", peerStatus),
+      ];
+      const view = sessionListViewFixture({
+        allProjects: true,
+        labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: GROUP_REF },
+        labelSources,
+        setLabelView: vi.fn(),
+        toggleLabelFold: vi.fn(),
+      });
+      return (
+        <QueryClientProvider client={queryClient}>
+          <SessionListTogetherLabelSectionsBody
+            collapsedThreads={EMPTY_SET}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            scope={{ kind: "all" }}
+            sessionActions={sessionLifecycleActionsFixture()}
+            sources={sources}
+            subagentThreads={EMPTY_SET}
+            testIdPrefix="s761"
+            view={view}
+          />
+        </QueryClientProvider>
+      );
+    };
+
+    // 1. Online 200 populates section pages for peer/work in QueryClient cache.
+    const { rerender } = render(buildElement("ok"));
+    await waitFor(() => {
+      expect(screen.getByText("Local Urgent 761")).toBeTruthy();
+      expect(screen.getByText("Peer Work Urgent 761")).toBeTruthy();
+      expect(screen.getByText("Peer Work High 761")).toBeTruthy();
+    });
+    expect(screen.getByTestId("s761-label-section-count-ll-urgent").textContent).toBe("2");
+    expect(screen.getByTestId("s761-label-section-count-ll-high").textContent).toBe("1");
+
+    // 2. peer/work head returns 403 while section pages stay in cache.
+    workHeadMode = "403";
+    await act(async () => {
+      await queryClient.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as SessionListFilters | undefined;
+          return q.queryKey[1] === PEER_ID && f?.profile === "work" && f.limit === 1;
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("s761-label-head-denied")).toBeTruthy();
+      expect(screen.queryByText("Peer Work Urgent 761")).toBeNull();
+    });
+    const gateStore = getLabeledCatalogGateStore(queryClient)!;
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+
+    // 3. Peer answers incomplete 200 (missing active pw-high): denial MUST NOT release!
+    workHeadMode = "incomplete-200";
+    await act(async () => {
+      await queryClient.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as SessionListFilters | undefined;
+          return q.queryKey[1] === PEER_ID && f?.profile === "work" && f.limit === 1;
+        },
+      });
+    });
+    expect(incomplete200Hits).toBe(1);
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+    expect(gateStore.isHeadDenied(PEER_ID, "work")).toBe(true);
+    expect(screen.queryByText("Peer Work Urgent 761")).toBeNull();
+    expect(screen.queryByText("Peer Work High 761")).toBeNull();
+    expect(screen.getByTestId("s761-label-section-count-ll-urgent").textContent).toBe("1");
+    expect(screen.queryByTestId("s761-label-section-ll-high")).toBeNull();
+    expect(screen.getByTestId("s761-label-head-denied")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+
+    // 4. Peer goes offline with section pages kept in cache: still zero work rows or counts, no Retry.
+    rerender(buildElement("offline"));
+    await waitFor(() => {
+      expect(screen.getByTestId("s761-label-head-denied")).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work Urgent 761")).toBeNull();
+    expect(screen.queryByText("Peer Work High 761")).toBeNull();
+    expect(screen.getByTestId("s761-label-section-count-ll-urgent").textContent).toBe("1");
+    expect(screen.queryByTestId("s761-label-section-ll-high")).toBeNull();
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+
+    // 5. Peer reconnects and answers complete 200 (with pw-urgent, pw-high, null): work restores.
+    workHeadMode = "ok";
+    rerender(buildElement("ok"));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent 761")).toBeTruthy();
+      expect(screen.getByText("Peer Work High 761")).toBeTruthy();
+      expect(screen.queryByTestId("s761-label-head-denied")).toBeNull();
+    });
+    expect(screen.getByTestId("s761-label-section-count-ll-urgent").textContent).toBe("2");
+    expect(screen.getByTestId("s761-label-section-count-ll-high").textContent).toBe("1");
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+  });
+
+  it("Should return early on no-change set() for a denied non-head labeled page across re-renders without running purgeFamily scans (#770-1)", async () => {
+    const queryClient = makeQueryClient();
+    const deniedErr = new SessionApiError("session label forbidden", 403, undefined, {
+      code: "session_label_forbidden",
+    });
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, computerId) => {
+      if (computerId === PEER_ID) {
+        throw deniedErr;
+      }
+      return makePageResponse([], "c1");
+    });
+
+    function BoardPageHarness({
+      tick,
+      onRetryFromPageOne,
+    }: {
+      tick: number;
+      onRetryFromPageOne: () => void;
+    }) {
+      const page = useSessionsBoardPage(
+        {
+          profile: "work",
+          label: ["pw-urgent"],
+        },
+        true,
+        PEER_ID,
+        { onRetryFromPageOne }
+      );
+      return (
+        <div data-testid="s770-harness" data-tick={String(tick)}>
+          {page.denied ? <span data-testid="s770-board-page-denied">Denied</span> : null}
+          <span data-testid="s770-board-page-count">{page.sessions.length}</span>
+        </div>
+      );
+    }
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <BoardPageHarness tick={0} onRetryFromPageOne={() => {}} />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("s770-board-page-denied")).toBeTruthy();
+    });
+    expect(screen.getByTestId("s770-board-page-count").textContent).toBe("0");
+
+    const gateStore = getLabeledCatalogGateStore(queryClient)!;
+    expect(gateStore).not.toBeNull();
+    // Ordinary limit: 25 board page is NOT a limit: 1 head read.
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+
+    const setSpy = vi.spyOn(gateStore, "set");
+    const findAllSpy = vi.spyOn(queryClient.getQueryCache(), "findAll");
+
+    for (const tick of [1, 2, 3]) {
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <BoardPageHarness tick={tick} onRetryFromPageOne={() => {}} />
+        </QueryClientProvider>
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId("s770-harness").getAttribute("data-tick")).toBe(String(tick));
+      });
+    }
+
+    // useSessionsBoardPage's effect invoked store.set() on each of the 3 no-change re-renders.
+    expect(setSpy).toHaveBeenCalledTimes(3);
+    // Each no-change set() must return early at skipNoChange (only 1 findAll per set() for key
+    // lookup in resolveLabeledCatalogKeyForSet, 0 extra purgeFamily scans).
+    expect(findAllSpy).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("s770-board-page-denied")).toBeTruthy();
+    expect(screen.getByTestId("s770-board-page-count").textContent).toBe("0");
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import type { DataScope } from "@/systems/workspace";
 
 import { validateSourceGroupedHeadPage } from "../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import { labeledHeadRecoveryQueryOptions } from "../lib/session-labeled-head-denial";
 import {
   findFacetByGroupRef,
   formatSharedGroupTitle,
@@ -224,6 +225,11 @@ export function useSessionListTogetherLabelSections({
   const headQueries = useQueries({
     queries: headSpecs.map(spec => ({
       ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.source.key),
+      ...labeledHeadRecoveryQueryOptions(
+        spec.catalog,
+        spec.compiled,
+        Boolean(gateStore?.isHeadDenied(spec.source.key, spec.catalog.profileId))
+      ),
       enabled: spec.enabled,
     })),
   });
@@ -302,15 +308,15 @@ export function useSessionListTogetherLabelSections({
     }
     if (!spec.enabled) continue;
     enabledCount += 1;
+    // A denied profile or selector MUST NOT reuse pre-denial cached head data online (#759),
+    // while keeping the head query enabled so a fresh post-denial valid 200 releases it.
+    if (isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)) {
+      recordHeadUnavailable(index, spec, query?.refetch ?? (() => Promise.resolve()), true);
+      continue;
+    }
     // A failed, denied, or contract-invalid head MUST NOT reuse stale data, infer zero, or query sections.
     if (query?.isError) {
-      recordHeadUnavailable(
-        index,
-        spec,
-        query.refetch,
-        isHeadDenialError(query.error) ||
-          isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)
-      );
+      recordHeadUnavailable(index, spec, query.refetch, isHeadDenialError(query.error));
       continue;
     }
     if (query?.isLoading && !query.data) {

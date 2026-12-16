@@ -237,6 +237,16 @@ export function evaluateBoardLabelHeadQueries(
       return;
     }
     if (spec.src.status !== "ok" || !spec.enabled) return;
+    if (isHeadDenied?.(spec.src.computerId, spec.src.profileId, spec.filters)) {
+      headStatusBySource.set(spec.sk, {
+        settled: true,
+        error: true,
+        denied: true,
+        missingAxis: spec.compiled.missingGroupingAxis,
+      });
+      headDeniedSources.push(spec.src);
+      return;
+    }
     const query = headQueries[index];
     if (!query || query.isLoading) {
       headStatusBySource.set(spec.sk, {
@@ -265,9 +275,7 @@ export function evaluateBoardLabelHeadQueries(
       ) ||
       !validMissingAxisTotal
     ) {
-      const denied =
-        (query.isError && isBoardForbiddenError(query.error)) ||
-        Boolean(isHeadDenied?.(spec.src.computerId, spec.src.profileId, spec.filters));
+      const denied = query.isError && isBoardForbiddenError(query.error);
       headStatusBySource.set(spec.sk, {
         settled: true,
         error: true,

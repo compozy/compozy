@@ -32,6 +32,7 @@ import {
 } from "../lib/session-catalog-label-contract";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import { labeledHeadRecoveryQueryOptions } from "../lib/session-labeled-head-denial";
 import { findFacetByGroupRef, sourceCatalogKey } from "../lib/session-labels-model";
 import { compileLabelReadForSource } from "../lib/session-labels-query-model";
 import type {
@@ -215,6 +216,11 @@ export function useSessionsBoardStatusLabelLanes({
   const headQueries = useQueries({
     queries: headSpecs.map(spec => ({
       ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.src.computerId),
+      ...labeledHeadRecoveryQueryOptions(
+        spec.src,
+        spec.compiled,
+        isHeadDenied(spec.src.computerId, spec.src.profileId)
+      ),
       enabled: spec.enabled,
     })),
   });
@@ -237,16 +243,17 @@ export function useSessionsBoardStatusLabelLanes({
       return;
     }
     if (!spec.enabled) return;
+    if (gateStore?.isHeadQueryDenied(spec.filters, spec.src.computerId, spec.src.profileId)) {
+      headDeniedSources.push(spec.src);
+      return;
+    }
     const query = headQueries[index];
     if (!query || query.isLoading) {
       anyHeadLoading = true;
       return;
     }
     if (query.isError) {
-      if (
-        isBoardForbiddenError(query.error) ||
-        Boolean(gateStore?.isHeadQueryDenied(spec.filters, spec.src.computerId, spec.src.profileId))
-      ) {
+      if (isBoardForbiddenError(query.error)) {
         headDeniedSources.push(spec.src);
       } else {
         headFailedSources.push(spec.src);

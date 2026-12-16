@@ -30,6 +30,7 @@ import {
   resolveLabeledCatalogSetDecision,
 } from "./session-labeled-catalog-gate-transitions";
 import {
+  isLabeledHeadReadInfo,
   isOfflineHeadDenied,
   LabeledHeadDenialTracker,
   seedPreexistingDeniedHeads,
@@ -167,10 +168,13 @@ export class LabeledCatalogGateStore {
 
         if (info.isMultiPage) {
           const action = classifyMultiPageSuccess({
+            queryClient: this.queryClient,
             info,
             data: event.action.data,
+            queryMeta: event.query.meta,
             existing,
             selectorDenied,
+            headDeniedEpoch,
           });
           if (action.kind === "purge_continuation") {
             purgeLabeledCatalogQueryData(
@@ -411,7 +415,7 @@ export class LabeledCatalogGateStore {
   }
 
   private recordHeadDenialIfHead(info: LabeledCatalogKeyInfo | null): boolean {
-    if (!info) return false;
+    if (!info || !isLabeledHeadReadInfo(info)) return false;
     this.eventEpoch += 1;
     return this.headDenials.recordIfHead(info, this.eventEpoch);
   }
