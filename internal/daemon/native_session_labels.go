@@ -25,26 +25,7 @@ func (n *daemonNativeTools) sessionLabels(
 	if profile.AllProfiles {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, store.InvalidLabel("profile", "choose one profile"))
 	}
-	result := func(value any, err error) (toolspkg.ToolResult, error) {
-		if err != nil {
-			if errors.Is(err, listcursor.ErrInvalid) {
-				failure := toolspkg.NewToolError(
-					toolspkg.ErrorCodeInvalidInput, req.ToolID, listcursor.ErrInvalid.Error(),
-					errors.Join(toolspkg.ErrToolInvalidInput, listcursor.ErrInvalid), toolspkg.ReasonSchemaInvalid,
-				)
-				failure.PublicMessage = listcursor.ErrInvalid.Error()
-				return toolspkg.ToolResult{}, failure
-			}
-			if e, ok := errors.AsType[*store.LabelError](err); ok && e.Code != "session_labels_unavailable" {
-				return toolspkg.ToolResult{}, nativeInputError(req.ToolID, e)
-			}
-			return toolspkg.ToolResult{}, nativeUnavailableError(
-				req.ToolID,
-				store.LabelFailure("unavailable", nil).Error(),
-			)
-		}
-		return structuredResult(value, "Session labels")
-	}
+	result := sessionLabelResult(req)
 	switch req.ToolID {
 	case toolspkg.ToolIDSessionLabelCatalog:
 		var input struct {
@@ -91,4 +72,27 @@ func (n *daemonNativeTools) sessionLabels(
 		return result(s.RootLabels(ctx, o))
 	}
 	return result(s.ChangeRootLabels(ctx, o, input.RootLabelChange))
+}
+
+func sessionLabelResult(req toolspkg.CallRequest) func(any, error) (toolspkg.ToolResult, error) {
+	return func(value any, err error) (toolspkg.ToolResult, error) {
+		if err != nil {
+			if errors.Is(err, listcursor.ErrInvalid) {
+				failure := toolspkg.NewToolError(
+					toolspkg.ErrorCodeInvalidInput, req.ToolID, listcursor.ErrInvalid.Error(),
+					errors.Join(toolspkg.ErrToolInvalidInput, listcursor.ErrInvalid), toolspkg.ReasonSchemaInvalid,
+				)
+				failure.PublicMessage = listcursor.ErrInvalid.Error()
+				return toolspkg.ToolResult{}, failure
+			}
+			if e, ok := errors.AsType[*store.LabelError](err); ok && e.Code != "session_labels_unavailable" {
+				return toolspkg.ToolResult{}, nativeInputError(req.ToolID, e)
+			}
+			return toolspkg.ToolResult{}, nativeUnavailableError(
+				req.ToolID,
+				store.LabelFailure("unavailable", nil).Error(),
+			)
+		}
+		return structuredResult(value, "Session labels")
+	}
 }

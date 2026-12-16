@@ -13,7 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const labelThreadView = "threads"
+const labelThreadView = store.LabelThreadView
+const labelOwnerColumn = "owner"
 
 func labelSortColumns(sort string) string {
 	band, primary, title, folder, manual := "0", "updated_at", "''", "0", "0"
@@ -26,7 +27,7 @@ func labelSortColumns(sort string) string {
 		band, primary = sessionCatalogNavigatorBandExpression, "COALESCE(attention_changed_at,updated_at)"
 	case "attention":
 		band, primary = sessionCatalogAttentionRankExpression, "COALESCE(attention_changed_at,updated_at)"
-	case "last_activity", "pinned":
+	case sessionListSortActivity, sessionCatalogSortPinned:
 		primary = "COALESCE(last_update_at,updated_at)"
 	}
 	return band + " AS disk_band," + primary + " AS disk_primary," + title + " AS disk_title," +
@@ -94,12 +95,12 @@ func (f *labelFilter) matchingRows(
 	q store.SessionCatalogPageQuery,
 	now string,
 ) (*sql.Rows, error) {
-	live, err := json.Marshal(q.LabelLive)
+	live, err := json.Marshal(q.Overlay.LabelLive)
 	if err != nil {
 		return nil, err
 	}
 	if f.projectRows {
-		q.ExcludeIDs = append(slices.Clone(q.ExcludeIDs), q.LabelHidden...)
+		q.ExcludeIDs = append(slices.Clone(q.ExcludeIDs), q.Overlay.LabelHidden...)
 		q.ExcludeVerdictOnly = true
 	}
 	// Apply one partition to both durable hits and their live replacements.
@@ -111,12 +112,12 @@ func (f *labelFilter) matchingRows(
 	}
 	unit, key, pinJoin, pin := "member", "member", "", "'' AS pin_id,0 AS pin_position"
 	if q.Labels.View == labelThreadView {
-		unit, key = "owner", "owner"
+		unit, key = labelOwnerColumn, labelOwnerColumn
 	}
 	if q.Sort == sessionCatalogSortLabel {
-		key = "owner"
+		key = labelOwnerColumn
 	}
-	if q.Sort == "pinned" {
+	if q.Sort == sessionCatalogSortPinned {
 		pinJoin = " JOIN (" + sessionPinScopeCTE + "SELECT * FROM pin_scope) ON pin_member=member"
 		pin = "pin_root AS pin_id,pin_root_position AS pin_position"
 		unit = "pin_root"
@@ -208,6 +209,7 @@ func readLabelPage(
 	q store.SessionCatalogPageQuery,
 	now time.Time,
 ) (page store.SessionCatalogPage, err error) {
+	q.Overlay = catalogOverlay(q.Overlay)
 	page.OverlayMains, err = filterLiveLabelKinds(ctx, tx, &q)
 	if err != nil {
 		return page, err
@@ -224,10 +226,10 @@ func readLabelPage(
 	if err != nil {
 		return page, err
 	}
-	if err = f.projectPageRows(ctx, tx, q, ids, &page); err != nil {
+	if err := f.projectPageRows(ctx, tx, q, ids, &page); err != nil {
 		return page, err
 	}
-	if err = f.hydrateLabelPage(ctx, tx, ids, &page); err != nil {
+	if err := f.hydrateLabelPage(ctx, tx, ids, &page); err != nil {
 		return page, err
 	}
 	clearExpiredSessionAttaches(page.Sessions, now)
@@ -240,15 +242,7 @@ func (f *labelFilter) cut(
 	page *store.SessionCatalogPage,
 ) (ids []string, err error) {
 	defer func() { joinCleanupError(&err, rows.Close()) }()
-	p := &page.Labels
-	p.Members = map[string]store.LabelProjection{}
-	if q.Sort == "last_activity" {
-		p.LastActivityAt = make(map[string]*time.Time)
-	}
-	p.Revision = q.Labels.Revision
-	if q.Labels.View == labelThreadView {
-		p.Unit = "thread"
-	}
+	p := initLabelPage(q, page)
 	var anchor *store.SessionCatalogPosition
 	var cursorUnit int
 	var prefix labelPrefix
@@ -258,7 +252,7 @@ func (f *labelFilter) cut(
 		var pin, ordinal, total, working, needs, memberOrder int
 		var cyclic bool
 		var rawPrefix []byte
-		if err = rows.Scan(
+		if err := rows.Scan(
 			&id,
 			&root,
 			&unit,
@@ -307,21 +301,10 @@ func (f *labelFilter) cut(
 				return nil, err
 			}
 		}
-		if !f.projectRows {
-			p.Members[id] = store.LabelProjection{RootID: root}
-			if q.Sort == sessionCatalogSortLabel {
-				if f.winners[root] == nil {
-					f.winners[root] = &store.SessionLabelSortKey{RootID: root, CreatedAt: anchor.CreatedAt}
-				}
-				anchor.LabelKey = f.winners[root]
-			}
-		}
-		if q.Sort == "pinned" {
-			f.pins = append(f.pins, store.SessionPinScope{RootID: unit, Position: pin})
-		}
+		f.recordMember(p, anchor, q.Sort, id, root, unit, pin)
 		ids = append(ids, id)
 	}
-	if err = rows.Err(); err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	if page.Total > cursorUnit {
@@ -359,14 +342,14 @@ func (f *labelFilter) pageAnchor(
 		LabelVersion: f.catalog.version(), LabelTuple: tuple,
 	}
 	switch sort {
-	case "last_activity":
+	case sessionListSortActivity:
 		// Use the rank snapshot even if the owner is loaded as context after this read.
 		at, err := store.ParseTimestamp(primary)
 		if err != nil {
 			return nil, err
 		}
 		p.LastActivityAt[unit] = &at
-	case "pinned":
+	case sessionCatalogSortPinned:
 		anchor.PinRootID = unit
 		anchor.PinPosition = new(pin)
 	}
@@ -416,4 +399,34 @@ func (f *labelFilter) hydrateLabelPage(
 		page.Sessions = append(page.Sessions, row)
 	}
 	return nil
+}
+
+func (f *labelFilter) recordMember(
+	p *store.LabelPage, anchor *store.SessionCatalogPosition, sort, id, root, unit string, pin int,
+) {
+	if !f.projectRows {
+		p.Members[id] = store.LabelProjection{RootID: root}
+		if sort == sessionCatalogSortLabel {
+			if f.winners[root] == nil {
+				f.winners[root] = &store.SessionLabelSortKey{RootID: root, CreatedAt: anchor.CreatedAt}
+			}
+			anchor.LabelKey = f.winners[root]
+		}
+	}
+	if sort == sessionCatalogSortPinned {
+		f.pins = append(f.pins, store.SessionPinScope{RootID: unit, Position: pin})
+	}
+}
+
+func initLabelPage(q store.SessionCatalogPageQuery, page *store.SessionCatalogPage) *store.LabelPage {
+	p := &page.Labels
+	p.Members = map[string]store.LabelProjection{}
+	if q.Sort == sessionListSortActivity {
+		p.LastActivityAt = make(map[string]*time.Time)
+	}
+	p.Revision = q.Labels.Revision
+	if q.Labels.View == labelThreadView {
+		p.Unit = "thread"
+	}
+	return p
 }

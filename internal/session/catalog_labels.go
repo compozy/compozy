@@ -71,7 +71,7 @@ func (m *Manager) labelListPage(
 	d store.SessionCatalogPageQuery,
 	fingerprint string,
 ) (ListPage, error) {
-	if q.Labels.View == "threads" || q.Sort == ListSortPinned || q.Sort == "label" {
+	if q.Labels.View == store.LabelThreadView || q.Sort == ListSortPinned || q.Sort == store.LabelSort {
 		q.IncludeAncestors = true
 		q.AncestorScope = AncestorScopeThread
 	}
@@ -80,11 +80,12 @@ func (m *Manager) labelListPage(
 		return ListPage{}, err
 	}
 	d.ExcludeIDs = excluded
+	d.Overlay = &store.SessionCatalogOverlay{}
 	if q.ExcludeInstanceMain {
-		d.LabelHidden = q.InstanceMainIDs
+		d.Overlay.LabelHidden = q.InstanceMainIDs
 		d.ExcludeIDs = append(d.ExcludeIDs, q.InstanceMainIDs...)
 	}
-	d.LabelLive = labelLiveRows(q, active, matches)
+	d.Overlay.LabelLive = labelLiveRows(q, active, matches)
 	d.Limit = q.Limit
 	durable, err := pager.PageSessions(ctx, d)
 	if errors.Is(err, listcursor.ErrInvalid) {
@@ -117,7 +118,7 @@ func (m *Manager) labelListPage(
 			return ListPage{}, err
 		}
 		d.ExcludeIDs = nil
-		if err = m.decorateCatalogPage(ctx, q, d, active, matches, &page); err != nil {
+		if err := m.decorateCatalogPage(ctx, q, d, active, matches, &page); err != nil {
 			return ListPage{}, err
 		}
 	}

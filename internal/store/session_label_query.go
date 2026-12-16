@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+const (
+	LabelSort       = "label"
+	LabelThreadView = "threads"
+	LabelNone       = "none"
+)
+
 type LabelQuery struct {
 	Include   bool     `json:"include_labels,omitempty"`
 	Positive  []string `json:"label,omitempty"`
@@ -25,19 +31,49 @@ func (q LabelQuery) Scoped() bool {
 		len(q.Positive)+len(q.Negative)+len(q.Order)+len(q.Without) > 0 ||
 		q.Unlabeled
 }
-func (q LabelQuery) Enabled() bool { return q.Include || q.View != "" || q.Scoped() }
-func (q *LabelQuery) Normalize(sort string, scope ReadScope, pinned SessionPinnedFilter) error {
-	if q.View == "" && sort == "label" {
-		q.View = "threads"
+func (q *LabelQuery) Enabled() bool { return q != nil && (q.Include || q.View != "" || q.Scoped()) }
+
+// Normalized returns a request-local copy. An absent filter stays absent in cursor fingerprints.
+func (q *LabelQuery) Normalized(sort string, scope ReadScope, pinned SessionPinnedFilter) (*LabelQuery, error) {
+	if !q.Enabled() && sort != LabelSort {
+		return nil, nil
 	}
-	if (sort == "label") != (q.SortGroup != "") || q.Bucket != "" && q.GroupBy == "" ||
+	var value LabelQuery
+	if q != nil {
+		value = *q
+	}
+	if err := value.Normalize(sort, scope, pinned); err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+func (q LabelQuery) validOrder(sort string) bool {
+	return (sort == LabelSort) == (q.SortGroup != "") &&
+		(q.SortGroup != LabelNone || q.Revision != "") &&
+		(len(q.Order) == 0 || q.SortGroup != "" && q.SortGroup != LabelNone && q.Revision != "")
+}
+
+func (q *LabelQuery) Normalize(sort string, scope ReadScope, pinned SessionPinnedFilter) error {
+	if q == nil {
+		if sort == LabelSort {
+			return InvalidLabel("label_view", "incompatible scope, bucket, view or order")
+		}
+		return nil
+	}
+	if q.View == "" && sort == LabelSort {
+		q.View = LabelThreadView
+	}
+	if !q.validOrder(sort) || q.Bucket != "" && q.GroupBy == "" ||
 		scope.AllProfiles && q.Scoped() ||
-		(q.View != "" && q.View != "threads" && q.View != "rows") ||
-		pinned == SessionPinnedOnly && (q.View == "threads" || sort == "label") ||
-		q.SortGroup == "none" && q.Revision == "" ||
-		len(q.Order) > 0 && (q.SortGroup == "" || q.SortGroup == "none" || q.Revision == "") {
+		(q.View != "" && q.View != LabelThreadView && q.View != "rows") ||
+		pinned == SessionPinnedOnly && (q.View == LabelThreadView || sort == LabelSort) {
 		return InvalidLabel("label_view", "incompatible scope, bucket, view or order")
 	}
+	return q.normalizeSets()
+}
+
+func (q *LabelQuery) normalizeSets() error {
 	for _, set := range []*[]string{&q.Positive, &q.Negative, &q.Without} {
 		ids := slices.Clone(*set)
 		slices.Sort(ids)

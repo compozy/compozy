@@ -97,7 +97,7 @@ func guardSideSource(ctx context.Context, exec globalSQLExecutor, receipt store.
 	if source.ArchivedAt != nil {
 		return store.ErrSessionArchived
 	}
-	if source.ProfileID != receipt.ProfileID || source.SessionType != "user" ||
+	if source.ProfileID != receipt.ProfileID || source.SessionType != userSessionType ||
 		(source.Lineage != nil &&
 			(source.Lineage.Kind == store.LineageKindSide || source.Lineage.Kind == store.LineageKindSpawn)) {
 		return fmt.Errorf("store: invalid side chat source")

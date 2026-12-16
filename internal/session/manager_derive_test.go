@@ -4995,7 +4995,7 @@ func TestSessionLabelReplacement(t *testing.T) {
 			ListQuery{
 				WorkspaceID: h.workspaceID,
 				ReadScope:   store.ReadScope{ProfileID: owner.ProfileID},
-				Labels:      store.LabelQuery{View: "threads", Positive: []string{label.Label.ID}},
+				Labels:      &store.LabelQuery{View: "threads", Positive: []string{label.Label.ID}},
 				Limit:       1,
 			},
 		)
@@ -5004,7 +5004,7 @@ func TestSessionLabelReplacement(t *testing.T) {
 		}
 		broad, err := h.manager.ListPage(ctx, ListQuery{
 			WorkspaceID: h.workspaceID, ReadScope: store.ReadScope{ProfileID: owner.ProfileID},
-			Labels: store.LabelQuery{View: "threads"}, Limit: 1,
+			Labels: &store.LabelQuery{View: "threads"}, Limit: 1,
 		})
 		if err != nil || broad.Total != 1 || broad.Labels.Members[child.ID].RootID != owner.SessionID ||
 			broad.Labels.Members[owner.SessionID].Revision != page.Labels.Members[owner.SessionID].Revision {

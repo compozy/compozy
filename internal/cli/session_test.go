@@ -6601,16 +6601,17 @@ func TestSessionLabelRemotePages(t *testing.T) {
 				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 					calls++
 					code, body := status, `{"error":"unavailable"}`
-					if r.URL.Path == "/c/peer/api/session-labels" {
+					switch r.URL.Path {
+					case "/c/peer/api/session-labels":
 						if status == 200 {
 							body = `{"revision":"c1","labels":[],"groups":[]}`
 						}
-					} else if r.URL.Path == "/c/peer/api/sessions" {
+					case "/c/peer/api/sessions":
 						body = `{"sessions":[],"page":{"limit":1,"has_more":false,"total":0}}`
 						if got := r.URL.Query()["label_sort_order"]; !slices.Equal(got, []string{"urgent", "high"}) {
 							t.Fatalf("order %v", got)
 						}
-					} else {
+					default:
 						t.Fatalf("unexpected route %s", r.URL.Path)
 					}
 					return &http.Response{
@@ -6626,7 +6627,7 @@ func TestSessionLabelRemotePages(t *testing.T) {
 				SessionListQuery{
 					Workspace: "project",
 					Sort:      "label",
-					Labels: store.LabelQuery{
+					Labels: &store.LabelQuery{
 						View:      "threads",
 						SortGroup: "priority",
 						GroupBy:   "priority",

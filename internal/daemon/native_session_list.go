@@ -78,7 +78,7 @@ func (n *daemonNativeTools) sessionList(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
 	query := session.ListQuery{
-		Labels: input.LabelQuery,
+		Labels: &input.LabelQuery,
 		Facets: &store.SessionListFacets{
 			Kinds: input.Kinds, KindMatch: input.KindMatch,
 			Agents: input.Agents, AgentsMatch: input.AgentsMatch,

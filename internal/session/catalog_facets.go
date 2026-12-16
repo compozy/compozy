@@ -34,7 +34,7 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 		excludedIDs = normalized.InstanceMainIDs
 	}
 	rows := normalized
-	if query.Labels.GroupBy != "" {
+	if query.Labels != nil && query.Labels.GroupBy != "" {
 		query.Cursor, query.Limit = "", DefaultListLimit
 		rows, err = normalizeListQuery(query)
 		if err != nil {
@@ -42,9 +42,9 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 		}
 	}
 	durableQuery := sessionCatalogPageQuery(rows, nil, excludedIDs)
-	durableQuery.FacetOverlayIDs = activeIDs
+	durableQuery.Overlay = &store.SessionCatalogOverlay{FacetIDs: activeIDs}
 	if normalized.Labels.Enabled() {
-		durableQuery.LabelHidden = excludedIDs
+		durableQuery.Overlay.LabelHidden = excludedIDs
 		matches := activeMatches
 		if rows.Labels.GroupBy != "" {
 			now := m.now().UTC()
@@ -53,7 +53,7 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 				return !sessionMatchesListQuery(activeByID[row.ID], rowQuery, now)
 			})
 		}
-		durableQuery.LabelLive = labelLiveRows(rows, activeByID, matches)
+		durableQuery.Overlay.LabelLive = labelLiveRows(rows, activeByID, matches)
 	}
 	durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
 	durable, err := reader.SessionCatalogFacets(ctx, durableQuery)

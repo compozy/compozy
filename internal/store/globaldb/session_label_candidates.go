@@ -17,21 +17,26 @@ const labelAncestorsSQL = `
  FROM needed w JOIN sessions s ON s.id=w.id AND s.workspace_id=w.workspace_id AND s.profile_id=w.profile_id
  WHERE s.parent_session_id IS NOT NULL
  UNION SELECT d.source_session_id,w.workspace_id,w.profile_id
- FROM needed w JOIN session_derivations d ON d.child_session_id=w.id AND d.workspace_id=w.workspace_id AND d.profile_id=w.profile_id
+ FROM needed w JOIN session_derivations d ON d.child_session_id=w.id
+  AND d.workspace_id=w.workspace_id AND d.profile_id=w.profile_id
  WHERE d.kind='continue' AND d.child_deleted_at IS NOT NULL
  UNION SELECT r.child_session_id,w.workspace_id,w.profile_id
  FROM needed w JOIN session_replacements r ON r.source_session_id=w.id
- JOIN sessions target ON target.id=r.child_session_id AND target.workspace_id=w.workspace_id AND target.profile_id=w.profile_id`
+ JOIN sessions target ON target.id=r.child_session_id
+  AND target.workspace_id=w.workspace_id AND target.profile_id=w.profile_id`
 
 const labelDescendantsSQL = `
  UNION SELECT s.id,w.workspace_id,w.profile_id
- FROM needed w JOIN sessions s ON s.parent_session_id=w.id AND s.workspace_id=w.workspace_id AND s.profile_id=w.profile_id
+ FROM needed w JOIN sessions s ON s.parent_session_id=w.id
+  AND s.workspace_id=w.workspace_id AND s.profile_id=w.profile_id
  UNION SELECT d.child_session_id,w.workspace_id,w.profile_id
- FROM needed w JOIN session_derivations d ON d.source_session_id=w.id AND d.workspace_id=w.workspace_id AND d.profile_id=w.profile_id
+ FROM needed w JOIN session_derivations d ON d.source_session_id=w.id
+  AND d.workspace_id=w.workspace_id AND d.profile_id=w.profile_id
  WHERE d.kind='continue' AND d.child_deleted_at IS NOT NULL
  UNION SELECT r.source_session_id,w.workspace_id,w.profile_id
  FROM needed w JOIN session_replacements r ON r.child_session_id=w.id
- JOIN sessions target ON target.id=r.source_session_id AND target.workspace_id=w.workspace_id AND target.profile_id=w.profile_id`
+ JOIN sessions target ON target.id=r.source_session_id
+  AND target.workspace_id=w.workspace_id AND target.profile_id=w.profile_id`
 
 type labelEdgeFilter struct {
 	ids     string
@@ -71,7 +76,7 @@ const assignedLabelSeeds = `SELECT session_id FROM session_label_assignments IND
 // Only assignments to these labels can supply an owner. Live rows expand the
 // graph needed for projection, but do not expand this set of assignments.
 func (f *labelFilter) seedLabels() []string {
-	if bucket := f.query.Bucket; bucket != "" && bucket != "none" {
+	if bucket := f.query.Bucket; bucket != "" && bucket != store.LabelNone {
 		return []string{bucket}
 	}
 	return f.query.Positive
@@ -82,8 +87,8 @@ func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery, candidates bo
 	if candidates && len(ids) == 0 {
 		return labelEdgeFilter{}, nil
 	}
-	live := make([]string, 0, 2*len(q.LabelLive))
-	for _, v := range q.LabelLive {
+	live := make([]string, 0, 2*len(q.Overlay.LabelLive))
+	for _, v := range q.Overlay.LabelLive {
 		live = append(live, v.ID)
 		if v.Parent != "" {
 			live = append(live, v.Parent)
@@ -151,7 +156,7 @@ func (f *labelFilter) projectPageRows(
 		if err != nil {
 			return err
 		}
-		extra, err := readScopedLabelGraph(ctx, tx, q, q.LabelHidden, labelEdgeFilter{
+		extra, err := readScopedLabelGraph(ctx, tx, q, q.Overlay.LabelHidden, labelEdgeFilter{
 			seeds: "SELECT value FROM json_each(?)", args: []any{string(raw)},
 		})
 		if err != nil {
@@ -204,4 +209,52 @@ func (f *labelFilter) projectPath(id string, p *store.LabelPage) {
 		}
 		p.Members[e.parent] = f.projection(e.parent)
 	}
+}
+
+// An indexed batch can also contain live members outside the selection.
+// On a cycle, check only the affected seeds before preparing ranks or facets.
+func (f *labelFilter) prepareCandidateOwners(
+	ctx context.Context, tx globalSQLExecutor, q store.SessionCatalogPageQuery,
+) error {
+	if f.candidates == "" {
+		return nil
+	}
+	owners := make(map[string]string, len(f.graph))
+	for id := range f.graph {
+		root, err := f.graph.resolve(id)
+		if errors.Is(err, errLabelCycle) {
+			return f.checkCyclicSeeds(ctx, tx, q)
+		}
+		if err != nil {
+			return err
+		}
+		if root != "" {
+			owners[id] = root
+		}
+	}
+	raw, err := json.Marshal(owners)
+	if err != nil {
+		return err
+	}
+	f.owners = string(raw)
+	return nil
+}
+
+func (f *labelFilter) checkCyclicSeeds(
+	ctx context.Context, tx globalSQLExecutor, q store.SessionCatalogPageQuery,
+) error {
+	relation, args, err := f.walkOwners(q)
+	if err != nil {
+		return err
+	}
+	var cyclic bool
+	statement := "WITH RECURSIVE " + relation + " SELECT " + labelCycleSQL
+	// dynamic-sql: same scoped owner walk used by membership and facets.
+	if err := tx.QueryRowContext(ctx, statement, args...).Scan(&cyclic); err != nil {
+		return err
+	}
+	if cyclic {
+		return errLabelCycle
+	}
+	return nil
 }

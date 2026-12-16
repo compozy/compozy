@@ -469,7 +469,7 @@ func TestManagerMoveToProfile(t *testing.T) {
 			WorkspaceID: h.workspaceID,
 			ReadScope:   store.ReadScope{AllProfiles: true},
 			Archive:     ArchiveInclude,
-			Labels:      store.LabelQuery{Include: true},
+			Labels:      &store.LabelQuery{Include: true},
 		}
 		page, err := h.manager.ListPage(ctx, query)
 		if err != nil {

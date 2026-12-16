@@ -26,7 +26,7 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 		return store.ErrSessionArchived
 	}
 	if receipt.Kind != store.LineageKindContinue || source.ProfileID != receipt.ProfileID ||
-		source.SessionType != "user" || (source.Lineage != nil &&
+		source.SessionType != userSessionType || (source.Lineage != nil &&
 		(source.Lineage.Kind == store.LineageKindSide || source.Lineage.Kind == store.LineageKindSpawn)) {
 		return store.ErrSessionNotReplaceable
 	}

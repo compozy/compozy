@@ -26,10 +26,13 @@ func sessionLabelDescriptor(id toolspkg.ToolID) toolspkg.Descriptor {
 		description = "Edit profile label definitions using the current catalog revision. Requires unrestricted access."
 		read = false
 		input = `{"type":"object","required":["op","expected_revision"],"properties":{
- "op":{"type":"string","enum":["create_group","update_group","order_groups","delete_group","create_label","update_label","order_labels","archive_label","restore_label"]},
+ "op":{"type":"string","enum":["create_group","update_group","order_groups","delete_group",
+ "create_label","update_label","order_labels","archive_label","restore_label"]},
  "expected_revision":{"type":"string"},"name":{"type":"string"},"color":{"type":"string"},
- "mode":{"type":"string","enum":["single","multiple"]},"label_id":{"type":"string"},"group_id":{"type":["string","null"]},
- "label_ids":{"type":"array","items":{"type":"string"}},"group_ids":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}`
+ "mode":{"type":"string","enum":["single","multiple"]},
+ "label_id":{"type":"string"},"group_id":{"type":["string","null"]},
+ "label_ids":{"type":"array","items":{"type":"string"}},
+ "group_ids":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}`
 		output = `{"type":"object","required":["revision"],"properties":{"revision":{"type":"string"},"group":` + labelGroupSchema + `,"label":` + labelDefinitionSchema + `,"ungrouped":{"type":"integer"},"label_ids":{"type":"array","items":{"type":"string"}},"group_ids":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}`
 	case toolspkg.ToolIDSessionLabelsGet, toolspkg.ToolIDSessionLabelsUpdate:
 		title = "Session Labels Get"

@@ -167,12 +167,8 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 	if err != nil {
 		return session.ListQuery{}, false, err
 	}
-	labels, err := parseLabelQuery(c)
-	if err != nil {
-		return session.ListQuery{}, false, err
-	}
 	query := session.ListQuery{
-		Labels: labels, Folder: strings.TrimSpace(c.Query("folder")),
+		Folder:                    strings.TrimSpace(c.Query("folder")),
 		ExcludeFinishedAutomation: board.excludeFinishedAutomation,
 		ExcludeAutomation:         board.excludeAutomation,
 
@@ -215,6 +211,13 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 }
 
 func (h *BaseHandlers) applySessionListFacets(c *gin.Context, query *session.ListQuery) error {
+	labels, err := parseLabelQuery(c)
+	if err != nil {
+		return err
+	}
+	if labels.Enabled() {
+		query.Labels = &labels
+	}
 	params := c.Request.URL.Query()
 	if params.Has("agent") && params.Has("agents") {
 		return fmt.Errorf("%w: agent and agents cannot be combined", session.ErrListQueryInvalid)

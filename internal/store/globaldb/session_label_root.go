@@ -80,10 +80,10 @@ func rootSelection(
 		return out, err
 	}
 	if change != nil {
-		if err = store.CheckLabelRevision("catalog", change.CatalogRevision, out.CatalogRevision); err != nil {
+		if err := store.CheckLabelRevision("catalog", change.CatalogRevision, out.CatalogRevision); err != nil {
 			return out, err
 		}
-		if err = store.CheckLabelRevision("root", change.ExpectedRevision, out.Revision); err != nil {
+		if err := store.CheckLabelRevision("root", change.ExpectedRevision, out.Revision); err != nil {
 			return out, err
 		}
 		changed, err := c.applySelection(ctx, root, current[root], *change)
@@ -135,34 +135,10 @@ func (c labelCatalog) applySelection(
 		}
 		remove[v] = true
 	}
-	for _, v := range ch.Add {
-		if remove[v] {
-			return false, store.InvalidLabel("add", "overlapping IDs")
-		}
-		l, err := c.label(ctx, v)
-		if err != nil {
-			return false, err
-		}
-		if l.ArchivedAt.Valid {
-			return false, store.LabelFailure("archived", nil)
-		}
-		if group, ok := c.group(l.GroupID.String); ok && group.Mode == "single" {
-			if prev := single[group.ID]; prev != "" && prev != v {
-				return false, store.InvalidLabel("add", "multiple values in a single group")
-			}
-			single[group.ID] = v
-		}
-		if !existing[v] {
-			add[v] = true
-		}
+	if err := c.validateAdditions(ctx, ch.Add, existing, remove, add, single); err != nil {
+		return false, err
 	}
-	var drop []string
-	for _, l := range old {
-		replace := single[l.Group()]
-		if remove[l.ID] || ch.ClearGroup != "" && l.Group() == ch.ClearGroup || replace != "" && replace != l.ID {
-			drop = append(drop, l.ID)
-		}
-	}
+	drop := droppedLabels(old, ch.ClearGroup, remove, single)
 	if len(add)+len(drop) == 0 {
 		return false, nil
 	}
@@ -183,4 +159,47 @@ func (c labelCatalog) applySelection(
 		}
 	}
 	return true, nil
+}
+
+func (c labelCatalog) validateAdditions(
+	ctx context.Context, ids []string, existing, remove, add map[string]bool, single map[string]string,
+) error {
+	for _, v := range ids {
+		if remove[v] {
+			return store.InvalidLabel("add", "overlapping IDs")
+		}
+		l, err := c.label(ctx, v)
+		if err != nil {
+			return err
+		}
+		if l.ArchivedAt.Valid {
+			return store.LabelFailure("archived", nil)
+		}
+		if group, ok := c.group(l.GroupID.String); ok && group.Mode == labelGroupSingle {
+			if prev := single[group.ID]; prev != "" && prev != v {
+				return store.InvalidLabel("add", "multiple values in a single group")
+			}
+			single[group.ID] = v
+		}
+		if !existing[v] {
+			add[v] = true
+		}
+	}
+	return nil
+}
+
+func droppedLabels(
+	old []store.SessionLabel,
+	clearGroup string,
+	remove map[string]bool,
+	single map[string]string,
+) []string {
+	var drop []string
+	for _, l := range old {
+		replace := single[l.Group()]
+		if remove[l.ID] || clearGroup != "" && l.Group() == clearGroup || replace != "" && replace != l.ID {
+			drop = append(drop, l.ID)
+		}
+	}
+	return drop
 }

@@ -33,8 +33,9 @@ func (g *SessionRepo) SessionCatalogFacets(
 		joinCleanupError(&err, rollbackTx(tx, sessionCatalogFacetsOperation))
 	}()
 
+	query.Overlay = catalogOverlay(query.Overlay)
 	approvalExclusions := query.ExcludeIDs
-	query.ExcludeIDs = append(slices.Clone(query.ExcludeIDs), query.FacetOverlayIDs...)
+	query.ExcludeIDs = append(slices.Clone(query.ExcludeIDs), query.Overlay.FacetIDs...)
 	result.OverlayMains, err = filterLiveLabelKinds(ctx, tx, &query)
 	if err != nil {
 		return result, err
@@ -50,13 +51,13 @@ func (g *SessionRepo) SessionCatalogFacets(
 		// Facets count distinct owners without sorting sessions.
 		f.query.SortGroup = ""
 		filter = f
-	} else if query.Folder != "" && len(query.FacetOverlayIDs) > 0 {
+	} else if query.Folder != "" && len(query.Overlay.FacetIDs) > 0 {
 		members, e := readSessionCatalogFolderOverlay(ctx, tx, query)
 		if e != nil {
 			return result, e
 		}
-		result.Labels.Eligible = make(map[string]bool, len(query.FacetOverlayIDs))
-		for _, id := range query.FacetOverlayIDs {
+		result.Labels.Eligible = make(map[string]bool, len(query.Overlay.FacetIDs))
+		for _, id := range query.Overlay.FacetIDs {
 			_, filed := members[id]
 			result.Labels.Eligible[id] = filed != (query.Folder == store.SessionCatalogRootFolder)
 		}
@@ -78,25 +79,9 @@ func readSessionFacetCounts(
 	approvalExclusions []string, filter *labelFilter, result *store.SessionCatalogFacetResult,
 ) (err error) {
 	var statement strings.Builder
-	var args []any
-	if filter != nil {
-		relation, bindings, err := filter.ownerRelation(q)
-		if err != nil {
-			return err
-		}
-		partition, folderArgs := labelFolderPartition(q)
-		q.Folder = ""
-		statement.WriteString("WITH RECURSIVE " + relation + `, eligible_members AS MATERIALIZED (
- SELECT member,owner,bucket FROM (SELECT mid AS member,owner,bucket FROM membership)` + partition + ") ")
-		args = append(bindings, folderArgs...)
-		if q.Labels.GroupBy != "" {
-			buckets, params, err := labelFacetBuckets(q, now)
-			if err != nil {
-				return err
-			}
-			statement.WriteString(buckets)
-			args = append(args, params...)
-		}
+	args, err := appendFacetMembership(&statement, &q, now, filter)
+	if err != nil {
+		return err
 	}
 	q.Badges = nil
 	q.Columns = nil
@@ -151,9 +136,9 @@ func readSessionFacetCounts(
 		if q.Labels.GroupBy != "" {
 			statement.WriteString(" UNION ALL SELECT 'buckets','',''," + labelBucketSummary + ",'',0")
 		}
-		result.Labels.Eligible = make(map[string]bool, len(q.FacetOverlayIDs))
-		if len(q.FacetOverlayIDs) > 0 {
-			ids, err := json.Marshal(q.FacetOverlayIDs)
+		result.Labels.Eligible = make(map[string]bool, len(q.Overlay.FacetIDs))
+		if len(q.Overlay.FacetIDs) > 0 {
+			ids, err := json.Marshal(q.Overlay.FacetIDs)
 			if err != nil {
 				return err
 			}
@@ -182,8 +167,8 @@ func labelFacetBuckets(q store.SessionCatalogPageQuery, now string) (string, []a
 	if err != nil {
 		return "", nil, err
 	}
-	live := make([]string, 0, len(q.LabelLive))
-	for _, row := range q.LabelLive {
+	live := make([]string, 0, len(q.Overlay.LabelLive))
+	for _, row := range q.Overlay.LabelLive {
 		if row.Match {
 			live = append(live, row.ID)
 		}
@@ -288,4 +273,30 @@ func sortedProfileCatalogFacets(profiles map[string]store.SessionCatalogFacets) 
 		func(a, b store.ProfileSessionCatalogFacets) int { return strings.Compare(a.ProfileID, b.ProfileID) },
 	)
 	return result
+}
+
+func appendFacetMembership(
+	statement *strings.Builder, q *store.SessionCatalogPageQuery, now string, filter *labelFilter,
+) ([]any, error) {
+	var args []any
+	if filter != nil {
+		relation, bindings, err := filter.ownerRelation(*q)
+		if err != nil {
+			return nil, err
+		}
+		partition, folderArgs := labelFolderPartition(*q)
+		q.Folder = ""
+		statement.WriteString("WITH RECURSIVE " + relation + `, eligible_members AS MATERIALIZED (
+ SELECT member,owner,bucket FROM (SELECT mid AS member,owner,bucket FROM membership)` + partition + ") ")
+		args = slices.Concat(bindings, folderArgs)
+		if q.Labels.GroupBy != "" {
+			buckets, params, err := labelFacetBuckets(*q, now)
+			if err != nil {
+				return nil, err
+			}
+			statement.WriteString(buckets)
+			args = append(args, params...)
+		}
+	}
+	return args, nil
 }

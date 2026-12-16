@@ -20,6 +20,7 @@ type labelEdge struct {
 	parent, root                                              string
 	receipt, blocked, childOnly, liveOnly                     bool
 	resolving, resolved                                       bool
+	resolveErr                                                error
 }
 type labelGraph map[string]*labelEdge
 
@@ -54,8 +55,8 @@ func labelEdgesSQL(q store.SessionCatalogPageQuery, filter labelEdgeFilter) (str
 		return "", nil, err
 	}
 	prefix, bindings := filter.walk(where, args)
-	edgeWhere := where[:len(where):len(where)]
-	receiptWhere := append(edgeWhere, "kind='continue' AND child_deleted_at IS NOT NULL")
+	edgeWhere := slices.Clip(where)
+	receiptWhere := append(slices.Clone(where), "kind='continue' AND child_deleted_at IS NOT NULL")
 	if filter.ids != "" {
 		edgeWhere = append(edgeWhere, "id IN (SELECT value FROM json_each(?))")
 		receiptWhere = append(receiptWhere, "child_session_id IN (SELECT value FROM json_each(?))")
@@ -97,7 +98,7 @@ func readScopedLabelGraph(
 	for rows.Next() {
 		e := &labelEdge{}
 		var rev int64
-		if err = rows.Scan(
+		if err := rows.Scan(
 			&e.id,
 			&e.workspace,
 			&e.profile,
@@ -117,7 +118,7 @@ func readScopedLabelGraph(
 		e.revision = "r" + strconv.FormatInt(rev, 10)
 		graph[e.id] = e
 	}
-	if err = rows.Err(); err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	for _, id := range hidden {
@@ -134,19 +135,24 @@ func (g labelGraph) within(from *labelEdge, id string) *labelEdge {
 	}
 	return e
 }
-func (g labelGraph) resolve(id string) (string, error) {
+func (g labelGraph) resolve(id string) (root string, err error) {
 	e := g[id]
 	if e == nil || e.blocked || e.receipt || e.successor != "" {
 		return "", nil
 	}
 	if e.resolved {
-		return e.root, nil
+		return e.root, e.resolveErr
 	}
 	if e.resolving {
 		return "", errLabelCycle
 	}
 	e.resolving = true
-	defer func() { e.resolving = false; e.resolved = true }()
+	// A failed walk must remain an error when another member reaches it.
+	defer func() {
+		e.resolving = false
+		e.resolved = true
+		e.resolveErr = err
+	}()
 	origin := e
 	for hops := 0; origin.kind == "continue"; hops++ {
 		if hops >= len(g) {
@@ -174,7 +180,6 @@ func (g labelGraph) resolve(id string) (string, error) {
 		return "", nil
 	}
 	e.parent = parent.id
-	var err error
 	e.root, err = g.resolve(e.parent)
 	return e.root, err
 }
@@ -256,17 +261,17 @@ func reconcileLabelLineage(
 		if root == before[id] {
 			continue
 		}
-		if err = q.AdvanceRootRevision(ctx, id); err != nil {
+		if err := q.AdvanceRootRevision(ctx, id); err != nil {
 			return err
 		}
 		copyValues, clearValues := q.SuspendRootSelection, q.ClearRootSelection
 		if root {
 			copyValues, clearValues = q.ResumeRootSelection, q.ClearRootSnapshot
 		}
-		if err = copyValues(ctx, id); err != nil {
+		if err := copyValues(ctx, id); err != nil {
 			return err
 		}
-		if err = clearValues(ctx, id); err != nil {
+		if err := clearValues(ctx, id); err != nil {
 			return err
 		}
 	}
