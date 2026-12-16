@@ -142,7 +142,12 @@ export function resolveBoardLanes(input: {
   if (input.banded || input.labelCanvasOwned) return null;
   if (input.togetherGrouped) return input.multi.togetherLanes;
   if (!input.grouped) return null;
-  if (input.gate.kind !== "unconstrained" && input.gate.kind !== "ready") return [];
+  if (
+    input.multi.scopedRemoteSource?.read === "denied" ||
+    (input.gate.kind !== "unconstrained" && input.gate.kind !== "ready")
+  ) {
+    return [];
+  }
   if (input.multi.scopedOfflineLanes) return input.multi.scopedOfflineLanes;
   const laneOwnerSource = input.multi.scopedRemoteSource ?? input.multi.localBoardSource;
   const labelConstrained = hasStatusBoardLabelConstraints(input.labelView);

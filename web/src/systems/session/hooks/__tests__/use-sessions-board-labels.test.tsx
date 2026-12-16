@@ -2808,4 +2808,578 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       qc.clear();
     }
   });
+
+  it("Should show denied columns without Retry or totals when positive filter Urgent is forbidden on work and impossible on default, while keeping Retry working for 503 (#636)", async () => {
+    const makeUrgentFilterView = (peerId: string): SessionLabelViewState => ({
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [
+        {
+          computerId: peerId,
+          profileId: "work",
+          id: "wrk-lbl-urgent",
+          fallbackName: "Urgent",
+          fallbackNameKey: "urgent",
+          fallbackGroupName: "Priority",
+          fallbackGroupNameKey: "priority",
+          fallbackColor: "#EF4444",
+          fallbackGroupMode: "single",
+        },
+      ],
+    });
+    const twoProfilesPayload = [
+      {
+        id: "default",
+        name: "default",
+        is_default: true,
+        color: "#3B82F6",
+        icon: null,
+        emoji: null,
+        archived_at: null,
+      },
+      {
+        id: "work",
+        name: "work",
+        is_default: false,
+        color: "#22C55E",
+        icon: null,
+        emoji: null,
+        archived_at: null,
+      },
+    ];
+    const catalogWithoutUrgent = (revision: string, prefix: string) => ({
+      revision,
+      groups: [
+        {
+          id: `${prefix}-grp-prio`,
+          name: "Priority",
+          name_key: "priority",
+          mode: "single" as const,
+          position: 0,
+        },
+      ],
+      labels: [
+        {
+          id: `${prefix}-lbl-normal`,
+          group_id: `${prefix}-grp-prio`,
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const makePeerRegistry = (peerId: string, name: string) => ({
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name,
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+
+    function LiveBoardHarness({
+      labelView,
+      groupBy = "none",
+    }: {
+      labelView?: SessionLabelViewState;
+      groupBy?: SessionListGroupBy;
+    }) {
+      const board = useSessionsBoard({
+        scope: SCOPE_ALL,
+        hideChildren: false,
+        sort: "last_activity",
+        groupBy,
+        labelView,
+      });
+      return <SessionsBoard board={board} onOpen={vi.fn()} />;
+    }
+
+    // 1. Remote computer selected, Urgent only on work: work's /session-labels returns 403
+    //    session_label_forbidden while default returns 200 without Urgent (impossible).
+    //    Must show denied columns with no Retry and no totals anywhere in the DOM.
+    const qc403 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "cmp_studio_636",
+    });
+    qc403.setQueryData(
+      computersListOptions(true).queryKey,
+      makePeerRegistry("cmp_studio_636", "Studio636")
+    );
+
+    let peerFacetsDenied = false;
+    const fetch403Spy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (
+        url.pathname === "/api/workspaces" ||
+        url.pathname === "/c/cmp_studio_636/api/workspaces"
+      ) {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([twoProfilesPayload[0]]);
+      }
+      if (url.pathname === "/c/cmp_studio_636/api/profiles") {
+        return jsonResp(twoProfilesPayload);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(catalogWithoutUrgent("loc1", "loc"));
+      }
+      if (url.pathname === "/c/cmp_studio_636/api/session-labels") {
+        if (url.searchParams.get("profile") === "work") {
+          return jsonResp({ code: "session_label_forbidden", error: "Labels denied" }, 403);
+        }
+        return jsonResp(catalogWithoutUrgent("def1", "def"));
+      }
+      if (url.pathname === "/c/cmp_studio_636/api/sessions/facets") {
+        if (peerFacetsDenied) {
+          return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+        }
+        return jsonResp(makeFacetsBody(1));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp(makeFacetsBody(1));
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    const deniedRender = render(
+      <QueryClientProvider client={qc403}>
+        <UIProvider>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <LiveBoardHarness labelView={makeUrgentFilterView("cmp_studio_636")} />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      const deniedWorking = screen.getByTestId("sessions-board-column-denied-working");
+      expect(deniedWorking).toHaveAttribute("role", "status");
+      expect(deniedWorking).toHaveTextContent("Access to working sessions was denied.");
+    });
+    expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
+    expect(screen.queryByTestId("sessions-board-column-count-working")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sessions-board-later-retry")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sessions-board-archive-retry")).not.toBeInTheDocument();
+
+    // 1b. Grouped scoped board with forbidden+impossible label gate shows denial without "No sessions yet." (#647).
+    deniedRender.rerender(
+      <QueryClientProvider client={qc403}>
+        <UIProvider>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <LiveBoardHarness
+              groupBy="project"
+              labelView={makeUrgentFilterView("cmp_studio_636")}
+            />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("sessions-board-lanes-denied")).toHaveAttribute("role", "status");
+    });
+    expect(screen.queryByTestId("sessions-board-lanes-empty")).not.toBeInTheDocument();
+    expect(screen.queryByText("No sessions yet.")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
+
+    // 1c. Grouped scoped board with peer-wide denial shows the denial strip only, without "No sessions yet." (#647).
+    peerFacetsDenied = true;
+    await act(async () => {
+      await qc403.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_studio_636").all });
+    });
+    deniedRender.rerender(
+      <QueryClientProvider client={qc403}>
+        <UIProvider>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <LiveBoardHarness groupBy="project" />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("computer-load-denied-cmp_studio_636")).toHaveTextContent(
+        "Access to sessions on Studio636 was denied."
+      );
+    });
+    expect(screen.queryByTestId("sessions-board-lanes-empty")).not.toBeInTheDocument();
+    expect(screen.queryByText("No sessions yet.")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sessions-board-lanes-denied")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
+
+    deniedRender.unmount();
+    fetch403Spy.mockRestore();
+    qc403.clear();
+
+    // 2. Same 2-profile setup with 503 on work's /session-labels while default returns 200 without
+    //    Urgent: Retry stays visible, clicking it refetches work's catalog and renders the Urgent card.
+    const qc503 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "cmp_studio_636_503",
+    });
+    qc503.setQueryData(
+      computersListOptions(true).queryKey,
+      makePeerRegistry("cmp_studio_636_503", "FlakyStudio636")
+    );
+
+    let workLabelsStatus: 503 | 200 = 503;
+    let workLabelsCalls = 0;
+    const recoveredUrgentSession = makeSession("sess-work-urgent-636", "Recovered Work Urgent", {
+      profile: "work",
+      workspaceId: "ws_alpha",
+      computerId: "cmp_studio_636_503",
+      labels: [
+        {
+          id: "wrk-lbl-urgent",
+          group_id: "wrk-grp-prio",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "red",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+
+    const fetch503Spy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (
+        url.pathname === "/api/workspaces" ||
+        url.pathname === "/c/cmp_studio_636_503/api/workspaces"
+      ) {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResp([twoProfilesPayload[0]]);
+      }
+      if (url.pathname === "/c/cmp_studio_636_503/api/profiles") {
+        return jsonResp(twoProfilesPayload);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(catalogWithoutUrgent("loc1", "loc"));
+      }
+      if (url.pathname === "/c/cmp_studio_636_503/api/session-labels") {
+        if (url.searchParams.get("profile") === "work") {
+          workLabelsCalls += 1;
+          if (workLabelsStatus === 503) {
+            return jsonResp({ error: "temporary outage" }, 503);
+          }
+          return jsonResp(makeCatalog("wrk1", "wrk"));
+        }
+        return jsonResp(catalogWithoutUrgent("def1", "def"));
+      }
+      if (
+        url.pathname === "/api/sessions/facets" ||
+        url.pathname === "/c/cmp_studio_636_503/api/sessions/facets"
+      ) {
+        return jsonResp(makeFacetsBody(1));
+      }
+      if (url.pathname === "/c/cmp_studio_636_503/api/sessions") {
+        if (
+          url.searchParams.get("profile") === "work" &&
+          url.searchParams.get("board_column") === "working"
+        ) {
+          return jsonResp({
+            sessions: [recoveredUrgentSession],
+            label_catalog_revision: "wrk1",
+            page: { has_more: false, limit: 50, total: 1 },
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          label_catalog_revision: "wrk1",
+          page: { has_more: false, limit: 50, total: 0 },
+        });
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    const retryRender = render(
+      <QueryClientProvider client={qc503}>
+        <UIProvider>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <LiveBoardHarness labelView={makeUrgentFilterView("cmp_studio_636_503")} />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sessions-board-column-error-working")).toBeInTheDocument();
+      expect(workLabelsCalls).toBeGreaterThanOrEqual(1);
+    });
+    const retryButtons = screen.getAllByRole("button", { name: /retry/i });
+    expect(retryButtons.length).toBeGreaterThan(0);
+
+    workLabelsStatus = 200;
+    const callsBeforeRetry = workLabelsCalls;
+    fireEvent.click(retryButtons[0]!);
+
+    await waitFor(() => {
+      expect(workLabelsCalls).toBeGreaterThan(callsBeforeRetry);
+      expect(screen.getByText("Recovered Work Urgent")).toBeInTheDocument();
+    });
+
+    retryRender.unmount();
+    fetch503Spy.mockRestore();
+    qc503.clear();
+  });
+
+  it("Should show count 0 with zero peer reads and no denied notice in Kanban Separate when switching from All projects (facets 403) to a zero-match project with or without Unlabeled, while registry revocation still shows denied (#631)", async () => {
+    const peerId = "cmp_peer_631_board";
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "all",
+    });
+    sessionSidebarStore.trigger.computersChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computers: "separate",
+    });
+
+    const makeRegistry = (overrides: Record<string, unknown> = {}) => ({
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "PeerBoard631",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+          ...overrides,
+        },
+      ],
+    });
+    qc.setQueryData(computersListOptions(true).queryKey, makeRegistry());
+
+    const peerSessionUrls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url, "separate");
+      if (shellResp) return shellResp;
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({
+          workspaces: [{ id: "ws_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/workspaces`) {
+        return jsonResp({
+          workspaces: [{ id: "ws_other", name: "Other", repository_key: "repo:other" }],
+        });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === `/c/${peerId}/api/profiles`) {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (
+        url.pathname === "/api/session-labels" ||
+        url.pathname === `/c/${peerId}/api/session-labels`
+      ) {
+        return jsonResp(makeCatalog("c1", "cat"));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp(makeFacetsBody(1));
+      }
+      if (
+        url.pathname === `/c/${peerId}/api/sessions/facets` ||
+        url.pathname === `/c/${peerId}/api/sessions`
+      ) {
+        peerSessionUrls.push(`${url.pathname}${url.search}`);
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    function SeparateBoardHarness({
+      scope,
+      labelView,
+    }: {
+      scope: DataScope;
+      labelView?: SessionLabelViewState;
+    }) {
+      const board = useSessionsBoard({
+        scope,
+        hideChildren: false,
+        sort: "last_activity",
+        groupBy: "none",
+        labelView,
+      });
+      return <SessionsBoard board={board} onOpen={vi.fn()} />;
+    }
+
+    const rendered = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <SeparateBoardHarness scope={SCOPE_ALL} />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    // 1. In All projects, facets 403 denies the peer band while registry stays connected.
+    await waitFor(() => {
+      const notice = screen.getByTestId(`computer-load-denied-${peerId}`);
+      expect(notice).toHaveTextContent("Access to sessions on PeerBoard631 was denied.");
+    });
+    expect(
+      qc
+        .getQueryCache()
+        .findAll({ queryKey: sessionKeys.forComputer(peerId).all })
+        .some(q => q.state.status === "error")
+    ).toBe(true);
+
+    // 2. Switch to a project with no matching workspace on peer (WITHOUT Unlabeled):
+    //    count 0, zero new peer reads, and no access-denied notice.
+    const readsBeforeProject = peerSessionUrls.length;
+    rendered.rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <SeparateBoardHarness scope={{ kind: "project", workspaceId: "ws_focus" }} />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+      expect(screen.getByTestId(`sessions-board-band-${peerId}-header`)).toHaveTextContent("0");
+    });
+    expect(peerSessionUrls.slice(readsBeforeProject)).toEqual([]);
+
+    // 3. Turn ON Unlabeled under the same zero-match project:
+    //    must STILL show count 0, zero new peer reads, and no access-denied notice.
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const readsBeforeUnlabeled = peerSessionUrls.length;
+    rendered.rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <SeparateBoardHarness
+              labelView={unlabeledView}
+              scope={{ kind: "project", workspaceId: "ws_focus" }}
+            />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+      expect(screen.getByTestId(`sessions-board-band-${peerId}-header`)).toHaveTextContent("0");
+    });
+    expect(peerSessionUrls.slice(readsBeforeUnlabeled)).toEqual([]);
+
+    // 4. Registry revocation (connected peer loses sessions:operate scope) under the same
+    //    zero-match project MUST STILL win and show denied (both with Unlabeled and without).
+    act(() => {
+      qc.setQueryData(
+        computersListOptions(true).queryKey,
+        makeRegistry({ scopes: ["settings:write"] })
+      );
+    });
+    await waitFor(() => {
+      const notice = screen.getByTestId(`computer-load-denied-${peerId}`);
+      expect(notice).toHaveTextContent("Access to sessions on PeerBoard631 was denied.");
+      expect(screen.getByTestId(`sessions-board-band-${peerId}-header`)).not.toHaveTextContent("0");
+    });
+
+    // Also verify device_revoked without Unlabeled still shows denied under zero-match project.
+    act(() => {
+      qc.setQueryData(
+        computersListOptions(true).queryKey,
+        makeRegistry({
+          status: "needs_attention",
+          scopes: [],
+          diagnosis: {
+            failingStep: "computer",
+            code: "device_revoked",
+            message: "Revoked",
+            at: "2026-12-15T10:00:00Z",
+            steps: [],
+          },
+        })
+      );
+    });
+    rendered.rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <SeparateBoardHarness scope={{ kind: "project", workspaceId: "ws_focus" }} />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      const notice = screen.getByTestId(`computer-load-denied-${peerId}`);
+      expect(notice).toHaveTextContent("Access to sessions on PeerBoard631 was denied.");
+    });
+    expect(peerSessionUrls.slice(readsBeforeProject)).toEqual([]);
+
+    rendered.unmount();
+    fetchSpy.mockRestore();
+    qc.clear();
+  });
 });

@@ -11,10 +11,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { computersListOptions } from "@/systems/computers/lib/query-options";
 import {
   LOCAL_COMPUTER,
   makeComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
+import type { DataScope } from "@/systems/workspace";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
 import * as sessionCatalogApi from "../../adapters/session-catalog-api";
@@ -45,7 +47,13 @@ import { sessionRowKey } from "../../lib/session-row-ref";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { SessionListGroupBody } from "../session-list/session-list-group-body";
 import { SessionListRow } from "../session-list/session-list-row";
-import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
+import {
+  useComputerSessionsSources,
+  type ComputerSessionsSource,
+} from "../../hooks/use-computer-sessions-sources";
+import { useMultiComputerLabelFacets } from "../../hooks/use-multi-computer-label-facets";
+import { useSessionLabelSources } from "../../hooks/use-session-label-sources";
+import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import { useSessionListDnd } from "../../hooks/use-session-list-dnd";
 import { buildComputerPopulationFilters } from "../../lib/session-list-computer-filter";
 import { sessionKeys } from "../../lib/query-keys";
@@ -1076,6 +1084,261 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       client.clear();
     } finally {
       fetchPageSpy.mockRestore();
+    }
+  });
+
+  it("Should show count 0 with zero peer reads and no denied notice in List Separate via real parent hooks when switching from All projects (facets 403) to a zero-match project with or without Unlabeled, while registry revocation still shows denied (#631)", async () => {
+    const peerId = "cmp_peer_631_list";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const makeRegistry = (overrides: Record<string, unknown> = {}) => ({
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "PeerList631",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+          ...overrides,
+        },
+      ],
+    });
+    let currentRegistry = makeRegistry();
+    client.setQueryData(computersListOptions(true).queryKey, currentRegistry);
+
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    const peerSessionUrls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      if (url.pathname === "/api/computers") {
+        return jsonResp(currentRegistry);
+      }
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({
+          workspaces: [{ id: "ws_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/workspaces`) {
+        return jsonResp({
+          workspaces: [{ id: "ws_other", name: "Other", repository_key: "repo:other" }],
+        });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === `/c/${peerId}/api/profiles`) {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (
+        url.pathname === "/api/session-labels" ||
+        url.pathname === `/c/${peerId}/api/session-labels`
+      ) {
+        return jsonResp({ revision: "c1", groups: [], labels: [] });
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp({
+          facets: { all: 1, needs_you: 0, working: 1, idle: 0, archived: 0 },
+          later: 0,
+        });
+      }
+      if (
+        url.pathname === `/c/${peerId}/api/sessions/facets` ||
+        url.pathname === `/c/${peerId}/api/sessions`
+      ) {
+        peerSessionUrls.push(`${url.pathname}${url.search}`);
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    function SeparateListHarness({
+      scope,
+      labelView,
+    }: {
+      scope: DataScope;
+      labelView?: SessionLabelViewState;
+    }) {
+      const rawSources = useComputerSessionsSources({
+        scope,
+        lens: { profile: "default" },
+        shelf: "active",
+        showAutomation: false,
+        includeProfiles: true,
+      });
+      const labelSources = useSessionLabelSources({
+        multiSources: rawSources.sources,
+        enabled: rawSources.hasRemoteComputers,
+        labelView: labelView
+          ? { include: labelView.include, exclude: labelView.exclude, columnGroup: null }
+          : null,
+      });
+      const effectiveSources = useMultiComputerLabelFacets({
+        computerSources: rawSources,
+        scope,
+        localLens: { profile: "default" },
+        shelf: "active",
+        showAutomation: false,
+        filterParams: {},
+        labelView,
+        labelSources,
+      });
+      const peer = effectiveSources.sources.find(s => s.key === peerId);
+      if (!peer) return null;
+      return (
+        <SessionListComputerSection
+          collapsedThreads={EMPTY_SET}
+          groupBy="none"
+          labelSources={labelSources}
+          onNewSession={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          scope={scope}
+          search=""
+          sessionActions={sessionLifecycleActionsFixture()}
+          source={peer}
+          subagentThreads={{ has: () => false }}
+          testIdPrefix="session-sidebar"
+        />
+      );
+    }
+
+    try {
+      const rendered = render(
+        <QueryClientProvider client={client}>
+          <SeparateListHarness scope={{ kind: "all" }} />
+        </QueryClientProvider>
+      );
+
+      // 1. In All projects, facets 403 denies the peer while registry stays connected.
+      await waitFor(() => {
+        expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+          "Access to sessions on PeerList631 was denied."
+        );
+      });
+      expect(getUnlabeledCatalogDenialStore(client)?.isDenied(peerId)).toBe(true);
+      expect(
+        client
+          .getQueryCache()
+          .findAll({ queryKey: sessionKeys.forComputer(peerId).all })
+          .some(q => q.state.status === "error")
+      ).toBe(true);
+
+      // 2. Switch to a project with no matching workspace on peer (WITHOUT Unlabeled):
+      //    count 0, zero new peer reads, and no access-denied notice.
+      const readsBeforeProject = peerSessionUrls.length;
+      rendered.rerender(
+        <QueryClientProvider client={client}>
+          <SeparateListHarness scope={{ kind: "project", workspaceId: "ws_focus" }} />
+        </QueryClientProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          "0"
+        );
+      });
+      expect(peerSessionUrls.slice(readsBeforeProject)).toEqual([]);
+
+      // 3. Turn ON Unlabeled under the same zero-match project:
+      //    must STILL show count 0, zero new peer reads, and no access-denied notice.
+      const unlabeledView: SessionLabelViewState = {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        unlabeled: true,
+      };
+      const readsBeforeUnlabeled = peerSessionUrls.length;
+      rendered.rerender(
+        <QueryClientProvider client={client}>
+          <SeparateListHarness
+            labelView={unlabeledView}
+            scope={{ kind: "project", workspaceId: "ws_focus" }}
+          />
+        </QueryClientProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          "0"
+        );
+      });
+      expect(peerSessionUrls.slice(readsBeforeUnlabeled)).toEqual([]);
+
+      // 4. Registry revocation (connected peer loses sessions:operate scope) under the same
+      //    zero-match project MUST STILL win and show denied (both with Unlabeled and without).
+      currentRegistry = makeRegistry({ scopes: ["settings:write"] });
+      act(() => {
+        client.setQueryData(computersListOptions(true).queryKey, currentRegistry);
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+          "Access to sessions on PeerList631 was denied."
+        );
+        expect(
+          screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)
+        ).not.toHaveTextContent("0");
+      });
+
+      // Also verify device_revoked without Unlabeled still shows denied under zero-match project.
+      currentRegistry = makeRegistry({
+        status: "needs_attention",
+        scopes: [],
+        diagnosis: {
+          failingStep: "computer",
+          code: "device_revoked",
+          message: "Revoked",
+          at: "2026-12-15T10:00:00Z",
+          steps: [],
+        },
+      });
+      act(() => {
+        client.setQueryData(computersListOptions(true).queryKey, currentRegistry);
+      });
+      rendered.rerender(
+        <QueryClientProvider client={client}>
+          <SeparateListHarness scope={{ kind: "project", workspaceId: "ws_focus" }} />
+        </QueryClientProvider>
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+          "Access to sessions on PeerList631 was denied."
+        );
+      });
+      expect(peerSessionUrls.slice(readsBeforeProject)).toEqual([]);
+
+      rendered.unmount();
+      client.clear();
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 });
