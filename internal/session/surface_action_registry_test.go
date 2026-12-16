@@ -84,8 +84,21 @@ func TestSurfaceActionRegistrySurvivesDurableRedaction(t *testing.T) {
 		if !ok {
 			t.Fatalf("durable action registry = %s, want the reset_password action", registry)
 		}
-		if !strings.Contains(string(spec.Params), `"type":"object"`) {
-			t.Fatalf("durable action params = %s, want the declared schema type", spec.Params)
+		// The durable params must still compile as a JSON Schema: a rewritten
+		// `type` or `required` fails the draft 2020-12 meta-schema at compile
+		// time, which is what broke the action after a restart.
+		var params struct {
+			Type     string   `json:"type"`
+			Required []string `json:"required"`
+		}
+		if err := json.Unmarshal(spec.Params, &params); err != nil {
+			t.Fatalf("decode durable action params: %v", err)
+		}
+		if params.Type != "object" {
+			t.Fatalf("durable action params type = %q, want object", params.Type)
+		}
+		if len(params.Required) != 1 || params.Required[0] != "password" {
+			t.Fatalf("durable action params required = %#v, want the password property", params.Required)
 		}
 	})
 
@@ -113,8 +126,29 @@ func TestSurfaceActionRegistrySurvivesDurableRedaction(t *testing.T) {
 		if !ok {
 			t.Fatalf("replayed surface actions = %#v, want the reset_password action", surface.Actions)
 		}
-		if !strings.Contains(string(spec.Params), `"type":"object"`) {
-			t.Fatalf("replayed action params = %s, want the declared schema type", spec.Params)
+		// The schema keyword values must survive verbatim: a rewritten `type`
+		// stops compiling against the draft 2020-12 meta-schema.
+		var params struct {
+			Type       string   `json:"type"`
+			Required   []string `json:"required"`
+			Properties map[string]struct {
+				Type string `json:"type"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal(spec.Params, &params); err != nil {
+			t.Fatalf("decode replayed action params: %v", err)
+		}
+		if params.Type != "object" {
+			t.Fatalf("replayed action params type = %q, want object", params.Type)
+		}
+		if len(params.Required) != 1 || params.Required[0] != "password" {
+			t.Fatalf("replayed action params required = %#v, want the password property", params.Required)
+		}
+		if params.Properties["password"].Type != "string" {
+			t.Fatalf(
+				"replayed action params password property = %#v, want the declared string shape",
+				params.Properties["password"],
+			)
 		}
 
 		action := []byte(
