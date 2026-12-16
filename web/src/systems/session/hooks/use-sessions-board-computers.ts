@@ -1,7 +1,7 @@
 import type { ComputerId } from "@/lib/computer-scope";
 import type { ScopedComputerFailureItem } from "@/systems/computers";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
-import { workspaceSelectorOrAll, type DataScope, type WorkspacePayload } from "@/systems/workspace";
+import type { DataScope, WorkspacePayload } from "@/systems/workspace";
 
 import type { SessionBoardColumnId, SessionBoardPayload } from "../lib/session-board-contract";
 import {
@@ -110,21 +110,6 @@ export interface MultiComputerBoardModel {
   multiLabelGate: BoardLabelStatusGate;
   /** Project-scope workspace matches per computer so label columns never widen remote scopes. */
   matchedWorkspaceIdsByComputer: ReadonlyMap<ComputerId, readonly string[] | undefined>;
-}
-
-export function boardHeaderScope(scope: DataScope | null, remote: ComputerSessionsSource | null) {
-  if (!remote || scope?.kind !== "project") {
-    return {
-      focusedWorkspaceId: scope ? workspaceSelectorOrAll(scope) : null,
-      scopedComputerId: remote?.key,
-    };
-  }
-  const workspaces = remote.matchedWorkspaceIds ?? [];
-  return {
-    focusedWorkspaceId: workspaces.length === 1 ? workspaces[0]! : null,
-    scopedComputerId: remote.key,
-    hideAlwaysOnTop: workspaces.length !== 1,
-  };
 }
 
 /**

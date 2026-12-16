@@ -5,8 +5,8 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import type { LabeledCatalogGateStore } from "./session-labeled-catalog-gate";
-import { isDeniedLabelQueryError } from "../hooks/use-multi-profile-cursor-pages";
-import { scopedCatalogFilters } from "../hooks/use-session-catalog";
+import { isLabeledCatalogDeniedError } from "./session-labeled-catalog-gate";
+import { scopedCatalogFilters } from "./session-catalog-helpers";
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { MultiProfileLabelSourceIssue } from "../hooks/use-session-list-multi-profile-labels";
 import type { SessionListViewModel } from "../hooks/use-session-list-view";
@@ -118,7 +118,7 @@ export function evaluateSingleProfileHeadState(input: SingleProfileHeadEvaluatio
     : needsBucketHead &&
       (bucketHeadDecision === "denied" ||
         (bucketHead.isError &&
-          (bucketHeadDecision !== "ok" || isDeniedLabelQueryError(bucketHead.error))));
+          (bucketHeadDecision !== "ok" || isLabeledCatalogDeniedError(bucketHead.error))));
 
   const headCandidateRejected =
     (headInvalidBuckets || headInvalidMissingTotal) &&

@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
-import { scopedCatalogFilters } from "../hooks/use-session-catalog";
+import { scopedCatalogFilters } from "./session-catalog-helpers";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { asListContext, sessionCatalogPageRows } from "./session-catalog-ancestors";
 import { sessionListParentId } from "./session-hierarchy";

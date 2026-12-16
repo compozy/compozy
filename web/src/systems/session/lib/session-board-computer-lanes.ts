@@ -3,12 +3,12 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import { workspaceBadgeIdentity, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
-import { qualifySessionGroupFoldKey } from "../hooks/use-session-group-folds";
+import { qualifySessionGroupFoldKey } from "./session-group-fold-keys";
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { useSessionSidebarState } from "../hooks/use-session-sidebar-state";
 import type { SessionsBoardLane } from "../hooks/use-sessions-board";
 import type { SessionsBoardComputerBand } from "../hooks/use-sessions-board-computers";
-import { boardFiltersForSource } from "../hooks/use-sessions-board-multi-pages";
+import { boardFiltersForSource } from "./session-board-multi-specs";
 import type { SessionBoardPayload } from "./session-board-contract";
 import {
   buildBoardLabelBandRead,

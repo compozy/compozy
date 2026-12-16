@@ -1,9 +1,9 @@
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
-import type { DataScope, WorkspacePayload } from "@/systems/workspace";
+import { workspaceSelectorOrAll, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
+import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import type { useSessionsBoardComputers } from "../hooks/use-sessions-board-computers";
-import { boardHeaderScope } from "../hooks/use-sessions-board-computers";
 import type {
   SessionsBoardColumnView,
   SessionsBoardPage,
@@ -337,5 +337,20 @@ export function assembleSessionsBoardView(input: {
       matchedWorkspaceIdsByComputer: multi.matchedWorkspaceIdsByComputer,
       sort,
     },
+  };
+}
+
+export function boardHeaderScope(scope: DataScope | null, remote: ComputerSessionsSource | null) {
+  if (!remote || scope?.kind !== "project") {
+    return {
+      focusedWorkspaceId: scope ? workspaceSelectorOrAll(scope) : null,
+      scopedComputerId: remote?.key,
+    };
+  }
+  const workspaces = remote.matchedWorkspaceIds ?? [];
+  return {
+    focusedWorkspaceId: workspaces.length === 1 ? workspaces[0]! : null,
+    scopedComputerId: remote.key,
+    hideAlwaysOnTop: workspaces.length !== 1,
   };
 }

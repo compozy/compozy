@@ -2,7 +2,7 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import type { ProfileScopeParams } from "@/systems/profiles";
 import { workspaceBadgeIdentity, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
-import { scopedCatalogFilters } from "../hooks/use-session-catalog";
+import { scopedCatalogFilters } from "./session-catalog-helpers";
 import type { useSessionGroupFolds } from "../hooks/use-session-group-folds";
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type {

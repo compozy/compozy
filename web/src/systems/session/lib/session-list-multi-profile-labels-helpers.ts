@@ -4,8 +4,8 @@ import type { ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
 import type { MultiProfileCursorEntry } from "../hooks/use-multi-profile-cursor-pages";
-import { isDeniedLabelQueryError } from "../hooks/use-multi-profile-cursor-pages";
-import { scopedCatalogFilters } from "../hooks/use-session-catalog";
+import { isLabeledCatalogDeniedError } from "./session-labeled-catalog-gate";
+import { scopedCatalogFilters } from "./session-catalog-helpers";
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type {
   MultiProfileLabelCatalogResult,
@@ -312,7 +312,7 @@ export function aggregateMultiProfileFacets(input: {
   for (const q of queries) {
     if (q.isLoading) isLoading = true;
     if (q.isError) {
-      if (!isDeniedLabelQueryError(q.error)) retryableFailed = true;
+      if (!isLabeledCatalogDeniedError(q.error)) retryableFailed = true;
       continue;
     }
     if (q.data) healthyResponses.push(q.data);
@@ -332,11 +332,11 @@ export function aggregateMultiProfileFacets(input: {
       (isLoading || (specsCount === 0 && hasLoadingCatalog)) && healthyResponses.length === 0,
     isError: zeroHealthyWithFailure,
     refetch: () => {
-      const retryable = queries.filter(q => q.isError && !isDeniedLabelQueryError(q.error));
+      const retryable = queries.filter(q => q.isError && !isLabeledCatalogDeniedError(q.error));
       const targets =
         retryable.length > 0
           ? retryable
-          : queries.filter(q => !(q.isError && isDeniedLabelQueryError(q.error)));
+          : queries.filter(q => !(q.isError && isLabeledCatalogDeniedError(q.error)));
       for (const q of targets) {
         void q.refetch();
       }
