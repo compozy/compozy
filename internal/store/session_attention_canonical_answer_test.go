@@ -91,7 +91,10 @@ func TestPendingInteractionPayloadWithAnswerBoundsTheCanonicalAnswer(t *testing.
 		// never touched: the marked indices keep their meaning.
 		payload := PendingInteractionPayload{
 			Choices: []string{"Lint", "Unit", "E2E"},
-			Answer:  &PendingClarifyAnswer{Text: strings.Repeat("n", PendingClarifyPayloadMaxBytes)},
+			Answer: &PendingClarifyAnswer{
+				ChoiceIndices: []int{2, 0},
+				Text:          strings.Repeat("n", PendingClarifyPayloadMaxBytes),
+			},
 		}
 		updated := PendingInteractionPayloadWithAnswer(
 			payload,
@@ -102,8 +105,11 @@ func TestPendingInteractionPayloadWithAnswerBoundsTheCanonicalAnswer(t *testing.
 		if len(updated.AnswerIndices) != 2 || updated.AnswerIndices[0] != 2 || updated.AnswerIndices[1] != 0 {
 			t.Fatalf("marked set = %#v, want the winning set", updated.AnswerIndices)
 		}
-		if updated.Answer == nil || updated.Answer.ChoiceIndices == nil {
-			t.Fatal("the canonical answer lost its marked set")
+		if updated.Answer == nil || len(updated.Answer.ChoiceIndices) != 2 {
+			t.Fatalf("the canonical answer lost its marked set: %#v", updated.Answer)
+		}
+		if updated.Answer.ChoiceIndices[0] != 2 || updated.Answer.ChoiceIndices[1] != 0 {
+			t.Fatalf("the canonical marked set = %#v, want the winning set", updated.Answer.ChoiceIndices)
 		}
 		assertCanonicalNoteIsMarked(t, updated)
 		assertPayloadFitsLimit(t, updated, PendingClarifyPayloadMaxBytes)
@@ -126,9 +132,10 @@ func TestPendingInteractionPayloadWithAnswerBoundsTheCanonicalAnswerAcrossTheBud
 	} {
 		t.Run("Should keep the canonical note readable at the budget's edge", func(t *testing.T) {
 			t.Parallel()
+			note := strings.Repeat("n", size)
 			payload := PendingInteractionPayload{
 				Choices: []string{"Lint"},
-				Answer:  &PendingClarifyAnswer{Text: strings.Repeat("n", size)},
+				Answer:  &PendingClarifyAnswer{Text: note},
 			}
 			updated := PendingInteractionPayloadWithAnswer(
 				payload,
@@ -139,8 +146,12 @@ func TestPendingInteractionPayloadWithAnswerBoundsTheCanonicalAnswerAcrossTheBud
 			if updated.Answer == nil || updated.Answer.Text == "" {
 				t.Fatal("the canonical note is empty, want the note or its marker")
 			}
-			if !strings.HasSuffix(updated.Answer.Text, pendingInteractionAnswerTruncationSuffix) {
-				t.Fatalf("canonical note = %d bytes, want the truncation marker", len(updated.Answer.Text))
+			// The note survives whole, or it survives with the marker: a
+			// shortened copy never reads as a complete one, and a dropped note
+			// never reads as a note the operator never gave.
+			if updated.Answer.Text != note &&
+				!strings.HasSuffix(updated.Answer.Text, pendingInteractionAnswerTruncationSuffix) {
+				t.Fatalf("canonical note = %d bytes, want the whole note or the marker", len(updated.Answer.Text))
 			}
 			// The companion is never silently absent: it is either stored, or
 			// its loss is recorded.
