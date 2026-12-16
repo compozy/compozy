@@ -24,6 +24,7 @@ import {
 } from "../lib/session-list-together";
 import {
   buildTogetherContinuationSignature,
+  buildTogetherFlatAvailability,
   isFailedTogetherLabelSlot,
   isValidTogetherLabelPage,
   mergeTogetherLabelThreads,
@@ -155,83 +156,6 @@ function togetherFlatPages(
   }
 
   return { entries, loadingMore, initialLoading };
-}
-
-function togetherFlatFailures(
-  sources: readonly ComputerSessionsSource[],
-  querySpecs: readonly TogetherSourceSpec[],
-  slots: readonly TogetherPageSlot[],
-  queries: readonly TogetherPageResult[],
-  scope: DataScope | null,
-  enabled: boolean,
-  includeSourceFailures: boolean,
-  hasLabelConstraints: boolean,
-  failedSpecs: Readonly<Record<string, TogetherLabelSpecFailure>>,
-  onRetrySpec: (specKey: string, headQuery: TogetherPageResult | undefined) => void
-) {
-  if (!enabled) return [];
-
-  if (!hasLabelConstraints) {
-    const failures: Array<{ id: string; name: string; retry: () => void }> = [];
-    for (const source of sources) {
-      const failedPages: TogetherPageResult[] = [];
-      if (source.read === "ok" && scope !== null) {
-        for (let index = 0; index < slots.length; index++) {
-          const slot = slots[index]!;
-          const query = queries[index];
-          if (slot.source.key !== source.key || slot.emptyRemoteMatch) continue;
-          if (query && isFailedTogetherLabelSlot(slot.filters, query)) failedPages.push(query);
-        }
-      }
-      if (failedPages.length === 0 && (!includeSourceFailures || source.read !== "failed")) {
-        continue;
-      }
-      failures.push({
-        id: source.key,
-        name: source.name,
-        retry:
-          failedPages.length > 0
-            ? () => {
-                for (const page of failedPages) void page.refetch();
-              }
-            : source.retry,
-      });
-    }
-    return failures;
-  }
-
-  const specCountBySource = new Map<string, number>();
-  for (const spec of querySpecs) {
-    specCountBySource.set(spec.source.key, (specCountBySource.get(spec.source.key) ?? 0) + 1);
-  }
-  const headQueryBySpec = new Map<string, TogetherPageResult>();
-  for (let index = 0; index < slots.length; index++) {
-    const slot = slots[index]!;
-    if (slot.cursor === undefined && queries[index]) {
-      headQueryBySpec.set(slot.specKey, queries[index]!);
-    }
-  }
-
-  const failures: Array<{ id: string; name: string; retry: () => void }> = [];
-  for (const source of sources) {
-    if (includeSourceFailures && source.read === "failed") {
-      failures.push({ id: source.key, name: source.name, retry: source.retry });
-      continue;
-    }
-    if (source.read !== "ok" || scope === null) continue;
-    const multiProfile = (specCountBySource.get(source.key) ?? 0) > 1;
-    for (const spec of querySpecs) {
-      if (spec.source.key !== source.key || spec.emptyRemoteMatch) continue;
-      if (failedSpecs[spec.specKey]?.kind !== "error") continue;
-      const headQuery = headQueryBySpec.get(spec.specKey);
-      failures.push({
-        id: spec.specKey,
-        name: multiProfile && spec.profileId ? `${source.name} · ${spec.profileId}` : source.name,
-        retry: () => onRetrySpec(spec.specKey, headQuery),
-      });
-    }
-  }
-  return failures;
 }
 
 /** Reads and advances each computer's catalog independently in the Together list. */
@@ -457,17 +381,17 @@ export function useSessionListTogetherFlatPages({
     });
   };
 
-  const failed = togetherFlatFailures(
+  const { failed, denied, unavailableSpecKeys } = buildTogetherFlatAvailability({
     sources,
     querySpecs,
     slots,
     queries,
     scope,
     enabled,
-    !labelBucket,
+    includeSourceFailures: !labelBucket,
     hasLabelConstraints,
-    activeFailed,
-    (specKey, headQuery) => {
+    failedSpecs: activeFailed,
+    onRetrySpec: (specKey, headQuery) => {
       setCursorState(previous => {
         if (previous.key !== continuationSignature || !(specKey in previous.bySource)) {
           return previous;
@@ -477,8 +401,8 @@ export function useSessionListTogetherFlatPages({
         return { ...previous, bySource: nextBySource };
       });
       if (headQuery) void headQuery.refetch();
-    }
-  );
+    },
+  });
   return {
     answeredSources,
     entries,
@@ -488,5 +412,7 @@ export function useSessionListTogetherFlatPages({
     nextToLoad,
     handleLoadMore,
     failed,
+    denied,
+    unavailableSpecKeys,
   };
 }

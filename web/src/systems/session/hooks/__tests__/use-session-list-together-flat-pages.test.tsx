@@ -363,8 +363,13 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect(result.current.failed).toHaveLength(1);
       expect(result.current.failed[0]).toMatchObject({
         id: sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"),
+        specKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"),
         name: "MacBook Pro · prof-b",
       });
+      expect(result.current.denied).toEqual([]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([
+        sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"),
+      ]);
       expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-missing"]);
       expect(result.current.nextToLoad).toBeNull();
     });
@@ -378,6 +383,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     act(() => result.current.failed[0]!.retry());
     await waitFor(() => {
       expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
       expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-urgent"]);
       expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-2-fresh");
     });
@@ -1750,7 +1757,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     });
 
     // Phase 1: 403 during head refresh with cached query.data drops prof-b immediately,
-    // keeps prof-a intact, and does NOT expose a retryable failure entry.
+    // keeps prof-a intact, reports prof-b in denied + unavailableSpecKeys, and omits it from failed.
+    const profBSpecKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
     profBHeadMode = "deny";
     await act(async () => {
       await client.invalidateQueries();
@@ -1758,6 +1766,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     await waitFor(() => {
       expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-u"]);
       expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([
+        { id: profBSpecKey, specKey: profBSpecKey, name: "MacBook Pro · prof-b" },
+      ]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
       expect(result.current.nextToLoad).toBeNull();
     });
 
@@ -1768,15 +1780,21 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     });
     await waitFor(() => {
       expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
       expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-gen-2");
     });
 
     // Phase 2: 403 during page-2 continuation removes ALL of prof-b (including cached page-1 rows),
-    // keeps prof-a visible, excludes 403 from failed, and drops cur-b-gen-2 permanently.
+    // keeps prof-a visible, reports prof-b in denied + unavailableSpecKeys, and drops cur-b-gen-2 permanently.
     act(() => result.current.handleLoadMore());
     await waitFor(() => {
       expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-u"]);
       expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([
+        { id: profBSpecKey, specKey: profBSpecKey, name: "MacBook Pro · prof-b" },
+      ]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
       expect(result.current.nextToLoad).toBeNull();
     });
 
@@ -1787,6 +1805,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     });
     await waitFor(() => {
       expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
       expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-gen-3");
     });
     expect(
@@ -1934,6 +1954,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     });
 
     // Transient page-2 failure removes prof-b from the bucket while prof-a stays visible.
+    const profBSpecKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
     const profACallsBefore = vi
       .mocked(fetchSessionCatalogPage)
       .mock.calls.filter(([req]) => req?.profile === "prof-a").length;
@@ -1942,15 +1963,20 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect(result.current.rows.map(row => row.session.id)).toEqual(["bucket-a-1"]);
       expect(result.current.failed).toHaveLength(1);
       expect(result.current.failed[0]).toMatchObject({
-        id: sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b"),
+        id: profBSpecKey,
+        specKey: profBSpecKey,
         name: "MacBook Pro · prof-b",
       });
+      expect(result.current.denied).toEqual([]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
     });
 
     // Retry rebuilds ONLY prof-b from fresh page 1 without touching prof-a or replaying cur-bucket-b-1.
     act(() => result.current.failed[0]!.retry());
     await waitFor(() => {
       expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
       expect(result.current.rows.map(row => row.session.id)).toEqual(["bucket-b-1"]);
       expect(result.current.nextToLoad?.nextCursor).toBe("cur-bucket-b-2");
     });
@@ -1958,7 +1984,7 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       vi.mocked(fetchSessionCatalogPage).mock.calls.filter(([req]) => req?.profile === "prof-a")
     ).toHaveLength(profACallsBefore);
 
-    // 403 on head refresh hides prof-b cleanly with no Retry entry while prof-a stays intact.
+    // 403 on head refresh hides prof-b cleanly with denied + unavailableSpecKeys and no Retry entry.
     profBMode = "deny-head";
     await act(async () => {
       await client.invalidateQueries();
@@ -1966,6 +1992,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     await waitFor(() => {
       expect(result.current.rows.map(row => row.session.id)).toEqual(["bucket-a-1"]);
       expect(result.current.failed).toEqual([]);
+      expect(result.current.denied).toEqual([
+        { id: profBSpecKey, specKey: profBSpecKey, name: "MacBook Pro · prof-b" },
+      ]);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
     });
   });
 
