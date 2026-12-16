@@ -1986,4 +1986,140 @@ describe("Together layout helpers (T-F6)", () => {
       expect(previousPrefix).toEqual(wholeIds);
     }
   );
+
+  it("Should rank settled roots by canonical label_last_activity_at over metadata-edited updated_at (including context-only roots and page boundaries) and preserve Unicode lowercase Name parity", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "MacBook Pro" });
+    const remote = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+    const skLocal = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const skRemote = sourceCatalogKey(remote.key, "default");
+
+    // Settled root renamed later: updated_at (14:00) is newer than label_last_activity_at (10:00).
+    // A second root with label_last_activity_at (12:00) must sort ahead of it under last_activity.
+    const renamedEarlierRoot = makeSession({
+      id: "root-renamed-earlier",
+      label_root_id: "root-renamed-earlier",
+      label_last_activity_at: "2026-12-10T10:00:00.000000100Z",
+      updated_at: "2026-12-10T14:00:00.000000000Z",
+      created_at: "2026-12-10T09:00:00.000000000Z",
+    });
+    const activeLaterRoot = makeSession({
+      id: "root-active-later",
+      computerId: remote.key,
+      label_root_id: "root-active-later",
+      label_last_activity_at: "2026-12-10T12:00:00.000000200Z",
+      updated_at: "2026-12-10T12:00:00.000000200Z",
+      created_at: "2026-12-10T08:00:00.000000000Z",
+    });
+    // Context-only root in ancestors whose child matched search.
+    const ctxRoot = makeSession({
+      id: "root-ctx-settled",
+      label_root_id: "root-ctx-settled",
+      label_last_activity_at: "2026-12-10T11:00:00.000000500Z",
+      updated_at: "2026-12-10T15:00:00.000000000Z",
+      created_at: "2026-12-10T07:00:00.000000000Z",
+    });
+    const ctxChild = makeSession({
+      id: "child-hit-ctx",
+      label_root_id: "root-ctx-settled",
+      updated_at: "2026-12-10T16:00:00.000000000Z",
+      created_at: "2026-12-10T16:00:00.000000000Z",
+      lineage: {
+        kind: "spawn",
+        parent_session_id: "root-ctx-settled",
+      } as SessionPayload["lineage"],
+    });
+
+    // Page 1 (limit=1 on local returns ctxChild/ctxRoot first at 11:00; remote is exhausted at 12:00):
+    // remote (12:00) emits ahead of local's 11:00 frontier, and local advances to fetch renamedEarlierRoot (10:00).
+    const page1 = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: [ctxChild],
+          ancestors: [ctxRoot],
+          hasMore: true,
+          nextCursor: "cur-local-2",
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: remote,
+          sessions: [activeLaterRoot],
+          ancestors: [],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "last_activity"
+    );
+    expect(page1.rows.map(row => row.session.id)).toEqual([
+      "root-active-later",
+      "root-ctx-settled",
+      "child-hit-ctx",
+    ]);
+    expect(page1.next?.nextCursor).toBe("cur-local-2");
+
+    const page2 = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: [ctxChild, renamedEarlierRoot],
+          ancestors: [ctxRoot],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: remote,
+          sessions: [activeLaterRoot],
+          ancestors: [],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "last_activity"
+    );
+    expect(page2.rows.map(row => row.session.id)).toEqual([
+      "root-active-later",
+      "root-ctx-settled",
+      "child-hit-ctx",
+      "root-renamed-earlier",
+    ]);
+
+    // ASC Name Unicode simple/full lowercase code-point parity matching Go `compozy_unicode_lower`.
+    const unicodeNames = [
+      makeSession({ id: "u-alvaro", name: "ÁLVARO", label_root_id: "u-alvaro" }),
+      makeSession({ id: "u-sharp", name: "ẞeta", label_root_id: "u-sharp" }),
+      makeSession({ id: "u-dotted", name: "İstanbul", label_root_id: "u-dotted" }),
+      makeSession({ id: "u-ascii", name: "istanbul", label_root_id: "u-ascii" }),
+      makeSession({ id: "u-cafe", name: "CAFÉ", label_root_id: "u-cafe" }),
+    ];
+    const sortedNames = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: unicodeNames,
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "name"
+    );
+    // Code-point order of lowercased titles:
+    // "café" (U+0063) < "istanbul" (U+0069 U+0073) < "i\u0307stanbul" (U+0069 U+0307) < "ßeta" (U+00DF) < "álvaro" (U+00E1)
+    expect(sortedNames.rows.map(row => row.session.id)).toEqual([
+      "u-cafe",
+      "u-ascii",
+      "u-dotted",
+      "u-sharp",
+      "u-alvaro",
+    ]);
+  });
 });
