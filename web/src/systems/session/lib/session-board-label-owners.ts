@@ -208,22 +208,26 @@ export function isRemoteCreateWorkspaceInScope(options: {
 export function isRemoteCreateOwnerAccessible(options: {
   plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
   workspaceId: string;
+  sourceColumnKey?: string;
   scope: DataScope | null;
   matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
   labelSources: SessionLabelSourcesModel;
   activeSources: readonly SessionLabelSourceCatalog[];
   headStatusBySource: ReadonlyMap<string, HeadBucketStatus>;
+  deniedSourcesByColumn?: ReadonlyMap<string, ReadonlySet<string>>;
   offline: boolean;
   canOperate: boolean;
 }): boolean {
   const {
     plan,
     workspaceId,
+    sourceColumnKey,
     scope,
     matchedWorkspaceIdsByComputer,
     labelSources,
     activeSources,
     headStatusBySource,
+    deniedSourcesByColumn,
     offline,
     canOperate,
   } = options;
@@ -246,6 +250,9 @@ export function isRemoteCreateOwnerAccessible(options: {
   }
   const head = headStatusBySource.get(ownerSk);
   if (head?.denied || head?.error) return false;
+  if (sourceColumnKey && deniedSourcesByColumn?.get(sourceColumnKey)?.has(ownerSk)) {
+    return false;
+  }
   return true;
 }
 
@@ -261,7 +268,8 @@ export async function runRemoteCreateConfirmation(options: {
   isStillCurrent: () => boolean;
   isOwnerStillAccessible: (
     plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>,
-    workspaceId: string
+    workspaceId: string,
+    sourceColumnKey?: string
   ) => boolean;
   refetchComputer: (computerId: ComputerId, includeCatalogs?: boolean) => Promise<void>;
   updateUi: (patch: Partial<BoardOwnerUiState>) => void;
@@ -294,9 +302,17 @@ export async function runRemoteCreateConfirmation(options: {
     setRemoteCreate,
     completeMoveSuccess,
   } = options;
-  const { card, rootId, workspaceId, plan, createdLabelId, createdCatalogRevision } =
-    activeRemoteCreate;
-  const canContinue = () => isStillCurrent() && isOwnerStillAccessible(plan, workspaceId);
+  const {
+    card,
+    rootId,
+    workspaceId,
+    sourceColumnKey,
+    plan,
+    createdLabelId,
+    createdCatalogRevision,
+  } = activeRemoteCreate;
+  const canContinue = () =>
+    isStillCurrent() && isOwnerStillAccessible(plan, workspaceId, sourceColumnKey);
   if (!canContinue()) {
     if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
     return;

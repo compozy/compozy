@@ -9,6 +9,7 @@
 // Owning layer: hook + component consumer (systems/session/hooks & components/session-board)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +26,8 @@ import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../use-session-label-sources";
 import { useSessionsBoardLabelColumns } from "../use-sessions-board-label-columns";
 import { SessionsBoard } from "../../components/session-board/sessions-board";
+import { SessionsBoardLabelColumns } from "../../components/session-board/sessions-board-label-columns";
+import { sessionKeys } from "../../lib/query-keys";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
@@ -1190,5 +1193,320 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
     );
     await confirmPromise;
     expect(patchCalls).toHaveLength(0);
+  });
+
+  it("Should invalidate mounted Create and move on a source column bucket 403 during confirmation or in-flight creation even after reauthorization while ignoring unrelated column 403s", async () => {
+    const user = userEvent.setup();
+    const localWithNormal: SessionLabelSourceCatalog = {
+      ...LOCAL_DEFAULT_PRIO,
+      labels: [
+        ...LOCAL_DEFAULT_PRIO.labels,
+        {
+          id: "ll-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "lg-prio",
+          position: 2,
+          archived: false,
+        },
+      ],
+    };
+    const peerNormalAndUrgent: SessionLabelSourceCatalog = {
+      computerId: "cmp_peer",
+      computerName: "peer-box",
+      profileId: "work",
+      profileName: "work",
+      revision: "c5",
+      status: "ok",
+      canManage: true,
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c5",
+      groups: [
+        { id: "pw-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "pw-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "pw-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "pw-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+
+    const peerNormalCard = {
+      ...primarySessionFixture,
+      id: "sess-peer-pane",
+      name: "Secret Peer Normal Session",
+      computerId: "cmp_peer",
+      profile_name: "work",
+      label_root_id: "sess-peer-pane",
+      label_revision: "r2",
+      session_labels: [peerNormalAndUrgent.labels[1]!],
+    };
+
+    let peerNormalDenied = false;
+    let peerUrgentDenied = false;
+    const forbiddenError = () =>
+      Object.assign(new Error("Access denied"), { status: 403, code: "forbidden" });
+
+    const peerBuckets = [
+      { label_id: "pw-urgent", total: 1 },
+      { label_id: "pw-normal", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const localBuckets = [
+      { label_id: "ll-urgent", total: 0 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: "ll-normal", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionsQuery;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === "cmp_peer") {
+        // Bucketless head summary continues returning 200 throughout the scenario.
+        if (!req.label_bucket && !req.unlabeled) {
+          return makePage([], {
+            label_catalog_revision: "c5",
+            label_buckets: peerBuckets,
+            page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+          });
+        }
+        if (req.label_bucket === "pw-normal") {
+          if (peerNormalDenied) throw forbiddenError();
+          return makePage([peerNormalCard], {
+            label_catalog_revision: "c5",
+            label_buckets: peerBuckets,
+            page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+          });
+        }
+        if (req.label_bucket === "pw-urgent") {
+          if (peerUrgentDenied) throw forbiddenError();
+          return makePage([], {
+            label_catalog_revision: "c5",
+            label_buckets: peerBuckets,
+            page: { has_more: false, limit: 50, total: 0, working: 0, needs_you: 0 },
+          });
+        }
+        return makePage([], {
+          label_catalog_revision: "c5",
+          label_buckets: peerBuckets,
+          page: { has_more: false, limit: 50, total: 0, working: 0, needs_you: 0 },
+        });
+      }
+      if (!req.label_bucket && !req.unlabeled) {
+        return makePage([], {
+          label_catalog_revision: "c3",
+          label_buckets: localBuckets,
+          page: { has_more: false, limit: 1, total: 0, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([], {
+        label_catalog_revision: "c3",
+        label_buckets: localBuckets,
+        page: { has_more: false, limit: 50, total: 0, working: 0, needs_you: 0 },
+      });
+    });
+
+    const createCalls: string[] = [];
+    const patchCalls: string[] = [];
+    let handleCreate: () => Promise<Response> = async () => jsonResponse({}, 500);
+    let handlePatch: () => Promise<Response> = async () =>
+      jsonResponse({
+        root_id: "sess-peer-pane",
+        revision: "r3",
+        catalog_revision: "c6",
+        label_ids: ["pw-high-ok"],
+      });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "POST" && url.includes("/api/session-labels/edits")) {
+          createCalls.push(url);
+          return handleCreate();
+        }
+        if (method === "PATCH" && url.includes("/sessions/sess-peer-pane/labels")) {
+          patchCalls.push(url);
+          return handlePatch();
+        }
+        if (method === "GET" && url.includes("/api/profiles")) {
+          return jsonResponse([]);
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const labelSources = makeLabelSources([localWithNormal, peerNormalAndUrgent]);
+
+    render(
+      <QueryClientProvider client={client}>
+        <SessionsBoardLabelColumns
+          scope={{ kind: "all" }}
+          lens={{ profile: "default" }}
+          computerId={LOCAL_COMPUTER_ID}
+          together
+          labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: LOCAL_GROUP_REF }}
+          labelSources={labelSources}
+          onLabelViewChange={vi.fn()}
+          onToggleFold={vi.fn()}
+          workspaceNameOf={() => "storefront"}
+          onOpen={vi.fn()}
+          offline={false}
+          canOperate
+        />
+      </QueryClientProvider>
+    );
+
+    const openCreateModal = async () => {
+      const moveTrigger = await screen.findByTestId("board-label-card-move-sess-peer-pane");
+      await user.click(moveTrigger);
+      const highItem = await screen.findByTestId("board-label-card-move-sess-peer-pane-to-ll-high");
+      await user.click(highItem);
+      await screen.findByText("Create High on peer-box and move this session?");
+    };
+
+    // 1. Source column (Normal) returns 403 during confirmation while catalog & bucketless summary
+    // remain 200 -> modal closes immediately, 0 POST / 0 PATCH, and reauthorization never resurrects it.
+    await openCreateModal();
+    expect(
+      screen.getByText("“Secret Peer Normal Session” stays where it is until both changes succeed.")
+    ).toBeInTheDocument();
+
+    peerNormalDenied = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-column-denied-ll-normal")).toHaveTextContent(
+        "Access denied for peer-box."
+      );
+      expect(
+        screen.queryByText("Create High on peer-box and move this session?")
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/Secret Peer Normal Session/)).not.toBeInTheDocument();
+    });
+    expect(createCalls).toHaveLength(0);
+    expect(patchCalls).toHaveLength(0);
+
+    // Reauthorize Normal bucket -> card reappears, modal stays closed.
+    peerNormalDenied = false;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    await screen.findByTestId("board-label-card-move-sess-peer-pane");
+    expect(
+      screen.queryByText("Create High on peer-box and move this session?")
+    ).not.toBeInTheDocument();
+    expect(createCalls).toHaveLength(0);
+    expect(patchCalls).toHaveLength(0);
+
+    // 2. Source column (Normal) returns 403 while creation POST is in flight, then reauthorizes
+    // BEFORE the POST settles -> modal closes immediately, stays closed, and resolving POST sends 0 PATCH.
+    await openCreateModal();
+    let resolveInFlightCreate!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveInFlightCreate = resolve;
+      });
+    await user.click(screen.getByRole("button", { name: "Create and move" }));
+    await waitFor(() => expect(createCalls).toHaveLength(1));
+
+    peerNormalDenied = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-column-denied-ll-normal")).toBeInTheDocument();
+      expect(
+        screen.queryByText("Create High on peer-box and move this session?")
+      ).not.toBeInTheDocument();
+    });
+
+    // Reauthorize BEFORE deferred POST settles: modal stays closed and op stays permanently invalid.
+    peerNormalDenied = false;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    await screen.findByTestId("board-label-card-move-sess-peer-pane");
+    expect(
+      screen.queryByText("Create High on peer-box and move this session?")
+    ).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveInFlightCreate(
+        jsonResponse({
+          revision: "c6",
+          label: {
+            id: "pw-high-denied-bucket",
+            name: "High",
+            name_key: "high",
+            color: "#F97316",
+            group_id: "pw-prio",
+            position: 2,
+            archived: false,
+          },
+        })
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(patchCalls).toHaveLength(0);
+    expect(
+      screen.queryByText("Create High on peer-box and move this session?")
+    ).not.toBeInTheDocument();
+
+    // 3. Unrelated column (Urgent) returning 403 does NOT cancel a valid Normal confirmation.
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    handleCreate = async () =>
+      jsonResponse({
+        revision: "c7",
+        label: {
+          id: "pw-high-ok",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 2,
+          archived: false,
+        },
+      });
+    await openCreateModal();
+    peerUrgentDenied = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionKeys.forComputer("cmp_peer").lists() });
+    });
+    await screen.findByTestId("board-label-column-denied-ll-urgent");
+    expect(screen.getByText("Create High on peer-box and move this session?")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create and move" }));
+    await waitFor(() => {
+      expect(createCalls).toHaveLength(1);
+      expect(patchCalls).toHaveLength(1);
+      expect(
+        screen.queryByText("Create High on peer-box and move this session?")
+      ).not.toBeInTheDocument();
+    });
   });
 });
