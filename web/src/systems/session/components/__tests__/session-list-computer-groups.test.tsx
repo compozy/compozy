@@ -909,13 +909,26 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
       updated_at: "2026-12-15T12:00:00Z",
     };
 
-    let peerDenied = false;
+    let peerMode: "ok" | "403" | "503" | "recovered" = "ok";
+    const peerRecovered = {
+      ...primarySessionFixture,
+      id: "s-peer-recovered",
+      name: "Peer Recovered",
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-12-15T13:00:00Z",
+      updated_at: "2026-12-15T13:00:00Z",
+    };
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, computerId) => {
       const cid = computerId ?? LOCAL_COMPUTER_ID;
       if (cid === LOCAL_COMPUTER_ID) return makePage([localSession]);
-      if (peerDenied) {
+      if (peerMode === "403") {
         throw new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" });
       }
+      if (peerMode === "503") {
+        throw new Error("503 after denial");
+      }
+      if (peerMode === "recovered") return makePage([peerRecovered]);
       return makePage([peerSession]);
     });
 
@@ -928,12 +941,7 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
       toggleRange: vi.fn(),
       selectOnly: vi.fn(),
     };
-    const sources = [
-      makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" }),
-      makeComputerSource({ key: "cmp_omarchy", name: "omarchy", read: "ok" }),
-    ];
-
-    render(
+    const makeTree = (sources: ComputerSessionsSource[]) => (
       <QueryClientProvider client={client}>
         <SessionListGroupSelectionContext value={{ rows: rowsStore, selection }}>
           <SessionListTogetherFlatBody
@@ -958,6 +966,19 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
         </SessionListGroupSelectionContext>
       </QueryClientProvider>
     );
+    const localSource = makeComputerSource({
+      key: LOCAL_COMPUTER_ID,
+      name: "This computer",
+      read: "ok",
+    });
+    const peerOnline = makeComputerSource({ key: "cmp_omarchy", name: "omarchy", read: "ok" });
+    const peerOffline = makeComputerSource({
+      key: "cmp_omarchy",
+      name: "omarchy",
+      read: "offline",
+    });
+
+    const rendered = render(makeTree([localSource, peerOnline]));
 
     await waitFor(() => {
       expect(screen.getByTestId("session-sidebar-session-s-peer-plain")).toBeInTheDocument();
@@ -967,8 +988,8 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
       rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
     ).toEqual(["s-peer-plain", "s-local-plain"]);
 
-    // Registry & facets stay ok, only /api/sessions refetch returns 403 remote_scope_denied.
-    peerDenied = true;
+    // 200 -> 403 remote_scope_denied while registry & facets stay ok.
+    peerMode = "403";
     await act(async () => {
       await client.invalidateQueries();
     });
@@ -984,5 +1005,41 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
     expect(
       rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
     ).toEqual(["s-local-plain"]);
+
+    // 200 -> 403 -> 503: pre-403 peer row MUST NOT return to DOM or selection; still NO Retry.
+    peerMode = "503";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(screen.queryByTestId("session-sidebar-session-s-peer-plain")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-together-flat-denied")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(
+      rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
+    ).toEqual(["s-local-plain"]);
+
+    // 200 -> 403 -> offline: offline cache MUST NOT resurface peer row or selection; still NO Retry.
+    rendered.rerender(makeTree([localSource, peerOffline]));
+    expect(screen.queryByTestId("session-sidebar-session-s-peer-plain")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-together-flat-denied")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(
+      rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
+    ).toEqual(["s-local-plain"]);
+
+    // New authorized 200 releases cleanly.
+    peerMode = "recovered";
+    rendered.rerender(makeTree([localSource, peerOnline]));
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-session-s-peer-recovered")).toBeInTheDocument();
+      expect(screen.queryByTestId("session-sidebar-together-flat-denied")).not.toBeInTheDocument();
+    });
+    expect(
+      rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
+    ).toEqual(["s-peer-recovered", "s-local-plain"]);
+    rendered.unmount();
   });
 });
