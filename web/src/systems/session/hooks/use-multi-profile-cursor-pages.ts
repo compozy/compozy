@@ -1,5 +1,5 @@
-import { useQueries } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { hashKey, QueryClientContext, useQueries } from "@tanstack/react-query";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
@@ -76,6 +76,7 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
   retrySource: (sourceKey: string) => void;
   retryFailed: () => void;
 } {
+  const queryClient = useContext(QueryClientContext);
   const mountedRef = useRef(true);
   const retryTokenRef = useRef(0);
 
@@ -140,7 +141,7 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
     const sourceQueries = queryBySource.get(spec.sk) ?? [];
     const firstQ = sourceQueries[0];
     const lastQ = sourceQueries.at(-1);
-    const erroredQueries = sourceQueries.filter(q => q.isError);
+    const erroredQueries = enabled ? sourceQueries.filter(q => q.isError) : [];
     const hasLiveError = erroredQueries.length > 0;
     const liveDenied = erroredQueries.some(q => isDeniedLabelQueryError(q.error));
     const liveFromContinuation = sourceQueries.length > 1 && erroredQueries.some(q => q !== firstQ);
@@ -150,7 +151,7 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
       if ((activeCursors[spec.sk]?.length ?? 0) > 0) {
         cursorsToPrune.push(spec.sk);
       }
-      const nextKind = liveDenied ? "denied" : "error";
+      const nextKind = liveDenied || recorded?.kind === "denied" ? "denied" : "error";
       if (!recorded || (!recorded.retrying && recorded.kind !== nextKind)) {
         nextFailedUpdates[spec.sk] = {
           kind: nextKind,
@@ -227,6 +228,85 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
       bySource: { ...activeFailed, ...nextFailedUpdates },
     });
   }
+
+  // Observe genuine non-manual network completions (`action.manual !== true`) for denied (403)
+  // head queries so same-revision reauthorization (including byte-identical page-1 payloads)
+  // restores page 1 only and re-enables continuation, while keeping explicit Retry required for
+  // retryable 503 errors and ignoring manual `setQueryData` writes.
+  const deniedHeadsByHash = new Map<string, Array<{ sk: string; filters: SessionListFilters }>>();
+  if (queryClient && enabled) {
+    for (const spec of specs) {
+      const effectiveFailure = nextFailedUpdates[spec.sk] ?? activeFailed[spec.sk];
+      if (effectiveFailure?.kind !== "denied") continue;
+      const headHash = hashKey(
+        sessionCatalogPageQueryOptions(spec.filters, undefined, computerId).queryKey
+      );
+      const list = deniedHeadsByHash.get(headHash);
+      if (list) list.push({ sk: spec.sk, filters: spec.filters });
+      else deniedHeadsByHash.set(headHash, [{ sk: spec.sk, filters: spec.filters }]);
+    }
+  }
+  const hasDeniedHeads = deniedHeadsByHash.size > 0;
+
+  const handleDeniedHeadNetworkSuccess = useEffectEvent(
+    (queryHash: string, data: SessionCatalogPageResponse | undefined) => {
+      const matches = deniedHeadsByHash.get(queryHash);
+      if (!matches || !data) return;
+      const recoveredKeys: string[] = [];
+      for (const match of matches) {
+        if (
+          match.filters.label_catalog_revision &&
+          data.label_catalog_revision &&
+          data.label_catalog_revision !== match.filters.label_catalog_revision
+        ) {
+          continue;
+        }
+        recoveredKeys.push(match.sk);
+      }
+      if (recoveredKeys.length === 0) return;
+      setCursorState(prev => {
+        if (prev.sig !== signature) return prev;
+        let removed = false;
+        const next: Record<string, string[]> = { ...prev.bySource };
+        for (const key of recoveredKeys) {
+          if (key in next) {
+            delete next[key];
+            removed = true;
+          }
+        }
+        return removed ? { sig: signature, bySource: next } : prev;
+      });
+      setFailedState(prev => {
+        if (prev.sig !== signature) return prev;
+        let removed = false;
+        const next: Record<string, SourceFailureRecord> = { ...prev.bySource };
+        for (const key of recoveredKeys) {
+          if (next[key]?.kind === "denied") {
+            delete next[key];
+            removed = true;
+          }
+        }
+        return removed ? { sig: signature, bySource: next } : prev;
+      });
+    }
+  );
+
+  useEffect(() => {
+    if (!queryClient || !enabled || !hasDeniedHeads) return;
+    return queryClient.getQueryCache().subscribe(event => {
+      if (
+        event.type !== "updated" ||
+        event.action.type !== "success" ||
+        event.action.manual === true
+      ) {
+        return;
+      }
+      handleDeniedHeadNetworkSuccess(
+        event.query.queryHash,
+        event.action.data as SessionCatalogPageResponse | undefined
+      );
+    });
+  }, [queryClient, enabled, hasDeniedHeads, signature]);
 
   const pushCursor = (targetKey: string, nextCursor: string) => {
     setCursorState(prev => {
