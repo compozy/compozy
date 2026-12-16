@@ -252,13 +252,10 @@ export async function invalidateSessionLabelCatalog(
     ? keys.labelCatalogForProfile(normalizedProfile)
     : keys.labelCatalogs();
   await Promise.all([
-    queryClient.invalidateQueries(
-      {
-        queryKey: catalogPrefix,
-        predicate: query => !query.queryKey.includes("verified"),
-      },
-      { cancelRefetch: false }
-    ),
+    queryClient.invalidateQueries({
+      queryKey: catalogPrefix,
+      predicate: query => !query.queryKey.includes("verified"),
+    }),
     queryClient.invalidateQueries(
       {
         queryKey: catalogPrefix,
