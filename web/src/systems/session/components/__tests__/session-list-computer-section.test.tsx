@@ -9,17 +9,30 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { WindowScopeContext } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
 
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
+import { useSessionListComputerView } from "../../hooks/use-session-list-computer-view";
 import { useSessionListSelection } from "../../hooks/use-session-list-selection";
+import { sessionSidebarStore } from "../../hooks/use-session-sidebar-state";
 import { sessionCatalogOptions } from "../../lib/session-catalog-options";
 import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { projectSessionGroup, sessionListGroupFilters } from "../../lib/session-list-groups";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import { sessionLabelCatalogOptions } from "../../lib/session-labels-query-options";
+import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
+import {
+  DEFAULT_SESSION_LABEL_VIEW_STATE,
+  sessionLabelViewKey,
+} from "../../lib/session-labels-view-state";
 import { sessionCatalogScopedFilters } from "../../lib/session-catalog-scope";
-import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-catalog";
+import {
+  readCachedOfflineLabelMatchesForComputer,
+  readCachedOfflineThreadsForComputer,
+} from "../../lib/session-offline-catalog";
 import { sessionRowKey } from "../../lib/session-row-ref";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { SessionListGroupBody } from "../session-list/session-list-group-body";
@@ -602,6 +615,293 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
         targets: [expect.objectContaining({ id: "off-root" })],
       })
     );
+    client.clear();
+  });
+
+  it("Should filter offline multi-profile computer caches per profile and fail closed without a cached catalog or known membership", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const peerId = "cmp_peer_multi" as const;
+
+    const urgentLabelA = {
+      id: "ll-a-urgent",
+      name: "Urgent",
+      name_key: "urgent",
+      color: "#EF4444",
+      group_id: "lg-a-prio",
+      position: 0,
+      archived: false,
+    };
+    const lowLabelA = {
+      id: "ll-a-low",
+      name: "Low",
+      name_key: "low",
+      color: "#64748B",
+      group_id: "lg-a-prio",
+      position: 1,
+      archived: false,
+    };
+    const catalogA: SessionLabelSourceCatalog = {
+      computerId: peerId,
+      computerName: "Peer",
+      profileId: "prof-a",
+      profileName: "Prof A",
+      revision: "ca3",
+      status: "offline",
+      groups: [
+        { id: "lg-a-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [urgentLabelA, lowLabelA],
+    };
+    const catalogB: SessionLabelSourceCatalog = {
+      computerId: peerId,
+      computerName: "Peer",
+      profileId: "prof-b",
+      profileName: "Prof B",
+      revision: "cb1",
+      status: "offline",
+      groups: [],
+      labels: [],
+    };
+    const catalogUnverified: SessionLabelSourceCatalog = {
+      computerId: peerId,
+      computerName: "Peer",
+      profileId: "prof-unverified",
+      profileName: "Unverified",
+      revision: "",
+      status: "offline",
+      groups: [],
+      labels: [],
+    };
+
+    // Prime an all_profiles cached page holding rows from all 3 profiles, including one row
+    // with unknown session_labels (undefined).
+    const aUrgent: SessionPayload = {
+      ...primarySessionFixture,
+      id: "a-urgent",
+      name: "Profile A Urgent",
+      profile_name: "prof-a",
+      label_root_id: "a-urgent",
+      session_labels: [urgentLabelA],
+    };
+    const aLow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "a-low",
+      name: "Profile A Low",
+      profile_name: "prof-a",
+      label_root_id: "a-low",
+      session_labels: [lowLabelA],
+    };
+    const aUnknown: SessionPayload = {
+      ...primarySessionFixture,
+      id: "a-unknown",
+      name: "Profile A Unknown Membership",
+      profile_name: "prof-a",
+      label_root_id: "a-unknown",
+      session_labels: undefined,
+    };
+    const bUnlabeled: SessionPayload = {
+      ...primarySessionFixture,
+      id: "b-unlabeled",
+      name: "Profile B Unlabeled",
+      profile_name: "prof-b",
+      label_root_id: "b-unlabeled",
+      session_labels: [],
+    };
+    const unverifiedRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "u-row",
+      name: "Unverified Profile Row",
+      profile_name: "prof-unverified",
+      label_root_id: "u-row",
+      session_labels: [urgentLabelA],
+    };
+
+    const cachedQuery = sessionCatalogOptions(
+      { all_workspaces: true, all_profiles: true, include_labels: true },
+      peerId
+    );
+    client.setQueryData(cachedQuery.queryKey, {
+      pages: [
+        {
+          sessions: [aUrgent, aLow, aUnknown, bUnlabeled, unverifiedRow],
+          page: { has_more: false, limit: 50, total: 5, working: 0, needs_you: 0 },
+        } satisfies SessionCatalogPageResponse,
+      ],
+      pageParams: [undefined],
+    });
+
+    const sources = [catalogA, catalogB, catalogUnverified];
+    const labelSources = {
+      sources,
+      bySourceKey: new Map(
+        sources.map(src => [sourceCatalogKey(src.computerId, src.profileId), src])
+      ),
+      facets: buildSharedLabelFacets(sources),
+      hasAnySupportedSource: true,
+    };
+
+    // 1. Include Urgent: returns ONLY a-urgent (excludes a-low, a-unknown, b-unlabeled, and u-row without cached revision).
+    const urgentMatches = readCachedOfflineLabelMatchesForComputer({
+      queryClient: client,
+      computerId: peerId,
+      scope: { kind: "all" },
+      baseFilters: { include_labels: true },
+      labelView: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        include: [{ computerId: peerId, profileId: "prof-a", id: urgentLabelA.id }],
+      },
+      labelSources,
+    });
+    expect(urgentMatches.sessions.map(s => s.id)).toEqual(["a-urgent"]);
+
+    // 2. No labels (unlabeled: true): returns ONLY confirmed empty b-unlabeled (excludes a-unknown and u-row!).
+    const unlabeledMatches = readCachedOfflineLabelMatchesForComputer({
+      queryClient: client,
+      computerId: peerId,
+      scope: { kind: "all" },
+      baseFilters: { include_labels: true },
+      labelView: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        unlabeled: true,
+      },
+      labelSources,
+    });
+    expect(unlabeledMatches.sessions.map(s => s.id)).toEqual(["b-unlabeled"]);
+
+    // 3. Single-profile computer without cached catalog revision fails closed (0 rows).
+    const unverifiedOnly = readCachedOfflineLabelMatchesForComputer({
+      queryClient: client,
+      computerId: peerId,
+      scope: { kind: "all" },
+      baseFilters: { include_labels: true },
+      labelView: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        unlabeled: true,
+      },
+      labelSources: {
+        sources: [catalogUnverified],
+        bySourceKey: new Map([[sourceCatalogKey(peerId, "prof-unverified"), catalogUnverified]]),
+        facets: [],
+        hasAnySupportedSource: false,
+      },
+    });
+    expect(unverifiedOnly.sessions).toEqual([]);
+
+    // 4. Bucketed offline label grouping returns exact per-profile matches (missing-axis prof-b lands in None bucket).
+    const groupRef = { computerId: peerId, profileId: "prof-a", id: "lg-a-prio" };
+    const noneBucketMatches = readCachedOfflineLabelMatchesForComputer({
+      queryClient: client,
+      computerId: peerId,
+      scope: { kind: "all" },
+      baseFilters: { include_labels: true },
+      labelView: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        groupBy: groupRef,
+      },
+      labelSources,
+      bucketIdBySource: new Map([
+        [sourceCatalogKey(peerId, "prof-a"), null],
+        [sourceCatalogKey(peerId, "prof-b"), null],
+      ]),
+    });
+    expect(noneBucketMatches.sessions.map(s => s.id)).toEqual(["b-unlabeled"]);
+    expect(
+      noneBucketMatches.byProfile.find(p => p.profileId === "prof-b")?.missingGroupingAxis
+    ).toBe(true);
+
+    // 5. Real `useSessionListComputerView` consumer filters offline multi-profile rows per profile
+    // and preserves ordinary non-label offline browsing when label filters are cleared.
+    client.setQueryData(sessionLabelCatalogOptions("prof-a", peerId).queryKey, {
+      revision: "ca3",
+      groups: [...catalogA.groups],
+      labels: [...catalogA.labels],
+    });
+    client.setQueryData(sessionLabelCatalogOptions("prof-b", peerId).queryKey, {
+      revision: "cb1",
+      groups: [],
+      labels: [],
+    });
+    // Re-seed cached population matching `view.groupFilters` for an active shelf offline view.
+    const activeCached = sessionCatalogOptions(
+      {
+        all_workspaces: true,
+        all_profiles: true,
+        ...buildComputerPopulationFilters({
+          shelf: "active",
+          showAutomation: false,
+          excludePinned: true,
+          search: "",
+        }),
+      },
+      peerId
+    );
+    client.setQueryData(activeCached.queryKey, {
+      pages: [
+        {
+          sessions: [aUrgent, aLow, aUnknown, bUnlabeled, unverifiedRow],
+          page: { has_more: false, limit: 50, total: 5, working: 0, needs_you: 0 },
+        } satisfies SessionCatalogPageResponse,
+      ],
+      pageParams: [undefined],
+    });
+
+    const scopeId = "win-offline-label-consumer";
+    const viewKey = sessionLabelViewKey("local", "all");
+    sessionSidebarStore.trigger.labelViewChanged({
+      scopeId,
+      viewKey,
+      view: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        include: [{ computerId: peerId, profileId: "prof-a", id: urgentLabelA.id }],
+      },
+    });
+    const offlinePeerSource = makeSource({
+      key: peerId,
+      name: "Peer",
+      read: "offline",
+      canOperate: false,
+      canCreate: false,
+      profiles: [
+        { id: "p-a", name: "prof-a", archived: false },
+        { id: "p-b", name: "prof-b", archived: false },
+        { id: "p-u", name: "prof-unverified", archived: false },
+      ],
+    });
+    function OfflineComputerViewProbe({ src }: { src: ComputerSessionsSource }) {
+      const vm = useSessionListComputerView({ source: src, search: "", scoped: false });
+      return (
+        <output data-testid="offline-listed-ids">
+          {vm.listedSessions.map(s => s.id).join(",")}
+        </output>
+      );
+    }
+    const hookRender = render(
+      <QueryClientProvider client={client}>
+        <WindowScopeContext value={scopeId}>
+          <OfflineComputerViewProbe src={offlinePeerSource} />
+        </WindowScopeContext>
+      </QueryClientProvider>
+    );
+    expect(hookRender.getByTestId("offline-listed-ids")).toHaveTextContent("a-urgent");
+
+    // Clearing label filters restores ordinary offline browsing of all cached rows.
+    sessionSidebarStore.trigger.labelViewChanged({
+      scopeId,
+      viewKey,
+      view: DEFAULT_SESSION_LABEL_VIEW_STATE,
+    });
+    hookRender.rerender(
+      <QueryClientProvider client={client}>
+        <WindowScopeContext value={scopeId}>
+          <OfflineComputerViewProbe src={offlinePeerSource} />
+        </WindowScopeContext>
+      </QueryClientProvider>
+    );
+    expect(hookRender.getByTestId("offline-listed-ids")).toHaveTextContent(
+      "a-urgent,a-low,a-unknown,b-unlabeled,u-row"
+    );
+    hookRender.unmount();
+
     client.clear();
   });
 });
