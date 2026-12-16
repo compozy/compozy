@@ -320,6 +320,7 @@ export interface RemoteCreatePendingState {
 export interface BoardOwnerUiState {
   ownerKey: string;
   draggingCard: SessionPayload | null;
+  draggingSourceColumnKey: string | null;
   hoverColumnKey: string | null;
   pendingCardId: string | null;
   focusMoveCard: { seq: number; cardId: string } | null;
@@ -338,6 +339,7 @@ export function emptyBoardOwnerUiState(ownerKey: string): BoardOwnerUiState {
   return {
     ownerKey,
     draggingCard: null,
+    draggingSourceColumnKey: null,
     hoverColumnKey: null,
     pendingCardId: null,
     focusMoveCard: null,
