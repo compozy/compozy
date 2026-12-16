@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1593,9 +1595,42 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 	for _, human := range []bool{true, false} {
 		t.Run(fmt.Sprintf("Should classify first child prompt with human parent=%v", human), func(t *testing.T) {
 			t.Parallel()
+			// Gate the parent turn deterministically on an in-process HTTP barrier rather than
+			// racing a fixed 3s delay against child ACP subprocess startup under parallel -race load.
+			parentEntered := make(chan struct{})
+			var enteredOnce sync.Once
+			releaseCh := make(chan struct{})
+			var releaseOnce sync.Once
+			releaseParent := func() {
+				releaseOnce.Do(func() { close(releaseCh) })
+			}
+			gateServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				enteredOnce.Do(func() { close(parentEntered) })
+				select {
+				case <-releaseCh:
+					w.WriteHeader(http.StatusOK)
+				case <-r.Context().Done():
+				}
+			}))
+			t.Cleanup(gateServer.Close)
 			d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
-				configureInstancePermissionFixture(t, d, "approve-all", "", func(*acpmock.AgentFixture) {})
+				configureInstancePermissionFixture(t, d, "approve-all", "", func(agent *acpmock.AgentFixture) {
+					agent.Turns = append([]acpmock.TurnFixture{{
+						Name:  "gated-parent",
+						Match: acpmock.TurnMatch{RawUserTextContains: "gated parent"},
+						Steps: []acpmock.Step{
+							{
+								Kind:           acpmock.StepKindCommand,
+								Command:        "curl",
+								Args:           []string{"-fsS", gateServer.URL},
+								ExpectExitCode: new(0),
+							},
+							{Kind: acpmock.StepKindAssistant, Text: "parent finished"},
+						},
+					}}, agent.Turns...)
+				})
 			})
+			defer releaseParent()
 			main, err := manager.Create(
 				t.Context(),
 				&session.CreateOpts{AgentName: "subagent-test", Workspace: workspace},
@@ -1612,7 +1647,7 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			opts := session.SendPromptOpts{
-				Message:        "slow child",
+				Message:        "gated parent",
 				MessageID:      "parent-turn",
 				IdempotencyKey: "parent-turn",
 			}
@@ -1638,6 +1673,15 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 					}
 				}()
 			}
+			barrierTimer := time.NewTimer(testutil.Scaled(t, 15*time.Second))
+			defer barrierTimer.Stop()
+			select {
+			case <-parentEntered:
+			case <-t.Context().Done():
+				t.Fatalf("gated parent turn canceled: %v", t.Context().Err())
+			case <-barrierTimer.C:
+				t.Fatal("gated parent turn did not reach HTTP barrier")
+			}
 			testutil.Eventually(
 				t,
 				"parent work started",
@@ -1661,22 +1705,27 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 				Mode:    "wait",
 				Timeout: testutil.Scaled(t, 10*time.Second),
 			})
+			childErr := ""
+			if child.Error != nil {
+				childErr = *child.Error
+			}
 			if err != nil || child.ChildSessionID == nil {
-				t.Fatalf("child=%+v error=%v", child, err)
+				t.Fatalf("child=%+v childErr=%q error=%v", child, childErr, err)
 			}
 			if human {
 				if child.Status != "completed" || child.Delivery == "held" {
-					t.Fatalf("human child=%+v", child)
+					t.Fatalf("human child=%+v childErr=%q", child, childErr)
 				}
 			} else {
 				if child.Delivery != "held" {
-					t.Fatalf("autonomous child=%+v", child)
+					t.Fatalf("autonomous child=%+v childErr=%q", child, childErr)
 				}
 				rows, err := manager.ListPendingInputs(t.Context(), *child.ChildSessionID)
 				if err != nil || len(rows) != 1 || !rows[0].Held || manager.IsPrompting(*child.ChildSessionID) {
 					t.Fatalf("held child=%+v error=%v", rows, err)
 				}
 			}
+			releaseParent()
 			testutil.Eventually(
 				t,
 				"in-flight parent finished after pause",
