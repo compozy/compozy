@@ -309,15 +309,15 @@ with tempfile.TemporaryDirectory() as directory:
             (root / '.turbo/runs/current.json').write_text(json.dumps({'tasks': [{
                 'taskId': '@compozy/lint-plugins#test', 'package': '@compozy/lint-plugins',
                 'task': 'test', 'cache': {'status': 'HIT'}}]}))
-            with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request'), patch('subprocess.run') as audit:
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as audit:
                 runpy.run_path(report)
                 audit.assert_not_called()
-            with patch('subprocess.run') as audit:
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='push', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as audit:
                 runpy.run_path(report)
                 audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
                     '--filter=@compozy/lint-plugins', '--cache=', '--concurrency=2'], check=True)
             failure = subprocess.CalledProcessError(7, ['turbo', 'test'])
-            with patch('subprocess.run', side_effect=failure):
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='push', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run', side_effect=failure):
                 try:
                     runpy.run_path(report)
                     raise AssertionError('failed cold audit was accepted')
@@ -370,7 +370,7 @@ with tempfile.TemporaryDirectory() as directory:
                         audit.assert_called_once_with(['bunx', '--no-install', 'turbo', 'run', 'test',
                             '--filter=compozy-web', '--cache=', '--concurrency=2',
                             '--', '--shard=' + shard, '--maxWorkers=75%'], check=True)
-                    with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request'), patch('subprocess.run') as pr_audit:
+                    with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request', CI_TURBO_COLD_AUDIT=''), patch('subprocess.run') as pr_audit:
                         runpy.run_path(report)
                         pr_audit.assert_not_called()
                     for effect in [None, subprocess.CalledProcessError(7, ['turbo', 'test'])]:
