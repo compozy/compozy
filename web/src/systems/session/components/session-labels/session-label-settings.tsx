@@ -8,9 +8,8 @@ import {
   SearchInput,
   ToggleGroup,
   ToggleGroupItem,
-  cn,
 } from "@compozy/ui";
-import { Archive, Layers, Plus, Tag } from "@compozy/ui/icons";
+import { Layers, Plus, Tag } from "@compozy/ui/icons";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { SettingsPageFrame } from "@/systems/settings/components/settings-page-frame";
@@ -22,7 +21,7 @@ import {
   type SessionLabelGroupPayload,
 } from "../../lib/session-labels-types";
 import { SessionLabelSettingsEditor } from "./session-label-settings-editor";
-import { SessionLabelSettingsSection } from "./session-label-settings-sections";
+import { SessionLabelSettingsListArea } from "./session-label-settings-list-area";
 
 export interface SessionLabelSettingsProps {
   /** Initial owner computer requested via deep link (`?computer=...`) or Manage labels. */
@@ -167,18 +166,24 @@ function SessionLabelSettingsContent({
   );
 }
 
-function SessionLabelSettingsBody({
+type SessionLabelSettingsVm = ReturnType<typeof useSessionLabelSettings>;
+
+function hasSettingsBodyUnavailableState(vm: SessionLabelSettingsVm, denied: boolean) {
+  return (
+    vm.catalog.unsupported ||
+    denied ||
+    vm.pendingOwnerProfile ||
+    vm.catalog.isLoading ||
+    Boolean(vm.catalog.error && !vm.isRemoteOffline)
+  );
+}
+
+function SessionLabelSettingsUnavailable({
   vm,
-  sections,
   denied,
-  effectiveReadonly,
-  onOpenSession,
 }: {
-  vm: ReturnType<typeof useSessionLabelSettings>;
-  sections: readonly (SessionLabelGroupPayload | null)[];
+  vm: SessionLabelSettingsVm;
   denied: boolean;
-  effectiveReadonly: boolean;
-  onOpenSession?: (sessionId: string, owner: { computerId: ComputerId; profile: string }) => void;
 }) {
   if (vm.catalog.unsupported) {
     return (
@@ -221,20 +226,68 @@ function SessionLabelSettingsBody({
       </div>
     );
   }
-  if (vm.catalog.error && !vm.isRemoteOffline) {
-    return (
-      <Empty
-        icon={Tag}
-        title="Couldn’t load labels"
-        description={vm.catalog.error instanceof Error ? vm.catalog.error.message : undefined}
-        fill={false}
-        action={
-          <Button variant="outline" onClick={() => void vm.handleReload()}>
-            Retry
+  return (
+    <Empty
+      icon={Tag}
+      title="Couldn’t load labels"
+      description={vm.catalog.error instanceof Error ? vm.catalog.error.message : undefined}
+      fill={false}
+      action={
+        <Button variant="outline" onClick={() => void vm.handleReload()}>
+          Retry
+        </Button>
+      }
+    />
+  );
+}
+
+function SessionLabelSettingsNotices({ vm }: { vm: SessionLabelSettingsVm }) {
+  return (
+    <>
+      {vm.activeCount >= SESSION_LABEL_MAX_ACTIVE && !vm.archivedView ? (
+        <div className="flex flex-col gap-2 text-small-body text-muted-foreground">
+          <Progress
+            aria-label={`${vm.activeCount} active labels`}
+            value={Math.min(100, vm.activeCount)}
+          />
+          {vm.activeCount} of {SESSION_LABEL_MAX_ACTIVE} active labels. Archive a label to add
+          another.
+        </div>
+      ) : null}
+
+      {vm.stale ? (
+        <div role="alert" className="flex items-center gap-3 text-small-body">
+          Labels changed in another window. Reload before editing.
+          <Button variant="outline" size="sm" onClick={() => void vm.handleReload()}>
+            Reload
           </Button>
-        }
-      />
-    );
+        </div>
+      ) : null}
+
+      {vm.error && !vm.draft && !vm.stale ? (
+        <p role="alert" className="text-small-body text-destructive">
+          {vm.error}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function SessionLabelSettingsBody({
+  vm,
+  sections,
+  denied,
+  effectiveReadonly,
+  onOpenSession,
+}: {
+  vm: SessionLabelSettingsVm;
+  sections: readonly (SessionLabelGroupPayload | null)[];
+  denied: boolean;
+  effectiveReadonly: boolean;
+  onOpenSession?: (sessionId: string, owner: { computerId: ComputerId; profile: string }) => void;
+}) {
+  if (hasSettingsBodyUnavailableState(vm, denied)) {
+    return <SessionLabelSettingsUnavailable denied={denied} vm={vm} />;
   }
 
   return (
@@ -266,31 +319,7 @@ function SessionLabelSettingsBody({
         />
       </div>
 
-      {vm.activeCount >= SESSION_LABEL_MAX_ACTIVE && !vm.archivedView ? (
-        <div className="flex flex-col gap-2 text-small-body text-muted-foreground">
-          <Progress
-            aria-label={`${vm.activeCount} active labels`}
-            value={Math.min(100, vm.activeCount)}
-          />
-          {vm.activeCount} of {SESSION_LABEL_MAX_ACTIVE} active labels. Archive a label to add
-          another.
-        </div>
-      ) : null}
-
-      {vm.stale ? (
-        <div role="alert" className="flex items-center gap-3 text-small-body">
-          Labels changed in another window. Reload before editing.
-          <Button variant="outline" size="sm" onClick={() => void vm.handleReload()}>
-            Reload
-          </Button>
-        </div>
-      ) : null}
-
-      {vm.error && !vm.draft && !vm.stale ? (
-        <p role="alert" className="text-small-body text-destructive">
-          {vm.error}
-        </p>
-      ) : null}
+      <SessionLabelSettingsNotices vm={vm} />
 
       <SessionLabelSettingsListArea
         vm={vm}
@@ -326,173 +355,5 @@ function SessionLabelSettingsBody({
         }
       />
     </>
-  );
-}
-
-function SessionLabelSettingsListArea({
-  vm,
-  sections,
-  effectiveReadonly,
-}: {
-  vm: ReturnType<typeof useSessionLabelSettings>;
-  sections: readonly (SessionLabelGroupPayload | null)[];
-  effectiveReadonly: boolean;
-}) {
-  if (vm.isArchivedLoading) {
-    return (
-      <div aria-busy="true" className="grid gap-4">
-        <SettingsGroupSkeleton
-          rows={[
-            { id: "arch-a", control: "button" },
-            { id: "arch-b", control: "button" },
-            { id: "arch-c", control: "button" },
-          ]}
-        />
-      </div>
-    );
-  }
-  if (vm.archivedError) {
-    return (
-      <Empty
-        fill={false}
-        icon={Archive}
-        title="Couldn’t load archived labels"
-        description={vm.archivedError instanceof Error ? vm.archivedError.message : undefined}
-        action={
-          <Button variant="outline" onClick={() => void vm.handleRetryArchived()}>
-            Retry
-          </Button>
-        }
-      />
-    );
-  }
-  if (
-    vm.archivedView &&
-    vm.normalizedQuery &&
-    vm.displayedLabels.length === 0 &&
-    vm.hasUnloadedArchivedPages
-  ) {
-    return (
-      <Empty
-        fill={false}
-        icon={Archive}
-        title="No matches in loaded archived labels"
-        description="Load more archived labels to keep searching."
-        action={
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={vm.catalog.isFetchingMoreArchived}
-              onClick={() => void vm.catalog.fetchMoreArchived()}
-            >
-              {vm.catalog.isFetchingMoreArchived ? "Loading…" : "Load more archived labels"}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => vm.setQuery("")}>
-              Clear search
-            </Button>
-          </div>
-        }
-      />
-    );
-  }
-  if (vm.isEmpty) {
-    return (
-      <Empty
-        fill={false}
-        icon={vm.archivedView ? Archive : Tag}
-        title={
-          vm.normalizedQuery
-            ? "No matching labels"
-            : vm.archivedView
-              ? "No archived labels"
-              : "No labels yet"
-        }
-        action={
-          vm.normalizedQuery ? (
-            <Button size="sm" variant="outline" onClick={() => vm.setQuery("")}>
-              Clear search
-            </Button>
-          ) : undefined
-        }
-      />
-    );
-  }
-  return (
-    <div className={cn("flex flex-col gap-4", effectiveReadonly && "opacity-80")}>
-      {sections.map((group, index) => {
-        const groupKey = group?.id ?? "ungrouped";
-        const sectionLabels = vm.displayedLabels.filter(
-          label => (label.group_id ?? null) === (group?.id ?? null)
-        );
-        return (
-          <SessionLabelSettingsSection
-            key={groupKey}
-            group={group}
-            groupIndex={index}
-            groupCount={vm.catalog.groups.length}
-            labels={sectionLabels}
-            archivedView={vm.archivedView}
-            searching={Boolean(vm.normalizedQuery)}
-            readonly={effectiveReadonly}
-            saving={vm.catalog.isEditing}
-            stale={vm.stale}
-            collapsed={vm.foldedSet.has(groupKey)}
-            dragItem={vm.dragItem}
-            dragOver={vm.dragOver}
-            onToggleFold={() => vm.toggleFold(groupKey)}
-            onSetDragItem={vm.setDragItem}
-            onSetDragOver={vm.setDragOver}
-            onCreateLabel={vm.openCreateLabel}
-            onEditLabel={label => {
-              vm.setError("");
-              vm.setConflict(null);
-              vm.setDraft({
-                kind: "label",
-                value: {
-                  id: label.id,
-                  name: label.name,
-                  color: label.color,
-                  groupId: label.group_id,
-                },
-              });
-            }}
-            onEditGroup={targetGroup => {
-              vm.setError("");
-              vm.setConflict(null);
-              vm.setDraft({
-                kind: "group",
-                value: {
-                  id: targetGroup.id,
-                  name: targetGroup.name,
-                  mode: targetGroup.mode,
-                },
-              });
-            }}
-            onDeleteGroup={targetGroup => {
-              vm.setError("");
-              vm.setConflict(null);
-              vm.setDraft({ kind: "delete", value: targetGroup });
-            }}
-            onArchiveOrRestoreLabel={label => void vm.handleArchiveOrRestore(label)}
-            onStepOrder={(item, delta, groupId) => void vm.handleStepOrder(item, delta, groupId)}
-            onDropItem={(item, targetGroupId, beforeId) =>
-              void vm.handleDropItem(item, targetGroupId, beforeId)
-            }
-          />
-        );
-      })}
-
-      {vm.archivedView && vm.catalog.hasMoreArchived ? (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={vm.catalog.isFetchingMoreArchived}
-          onClick={() => void vm.catalog.fetchMoreArchived()}
-        >
-          {vm.catalog.isFetchingMoreArchived ? "Loading…" : "Load more archived labels"}
-        </Button>
-      ) : null}
-    </div>
   );
 }

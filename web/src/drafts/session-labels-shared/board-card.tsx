@@ -42,6 +42,136 @@ function LinkedTree({ nodes }: { nodes: Tree[] }) {
     </TreeBranch>
   );
 }
+function BoardCardFooter({
+  row,
+  editable,
+  pending,
+  selected,
+  selectionActive,
+  labelsCount,
+  group,
+  band,
+  onToggleSelect,
+}: {
+  row: Tree["row"];
+  editable: boolean;
+  pending: boolean;
+  selected: boolean;
+  selectionActive: boolean;
+  labelsCount: number;
+  group?: Facet;
+  band?: Machine;
+  onToggleSelect: () => void;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 px-3 pb-2.5">
+      {labelsCount > 0 ? (
+        <div className="min-w-0 flex-1">
+          <Marks row={row} editable={editable} />
+        </div>
+      ) : (
+        <div className="flex-1" />
+      )}
+      {pending ? (
+        <Spinner aria-label="Moving session" />
+      ) : editable ? (
+        <>
+          {!selectionActive && group && <MoveMenu row={row} group={group} band={band} />}
+          {selectionActive ? (
+            <Checkbox
+              checked={selected}
+              aria-label={"Select " + row.session.name}
+              onCheckedChange={onToggleSelect}
+            />
+          ) : (
+            <RowMenu row={row} />
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function BoardCardChildren({
+  id,
+  session,
+  childRows,
+  counts,
+  disclosure,
+}: {
+  id: string;
+  session: Tree["row"]["session"];
+  childRows: Tree[];
+  counts: ReturnType<typeof rollupFor>;
+  disclosure: { expanded: boolean; toggle: () => void };
+}) {
+  const agentCount = childRows.filter(child => child.row.roster).length;
+  const rollup = sessionBoardCardRollup({ ...session, children: counts });
+  const countLabel = counts.total
+    ? counts.total + (counts.total === 1 ? " child session" : " child sessions")
+    : "Subagents";
+  return (
+    <div className="border-t border-line-soft px-2 py-1.5">
+      <Button
+        size="sm"
+        variant="quiet"
+        className="w-full justify-start gap-2 px-1.5 text-muted-foreground"
+        aria-expanded={disclosure.expanded}
+        aria-label={countLabel + " under " + session.name}
+        onClick={disclosure.toggle}
+      >
+        {disclosure.expanded ? <ChevronDown /> : <ChevronRight />}
+        {rollup ? (
+          <SessionBoardCardRollupMark rollup={rollup} sessionId={id} />
+        ) : (
+          <span>Subagents</span>
+        )}
+        {rollup && <span>{counts.total === 1 ? "child session" : "child sessions"}</span>}
+        {agentCount > 0 && (
+          <span className="ml-auto text-eyebrow text-subtle">
+            {agentCount} {agentCount === 1 ? "subagent" : "subagents"}
+          </span>
+        )}
+      </Button>
+      {disclosure.expanded && <LinkedTree nodes={childRows} />}
+    </div>
+  );
+}
+
+function resolveBoardCardMeta(
+  node: Tree,
+  group: Facet | undefined,
+  s: ReturnType<typeof useLabels>["s"],
+  canEdit: ReturnType<typeof useLabels>["canEdit"]
+) {
+  const { row, context, children } = node;
+  const { session, id } = row;
+  const status = SESSION_BOARD_COLUMNS.find(c => c.id === session.board_column)!;
+  const showStatus = Boolean(
+    group && status.id !== "needs_you" && !sessionBoardCardWaiting(session)
+  );
+  const editable =
+    !row.parent && !context && !row.roster && canEdit(row.computer) && row.shelf === "active";
+  const pending = s.pending?.id === id;
+  const draggable = Boolean(group && editable && !s.pending && !s.selected.length);
+  const counts = rollupFor(node);
+  const labels = assigned(row, s.books[row.computer]);
+  const selected = s.selected.includes(id);
+  const parent = s.rows.find(r => r.id === row.parent);
+  return {
+    status,
+    showStatus,
+    editable,
+    pending,
+    draggable,
+    counts,
+    labels,
+    selected,
+    parent,
+    showFooter: labels.length > 0 || editable || children.length > 0,
+  };
+}
+
 export function BoardCard({
   node,
   group,
@@ -55,39 +185,36 @@ export function BoardCard({
 }) {
   const { s, branch, canEdit, open, selection } = useLabels();
   const { row, context, children } = node;
-  const agentCount = children.filter(child => child.row.roster).length;
   const { session, id } = row;
-  const status = SESSION_BOARD_COLUMNS.find(c => c.id === session.board_column)!;
-  const showStatus = group && status.id !== "needs_you" && !sessionBoardCardWaiting(session);
-  const editable =
-    !row.parent && !context && !row.roster && canEdit(row.computer) && row.shelf === "active";
-  const pending = s.pending?.id === id;
-  const draggable = !!group && editable && !s.pending && !s.selected.length;
-  const counts = rollupFor(node);
-  const rollup = sessionBoardCardRollup({ ...session, children: counts });
+  const meta = resolveBoardCardMeta(node, group, s, canEdit);
   const disclosure = branch(id, context);
-  const labels = assigned(row, s.books[row.computer]);
-  const selected = s.selected.includes(id);
-  const parent = s.rows.find(r => r.id === row.parent);
+  const handleActivate = (event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
+    if (meta.editable && (s.selected.length || event.metaKey || event.ctrlKey || event.shiftKey)) {
+      if (event.shiftKey) selection.toggleRange(sessionRowKeyFor(session));
+      else selection.toggle(sessionRowKeyFor(session));
+      return;
+    }
+    open(id);
+  };
   const card = (
     <div
       id={"card-" + id}
       data-label-card=""
-      aria-busy={pending}
+      aria-busy={meta.pending}
       className={cn(
         "group/session-card relative shrink-0 rounded-lg bg-card shadow-card",
-        selected && "bg-selected shadow-inset-strong",
+        meta.selected && "bg-selected shadow-inset-strong",
         context && "opacity-80"
       )}
     >
       <div
-        draggable={draggable}
+        draggable={meta.draggable}
         className={cn(
           "[&>button]:bg-transparent [&>button]:shadow-none",
-          draggable && "[&>button]:cursor-grab [&>button]:active:cursor-grabbing"
+          meta.draggable && "[&>button]:cursor-grab [&>button]:active:cursor-grabbing"
         )}
         onDragStart={event => {
-          if (!draggable) {
+          if (!meta.draggable) {
             event.preventDefault();
             return;
           }
@@ -98,7 +225,7 @@ export function BoardCard({
         }}
         onDragEnd={() => drag?.("")}
       >
-        {draggable && (
+        {meta.draggable && (
           <GripVertical
             aria-hidden
             className="absolute top-4 -left-1.5 hidden size-3 cursor-grab text-subtle group-hover/session-card:block"
@@ -107,95 +234,48 @@ export function BoardCard({
         <SessionBoardCardView
           session={{
             ...session,
-            parent_title: parent?.session.name,
-            children: group ? null : counts,
+            parent_title: meta.parent?.session.name,
+            children: group ? null : meta.counts,
           }}
           runtime={boardRuntimeFixture(session)}
           workspaceName={session.workspace_id}
           archived={row.shelf === "archive"}
-          linkedMore={showStatus ? status.label : undefined}
+          linkedMore={meta.showStatus ? meta.status.label : undefined}
           onOpen={() => open(id)}
           metaExtra={
-            showStatus ? (
+            meta.showStatus ? (
               <span className="ml-auto flex shrink-0 items-center gap-1.5 font-sans text-eyebrow text-muted-foreground">
-                <SessionsBoardColumnGlyph id={status.id} />
-                {status.label}
+                <SessionsBoardColumnGlyph id={meta.status.id} />
+                {meta.status.label}
               </span>
             ) : undefined
           }
-          onActivate={event => {
-            if (
-              editable &&
-              (s.selected.length || event.metaKey || event.ctrlKey || event.shiftKey)
-            ) {
-              if (event.shiftKey) selection.toggleRange(sessionRowKeyFor(session));
-              else selection.toggle(sessionRowKeyFor(session));
-            } else open(id);
-          }}
+          onActivate={handleActivate}
         />
       </div>
-      {(labels.length > 0 || editable || children.length > 0) && (
-        <div className="flex min-w-0 items-center gap-1.5 px-3 pb-2.5">
-          {labels.length > 0 ? (
-            <div className="min-w-0 flex-1">
-              <Marks row={row} editable={editable} />
-            </div>
-          ) : (
-            <div className="flex-1" />
-          )}
-          {pending ? (
-            <Spinner aria-label="Moving session" />
-          ) : (
-            editable && (
-              <>
-                {!s.selected.length && group && <MoveMenu row={row} group={group} band={band} />}
-                {s.selected.length ? (
-                  <Checkbox
-                    checked={selected}
-                    aria-label={"Select " + session.name}
-                    onCheckedChange={() => selection.toggle(sessionRowKeyFor(session))}
-                  />
-                ) : (
-                  <RowMenu row={row} />
-                )}
-              </>
-            )
-          )}
-        </div>
+      {meta.showFooter && (
+        <BoardCardFooter
+          row={row}
+          editable={meta.editable}
+          pending={meta.pending}
+          selected={meta.selected}
+          selectionActive={s.selected.length > 0}
+          labelsCount={meta.labels.length}
+          group={group}
+          band={band}
+          onToggleSelect={() => selection.toggle(sessionRowKeyFor(session))}
+        />
       )}
       {group && children.length > 0 && (
-        <div className="border-t border-line-soft px-2 py-1.5">
-          <Button
-            size="sm"
-            variant="quiet"
-            className="w-full justify-start gap-2 px-1.5 text-muted-foreground"
-            aria-expanded={disclosure.expanded}
-            aria-label={
-              (counts.total
-                ? counts.total + (counts.total === 1 ? " child session" : " child sessions")
-                : "Subagents") +
-              " under " +
-              session.name
-            }
-            onClick={disclosure.toggle}
-          >
-            {disclosure.expanded ? <ChevronDown /> : <ChevronRight />}
-            {rollup ? (
-              <SessionBoardCardRollupMark rollup={rollup} sessionId={id} />
-            ) : (
-              <span>Subagents</span>
-            )}
-            {rollup && <span>{counts.total === 1 ? "child session" : "child sessions"}</span>}
-            {agentCount > 0 && (
-              <span className="ml-auto text-eyebrow text-subtle">
-                {agentCount} {agentCount === 1 ? "subagent" : "subagents"}
-              </span>
-            )}
-          </Button>
-          {disclosure.expanded && <LinkedTree nodes={children} />}
-        </div>
+        <BoardCardChildren
+          id={id}
+          session={session}
+          childRows={children}
+          counts={meta.counts}
+          disclosure={disclosure}
+        />
       )}
     </div>
   );
-  return editable ? <RowContext row={row}>{card}</RowContext> : card;
+  return meta.editable ? <RowContext row={row}>{card}</RowContext> : card;
 }

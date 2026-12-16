@@ -1,5 +1,13 @@
 import { useCallback, useRef, useState } from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
@@ -22,6 +30,7 @@ import {
 import type {
   SessionLabelCatalogEditRequest,
   SessionLabelCatalogEditResponse,
+  SessionLabelCatalogResponse,
   SessionLabelPayload,
   SessionRootLabelsPatchRequest,
   SessionRootLabelsResponse,
@@ -41,30 +50,11 @@ export interface UseSessionLabelCatalogOptions {
   includeArchived?: boolean;
 }
 
-export function useSessionLabelCatalog({
-  profile,
-  computerId = LOCAL_COMPUTER_ID,
-  enabled = true,
-  includeArchived = false,
-}: UseSessionLabelCatalogOptions) {
-  const queryClient = useQueryClient();
-  const activeQuery = useQuery({
-    ...sessionLabelCatalogOptions(profile, computerId),
-    enabled,
-  });
-  const archivedQuery = useInfiniteQuery({
-    ...sessionArchivedLabelsOptions(profile, computerId),
-    enabled: enabled && includeArchived && !isSessionLabelUnsupportedError(activeQuery.error),
-  });
-
-  const editMutation = useMutation({
-    mutationFn: (edit: SessionLabelCatalogEditRequest) =>
-      editSessionLabelCatalog(edit, { profile }, computerId),
-    onSuccess: async () => {
-      await invalidateSessionLabelCatalog(queryClient, profile, computerId);
-    },
-  });
-
+function deriveLabelCatalogView(
+  activeQuery: UseQueryResult<SessionLabelCatalogResponse>,
+  archivedQuery: UseInfiniteQueryResult<InfiniteData<SessionLabelCatalogResponse>>,
+  includeArchived: boolean
+) {
   const archivedUnsupported =
     includeArchived && isSessionLabelUnsupportedError(archivedQuery.error);
   const archivedForbidden = includeArchived && isForbiddenCatalogError(archivedQuery.error);
@@ -95,12 +85,43 @@ export function useSessionLabelCatalog({
       archivedQuery.hasNextPage,
     isLoadingArchived: includeArchived && archivedQuery.isLoading,
     isFetchingMoreArchived: includeArchived && archivedQuery.isFetchingNextPage,
+    unsupported,
+    forbidden,
+  };
+}
+
+export function useSessionLabelCatalog({
+  profile,
+  computerId = LOCAL_COMPUTER_ID,
+  enabled = true,
+  includeArchived = false,
+}: UseSessionLabelCatalogOptions) {
+  const queryClient = useQueryClient();
+  const activeQuery = useQuery({
+    ...sessionLabelCatalogOptions(profile, computerId),
+    enabled,
+  });
+  const archivedQuery = useInfiniteQuery({
+    ...sessionArchivedLabelsOptions(profile, computerId),
+    enabled: enabled && includeArchived && !isSessionLabelUnsupportedError(activeQuery.error),
+  });
+
+  const editMutation = useMutation({
+    mutationFn: (edit: SessionLabelCatalogEditRequest) =>
+      editSessionLabelCatalog(edit, { profile }, computerId),
+    onSuccess: async () => {
+      await invalidateSessionLabelCatalog(queryClient, profile, computerId);
+    },
+  });
+
+  const derived = deriveLabelCatalogView(activeQuery, archivedQuery, includeArchived);
+
+  return {
+    ...derived,
     fetchMoreArchived: archivedQuery.fetchNextPage,
     isLoading: activeQuery.isLoading,
     isFetching: activeQuery.isFetching,
     error: activeQuery.error,
-    unsupported,
-    forbidden,
     refetch: async () => {
       const activeResult = await activeQuery.refetch();
       if (includeArchived) await archivedQuery.refetch();
@@ -324,6 +345,7 @@ export function useSessionRootLabelsMutation() {
       try {
         for (const target of targets) {
           try {
+            // react-doctor-disable-next-line react-doctor/async-await-in-loop -- sequential per-root guarded PATCHes avoid SQLite lock contention and preserve deterministic failure order
             await patchSessionRootLabels(target.scope, target.body, computerId);
             succeededIds.push(target.scope.sessionId);
             invalidatedWorkspaces.add(target.scope.workspaceId);

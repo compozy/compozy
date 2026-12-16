@@ -14,7 +14,6 @@ import {
   applyBoardLabelRetryResult,
   collectLabelSortedBoardEntries,
   emptyBoardLabelPagingState,
-  isLabelConstrainedBoardFilters,
   mergeBoardOrderedEntries,
   type BoardLabelPagingState,
   type BoardSpecFailureState,
@@ -22,13 +21,18 @@ import {
 import {
   boardHeadGateQueryOptions,
   filterGatedBoardContinuationSlots,
-  retryGatedBoardLabelHead,
 } from "../lib/session-board-label-retry";
 import {
   collectTogetherColumnEntries,
   hasLoadingBoardLabelCatalog,
   reconcileBoardPagingAndChains,
 } from "../lib/session-board-frontier";
+import {
+  buildTogetherBoardResetKey,
+  buildTogetherBoardSlotEntries,
+  partitionTogetherBoardFailedSpecs,
+  retryTogetherBoardLabelSpec,
+} from "../lib/session-board-multi-pages-helpers";
 import {
   buildTogetherColumnSlots,
   resolveBoardLabelSortContext,
@@ -272,28 +276,15 @@ export function useTogetherBoardColumns(options: {
     scope !== null
       ? sources.filter(source => source.read === "ok" || source.read === "offline")
       : [];
-  const labelViewKey = labelView
-    ? [
-        labelView.include,
-        labelView.exclude,
-        labelView.withoutGroups,
-        labelView.unlabeled,
-        labelView.groupBy,
-        labelView.columnGroup,
-        labelView.sortGroup,
-      ]
-    : null;
-  const resetKey = JSON.stringify([
+  const resetKey = buildTogetherBoardResetKey({
     scope,
     shared,
     localLens,
-    labelViewKey,
-    bucket ? [bucket.key, bucket.isMissing, [...bucket.labelIdBySource.entries()]] : null,
-    answered.map(s => [s.key, s.read, s.matchedWorkspaceIds]),
-    labelSources?.sources.map(
-      src => `${src.computerId}:${src.profileId}:${src.revision}:${src.status}`
-    ),
-  ]);
+    labelView,
+    bucket,
+    answered,
+    labelSources,
+  });
   const [pagingState, setPagingState] = useState<BoardLabelPagingState>(() =>
     emptyBoardLabelPagingState(resetKey)
   );
@@ -329,21 +320,8 @@ export function useTogetherBoardColumns(options: {
     })),
   });
 
-  const slotEntries = slots.map(slot => {
-    const eligible = slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null;
-    return {
-      key: `${slot.columnId}:${slot.specKey ?? slot.source.key}`,
-      computerId: slot.source.key,
-      cursor: slot.cursor,
-      filters: slot.filters,
-      active: enabled && eligible,
-      paused: !enabled && eligible,
-      offline: slot.source.read === "offline" && !slot.emptyRemoteMatch && scope !== null,
-      labelConstrained: isLabelConstrainedBoardFilters(slot.filters),
-    };
-  });
   const paging = reconcileBoardPagingAndChains({
-    slotEntries,
+    slotEntries: buildTogetherBoardSlotEntries(slots, enabled, scope),
     queries: queries.map(q => ({
       data: q.data,
       isError: q.isError,
@@ -359,18 +337,13 @@ export function useTogetherBoardColumns(options: {
     setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });
   }
   const { headEntries, effectiveFailed, restartingKeys } = paging;
+  const recoveryActive = Boolean(queryClient && enabled && scope !== null);
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
     resetKey,
-    gatedHeads:
-      queryClient && enabled && scope !== null
-        ? buildGatedBoardHeads(headEntries, effectiveFailed)
-        : [],
-    restartingHeads:
-      queryClient && enabled && scope !== null
-        ? buildGatedBoardHeads(headEntries, restartingKeys)
-        : [],
+    gatedHeads: recoveryActive ? buildGatedBoardHeads(headEntries, effectiveFailed) : [],
+    restartingHeads: recoveryActive ? buildGatedBoardHeads(headEntries, restartingKeys) : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
         applyBoardLabelRetryResult({
@@ -385,14 +358,7 @@ export function useTogetherBoardColumns(options: {
   });
 
   const computerBySessionId = new Map<string, SessionRowComputerInfo>();
-  const failedSpecs = new Set<string>();
-  const deniedSpecs = new Set<string>();
-  for (const [bucketKey, state] of Object.entries(effectiveFailed)) {
-    const colon = bucketKey.indexOf(":");
-    const specKey = colon >= 0 ? bucketKey.slice(colon + 1) : bucketKey;
-    if (state.kind === "denied") deniedSpecs.add(specKey);
-    else failedSpecs.add(specKey);
-  }
+  const { failedSpecs, deniedSpecs } = partitionTogetherBoardFailedSpecs(effectiveFailed);
   if (!enabled) return { columns: null, computerBySessionId, failedSpecs, deniedSpecs };
 
   const onLoadMore = (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => {
@@ -410,17 +376,16 @@ export function useTogetherBoardColumns(options: {
     computerId: ComputerId,
     filters: SessionListFilters,
     query: MultiQuerySlotResult
-  ) => {
-    retryGatedBoardLabelHead({
+  ) =>
+    retryTogetherBoardLabelSpec({
       gateStore,
+      bucketKey,
       computerId,
-      key: bucketKey,
       filters,
       capturedResetKey: resetKey,
-      refetch: () => query.refetch(),
+      query,
       setPagingState,
     });
-  };
   const columns = SESSION_BOARD_COLUMNS.map(column =>
     buildTogetherColumnView({
       column,

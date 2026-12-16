@@ -3,16 +3,14 @@ import { useRef, useState } from "react";
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { SessionLabelApiError } from "../adapters/session-labels-api";
 import { getSessionDisplayTitle } from "../lib/session-display-title";
+import { validateLabelDraft } from "../lib/session-labels-model";
+import { SESSION_LABEL_SWATCHES, type SessionLabelGroupPayload } from "../lib/session-labels-types";
 import {
-  normalizeLabelDraftKey,
-  UNGROUPED_LABEL_GROUP_ID,
-  validateLabelDraft,
-} from "../lib/session-labels-model";
-import {
-  SESSION_LABEL_SWATCHES,
-  type SessionLabelGroupPayload,
-  type SessionLabelPayload,
-} from "../lib/session-labels-types";
+  collectPickerAllLabels,
+  derivePickerSelectionPreview,
+  derivePickerVisibility,
+  formatSingleToggleAnnouncement,
+} from "../lib/session-label-picker-helpers";
 import {
   buildRootLabelsPatchBody,
   prepareBulkPatchRequests,
@@ -94,61 +92,18 @@ export function useSessionLabelPicker({
       ? singleOverride
       : null;
 
-  const allLabels = (() => {
-    const map = new Map<string, SessionLabelPayload>();
-    for (const label of catalog.labels) map.set(label.id, label);
-    for (const target of targets) {
-      for (const attached of target.session_labels ?? []) {
-        if (!map.has(attached.id)) map.set(attached.id, attached);
-      }
-    }
-    return [...map.values()];
-  })();
-
-  const currentTargetIds =
-    !bulk && first
-      ? [
-          activeSingleOverride?.ids ??
-            singleRootQuery.data?.label_ids ??
-            (first.session_labels ?? []).map(label => label.id),
-        ]
-      : targets.map(target => (target.session_labels ?? []).map(label => label.id));
-
-  const previewTargetIdSets = (
-    bulk
-      ? currentTargetIds.map(ids => previewLabelIds(ids, pendingChanges, catalog.groups, allLabels))
-      : currentTargetIds
-  ).map(ids => new Set(ids));
-
-  const memberCount = (labelId: string) => {
-    let count = 0;
-    for (const set of previewTargetIdSets) {
-      if (set.has(labelId)) count++;
-    }
-    return count;
-  };
-  const allSelected = (labelId: string) =>
-    targets.length > 0 && memberCount(labelId) === targets.length;
-  const someSelected = (labelId: string) => {
-    const count = memberCount(labelId);
-    return count > 0 && count < targets.length;
-  };
-
-  const replacedSingleGroups =
-    !bulk || pendingChanges.length === 0
-      ? []
-      : catalog.groups.filter(group => {
-          if (group.mode !== "single") return false;
-          const groupLabels = allLabels.filter(label => label.group_id === group.id);
-          return targets.some((_, index) => {
-            const beforeSet = new Set(currentTargetIds[index]);
-            const afterSet = previewTargetIdSets[index];
-            if (!afterSet) return false;
-            const before = groupLabels.find(label => beforeSet.has(label.id));
-            const after = groupLabels.find(label => afterSet.has(label.id));
-            return Boolean(before && after && before.id !== after.id);
-          });
-        });
+  const allLabels = collectPickerAllLabels(catalog.labels, targets);
+  const { currentTargetIds, memberCount, allSelected, someSelected, replacedSingleGroups } =
+    derivePickerSelectionPreview({
+      bulk,
+      first,
+      targets,
+      activeSingleOverrideIds: activeSingleOverride?.ids,
+      singleRootLabelIds: singleRootQuery.data?.label_ids,
+      pendingChanges,
+      groups: catalog.groups,
+      allLabels,
+    });
 
   const resolveFinalFocus = () => {
     const primary = anchorElement?.();
@@ -247,20 +202,13 @@ export function useSessionLabelPicker({
         revision: result.revision,
         baseUpdatedAt: singleRootQuery.dataUpdatedAt,
       });
-      const last = effectiveEdits.at(-1);
-      if (last) {
-        const singleGroup = effectiveGroups.find(
-          g => g.id === last.label.group_id && g.mode === "single"
-        );
-        const previous = singleGroup
-          ? effectiveLabels.find(
-              l => l.group_id === singleGroup.id && l.id !== last.label.id && beforeSet.has(l.id)
-            )
-          : undefined;
-        const msg =
-          last.add && previous
-            ? `${last.label.name} replaced ${previous.name}.`
-            : `${last.label.name} ${last.add ? "added" : "removed"}.`;
+      const msg = formatSingleToggleAnnouncement(
+        effectiveEdits,
+        effectiveGroups,
+        effectiveLabels,
+        beforeSet
+      );
+      if (msg) {
         setAnnouncement(msg);
         onApplied?.(msg);
       }
@@ -394,40 +342,19 @@ export function useSessionLabelPicker({
     }
   };
 
-  const mixedOwners = targets.some(
-    target =>
-      normalizeComputerId(target.computerId) !== resolvedComputer ||
-      (target.profile_name && target.profile_name !== resolvedProfile)
-  );
-
-  const normalizedQuery = normalizeLabelDraftKey(query);
-  const visibleLabels = allLabels.filter(
-    label =>
-      (!label.archived || memberCount(label.id) > 0) &&
-      normalizeLabelDraftKey(label.name).includes(normalizedQuery)
-  );
-  const canQuickCreate =
-    !bulk &&
-    !catalog.unsupported &&
-    !catalog.forbidden &&
-    !catalog.labels.some(
-      label => !label.archived && normalizeLabelDraftKey(label.name) === normalizedQuery
-    );
-
-  const groupedSections = [
-    ...catalog.groups.map(group => ({
-      id: group.id,
-      name: group.name,
-      mode: group.mode,
-      isGroup: true,
-    })),
-    {
-      id: UNGROUPED_LABEL_GROUP_ID,
-      name: "Ungrouped",
-      mode: "multiple" as const,
-      isGroup: false,
-    },
-  ];
+  const { mixedOwners, visibleLabels, canQuickCreate, groupedSections } = derivePickerVisibility({
+    targets,
+    resolvedComputer,
+    resolvedProfile,
+    bulk,
+    query,
+    allLabels,
+    catalogLabels: catalog.labels,
+    catalogGroups: catalog.groups,
+    unsupported: catalog.unsupported,
+    forbidden: catalog.forbidden,
+    memberCount,
+  });
 
   const beginQuickCreate = () => {
     setDraftError("");

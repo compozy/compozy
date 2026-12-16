@@ -68,54 +68,275 @@ export interface BoardLabelColumnPaneProps {
   onDeniedSourcesChange?: (columnKey: string, deniedSks: readonly string[]) => void;
 }
 
-export function BoardLabelColumnPane({
+function boardLabelColumnFrameClassName(collapsed: boolean, hoverPlan: BoardLabelDropPlan | null) {
+  return cn(
+    SESSIONS_BOARD_COLUMN_FRAME,
+    "transition-colors",
+    collapsed ? "w-11 items-center py-2" : "w-76 min-w-72",
+    hoverPlan &&
+      hoverPlan.kind !== "noop" &&
+      (hoverPlan.kind === "refuse"
+        ? "ring-2 ring-destructive/60"
+        : "ring-2 ring-brand/60 bg-brand-tint/20")
+  );
+}
+
+function formatPartialLoadMessage(
+  failedFirstSources: readonly { name: string }[],
+  failedMoreSources: readonly { name: string }[]
+) {
+  if (failedMoreSources.length > 0 && failedFirstSources.length === 0) {
+    return `Couldn’t load more from ${[...new Set(failedMoreSources.map(s => s.name))].join(", ")}.`;
+  }
+  const names = [
+    ...new Set([...failedFirstSources.map(s => s.name), ...failedMoreSources.map(s => s.name)]),
+  ];
+  return `Couldn’t load ${names.join(", ")}.`;
+}
+
+function BoardLabelColumnHeader({
   column,
-  columns,
   collapsed,
+  totalCount,
   onToggleFold,
-  scope,
-  profileId: _profileId,
-  computerId,
-  sourceCatalog,
-  activeSources,
-  labelView,
-  labelSources,
-  baseFilters,
-  matchedWorkspaceIdsByComputer,
-  headStatusBySource,
-  boardSort = "last_activity",
-  together = false,
-  currentSessionId,
-  workspaceNameOf,
-  onOpen,
-  actions,
-  pendingCardId,
-  readOnly,
+}: {
+  column: SessionBoardLabelColumnIdentity;
+  collapsed: boolean;
+  totalCount: number | undefined;
+  onToggleFold: () => void;
+}) {
+  const bucketSuffix = column.bucketId ?? "none";
+  return (
+    <header className={cn(SESSIONS_BOARD_COLUMN_HEADER, collapsed && "flex-col px-1")}>
+      <Button
+        type="button"
+        size="icon-xs"
+        variant="quiet"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? `Expand ${column.label}` : `Collapse ${column.label}`}
+        onClick={onToggleFold}
+      >
+        {collapsed ? (
+          <ChevronRight aria-hidden="true" className="size-3.5" />
+        ) : (
+          <ChevronDown aria-hidden="true" className="size-3.5" />
+        )}
+      </Button>
+      {!collapsed ? (
+        <>
+          {column.color ? <Pill.Dot color={column.color} /> : null}
+          <h3
+            tabIndex={-1}
+            data-testid={`board-label-column-heading-${bucketSuffix}`}
+            className={cn(
+              SESSIONS_BOARD_COLUMN_TITLE,
+              "min-w-0 truncate rounded-xs outline-none focus-visible:shadow-focus-ring"
+            )}
+          >
+            {column.label}
+          </h3>
+          {column.archived ? <span className="text-micro text-subtle">Archived</span> : null}
+          {totalCount !== undefined ? (
+            <span
+              className={cn(SESSIONS_BOARD_COLUMN_COUNT, "ml-auto shrink-0")}
+              data-testid={`board-label-column-count-${bucketSuffix}`}
+            >
+              {totalCount}
+            </span>
+          ) : null}
+        </>
+      ) : totalCount !== undefined ? (
+        <span
+          className="text-micro tabular-nums text-subtle"
+          data-testid={`board-label-column-count-${bucketSuffix}`}
+        >
+          {totalCount}
+        </span>
+      ) : null}
+    </header>
+  );
+}
+
+function BoardLabelColumnDropHint({
+  column,
   hoverPlan,
-  onDragOverColumn,
-  onDragLeaveColumn,
-  onDropOnColumn,
-  onDragStartCard,
-  onDragEndCard,
-  planMoveForCard,
-  onMoveCard,
-  onDeniedSourcesChange,
-}: BoardLabelColumnPaneProps) {
+}: {
+  column: SessionBoardLabelColumnIdentity;
+  hoverPlan: BoardLabelDropPlan | null;
+}) {
+  if (!hoverPlan || hoverPlan.kind === "noop") return null;
+  return (
+    <div
+      role="status"
+      data-testid={`board-label-drop-hint-${column.bucketId ?? "none"}`}
+      className={cn(
+        "mx-2 mb-1.5 rounded-sm px-2 py-1 text-micro",
+        hoverPlan.kind === "refuse"
+          ? "bg-destructive-tint text-destructive"
+          : "bg-brand-tint/30 text-brand-strong"
+      )}
+    >
+      {hoverPlan.kind === "refuse" ? hoverPlan.reason : hoverPlan.preview}
+    </div>
+  );
+}
+
+type BoardLabelPaneData = ReturnType<typeof useBoardLabelColumnPaneData>;
+
+function BoardLabelColumnCardsSection({
+  props,
+  pane,
+}: {
+  props: BoardLabelColumnPaneProps;
+  pane: BoardLabelPaneData;
+}) {
+  const { column, columns, computerId, profileId, labelSources } = props;
+  const bucketSuffix = column.bucketId ?? "none";
+  if (pane.isLoading && pane.roots.length === 0) {
+    return (
+      <div className="flex items-center gap-2 px-2 py-4 text-eyebrow text-subtle">
+        <Spinner className="size-3.5" />
+        Loading…
+      </div>
+    );
+  }
+  if (pane.isError && pane.roots.length === 0) {
+    return (
+      <div
+        role="alert"
+        data-testid={`board-label-column-error-${bucketSuffix}`}
+        className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle"
+      >
+        {pane.deniedSources.length > 0 ? (
+          <span data-testid={`board-label-column-denied-${bucketSuffix}`}>
+            Access denied for {[...new Set(pane.deniedSources.map(s => s.name))].join(", ")}.
+          </span>
+        ) : null}
+        {pane.failedFirstSources.length > 0 || pane.failedMoreSources.length > 0 ? (
+          <span>Couldn’t load {column.label}.</span>
+        ) : null}
+        {pane.canRetry ? (
+          <Button size="xs" variant="secondary" onClick={pane.retryFailed}>
+            Retry
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+  if (pane.roots.length === 0) {
+    return (
+      <p className="px-2 py-6 text-center text-eyebrow text-subtle">
+        {column.archived ? "No sessions." : `Drop a session here for ${column.label}.`}
+      </p>
+    );
+  }
+  return (
+    <>
+      {pane.roots.map(root => {
+        const cardComputer = sessionComputerOf(root, computerId);
+        const rootKey = sessionRowKey({ computerId: cardComputer, sessionId: root.id });
+        const cardCatalog = labelSources.bySourceKey.get(
+          sourceCatalogKey(cardComputer, root.profile_name || profileId)
+        );
+        const cardReadOnly =
+          props.readOnly || cardCatalog?.status === "offline" || cardCatalog?.canManage === false;
+        return (
+          <SessionBoardLabelCard
+            key={rootKey}
+            root={root as SessionBoardPayload}
+            descendants={pane.childrenByRoot.get(rootKey) ?? []}
+            computerId={cardComputer}
+            workspaceName={props.workspaceNameOf(root as SessionBoardPayload)}
+            currentSessionId={props.currentSessionId}
+            pending={props.pendingCardId === root.id}
+            readOnly={cardReadOnly}
+            columns={columns}
+            planMoveToColumn={target => props.planMoveForCard(root, target)}
+            onMoveToColumn={target => props.onMoveCard(root, target)}
+            onDragStartCard={() => props.onDragStartCard(root)}
+            onDragEndCard={props.onDragEndCard}
+            onOpen={props.onOpen}
+            actions={props.actions}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+function BoardLabelColumnFooterNotices({
+  bucketSuffix,
+  pane,
+}: {
+  bucketSuffix: string;
+  pane: BoardLabelPaneData;
+}) {
+  const hasRoots = pane.roots.length > 0;
+  const hasPartialFailure = pane.failedFirstSources.length > 0 || pane.failedMoreSources.length > 0;
+  return (
+    <>
+      {hasRoots && pane.deniedSources.length > 0 ? (
+        <div
+          role="status"
+          data-testid={`board-label-column-denied-${bucketSuffix}`}
+          className="rounded-md border border-line bg-canvas px-2.5 py-2 text-eyebrow text-subtle"
+        >
+          Access denied for {[...new Set(pane.deniedSources.map(s => s.name))].join(", ")}.
+        </div>
+      ) : null}
+
+      {hasRoots && hasPartialFailure ? (
+        <div
+          role="alert"
+          data-testid={`board-label-column-partial-error-${bucketSuffix}`}
+          className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle"
+        >
+          <span>{formatPartialLoadMessage(pane.failedFirstSources, pane.failedMoreSources)}</span>
+          {pane.canRetry ? (
+            <Button size="xs" variant="secondary" onClick={pane.retryFailed}>
+              Retry
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {pane.nextTarget !== null ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={pane.isFetchingNextPage}
+          onClick={pane.fetchNextPage}
+        >
+          {pane.isFetchingNextPage ? "Loading…" : "Load more"}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+export function BoardLabelColumnPane(props: BoardLabelColumnPaneProps) {
   const {
-    roots,
-    childrenByRoot,
-    totalCount,
-    isLoading,
-    isError,
-    canRetry,
-    deniedSources,
-    failedFirstSources,
-    failedMoreSources,
-    isFetchingNextPage,
-    nextTarget,
-    retryFailed,
-    fetchNextPage,
-  } = useBoardLabelColumnPaneData({
+    column,
+    collapsed,
+    onToggleFold,
+    scope,
+    sourceCatalog,
+    activeSources,
+    labelView,
+    labelSources,
+    baseFilters,
+    matchedWorkspaceIdsByComputer,
+    headStatusBySource,
+    boardSort = "last_activity",
+    together = false,
+    hoverPlan,
+    onDragOverColumn,
+    onDragLeaveColumn,
+    onDropOnColumn,
+    onDeniedSourcesChange,
+  } = props;
+  const pane = useBoardLabelColumnPaneData({
     column,
     collapsed,
     scope,
@@ -134,8 +355,9 @@ export function BoardLabelColumnPane({
   useLayoutEffect(() => {
     onDeniedSourcesChangeRef.current = onDeniedSourcesChange;
   });
-  const deniedSksKey = JSON.stringify([...new Set(deniedSources.map(src => src.sk))].sort());
+  const deniedSksKey = JSON.stringify([...new Set(pane.deniedSources.map(src => src.sk))].sort());
   useLayoutEffect(() => {
+    // react-doctor-disable-next-line react-doctor/no-prop-callback-in-effect -- syncs deduplicated per-column denied source keys to board drop-guard on change and unmount
     onDeniedSourcesChangeRef.current?.(column.key, JSON.parse(deniedSksKey) as string[]);
   }, [column.key, deniedSksKey]);
   useLayoutEffect(
@@ -145,9 +367,11 @@ export function BoardLabelColumnPane({
     [column.key]
   );
 
+  const bucketSuffix = column.bucketId ?? "none";
+
   return (
     <section
-      data-testid={`board-label-column-${column.bucketId ?? "none"}`}
+      data-testid={`board-label-column-${bucketSuffix}`}
       data-archived={column.archived ? "true" : undefined}
       onDragOver={event => {
         if (!hoverPlan || hoverPlan.kind !== "refuse") event.preventDefault();
@@ -158,187 +382,21 @@ export function BoardLabelColumnPane({
         event.preventDefault();
         onDropOnColumn();
       }}
-      className={cn(
-        SESSIONS_BOARD_COLUMN_FRAME,
-        "transition-colors",
-        collapsed ? "w-11 items-center py-2" : "w-76 min-w-72",
-        hoverPlan &&
-          hoverPlan.kind !== "noop" &&
-          (hoverPlan.kind === "refuse"
-            ? "ring-2 ring-destructive/60"
-            : "ring-2 ring-brand/60 bg-brand-tint/20")
-      )}
+      className={boardLabelColumnFrameClassName(collapsed, hoverPlan)}
     >
-      <header className={cn(SESSIONS_BOARD_COLUMN_HEADER, collapsed && "flex-col px-1")}>
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="quiet"
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? `Expand ${column.label}` : `Collapse ${column.label}`}
-          onClick={onToggleFold}
-        >
-          {collapsed ? (
-            <ChevronRight aria-hidden="true" className="size-3.5" />
-          ) : (
-            <ChevronDown aria-hidden="true" className="size-3.5" />
-          )}
-        </Button>
-        {!collapsed ? (
-          <>
-            {column.color ? <Pill.Dot color={column.color} /> : null}
-            <h3
-              tabIndex={-1}
-              data-testid={`board-label-column-heading-${column.bucketId ?? "none"}`}
-              className={cn(
-                SESSIONS_BOARD_COLUMN_TITLE,
-                "min-w-0 truncate rounded-xs outline-none focus-visible:shadow-focus-ring"
-              )}
-            >
-              {column.label}
-            </h3>
-            {column.archived ? <span className="text-micro text-subtle">Archived</span> : null}
-            {totalCount !== undefined ? (
-              <span
-                className={cn(SESSIONS_BOARD_COLUMN_COUNT, "ml-auto shrink-0")}
-                data-testid={`board-label-column-count-${column.bucketId ?? "none"}`}
-              >
-                {totalCount}
-              </span>
-            ) : null}
-          </>
-        ) : totalCount !== undefined ? (
-          <span
-            className="text-micro tabular-nums text-subtle"
-            data-testid={`board-label-column-count-${column.bucketId ?? "none"}`}
-          >
-            {totalCount}
-          </span>
-        ) : null}
-      </header>
+      <BoardLabelColumnHeader
+        collapsed={collapsed}
+        column={column}
+        onToggleFold={onToggleFold}
+        totalCount={pane.totalCount}
+      />
 
-      {!collapsed && hoverPlan && hoverPlan.kind !== "noop" ? (
-        <div
-          role="status"
-          data-testid={`board-label-drop-hint-${column.bucketId ?? "none"}`}
-          className={cn(
-            "mx-2 mb-1.5 rounded-sm px-2 py-1 text-micro",
-            hoverPlan.kind === "refuse"
-              ? "bg-destructive-tint text-destructive"
-              : "bg-brand-tint/30 text-brand-strong"
-          )}
-        >
-          {hoverPlan.kind === "refuse" ? hoverPlan.reason : hoverPlan.preview}
-        </div>
-      ) : null}
+      {!collapsed ? <BoardLabelColumnDropHint column={column} hoverPlan={hoverPlan} /> : null}
 
       {!collapsed ? (
         <div className={SESSIONS_BOARD_COLUMN_BODY}>
-          {isLoading && roots.length === 0 ? (
-            <div className="flex items-center gap-2 px-2 py-4 text-eyebrow text-subtle">
-              <Spinner className="size-3.5" />
-              Loading…
-            </div>
-          ) : isError && roots.length === 0 ? (
-            <div
-              role="alert"
-              data-testid={`board-label-column-error-${column.bucketId ?? "none"}`}
-              className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle"
-            >
-              {deniedSources.length > 0 ? (
-                <span data-testid={`board-label-column-denied-${column.bucketId ?? "none"}`}>
-                  Access denied for {[...new Set(deniedSources.map(s => s.name))].join(", ")}.
-                </span>
-              ) : null}
-              {failedFirstSources.length > 0 || failedMoreSources.length > 0 ? (
-                <span>Couldn’t load {column.label}.</span>
-              ) : null}
-              {canRetry ? (
-                <Button size="xs" variant="secondary" onClick={retryFailed}>
-                  Retry
-                </Button>
-              ) : null}
-            </div>
-          ) : roots.length === 0 ? (
-            <p className="px-2 py-6 text-center text-eyebrow text-subtle">
-              {column.archived ? "No sessions." : `Drop a session here for ${column.label}.`}
-            </p>
-          ) : (
-            roots.map(root => {
-              const cardComputer = sessionComputerOf(root, computerId);
-              const rootKey = sessionRowKey({ computerId: cardComputer, sessionId: root.id });
-              const cardCatalog = labelSources.bySourceKey.get(
-                sourceCatalogKey(cardComputer, root.profile_name || _profileId)
-              );
-              const cardReadOnly =
-                readOnly || cardCatalog?.status === "offline" || cardCatalog?.canManage === false;
-              return (
-                <SessionBoardLabelCard
-                  key={rootKey}
-                  root={root as SessionBoardPayload}
-                  descendants={childrenByRoot.get(rootKey) ?? []}
-                  computerId={cardComputer}
-                  workspaceName={workspaceNameOf(root as SessionBoardPayload)}
-                  currentSessionId={currentSessionId}
-                  pending={pendingCardId === root.id}
-                  readOnly={cardReadOnly}
-                  columns={columns}
-                  planMoveToColumn={target => planMoveForCard(root, target)}
-                  onMoveToColumn={target => onMoveCard(root, target)}
-                  onDragStartCard={() => onDragStartCard(root)}
-                  onDragEndCard={onDragEndCard}
-                  onOpen={onOpen}
-                  actions={actions}
-                />
-              );
-            })
-          )}
-
-          {roots.length > 0 && deniedSources.length > 0 ? (
-            <div
-              role="status"
-              data-testid={`board-label-column-denied-${column.bucketId ?? "none"}`}
-              className="rounded-md border border-line bg-canvas px-2.5 py-2 text-eyebrow text-subtle"
-            >
-              Access denied for {[...new Set(deniedSources.map(s => s.name))].join(", ")}.
-            </div>
-          ) : null}
-
-          {roots.length > 0 && (failedFirstSources.length > 0 || failedMoreSources.length > 0) ? (
-            <div
-              role="alert"
-              data-testid={`board-label-column-partial-error-${column.bucketId ?? "none"}`}
-              className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle"
-            >
-              <span>
-                {failedMoreSources.length > 0 && failedFirstSources.length === 0
-                  ? `Couldn’t load more from ${[...new Set(failedMoreSources.map(s => s.name))].join(", ")}.`
-                  : `Couldn’t load ${[
-                      ...new Set([
-                        ...failedFirstSources.map(s => s.name),
-                        ...failedMoreSources.map(s => s.name),
-                      ]),
-                    ].join(", ")}.`}
-              </span>
-              {canRetry ? (
-                <Button size="xs" variant="secondary" onClick={retryFailed}>
-                  Retry
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-
-          {nextTarget !== null ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={isFetchingNextPage}
-              onClick={fetchNextPage}
-            >
-              {isFetchingNextPage ? "Loading…" : "Load more"}
-            </Button>
-          ) : null}
+          <BoardLabelColumnCardsSection pane={pane} props={props} />
+          <BoardLabelColumnFooterNotices bucketSuffix={bucketSuffix} pane={pane} />
         </div>
       ) : null}
     </section>

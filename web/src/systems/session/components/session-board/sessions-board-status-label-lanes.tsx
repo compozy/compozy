@@ -83,6 +83,86 @@ function sourceDisplayNameMap(labelSources: SessionLabelSourcesModel) {
   return map;
 }
 
+function mergeLaneComputerMap(
+  parentComputerMap: ReadonlyMap<string, SessionRowComputerInfo> | undefined,
+  computerBySessionId: ReadonlyMap<string, SessionRowComputerInfo>
+) {
+  const merged = new Map<string, SessionRowComputerInfo>(parentComputerMap ?? []);
+  for (const [key, info] of computerBySessionId) {
+    merged.set(key, info);
+  }
+  return merged;
+}
+
+function computeStatusLaneShownIds({
+  collapsed,
+  activeColumns,
+  collapsedColumns,
+  mergedComputerMap,
+  writable,
+}: {
+  collapsed: boolean;
+  activeColumns: SessionsBoardColumnsRowProps["columns"];
+  collapsedColumns: SessionsBoardColumnsRowProps["collapsedColumns"];
+  mergedComputerMap: ReadonlyMap<string, SessionRowComputerInfo>;
+  writable: ReadonlySet<ComputerId> | undefined;
+}) {
+  if (collapsed) return [];
+  return activeColumns.flatMap(col =>
+    collapsedColumns[col.id] === true
+      ? []
+      : col.sessions.flatMap(session => {
+          const rowKey = sessionRowKeyFor(session);
+          const cid = sessionComputerOf(session);
+          if (
+            mergedComputerMap.get(rowKey)?.offline ||
+            (cid && isRemoteComputerId(cid) && writable?.has(cid) === false)
+          ) {
+            return [];
+          }
+          return [rowKey];
+        })
+  );
+}
+
+function StatusLabelLaneAlerts({
+  testId,
+  deniedNames,
+  uncountedNames,
+  displayCount,
+}: {
+  testId: string;
+  deniedNames: readonly string[];
+  uncountedNames: readonly string[];
+  displayCount: number | undefined;
+}) {
+  return (
+    <>
+      {deniedNames.length > 0 ? (
+        <Alert
+          className="w-auto px-2.5 py-1.5"
+          data-testid={`${testId}-denied`}
+          role="status"
+          variant="warning"
+        >
+          <Ban aria-hidden="true" />
+          <AlertDescription>
+            Access denied for {deniedNames.join(", ")}. Its sessions are hidden from this lane.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {uncountedNames.length > 0 && displayCount !== undefined && displayCount > 0 ? (
+        <Alert className="w-auto px-2.5 py-1.5" data-testid={`${testId}-uncounted`} role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>
+            Partial counts · Not counted: {uncountedNames.join(", ")}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+    </>
+  );
+}
+
 function SessionsBoardStatusLabelLaneRow({
   lane,
   laneIndex,
@@ -154,31 +234,15 @@ function SessionsBoardStatusLabelLaneRow({
   const partial = (unavailableSpecs.size > 0 || boardPartial) && displayCount !== undefined;
   const ariaLabel = formatBoardStatusLaneAriaLabel(lane, displayCount, partial);
   const testId = `sessions-board-label-lane-${lane.testIdSuffix}`;
-
-  const mergedComputerMap = new Map<string, SessionRowComputerInfo>(parentComputerMap ?? []);
-  for (const [key, info] of computerBySessionId) {
-    mergedComputerMap.set(key, info);
-  }
-
+  const mergedComputerMap = mergeLaneComputerMap(parentComputerMap, computerBySessionId);
   const allLaneSessions = activeColumns.flatMap(col => col.sessions);
-  const shownIds = !collapsed
-    ? activeColumns.flatMap(col =>
-        collapsedColumns[col.id] === true
-          ? []
-          : col.sessions.flatMap(session => {
-              const rowKey = sessionRowKeyFor(session);
-              const cid = sessionComputerOf(session);
-              if (
-                mergedComputerMap.get(rowKey)?.offline ||
-                (cid && isRemoteComputerId(cid) && writable?.has(cid) === false)
-              ) {
-                return [];
-              }
-              return [rowKey];
-            })
-      )
-    : [];
-
+  const shownIds = computeStatusLaneShownIds({
+    collapsed,
+    activeColumns,
+    collapsedColumns,
+    mergedComputerMap,
+    writable,
+  });
   const deniedNames = [...deniedSpecs].map(sk => sourceNames.get(sk) ?? sk);
   const uncountedNames = [...unavailableSpecs].map(sk => sourceNames.get(sk) ?? sk);
 
@@ -228,31 +292,12 @@ function SessionsBoardStatusLabelLaneRow({
 
       {!collapsed ? (
         <>
-          {deniedNames.length > 0 ? (
-            <Alert
-              className="w-auto px-2.5 py-1.5"
-              data-testid={`${testId}-denied`}
-              role="status"
-              variant="warning"
-            >
-              <Ban aria-hidden="true" />
-              <AlertDescription>
-                Access denied for {deniedNames.join(", ")}. Its sessions are hidden from this lane.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          {uncountedNames.length > 0 && displayCount !== undefined && displayCount > 0 ? (
-            <Alert
-              className="w-auto px-2.5 py-1.5"
-              data-testid={`${testId}-uncounted`}
-              role="status"
-            >
-              <TriangleAlert aria-hidden="true" />
-              <AlertDescription>
-                Partial counts · Not counted: {uncountedNames.join(", ")}
-              </AlertDescription>
-            </Alert>
-          ) : null}
+          <StatusLabelLaneAlerts
+            deniedNames={deniedNames}
+            displayCount={displayCount}
+            testId={testId}
+            uncountedNames={uncountedNames}
+          />
           <SessionListComputerContext value={mergedComputerMap}>
             <SessionCatalogMetadataProvider sessions={allLaneSessions}>
               <SessionsBoardColumnsRow

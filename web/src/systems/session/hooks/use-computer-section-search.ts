@@ -91,12 +91,7 @@ function searchProbeFilters(input: {
   };
 }
 
-/**
- * Resolves search visibility and filtered header count for one Separate computer section:
- * - online sections with 0 matches hide (`Opus 6`, `Astra 15`),
- * - offline sections filter cached rows from the unfiltered cache and hide at 0 matches.
- */
-export function useComputerSectionSearch(input: {
+interface ComputerSectionSearchInput {
   source: ComputerSessionsSource;
   scope: DataScope | null;
   localLens?: ProfileScopeParams;
@@ -108,16 +103,13 @@ export function useComputerSectionSearch(input: {
   worktreeId?: string;
   labelView?: SessionLabelViewState;
   labelSources?: LabelSourcesLookup;
-}): { hidden: boolean; headerCount: number | null; source: ComputerSessionsSource } {
-  const contextClient = useContext(QueryClientContext);
-  const denialStore = useUnlabeledCatalogDenialStore(contextClient);
+}
+
+function prepareComputerSectionSearch(input: ComputerSectionSearchInput) {
   const filtering = input.search.trim() !== "";
   const localLens = input.localLens ?? DEFAULT_LOCAL_LENS;
   const hasLabelFilter = Boolean(input.labelView && hasActiveLabelFilters(input.labelView));
-  const probe = searchProbeFilters({
-    ...input,
-    localLens,
-  });
+  const probe = searchProbeFilters({ ...input, localLens });
   const matchState = resolveTogetherWorkspaceMatchState(
     input.source,
     input.scope?.kind === "project"
@@ -131,18 +123,7 @@ export function useComputerSectionSearch(input: {
     !registryDenied &&
     !input.source.workspacesError &&
     matchState === "confirmed_empty";
-  // Preserve `q` and project `workspace_ids` on the probe so recovery never reads wider than the
-  // section view (`#639`), hold both probing and empty suppression while workspaces are pending
-  // (`#647`), and disable the wide `all_profiles` probe whenever a label filter is active (`#669`).
   const { skip_total: _skipTotal, ...scopedProbeFilters } = probe.filters;
-  const source = useDeniedComputerSource(
-    input.source,
-    { ...scopedProbeFilters, limit: 1 },
-    {
-      probeAllowed: !hasLabelFilter && input.scope !== null && matchState === "matched",
-      emptyRemoteMatch: confirmedEmptyRemoteMatch,
-    }
-  );
   const labelPlan =
     hasLabelFilter && input.labelView
       ? buildLabelSectionSearchPlan({
@@ -158,98 +139,177 @@ export function useComputerSectionSearch(input: {
           labelSources: input.labelSources,
         })
       : null;
-
   const isConnectedRemote =
     !input.source.isLocal &&
     "status" in input.source.computer &&
     input.source.computer.status === "connected";
+  return {
+    filtering,
+    hasLabelFilter,
+    probe,
+    matchState,
+    registryDenied,
+    confirmedEmptyRemoteMatch,
+    scopedProbeFilters,
+    labelPlan,
+    isConnectedRemote,
+  };
+}
+
+function deriveSectionSearchQueryGates(params: {
+  input: ComputerSectionSearchInput;
+  prep: ReturnType<typeof prepareComputerSectionSearch>;
+  source: ComputerSessionsSource;
+  contextClient: QueryClient | undefined;
+  denialStore: ReturnType<typeof useUnlabeledCatalogDenialStore>;
+}) {
+  const { input, prep, source, contextClient, denialStore } = params;
   const labelProbeEnabled =
-    hasLabelFilter &&
-    labelPlan !== null &&
+    prep.hasLabelFilter &&
+    prep.labelPlan !== null &&
     contextClient !== undefined &&
     input.scope !== null &&
-    matchState === "matched" &&
-    !confirmedEmptyRemoteMatch &&
-    !registryDenied &&
-    isConnectedRemote &&
+    prep.matchState === "matched" &&
+    !prep.confirmedEmptyRemoteMatch &&
+    !prep.registryDenied &&
+    prep.isConnectedRemote &&
     source.read !== "offline" &&
     Boolean(denialStore?.isDenied(input.source.key)) &&
     Boolean(denialStore?.canProbeRecovery(input.source.key));
 
-  // Per-profile label-filtered recovery probes when a label filter is active (`#669`).
-  useQueries(
-    {
-      queries: labelPlan
-        ? labelPlan.specs.map(spec => ({
-            ...sessionCatalogPageQueryOptions(spec.probeFilters, undefined, input.source.key),
-            enabled: labelProbeEnabled,
-            retry: false as const,
-          }))
-        : [],
-    },
-    contextClient ?? NOOP_QUERY_CLIENT
-  );
-
   const onlineSearchEnabled =
-    !hasLabelFilter &&
-    filtering &&
+    !prep.hasLabelFilter &&
+    prep.filtering &&
     input.shelf !== "pinned" &&
     input.scope !== null &&
     source.read === "ok" &&
-    matchState === "matched" &&
-    !probe.skip &&
+    prep.matchState === "matched" &&
+    !prep.probe.skip &&
     contextClient !== undefined;
-  const searchQuery = useQuery(
-    {
-      ...sessionCatalogFirstPageOptions(probe.filters, source.key),
-      enabled: onlineSearchEnabled,
-    },
-    contextClient ?? NOOP_QUERY_CLIENT
-  );
 
   const labelSearchEnabled =
-    hasLabelFilter &&
-    labelPlan !== null &&
-    filtering &&
+    prep.hasLabelFilter &&
+    prep.labelPlan !== null &&
+    prep.filtering &&
     input.shelf !== "pinned" &&
     input.scope !== null &&
     source.read === "ok" &&
-    matchState === "matched" &&
-    !confirmedEmptyRemoteMatch &&
+    prep.matchState === "matched" &&
+    !prep.confirmedEmptyRemoteMatch &&
     contextClient !== undefined;
-  const labelSearchQueries = useQueries(
-    {
-      queries: labelPlan
-        ? labelPlan.specs.map(spec => ({
-            ...sessionCatalogFirstPageOptions(spec.searchFilters, source.key),
-            enabled: labelSearchEnabled,
-          }))
-        : [],
-    },
-    contextClient ?? NOOP_QUERY_CLIENT
-  );
 
-  const denied =
+  return { labelProbeEnabled, onlineSearchEnabled, labelSearchEnabled };
+}
+
+function isSectionSearchDenied(params: {
+  confirmedEmptyRemoteMatch: boolean;
+  source: ComputerSessionsSource;
+  denialStore: ReturnType<typeof useUnlabeledCatalogDenialStore>;
+  onlineSearchEnabled: boolean;
+  searchQueryError: unknown;
+  searchQueryIsError: boolean;
+}) {
+  const {
+    confirmedEmptyRemoteMatch,
+    source,
+    denialStore,
+    onlineSearchEnabled,
+    searchQueryError,
+    searchQueryIsError,
+  } = params;
+  return (
     !confirmedEmptyRemoteMatch &&
     (source.read === "denied" ||
       Boolean(denialStore?.isDenied(source.key)) ||
-      (onlineSearchEnabled && searchQuery.isError && isDeniedLabelReadError(searchQuery.error)));
-  if (denied) return { hidden: false, headerCount: null, source };
+      (onlineSearchEnabled && searchQueryIsError && isDeniedLabelReadError(searchQueryError)))
+  );
+}
 
-  if (hasLabelFilter && input.labelView && labelPlan) {
+/**
+ * Resolves search visibility and filtered header count for one Separate computer section:
+ * - online sections with 0 matches hide (`Opus 6`, `Astra 15`),
+ * - offline sections filter cached rows from the unfiltered cache and hide at 0 matches.
+ */
+export function useComputerSectionSearch(input: ComputerSectionSearchInput): {
+  hidden: boolean;
+  headerCount: number | null;
+  source: ComputerSessionsSource;
+} {
+  const contextClient = useContext(QueryClientContext);
+  const denialStore = useUnlabeledCatalogDenialStore(contextClient);
+  const prep = prepareComputerSectionSearch(input);
+  // Preserve `q` and project `workspace_ids` on the probe so recovery never reads wider than the
+  // section view (`#639`), hold both probing and empty suppression while workspaces are pending
+  // (`#647`), and disable the wide `all_profiles` probe whenever a label filter is active (`#669`).
+  const source = useDeniedComputerSource(
+    input.source,
+    { ...prep.scopedProbeFilters, limit: 1 },
+    {
+      probeAllowed: !prep.hasLabelFilter && input.scope !== null && prep.matchState === "matched",
+      emptyRemoteMatch: prep.confirmedEmptyRemoteMatch,
+    }
+  );
+  const gates = deriveSectionSearchQueryGates({ input, prep, source, contextClient, denialStore });
+  const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
+  const labelSpecs = prep.labelPlan?.specs ?? [];
+
+  // Per-profile label-filtered recovery probes when a label filter is active (`#669`).
+  useQueries(
+    {
+      queries: labelSpecs.map(spec => ({
+        ...sessionCatalogPageQueryOptions(spec.probeFilters, undefined, input.source.key),
+        enabled: gates.labelProbeEnabled,
+        retry: false as const,
+      })),
+    },
+    queryClient
+  );
+
+  const searchQuery = useQuery(
+    {
+      ...sessionCatalogFirstPageOptions(prep.probe.filters, source.key),
+      enabled: gates.onlineSearchEnabled,
+    },
+    queryClient
+  );
+
+  const labelSearchQueries = useQueries(
+    {
+      queries: labelSpecs.map(spec => ({
+        ...sessionCatalogFirstPageOptions(spec.searchFilters, source.key),
+        enabled: gates.labelSearchEnabled,
+      })),
+    },
+    queryClient
+  );
+
+  if (
+    isSectionSearchDenied({
+      confirmedEmptyRemoteMatch: prep.confirmedEmptyRemoteMatch,
+      source,
+      denialStore,
+      onlineSearchEnabled: gates.onlineSearchEnabled,
+      searchQueryError: searchQuery.error,
+      searchQueryIsError: searchQuery.isError,
+    })
+  ) {
+    return { hidden: false, headerCount: null, source };
+  }
+
+  if (prep.hasLabelFilter && input.labelView && prep.labelPlan) {
     return {
       ...evaluateLabelSectionSearchResult({
         source,
         scope: input.scope,
-        filtering,
-        matchState,
-        confirmedEmptyRemoteMatch,
-        plan: labelPlan,
+        filtering: prep.filtering,
+        matchState: prep.matchState,
+        confirmedEmptyRemoteMatch: prep.confirmedEmptyRemoteMatch,
+        plan: prep.labelPlan,
         queryClient: contextClient,
-        baseSearchFilters: probe.filters,
+        baseSearchFilters: prep.probe.filters,
         labelView: input.labelView,
         labelSources: input.labelSources,
-        pages: labelSearchEnabled
+        pages: gates.labelSearchEnabled
           ? labelSearchQueries.map(q => ({ isError: q.isError, data: q.data }))
           : [],
       }),
@@ -261,11 +321,11 @@ export function useComputerSectionSearch(input: {
     ...computerSectionSearchResult({
       source,
       scope: input.scope,
-      filtering,
-      matchState,
-      probe,
+      filtering: prep.filtering,
+      matchState: prep.matchState,
+      probe: prep.probe,
       contextClient,
-      page: onlineSearchEnabled ? searchQuery.data : undefined,
+      page: gates.onlineSearchEnabled ? searchQuery.data : undefined,
     }),
     source,
   };

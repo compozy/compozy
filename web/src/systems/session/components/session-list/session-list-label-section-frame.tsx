@@ -27,6 +27,260 @@ import { GroupLoadFailure } from "./session-list-group-note";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
 
+type SessionCatalogModel = ReturnType<typeof useSessionCatalog>;
+
+function deriveLabelSectionMetrics({
+  bucket,
+  collapsed,
+  catalog,
+  isOfflineBucket,
+  healthyTotal,
+  partialTotal,
+  failedProfiles,
+  deniedProfiles,
+  unavailableSpecKeys,
+}: {
+  bucket: LabelBucketSpec;
+  collapsed: boolean;
+  catalog: SessionCatalogModel;
+  isOfflineBucket: boolean;
+  healthyTotal?: number;
+  partialTotal: boolean;
+  failedProfiles: readonly MultiProfileLabelSourceFailure[];
+  deniedProfiles: readonly MultiProfileLabelSourceIssue[];
+  unavailableSpecKeys?: ReadonlySet<string>;
+}) {
+  const hasMultiIssues = partialTotal || (unavailableSpecKeys?.size ?? 0) > 0;
+  const singleProfileDenied = Boolean(catalog.denied) && deniedProfiles.length === 0;
+  const countUnavailable = singleProfileDenied || Boolean(catalog.countUnavailable);
+  let displayCount: number | undefined;
+  if (isOfflineBucket || countUnavailable) {
+    displayCount = undefined;
+  } else if (hasMultiIssues) {
+    displayCount = labelBucketEffectiveCount(
+      bucket,
+      unavailableSpecKeys,
+      collapsed ? undefined : healthyTotal
+    );
+  } else if (collapsed) {
+    displayCount = bucket.count;
+  } else if (!catalog.loading && !catalog.failed && catalog.total !== undefined) {
+    displayCount = catalog.total;
+  } else {
+    displayCount = bucket.count;
+  }
+  const ariaLabel = formatLabelBucketAriaLabel(
+    bucket,
+    displayCount,
+    hasMultiIssues && displayCount !== undefined
+  );
+  const uncountedNames = [
+    ...failedProfiles.map(item => item.name),
+    ...deniedProfiles.map(item => item.name),
+  ];
+  return {
+    singleProfileDenied,
+    displayCount,
+    ariaLabel,
+    uncountedNames,
+    hasProfileFailures: failedProfiles.length > 0,
+    hasProfileDenials: deniedProfiles.length > 0,
+  };
+}
+
+function SessionListLabelSectionHeader({
+  bucket,
+  collapsed,
+  ariaLabel,
+  displayCount,
+  testIdPrefix,
+  onToggle,
+}: {
+  bucket: LabelBucketSpec;
+  collapsed: boolean;
+  ariaLabel: string;
+  displayCount: number | undefined;
+  testIdPrefix: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      aria-label={ariaLabel}
+      onClick={onToggle}
+      className={cn(
+        "flex min-h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-eyebrow font-medium text-fg-2",
+        "hover:bg-hover focus-visible:shadow-focus-ring focus-visible:outline-none"
+      )}
+    >
+      {collapsed ? (
+        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+      ) : (
+        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+      )}
+      {bucket.color ? <Pill.Dot color={bucket.color} /> : null}
+      <span className="min-w-0 truncate">{bucket.name}</span>
+      {bucket.archived ? <span className="text-micro text-subtle">Archived</span> : null}
+      {displayCount !== undefined ? (
+        <span
+          data-testid={`${testIdPrefix}-label-section-count-${bucket.testIdSuffix}`}
+          className="ml-auto shrink-0 tabular-nums text-subtle"
+        >
+          {displayCount}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+function SessionListLabelSectionIssueNotes({
+  sectionPrefix,
+  deniedProfiles,
+  failedProfiles,
+  uncountedNames,
+  displayCount,
+  isOfflineBucket,
+  hasProfileFailures,
+  catalog,
+}: {
+  sectionPrefix: string;
+  deniedProfiles: readonly MultiProfileLabelSourceIssue[];
+  failedProfiles: readonly MultiProfileLabelSourceFailure[];
+  uncountedNames: readonly string[];
+  displayCount: number | undefined;
+  isOfflineBucket: boolean;
+  hasProfileFailures: boolean;
+  catalog: SessionCatalogModel;
+}) {
+  return (
+    <>
+      {deniedProfiles.map(item => (
+        <SessionListComputerNote
+          key={`denied:${item.specKey}`}
+          icon={Ban}
+          testId={`${sectionPrefix}-denied`}
+          tone="warning"
+        >
+          Access to sessions in {item.name} was denied. Its rows are hidden from this section.
+        </SessionListComputerNote>
+      ))}
+      {uncountedNames.length > 0 && displayCount !== undefined && displayCount > 0 ? (
+        <SessionListComputerNote icon={TriangleAlert} testId={`${sectionPrefix}-uncounted`}>
+          Partial counts · Not counted: {uncountedNames.join(", ")}
+        </SessionListComputerNote>
+      ) : null}
+      {failedProfiles.map(item => (
+        <ScopedComputerError
+          className="mx-1 mt-1"
+          computerId={item.id}
+          computerName={item.name}
+          key={`failed:${item.specKey}`}
+          onRetry={item.retry}
+        />
+      ))}
+      {!isOfflineBucket ? (
+        <SessionListCatalogNavigation
+          catalog={hasProfileFailures ? { ...catalog, failed: false } : catalog}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function SessionListLabelSectionBody({
+  bucket,
+  sectionPrefix,
+  catalog,
+  props,
+  threads,
+  effectiveReadOnly,
+  isOfflineBucket,
+  singleProfileDenied,
+  hasProfileDenials,
+  hasProfileFailures,
+  failedProfiles,
+  deniedProfiles,
+  uncountedNames,
+  displayCount,
+}: {
+  bucket: LabelBucketSpec;
+  sectionPrefix: string;
+  catalog: SessionCatalogModel;
+  props: SessionListSingleBodyProps;
+  threads: ReturnType<typeof useSessionListContextThreads>["threads"];
+  effectiveReadOnly: boolean;
+  isOfflineBucket: boolean;
+  singleProfileDenied: boolean;
+  hasProfileDenials: boolean;
+  hasProfileFailures: boolean;
+  failedProfiles: readonly MultiProfileLabelSourceFailure[];
+  deniedProfiles: readonly MultiProfileLabelSourceIssue[];
+  uncountedNames: readonly string[];
+  displayCount: number | undefined;
+}) {
+  const { view, testIdPrefix } = props;
+  if (singleProfileDenied) {
+    return (
+      <SessionListComputerNote icon={Ban} testId={`${sectionPrefix}-denied`} tone="warning">
+        Access to sessions in this section was denied.
+      </SessionListComputerNote>
+    );
+  }
+  if (catalog.loading && catalog.sessions.length === 0) {
+    return <SessionListSkeleton />;
+  }
+  if (catalog.failed && catalog.sessions.length === 0 && !hasProfileDenials) {
+    const onRetry = hasProfileFailures
+      ? () => {
+          for (const item of failedProfiles) item.retry();
+        }
+      : catalog.retry;
+    return (
+      <GroupLoadFailure
+        retryTestId={`${testIdPrefix}-label-section-retry-${bucket.testIdSuffix}`}
+        onRetry={onRetry}
+      />
+    );
+  }
+  const ownerOf = view.aggregate ? view.ownerOf : undefined;
+  const rowSelection = props.selection ?? props.bulk?.rowSelection;
+  return (
+    <>
+      {threads.length > 0 || (!hasProfileDenials && !hasProfileFailures) ? (
+        <SessionListBadgeContext value={view.badgeOf}>
+          <SessionListThreadList
+            threads={threads}
+            collapsedThreads={props.collapsedThreads}
+            subagentThreads={props.subagentThreads}
+            currentSessionId={props.currentSessionId}
+            ownerOf={ownerOf}
+            onThreadBranchChange={props.onThreadBranchChange}
+            onSelectSession={session => {
+              if (!catalog.placeholder) props.onSelectSession(session);
+            }}
+            selection={effectiveReadOnly ? undefined : rowSelection}
+            readOnly={effectiveReadOnly}
+            sessionActions={props.sessionActions}
+            testIdPrefix={testIdPrefix}
+            emptyMessage={null}
+          />
+        </SessionListBadgeContext>
+      ) : null}
+      <SessionListLabelSectionIssueNotes
+        catalog={catalog}
+        deniedProfiles={deniedProfiles}
+        displayCount={displayCount}
+        failedProfiles={failedProfiles}
+        hasProfileFailures={hasProfileFailures}
+        isOfflineBucket={isOfflineBucket}
+        sectionPrefix={sectionPrefix}
+        uncountedNames={uncountedNames}
+      />
+    </>
+  );
+}
+
 export function SessionListLabelSectionFrame({
   bucket,
   foldKey,
@@ -43,7 +297,7 @@ export function SessionListLabelSectionFrame({
   bucket: LabelBucketSpec;
   foldKey: string;
   collapsed: boolean;
-  catalog: ReturnType<typeof useSessionCatalog>;
+  catalog: SessionCatalogModel;
   props: SessionListSingleBodyProps;
   offline?: boolean;
   healthyTotal?: number;
@@ -61,145 +315,48 @@ export function SessionListLabelSectionFrame({
     filtering: view.filtering,
   });
 
-  const ownerOf = view.aggregate ? view.ownerOf : undefined;
-  const rowSelection = props.selection ?? props.bulk?.rowSelection;
-  const hasMultiIssues = partialTotal || (unavailableSpecKeys?.size ?? 0) > 0;
-  const singleProfileDenied = Boolean(catalog.denied) && deniedProfiles.length === 0;
-  const countUnavailable = singleProfileDenied || Boolean(catalog.countUnavailable);
-  const displayCount =
-    isOfflineBucket || countUnavailable
-      ? undefined
-      : hasMultiIssues
-        ? labelBucketEffectiveCount(
-            bucket,
-            unavailableSpecKeys,
-            collapsed ? undefined : healthyTotal
-          )
-        : collapsed
-          ? bucket.count
-          : !catalog.loading && !catalog.failed && catalog.total !== undefined
-            ? catalog.total
-            : bucket.count;
-  const ariaLabel = formatLabelBucketAriaLabel(
+  const metrics = deriveLabelSectionMetrics({
     bucket,
-    displayCount,
-    hasMultiIssues && displayCount !== undefined
-  );
+    collapsed,
+    catalog,
+    isOfflineBucket,
+    healthyTotal,
+    partialTotal,
+    failedProfiles,
+    deniedProfiles,
+    unavailableSpecKeys,
+  });
   const sectionPrefix = `${testIdPrefix}-label-section-${bucket.testIdSuffix}`;
-  const uncountedNames = [
-    ...failedProfiles.map(item => item.name),
-    ...deniedProfiles.map(item => item.name),
-  ];
-  const hasProfileFailures = failedProfiles.length > 0;
-  const hasProfileDenials = deniedProfiles.length > 0;
 
   return (
     <section className="flex flex-col gap-0.5" data-testid={sectionPrefix}>
-      <button
-        type="button"
-        aria-expanded={!collapsed}
-        aria-label={ariaLabel}
-        onClick={() => view.toggleLabelFold?.(foldKey, false)}
-        className={cn(
-          "flex min-h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-eyebrow font-medium text-fg-2",
-          "hover:bg-hover focus-visible:shadow-focus-ring focus-visible:outline-none"
-        )}
-      >
-        {collapsed ? (
-          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        ) : (
-          <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        )}
-        {bucket.color ? <Pill.Dot color={bucket.color} /> : null}
-        <span className="min-w-0 truncate">{bucket.name}</span>
-        {bucket.archived ? <span className="text-micro text-subtle">Archived</span> : null}
-        {displayCount !== undefined ? (
-          <span
-            data-testid={`${testIdPrefix}-label-section-count-${bucket.testIdSuffix}`}
-            className="ml-auto shrink-0 tabular-nums text-subtle"
-          >
-            {displayCount}
-          </span>
-        ) : null}
-      </button>
+      <SessionListLabelSectionHeader
+        ariaLabel={metrics.ariaLabel}
+        bucket={bucket}
+        collapsed={collapsed}
+        displayCount={metrics.displayCount}
+        onToggle={() => view.toggleLabelFold?.(foldKey, false)}
+        testIdPrefix={testIdPrefix}
+      />
 
       {!collapsed ? (
         <div className="flex flex-col gap-0.5 pl-1">
-          {singleProfileDenied ? (
-            <SessionListComputerNote icon={Ban} testId={`${sectionPrefix}-denied`} tone="warning">
-              Access to sessions in this section was denied.
-            </SessionListComputerNote>
-          ) : catalog.loading && catalog.sessions.length === 0 ? (
-            <SessionListSkeleton />
-          ) : catalog.failed &&
-            catalog.sessions.length === 0 &&
-            !hasProfileDenials &&
-            !hasProfileFailures ? (
-            <GroupLoadFailure
-              retryTestId={`${testIdPrefix}-label-section-retry-${bucket.testIdSuffix}`}
-              onRetry={catalog.retry}
-            />
-          ) : catalog.failed && catalog.sessions.length === 0 && !hasProfileDenials ? (
-            <GroupLoadFailure
-              retryTestId={`${testIdPrefix}-label-section-retry-${bucket.testIdSuffix}`}
-              onRetry={() => {
-                for (const item of failedProfiles) item.retry();
-              }}
-            />
-          ) : (
-            <>
-              {threads.length > 0 || (!hasProfileDenials && !hasProfileFailures) ? (
-                <SessionListBadgeContext value={view.badgeOf}>
-                  <SessionListThreadList
-                    threads={threads}
-                    collapsedThreads={props.collapsedThreads}
-                    subagentThreads={props.subagentThreads}
-                    currentSessionId={props.currentSessionId}
-                    ownerOf={ownerOf}
-                    onThreadBranchChange={props.onThreadBranchChange}
-                    onSelectSession={session => {
-                      if (!catalog.placeholder) props.onSelectSession(session);
-                    }}
-                    selection={effectiveReadOnly ? undefined : rowSelection}
-                    readOnly={effectiveReadOnly}
-                    sessionActions={props.sessionActions}
-                    testIdPrefix={testIdPrefix}
-                    emptyMessage={null}
-                  />
-                </SessionListBadgeContext>
-              ) : null}
-              {deniedProfiles.map(item => (
-                <SessionListComputerNote
-                  key={`denied:${item.specKey}`}
-                  icon={Ban}
-                  testId={`${sectionPrefix}-denied`}
-                  tone="warning"
-                >
-                  Access to sessions in {item.name} was denied. Its rows are hidden from this
-                  section.
-                </SessionListComputerNote>
-              ))}
-              {uncountedNames.length > 0 && displayCount !== undefined && displayCount > 0 ? (
-                <SessionListComputerNote icon={TriangleAlert} testId={`${sectionPrefix}-uncounted`}>
-                  Partial counts · Not counted: {uncountedNames.join(", ")}
-                </SessionListComputerNote>
-              ) : null}
-              {failedProfiles.map(item => (
-                <ScopedComputerError
-                  className="mx-1 mt-1"
-                  computerId={item.id}
-                  computerName={item.name}
-                  key={`failed:${item.specKey}`}
-                  onRetry={item.retry}
-                />
-              ))}
-              {!isOfflineBucket ? (
-                <SessionListCatalogNavigation
-                  catalog={hasProfileFailures ? { ...catalog, failed: false } : catalog}
-                />
-              ) : null}
-            </>
-          )}
+          <SessionListLabelSectionBody
+            bucket={bucket}
+            catalog={catalog}
+            deniedProfiles={deniedProfiles}
+            displayCount={metrics.displayCount}
+            effectiveReadOnly={effectiveReadOnly}
+            failedProfiles={failedProfiles}
+            hasProfileDenials={metrics.hasProfileDenials}
+            hasProfileFailures={metrics.hasProfileFailures}
+            isOfflineBucket={isOfflineBucket}
+            props={props}
+            sectionPrefix={sectionPrefix}
+            singleProfileDenied={metrics.singleProfileDenied}
+            threads={threads}
+            uncountedNames={metrics.uncountedNames}
+          />
         </div>
       ) : null}
     </section>

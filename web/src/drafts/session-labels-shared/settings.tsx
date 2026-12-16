@@ -107,6 +107,166 @@ function Navigation() {
   );
 }
 
+function nextOwnerForProfile(
+  remote: boolean,
+  value: string
+): ReturnType<typeof useLabels>["s"]["owner"] {
+  if (value === "personal") return remote ? "omarchy-personal" : "local-personal";
+  return remote ? "omarchy" : "local";
+}
+
+function CatalogOwnerBar({
+  manager: m,
+  remote,
+  personal,
+  showCreateActions,
+  onOwnerChange,
+}: {
+  manager: ReturnType<typeof useCatalog>;
+  remote: boolean;
+  personal: boolean;
+  showCreateActions: boolean;
+  onOwnerChange: (owner: ReturnType<typeof useLabels>["s"]["owner"]) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <NativeSelect
+        aria-label="Computer"
+        value={remote ? "omarchy" : "local"}
+        disabled={m.saving}
+        onChange={e => onOwnerChange(e.target.value === "local" ? "local" : "omarchy")}
+      >
+        <option value="local">This computer</option>
+        <option value="omarchy">omarchy</option>
+      </NativeSelect>
+      <NativeSelect
+        aria-label="Profile"
+        value={personal ? "personal" : "default"}
+        disabled={m.saving}
+        onChange={e => onOwnerChange(nextOwnerForProfile(remote, e.target.value))}
+      >
+        <option value="default">default</option>
+        <option value="personal">personal</option>
+      </NativeSelect>
+      <HelpTip label="Where labels are available" side="bottom">
+        Labels are shared across projects in this profile. Each computer has its own labels.
+      </HelpTip>
+      {showCreateActions && (
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="outline"
+            disabled={m.stale || m.saving}
+            onClick={() => m.edit({ kind: "group", value: { id: "", name: "", mode: "Single" } })}
+          >
+            <Layers />
+            New group
+          </Button>
+          <Button disabled={m.stale || m.saving} onClick={() => m.create()}>
+            <Plus />
+            New label
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CatalogLoadedContent({
+  manager: m,
+  count,
+  empty,
+  folded,
+  onToggleFold,
+}: {
+  manager: ReturnType<typeof useCatalog>;
+  count: number;
+  empty: boolean;
+  folded: string[];
+  onToggleFold: (id: string) => void;
+}) {
+  const foldedSet = new Set(folded);
+  const emptyTitle = m.query
+    ? "No matching labels"
+    : m.archived
+      ? "No archived labels"
+      : "No labels yet";
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <ToggleGroup
+          aria-label="Show labels"
+          value={[m.archived ? "archived" : "active"]}
+          multiple={false}
+          onValueChange={v => {
+            if (!v.length) return;
+            m.setArchived(v[0] === "archived");
+            m.setQuery("");
+            m.setError("");
+          }}
+        >
+          <ToggleGroupItem value="active">Active</ToggleGroupItem>
+          <ToggleGroupItem value="archived">Archived</ToggleGroupItem>
+        </ToggleGroup>
+        <SearchInput
+          id="catalog-search"
+          aria-label="Search labels"
+          value={m.query}
+          onChange={m.setQuery}
+          placeholder="Search labels…"
+          containerClassName="w-full min-w-0 sm:w-56"
+        />
+      </div>
+      {count >= 100 && !m.archived && (
+        <div className="flex flex-col gap-2 text-small-body text-muted-foreground">
+          <Progress aria-label="100 active labels" value={count} />
+          100 of 100 active labels. Archive a label to add another.
+        </div>
+      )}
+      {m.stale && (
+        <div role="alert" className="flex items-center gap-3 text-small-body">
+          Labels changed in another window. Reload before editing.
+          <Button variant="outline" size="sm" onClick={m.reload}>
+            Reload
+          </Button>
+        </div>
+      )}
+      {m.error && !m.draft && (
+        <p role="alert" className="text-small-body text-destructive">
+          {m.error}
+        </p>
+      )}
+      {empty ? (
+        <Empty
+          fill={false}
+          icon={m.archived ? Archive : Tag}
+          title={emptyTitle}
+          action={
+            m.query ? (
+              <Button size="sm" variant="outline" onClick={() => m.setQuery("")}>
+                Clear search
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className={cn("flex flex-col gap-4", m.readonly && "opacity-80")}>
+          {groupsOf(m.book).map((g, i) => (
+            <CatalogSection
+              key={g.id}
+              manager={m}
+              group={g}
+              index={i}
+              collapsed={foldedSet.has(g.id)}
+              onFold={() => onToggleFold(g.id)}
+            />
+          ))}
+        </div>
+      )}
+      <CatalogEditor manager={m} />
+    </>
+  );
+}
+
 function Catalog() {
   const { s, patch } = useLabels();
   const m = useCatalog();
@@ -117,59 +277,13 @@ function Catalog() {
   const personal = s.owner.endsWith("personal");
   return (
     <SettingsPageFrame slug="labels" width="form">
-      <div className="flex flex-wrap items-center gap-2">
-        <NativeSelect
-          aria-label="Computer"
-          value={remote ? "omarchy" : "local"}
-          disabled={m.saving}
-          onChange={e =>
-            patch({ owner: e.target.value === "local" ? "local" : "omarchy", notice: undefined })
-          }
-        >
-          <option value="local">This computer</option>
-          <option value="omarchy">omarchy</option>
-        </NativeSelect>
-        <NativeSelect
-          aria-label="Profile"
-          value={personal ? "personal" : "default"}
-          disabled={m.saving}
-          onChange={e =>
-            patch({
-              owner:
-                e.target.value === "personal"
-                  ? remote
-                    ? "omarchy-personal"
-                    : "local-personal"
-                  : remote
-                    ? "omarchy"
-                    : "local",
-              notice: undefined,
-            })
-          }
-        >
-          <option value="default">default</option>
-          <option value="personal">personal</option>
-        </NativeSelect>
-        <HelpTip label="Where labels are available" side="bottom">
-          Labels are shared across projects in this profile. Each computer has its own labels.
-        </HelpTip>
-        {!m.readonly && !s.failed && !s.loading && (
-          <div className="ml-auto flex items-center gap-2">
-            <Button
-              variant="outline"
-              disabled={m.stale || m.saving}
-              onClick={() => m.edit({ kind: "group", value: { id: "", name: "", mode: "Single" } })}
-            >
-              <Layers />
-              New group
-            </Button>
-            <Button disabled={m.stale || m.saving} onClick={() => m.create()}>
-              <Plus />
-              New label
-            </Button>
-          </div>
-        )}
-      </div>
+      <CatalogOwnerBar
+        manager={m}
+        remote={remote}
+        personal={personal}
+        showCreateActions={!m.readonly && !s.failed && !s.loading}
+        onOwnerChange={owner => patch({ owner, notice: undefined })}
+      />
       {s.loading ? (
         <div aria-busy="true" className="grid gap-4">
           <SettingsGroupSkeleton
@@ -200,85 +314,13 @@ function Catalog() {
           }
         />
       ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <ToggleGroup
-              aria-label="Show labels"
-              value={[m.archived ? "archived" : "active"]}
-              multiple={false}
-              onValueChange={v => {
-                if (v.length) {
-                  m.setArchived(v[0] === "archived");
-                  m.setQuery("");
-                  m.setError("");
-                }
-              }}
-            >
-              <ToggleGroupItem value="active">Active</ToggleGroupItem>
-              <ToggleGroupItem value="archived">Archived</ToggleGroupItem>
-            </ToggleGroup>
-            <SearchInput
-              id="catalog-search"
-              aria-label="Search labels"
-              value={m.query}
-              onChange={m.setQuery}
-              placeholder="Search labels…"
-              containerClassName="w-full min-w-0 sm:w-56"
-            />
-          </div>
-          {count >= 100 && !m.archived && (
-            <div className="flex flex-col gap-2 text-small-body text-muted-foreground">
-              <Progress aria-label="100 active labels" value={count} />
-              100 of 100 active labels. Archive a label to add another.
-            </div>
-          )}
-          {m.stale && (
-            <div role="alert" className="flex items-center gap-3 text-small-body">
-              Labels changed in another window. Reload before editing.
-              <Button variant="outline" size="sm" onClick={m.reload}>
-                Reload
-              </Button>
-            </div>
-          )}
-          {m.error && !m.draft && (
-            <p role="alert" className="text-small-body text-destructive">
-              {m.error}
-            </p>
-          )}
-          {empty ? (
-            <Empty
-              fill={false}
-              icon={m.archived ? Archive : Tag}
-              title={
-                m.query ? "No matching labels" : m.archived ? "No archived labels" : "No labels yet"
-              }
-              action={
-                m.query ? (
-                  <Button size="sm" variant="outline" onClick={() => m.setQuery("")}>
-                    Clear search
-                  </Button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <div className={cn("flex flex-col gap-4", m.readonly && "opacity-80")}>
-              {(() => {
-                const foldedSet = new Set(folded);
-                return groupsOf(m.book).map((g, i) => (
-                  <CatalogSection
-                    key={g.id}
-                    manager={m}
-                    group={g}
-                    index={i}
-                    collapsed={foldedSet.has(g.id)}
-                    onFold={() => setFolded(toggle(folded, g.id))}
-                  />
-                ));
-              })()}
-            </div>
-          )}
-          <CatalogEditor manager={m} />
-        </>
+        <CatalogLoadedContent
+          manager={m}
+          count={count}
+          empty={empty}
+          folded={folded}
+          onToggleFold={id => setFolded(toggle(folded, id))}
+        />
       )}
     </SettingsPageFrame>
   );

@@ -17,29 +17,27 @@ import {
   type CatalogAutoFillState,
 } from "../lib/session-catalog-auto-fill";
 import {
+  deriveCatalogGateEvaluation,
+  resolveCatalogQueryControls,
+  resolveSessionCatalogOutcome,
+  syncCatalogGateToStore,
+} from "../lib/session-catalog-gate-helpers";
+import {
   createSessionCatalogPlaceholderData,
   scopedCatalogFilters,
   SESSION_CATALOG_NOOP,
   unavailableCatalogPageView,
-  unavailableCatalogResult,
   type SessionCatalogPageView,
   type SessionCatalogResult,
 } from "../lib/session-catalog-helpers";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
 import {
-  getLabeledCatalogGateStore,
   isLabeledCatalogDeniedError,
   isLabeledCatalogQuery,
-  LABELED_CATALOG_GATED_QUERY_OPTIONS,
-  type LabeledCatalogGateEntry,
 } from "../lib/session-labeled-catalog-gate";
-import {
-  LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS,
-  LABELED_HEAD_QUERY_META,
-} from "../lib/session-labeled-head-denial";
+import { LABELED_HEAD_QUERY_META } from "../lib/session-labeled-head-denial";
 import { buildSessionListThreads } from "../lib/session-list-threads";
-import { isComputerLinkDeniedError } from "../lib/session-unlabeled-catalog-denial";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { useLabeledCatalogGate, useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
@@ -171,26 +169,21 @@ export function useSessionCatalog(
   const computerDenied = computerDenialStore?.isDenied(computerId) ?? false;
   const storedGate = useLabeledCatalogGate(queryClient, targetQueryHash, labeledQuery);
   const gateStore = useLabeledCatalogGateStore(queryClient, labeledQuery);
-  const isHeadRead = labeledQuery && options.labelHead === true;
-  const headDecision = isHeadRead
-    ? (gateStore?.evaluateHeadRead(scoped, computerId, scoped.profile, targetQueryHash) ?? "ok")
-    : "ok";
-
+  const { isHeadRead, headDecision, queryEnabled, gateQueryOpts, resetToken } =
+    resolveCatalogQueryControls({
+      active,
+      labelHead: options.labelHead === true,
+      storedGate,
+      scope,
+      emptyRemoteMatch,
+      labeledQuery,
+      gateStore,
+      computerId,
+      scoped,
+      targetQueryHash,
+    });
   const { q: _search, ...population } = pageOptions.queryKey[6];
   const populationKey = JSON.stringify(population);
-  const queryEnabled =
-    active ||
-    (!isHeadRead && storedGate?.kind === "retryable" && scope !== null && !emptyRemoteMatch);
-  const headNeedsRecovery = isHeadRead && headDecision !== "ok";
-  // `#841/#846`: denied labeled readers keep main recovery triggers; only retryable (503) pauses for Retry.
-  const gateQueryOpts = headNeedsRecovery
-    ? LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS
-    : storedGate?.kind === "retryable"
-      ? LABELED_CATALOG_GATED_QUERY_OPTIONS
-      : {};
-  const resetToken = labeledQuery
-    ? (gateStore?.getResetTokenForFilters(computerId, scoped) ?? 0)
-    : 0;
   const page = useInfiniteQuery({
     ...pageOptions,
     ...(isHeadRead ? { meta: LABELED_HEAD_QUERY_META } : {}),
@@ -211,154 +204,69 @@ export function useSessionCatalog(
     enabled: active && withFacets,
   });
 
-  const livePageError = active && (page.isError || page.isFetchNextPageError);
-  const liveLinkDenied =
-    (livePageError && isComputerLinkDeniedError(page.error)) ||
-    (active && withFacets && facets.isError && isComputerLinkDeniedError(facets.error));
-  const liveSelectorDenied =
-    !liveLinkDenied &&
-    ((livePageError && isLabeledCatalogDeniedError(page.error)) ||
-      (active && withFacets && facets.isError && isLabeledCatalogDeniedError(facets.error)));
-  const liveDenied = liveLinkDenied || liveSelectorDenied;
-  const livePostSuccessRetryable =
-    labeledQuery &&
-    livePageError &&
-    !liveDenied &&
-    (page.isFetchNextPageError || page.data !== undefined);
-  const liveGateError = livePageError ? page.error : facets.error;
-
-  const effectiveGate: LabeledCatalogGateEntry | null = !labeledQuery
-    ? null
-    : liveDenied
-      ? {
-          kind: "denied",
-          retrying: false,
-          fromHead: storedGate?.fromHead ?? page.data === undefined,
-        }
-      : storedGate?.kind === "denied"
-        ? storedGate
-        : livePostSuccessRetryable && !storedGate?.retrying
-          ? {
-              kind: "retryable",
-              retrying: false,
-              fromHead: storedGate?.fromHead ?? !page.isFetchNextPageError,
-            }
-          : storedGate;
-
-  const gateKind = effectiveGate?.kind ?? null;
-  const gateRetrying = effectiveGate?.retrying ?? false;
-  const gateFromHead = effectiveGate?.fromHead ?? false;
+  const gateEval = deriveCatalogGateEvaluation({
+    active,
+    withFacets,
+    labeledQuery,
+    storedGate,
+    computerDenied,
+    headDecision,
+    page,
+    facets,
+  });
+  const { gateKind, gateRetrying, gateFromHead, autoFillActive } = gateEval;
   useEffect(() => {
-    if (!labeledQuery || gateKind === null || headDecision === "validate_candidate") return;
-    // Never write a link-wide or projected computer denial back as a persistent selector denial (#570).
-    if (gateKind === "denied" && (liveLinkDenied || (computerDenied && !liveSelectorDenied))) {
-      return;
-    }
-    const store = getLabeledCatalogGateStore(queryClient);
-    if (!store) return;
-    store.set(
+    syncCatalogGateToStore({
+      queryClient,
       targetQueryHash,
-      { kind: gateKind, retrying: gateRetrying, fromHead: gateFromHead },
-      liveGateError
-    );
+      labeledQuery,
+      headDecision,
+      computerDenied,
+      gateKind,
+      gateRetrying,
+      gateFromHead,
+      liveLinkDenied: gateEval.liveLinkDenied,
+      liveSelectorDenied: gateEval.liveSelectorDenied,
+      liveGateError: gateEval.liveGateError,
+    });
   }, [
     computerDenied,
+    gateEval.liveGateError,
+    gateEval.liveLinkDenied,
+    gateEval.liveSelectorDenied,
     gateFromHead,
     gateKind,
     gateRetrying,
     headDecision,
     labeledQuery,
-    liveGateError,
-    liveLinkDenied,
-    liveSelectorDenied,
     queryClient,
     targetQueryHash,
   ]);
 
   const catalog = sessionCatalogPageView(page);
-  const headCandidateReady =
-    active &&
-    !computerDenied &&
-    !livePageError &&
-    headDecision === "validate_candidate" &&
-    page.data !== undefined;
   const autoFill = useSessionCatalogAutoFill({
-    active: active && effectiveGate === null && headDecision === "ok",
+    active: autoFillActive,
     minThreads: options.minThreads ?? 0,
     queryKeySignature,
     page,
-    sessions: effectiveGate !== null || headDecision !== "ok" ? [] : catalog.sessions,
+    sessions: autoFillActive ? catalog.sessions : [],
   });
-  const headHashProp = isHeadRead ? { headQueryHash: targetQueryHash } : {};
 
-  if (
-    !headCandidateReady &&
-    (effectiveGate?.kind === "denied" ||
-      (active && computerDenied) ||
-      (active && headDecision === "denied") ||
-      (active && headDecision === "validate_candidate" && livePageError))
-  ) {
-    return unavailableCatalogResult({ loading: false, denied: true, retry: NOOP, ...headHashProp });
-  }
-
-  if (!headCandidateReady && effectiveGate?.kind === "retryable") {
-    const retryFromPageOne = () => {
-      const store = getLabeledCatalogGateStore(queryClient);
-      if (effectiveGate.retrying || (store && !store.markRetrying(targetQueryHash))) return;
-      autoFill.resetBudget();
-      void page.refetch().then(result => {
-        store?.applyRetryOutcome(targetQueryHash, result);
-      });
-      if (withFacets) void facets.refetch();
-    };
-    return unavailableCatalogResult({
-      loading: active && effectiveGate.retrying,
-      retry: retryFromPageOne,
-      ...headHashProp,
-    });
-  }
-
-  if (!active) {
-    return {
-      ...unavailableCatalogResult({ loading: false, retry: NOOP, ...headHashProp }),
-      total: 0,
-      working: 0,
-      needsYou: 0,
-      failed: false,
-      countUnavailable: undefined,
-    };
-  }
-  return {
-    ...catalog,
-    ...headHashProp,
-    facets: withFacets ? facets.data?.facets : undefined,
-    total: (withFacets ? facets.data?.facets.all : undefined) ?? catalog.total,
-    failed: autoFill.hasError || (withFacets && facets.isError),
-    ...(catalog.denied ||
-    (withFacets && facets.isError && isLabeledCatalogDeniedError(facets.error))
-      ? { denied: true as boolean }
-      : {}),
-    ...(headCandidateReady
-      ? {
-          headAcceptanceTarget: {
-            computerId,
-            profileId: scoped.profile,
-            filters: scoped,
-            queryHash: targetQueryHash,
-          },
-        }
-      : {}),
-    loadMore: autoFill.loadMore,
-    retry: () => {
-      autoFill.resetBudget();
-      if (labeledQuery) {
-        void page.refetch();
-      } else {
-        catalog.retry();
-      }
-      if (withFacets) void facets.refetch();
-    },
-  };
+  return resolveSessionCatalogOutcome({
+    active,
+    labeledQuery,
+    withFacets,
+    isHeadRead,
+    targetQueryHash,
+    computerId,
+    scoped,
+    queryClient,
+    gateEval,
+    catalog,
+    page,
+    facets,
+    autoFill,
+  });
 }
 
 export function sessionCatalogPageView(

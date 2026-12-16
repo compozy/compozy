@@ -157,30 +157,25 @@ export interface SessionViewOptionsMenuProps {
   className?: string;
 }
 
-/**
- * How a window shows its sessions, in one menu: order, grouping and filters (the folds have
- * their own toolbar control: `SessionFoldMenu` in the List, `SessionFoldAllButton` on the board). The List and the
- * Kanban render the same menu over the same window state.
- */
-export function SessionViewOptionsMenu({
-  sort,
-  onSortChange,
-  sortOptions = SESSION_LIST_SORTS,
+function deriveViewOptionsState({
   groupBy,
-  onGroupByChange,
   groupByOptions,
   computerLayout,
-  showEmptyProjects,
-  onShowEmptyProjectsChange,
-  hideChildren = true,
+  hideChildren,
   onHideChildrenChange,
-  showAutomation = false,
+  showAutomation,
   onShowAutomationChange,
-  archiveStopped,
   labelOptions,
-  testId,
-  className,
-}: SessionViewOptionsMenuProps) {
+}: {
+  groupBy: SessionListGroupBy;
+  groupByOptions: readonly SessionListGroupBy[];
+  computerLayout: SessionViewOptionsMenuProps["computerLayout"];
+  hideChildren: boolean;
+  onHideChildrenChange: SessionViewOptionsMenuProps["onHideChildrenChange"];
+  showAutomation: boolean;
+  onShowAutomationChange: SessionViewOptionsMenuProps["onShowAutomationChange"];
+  labelOptions: SessionViewOptionsMenuProps["labelOptions"];
+}) {
   // The filter starts on, so showing child sessions is the choice worth marking.
   const showsChildren = onHideChildrenChange !== undefined && !hideChildren;
   const showsAutomation = onShowAutomationChange !== undefined && showAutomation;
@@ -209,6 +204,100 @@ export function SessionViewOptionsMenu({
     hasLabelSort ||
     hasLabelGroupBy ||
     hasLabelColumns;
+  return { hasLabelSort, hasLabelGroupBy, showGroupBySection, marked };
+}
+
+function GroupByMenuSection({
+  groupBy,
+  groupByOptions,
+  hasLabelGroupBy,
+  labelOptions,
+  onGroupByChange,
+  showEmptyProjects,
+  onShowEmptyProjectsChange,
+  testId,
+}: {
+  groupBy: SessionListGroupBy;
+  groupByOptions: readonly SessionListGroupBy[];
+  hasLabelGroupBy: boolean;
+  labelOptions: SessionViewOptionsMenuProps["labelOptions"];
+  onGroupByChange: (groupBy: SessionListGroupBy) => void;
+  showEmptyProjects: boolean;
+  onShowEmptyProjectsChange: (show: boolean) => void;
+  testId: string;
+}) {
+  return (
+    <>
+      <DropdownMenuSeparator className={SECTION_DIVIDER} />
+      <ChoiceSection
+        items={GROUP_BY_ITEMS}
+        label="Group by"
+        onValueChange={next => {
+          labelOptions?.onGroupByGroupChange?.(null);
+          onGroupByChange(next);
+        }}
+        options={groupByOptions}
+        testId={`${testId}-group-by`}
+        value={hasLabelGroupBy ? ("" as SessionListGroupBy) : groupBy}
+      >
+        {labelOptions?.onGroupByGroupChange ? (
+          <LabelGroupRadioItems
+            facets={labelOptions.facets}
+            groupByGroup={labelOptions.groupByGroup ?? null}
+            onGroupByGroupChange={labelOptions.onGroupByGroupChange}
+            testId={testId}
+          />
+        ) : null}
+        {!hasLabelGroupBy && groupBy === "project" ? (
+          <DropdownMenuCheckboxItem
+            checked={showEmptyProjects}
+            className={SESSION_MENU_CHOICE_ITEM}
+            data-testid={`${testId}-show-empty-projects`}
+            onCheckedChange={checked => onShowEmptyProjectsChange(checked === true)}
+          >
+            <Icon as={FolderOpen} size="sm" />
+            Show empty projects
+          </DropdownMenuCheckboxItem>
+        ) : null}
+      </ChoiceSection>
+    </>
+  );
+}
+
+/**
+ * How a window shows its sessions, in one menu: order, grouping and filters (the folds have
+ * their own toolbar control: `SessionFoldMenu` in the List, `SessionFoldAllButton` on the board). The List and the
+ * Kanban render the same menu over the same window state.
+ */
+export function SessionViewOptionsMenu({
+  sort,
+  onSortChange,
+  sortOptions = SESSION_LIST_SORTS,
+  groupBy,
+  onGroupByChange,
+  groupByOptions,
+  computerLayout,
+  showEmptyProjects,
+  onShowEmptyProjectsChange,
+  hideChildren = true,
+  onHideChildrenChange,
+  showAutomation = false,
+  onShowAutomationChange,
+  archiveStopped,
+  labelOptions,
+  testId,
+  className,
+}: SessionViewOptionsMenuProps) {
+  const { hasLabelSort, hasLabelGroupBy, showGroupBySection, marked } = deriveViewOptionsState({
+    groupBy,
+    groupByOptions,
+    computerLayout,
+    hideChildren,
+    onHideChildrenChange,
+    showAutomation,
+    onShowAutomationChange,
+    labelOptions,
+  });
   return (
     <DropdownMenu>
       {/* No tooltip: focus returns here when the menu closes, and an open tooltip would take
@@ -265,40 +354,16 @@ export function SessionViewOptionsMenu({
           ) : null}
         </ChoiceSection>
         {showGroupBySection ? (
-          <>
-            <DropdownMenuSeparator className={SECTION_DIVIDER} />
-            <ChoiceSection
-              items={GROUP_BY_ITEMS}
-              label="Group by"
-              onValueChange={next => {
-                labelOptions?.onGroupByGroupChange?.(null);
-                onGroupByChange(next);
-              }}
-              options={groupByOptions}
-              testId={`${testId}-group-by`}
-              value={hasLabelGroupBy ? ("" as SessionListGroupBy) : groupBy}
-            >
-              {labelOptions?.onGroupByGroupChange ? (
-                <LabelGroupRadioItems
-                  facets={labelOptions.facets}
-                  groupByGroup={labelOptions.groupByGroup ?? null}
-                  onGroupByGroupChange={labelOptions.onGroupByGroupChange}
-                  testId={testId}
-                />
-              ) : null}
-              {!hasLabelGroupBy && groupBy === "project" ? (
-                <DropdownMenuCheckboxItem
-                  checked={showEmptyProjects}
-                  className={SESSION_MENU_CHOICE_ITEM}
-                  data-testid={`${testId}-show-empty-projects`}
-                  onCheckedChange={checked => onShowEmptyProjectsChange(checked === true)}
-                >
-                  <Icon as={FolderOpen} size="sm" />
-                  Show empty projects
-                </DropdownMenuCheckboxItem>
-              ) : null}
-            </ChoiceSection>
-          </>
+          <GroupByMenuSection
+            groupBy={groupBy}
+            groupByOptions={groupByOptions}
+            hasLabelGroupBy={hasLabelGroupBy}
+            labelOptions={labelOptions}
+            onGroupByChange={onGroupByChange}
+            onShowEmptyProjectsChange={onShowEmptyProjectsChange}
+            showEmptyProjects={showEmptyProjects}
+            testId={testId}
+          />
         ) : null}
         {computerLayout ? (
           <>

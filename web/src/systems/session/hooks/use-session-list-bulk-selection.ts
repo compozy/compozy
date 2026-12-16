@@ -141,6 +141,131 @@ function bindLater(
   return () => handler(selected, skipped);
 }
 
+function resolveBulkDeleteHandler(input: {
+  selectedSessions: readonly SessionPayload[];
+  selectedSubagents: readonly SubagentSelectionEntry[];
+  onDeleteMany: SessionLifecycleActionHandlers["onDeleteMany"];
+  subagents: SubagentSelectionSource | undefined;
+  keepFailed: (remainingIds: readonly string[]) => void;
+}) {
+  const { selectedSessions, selectedSubagents, onDeleteMany, subagents, keepFailed } = input;
+  if (selectedSubagents.length === 0) {
+    return onDeleteMany && (() => onDeleteMany(selectedSessions, keepFailed));
+  }
+  if (selectedSessions.length === 0) {
+    return subagents && (() => subagents.actions.openDeleteMany(selectedSubagents, keepFailed));
+  }
+  return onDeleteMany && (() => onDeleteMany(selectedSessions, keepFailed, selectedSubagents));
+}
+
+function collectWaitingForArchivedParent(
+  selectedSessions: readonly SessionPayload[],
+  sessionsById: ReadonlyMap<string, SessionPayload>
+) {
+  return new Set(
+    selectedSessions.filter(session => {
+      const parentId = isSubagentSession(session) ? session.lineage?.parent_session_id : undefined;
+      if (session.archived_at === null || !parentId) return false;
+      const computerId = sessionComputerOf(session);
+      const parent = sessionsById.get(sessionRowKey({ computerId, sessionId: parentId }));
+      return parent !== undefined && parent.archived_at !== null;
+    })
+  );
+}
+
+function buildSessionSelectionVerbs(input: {
+  sessions: readonly SessionPayload[];
+  selectedSessions: readonly SessionPayload[];
+  selectedSubagents: readonly SubagentSelectionEntry[];
+  selectedIdSet: ReadonlySet<string>;
+  waitingForParent: ReadonlySet<SessionPayload>;
+  counts: ReturnType<typeof sessionSelectionCounts>;
+  actionPending: boolean;
+  deleteSelected: (() => void) | undefined;
+  sessionActions: SessionLifecycleActionHandlers;
+  subagents: SubagentSelectionSource | undefined;
+  openLabelPicker: React.ContextType<typeof SessionLabelPickerContext>;
+  folderMenu: ReturnType<typeof useSessionListBulkFolders> extends infer T
+    ? T extends { menu: infer M }
+      ? M
+      : undefined
+    : undefined;
+  titleOf: (session: SessionPayload) => string;
+}): SessionSelectionVerbs {
+  const {
+    sessions,
+    selectedSessions,
+    selectedSubagents,
+    selectedIdSet,
+    waitingForParent,
+    counts,
+    actionPending,
+    deleteSelected,
+    sessionActions,
+    subagents,
+    openLabelPicker,
+    folderMenu,
+    titleOf,
+  } = input;
+  const eligibleLabelRoots = selectedSessions.filter(isSessionLabelOwner);
+  const skippedLabelCount =
+    selectedSessions.length - eligibleLabelRoots.length + selectedSubagents.length;
+  const firstLabelRoot = eligibleLabelRoots[0];
+  return {
+    // Held sessions have no payload to act on, so the count names what the verbs receive.
+    count: selectedSessions.length,
+    markSeenable: selectedSessions.filter(sessionBatchAction("mark-seen").eligible).length,
+    topLevelable: selectedSessions.filter(sessionBatchAction("make-top-level").eligible).length,
+    stoppable: counts.stoppable,
+    archivable: counts.archivable,
+    archivableLive: counts.archivableLive,
+    unarchivable: counts.unarchivable - waitingForParent.size,
+    laterable: counts.laterable,
+    backFromLaterable: counts.backFromLaterable,
+    labelable: openLabelPicker ? eligibleLabelRoots.length : 0,
+    disabled: actionPending,
+    onLabels:
+      openLabelPicker && firstLabelRoot
+        ? () =>
+            openLabelPicker({
+              targets: eligibleLabelRoots,
+              skippedCount: skippedLabelCount,
+              computerId: sessionComputerOf(firstLabelRoot),
+              profileName: firstLabelRoot.profile_name,
+            })
+        : undefined,
+    onDelete: deleteSelected,
+    onStop: bindToSelection(sessionActions.onStopMany, selectedSessions),
+    onArchive: bindToSelection(sessionActions.onArchiveMany, selectedSessions),
+    onUnarchive: bindUnarchive(sessionActions.onUnarchiveMany, selectedSessions, waitingForParent),
+    onMoveToLater: bindLater(
+      sessionActions.onMoveToLaterMany,
+      selectedSessions,
+      subagents ? selectedSubagents.length : 0
+    ),
+    onBackFromLater: bindToSelection(sessionActions.onBackFromLaterMany, selectedSessions),
+    onMarkSeen: bindToSelection(sessionActions.onMarkSeenMany, selectedSessions),
+    onMakeTopLevel: bindToSelection(sessionActions.onMakeTopLevelMany, selectedSessions),
+    onCopyTitles: () => void copySessionText(selectedSessions.map(titleOf).join("\n"), "Titles"),
+    onCopyIds: () =>
+      void copySessionText(selectedSessions.map(session => session.id).join("\n"), "Session IDs"),
+    branches: selectedSessions.filter(session => session.branch).length,
+    onCopyBranches: () =>
+      void copySessionText(
+        selectedSessions.flatMap(session => (session.branch ? [session.branch] : [])).join("\n"),
+        "Branch names"
+      ),
+    moveUnder: selectionMoveUnder(
+      sessionActions.onMoveUnderMany,
+      sessions,
+      selectedSessions,
+      selectedIdSet,
+      titleOf
+    ),
+    folders: folderMenu,
+  };
+}
+
 /**
  * The list's bulk selection: the visible row order, the per-row selection
  * contract, the selection bar's counts and verbs, folder moves by menu and
@@ -199,19 +324,19 @@ export function useSessionListBulkSelection({
     onMoved: selection.clear,
   });
   const actionPending = lifecyclePending || (folderMove?.pending ?? false);
-  const { onDeleteMany } = sessionActions;
   const keepFailed = (remainingIds: readonly string[]) => {
     selection.prune(remainingIds);
     if (remainingIds.length === 0) selection.clear();
   };
   // Subagents delete through their own route, never as sessions: a selection of subagents alone
   // confirms in the subagent dialog, and a mixed one counts them in the sessions' confirmation.
-  const deleteSelected =
-    selectedSubagents.length === 0
-      ? onDeleteMany && (() => onDeleteMany(selectedSessions, keepFailed))
-      : selectedSessions.length === 0
-        ? subagents && (() => subagents.actions.openDeleteMany(selectedSubagents, keepFailed))
-        : onDeleteMany && (() => onDeleteMany(selectedSessions, keepFailed, selectedSubagents));
+  const deleteSelected = resolveBulkDeleteHandler({
+    selectedSessions,
+    selectedSubagents,
+    onDeleteMany: sessionActions.onDeleteMany,
+    subagents,
+    keepFailed,
+  });
   const shortcuts: Record<SessionListShortcut, () => void> = {
     clear: selection.clear,
     "select-all": () => selection.selectAll(visibleOrder),
@@ -230,72 +355,22 @@ export function useSessionListBulkSelection({
 
   const counts = sessionSelectionCounts(selectedSessions, visibleOrder);
   // An archived subagent session under an archived listed parent cannot unarchive first.
-  const waitingForParent = new Set(
-    selectedSessions.filter(session => {
-      const parentId = isSubagentSession(session) ? session.lineage?.parent_session_id : undefined;
-      if (session.archived_at === null || !parentId) return false;
-      const computerId = sessionComputerOf(session);
-      const parent = sessionsById.get(sessionRowKey({ computerId, sessionId: parentId }));
-      return parent !== undefined && parent.archived_at !== null;
-    })
-  );
-  const eligibleLabelRoots = selectedSessions.filter(isSessionLabelOwner);
-  const skippedLabelCount =
-    selectedSessions.length - eligibleLabelRoots.length + selectedSubagents.length;
-  const firstLabelRoot = eligibleLabelRoots[0];
-  const sessionVerbs: SessionSelectionVerbs = {
-    // Held sessions have no payload to act on, so the count names what the verbs receive.
-    count: selectedSessions.length,
-    markSeenable: selectedSessions.filter(sessionBatchAction("mark-seen").eligible).length,
-    topLevelable: selectedSessions.filter(sessionBatchAction("make-top-level").eligible).length,
-    stoppable: counts.stoppable,
-    archivable: counts.archivable,
-    archivableLive: counts.archivableLive,
-    unarchivable: counts.unarchivable - waitingForParent.size,
-    laterable: counts.laterable,
-    backFromLaterable: counts.backFromLaterable,
-    labelable: openLabelPicker ? eligibleLabelRoots.length : 0,
-    disabled: actionPending,
-    onLabels:
-      openLabelPicker && firstLabelRoot
-        ? () =>
-            openLabelPicker({
-              targets: eligibleLabelRoots,
-              skippedCount: skippedLabelCount,
-              computerId: sessionComputerOf(firstLabelRoot),
-              profileName: firstLabelRoot.profile_name,
-            })
-        : undefined,
-    onDelete: deleteSelected,
-    onStop: bindToSelection(sessionActions.onStopMany, selectedSessions),
-    onArchive: bindToSelection(sessionActions.onArchiveMany, selectedSessions),
-    onUnarchive: bindUnarchive(sessionActions.onUnarchiveMany, selectedSessions, waitingForParent),
-    onMoveToLater: bindLater(
-      sessionActions.onMoveToLaterMany,
-      selectedSessions,
-      subagents ? selectedSubagents.length : 0
-    ),
-    onBackFromLater: bindToSelection(sessionActions.onBackFromLaterMany, selectedSessions),
-    onMarkSeen: bindToSelection(sessionActions.onMarkSeenMany, selectedSessions),
-    onMakeTopLevel: bindToSelection(sessionActions.onMakeTopLevelMany, selectedSessions),
-    onCopyTitles: () => void copySessionText(selectedSessions.map(titleOf).join("\n"), "Titles"),
-    onCopyIds: () =>
-      void copySessionText(selectedSessions.map(session => session.id).join("\n"), "Session IDs"),
-    branches: selectedSessions.filter(session => session.branch).length,
-    onCopyBranches: () =>
-      void copySessionText(
-        selectedSessions.flatMap(session => (session.branch ? [session.branch] : [])).join("\n"),
-        "Branch names"
-      ),
-    moveUnder: selectionMoveUnder(
-      sessionActions.onMoveUnderMany,
-      sessions,
-      selectedSessions,
-      selectedIdSet,
-      titleOf
-    ),
-    folders: folderMove?.menu,
-  };
+  const waitingForParent = collectWaitingForArchivedParent(selectedSessions, sessionsById);
+  const sessionVerbs = buildSessionSelectionVerbs({
+    sessions,
+    selectedSessions,
+    selectedSubagents,
+    selectedIdSet,
+    waitingForParent,
+    counts,
+    actionPending,
+    deleteSelected,
+    sessionActions,
+    subagents,
+    openLabelPicker,
+    folderMenu: folderMove?.menu,
+    titleOf,
+  });
   const { onStopMany, onArchiveMany } = sessionActions;
   const verbs = withSubagentVerbs(
     sessionVerbs,

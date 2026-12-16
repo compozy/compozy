@@ -41,6 +41,112 @@ export interface MultiComputerPinnedRead extends SessionListPinnedRead {
   badgeOf?: (session: SessionPayload) => WorkspaceBadgeIdentity;
 }
 
+function appendPinnedCursorState(
+  previous: { key: string; bySpec: Record<string, PinnedSpecCursorEntry> },
+  filterKey: string,
+  sourceKey: string,
+  revision: string | null,
+  nextCursor: string
+) {
+  const base = previous.key === filterKey ? previous.bySpec : {};
+  const entry = base[sourceKey];
+  const existing = entry && entry.revision === revision ? entry.cursors : [];
+  if (existing.includes(nextCursor)) return previous;
+  return {
+    key: filterKey,
+    bySpec: {
+      ...base,
+      [sourceKey]: {
+        revision,
+        cursors: [...existing, nextCursor],
+      },
+    },
+  };
+}
+
+function buildPinnedRetryAndLoadMore(params: {
+  specs: ReturnType<typeof buildPinnedSourceSpecs>;
+  slots: ReturnType<typeof buildPinnedPageSlots>;
+  queries: readonly { refetch: () => Promise<unknown> }[];
+  aggregated: ReturnType<typeof aggregatePinnedEntries>;
+  filterKey: string;
+  setCursorState: React.Dispatch<
+    React.SetStateAction<{ key: string; bySpec: Record<string, PinnedSpecCursorEntry> }>
+  >;
+}) {
+  const { specs, slots, queries, aggregated, filterKey, setCursorState } = params;
+  const specByKey = new Map(specs.map(spec => [spec.specKey, spec]));
+  const retryAll = () => {
+    slots.forEach((slot, index) => {
+      if (!aggregated.deniedBySpec[slot.sourceIndex] && !slot.skip && slot.source.read === "ok") {
+        void queries[index]?.refetch();
+      }
+    });
+  };
+  const loadMore = () => {
+    const target = aggregated.nextToLoad;
+    if (!target?.nextCursor || aggregated.paging) return;
+    const spec = specByKey.get(target.sourceKey);
+    if (!spec) return;
+    const revision = spec.filters.label_catalog_revision ?? null;
+    setCursorState(previous =>
+      appendPinnedCursorState(previous, filterKey, target.sourceKey, revision, target.nextCursor!)
+    );
+  };
+  return { retryAll, loadMore };
+}
+
+function resolvePostFilteredPinnedCursors(input: {
+  sameFilterKey: boolean;
+  specs: ReturnType<typeof buildPinnedSourceSpecs>;
+  storedBySpec: Record<string, PinnedSpecCursorEntry>;
+  preFiltered: ReturnType<typeof filterValidPinnedCursors>;
+  aggregated: ReturnType<typeof aggregatePinnedEntries> | undefined;
+}) {
+  const { sameFilterKey, specs, storedBySpec, preFiltered, aggregated } = input;
+  if (!sameFilterKey) return null;
+  const postFiltered = aggregated
+    ? filterValidPinnedCursors(
+        specs,
+        aggregated.deniedBySpec,
+        storedBySpec,
+        aggregated.exhaustedHeadSpecs,
+        aggregated.rebuiltCursors
+      )
+    : preFiltered;
+  return postFiltered.changed ? postFiltered.validEntries : null;
+}
+
+function buildMultiComputerPinnedRead(input: {
+  aggregated: ReturnType<typeof aggregatePinnedEntries>;
+  allProjects: boolean;
+  groupFilters: SessionListFilters;
+  reorder: ReturnType<typeof useSessionPinnedOrder>;
+  retryAll: () => void;
+  loadMore: () => void;
+}): MultiComputerPinnedRead {
+  const { aggregated, allProjects, groupFilters, reorder, retryAll, loadMore } = input;
+  const badgeOf = allProjects ? pinnedBadgeResolver(aggregated.namesByComputer) : undefined;
+  return {
+    sessions: aggregated.sessions,
+    loading: aggregated.loading && aggregated.sessions.length === 0,
+    failed: aggregated.failed,
+    more: aggregated.more,
+    retry: retryAll,
+    reorder: pinnedReorderAvailable(aggregated, groupFilters) ? reorder : undefined,
+    catalog: {
+      sessions: aggregated.sessions,
+      paging: aggregated.paging,
+      hasMore: aggregated.more,
+      failed: aggregated.anyFailed,
+      loadMore,
+      retry: retryAll,
+    },
+    computerBySessionId: aggregated.computerBySessionId,
+    badgeOf,
+  };
+}
+
 /**
  * One combined Pinned section on top across all computers in view (`Q8`, `R10`, `O6`).
  * Remote pins carry their computer label; pages advance per `(computer, profile)` spec via cursor
@@ -126,19 +232,15 @@ export function useMultiComputerPinned(options: {
 
   // Permanently clear cursors for any denied spec, changed revision, exhausted head (#566),
   // or shifted predecessor next_cursor chain (#605).
-  if (cursorState.key === filterKey) {
-    const postFiltered = aggregated
-      ? filterValidPinnedCursors(
-          specs,
-          aggregated.deniedBySpec,
-          storedBySpec,
-          aggregated.exhaustedHeadSpecs,
-          aggregated.rebuiltCursors
-        )
-      : preFiltered;
-    if (postFiltered.changed) {
-      setCursorState({ key: filterKey, bySpec: postFiltered.validEntries });
-    }
+  const nextValidEntries = resolvePostFilteredPinnedCursors({
+    sameFilterKey: cursorState.key === filterKey,
+    specs,
+    storedBySpec,
+    preFiltered,
+    aggregated,
+  });
+  if (nextValidEntries !== null) {
+    setCursorState({ key: filterKey, bySpec: nextValidEntries });
   }
 
   // O6: single-computer scope may reorder pins when one (computer, workspace, profile) pair applies.
@@ -149,56 +251,21 @@ export function useMultiComputerPinned(options: {
 
   if (!aggregated) return undefined;
 
-  const specByKey = new Map(specs.map(spec => [spec.specKey, spec]));
-  const retryAll = () => {
-    slots.forEach((slot, index) => {
-      if (!aggregated.deniedBySpec[slot.sourceIndex] && !slot.skip && slot.source.read === "ok") {
-        void queries[index]?.refetch();
-      }
-    });
-  };
-  const loadMore = () => {
-    const target = aggregated.nextToLoad;
-    if (!target?.nextCursor || aggregated.paging) return;
-    const spec = specByKey.get(target.sourceKey);
-    if (!spec) return;
-    const revision = spec.filters.label_catalog_revision ?? null;
-    setCursorState(previous => {
-      const base = previous.key === filterKey ? previous.bySpec : {};
-      const entry = base[target.sourceKey];
-      const existing = entry && entry.revision === revision ? entry.cursors : [];
-      if (existing.includes(target.nextCursor!)) return previous;
-      return {
-        key: filterKey,
-        bySpec: {
-          ...base,
-          [target.sourceKey]: {
-            revision,
-            cursors: [...existing, target.nextCursor!],
-          },
-        },
-      };
-    });
-  };
+  const { retryAll, loadMore } = buildPinnedRetryAndLoadMore({
+    specs,
+    slots,
+    queries,
+    aggregated,
+    filterKey,
+    setCursorState,
+  });
 
-  const badgeOf = allProjects ? pinnedBadgeResolver(aggregated.namesByComputer) : undefined;
-
-  return {
-    sessions: aggregated.sessions,
-    loading: aggregated.loading && aggregated.sessions.length === 0,
-    failed: aggregated.failed,
-    more: aggregated.more,
-    retry: retryAll,
-    reorder: pinnedReorderAvailable(aggregated, groupFilters) ? reorder : undefined,
-    catalog: {
-      sessions: aggregated.sessions,
-      paging: aggregated.paging,
-      hasMore: aggregated.more,
-      failed: aggregated.anyFailed,
-      loadMore,
-      retry: retryAll,
-    },
-    computerBySessionId: aggregated.computerBySessionId,
-    badgeOf,
-  };
+  return buildMultiComputerPinnedRead({
+    aggregated,
+    allProjects,
+    groupFilters,
+    reorder,
+    retryAll,
+    loadMore,
+  });
 }

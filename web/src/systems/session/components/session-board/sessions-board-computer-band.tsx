@@ -63,6 +63,47 @@ function FoldedBoardBandCounts({
   );
 }
 
+function bandColumnsConfig(band: SessionsBoardComputerBand) {
+  const { labelRead, emptyRemoteMatch } = band;
+  const labelGateAllowsRead =
+    labelRead !== undefined &&
+    (labelRead.gate.kind === "ready" || labelRead.gate.kind === "unconstrained");
+  return {
+    labelRead,
+    labelGateAllowsRead,
+    singleEnabled: !labelRead && band.source.read === "ok" && !emptyRemoteMatch,
+    singleOffline: !labelRead && band.source.read === "offline" && !emptyRemoteMatch,
+    togetherArgs: {
+      sources: labelRead ? [labelRead.source] : [],
+      scope: labelRead?.scope ?? null,
+      shared: labelRead?.shared ?? band.baseFilters,
+      localLens: labelRead?.localLens ?? { all_profiles: true },
+      sort: labelRead?.sort ?? "created",
+      enabled: Boolean(labelRead && !emptyRemoteMatch && labelGateAllowsRead),
+      labelView: labelRead?.labelView,
+      labelSources: labelRead?.labelSources,
+    },
+  };
+}
+
+function resolveBandColumns({
+  band,
+  labelGateAllowsRead,
+  multiBandColumns,
+  singleColumns,
+}: {
+  band: SessionsBoardComputerBand;
+  labelGateAllowsRead: boolean;
+  multiBandColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
+  singleColumns: ReturnType<typeof useSessionsBoardColumns>;
+}) {
+  if (!band.labelRead) return singleColumns;
+  if (band.emptyRemoteMatch) return gatedBoardColumns({ kind: "impossible" }, []);
+  return labelGateAllowsRead
+    ? (multiBandColumns ?? [])
+    : gatedBoardColumns(band.labelRead.gate, []);
+}
+
 /** Mounted only for an open ungrouped band so folded bands never read column pages (`C7`, `K3`). */
 function BandColumnsRow({
   band,
@@ -73,33 +114,20 @@ function BandColumnsRow({
   row: SessionsBoardRow;
   rank: number;
 }) {
-  const labelRead = band.labelRead;
-  const labelGateAllowsRead =
-    labelRead !== undefined &&
-    (labelRead.gate.kind === "ready" || labelRead.gate.kind === "unconstrained");
+  const config = bandColumnsConfig(band);
   const singleColumns = useSessionsBoardColumns(
     band.baseFilters,
-    !labelRead && band.source.read === "ok" && !band.emptyRemoteMatch,
+    config.singleEnabled,
     band.source.key,
-    !labelRead && band.source.read === "offline" && !band.emptyRemoteMatch
+    config.singleOffline
   );
-  const multiBand = useTogetherBoardColumns({
-    sources: labelRead ? [labelRead.source] : [],
-    scope: labelRead?.scope ?? null,
-    shared: labelRead?.shared ?? band.baseFilters,
-    localLens: labelRead?.localLens ?? { all_profiles: true },
-    sort: labelRead?.sort ?? "created",
-    enabled: Boolean(labelRead && !band.emptyRemoteMatch && labelGateAllowsRead),
-    labelView: labelRead?.labelView,
-    labelSources: labelRead?.labelSources,
+  const multiBand = useTogetherBoardColumns(config.togetherArgs);
+  const columns = resolveBandColumns({
+    band,
+    labelGateAllowsRead: config.labelGateAllowsRead,
+    multiBandColumns: multiBand.columns,
+    singleColumns,
   });
-  const columns = labelRead
-    ? band.emptyRemoteMatch
-      ? gatedBoardColumns({ kind: "impossible" }, [])
-      : labelGateAllowsRead
-        ? (multiBand.columns ?? [])
-        : gatedBoardColumns(labelRead.gate, [])
-    : singleColumns;
   return (
     <SessionCatalogMetadataProvider sessions={columns.flatMap(column => column.sessions)}>
       <SessionsBoardColumnsRow
