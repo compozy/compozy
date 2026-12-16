@@ -51,6 +51,7 @@ describe("useSettingsPage", () => {
       "appearance",
       "layouts",
       "profiles",
+      "labels",
       "providers",
       "provider-usage",
       "roles",
