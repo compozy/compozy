@@ -1,6 +1,6 @@
 // Suite: Isolated Session Labels Proto screens (operator + viewer roles)
 // Invariant: List, Kanban, and Settings Proto entries declare operator/viewer roles, compile cleanly
-//            with real Compozy primitives, and enforce read-only viewer behavior when role="viewer".
+//            with real CompozyOS primitives, and enforce read-only viewer behavior when role="viewer".
 // Owning layer: component (drafts/session-labels-shared)
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
