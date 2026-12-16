@@ -3,13 +3,8 @@ import { QueryClientContext, useInfiniteQuery, useQuery } from "@tanstack/react-
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ScopedComputerFailureItem } from "@/systems/computers";
-import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
-import {
-  useActiveWorkspace,
-  workspaceBadgeIdentity,
-  type DataScope,
-  type WorkspacePayload,
-} from "@/systems/workspace";
+import { useProfileReadScope } from "@/systems/profiles";
+import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
 import {
   SESSION_BOARD_COLUMNS,
@@ -31,18 +26,32 @@ import {
   type SessionListSort,
 } from "../lib/session-list-preferences";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
+import {
+  emptyBoardShelf,
+  evaluateSingleProfileBoardLabelGate,
+  type BoardLabelStatusGate,
+  type SessionsBoardLabelLaneRead,
+} from "../lib/session-board-label-status";
+import {
+  boardBreadth,
+  boardWorkspaceNames,
+  resolveBoardColumns,
+  resolveBoardLanes,
+  resolveBoardRead,
+  resolveBoardShelf,
+} from "../lib/session-board-read-helpers";
+import { isBoardForbiddenError } from "../lib/session-board-label-retry";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import type { SessionsBoardLabelReadContext } from "../lib/session-board-label-query";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionListFilters } from "../types";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
-import { scopedCatalogFilters } from "./use-session-catalog";
 import { useSessionGroupFolds } from "./use-session-group-folds";
 import { useSessionListGroups } from "./use-session-list-groups";
 import {
   boardHeaderScope,
   useSessionsBoardComputers,
-  type MultiComputerBoardModel,
   type SessionsBoardComputerBand,
 } from "./use-sessions-board-computers";
 import { useSessionWindowOrder } from "./use-session-window-order";
@@ -81,6 +90,8 @@ export interface SessionsBoardColumnView extends SessionsBoardPage {
 export interface SessionsBoardLane {
   group: SessionListGroupSpec;
   filters: SessionListFilters;
+  /** Per-profile multi-source reader when label filters or label sort are active on this lane. */
+  labelRead?: SessionsBoardLabelLaneRead;
   /** The same fold as this group in the window's List. */
   collapsed: boolean;
   onToggle: () => void;
@@ -130,30 +141,31 @@ function useSessionsBoardPage(
 ): SessionsBoardPage {
   const page = useInfiniteQuery({ ...sessionBoardPageOptions(filters, computerId), enabled });
   if (!enabled) return emptyBoardShelf();
+  const denied = page.isError && isBoardForbiddenError(page.error);
   const failure: SessionsBoardFailure | null = !page.isError
     ? null
-    : page.data === undefined
+    : denied || page.data === undefined
       ? "initial"
       : page.isFetchNextPageError
         ? "more"
         : "refresh";
   return {
-    sessions: (page.data?.pages ?? []).flatMap(item => item.sessions),
+    sessions: denied ? [] : (page.data?.pages ?? []).flatMap(item => item.sessions),
     loading: page.isLoading,
     failure,
-    retrying: failure !== null && page.isFetching,
+    retrying: !denied && failure !== null && page.isFetching,
     fetching: page.isFetching,
-    hasMore: page.hasNextPage,
-    loadingMore: page.isFetchingNextPage,
+    hasMore: denied ? false : page.hasNextPage,
+    loadingMore: denied ? false : page.isFetchingNextPage,
     loadMore: () => {
-      if (!page.isFetching) void page.fetchNextPage({ cancelRefetch: false });
+      if (!denied && !page.isFetching) void page.fetchNextPage({ cancelRefetch: false });
     },
     retry: () => {
-      if (page.isFetching) return;
+      if (denied || page.isFetching) return;
       if (failure === "more") void page.fetchNextPage();
       else void page.refetch();
     },
-    total: page.data?.pages[0]?.page.total ?? undefined,
+    total: denied ? undefined : (page.data?.pages[0]?.page.total ?? undefined),
   };
 }
 
@@ -183,7 +195,7 @@ export function useSessionsBoardColumns(
     ...(isRemoteComputerId(computerId) ? {} : { refetchInterval: SESSION_BOARD_REFETCH_MS }),
     enabled: active,
   });
-  const counts = active ? facets.data?.facets.board : undefined;
+  const counts = active && !facets.isError ? facets.data?.facets.board : undefined;
   const pages = { needs_you: needsYou, working, waiting, in_review: inReview, done };
   return SESSION_BOARD_COLUMNS.map(({ id, label }) => ({
     ...pages[id],
@@ -194,137 +206,6 @@ export function useSessionsBoardColumns(
     label,
     count: counts?.[id],
   }));
-}
-
-function emptyBoardShelf(): SessionsBoardShelf {
-  return {
-    sessions: [],
-    loading: false,
-    failure: null,
-    retrying: false,
-    fetching: false,
-    hasMore: false,
-    loadingMore: false,
-    loadMore: () => undefined,
-    retry: () => undefined,
-    total: 0,
-    count: 0,
-  };
-}
-
-function resolveBoardColumns(input: {
-  grouped: boolean;
-  banded: boolean;
-  multi: MultiComputerBoardModel;
-  singleColumns: SessionsBoardColumnView[];
-}): SessionsBoardColumnView[] {
-  if (input.grouped || input.banded) return [];
-  if (input.multi.scopedRemoteSource?.workspacesLoading) {
-    return input.singleColumns.map(column => ({ ...column, loading: true }));
-  }
-  return input.multi.togetherColumns ?? input.singleColumns;
-}
-
-function resolveBoardLanes(input: {
-  banded: boolean;
-  togetherGrouped: boolean;
-  grouped: boolean;
-  multi: MultiComputerBoardModel;
-  arrangedGroups: readonly SessionListGroupSpec[];
-  shared: SessionListFilters;
-  folds: ReturnType<typeof useSessionGroupFolds>;
-}): SessionsBoardLane[] | null {
-  if (input.banded) return null;
-  if (input.togetherGrouped) return input.multi.togetherLanes;
-  if (!input.grouped) return null;
-  if (input.multi.scopedOfflineLanes) return input.multi.scopedOfflineLanes;
-  return input.arrangedGroups.map(group => ({
-    group,
-    filters: scopedCatalogFilters(
-      group.scope,
-      input.shared,
-      group.lens,
-      group.computerId,
-      group.matchedWorkspaceIds
-    ).scoped,
-    collapsed: input.folds.isCollapsed(group.key),
-    onToggle: () => input.folds.toggle(group.key),
-  }));
-}
-
-function resolveBoardRead(input: {
-  multi: MultiComputerBoardModel;
-  params: ProfileScopeParams;
-  registeredWorkspaces: ReturnType<typeof useActiveWorkspace>["registeredWorkspaces"];
-  scope: DataScope | null;
-  shared: SessionListFilters;
-  active: boolean;
-  grouped: boolean;
-}) {
-  const { multi, params, registeredWorkspaces, scope, shared, active, grouped } = input;
-  const targetComputerId: ComputerId = multi.scopedRemoteSource?.key ?? LOCAL_COMPUTER_ID;
-  const isRemoteScoped = isRemoteComputerId(targetComputerId);
-  const targetLens: ProfileScopeParams = isRemoteScoped ? { all_profiles: true } : params;
-  const targetWorkspaces = multi.scopedRemoteSource?.workspaces ?? registeredWorkspaces;
-  const matchedWorkspaceIds = multi.scopedRemoteSource?.matchedWorkspaceIds ?? null;
-  const { scoped: base, emptyRemoteMatch } = scopedCatalogFilters(
-    scope,
-    shared,
-    targetLens,
-    targetComputerId,
-    matchedWorkspaceIds
-  );
-
-  const banded = multi.computerBands !== null;
-  const togetherGrouped = multi.togetherLanes !== null;
-  const togetherFlat = multi.togetherColumns !== null;
-  const source = multi.scopedRemoteSource;
-  const canRead = active && !emptyRemoteMatch && (source === null || source.read === "ok");
-  const singleColumnsActive = canRead && !grouped && !banded && !togetherFlat;
-  const singleGroupingActive = canRead && grouped && !banded && !togetherGrouped;
-  const offlineColumns = active && !emptyRemoteMatch && !grouped && source?.read === "offline";
-  return {
-    targetComputerId,
-    isRemoteScoped,
-    targetLens,
-    targetWorkspaces,
-    matchedWorkspaceIds,
-    base,
-    emptyRemoteMatch,
-    banded,
-    togetherGrouped,
-    singleColumnsActive,
-    singleGroupingActive,
-    offlineColumns,
-  };
-}
-
-function resolveBoardShelf(
-  multi: SessionsBoardShelf | undefined,
-  single: SessionsBoardPage,
-  emptyRemoteMatch: boolean
-): SessionsBoardShelf {
-  if (multi) return multi;
-  if (emptyRemoteMatch) return emptyBoardShelf();
-  return { ...single, count: single.total };
-}
-
-function boardBreadth(scope: DataScope | null, computerScope: ComputerId, aggregate: boolean) {
-  return {
-    allProjects: scope?.kind === "all",
-    allProfiles: aggregate || (computerScope !== "all" && isRemoteComputerId(computerScope)),
-  };
-}
-
-function boardWorkspaceNames(
-  multi: MultiComputerBoardModel,
-  workspaces: readonly WorkspacePayload[],
-  allProjects: boolean
-): SessionsBoardView["workspaceNameOf"] {
-  if (multi.hasRemoteComputers) return multi.workspaceNameOf;
-  if (!allProjects) return () => null;
-  const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
-  return session => workspaceBadgeIdentity(session.workspace_id, names).name;
 }
 
 /**
@@ -355,39 +236,98 @@ export function useSessionsBoard({
   labelView?: SessionLabelViewState;
   enabled?: boolean;
 }): SessionsBoardView {
-  const { params, aggregate } = useProfileReadScope();
+  const profileScope = useProfileReadScope();
+  const { params, aggregate } = profileScope;
   const { registeredWorkspaces } = useActiveWorkspace();
   const order = useSessionWindowOrder();
   const active = enabled && scope !== null;
   const breadth = boardBreadth(scope, order.computerScope, aggregate);
-  const effectiveGroupBy = effectiveSessionListGroupBy(groupBy, breadth);
-  const grouped = effectiveGroupBy !== "none";
+  const conventionalGroupBy = effectiveSessionListGroupBy(groupBy, breadth);
+  const labelColumnsActive = labelView?.columnGroup != null;
+  const statusSort = sessionBoardSort(sort);
   const population = {
     children: hideChildren ? ("exclude" as const) : undefined,
     // Override the List filter and use the catalog default for Kanban.
     subagents: undefined,
   };
-  const baseLabelFilters: SessionListFilters = {
+  const statusBaseFilters: SessionListFilters = {
     ...population,
     ...sessionListShelfFilters("active", showAutomation),
+    sort: statusSort,
   };
-  const shared: SessionListFilters = {
-    ...baseLabelFilters,
+  // Suspend Status `Hide children` in Label Columns while keeping it active for Status swimlanes.
+  const labelReadBaseFilters: SessionListFilters = labelColumnsActive
+    ? {
+        children: undefined,
+        subagents: undefined,
+        ...sessionListShelfFilters("active", showAutomation),
+        sort: statusSort,
+      }
+    : statusBaseFilters;
+  const multiShared: SessionListFilters = {
+    ...statusBaseFilters,
     ...labelFilters,
-    sort: labelFilters?.label_sort_group ? "label" : sessionBoardSort(sort),
+    sort: labelFilters?.label_sort_group ? "label" : statusSort,
   };
 
   const multi = useSessionsBoardComputers({
     scope,
-    shared,
+    shared: multiShared,
     localLens: params,
-    groupBy: effectiveGroupBy,
+    groupBy: conventionalGroupBy,
     sort,
     showAutomation,
     population,
     labelView,
+    workspaces: registeredWorkspaces,
     enabled: active,
   });
+
+  const labelCanvasOwned = labelColumnsActive || multi.labelGroupByActive;
+  const effectiveGroupBy: SessionListGroupBy = labelCanvasOwned ? "none" : conventionalGroupBy;
+  const grouped = effectiveGroupBy !== "none";
+  const concreteLocalProfileId = !aggregate
+    ? "profile" in params && params.profile
+      ? params.profile
+      : profileScope.scopeLabel || profileScope.destination || "default"
+    : null;
+  const isSingleConcreteLocal =
+    !multi.scopedRemoteSource &&
+    !multi.multiProfileLocalActive &&
+    multi.computerBands === null &&
+    multi.togetherColumns === null &&
+    multi.togetherLanes === null &&
+    concreteLocalProfileId !== null;
+  const singleGate: BoardLabelStatusGate = isSingleConcreteLocal
+    ? evaluateSingleProfileBoardLabelGate({
+        computerId: LOCAL_COMPUTER_ID,
+        profileId: concreteLocalProfileId,
+        labelView,
+        labelSources: multi.labelSources,
+      })
+    : { kind: "unconstrained" };
+  const activeGate: BoardLabelStatusGate =
+    multi.multiLabelGate.kind !== "unconstrained" ? multi.multiLabelGate : singleGate;
+  const singleGateAllowsRead = singleGate.kind === "unconstrained" || singleGate.kind === "ready";
+  const gateAllowsRead = activeGate.kind === "unconstrained" || activeGate.kind === "ready";
+
+  const shared: SessionListFilters =
+    singleGate.kind === "ready"
+      ? {
+          ...statusBaseFilters,
+          ...singleGate.singleParams,
+          sort: singleGate.singleParams?.label_sort_group ? "label" : statusSort,
+        }
+      : singleGate.kind === "unconstrained"
+        ? {
+            ...statusBaseFilters,
+            ...(labelFilters ??
+              (labelView !== undefined && multi.labelSources.hasAnySupportedSource
+                ? { include_labels: true }
+                : {})),
+            sort: labelFilters?.label_sort_group ? "label" : statusSort,
+          }
+        : statusBaseFilters;
 
   const {
     targetComputerId,
@@ -402,7 +342,17 @@ export function useSessionsBoard({
     singleColumnsActive,
     singleGroupingActive,
     offlineColumns,
-  } = resolveBoardRead({ multi, params, registeredWorkspaces, scope, shared, active, grouped });
+  } = resolveBoardRead({
+    multi,
+    params,
+    registeredWorkspaces,
+    scope,
+    shared,
+    active,
+    grouped,
+    labelCanvasOwned,
+    gateAllowsRead,
+  });
   const columns = useSessionsBoardColumns(
     base,
     singleColumnsActive,
@@ -410,6 +360,17 @@ export function useSessionsBoard({
     offlineColumns
   );
 
+  const isMultiProfileGrouping = isRemoteScoped || aggregate;
+  const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
+  const singleFacetLabelParams =
+    hasLabelFilters && !isMultiProfileGrouping && singleGate.kind === "ready"
+      ? {
+          ...singleGate.singleParams,
+          label_sort_group: undefined,
+          label_sort_order: undefined,
+          sort: undefined,
+        }
+      : undefined;
   const grouping = useSessionListGroups({
     groupBy: effectiveGroupBy,
     scope,
@@ -417,11 +378,20 @@ export function useSessionsBoard({
     workspaces: targetWorkspaces,
     shelf: "active",
     showAutomation,
+    filterParams: singleFacetLabelParams,
     enabled: singleGroupingActive,
     population,
     refetchInterval: isRemoteScoped ? undefined : SESSION_BOARD_REFETCH_MS,
     computerId: targetComputerId,
     matchedWorkspaceIds,
+    multiProfileLabel:
+      hasLabelFilters && isMultiProfileGrouping
+        ? {
+            enabled: true,
+            labelView: { ...labelView!, groupBy: null, columnGroup: null, sortGroup: null },
+            labelSources: multi.labelSources,
+          }
+        : undefined,
   });
   const arranged = useProjectFolderGroups({
     groups: grouping.groups,
@@ -441,7 +411,8 @@ export function useSessionsBoard({
     effectiveGroupBy,
     isRemoteScoped ? targetComputerId : undefined
   );
-  const localShelfActive = active && !multi.multiArchive && !emptyRemoteMatch;
+  const localShelfActive =
+    active && !multi.multiArchive && !emptyRemoteMatch && singleGateAllowsRead;
   const archive = useSessionsBoardPage(
     { ...base, ...sessionListShelfFilters("archive") },
     localShelfActive,
@@ -454,26 +425,48 @@ export function useSessionsBoard({
   );
   return {
     ...boardHeaderScope(scope, multi.scopedRemoteSource),
-    columns: resolveBoardColumns({ grouped, banded, multi, singleColumns: columns }),
+    columns: resolveBoardColumns({
+      grouped,
+      banded,
+      labelCanvasOwned,
+      multi,
+      singleColumns: columns,
+      singleGate,
+    }),
     lanes: resolveBoardLanes({
       banded,
       togetherGrouped,
       grouped,
+      labelCanvasOwned,
+      gate: activeGate,
       multi,
       arrangedGroups: arranged.groups,
+      targetComputerId,
+      boardScope: scope,
+      localLens: params,
       shared,
+      sort,
+      labelView,
       folds,
     }),
     computerBands: multi.computerBands,
-    lanesLoading: singleGroupingActive
-      ? grouping.loading
-      : grouped && multi.scopedRemoteSource?.workspacesLoading === true,
-    lanesError: singleGroupingActive ? grouping.error : undefined,
+    lanesLoading:
+      grouped && activeGate.kind === "loading"
+        ? true
+        : singleGroupingActive
+          ? grouping.loading
+          : grouped && multi.scopedRemoteSource?.workspacesLoading === true,
+    lanesError:
+      grouped && activeGate.kind === "blocked"
+        ? { retry: activeGate.retry }
+        : singleGroupingActive
+          ? grouping.error
+          : undefined,
     layoutError: singleGroupingActive ? arranged.loadError : undefined,
     groupBy: effectiveGroupBy,
     groupByOptions: availableSessionListGroupBys(breadth),
-    archive: resolveBoardShelf(multi.multiArchive, archive, emptyRemoteMatch),
-    later: resolveBoardShelf(multi.multiLater, later, emptyRemoteMatch),
+    archive: resolveBoardShelf(multi.multiArchive, archive, emptyRemoteMatch, singleGate),
+    later: resolveBoardShelf(multi.multiLater, later, emptyRemoteMatch, singleGate),
     workspaceNameOf: boardWorkspaceNames(multi, targetWorkspaces, breadth.allProjects),
     selectionKey: JSON.stringify([
       multi.effectiveScope,
@@ -481,6 +474,8 @@ export function useSessionsBoard({
       scope,
       params,
       effectiveGroupBy,
+      labelView?.columnGroup?.id ?? null,
+      multi.labelGroupByActive ? (labelView?.groupBy?.id ?? null) : null,
     ]),
     computerBySessionId: multi.computerBySessionId,
     failedComputers: multi.failedComputers,
@@ -488,7 +483,7 @@ export function useSessionsBoard({
     writableComputers: multi.writableComputers,
     labelSources: multi.labelSources,
     labelReadContext: {
-      baseFilters: baseLabelFilters,
+      baseFilters: labelReadBaseFilters,
       matchedWorkspaceIdsByComputer: multi.matchedWorkspaceIdsByComputer,
       sort,
     },

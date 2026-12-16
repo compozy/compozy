@@ -1,7 +1,7 @@
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ScopedComputerFailureItem } from "@/systems/computers";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
-import { workspaceSelectorOrAll, type DataScope } from "@/systems/workspace";
+import { workspaceSelectorOrAll, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
 import type { SessionBoardColumnId, SessionBoardPayload } from "../lib/session-board-contract";
 import {
@@ -10,15 +10,31 @@ import {
   buildComputerBands,
   buildTogetherLanes,
 } from "../lib/session-board-computer-lanes";
+import {
+  buildLocalFallbackBoardSource,
+  emptyBoardShelf,
+  evaluateMultiSourceBoardLabelGate,
+  gatedBoardColumns,
+  gatedBoardShelf,
+  hasStatusBoardLabelConstraints,
+  isBoardSingleLabelGroup,
+  type BoardLabelStatusGate,
+  type SessionsBoardLabelLaneRead,
+} from "../lib/session-board-label-status";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
-import type { SessionListGroupBy, SessionListSort } from "../lib/session-list-preferences";
+import {
+  sessionBoardSort,
+  type SessionListGroupBy,
+  type SessionListSort,
+} from "../lib/session-list-preferences";
 import { sessionComputerOf, sessionRowKey } from "../lib/session-row-ref";
 import type { SessionListFilters } from "../types";
 import {
   useComputerSessionsSources,
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
+import { useMultiComputerLabelFacets } from "./use-multi-computer-label-facets";
 import { useSessionComputerScope } from "./use-session-computer-scope";
 import { sessionGroupFoldLens } from "./use-session-group-folds";
 import { useSessionLabelSources, type SessionLabelSourcesModel } from "./use-session-label-sources";
@@ -40,6 +56,8 @@ export interface SessionsBoardComputerBand {
   baseFilters: SessionListFilters;
   /** True when topbar focuses a project absent on this remote computer (`Opus 5`, `Astra 10`). */
   emptyRemoteMatch?: boolean;
+  /** Per-profile multi-source reader when label filters or label sort are active on an ungrouped band. */
+  labelRead?: SessionsBoardLabelLaneRead;
   /** Project or profile swimlanes inside this band; `null` when the board is ungrouped. */
   lanes: SessionsBoardLane[] | null;
   /** Exact server counts for the 5 columns from `facets.board`; undefined when unknown (`K3`, `K5`). */
@@ -72,8 +90,16 @@ export interface MultiComputerBoardModel {
   multiLater?: SessionsBoardShelf;
   /** Multi-computer project name resolver (`P1`). */
   workspaceNameOf: (session: SessionBoardPayload) => string | null;
-  /** Combined multi-computer label catalogs when remote computers are linked. */
-  labelSources?: SessionLabelSourcesModel;
+  /** Local computer source (or fallback when no remote computers are linked) for per-profile lane reads. */
+  localBoardSource: ComputerSessionsSource;
+  /** Combined multi-computer or local label catalogs. */
+  labelSources: SessionLabelSourcesModel;
+  /** True when a valid Single-select label group owns Status swimlanes (`_uiux.md` §F). */
+  labelGroupByActive: boolean;
+  /** True when local `All profiles` routes through per-profile board readers for active label constraints. */
+  multiProfileLocalActive: boolean;
+  /** Catalog readiness gate for multi-source / multi-profile Status + Later/Archive reads. */
+  multiLabelGate: BoardLabelStatusGate;
   /** Project-scope workspace matches per computer so label columns never widen remote scopes. */
   matchedWorkspaceIdsByComputer: ReadonlyMap<ComputerId, readonly string[] | undefined>;
 }
@@ -129,6 +155,7 @@ export function useSessionsBoardComputers(options: {
   showAutomation: boolean;
   population?: Pick<SessionListFilters, "children" | "subagents">;
   labelView?: SessionLabelViewState;
+  workspaces?: readonly WorkspacePayload[];
   enabled: boolean;
 }): MultiComputerBoardModel {
   const {
@@ -140,28 +167,46 @@ export function useSessionsBoardComputers(options: {
     showAutomation,
     population,
     labelView,
+    workspaces = [],
     enabled,
   } = options;
   const order = useSessionWindowOrder();
   const sidebar = useSessionSidebarState();
   const profile = useProfileReadScope();
   const allProjects = scope?.kind === "all";
+  const labelColumnsActive = labelView?.columnGroup != null;
 
-  const sourcesResult = useComputerSessionsSources({
+  const rawSourcesResult = useComputerSessionsSources({
     scope,
     lens: localLens,
     shelf: "active",
     showAutomation,
     population,
     includeProfiles: true,
-    includeResidents: groupBy === "project",
+    includeResidents: groupBy === "project" && !labelColumnsActive,
     enabled,
   });
+  const labelSourcesEnabled =
+    enabled && (rawSourcesResult.hasRemoteComputers || labelView !== undefined);
   const multiLabelSources = useSessionLabelSources({
-    multiSources: sourcesResult.sources,
-    enabled: enabled && sourcesResult.hasRemoteComputers,
+    multiSources: rawSourcesResult.hasRemoteComputers ? rawSourcesResult.sources : undefined,
+    enabled: labelSourcesEnabled,
     labelView,
   });
+  const sourcesResult = useMultiComputerLabelFacets({
+    computerSources: rawSourcesResult,
+    scope,
+    localLens,
+    shelf: "active",
+    showAutomation,
+    filterParams: population ?? {},
+    labelView: enabled && rawSourcesResult.hasRemoteComputers ? labelView : undefined,
+    labelSources: multiLabelSources,
+  });
+  const labelGroupByActive =
+    !labelColumnsActive && isBoardSingleLabelGroup(labelView?.groupBy, multiLabelSources);
+  const effectiveGroupBy: SessionListGroupBy =
+    labelColumnsActive || labelGroupByActive ? "none" : groupBy;
   const scopeState = useSessionComputerScope();
   const hasRemote = sourcesResult.hasRemoteComputers;
   const effectiveScope = hasRemote ? scopeState.scope : "all";
@@ -172,43 +217,87 @@ export function useSessionsBoardComputers(options: {
   const multiVisible = hasRemote && effectiveScope === "all";
   const separate = multiVisible && order.computers === "separate";
   const together = multiVisible && order.computers === "together";
+  const hasLabelConstraints = hasStatusBoardLabelConstraints(labelView);
+  const isLocalOnlyScope = !hasRemote || effectiveScope === "local";
+  const multiProfileLocalActive = isLocalOnlyScope && profile.aggregate && hasLabelConstraints;
+  const scopedRemoteLabelBoard = scopedRemoteSource !== null && hasLabelConstraints;
+  const localBoardSource =
+    sourcesById.get(LOCAL_COMPUTER_ID) ??
+    buildLocalFallbackBoardSource(sourcesResult.local, workspaces);
   const activeSources = scopedRemoteSource
     ? [scopedRemoteSource]
     : multiVisible
       ? sourcesResult.sources
-      : [];
-  const activeLabelSources = hasRemote ? multiLabelSources : undefined;
+      : multiProfileLocalActive
+        ? [localBoardSource]
+        : [];
+  const activeLabelSources = labelSourcesEnabled ? multiLabelSources : undefined;
+  const usesMultiLabelGate =
+    hasLabelConstraints && (multiVisible || scopedRemoteSource !== null || multiProfileLocalActive);
+  const multiLabelGate: BoardLabelStatusGate = usesMultiLabelGate
+    ? evaluateMultiSourceBoardLabelGate({
+        sources: activeSources,
+        localLens,
+        labelView,
+        labelSources: activeLabelSources,
+      })
+    : { kind: "unconstrained" };
+  const multiGateAllowsRead =
+    multiLabelGate.kind === "unconstrained" || multiLabelGate.kind === "ready";
+  const multiShelfEnabled =
+    enabled && (multiVisible || scopedRemoteSource !== null || multiProfileLocalActive);
+  const multiColumnsActive =
+    enabled &&
+    !labelColumnsActive &&
+    !labelGroupByActive &&
+    effectiveGroupBy === "none" &&
+    (together || scopedRemoteLabelBoard || multiProfileLocalActive);
 
-  const multiArchive = useMultiComputerBoardShelf(
+  const multiArchiveRaw = useMultiComputerBoardShelf(
     activeSources,
     scope,
     shared,
     localLens,
     "archive",
-    enabled && (multiVisible || scopedRemoteSource !== null),
+    multiShelfEnabled && multiGateAllowsRead,
     labelView,
     activeLabelSources
   );
-  const multiLater = useMultiComputerBoardShelf(
+  const multiLaterRaw = useMultiComputerBoardShelf(
     activeSources,
     scope,
     shared,
     localLens,
     "later",
-    enabled && (multiVisible || scopedRemoteSource !== null),
+    multiShelfEnabled && multiGateAllowsRead,
     labelView,
     activeLabelSources
   );
+  const multiArchive = multiShelfEnabled
+    ? multiGateAllowsRead
+      ? multiArchiveRaw
+      : gatedBoardShelf(multiLabelGate, emptyBoardShelf())
+    : undefined;
+  const multiLater = multiShelfEnabled
+    ? multiGateAllowsRead
+      ? multiLaterRaw
+      : gatedBoardShelf(multiLabelGate, emptyBoardShelf())
+    : undefined;
   const togetherBoard = useTogetherBoardColumns({
     sources: activeSources,
     scope,
     shared,
     localLens,
-    sort,
-    enabled: enabled && together && groupBy === "none",
+    sort: sessionBoardSort(sort),
+    enabled: multiColumnsActive && multiGateAllowsRead,
     labelView,
     labelSources: activeLabelSources,
   });
+  const togetherColumns = multiColumnsActive
+    ? multiGateAllowsRead
+      ? togetherBoard.columns
+      : gatedBoardColumns(multiLabelGate, [])
+    : null;
 
   const computerBySessionId = new Map<string, SessionRowComputerInfo>(
     togetherBoard.computerBySessionId
@@ -216,12 +305,13 @@ export function useSessionsBoardComputers(options: {
   addShelfProvenance(computerBySessionId, multiArchive, sourcesById);
   addShelfProvenance(computerBySessionId, multiLater, sourcesById);
 
-  const foldLens = sessionGroupFoldLens(scope, profile, groupBy);
+  const foldLens = sessionGroupFoldLens(scope, profile, effectiveGroupBy);
   const scopedOfflineLanes = offlineBoardLanes(scopedRemoteSource, {
     scope,
     shared,
+    sort,
     localLens,
-    groupBy,
+    groupBy: effectiveGroupBy,
     foldLens,
     sidebar,
     labelView,
@@ -232,8 +322,9 @@ export function useSessionsBoardComputers(options: {
     sources: sourcesResult.sources,
     scope,
     shared,
+    sort,
     localLens,
-    groupBy,
+    groupBy: effectiveGroupBy,
     foldLens,
     sidebar,
     allProjects,
@@ -242,13 +333,14 @@ export function useSessionsBoardComputers(options: {
   });
 
   const togetherLanes = buildTogetherLanes({
-    enabled: together,
-    groupBy,
+    enabled: together && !labelColumnsActive && !labelGroupByActive,
+    groupBy: effectiveGroupBy,
     sources: sourcesResult.sources,
     sourcesById,
     scope,
     localLens,
     shared,
+    sort,
     foldLens,
     sidebar,
     labelView,
@@ -273,13 +365,17 @@ export function useSessionsBoardComputers(options: {
     scopedOfflineLanes,
     computerBands,
     togetherLanes,
-    togetherColumns: togetherBoard.columns,
+    togetherColumns,
     computerBySessionId,
     failedComputers,
     multiArchive,
     multiLater,
     workspaceNameOf,
-    labelSources: activeLabelSources,
+    localBoardSource,
+    labelSources: multiLabelSources,
+    labelGroupByActive,
+    multiProfileLocalActive,
+    multiLabelGate,
     matchedWorkspaceIdsByComputer: new Map(
       sourcesResult.sources.map(source => [source.key, source.matchedWorkspaceIds ?? undefined])
     ),

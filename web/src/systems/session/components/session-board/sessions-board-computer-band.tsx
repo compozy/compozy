@@ -12,11 +12,13 @@ import {
 
 import { useSessionsBoardColumns } from "../../hooks/use-sessions-board";
 import type { SessionsBoardComputerBand } from "../../hooks/use-sessions-board-computers";
+import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns";
 import {
   SESSION_BOARD_COLUMNS,
   type SessionBoardColumnId,
   type SessionBoardPayload,
 } from "../../lib/session-board-contract";
+import { gatedBoardColumns } from "../../lib/session-board-label-status";
 import { AlwaysOnListTop } from "../always-on/always-on-list-top";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import { SessionListComputerStateNotice } from "../session-list/session-list-computer-note";
@@ -70,12 +72,33 @@ function BandColumnsRow({
   row: SessionsBoardRow;
   rank: number;
 }) {
-  const columns = useSessionsBoardColumns(
+  const labelRead = band.labelRead;
+  const labelGateAllowsRead =
+    labelRead !== undefined &&
+    (labelRead.gate.kind === "ready" || labelRead.gate.kind === "unconstrained");
+  const singleColumns = useSessionsBoardColumns(
     band.baseFilters,
-    band.source.read === "ok" && !band.emptyRemoteMatch,
+    !labelRead && band.source.read === "ok" && !band.emptyRemoteMatch,
     band.source.key,
-    band.source.read === "offline" && !band.emptyRemoteMatch
+    !labelRead && band.source.read === "offline" && !band.emptyRemoteMatch
   );
+  const multiBand = useTogetherBoardColumns({
+    sources: labelRead ? [labelRead.source] : [],
+    scope: labelRead?.scope ?? null,
+    shared: labelRead?.shared ?? band.baseFilters,
+    localLens: labelRead?.localLens ?? { all_profiles: true },
+    sort: labelRead?.sort ?? "created",
+    enabled: Boolean(labelRead && !band.emptyRemoteMatch && labelGateAllowsRead),
+    labelView: labelRead?.labelView,
+    labelSources: labelRead?.labelSources,
+  });
+  const columns = labelRead
+    ? band.emptyRemoteMatch
+      ? gatedBoardColumns({ kind: "impossible" }, [])
+      : labelGateAllowsRead
+        ? (multiBand.columns ?? [])
+        : gatedBoardColumns(labelRead.gate, [])
+    : singleColumns;
   return (
     <SessionCatalogMetadataProvider sessions={columns.flatMap(column => column.sessions)}>
       <SessionsBoardColumnsRow

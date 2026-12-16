@@ -9,7 +9,9 @@ import { ComputerMark } from "@/systems/computers";
 import { openContextMenuFromKeyboard } from "@/systems/os";
 
 import { useSessionsBoardColumns, type SessionsBoardLane } from "../../hooks/use-sessions-board";
+import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
+import { gatedBoardColumns } from "../../lib/session-board-label-status";
 import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import {
   sessionListGroupTarget,
@@ -60,12 +62,31 @@ export function SessionsBoardSwimlane({
   const open = !lane.collapsed && !empty;
   const computerId = lane.group.computerId;
   const writable = use(SessionWritableComputersContext);
-  const columns = useSessionsBoardColumns(
+  const labelRead = lane.labelRead;
+  const labelGateAllowsRead =
+    labelRead !== undefined &&
+    (labelRead.gate.kind === "ready" || labelRead.gate.kind === "unconstrained");
+  const singleColumns = useSessionsBoardColumns(
     lane.filters,
-    open && lane.group.offline !== true,
+    open && !labelRead && lane.group.offline !== true,
     computerId,
-    open && lane.group.offline === true
+    open && !labelRead && lane.group.offline === true
   );
+  const multiLane = useTogetherBoardColumns({
+    sources: labelRead ? [labelRead.source] : [],
+    scope: labelRead?.scope ?? null,
+    shared: labelRead?.shared ?? lane.filters,
+    localLens: labelRead?.localLens ?? { all_profiles: true },
+    sort: labelRead?.sort ?? "created",
+    enabled: Boolean(open && labelRead && labelGateAllowsRead),
+    labelView: labelRead?.labelView,
+    labelSources: labelRead?.labelSources,
+  });
+  const columns = labelRead
+    ? labelGateAllowsRead
+      ? (multiLane.columns ?? [])
+      : gatedBoardColumns(labelRead.gate, [])
+    : singleColumns;
   const name = laneName(lane);
   const testId = `sessions-board-lane-${lane.group.key}`;
   const alwaysOnScope =
