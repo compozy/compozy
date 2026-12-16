@@ -1688,4 +1688,330 @@ describe("SessionListLabelSectionsBody", () => {
     );
     expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
   });
+
+  it("Should immediately hide cached rows, counts, and Retry on single-profile 403 after success, hold across manual setQueryData and fold/reopen, keep siblings, and recover on genuine authorized refetch (#309)", async () => {
+    const user = userEvent.setup();
+    const urgent1 = makeSession("sess-sp-u1", "Urgent Page 1");
+    const urgent2 = makeSession("sess-sp-u2", "Urgent Page 2");
+    const none1 = makeSession("sess-sp-n1", "Sibling None");
+    const calls: (SessionListFilters & { cursor?: string })[] = [];
+    let denyUrgent = false;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      calls.push(req);
+      if (!req.label_bucket) {
+        return pageResponse([urgent1], {
+          label_buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-high", total: 0 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 1 },
+          ],
+          page: { has_more: true, limit: 1, total: 3, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.label_bucket === "ll-urgent") {
+        if (denyUrgent) {
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        if (req.cursor === "cur-sp-u2") {
+          return pageResponse([urgent2], {
+            page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+          });
+        }
+        return pageResponse([urgent1], {
+          page: {
+            has_more: true,
+            next_cursor: "cur-sp-u2",
+            limit: 1,
+            total: 2,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      return pageResponse([none1], {
+        page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+      });
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sources = buildLabelSources();
+    function SingleProfileFoldHarness() {
+      const [folds, setFolds] = useState<Record<string, boolean>>({});
+      const view = sessionListViewFixture({
+        sort: "created",
+        groupBy: "project",
+        allProjects: true,
+        groupFilters: {
+          pinned: "exclude",
+          include_labels: true,
+          label_sort_group: "lg-prio",
+          label_group_by: "lg-prio",
+          label_catalog_revision: "c3",
+          label_view: "threads",
+        },
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          sortGroup: GROUP_REF,
+          groupBy: GROUP_REF,
+          folds,
+        },
+        toggleLabelFold: (key, defaultCollapsed = false) =>
+          setFolds(prev => ({ ...prev, [key]: !(prev[key] ?? defaultCollapsed) })),
+        labelSources: sources,
+      });
+      return (
+        <SessionListLabelSectionsBody
+          embedded={false}
+          testIdPrefix="session-sidebar"
+          pinnedSection={null}
+          threads={[]}
+          folders={NO_FOLDERS}
+          filtering={false}
+          normalizedFilter=""
+          collapsedThreads={EMPTY_SET}
+          subagentThreads={{ has: () => false }}
+          onThreadBranchChange={vi.fn()}
+          onSelectSession={vi.fn()}
+          onNewSession={vi.fn()}
+          onProjectFolderDialog={vi.fn()}
+          sessionActions={sessionLifecycleActionsFixture()}
+          view={view}
+        />
+      );
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <SingleProfileFoldHarness />
+      </QueryClientProvider>
+    );
+
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    await screen.findByTestId("session-sidebar-session-sess-sp-u1");
+    await screen.findByTestId("session-sidebar-session-sess-sp-n1");
+    expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+      "2"
+    );
+
+    // Page-2 Load more returns 403 while page-1 row is cached.
+    denyUrgent = true;
+    await user.click(within(urgentSection).getByRole("button", { name: "Load more" }));
+
+    await screen.findByTestId("session-sidebar-label-section-ll-urgent-denied");
+    expect(screen.queryByTestId("session-sidebar-session-sess-sp-u1")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("session-sidebar-label-section-count-ll-urgent")
+    ).not.toBeInTheDocument();
+    expect(
+      within(urgentSection).getByRole("button", { name: "Urgent, count unavailable" })
+    ).toBeInTheDocument();
+    expect(within(urgentSection).queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
+    expect(
+      within(urgentSection).queryByRole("button", { name: "Load more" })
+    ).not.toBeInTheDocument();
+    // Sibling No Priority remains completely intact.
+    expect(screen.getByTestId("session-sidebar-session-sess-sp-n1")).toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("1");
+
+    // Manual cache write MUST NOT resurrect rows or clear denial.
+    const urgentQuery = client
+      .getQueryCache()
+      .findAll({ queryKey: sessionKeys.forComputer(LOCAL_COMPUTER_ID).lists() })
+      .find(q => {
+        const f = q.queryKey[6] as SessionListFilters | undefined;
+        return f?.label_bucket === "ll-urgent";
+      });
+    expect(urgentQuery).toBeDefined();
+    client.setQueryData(urgentQuery!.queryKey, {
+      pages: [pageResponse([urgent1])],
+      pageParams: [undefined],
+    });
+    expect(screen.queryByTestId("session-sidebar-session-sess-sp-u1")).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("session-sidebar-label-section-ll-urgent-denied")
+    ).toBeInTheDocument();
+
+    // Collapse & reopen while denied: zero fetches on fold or reopen, denial & unavailable count persist.
+    const callsBeforeFold = calls.length;
+    await user.click(
+      within(urgentSection).getByRole("button", { name: "Urgent, count unavailable" })
+    );
+    expect(
+      within(urgentSection).getByRole("button", { name: "Urgent, count unavailable" })
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(calls.length).toBe(callsBeforeFold);
+
+    await user.click(
+      within(urgentSection).getByRole("button", { name: "Urgent, count unavailable" })
+    );
+    expect(calls.length).toBe(callsBeforeFold);
+    expect(screen.queryByTestId("session-sidebar-session-sess-sp-u1")).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("session-sidebar-label-section-ll-urgent-denied")
+    ).toBeInTheDocument();
+
+    // Genuine fresh authorized recovery (byte-identical page 1 via invalidateQueries) restores page 1 + Load more.
+    denyUrgent = false;
+    const callsBeforeRecover = calls.length;
+    await client.invalidateQueries({ queryKey: urgentQuery!.queryKey, exact: true });
+
+    await screen.findByTestId("session-sidebar-session-sess-sp-u1");
+    expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+      "2"
+    );
+    expect(
+      screen.queryByTestId("session-sidebar-label-section-ll-urgent-denied")
+    ).not.toBeInTheDocument();
+    const recoveryCalls = calls
+      .slice(callsBeforeRecover)
+      .filter(c => c.label_bucket === "ll-urgent");
+    expect(recoveryCalls.length).toBe(1);
+    expect(recoveryCalls[0]!.cursor).toBeUndefined();
+
+    // Continuation works again after recovery.
+    await user.click(within(urgentSection).getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("session-sidebar-session-sess-sp-u2");
+  });
+
+  it("Should hide stale rows on single-profile labeled page-2 503, hold across fold/reopen, and restart from page 1 on explicit Retry (#309)", async () => {
+    const user = userEvent.setup();
+    const urgent1 = makeSession("sess-503-u1", "Urgent 503 Page 1");
+    const urgent2 = makeSession("sess-503-u2", "Urgent 503 Page 2");
+    const none1 = makeSession("sess-503-n1", "Sibling None 503");
+    const calls: (SessionListFilters & { cursor?: string })[] = [];
+    let failPage2 = true;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      calls.push(req);
+      if (!req.label_bucket) {
+        return pageResponse([urgent1], {
+          label_buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-high", total: 0 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 1 },
+          ],
+          page: { has_more: true, limit: 1, total: 3, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.label_bucket === "ll-urgent") {
+        if (req.cursor === "cur-503-u2") {
+          if (failPage2) throw new Error("503 page 2 failure");
+          return pageResponse([urgent2], {
+            page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+          });
+        }
+        return pageResponse([urgent1], {
+          page: {
+            has_more: true,
+            next_cursor: "cur-503-u2",
+            limit: 1,
+            total: 2,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      return pageResponse([none1], {
+        page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+      });
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sources = buildLabelSources();
+    function SingleProfile503Harness() {
+      const [folds, setFolds] = useState<Record<string, boolean>>({});
+      const view = sessionListViewFixture({
+        sort: "created",
+        groupBy: "project",
+        allProjects: true,
+        groupFilters: {
+          pinned: "exclude",
+          include_labels: true,
+          label_sort_group: "lg-prio",
+          label_group_by: "lg-prio",
+          label_catalog_revision: "c3",
+          label_view: "threads",
+        },
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          sortGroup: GROUP_REF,
+          groupBy: GROUP_REF,
+          folds,
+        },
+        toggleLabelFold: (key, defaultCollapsed = false) =>
+          setFolds(prev => ({ ...prev, [key]: !(prev[key] ?? defaultCollapsed) })),
+        labelSources: sources,
+      });
+      return (
+        <SessionListLabelSectionsBody
+          embedded={false}
+          testIdPrefix="session-sidebar"
+          pinnedSection={null}
+          threads={[]}
+          folders={NO_FOLDERS}
+          filtering={false}
+          normalizedFilter=""
+          collapsedThreads={EMPTY_SET}
+          subagentThreads={{ has: () => false }}
+          onThreadBranchChange={vi.fn()}
+          onSelectSession={vi.fn()}
+          onNewSession={vi.fn()}
+          onProjectFolderDialog={vi.fn()}
+          sessionActions={sessionLifecycleActionsFixture()}
+          view={view}
+        />
+      );
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <SingleProfile503Harness />
+      </QueryClientProvider>
+    );
+
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    await screen.findByTestId("session-sidebar-session-sess-503-u1");
+
+    // Page-2 Load more hits 503 -> stale page-1 row & live count hidden, Retry surfaced, sibling intact.
+    await user.click(within(urgentSection).getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("session-sidebar-label-section-retry-ll-urgent");
+    expect(screen.queryByTestId("session-sidebar-session-sess-503-u1")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("session-sidebar-label-section-count-ll-urgent")
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-sess-503-n1")).toBeInTheDocument();
+
+    // Collapse & reopen: zero fetches, stays gated until explicit Retry.
+    const callsBeforeFold = calls.length;
+    await user.click(
+      within(urgentSection).getByRole("button", { name: "Urgent, count unavailable" })
+    );
+    await user.click(
+      within(urgentSection).getByRole("button", { name: "Urgent, count unavailable" })
+    );
+    expect(calls.length).toBe(callsBeforeFold);
+
+    // Explicit Retry restarts from page 1 (cursor === undefined), NOT cur-503-u2.
+    failPage2 = false;
+    const callsBeforeRetry = calls.length;
+    await user.click(screen.getByTestId("session-sidebar-label-section-retry-ll-urgent"));
+    await screen.findByTestId("session-sidebar-session-sess-503-u1");
+    expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+      "2"
+    );
+    const retryCalls = calls.slice(callsBeforeRetry).filter(c => c.label_bucket === "ll-urgent");
+    expect(retryCalls.length).toBe(1);
+    expect(retryCalls[0]!.cursor).toBeUndefined();
+
+    // Load more then loads page 2 cleanly.
+    await user.click(within(urgentSection).getByRole("button", { name: "Load more" }));
+    await screen.findByTestId("session-sidebar-session-sess-503-u2");
+  });
 });

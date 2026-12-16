@@ -64,15 +64,22 @@ export function SessionListLabelSectionFrame({
   const ownerOf = view.aggregate ? view.ownerOf : undefined;
   const rowSelection = props.selection ?? props.bulk?.rowSelection;
   const hasMultiIssues = partialTotal || (unavailableSpecKeys?.size ?? 0) > 0;
-  const displayCount = isOfflineBucket
-    ? undefined
-    : hasMultiIssues
-      ? labelBucketEffectiveCount(bucket, unavailableSpecKeys, collapsed ? undefined : healthyTotal)
-      : collapsed
-        ? bucket.count
-        : !catalog.loading && !catalog.failed && catalog.total !== undefined
-          ? catalog.total
-          : bucket.count;
+  const singleProfileDenied = Boolean(catalog.denied) && deniedProfiles.length === 0;
+  const countUnavailable = singleProfileDenied || Boolean(catalog.countUnavailable);
+  const displayCount =
+    isOfflineBucket || countUnavailable
+      ? undefined
+      : hasMultiIssues
+        ? labelBucketEffectiveCount(
+            bucket,
+            unavailableSpecKeys,
+            collapsed ? undefined : healthyTotal
+          )
+        : collapsed
+          ? bucket.count
+          : !catalog.loading && !catalog.failed && catalog.total !== undefined
+            ? catalog.total
+            : bucket.count;
   const ariaLabel = formatLabelBucketAriaLabel(
     bucket,
     displayCount,
@@ -118,12 +125,12 @@ export function SessionListLabelSectionFrame({
 
       {!collapsed ? (
         <div className="flex flex-col gap-0.5 pl-1">
-          {catalog.loading && catalog.sessions.length === 0 ? (
-            <SessionListSkeleton />
-          ) : catalog.denied && catalog.sessions.length === 0 && !hasProfileDenials ? (
+          {singleProfileDenied ? (
             <SessionListComputerNote icon={Ban} testId={`${sectionPrefix}-denied`} tone="warning">
               Access to sessions in this section was denied.
             </SessionListComputerNote>
+          ) : catalog.loading && catalog.sessions.length === 0 ? (
+            <SessionListSkeleton />
           ) : catalog.failed &&
             catalog.sessions.length === 0 &&
             !hasProfileDenials &&
