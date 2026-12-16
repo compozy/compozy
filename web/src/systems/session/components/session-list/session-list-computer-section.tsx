@@ -18,6 +18,7 @@ import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sou
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
+import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import type { SessionListGroupBy } from "../../lib/session-list-preferences";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
 import { sessionDragComputerStore } from "../../lib/session-row-ref";
@@ -58,6 +59,8 @@ export interface SessionListComputerSectionProps {
   worktreeId?: string;
   /** Authoritative parent label sources (including per-profile facet denials) from `useSessionListComputers`. */
   labelSources?: SessionLabelSourcesModel;
+  /** Active label filter/sort view for translating section search counts and probes (`#669`). */
+  labelView?: SessionLabelViewState;
 }
 
 function defaultComputerFolded(source: ComputerSessionsSource): boolean {
@@ -188,6 +191,7 @@ export function SessionListComputerSection({
   sectionRank = 0,
   worktreeId,
   labelSources,
+  labelView,
 }: SessionListComputerSectionProps) {
   const sidebar = useSessionSidebarState();
   const dragComputer = useSelector(
@@ -208,6 +212,8 @@ export function SessionListComputerSection({
     showAutomation,
     filterParams,
     worktreeId,
+    labelView,
+    labelSources,
   });
   const source = searchState.source;
   if (searchState.hidden) return null;

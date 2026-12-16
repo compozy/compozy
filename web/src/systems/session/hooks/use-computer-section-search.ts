@@ -1,19 +1,29 @@
 import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
-import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientContext, useQueries, useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
 
 import { isComputerCounted } from "@/systems/computers";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
-import { sessionCatalogFirstPageOptions } from "../lib/session-catalog-options";
+import {
+  sessionCatalogFirstPageOptions,
+  sessionCatalogPageQueryOptions,
+} from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import type { LabelSourcesLookup } from "../lib/session-labels-target-query";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import {
   buildComputerPopulationFilters,
   isRemoteSessionScopeDenied,
 } from "../lib/session-list-computer-filter";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import { isDeniedLabelReadError } from "../lib/session-list-together-availability";
+import {
+  buildLabelSectionSearchPlan,
+  evaluateLabelSectionSearchResult,
+} from "../lib/session-section-search-plan";
 import {
   resolveTogetherWorkspaceMatchState,
   type TogetherWorkspaceMatchState,
@@ -96,13 +106,17 @@ export function useComputerSectionSearch(input: {
   /** The Filter's value facets: a section's search count covers only matches. */
   filterParams?: SessionListFilters;
   worktreeId?: string;
+  labelView?: SessionLabelViewState;
+  labelSources?: LabelSourcesLookup;
 }): { hidden: boolean; headerCount: number | null; source: ComputerSessionsSource } {
   const contextClient = useContext(QueryClientContext);
   const denialStore = useUnlabeledCatalogDenialStore(contextClient);
   const filtering = input.search.trim() !== "";
+  const localLens = input.localLens ?? DEFAULT_LOCAL_LENS;
+  const hasLabelFilter = Boolean(input.labelView && hasActiveLabelFilters(input.labelView));
   const probe = searchProbeFilters({
     ...input,
-    localLens: input.localLens ?? DEFAULT_LOCAL_LENS,
+    localLens,
   });
   const matchState = resolveTogetherWorkspaceMatchState(
     input.source,
@@ -118,17 +132,66 @@ export function useComputerSectionSearch(input: {
     !input.source.workspacesError &&
     matchState === "confirmed_empty";
   // Preserve `q` and project `workspace_ids` on the probe so recovery never reads wider than the
-  // section view (`#639`), and hold both probing and empty suppression while workspaces are pending (`#647`).
+  // section view (`#639`), hold both probing and empty suppression while workspaces are pending
+  // (`#647`), and disable the wide `all_profiles` probe whenever a label filter is active (`#669`).
   const { skip_total: _skipTotal, ...scopedProbeFilters } = probe.filters;
   const source = useDeniedComputerSource(
     input.source,
     { ...scopedProbeFilters, limit: 1 },
     {
-      probeAllowed: input.scope !== null && matchState === "matched",
+      probeAllowed: !hasLabelFilter && input.scope !== null && matchState === "matched",
       emptyRemoteMatch: confirmedEmptyRemoteMatch,
     }
   );
+  const labelPlan =
+    hasLabelFilter && input.labelView
+      ? buildLabelSectionSearchPlan({
+          source: input.source,
+          scope: input.scope,
+          localLens,
+          search: input.search,
+          shelf: input.shelf,
+          showAutomation: input.showAutomation,
+          filterParams: input.filterParams,
+          worktreeId: input.worktreeId,
+          labelView: input.labelView,
+          labelSources: input.labelSources,
+        })
+      : null;
+
+  const isConnectedRemote =
+    !input.source.isLocal &&
+    "status" in input.source.computer &&
+    input.source.computer.status === "connected";
+  const labelProbeEnabled =
+    hasLabelFilter &&
+    labelPlan !== null &&
+    contextClient !== undefined &&
+    input.scope !== null &&
+    matchState === "matched" &&
+    !confirmedEmptyRemoteMatch &&
+    !registryDenied &&
+    isConnectedRemote &&
+    source.read !== "offline" &&
+    Boolean(denialStore?.isDenied(input.source.key)) &&
+    Boolean(denialStore?.canProbeRecovery(input.source.key));
+
+  // Per-profile label-filtered recovery probes when a label filter is active (`#669`).
+  useQueries(
+    {
+      queries: labelPlan
+        ? labelPlan.specs.map(spec => ({
+            ...sessionCatalogPageQueryOptions(spec.probeFilters, undefined, input.source.key),
+            enabled: labelProbeEnabled,
+            retry: false as const,
+          }))
+        : [],
+    },
+    contextClient ?? NOOP_QUERY_CLIENT
+  );
+
   const onlineSearchEnabled =
+    !hasLabelFilter &&
     filtering &&
     input.shelf !== "pinned" &&
     input.scope !== null &&
@@ -144,12 +207,53 @@ export function useComputerSectionSearch(input: {
     contextClient ?? NOOP_QUERY_CLIENT
   );
 
+  const labelSearchEnabled =
+    hasLabelFilter &&
+    labelPlan !== null &&
+    filtering &&
+    input.shelf !== "pinned" &&
+    input.scope !== null &&
+    source.read === "ok" &&
+    matchState === "matched" &&
+    !confirmedEmptyRemoteMatch &&
+    contextClient !== undefined;
+  const labelSearchQueries = useQueries(
+    {
+      queries: labelPlan
+        ? labelPlan.specs.map(spec => ({
+            ...sessionCatalogFirstPageOptions(spec.searchFilters, source.key),
+            enabled: labelSearchEnabled,
+          }))
+        : [],
+    },
+    contextClient ?? NOOP_QUERY_CLIENT
+  );
+
   const denied =
     !confirmedEmptyRemoteMatch &&
     (source.read === "denied" ||
       Boolean(denialStore?.isDenied(source.key)) ||
       (onlineSearchEnabled && searchQuery.isError && isDeniedLabelReadError(searchQuery.error)));
   if (denied) return { hidden: false, headerCount: null, source };
+
+  if (hasLabelFilter && input.labelView && labelPlan) {
+    return {
+      ...evaluateLabelSectionSearchResult({
+        source,
+        scope: input.scope,
+        filtering,
+        matchState,
+        confirmedEmptyRemoteMatch,
+        plan: labelPlan,
+        queryClient: contextClient,
+        baseSearchFilters: probe.filters,
+        labelView: input.labelView,
+        labelSources: input.labelSources,
+        pages: labelSearchQueries.map(q => ({ isError: q.isError, data: q.data })),
+      }),
+      source,
+    };
+  }
 
   return {
     ...computerSectionSearchResult({

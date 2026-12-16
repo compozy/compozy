@@ -22,6 +22,7 @@ import {
   type SessionsBoardLabelLaneRead,
 } from "../lib/session-board-label-status";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { resolveTogetherWorkspaceMatchState } from "../lib/session-together-frontier";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import {
@@ -188,6 +189,7 @@ export function useSessionsBoardComputers(options: {
     includeProfiles: true,
     includeResidents: groupBy === "project" && !labelColumnsActive,
     enabled,
+    hasLabelFilter: labelView !== undefined && hasActiveLabelFilters(labelView),
   });
   const scopeState = useSessionComputerScope();
   const hasRemoteRaw = rawSourcesResult.hasRemoteComputers;
