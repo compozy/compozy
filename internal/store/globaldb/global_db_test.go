@@ -4343,6 +4343,12 @@ func TestPermissionDailyRollups(t *testing.T) {
 	})
 }
 
+func withUpgradeTargetVersion(version int64) OpenOption {
+	return func(config *openConfig) {
+		config.upgradeTargetVersion = version
+	}
+}
+
 func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 	t.Parallel()
 

@@ -78,12 +78,6 @@ func seedGlobalTelemetryAt(t *testing.T, dbPath string, version int64) {
 	}
 }
 
-func withUpgradeTargetVersion(version int64) OpenOption {
-	return func(config *openConfig) {
-		config.upgradeTargetVersion = version
-	}
-}
-
 func TestCopyThenSwapUpgradeGate(t *testing.T) {
 	t.Parallel()
 
