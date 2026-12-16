@@ -153,8 +153,10 @@ func PendingInteractionPayloadWithAnswer(
 	// The payload keeps the room for the answer's own representation: either
 	// the marked companion or the explicit loss record. The marker has
 	// priority over the companion's body, because a shortened copy must never
-	// read as a complete one.
-	updated = fitPendingInteractionPayload(
+	// read as a complete one. The canonical answer gives up its room after the
+	// labels and the display-only details, so the answer's own representation
+	// always has room.
+	updated = fitPendingInteractionAnswerPayload(
 		updated,
 		limit-pendingInteractionAnswerRepresentationBytes(updated, limit),
 		limit,
@@ -173,7 +175,7 @@ func PendingInteractionPayloadWithAnswer(
 	dropped := updated
 	dropped.AnswerText = ""
 	dropped.AnswerTextTruncated = strings.TrimSpace(answerText) != ""
-	dropped = fitPendingInteractionPayload(
+	dropped = fitPendingInteractionAnswerPayload(
 		dropped,
 		limit-pendingInteractionLossOverhead(dropped, limit),
 		limit,
@@ -192,7 +194,7 @@ func PendingInteractionPayloadWithAnswer(
 	// The loss record does not fit at all. The payload gives up the room it
 	// can still free, so the record fits: the operator's note never vanishes
 	// from the mirror without the reader being able to see it.
-	final := fitPendingInteractionPayload(
+	final := fitPendingInteractionAnswerPayload(
 		dropped,
 		limit-pendingInteractionLossOverhead(dropped, limit),
 		limit,
@@ -204,8 +206,19 @@ func PendingInteractionPayloadWithAnswer(
 		return final
 	}
 	// The payload's own content leaves no room for the record either. The
-	// payload is kept as it is: a write that exceeds the durable limit loses
-	// the whole answer, which is worse than a mirror that carries no note.
+	// canonical answer gives up its room, so the record fits: no text of the
+	// operator's disappears from the mirror without the reader being able to
+	// see it.
+	canonical := squeezePendingInteractionPayload(dropped)
+	canonical = trimPendingInteractionCanonical(canonical, limit, limit)
+	canonical.AnswerText = ""
+	canonical.AnswerTextTruncated = strings.TrimSpace(answerText) != ""
+	if pendingInteractionPayloadSize(canonical, limit) <= limit {
+		return canonical
+	}
+	// The payload is kept as it is: a write that exceeds the durable limit
+	// loses the whole answer, which is worse than a mirror that carries no
+	// note.
 	return updated
 }
 

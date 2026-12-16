@@ -47,6 +47,109 @@ func fitPendingInteractionPayload(payload PendingInteractionPayload, target int,
 	return shortened
 }
 
+// trimPendingInteractionCanonical shortens the canonical answer's own texts
+// until the payload fits target bytes of encoded value. The canonical answer
+// is the payload's irreducible floor — the winning note and every
+// questionnaire item's note are the operator's own words — so it gives up its
+// room last, and every shortened text carries the truncation marker: a
+// shortened canonical never reads as a complete one. The structured winner —
+// the choice and the marked indices — is never touched, so the marked indices
+// keep their meaning.
+func trimPendingInteractionCanonical(
+	payload PendingInteractionPayload,
+	target int,
+	limit int,
+) PendingInteractionPayload {
+	if payload.Answer == nil {
+		return payload
+	}
+	if pendingInteractionPayloadSize(payload, limit) <= target {
+		return payload
+	}
+	// The marker alone is the smallest a shortened note can be: it still tells
+	// the reader the note was cut short.
+	low := pendingInteractionAnswerMarkerBytes
+	// The cap never grows a text past its own size, so the search never
+	// measures a payload larger than the one it received.
+	high := max(pendingInteractionCanonicalContentSize(payload), low)
+	best := boundPendingInteractionCanonicalTexts(payload, low)
+	if pendingInteractionPayloadSize(best, limit) > target {
+		// Even the marker does not fit: the note gives up its content, and the
+		// marker still says the note was cut short.
+		return best
+	}
+	for low <= high {
+		mid := (low + high + 1) / 2
+		candidate := boundPendingInteractionCanonicalTexts(payload, mid)
+		if pendingInteractionPayloadSize(candidate, limit) <= target {
+			best = candidate
+			low = mid + 1
+		} else {
+			high = mid - 1
+		}
+	}
+	return best
+}
+
+// pendingInteractionCanonicalContentSize reports the largest encoded content
+// the canonical answer's own texts carry, the quotes excluded.
+func pendingInteractionCanonicalContentSize(payload PendingInteractionPayload) int {
+	if payload.Answer == nil {
+		return 0
+	}
+	size := pendingInteractionAnswerContentSize(payload.Answer.Text)
+	for _, item := range payload.Answer.Answers {
+		size = max(size, pendingInteractionAnswerContentSize(item.Text))
+	}
+	return size
+}
+
+// boundPendingInteractionCanonicalTexts caps every text of the canonical
+// answer — the winning note and every questionnaire item's note — to
+// maxContentBytes of encoded content, the quotes excluded. A text that does
+// not fit is trimmed and carries the truncation marker, so a shortened
+// canonical never reads as a complete one. The choice and the marked indices
+// are the structured winner and are never touched.
+func boundPendingInteractionCanonicalTexts(
+	payload PendingInteractionPayload,
+	maxContentBytes int,
+) PendingInteractionPayload {
+	if payload.Answer == nil {
+		return payload
+	}
+	answer := *payload.Answer
+	answer.Text = boundPendingInteractionContent(answer.Text, maxContentBytes)
+	if len(answer.Answers) > 0 {
+		items := make([]PendingClarifyItemAnswer, len(answer.Answers))
+		for index, item := range answer.Answers {
+			item.Text = boundPendingInteractionContent(item.Text, maxContentBytes)
+			items[index] = item
+		}
+		answer.Answers = items
+	}
+	trimmed := payload
+	trimmed.Answer = &answer
+	return trimmed
+}
+
+// fitPendingInteractionAnswerPayload fits the payload for the answer path.
+// The canonical answer gives up its room after the labels and the display-only
+// details, so the answer's own representation always has room: the truncation
+// marker beside the companion, or the explicit loss record. No text of the
+// operator's disappears from the durable mirror without the reader being able
+// to see it.
+func fitPendingInteractionAnswerPayload(
+	payload PendingInteractionPayload,
+	target int,
+	limit int,
+) PendingInteractionPayload {
+	fitted := fitPendingInteractionPayload(payload, target, limit)
+	if pendingInteractionPayloadSize(fitted, limit) <= target {
+		return fitted
+	}
+	return trimPendingInteractionCanonical(fitted, target, limit)
+}
+
 // squeezePendingInteractionPayload gives up the payload's remaining room: the
 // display-only details go away, the decision list goes away, and every choice
 // label keeps its first rune only. The question stays in the list and the
