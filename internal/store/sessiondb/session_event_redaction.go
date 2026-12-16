@@ -43,18 +43,18 @@ func redactSessionEventContent(content string) string {
 }
 
 // protectPersistedEventString keeps the structural strings of the persisted
-// event protocols. A directive list's `token` is display text, and the surface
-// action registry is protocol structure; both are exempt from the key rule that
-// blanks every field named like a credential.
+// event protocols. The surface action registry carries the JSON Schema keyword
+// values the host compiles, so they stay verbatim.
 func protectPersistedEventString(path []string, value string) bool {
-	return persistedDirectiveToken(path, value) || a2ui.ProtectRegistryString(path, value)
+	return a2ui.ProtectRegistryString(path, value)
 }
 
-// protectPersistedEventObject keeps the surface action registry entries out of
-// the key rule. A registry entry declares the action names the renderer sends
-// back, so the heuristic must not reach it.
+// protectPersistedEventObject keeps the structural objects of the persisted
+// event protocols out of the key rule. A directive list's `token` is display
+// text, and a surface action registry entry declares the action names the
+// renderer sends back.
 func protectPersistedEventObject(path []string, value any) bool {
-	return a2ui.ProtectRegistryObject(path, value)
+	return persistedDirectiveToken(path, value) || a2ui.ProtectRegistryObject(path, value)
 }
 
 // persistedDirectiveToken exempts a top-level directive list's `token` string from the key rule that
