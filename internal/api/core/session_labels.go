@@ -210,5 +210,6 @@ func ApplySessionLabels(rows []contract.SessionPayload, labels store.LabelPage) 
 		rows[i].LabelRevision = v.Revision
 		rows[i].SessionLabels = v.Labels
 		rows[i].LabelSortKey = v.Key
+		rows[i].LabelLastActivityAt = labels.LastActivityAt[rows[i].ID]
 	}
 }
