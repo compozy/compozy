@@ -264,15 +264,16 @@ export function SessionsBoardLabelColumns({
                 }
                 model.setDraggingCard(null);
               }}
-              onDragStartCard={card => model.setDraggingCard(card)}
+              onDragStartCard={card => model.setDraggingCard(card, column)}
               onDragEndCard={() => {
                 model.setDraggingCard(null);
                 model.setHoverColumnKey(null);
               }}
               planMoveForCard={model.planFor}
               onMoveCard={(card, target) =>
-                void model.executeTransition(card, model.planFor(card, target), target)
+                void model.executeTransition(card, model.planFor(card, target), target, column)
               }
+              onDeniedSourcesChange={model.reportPaneDeniedSources}
             />
           );
         })}
