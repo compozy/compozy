@@ -221,6 +221,10 @@ export function useMultiComputerBoardShelf(
       queryClient && enabled && scope !== null
         ? buildGatedBoardHeads(headEntries, effectiveFailed)
         : [],
+    restartingHeads:
+      queryClient && enabled && scope !== null
+        ? buildGatedBoardHeads(headEntries, restartingKeys)
+        : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
         applyBoardLabelRetryResult({

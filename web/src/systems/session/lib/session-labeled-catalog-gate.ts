@@ -100,14 +100,11 @@ export class LabeledCatalogGateStore {
         if (staleContinuation) {
           this.entries.set(info.gateHash, {
             kind: "retryable",
-            retrying: true,
+            retrying: false,
             fromHead: false,
             staleRestart: true,
           });
           this.emit();
-          queueMicrotask(() => {
-            this.restartStaleHead(info.gateHash, info.isMultiPage);
-          });
           return;
         }
         let selectorChanged = false;
@@ -435,20 +432,6 @@ export class LabeledCatalogGateStore {
     for (const query of queries) {
       purgeLabeledCatalogQueryData(query, preserveError);
     }
-  }
-
-  private restartStaleHead(gateHash: string, isMultiPage: boolean): void {
-    if (!this.entries.get(gateHash)?.staleRestart) return;
-    if (!isMultiPage) {
-      void this.queryClient.refetchQueries({ predicate: q => q.queryHash === gateHash });
-      return;
-    }
-    void this.queryClient.refetchQueries({
-      predicate: q => {
-        const keyInfo = classifyLabeledCatalogKey(q.queryKey);
-        return keyInfo?.gateHash === gateHash && keyInfo.isHead;
-      },
-    });
   }
 
   private emit(): void {

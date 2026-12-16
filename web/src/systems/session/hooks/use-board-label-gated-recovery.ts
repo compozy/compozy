@@ -4,10 +4,15 @@ import { hashKey, type QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 import { isValidSessionCatalogPageLabelContract } from "../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import {
+  getLabeledCatalogGateStore,
+  labeledCatalogPageHeadHash,
+} from "../lib/session-labeled-catalog-gate";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 
 export interface GatedBoardHeadEntry {
   key: string;
+  computerId: ComputerId;
   queryHash: string;
   filters: SessionListFilters;
 }
@@ -19,13 +24,16 @@ export function buildGatedBoardHeads(
     filters: SessionListFilters;
     active: boolean;
   }[],
-  activeFailed: Readonly<Record<string, unknown>>
+  activeFailed: Readonly<Record<string, unknown>> | ReadonlySet<string>
 ): GatedBoardHeadEntry[] {
   const gated: GatedBoardHeadEntry[] = [];
+  const hasKey = (key: string) =>
+    activeFailed instanceof Set ? activeFailed.has(key) : key in activeFailed;
   for (const item of items) {
-    if (!item.active || !(item.key in activeFailed)) continue;
+    if (!item.active || !hasKey(item.key)) continue;
     gated.push({
       key: item.key,
+      computerId: item.computerId,
       queryHash: hashKey(
         sessionCatalogPageQueryOptions(item.filters, undefined, item.computerId).queryKey
       ),
@@ -46,9 +54,10 @@ export function useBoardLabelGatedHeadRecovery(options: {
   queryClient: QueryClient | undefined;
   resetKey: string;
   gatedHeads: readonly GatedBoardHeadEntry[];
+  restartingHeads?: readonly GatedBoardHeadEntry[];
   onNetworkSuccess: (entry: GatedBoardHeadEntry, data: SessionCatalogPageResponse) => void;
 }): void {
-  const { queryClient, resetKey, gatedHeads, onNetworkSuccess } = options;
+  const { queryClient, resetKey, gatedHeads, restartingHeads = [], onNetworkSuccess } = options;
   const headsByHash = new Map<string, GatedBoardHeadEntry[]>();
   for (const entry of gatedHeads) {
     const list = headsByHash.get(entry.queryHash);
@@ -56,6 +65,22 @@ export function useBoardLabelGatedHeadRecovery(options: {
     else headsByHash.set(entry.queryHash, [entry]);
   }
   const hasGatedHeads = headsByHash.size > 0;
+  const restartingKey = restartingHeads.map(entry => entry.queryHash).join("\u0000");
+
+  const triggerStaleRestarts = useEffectEvent(() => {
+    if (!queryClient || restartingHeads.length === 0) return;
+    const gateStore = getLabeledCatalogGateStore(queryClient);
+    for (const entry of restartingHeads) {
+      const gateHash = labeledCatalogPageHeadHash(entry.filters, entry.computerId);
+      if (gateHash && gateStore && !gateStore.markRetrying(gateHash)) continue;
+      void queryClient.refetchQueries({ predicate: q => q.queryHash === entry.queryHash });
+    }
+  });
+
+  useEffect(() => {
+    if (!restartingKey) return;
+    triggerStaleRestarts();
+  }, [restartingKey]);
 
   const handleNetworkSuccess = useEffectEvent(
     (queryHash: string, data: SessionCatalogPageResponse | undefined) => {

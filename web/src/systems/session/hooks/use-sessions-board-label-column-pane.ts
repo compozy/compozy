@@ -267,6 +267,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     queryClient,
     resetKey,
     gatedHeads: queryClient ? buildGatedBoardHeads(headEntries, activeFailed) : [],
+    restartingHeads: queryClient ? buildGatedBoardHeads(headEntries, restartingKeys) : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
         applyBoardLabelRetryResult({
