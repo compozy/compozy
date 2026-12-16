@@ -45,7 +45,9 @@ import (
 // Invariant (IT-005, IT-016): pause, counters and held inputs survive a daemon restart;
 // a real ACP process receives the retained row once after resume. Owning layer: daemon admission.
 func TestInstancePausedRuntimeIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should retain the stopped main queue and counter across a daemon restart", func(t *testing.T) {
+		t.Parallel()
 		home, deps, resolved, diagnostics, daemon := newBoundedRebuildFixture(t, true, false)
 		db := daemon.registry.(*globaldb.GlobalDB)
 		now := time.Now().UTC()
@@ -187,6 +189,7 @@ func TestInstancePausedRuntimeIntegration(t *testing.T) {
 	// failure. Repeated instance maintenance tries the stored provider thread once, leaves one failure
 	// row, and a real ACP process receives the held input once on a fresh thread with replayed context.
 	t.Run("Should rotate the main provider thread once and drain its held input", func(t *testing.T) {
+		t.Parallel()
 		home, deps, resolved, diagnostics, daemon := newBoundedRebuildFixture(t, true, false)
 		db := daemon.registry.(*globaldb.GlobalDB)
 		now := time.Now().UTC()
@@ -320,7 +323,9 @@ func (d *providerMismatchLoadDriver) Start(ctx context.Context, opts acp.StartOp
 // lesson and evidence read identically over HTTP and UDS, then a real new session offers it.
 // Owning layer: daemon skill lifecycle, using the canonical catalog and ACP driver.
 func TestInstanceSkillApprovalIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should offer only the operator approved native proposal in a new session", func(t *testing.T) {
+		t.Parallel()
 		d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
 			path := filepath.Join(d.homePaths.AgentsDir, "subagent-test", "AGENT.md")
 			body, err := os.ReadFile(path)
@@ -579,6 +584,7 @@ func TestInstanceSkillApprovalIntegration(t *testing.T) {
 // Invariant (IT-014): an install interrupted by a crash is rolled back from its on-disk journal by
 // daemon startup, before the API serves. Owning layer: daemon boot composition, real SQLite and disk.
 func TestInstanceSkillInstallStartupReconcileIntegration(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		removeAgent bool
@@ -591,6 +597,7 @@ func TestInstanceSkillInstallStartupReconcileIntegration(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			runSkillInstallStartupReconcile(t, tc.removeAgent)
 		})
 	}
@@ -683,10 +690,12 @@ func runSkillInstallStartupReconcile(t *testing.T, removeAgent bool) {
 // Invariant (IT-023): signed events reach only a read-only check, producing attributable proposals.
 // Owner: daemon automation/check integration; real HTTP, SQLite, ACP and provider permissions.
 func TestInstanceWebhookCheckIntegration(t *testing.T) {
+	t.Parallel()
 	for _, policy := range []string{"enabled", "heartbeat_disabled", "workspace_disabled"} {
 		t.Run(
 			fmt.Sprintf("Should retain a signed event with effective policy %s [UT-073]", policy),
 			func(t *testing.T) {
+				t.Parallel()
 				d, manager, workspace := newSubagentDaemonWithSetup(
 					t,
 					func(cfg *compozyconfig.Config) { cfg.Automation.Enabled = true },
@@ -972,6 +981,7 @@ func TestInstanceWebhookCheckIntegration(t *testing.T) {
 // Owning layer: daemon admission, using the real monitor service, SQLite and ACP process.
 
 func TestInstanceUnattendedRuntimeIntegration(t *testing.T) {
+	t.Parallel()
 	d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
 		path := filepath.Join(d.homePaths.AgentsDir, "subagent-test", "AGENT.md")
 		body, err := os.ReadFile(path)
@@ -1100,6 +1110,7 @@ func TestInstanceUnattendedRuntimeIntegration(t *testing.T) {
 // permission requests retain their rule, level and operator decision sources.
 // Owning layer: daemon permission integration using the existing deterministic ACP fixture.
 func TestInstancePermissionRuntimeIntegration(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, level, reviewer, want string
 		advertise, rules, approve   bool
@@ -1112,6 +1123,7 @@ func TestInstancePermissionRuntimeIntegration(t *testing.T) {
 		{name: "configured approve all", level: "approve-all", want: "approve-all"},
 	} {
 		t.Run("Should enforce "+tc.name, func(t *testing.T) {
+			t.Parallel()
 			_, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 				provider := cfg.Providers[acpmock.ProviderName]
 				provider.ReviewerMode = tc.reviewer
@@ -1260,6 +1272,7 @@ func configureInstancePermissionFixture(
 // Invariant (IT-012, IT-013): an unanswered request creates one expiry report and notification;
 // the same request in the same autonomous turn is rejected without another pending interval.
 func TestInstancePermissionExpiryIntegration(t *testing.T) {
+	t.Parallel()
 	d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 		cfg.Agents.AlwaysOn.ApprovalTimeout = time.Minute
 	}, "", func(d *Daemon) {
@@ -1345,8 +1358,10 @@ func TestInstancePermissionExpiryIntegration(t *testing.T) {
 // Invariant (UT-083, IT-001): pause permits an in-flight turn to finish. A child first
 // prompt from a human turn runs without counting; the same spawn from an autonomous turn is held.
 func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
+	t.Parallel()
 	// Invariant: a definition pause releases dispatched child wakes; safety holds remain visible and resumable.
 	t.Run("Should release child monitor work after a definition pause and explain safety holds", func(t *testing.T) {
+		t.Parallel()
 		var definitionSync core.AgentDefinitionSync
 		d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 			cfg.Session.Supervision.IdleReleaseAfter = time.Second
@@ -1572,6 +1587,7 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 
 	for _, human := range []bool{true, false} {
 		t.Run(fmt.Sprintf("Should classify first child prompt with human parent=%v", human), func(t *testing.T) {
+			t.Parallel()
 			d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
 				configureInstancePermissionFixture(t, d, "approve-all", "", func(*acpmock.AgentFixture) {})
 			})
@@ -1678,8 +1694,10 @@ func TestInstancePausedChildRuntimeIntegration(t *testing.T) {
 // active ACP check, settle it as cancelled, and preserve its failure streak.
 // Owning layer and canonical suite: daemon instance admission integration.
 func TestInstanceRunningCheckPauseIntegration(t *testing.T) {
+	t.Parallel()
 	for _, trip := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Should cancel the running check with spend brake=%v", trip), func(t *testing.T) {
+			t.Parallel()
 			pauseHookCapture := filepath.Join(t.TempDir(), "pause-hooks.jsonl")
 			d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 				cfg.Agents.AlwaysOn.UnattendedTurnLimit = 1
@@ -1827,6 +1845,7 @@ func TestInstanceRunningCheckPauseIntegration(t *testing.T) {
 // frozen lineage grant before looking up an approval or clarification request.
 // Owning layer: daemon instance admission integration, using real session identity.
 func TestInstanceApprovalTransportBoundaryIntegration(t *testing.T) {
+	t.Parallel()
 	d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
 		configureInstancePermissionFixture(t, d, "approve-all", "", func(f *acpmock.AgentFixture) {
 			var steps []acpmock.Step
@@ -2147,7 +2166,9 @@ func TestInstanceApprovalTransportBoundaryIntegration(t *testing.T) {
 // recovers a committed instance pause and resumes only its own paused runs.
 // Owning layer and canonical suite: daemon instance admission integration.
 func TestInstanceManagedGoalPauseIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should recover an instance pause and resume only owned Goals", func(t *testing.T) {
+		t.Parallel()
 		d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 			cfg.Session.Supervision.ActivityHeartbeatInterval = time.Second
 			cfg.Loops.Defaults.Delivery.RuntimeDefaults.Judge.Model = "goal-test-judge"
@@ -2395,7 +2416,9 @@ func requireSessionPromptOutputSchemaAccepts(t *testing.T, structured []byte) {
 // unrelated bytes (#1618; shim removal: v0.7.0).
 // Owner: daemon resource publication/discovery. Canonical suite: admission integration.
 func TestAgentKindAliasBootIntegration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should migrate persisted definitions on boot and discovery", func(t *testing.T) {
+		t.Parallel()
 		var paths []string
 		seed := func(path string) {
 			t.Helper()
