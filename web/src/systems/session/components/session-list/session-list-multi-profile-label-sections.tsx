@@ -8,7 +8,6 @@ import type { DataScope } from "@/systems/workspace";
 import { useLabeledCatalogGateStore } from "../../hooks/use-labeled-catalog-gate";
 import { useAcceptValidatedLabeledHeads } from "../../hooks/use-labeled-head-acceptance";
 import { isDeniedLabelQueryError } from "../../hooks/use-multi-profile-cursor-pages";
-import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import {
   computerProfileCatalogs,
@@ -21,15 +20,7 @@ import {
   labeledHeadRecoveryQueryOptions,
   type LabeledHeadAcceptanceTarget,
 } from "../../lib/session-labeled-head-denial";
-import {
-  buildSharedLabelFacets,
-  findFacetByGroupRef,
-  formatSharedGroupTitle,
-  sourceCatalogKey,
-  type SharedLabelFacet,
-} from "../../lib/session-labels-model";
-import { compileLabelReadForSource } from "../../lib/session-labels-query-model";
-import { stripLabelQueryParams } from "../../lib/session-labels-target-query";
+import { formatSharedGroupTitle, type SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef, SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import {
@@ -39,10 +30,15 @@ import {
   type LabelBucketSpec,
   type MultiProfileHeadEntry,
 } from "../../lib/session-list-label-buckets";
+import {
+  collectMultiProfileHeadInputs,
+  collectOfflineDeniedMultiProfiles,
+  resolveMultiProfileComputerFacet,
+  type MultiProfileHeadSpec,
+} from "../../lib/session-list-label-sections-helpers";
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
-import { sessionListSortParam } from "../../lib/session-list-preferences";
 import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
-import type { SessionCatalogPageResponse, SessionListFilters } from "../../types";
+import type { SessionCatalogPageResponse } from "../../types";
 import type { SessionListSingleBodyProps } from "./session-list-body";
 import { SessionListComputerNote } from "./session-list-computer-note";
 import { GroupLoadFailure } from "./session-list-group-note";
@@ -99,14 +95,6 @@ function MultiProfileLabelSection({
       props={props}
     />
   );
-}
-
-interface MultiProfileHeadSpec {
-  sk: string;
-  src: SessionLabelSourceCatalog;
-  sourceGroupId: string | null;
-  missingGroupingAxis: boolean;
-  filters: SessionListFilters;
 }
 
 function evaluateMultiProfileHeadQueries(input: {
@@ -190,6 +178,163 @@ function evaluateMultiProfileHeadQueries(input: {
   };
 }
 
+function MultiProfileOfflineLabelSections({
+  catalogs,
+  buildSpec,
+  gateStore,
+  computerId,
+  dataScope,
+  labelSources,
+  computerFacet,
+  facet,
+  groupRef,
+  groupTitle,
+  containerClass,
+  props,
+}: {
+  catalogs: readonly SessionLabelSourceCatalog[];
+  buildSpec: (src: SessionLabelSourceCatalog) => MultiProfileHeadSpec | null;
+  gateStore: ReturnType<typeof useLabeledCatalogGateStore>;
+  computerId: ComputerId;
+  dataScope: DataScope | null;
+  labelSources: SessionLabelSourcesModel;
+  computerFacet: SharedLabelFacet | undefined;
+  facet: SharedLabelFacet | undefined;
+  groupRef: SessionLabelRef;
+  groupTitle: string;
+  containerClass: string;
+  props: SessionListSingleBodyProps;
+}) {
+  const { view, testIdPrefix } = props;
+  const queryClient = useContext(QueryClientContext);
+  const { offlineDeniedProfiles, offlineDeniedKeys } = collectOfflineDeniedMultiProfiles({
+    catalogs,
+    buildSpec,
+    gateStore,
+    computerId,
+  });
+  const matched = readCachedOfflineLabelMatchesForComputer({
+    queryClient,
+    computerId,
+    scope: dataScope,
+    matchedWorkspaceIds: view.matchedWorkspaceIds,
+    baseFilters: view.groupFilters,
+    labelView: view.labelView,
+    labelSources,
+    mode: "list",
+  });
+  const offlineBuckets = buildOfflineGroupedLabelBuckets({
+    computerFacet,
+    fallbackFacet: facet,
+    groupRef,
+    byProfile: matched.byProfile.filter(entry => !offlineDeniedKeys.has(entry.sourceKey)),
+  });
+  return (
+    <>
+      {offlineDeniedProfiles.length > 0 ? (
+        <SessionListComputerNote
+          icon={Ban}
+          testId={`${testIdPrefix}-label-groups-denied`}
+          tone="warning"
+        >
+          Access to sessions in {offlineDeniedProfiles.map(item => item.name).join(", ")} was
+          denied.
+        </SessionListComputerNote>
+      ) : null}
+      <OfflineLabelSectionList
+        offlineBuckets={offlineBuckets}
+        groupRef={groupRef}
+        groupTitle={groupTitle}
+        containerClass={containerClass}
+        facet={facet}
+        props={props}
+      />
+    </>
+  );
+}
+
+function MultiProfileHeadIssueBanners({
+  deniedHeadProfiles,
+  anyRetryableFailed,
+  uncountedHeadNames,
+  hasBuckets,
+  testIdPrefix,
+  onRetry,
+}: {
+  deniedHeadProfiles: readonly MultiProfileLabelSourceIssue[];
+  anyRetryableFailed: boolean;
+  uncountedHeadNames: readonly string[];
+  hasBuckets: boolean;
+  testIdPrefix: string;
+  onRetry: () => void;
+}) {
+  return (
+    <>
+      {deniedHeadProfiles.map(item => (
+        <SessionListComputerNote
+          key={`head-denied:${item.specKey}`}
+          icon={Ban}
+          testId={`${testIdPrefix}-label-groups-denied`}
+          tone="warning"
+        >
+          Access to sessions in {item.name} was denied.
+        </SessionListComputerNote>
+      ))}
+      {anyRetryableFailed ? (
+        <GroupLoadFailure retryTestId={`${testIdPrefix}-label-groups-retry`} onRetry={onRetry} />
+      ) : null}
+      {uncountedHeadNames.length > 0 && hasBuckets ? (
+        <SessionListComputerNote
+          icon={TriangleAlert}
+          testId={`${testIdPrefix}-label-groups-uncounted`}
+        >
+          Partial counts · Not counted: {uncountedHeadNames.join(", ")}
+        </SessionListComputerNote>
+      ) : null}
+    </>
+  );
+}
+
+function deriveMultiProfileBodyState({
+  catalogs,
+  headSpecsCount,
+  anyLoading,
+  healthyCount,
+  failedHeadProfiles,
+  deniedHeadProfiles,
+  bucketsCount,
+  hasPinnedRows,
+}: {
+  catalogs: readonly SessionLabelSourceCatalog[];
+  headSpecsCount: number;
+  anyLoading: boolean;
+  healthyCount: number;
+  failedHeadProfiles: readonly MultiProfileLabelSourceIssue[];
+  deniedHeadProfiles: readonly MultiProfileLabelSourceIssue[];
+  bucketsCount: number;
+  hasPinnedRows: boolean;
+}) {
+  const hasLoadingCatalog = catalogs.some(src => src.status === "loading");
+  const showSkeleton =
+    (anyLoading || (headSpecsCount === 0 && hasLoadingCatalog)) && healthyCount === 0;
+  const anyRetryableFailed = failedHeadProfiles.length > 0;
+  const anyDenied = deniedHeadProfiles.length > 0;
+  const showFullFailure =
+    anyRetryableFailed && !anyDenied && healthyCount === 0 && headSpecsCount > 0;
+  const uncountedHeadNames = [
+    ...failedHeadProfiles.map(item => item.name),
+    ...deniedHeadProfiles.map(item => item.name),
+  ];
+  const showEmpty = bucketsCount === 0 && !anyRetryableFailed && !anyDenied && !hasPinnedRows;
+  return {
+    showSkeleton,
+    anyRetryableFailed,
+    showFullFailure,
+    uncountedHeadNames,
+    showEmpty,
+  };
+}
+
 /**
  * Multi-profile label sections for one computer (`All profiles` or scoped remote with >= 2
  * profiles): runs one `limit=1` head query per eligible `{ profile }`, aggregates exact bucket
@@ -217,66 +362,17 @@ export function MultiProfileLabelSectionsBody({
   const queryClient = useContext(QueryClientContext);
   const catalogs = computerProfileCatalogs(labelSources, computerId);
   const isOffline = catalogs.length > 0 && catalogs.every(src => src.status === "offline");
-  const computerFacets = buildSharedLabelFacets(catalogs);
-  const computerFacet =
-    findFacetByGroupRef(computerFacets, groupRef) ??
-    (facet?.group && !facet.ambiguousOnComputer
-      ? computerFacets.find(
-          f =>
-            !f.ambiguousOnComputer &&
-            f.group?.name_key === facet.group?.name_key &&
-            f.group?.mode === facet.group?.mode
-        )
-      : undefined);
-  const stripped = stripLabelQueryParams(view.groupFilters);
-  const fallbackSort = sessionListSortParam(view.sort, {
-    singlePair: false,
-    shelved: view.shelf !== "active",
-  });
+  const computerFacet = resolveMultiProfileComputerFacet(catalogs, groupRef, facet);
   const gateStore = useLabeledCatalogGateStore(queryClient, true);
 
-  const buildHeadSpec = (src: (typeof catalogs)[number]) => {
-    if (!view.labelView) return null;
-    const compiled = compileLabelReadForSource({
-      view: { ...view.labelView, columnGroup: null },
-      facets: labelSources.facets,
-      source: src,
-      mode: "list",
-      useCommonSortOrder: false,
-      isPinnedQuery: false,
-    });
-    if (compiled.impossible || compiled.blockedByCatalog) return null;
-    const { scoped, emptyRemoteMatch } = scopedCatalogFilters(
-      dataScope,
-      {
-        ...stripped,
-        ...compiled.params,
-        sort: compiled.params.label_sort_group ? "label" : fallbackSort,
-        label_view: "threads",
-        limit: 1,
-        skip_total: false,
-      },
-      { profile: src.profileId },
-      computerId,
-      view.matchedWorkspaceIds
-    );
-    if (emptyRemoteMatch || dataScope === null) return null;
-    return {
-      sk: sourceCatalogKey(computerId, src.profileId),
-      src,
-      sourceGroupId: compiled.sourceGroupId,
-      missingGroupingAxis: compiled.missingGroupingAxis,
-      filters: scoped,
-    };
-  };
-
-  const headSpecs = isOffline
-    ? []
-    : catalogs.flatMap(src => {
-        if (src.status !== "ok") return [];
-        const spec = buildHeadSpec(src);
-        return spec ? [spec] : [];
-      });
+  const { buildSpec, headSpecs } = collectMultiProfileHeadInputs({
+    catalogs,
+    isOffline,
+    view,
+    labelSources,
+    dataScope,
+    computerId,
+  });
 
   const queries = useQueries({
     queries: headSpecs.map(spec => ({
@@ -288,85 +384,56 @@ export function MultiProfileLabelSectionsBody({
     })),
   });
 
-  const {
-    healthyEntries,
-    failedHeadProfiles,
-    deniedHeadProfiles,
-    acceptedHeads,
-    retryableQueryIndices,
-    anyLoading,
-  } = evaluateMultiProfileHeadQueries({
+  const evaluated = evaluateMultiProfileHeadQueries({
     isOffline,
     computerId,
     headSpecs,
     queries,
     gateStore,
   });
-  useAcceptValidatedLabeledHeads(gateStore, acceptedHeads);
+  useAcceptValidatedLabeledHeads(gateStore, evaluated.acceptedHeads);
 
   const groupTitle = facet
     ? formatSharedGroupTitle(facet, labelSources.facets)
     : missingGroupDisplayName(facet, groupRef);
 
   if (isOffline) {
-    const offlineDeniedProfiles: MultiProfileLabelSourceIssue[] = [];
-    const offlineDeniedKeys = new Set<string>();
-    for (const src of catalogs) {
-      const spec = buildHeadSpec(src);
-      const denied = spec
-        ? Boolean(gateStore?.isHeadQueryDenied(spec.filters, computerId, src.profileId))
-        : Boolean(gateStore?.isHeadDenied(computerId, src.profileId));
-      if (denied) {
-        const sk = sourceCatalogKey(computerId, src.profileId);
-        offlineDeniedKeys.add(sk);
-        offlineDeniedProfiles.push({ id: src.profileId, specKey: sk, name: src.profileName });
-      }
-    }
-    const matched = readCachedOfflineLabelMatchesForComputer({
-      queryClient,
-      computerId,
-      scope: dataScope,
-      matchedWorkspaceIds: view.matchedWorkspaceIds,
-      baseFilters: view.groupFilters,
-      labelView: view.labelView,
-      labelSources,
-      mode: "list",
-    });
-    const offlineBuckets = buildOfflineGroupedLabelBuckets({
-      computerFacet,
-      fallbackFacet: facet,
-      groupRef,
-      byProfile: matched.byProfile.filter(entry => !offlineDeniedKeys.has(entry.sourceKey)),
-    });
     return (
-      <>
-        {offlineDeniedProfiles.length > 0 ? (
-          <SessionListComputerNote
-            icon={Ban}
-            testId={`${testIdPrefix}-label-groups-denied`}
-            tone="warning"
-          >
-            Access to sessions in {offlineDeniedProfiles.map(item => item.name).join(", ")} was
-            denied.
-          </SessionListComputerNote>
-        ) : null}
-        <OfflineLabelSectionList
-          offlineBuckets={offlineBuckets}
-          groupRef={groupRef}
-          groupTitle={groupTitle}
-          containerClass={containerClass}
-          facet={facet}
-          props={props}
-        />
-      </>
+      <MultiProfileOfflineLabelSections
+        buildSpec={buildSpec}
+        catalogs={catalogs}
+        computerFacet={computerFacet}
+        computerId={computerId}
+        containerClass={containerClass}
+        dataScope={dataScope}
+        facet={facet}
+        gateStore={gateStore}
+        groupRef={groupRef}
+        groupTitle={groupTitle}
+        labelSources={labelSources}
+        props={props}
+      />
     );
   }
 
-  const hasLoadingCatalog = catalogs.some(src => src.status === "loading");
-  if (
-    (anyLoading || (headSpecs.length === 0 && hasLoadingCatalog)) &&
-    healthyEntries.length === 0
-  ) {
+  const buckets = aggregateMultiProfileLabelBuckets({
+    computerFacet,
+    fallbackFacet: facet,
+    groupRef,
+    entries: evaluated.healthyEntries,
+  });
+  const bodyState = deriveMultiProfileBodyState({
+    catalogs,
+    headSpecsCount: headSpecs.length,
+    anyLoading: evaluated.anyLoading,
+    healthyCount: evaluated.healthyEntries.length,
+    failedHeadProfiles: evaluated.failedHeadProfiles,
+    deniedHeadProfiles: evaluated.deniedHeadProfiles,
+    bucketsCount: buckets.length,
+    hasPinnedRows: sessionListHasPinnedRows(view),
+  });
+
+  if (bodyState.showSkeleton) {
     return (
       <div className={containerClass}>
         {pinnedSection}
@@ -376,15 +443,12 @@ export function MultiProfileLabelSectionsBody({
   }
 
   const retryFailed = () => {
-    for (const idx of retryableQueryIndices) {
+    for (const idx of evaluated.retryableQueryIndices) {
       void queries[idx]?.refetch();
     }
   };
 
-  const anyRetryableFailed = failedHeadProfiles.length > 0;
-  const anyDenied = deniedHeadProfiles.length > 0;
-
-  if (anyRetryableFailed && !anyDenied && healthyEntries.length === 0 && headSpecs.length > 0) {
+  if (bodyState.showFullFailure) {
     return (
       <div className={containerClass}>
         {pinnedSection}
@@ -396,17 +460,6 @@ export function MultiProfileLabelSectionsBody({
     );
   }
 
-  const buckets = aggregateMultiProfileLabelBuckets({
-    computerFacet,
-    fallbackFacet: facet,
-    groupRef,
-    entries: healthyEntries,
-  });
-  const uncountedHeadNames = [
-    ...failedHeadProfiles.map(item => item.name),
-    ...deniedHeadProfiles.map(item => item.name),
-  ];
-
   return (
     <div
       className={containerClass}
@@ -415,36 +468,18 @@ export function MultiProfileLabelSectionsBody({
       aria-label={`Sessions grouped by ${groupTitle}`}
     >
       {pinnedSection}
-      {deniedHeadProfiles.map(item => (
-        <SessionListComputerNote
-          key={`head-denied:${item.specKey}`}
-          icon={Ban}
-          testId={`${testIdPrefix}-label-groups-denied`}
-          tone="warning"
-        >
-          Access to sessions in {item.name} was denied.
-        </SessionListComputerNote>
-      ))}
-      {anyRetryableFailed ? (
-        <GroupLoadFailure
-          retryTestId={`${testIdPrefix}-label-groups-retry`}
-          onRetry={retryFailed}
-        />
-      ) : null}
-      {uncountedHeadNames.length > 0 && buckets.length > 0 ? (
-        <SessionListComputerNote
-          icon={TriangleAlert}
-          testId={`${testIdPrefix}-label-groups-uncounted`}
-        >
-          Partial counts · Not counted: {uncountedHeadNames.join(", ")}
-        </SessionListComputerNote>
-      ) : null}
-      {buckets.length === 0 ? (
-        anyRetryableFailed || anyDenied || sessionListHasPinnedRows(view) ? null : (
-          <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
-            No matching sessions in {groupTitle}.
-          </p>
-        )
+      <MultiProfileHeadIssueBanners
+        anyRetryableFailed={bodyState.anyRetryableFailed}
+        deniedHeadProfiles={evaluated.deniedHeadProfiles}
+        hasBuckets={buckets.length > 0}
+        onRetry={retryFailed}
+        testIdPrefix={testIdPrefix}
+        uncountedHeadNames={bodyState.uncountedHeadNames}
+      />
+      {bodyState.showEmpty ? (
+        <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
+          No matching sessions in {groupTitle}.
+        </p>
       ) : (
         buckets.map(bucket => (
           <MultiProfileLabelSection

@@ -62,14 +62,15 @@ export function useSessionListGroupThreads(
   return { catalog, partitions, threads };
 }
 
-export function useSessionListContainerCatalog(
-  group: CatalogScope,
-  view: CatalogView,
-  folders: SessionFoldersState,
-  enabled: boolean,
-  search: string
-) {
-  const { folderFolds } = useSessionSidebarState();
+function resolveContainerCatalogPlan(input: {
+  group: CatalogScope;
+  view: CatalogView;
+  folders: SessionFoldersState;
+  enabled: boolean;
+  search: string;
+  folderFolds: SessionFoldSet;
+}) {
+  const { group, view, folders, enabled, search, folderFolds } = input;
   const computerId: ComputerId = group.computerId ?? group.pair?.computerId ?? LOCAL_COMPUTER_ID;
   const remote = isRemoteComputerId(computerId);
   const scopedFolds: SessionFoldSet = remote
@@ -128,51 +129,76 @@ export function useSessionListContainerCatalog(
     : filters;
   const effectiveEnabled = enabled && !useMultiProfile && translated.enabled;
   const searchUnsettled = search.trim() !== (filters.q ?? "").trim();
+  return {
+    computerId,
+    scopedFolds,
+    rawFilters,
+    useMultiProfile,
+    translated,
+    effectiveLens,
+    filters,
+    labelBucketHeadOnly,
+    catalogFilters,
+    effectiveEnabled,
+    searchUnsettled,
+  };
+}
+
+export function useSessionListContainerCatalog(
+  group: CatalogScope,
+  view: CatalogView,
+  folders: SessionFoldersState,
+  enabled: boolean,
+  search: string
+) {
+  const { folderFolds } = useSessionSidebarState();
+  const plan = resolveContainerCatalogPlan({ group, view, folders, enabled, search, folderFolds });
   const partitions = useSessionListPartitions(
-    sessionCatalogScopedFilters(group.scope, filters, effectiveLens),
-    labelBucketHeadOnly
+    sessionCatalogScopedFilters(group.scope, plan.filters, plan.effectiveLens),
+    plan.labelBucketHeadOnly
       ? undefined
       : sessionListPartitionFolders(folders.layout?.folders, folders.pendingEdits),
-    scopedFolds,
-    effectiveEnabled && !labelBucketHeadOnly,
-    searchUnsettled,
+    plan.scopedFolds,
+    plan.effectiveEnabled && !plan.labelBucketHeadOnly,
+    plan.searchUnsettled,
     folders.pendingEdits,
-    computerId,
+    plan.computerId,
     SESSION_LIST_MIN_THREADS
   );
   const read = useSessionCatalog(
     group.scope,
-    catalogFilters,
-    effectiveEnabled && !partitions && (labelBucketHeadOnly || !folders.loading),
+    plan.catalogFilters,
+    plan.effectiveEnabled && !partitions && (plan.labelBucketHeadOnly || !folders.loading),
     {
       facets: false,
-      lens: effectiveLens,
-      computerId,
+      lens: plan.effectiveLens,
+      computerId: plan.computerId,
       matchedWorkspaceIds: group.matchedWorkspaceIds,
-      minThreads: searchUnsettled || labelBucketHeadOnly ? undefined : SESSION_LIST_MIN_THREADS,
-      labelHead: labelBucketHeadOnly,
+      minThreads:
+        plan.searchUnsettled || plan.labelBucketHeadOnly ? undefined : SESSION_LIST_MIN_THREADS,
+      labelHead: plan.labelBucketHeadOnly,
     }
   );
   const multiProfileCatalog = useMultiProfileLabelCatalog({
     scope: group.scope,
-    computerId,
+    computerId: plan.computerId,
     matchedWorkspaceIds: group.matchedWorkspaceIds,
-    baseFilters: rawFilters,
+    baseFilters: plan.rawFilters,
     sort: view.sort,
     shelf: view.shelf,
     labelView: view.labelView,
     labelSources: view.labelSources,
-    enabled: useMultiProfile,
+    enabled: plan.useMultiProfile,
   });
-  if (useMultiProfile) {
+  if (plan.useMultiProfile) {
     return { catalog: multiProfileCatalog, partitions: undefined };
   }
-  if (translated.impossible || translated.blockedByCatalog) {
+  if (plan.translated.impossible || plan.translated.blockedByCatalog) {
     return { catalog: settledEmptyCatalog(read), partitions: undefined };
   }
   const catalog = partitions?.catalog ?? {
     ...read,
-    loading: read.loading || (!labelBucketHeadOnly && folders.loading === true),
+    loading: read.loading || (!plan.labelBucketHeadOnly && folders.loading === true),
   };
   return { catalog, partitions };
 }

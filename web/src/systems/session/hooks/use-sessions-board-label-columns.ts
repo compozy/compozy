@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 
-import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
@@ -21,13 +21,16 @@ import {
   type SessionBoardLabelColumnIdentity,
 } from "../lib/session-board-label-columns";
 import {
-  isBoardOwnerSourceAccessible,
+  buildRemoteCreatePendingState,
+  checkBoardLabelCardSourceAccessible,
+  resolveBoardLabelColumnsContext,
+  resolveBoardOwnerUiValidity,
+  retryBoardLabelFailedSources,
+} from "../lib/session-board-label-columns-helpers";
+import {
   isRemoteCreateOwnerAccessible,
   planBoardLabelDropForCard,
-  resolveBoardCardOwnerProfile,
-  resolveBoardLabelActiveSources,
   resolveBoardLabelFacet,
-  resolveBoardLabelOwnerKey,
   runRemoteCreateConfirmation,
 } from "../lib/session-board-label-owners";
 import {
@@ -35,16 +38,13 @@ import {
   buildBoardLabelHeadSpecs,
   emptyBoardOwnerUiState,
   evaluateBoardLabelHeadQueries,
-  resolveBoardSourceColumnKey,
   type BoardOwnerUiState,
   type RemoteCreatePendingState,
 } from "../lib/session-board-label-query";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { labeledHeadRecoveryQueryOptions } from "../lib/session-labeled-head-denial";
-import { sourceCatalogKey } from "../lib/session-labels-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
-import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../types";
 
 export type { RemoteCreatePendingState };
@@ -80,26 +80,13 @@ export function useSessionsBoardLabelColumns({
   const queryClient = useQueryClient();
   const gateStore = useLabeledCatalogGateStore(queryClient, Boolean(groupRef));
   const mutations = useSessionRootLabelsMutation();
-  const normalizedComputer = normalizeComputerId(computerId);
-  const activeSources = resolveBoardLabelActiveSources({
-    sources: labelSources.sources,
-    computerId: normalizedComputer,
-    lens,
-    together,
-  });
-  const sourceCatalog = activeSources.length === 1 ? activeSources[0] : undefined;
-  const profileId =
-    sourceCatalog?.profileId ??
-    (!together && normalizedComputer === LOCAL_COMPUTER_ID && "profile" in lens && lens.profile
-      ? lens.profile
-      : "");
-  const sk = sourceCatalog ? sourceCatalogKey(normalizedComputer, sourceCatalog.profileId) : "";
-  const ownerKey = resolveBoardLabelOwnerKey({
-    together,
-    computerId: normalizedComputer,
-    lens,
-    activeSources,
-  });
+  const { normalizedComputer, activeSources, sourceCatalog, profileId, sk, ownerKey } =
+    resolveBoardLabelColumnsContext({
+      sources: labelSources.sources,
+      computerId,
+      lens,
+      together,
+    });
 
   const [rawUi, setRawUi] = useState<BoardOwnerUiState>(() => emptyBoardOwnerUiState(ownerKey));
   // Permanently clear owner-scoped UI state on scope/profile change so reconnect cannot resurrect it.
@@ -243,27 +230,16 @@ export function useSessionsBoardLabelColumns({
     offline,
     canOperate,
   };
-  const isCardSourceAccessible = (card: SessionPayload, sourceColumnKey?: string) => {
-    const cardComputer = sessionComputerOf(card, normalizedComputer);
-    const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
-    if (!cardProfile) return false;
-    const resolvedSourceKey =
-      sourceColumnKey ??
-      resolveBoardSourceColumnKey({
-        card,
-        cardComputer,
-        fallbackProfileId: cardProfile,
-        facet,
-        columns,
-      });
-    return isBoardOwnerSourceAccessible({
-      ...ownerAccessContext,
-      computerId: cardComputer,
-      profileId: cardProfile,
-      workspaceId: card.workspace_id ?? "",
-      sourceColumnKey: resolvedSourceKey,
+  const isCardSourceAccessible = (card: SessionPayload, sourceColumnKey?: string) =>
+    checkBoardLabelCardSourceAccessible({
+      card,
+      sourceColumnKey,
+      normalizedComputer,
+      activeSources,
+      facet,
+      columns,
+      ownerAccessContext,
     });
-  };
   const canConfirmRemoteCreate = (
     plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>,
     workspaceId: string,
@@ -288,31 +264,23 @@ export function useSessionsBoardLabelColumns({
       activeRemoteCreateOpRef.current = null;
     }
   });
-  const activeRemoteCreate =
-    ui.remoteCreate &&
-    canConfirmRemoteCreate(
-      ui.remoteCreate.plan,
-      ui.remoteCreate.workspaceId,
-      ui.remoteCreate.sourceColumnKey
-    )
-      ? ui.remoteCreate
-      : null;
-  const activeDraggingCard =
-    ui.draggingCard &&
-    isCardSourceAccessible(ui.draggingCard, ui.draggingSourceColumnKey ?? undefined)
-      ? ui.draggingCard
-      : null;
+  const validity = resolveBoardOwnerUiValidity({
+    ui,
+    canConfirmRemoteCreate,
+    isCardSourceAccessible,
+  });
+  const { activeRemoteCreate, activeDraggingCard } = validity;
   // Permanently clear an invalidated confirmation, drag, and pending card state so reconnect or
   // re-grant cannot resurrect the dialog, active drag, or stuck busy state.
-  if (
-    (ui.remoteCreate !== null && activeRemoteCreate === null) ||
-    (ui.draggingCard !== null && activeDraggingCard === null)
-  ) {
-    const clearRemote = ui.remoteCreate !== null && activeRemoteCreate === null;
-    const clearDrag = ui.draggingCard !== null && activeDraggingCard === null;
-    const invalidatedCardId = clearRemote ? ui.remoteCreate?.card.id : undefined;
+  if (validity.needsClear) {
     setRawUi(prev =>
-      clearInvalidatedBoardOwnerUi(prev, ownerKey, clearRemote, clearDrag, invalidatedCardId)
+      clearInvalidatedBoardOwnerUi(
+        prev,
+        ownerKey,
+        validity.clearRemote,
+        validity.clearDrag,
+        validity.invalidatedCardId
+      )
     );
   }
 
@@ -320,22 +288,15 @@ export function useSessionsBoardLabelColumns({
     labelSources.sources,
     together ? undefined : (bandComputerId ?? normalizedComputer)
   );
-  const retryFailedSources = () => {
-    const retryCatalog = (
-      labelSources as SessionLabelSourcesModel & { retrySource?: (key: string) => void }
-    ).retrySource;
-    for (const src of sourceStatus.errorSources) {
-      const key = sourceCatalogKey(src.computerId, src.profileId);
-      retryCatalog?.(key);
-      void queryClient.refetchQueries({
-        queryKey: sessionKeys.forComputer(src.computerId).labelCatalogForProfile(src.profileId),
-      });
-    }
-    headSpecs.forEach((spec, index) => {
-      const status = headStatusBySource.get(spec.sk);
-      if (spec.enabled && status?.error && !status.denied) void headQueries[index]?.refetch();
+  const retryFailedSources = () =>
+    retryBoardLabelFailedSources({
+      labelSources,
+      errorSources: sourceStatus.errorSources,
+      queryClient,
+      headSpecs,
+      headStatusBySource,
+      headQueries,
     });
-  };
 
   const refetchComputer = async (targetComputer: ComputerId, includeCatalogs = false) => {
     if (includeCatalogs) {
@@ -380,23 +341,16 @@ export function useSessionsBoardLabelColumns({
     const draggedSourceKey =
       ui.draggingCard?.id === card.id ? (ui.draggingSourceColumnKey ?? undefined) : undefined;
     if (plan.kind === "remote_create") {
-      const sourceColumnKey =
-        sourceColumn?.key ??
-        draggedSourceKey ??
-        resolveBoardSourceColumnKey({
+      setRemoteCreate(
+        buildRemoteCreatePendingState({
           card,
-          cardComputer: plan.computerId,
-          fallbackProfileId: plan.profileId,
+          plan,
+          sourceColumn,
+          draggedSourceKey,
           facet,
           columns,
-        });
-      setRemoteCreate({
-        card,
-        rootId: card.id,
-        workspaceId: card.workspace_id ?? "",
-        sourceColumnKey,
-        plan,
-      });
+        })
+      );
       return;
     }
     const sourceColumnKey = sourceColumn?.key ?? draggedSourceKey;

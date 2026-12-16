@@ -270,6 +270,20 @@ function SessionListTogetherLabelSection({
   );
 }
 
+function shouldShowTogetherLabelEmpty(
+  state: ReturnType<typeof useSessionListTogetherLabelSections>,
+  view: SessionListViewModel
+) {
+  return (
+    state.buckets.length === 0 &&
+    state.connectingComputers.length === 0 &&
+    state.failedComputers.length === 0 &&
+    state.deniedHeadNames.length === 0 &&
+    state.failedHeadNames.length === 0 &&
+    !sessionListHasPinnedRows(view)
+  );
+}
+
 /**
  * Together List grouped by a Single label group (`#78`, `_uiux.md` §E/H, UT-009):
  * renders shared sections in local-first + remote-registry order, used archived buckets with
@@ -318,13 +332,7 @@ export function SessionListTogetherLabelSectionsBody(
     );
   }
 
-  const showEmpty =
-    state.buckets.length === 0 &&
-    state.connectingComputers.length === 0 &&
-    state.failedComputers.length === 0 &&
-    state.deniedHeadNames.length === 0 &&
-    state.failedHeadNames.length === 0 &&
-    !sessionListHasPinnedRows(view);
+  const showEmpty = shouldShowTogetherLabelEmpty(state, view);
 
   return (
     <div

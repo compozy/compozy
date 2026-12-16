@@ -89,6 +89,63 @@ interface LaneProps {
   dragging: string;
   drag: (id: string) => void;
 }
+function LabelColumnBody({
+  columnKey,
+  part,
+  group,
+  band,
+  drag,
+  failed,
+  limit,
+  onLoadMore,
+  onRetry,
+}: {
+  columnKey: string;
+  part: ReturnType<typeof sections>[number];
+  group: Facet;
+  band?: Machine;
+  drag: (id: string) => void;
+  failed: boolean;
+  limit: number;
+  onLoadMore: () => void;
+  onRetry: () => void;
+}) {
+  if (failed) {
+    return (
+      <div className={SESSIONS_BOARD_COLUMN_BODY}>
+        <div
+          className="m-auto flex flex-col items-center gap-3 text-small-body text-subtle"
+          role="alert"
+        >
+          Couldn’t load High sessions.
+          <Button size="sm" variant="secondary" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={SESSIONS_BOARD_COLUMN_BODY}>
+      {part.nodes.slice(0, limit).map(node => (
+        <BoardCard key={node.row.id} node={node} group={group} band={band} drag={drag} />
+      ))}
+      {!part.nodes.length && (
+        <p className="m-auto p-5 text-center text-small-body text-subtle">No sessions</p>
+      )}
+      {part.nodes.length > limit && (
+        <SessionsBoardLoadMore
+          loaded={limit}
+          count={part.nodes.length}
+          loadingMore={false}
+          onLoadMore={onLoadMore}
+          testId={columnKey + "-more"}
+        />
+      )}
+    </div>
+  );
+}
+
 function LabelColumn({
   part,
   group,
@@ -109,6 +166,8 @@ function LabelColumn({
   const failed = s.scenario === "column-error" && part.option?.label.name === "High";
   const changeFold = () => patch({ folded: toggle(s.folded, key) });
   const mark = part.option ? <Pill.Dot color={part.option.label.color} /> : null;
+  const displayCount = failed ? "—" : count;
+  const isDragOver = Boolean(moving && over);
   return (
     <section
       id={key}
@@ -117,8 +176,8 @@ function LabelColumn({
         SESSIONS_BOARD_COLUMN_FRAME,
         "min-h-52",
         folded ? "w-11" : "w-[min(19rem,calc(100vw-3rem))] grow basis-auto max-w-[26rem]",
-        moving && over && "shadow-inset-strong",
-        moving && over && plan?.move && "bg-selected"
+        isDragOver && "shadow-inset-strong",
+        isDragOver && plan?.move && "bg-selected"
       )}
       onDragOver={e => {
         if (!moving) return;
@@ -146,7 +205,7 @@ function LabelColumn({
         >
           {mark}
           <span className="text-item-title [writing-mode:vertical-rl]">{part.title}</span>
-          <span className={SESSIONS_BOARD_COLUMN_COUNT}>{failed ? "—" : count}</span>
+          <span className={SESSIONS_BOARD_COLUMN_COUNT}>{displayCount}</span>
         </button>
       ) : (
         <>
@@ -164,7 +223,7 @@ function LabelColumn({
             >
               {part.title}
             </button>
-            <span className={SESSIONS_BOARD_COLUMN_COUNT}>{failed ? "—" : count}</span>
+            <span className={SESSIONS_BOARD_COLUMN_COUNT}>{displayCount}</span>
             <Button
               className="ml-auto"
               size="icon-xs"
@@ -175,46 +234,22 @@ function LabelColumn({
               <ChevronLeft />
             </Button>
           </div>
-          {moving && over && (
+          {isDragOver && (
             <p role="status" className="mx-2 mb-2 rounded-md bg-card px-2.5 py-2 text-small-body">
               {plan?.hint}
             </p>
           )}
-          <div className={SESSIONS_BOARD_COLUMN_BODY}>
-            {failed ? (
-              <div
-                className="m-auto flex flex-col items-center gap-3 text-small-body text-subtle"
-                role="alert"
-              >
-                Couldn’t load High sessions.
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => patch({ scenario: "recovered" })}
-                >
-                  Retry
-                </Button>
-              </div>
-            ) : (
-              <>
-                {part.nodes.slice(0, limit).map(node => (
-                  <BoardCard key={node.row.id} node={node} group={group} band={band} drag={drag} />
-                ))}
-                {!part.nodes.length && (
-                  <p className="m-auto p-5 text-center text-small-body text-subtle">No sessions</p>
-                )}
-                {part.nodes.length > limit && (
-                  <SessionsBoardLoadMore
-                    loaded={limit}
-                    count={part.nodes.length}
-                    loadingMore={false}
-                    onLoadMore={() => setLimit(limit + 8)}
-                    testId={key + "-more"}
-                  />
-                )}
-              </>
-            )}
-          </div>
+          <LabelColumnBody
+            columnKey={key}
+            part={part}
+            group={group}
+            band={band}
+            drag={drag}
+            failed={failed}
+            limit={limit}
+            onLoadMore={() => setLimit(limit + 8)}
+            onRetry={() => patch({ scenario: "recovered" })}
+          />
         </>
       )}
     </section>

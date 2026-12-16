@@ -46,6 +46,178 @@ export interface SessionsBoardProps {
   labelBoard?: SessionsBoardLabelConfig;
 }
 
+function resolveBoardLens(
+  computerId: SessionsBoardModel["scopedComputerId"],
+  lens: ProfileScopeParams
+): ProfileScopeParams {
+  return computerId && isRemoteComputerId(computerId) ? { all_profiles: true } : lens;
+}
+
+function SessionsBoardLabelColumnsHost({
+  board,
+  labelBoard,
+  labelTogether,
+  currentSessionId,
+  onOpen,
+  actions,
+}: {
+  board: SessionsBoardModel;
+  labelBoard: SessionsBoardLabelConfig;
+  labelTogether: boolean;
+  currentSessionId?: string | null;
+  onOpen: (session: SessionBoardPayload) => void;
+  actions?: SessionLifecycleActionHandlers;
+}) {
+  if (board.computerBands && board.computerBands.length > 0) {
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4"
+        data-testid="sessions-board-label-computer-bands"
+      >
+        {board.computerBands.map(band => (
+          <section
+            key={band.source.key}
+            className="flex flex-col gap-2"
+            data-testid={`sessions-board-label-band-${band.source.key}`}
+          >
+            <header className="flex items-center gap-2 px-4 pt-2 text-small-body font-medium text-fg">
+              <span>{band.source.name}</span>
+              {band.source.read === "offline" ? (
+                <span className="text-micro text-subtle">Offline</span>
+              ) : null}
+            </header>
+            <SessionsBoardLabelColumns
+              actions={actions}
+              bandComputerId={band.source.key}
+              baseFilters={board.labelReadContext?.baseFilters}
+              boardSort={board.labelReadContext?.sort}
+              canOperate={band.source.canOperate}
+              computerId={band.source.key}
+              currentSessionId={currentSessionId}
+              labelSources={labelBoard.labelSources}
+              labelView={labelBoard.labelView}
+              lens={resolveBoardLens(band.source.key, labelBoard.lens)}
+              matchedWorkspaceIdsByComputer={board.labelReadContext?.matchedWorkspaceIdsByComputer}
+              offline={band.source.read === "offline"}
+              onLabelViewChange={labelBoard.onLabelViewChange}
+              onOpen={onOpen}
+              onToggleFold={labelBoard.onToggleFold}
+              scope={labelBoard.scope}
+              workspaceNameOf={band.workspaceNameOf}
+            />
+          </section>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <SessionsBoardLabelColumns
+      actions={actions}
+      bandComputerId={board.scopedComputerId}
+      baseFilters={board.labelReadContext?.baseFilters}
+      boardSort={board.labelReadContext?.sort}
+      computerId={board.scopedComputerId}
+      currentSessionId={currentSessionId}
+      labelSources={labelBoard.labelSources}
+      labelView={labelBoard.labelView}
+      lens={resolveBoardLens(board.scopedComputerId, labelBoard.lens)}
+      matchedWorkspaceIdsByComputer={board.labelReadContext?.matchedWorkspaceIdsByComputer}
+      onLabelViewChange={labelBoard.onLabelViewChange}
+      onOpen={onOpen}
+      onToggleFold={labelBoard.onToggleFold}
+      scope={labelBoard.scope}
+      together={labelTogether}
+      workspaceNameOf={board.workspaceNameOf}
+    />
+  );
+}
+
+function SessionsBoardLabelSwimlanesHost({
+  board,
+  labelBoard,
+  labelTogether,
+  folds,
+  currentSessionId,
+  onOpen,
+  actions,
+}: {
+  board: SessionsBoardModel;
+  labelBoard: SessionsBoardLabelConfig;
+  labelTogether: boolean;
+  folds: ReturnType<typeof useSessionBoardColumnFolds>;
+  currentSessionId?: string | null;
+  onOpen: (session: SessionBoardPayload) => void;
+  actions?: SessionLifecycleActionHandlers;
+}) {
+  if (board.computerBands && board.computerBands.length > 0) {
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-4 pb-4"
+        data-testid="sessions-board-label-lanes-computer-bands"
+      >
+        {board.computerBands.map((band, bandIndex) => (
+          <section
+            key={band.source.key}
+            className="flex flex-col gap-2"
+            data-testid={`sessions-board-label-lanes-band-${band.source.key}`}
+          >
+            <header className="flex items-center gap-2 px-1 pt-2 text-small-body font-medium text-fg">
+              <span>{band.source.name}</span>
+              {band.source.read === "offline" ? (
+                <span className="text-micro text-subtle">Offline</span>
+              ) : null}
+            </header>
+            <SessionsBoardStatusLabelLanes
+              actions={actions}
+              bandComputerId={band.source.key}
+              bandSource={band.source}
+              baseFilters={board.labelReadContext?.baseFilters}
+              boardSort={board.labelReadContext?.sort}
+              collapsedColumns={folds.collapsed}
+              computerId={band.source.key}
+              currentSessionId={currentSessionId}
+              labelSources={labelBoard.labelSources}
+              labelView={labelBoard.labelView}
+              lens={resolveBoardLens(band.source.key, labelBoard.lens)}
+              matchedWorkspaceIdsByComputer={board.labelReadContext?.matchedWorkspaceIdsByComputer}
+              offline={band.source.read === "offline"}
+              onColumnCollapsedChange={folds.setCollapsed}
+              onLabelViewChange={labelBoard.onLabelViewChange}
+              onOpen={onOpen}
+              onToggleFold={labelBoard.onToggleFold}
+              rankOffset={bandIndex * 100}
+              scope={labelBoard.scope}
+              workspaceNameOf={band.workspaceNameOf}
+            />
+          </section>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <SessionsBoardStatusLabelLanes
+      actions={actions}
+      bandComputerId={board.scopedComputerId}
+      baseFilters={board.labelReadContext?.baseFilters}
+      boardSort={board.labelReadContext?.sort}
+      collapsedColumns={folds.collapsed}
+      computerId={board.scopedComputerId}
+      currentSessionId={currentSessionId}
+      labelSources={labelBoard.labelSources}
+      labelView={labelBoard.labelView}
+      lens={resolveBoardLens(board.scopedComputerId, labelBoard.lens)}
+      matchedWorkspaceIdsByComputer={board.labelReadContext?.matchedWorkspaceIdsByComputer}
+      onColumnCollapsedChange={folds.setCollapsed}
+      onLabelViewChange={labelBoard.onLabelViewChange}
+      onOpen={onOpen}
+      onToggleFold={labelBoard.onToggleFold}
+      scope={labelBoard.scope}
+      together={labelTogether}
+      workspaceNameOf={board.workspaceNameOf}
+    />
+  );
+}
+
 /**
  * The Sessions board (`_uiux.md` S4): the derived columns in a horizontally
  * scrolling row on the canvas, plus the Archive bar. Column folds persist with the window. Grouped by project or
@@ -72,157 +244,33 @@ export function SessionsBoard(props: SessionsBoardProps) {
     profileId: string
   ) =>
     labelBoard?.labelSources.bySourceKey.get(sourceCatalogKey(computerId, profileId))?.groups ?? [];
-  const labelColumnsNode =
-    labelBoard && labelBoard.labelView.columnGroup !== null ? (
-      props.board.computerBands && props.board.computerBands.length > 0 ? (
-        <div
-          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4"
-          data-testid="sessions-board-label-computer-bands"
-        >
-          {props.board.computerBands.map(band => (
-            <section
-              key={band.source.key}
-              className="flex flex-col gap-2"
-              data-testid={`sessions-board-label-band-${band.source.key}`}
-            >
-              <header className="flex items-center gap-2 px-4 pt-2 text-small-body font-medium text-fg">
-                <span>{band.source.name}</span>
-                {band.source.read === "offline" ? (
-                  <span className="text-micro text-subtle">Offline</span>
-                ) : null}
-              </header>
-              <SessionsBoardLabelColumns
-                actions={props.actions}
-                bandComputerId={band.source.key}
-                baseFilters={props.board.labelReadContext?.baseFilters}
-                boardSort={props.board.labelReadContext?.sort}
-                canOperate={band.source.canOperate}
-                computerId={band.source.key}
-                currentSessionId={props.currentSessionId}
-                labelSources={labelBoard.labelSources}
-                labelView={labelBoard.labelView}
-                lens={
-                  isRemoteComputerId(band.source.key) ? { all_profiles: true } : labelBoard.lens
-                }
-                matchedWorkspaceIdsByComputer={
-                  props.board.labelReadContext?.matchedWorkspaceIdsByComputer
-                }
-                offline={band.source.read === "offline"}
-                onLabelViewChange={labelBoard.onLabelViewChange}
-                onOpen={props.onOpen}
-                onToggleFold={labelBoard.onToggleFold}
-                scope={labelBoard.scope}
-                workspaceNameOf={band.workspaceNameOf}
-              />
-            </section>
-          ))}
-        </div>
-      ) : (
-        <SessionsBoardLabelColumns
-          actions={props.actions}
-          bandComputerId={props.board.scopedComputerId}
-          baseFilters={props.board.labelReadContext?.baseFilters}
-          boardSort={props.board.labelReadContext?.sort}
-          computerId={props.board.scopedComputerId}
-          currentSessionId={props.currentSessionId}
-          labelSources={labelBoard.labelSources}
-          labelView={labelBoard.labelView}
-          lens={
-            props.board.scopedComputerId && isRemoteComputerId(props.board.scopedComputerId)
-              ? { all_profiles: true }
-              : labelBoard.lens
-          }
-          matchedWorkspaceIdsByComputer={
-            props.board.labelReadContext?.matchedWorkspaceIdsByComputer
-          }
-          onLabelViewChange={labelBoard.onLabelViewChange}
-          onOpen={props.onOpen}
-          onToggleFold={labelBoard.onToggleFold}
-          scope={labelBoard.scope}
-          together={labelTogether}
-          workspaceNameOf={props.board.workspaceNameOf}
-        />
-      )
-    ) : undefined;
-  const labelSwimlanesNode =
-    labelBoard &&
-    labelBoard.labelView.columnGroup === null &&
-    labelBoard.labelView.groupBy !== null ? (
-      props.board.computerBands && props.board.computerBands.length > 0 ? (
-        <div
-          className="flex min-h-0 flex-1 flex-col gap-4 pb-4"
-          data-testid="sessions-board-label-lanes-computer-bands"
-        >
-          {props.board.computerBands.map((band, bandIndex) => (
-            <section
-              key={band.source.key}
-              className="flex flex-col gap-2"
-              data-testid={`sessions-board-label-lanes-band-${band.source.key}`}
-            >
-              <header className="flex items-center gap-2 px-1 pt-2 text-small-body font-medium text-fg">
-                <span>{band.source.name}</span>
-                {band.source.read === "offline" ? (
-                  <span className="text-micro text-subtle">Offline</span>
-                ) : null}
-              </header>
-              <SessionsBoardStatusLabelLanes
-                actions={props.actions}
-                bandComputerId={band.source.key}
-                bandSource={band.source}
-                baseFilters={props.board.labelReadContext?.baseFilters}
-                boardSort={props.board.labelReadContext?.sort}
-                collapsedColumns={folds.collapsed}
-                computerId={band.source.key}
-                currentSessionId={props.currentSessionId}
-                labelSources={labelBoard.labelSources}
-                labelView={labelBoard.labelView}
-                lens={
-                  isRemoteComputerId(band.source.key) ? { all_profiles: true } : labelBoard.lens
-                }
-                matchedWorkspaceIdsByComputer={
-                  props.board.labelReadContext?.matchedWorkspaceIdsByComputer
-                }
-                offline={band.source.read === "offline"}
-                onColumnCollapsedChange={folds.setCollapsed}
-                onLabelViewChange={labelBoard.onLabelViewChange}
-                onOpen={props.onOpen}
-                onToggleFold={labelBoard.onToggleFold}
-                rankOffset={bandIndex * 100}
-                scope={labelBoard.scope}
-                workspaceNameOf={band.workspaceNameOf}
-              />
-            </section>
-          ))}
-        </div>
-      ) : (
-        <SessionsBoardStatusLabelLanes
-          actions={props.actions}
-          bandComputerId={props.board.scopedComputerId}
-          baseFilters={props.board.labelReadContext?.baseFilters}
-          boardSort={props.board.labelReadContext?.sort}
-          collapsedColumns={folds.collapsed}
-          computerId={props.board.scopedComputerId}
-          currentSessionId={props.currentSessionId}
-          labelSources={labelBoard.labelSources}
-          labelView={labelBoard.labelView}
-          lens={
-            props.board.scopedComputerId && isRemoteComputerId(props.board.scopedComputerId)
-              ? { all_profiles: true }
-              : labelBoard.lens
-          }
-          matchedWorkspaceIdsByComputer={
-            props.board.labelReadContext?.matchedWorkspaceIdsByComputer
-          }
-          onColumnCollapsedChange={folds.setCollapsed}
-          onLabelViewChange={labelBoard.onLabelViewChange}
-          onOpen={props.onOpen}
-          onToggleFold={labelBoard.onToggleFold}
-          scope={labelBoard.scope}
-          together={labelTogether}
-          workspaceNameOf={props.board.workspaceNameOf}
-        />
-      )
-    ) : undefined;
+
+  let labelColumns: React.ReactNode;
+  if (labelBoard && labelBoard.labelView.columnGroup !== null) {
+    labelColumns = (
+      <SessionsBoardLabelColumnsHost
+        actions={props.actions}
+        board={props.board}
+        currentSessionId={props.currentSessionId}
+        labelBoard={labelBoard}
+        labelTogether={labelTogether}
+        onOpen={props.onOpen}
+      />
+    );
+  } else if (labelBoard && labelBoard.labelView.groupBy !== null) {
+    labelColumns = (
+      <SessionsBoardLabelSwimlanesHost
+        actions={props.actions}
+        board={props.board}
+        currentSessionId={props.currentSessionId}
+        folds={folds}
+        labelBoard={labelBoard}
+        labelTogether={labelTogether}
+        onOpen={props.onOpen}
+      />
+    );
+  }
+
   return (
     <SessionLabelGroupsContext value={labelGroupsLookup}>
       <SessionWritableComputersContext value={props.board.writableComputers}>
@@ -232,7 +280,7 @@ export function SessionsBoard(props: SessionsBoardProps) {
               <SessionCatalogMetadataProvider sessions={boardSessions}>
                 <SessionsBoardView
                   {...props}
-                  labelColumns={labelColumnsNode ?? labelSwimlanesNode}
+                  labelColumns={labelColumns}
                   collapsedColumns={folds.collapsed}
                   onColumnCollapsedChange={folds.setCollapsed}
                   header={

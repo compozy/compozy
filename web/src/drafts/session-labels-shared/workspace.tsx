@@ -1,14 +1,5 @@
 import { useState } from "react";
-import {
-  Button,
-  ConfirmDialog,
-  HelpTip,
-  Input,
-  NativeSelect,
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@compozy/ui";
+import { Button, HelpTip, ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@compozy/ui";
 import {
   SESSION_SIDEBAR_MAX_WIDTH,
   SESSION_SIDEBAR_MIN_WIDTH,
@@ -26,7 +17,7 @@ import {
 } from "@/systems/session/lib/session-list-computer";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
-import { computerName, machines, remote } from "@/systems/session/mocks/session-labels.fixtures";
+import { machines, remote } from "@/systems/session/mocks/session-labels.fixtures";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
 import { useMediaQuery } from "../always-on-agents-shared/hooks/use-media-query";
@@ -37,6 +28,7 @@ import { SessionRail } from "./list";
 import { AssignmentPicker } from "./picker";
 import { BoardTransaction } from "./moves";
 import { Board } from "./board";
+import { SessionDialog } from "./session-dialog";
 import { Settings } from "./settings";
 import type { Entry, Screen } from "./model";
 
@@ -66,136 +58,6 @@ function Conversation({ row }: { row: Entry }) {
         onSend={value => setMessages([...messages, { id: crypto.randomUUID(), text: value }])}
       />
     </div>
-  );
-}
-
-function SessionDialog() {
-  const { s, patch, canEdit } = useLabels();
-  const source = s.rows.find(r => r.id === s.request?.id) ?? s.rows[0]!;
-  const [value, setValue] = useState("");
-  const newSession = s.request?.kind === "new";
-  const move = s.request?.kind === "move";
-  const destination = source.computer === "local" ? "omarchy" : "local";
-  const possible = s.rows.filter(
-    r =>
-      r.id !== source.id &&
-      r.computer === source.computer &&
-      !r.parent &&
-      r.shelf === "active" &&
-      r.session.workspace_id === source.session.workspace_id
-  );
-  const close = () => patch({ request: undefined });
-  function confirm() {
-    if (move) {
-      if (!possible.some(r => r.id === value)) return;
-      patch({
-        rows: s.rows.map(r => (r.id === source.id ? { ...r, parent: value, pinned: false } : r)),
-        expanded: [...s.expanded, value],
-        openRosters: s.openRosters.filter(id => id !== value),
-        request: undefined,
-      });
-      return;
-    }
-    const computer = newSession ? (s.scope === "omarchy" ? "omarchy" : "local") : destination;
-    if (!canEdit(computer)) return;
-    const id = crypto.randomUUID();
-    const row: Entry = {
-      ...source,
-      id,
-      computer,
-      labels: [],
-      parent: undefined,
-      pinned: false,
-      shelf: "active",
-      session: {
-        ...source.session,
-        id,
-        computerId: computer,
-        name: newSession ? value : source.session.name,
-        board_column: "working",
-        badge: "running",
-        archived_at: null,
-        later: null,
-        updated_at: new Date().toISOString(),
-        created_at: new Date().toISOString(),
-      },
-      ...(newSession ? { prompt: value, reply: "I’m reviewing the project." } : {}),
-    };
-    patch({
-      request: undefined,
-      rows: [row, ...s.rows],
-      current: id,
-      scope: s.scope === "all" ? "all" : computer,
-      screen: "list",
-      shelf: "active",
-      filters: [],
-      query: "",
-      project: "",
-      notice: newSession
-        ? undefined
-        : { text: "Session copied to " + computerName(computer) + " without labels." },
-    });
-  }
-  return (
-    <ConfirmDialog
-      open
-      tone="neutral"
-      title={
-        newSession
-          ? "New session"
-          : move
-            ? "Move under another session"
-            : "Move to " + computerName(destination) + "?"
-      }
-      description={
-        newSession
-          ? "What should the agent work on?"
-          : move
-            ? "Choose the session “" + source.session.name + "” moves under."
-            : "A separate copy opens on " + computerName(destination) + "."
-      }
-      body={
-        newSession ? (
-          <Input
-            value={value}
-            aria-label="First message"
-            onChange={e => setValue(e.target.value)}
-          />
-        ) : move ? (
-          <NativeSelect
-            aria-label="Parent session"
-            value={value}
-            onChange={e => setValue(e.target.value)}
-          >
-            <option value="">
-              {possible.length ? "Choose a session" : "No other top-level sessions in this project"}
-            </option>
-            {possible.map(r => (
-              <option value={r.id} key={r.id}>
-                {r.session.name}
-              </option>
-            ))}
-          </NativeSelect>
-        ) : undefined
-      }
-      note={
-        newSession || !source.labels.length
-          ? undefined
-          : move
-            ? "The session follows its parent’s labels until you make it top-level again."
-            : "Labels stay with the original session on " + computerName(source.computer) + "."
-      }
-      error={
-        !move && !newSession && !canEdit(destination) ? "The destination is offline." : undefined
-      }
-      cancelLabel="Cancel"
-      confirmLabel={newSession ? "Start session" : move ? "Move under" : "Move to computer"}
-      confirmButtonProps={{ disabled: newSession || move ? !value.trim() : !canEdit(destination) }}
-      onOpenChange={next => {
-        if (!next) close();
-      }}
-      onConfirm={confirm}
-    />
   );
 }
 
@@ -260,11 +122,7 @@ export function Notices() {
     </>
   );
 }
-function SessionsWindow() {
-  const { s, patch, board, current, changeScope, targets } = useLabels();
-  const phone = useMediaQuery("(max-width: 639.98px)");
-  const [hidden, setHidden] = useState(false);
-  const rail = phone ? !s.focusSession : !hidden;
+function buildWindowComputerMaps(s: ReturnType<typeof useLabels>["s"]) {
   const remoteInfo: SessionRowComputerInfo = {
     ...remote,
     offline: s.offline,
@@ -284,7 +142,64 @@ function SessionsWindow() {
     }
     sessionsByComputer.set(host, list);
   }
-  const controls = (
+  const needsYou = s.rows.filter(
+    r => r.session.board_column === "needs_you" && !(r.computer === "omarchy" && s.offline)
+  ).length;
+  return { byComputer, sessionsByComputer, needsYou };
+}
+
+function SessionsWindowContent({
+  board,
+  phone,
+  rail,
+  current,
+}: {
+  board: boolean;
+  phone: boolean;
+  rail: boolean;
+  current: Entry;
+}) {
+  if (board) return <Board />;
+  if (phone) return rail ? <SessionRail /> : <Conversation row={current} key={current.id} />;
+  return (
+    <ResizablePanelGroup orientation="horizontal" className={SESSION_SIDEBAR_SPLIT_FRAME}>
+      {rail && (
+        <>
+          <ResizablePanel
+            id="sessions-list"
+            defaultSize={340}
+            minSize={SESSION_SIDEBAR_MIN_WIDTH}
+            maxSize={SESSION_SIDEBAR_MAX_WIDTH}
+            groupResizeBehavior="preserve-pixel-size"
+            style={{ overflow: "hidden" }}
+          >
+            <SessionRail />
+          </ResizablePanel>
+          <ResizableHandle aria-label="Resize sessions sidebar" />
+        </>
+      )}
+      <ResizablePanel
+        id="conversation"
+        minSize="50%"
+        className={SESSION_SIDEBAR_PANE_FRAME}
+        style={{ overflow: "hidden" }}
+      >
+        <Conversation row={current} key={current.id} />
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  );
+}
+
+function SessionsWindowControls({
+  sessionsByComputer,
+}: {
+  sessionsByComputer: Map<string, ReturnType<typeof useLabels>["s"]["rows"][number]["session"][]>;
+}) {
+  const { s, patch, changeScope } = useLabels();
+  const peer = s.offline
+    ? { ...remote, status: "offline" as const, lastConnectedLabel: "12m ago" }
+    : remote;
+  return (
     <span className="flex min-w-0 items-center gap-2">
       <SessionViewToggle
         value={s.screen === "kanban" ? "kanban" : "list"}
@@ -294,9 +209,7 @@ function SessionsWindow() {
       />
       <ComputerScopePicker
         local={LOCAL_COMPUTER}
-        computers={[
-          s.offline ? { ...remote, status: "offline", lastConnectedLabel: "12m ago" } : remote,
-        ]}
+        computers={[peer]}
         sessionsByComputer={sessionsByComputer}
         value={s.scope}
         onChange={scope => {
@@ -305,89 +218,87 @@ function SessionsWindow() {
       />
     </span>
   );
-  const needsYou = s.rows.filter(
-    r => r.session.board_column === "needs_you" && !(r.computer === "omarchy" && s.offline)
-  ).length;
-  const title = board ? "Sessions" : current.session.name;
+}
+
+function deriveSessionsWindowChrome({
+  board,
+  phone,
+  rail,
+  sessionName,
+  picksCount,
+  targetsCount,
+  viewer,
+}: {
+  board: boolean;
+  phone: boolean;
+  rail: boolean;
+  sessionName: string;
+  picksCount: number;
+  targetsCount: number;
+  viewer: boolean;
+}) {
+  return {
+    title: board || (phone && rail) ? "Sessions" : sessionName,
+    showPicker: picksCount > 0 && targetsCount > 0 && !viewer,
+    showLeading: !board && !phone,
+  };
+}
+
+function SessionsWindow() {
+  const { s, patch, board, current, targets } = useLabels();
+  const phone = useMediaQuery("(max-width: 639.98px)");
+  const [hidden, setHidden] = useState(false);
+  const rail = phone ? !s.focusSession : !hidden;
+  const { byComputer, sessionsByComputer, needsYou } = buildWindowComputerMaps(s);
+  const chrome = deriveSessionsWindowChrome({
+    board,
+    phone,
+    rail,
+    sessionName: current.session.name,
+    picksCount: s.picks.length,
+    targetsCount: targets.length,
+    viewer: s.viewer,
+  });
+  const controls = <SessionsWindowControls sessionsByComputer={sessionsByComputer} />;
+  const toggleSidebar = () => (phone ? patch({ focusSession: rail }) : setHidden(!hidden));
+  const tabs = phone
+    ? undefined
+    : [
+        {
+          id: "sessions",
+          title: "Sessions",
+          glyph: <MessageSquare className="size-3.5" />,
+          pending: needsYou,
+        },
+      ];
   return (
     <DraftShell
       app="sessions"
-      title={phone && rail ? "Sessions" : title}
+      title={chrome.title}
       scope="All projects"
       sessionBadge={needsYou}
       glyph={board ? <SquareKanban /> : <MessageSquare />}
       leading={
-        board || phone ? undefined : (
+        chrome.showLeading ? (
           <WorkspaceBadge
             identity={{ kind: "project", name: current.session.workspace_id }}
             variant="chrome"
           />
-        )
+        ) : undefined
       }
-      tabs={
-        phone
-          ? undefined
-          : [
-              {
-                id: "sessions",
-                title: "Sessions",
-                glyph: <MessageSquare className="size-3.5" />,
-                pending: needsYou,
-              },
-            ]
-      }
+      tabs={tabs}
       topbar={{
         overflow: phone ? undefined : controls,
         toolbar: phone ? controls : undefined,
         actions: board ? undefined : (
-          <SessionPanelToggle
-            panel="sidebar"
-            open={rail}
-            onToggle={() => (phone ? patch({ focusSession: rail }) : setHidden(!hidden))}
-          />
+          <SessionPanelToggle panel="sidebar" open={rail} onToggle={toggleSidebar} />
         ),
       }}
     >
       <SessionListComputerContext value={byComputer}>
         <Notices />
-        {board ? (
-          <Board />
-        ) : phone ? (
-          rail ? (
-            <SessionRail />
-          ) : (
-            <Conversation row={current} key={current.id} />
-          )
-        ) : (
-          <ResizablePanelGroup orientation="horizontal" className={SESSION_SIDEBAR_SPLIT_FRAME}>
-            {rail && (
-              <>
-                <ResizablePanel
-                  id="sessions-list"
-                  defaultSize={340}
-                  minSize={SESSION_SIDEBAR_MIN_WIDTH}
-                  maxSize={SESSION_SIDEBAR_MAX_WIDTH}
-                  groupResizeBehavior="preserve-pixel-size"
-                  style={{ overflow: "hidden" }}
-                >
-                  <SessionRail />
-                </ResizablePanel>
-                <ResizableHandle aria-label="Resize sessions sidebar" />
-              </>
-            )}
-            <ResizablePanel
-              id="conversation"
-              minSize="50%"
-              className={SESSION_SIDEBAR_PANE_FRAME}
-              style={{ overflow: "hidden" }}
-            >
-              <Conversation row={current} key={current.id} />
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        )}
-        {s.picks.length > 0 && targets.length > 0 && !s.viewer && (
-          <AssignmentPicker key={s.picks.join("-")} />
-        )}
+        <SessionsWindowContent board={board} phone={phone} rail={rail} current={current} />
+        {chrome.showPicker && <AssignmentPicker key={s.picks.join("-")} />}
         {s.request && <SessionDialog />}
       </SessionListComputerContext>
     </DraftShell>

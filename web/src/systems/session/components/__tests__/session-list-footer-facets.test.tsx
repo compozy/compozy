@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 
@@ -212,14 +213,14 @@ function FooterHarness({
   labelView,
   multiVisible,
   scopedComputerId,
-  onCounts,
+  countsRef,
 }: {
   baseResult: ComputerSessionsSourcesResult;
   catalogs: readonly SessionLabelSourceCatalog[];
   labelView: SessionLabelViewState;
   multiVisible: boolean;
   scopedComputerId: ComputerId | null;
-  onCounts?: (counts: ReturnType<typeof listComputerCounts>) => void;
+  countsRef?: { current: ReturnType<typeof listComputerCounts> | null };
 }) {
   const labelSources = makeLabelLookup(catalogs);
   const computerSources = useMultiComputerLabelFacets({
@@ -242,7 +243,10 @@ function FooterHarness({
     multiLabelSources: labelSources,
   } as unknown as ReturnType<typeof useSessionListComputers>;
 
-  onCounts?.(listComputerCounts(view, multi, scopedRemoteSource));
+  const counts = listComputerCounts(view, multi, scopedRemoteSource);
+  useLayoutEffect(() => {
+    if (countsRef) countsRef.current = counts;
+  }, [counts, countsRef]);
 
   return (
     <SessionListFooter
@@ -287,9 +291,7 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
             labelView={unlabeledView}
             multiVisible
             scopedComputerId={null}
-            onCounts={c => {
-              countsBox.current = c;
-            }}
+            countsRef={countsBox}
           />
         </UIProvider>
       </QueryClientProvider>
@@ -319,9 +321,7 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
             labelView={DEFAULT_SESSION_LABEL_VIEW_STATE}
             multiVisible
             scopedComputerId={null}
-            onCounts={c => {
-              countsBox.current = c;
-            }}
+            countsRef={countsBox}
           />
         </UIProvider>
       </QueryClientProvider>
@@ -389,9 +389,7 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
             labelView={unlabeledView}
             multiVisible={false}
             scopedComputerId="cmp_studio"
-            onCounts={c => {
-              countsBox.current = c;
-            }}
+            countsRef={countsBox}
           />
         </UIProvider>
       </QueryClientProvider>

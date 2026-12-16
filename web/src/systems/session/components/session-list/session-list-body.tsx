@@ -259,44 +259,10 @@ export interface SessionListMultiComputerBodyProps {
   onOpenComputerDetails?: (computerId: string) => void;
 }
 
-/**
- * Multi-computer body switching cleanly across Scoped (`F8`), Separate (`F7`),
- * and Together (`F6`) without duplicating list primitives.
- */
-export function SessionListMultiComputerBody({
-  pinnedSection,
-  sources,
-  scopedSource,
-  computersLayout,
-  scope,
-  localLens,
-  search,
-  view,
-  bulk,
-  groupSelection,
-  filtering,
-  collapsedThreads,
-  subagentThreads,
-  currentSessionId,
-  onThreadBranchChange,
-  onSelectSession,
-  onNewSession,
-  projectFolderDialog,
-  onProjectFolderDialog,
-  sessionActions,
-  testIdPrefix,
-  onOpenComputerDetails,
-}: SessionListMultiComputerBodyProps) {
-  const separate = scopedSource === null && computersLayout === "separate";
-  const together = scopedSource === null && computersLayout === "together";
-  const emptyMessage = emptySessionListMessage(filtering, view);
-  const togetherLabelHealth = together
-    ? summarizeLabelSourceHealth({
-        labelSources: view.labelSources,
-        labelView: view.labelView,
-        mode: "list",
-      })
-    : null;
+function collectTogetherFooterExclusions(
+  together: boolean,
+  sources: readonly ComputerSessionsSource[]
+) {
   const footerFailedIds = new Set<string>();
   const footerLoadingIds = new Set<string>();
   const footerUncountedNames = new Set<string>();
@@ -307,6 +273,188 @@ export function SessionListMultiComputerBody({
       if (source.read !== "ok") footerUncountedNames.add(source.name);
     }
   }
+  return { footerFailedIds, footerLoadingIds, footerUncountedNames };
+}
+
+function SessionListMultiComputerContent(
+  props: SessionListMultiComputerBodyProps & { emptyMessage: string | null }
+) {
+  const {
+    sources,
+    scopedSource,
+    computersLayout,
+    scope,
+    localLens,
+    search,
+    view,
+    bulk,
+    filtering,
+    collapsedThreads,
+    subagentThreads,
+    currentSessionId,
+    onThreadBranchChange,
+    onSelectSession,
+    onNewSession,
+    projectFolderDialog,
+    onProjectFolderDialog,
+    sessionActions,
+    testIdPrefix,
+    onOpenComputerDetails,
+    emptyMessage,
+  } = props;
+
+  if (scopedSource) {
+    return (
+      <SessionListComputerBody
+        collapsedThreads={collapsedThreads}
+        currentSessionId={currentSessionId}
+        onNewSession={onNewSession}
+        onOpenComputerDetails={onOpenComputerDetails}
+        onProjectFolderDialogChange={onProjectFolderDialog}
+        onSelectSession={onSelectSession}
+        onThreadBranchChange={onThreadBranchChange}
+        projectFolderDialog={projectFolderDialog}
+        scoped
+        search={search}
+        sectionRank={0}
+        sessionActions={sessionActions}
+        source={scopedSource}
+        subagentThreads={subagentThreads}
+        testIdPrefix={testIdPrefix}
+        worktreeId={view.worktreeId}
+        labelSources={view.labelSources}
+      />
+    );
+  }
+  if (computersLayout === "separate") {
+    return sources.map((source, index) => (
+      <SessionListComputerSection
+        collapsedThreads={collapsedThreads}
+        currentSessionId={currentSessionId}
+        groupBy={view.labelView?.groupBy ? "none" : view.groupBy}
+        key={source.key}
+        localLens={localLens}
+        onNewSession={onNewSession}
+        onOpenComputerDetails={onOpenComputerDetails}
+        onSelectSession={onSelectSession}
+        onThreadBranchChange={onThreadBranchChange}
+        scope={scope}
+        search={search}
+        sectionRank={index}
+        sessionActions={sessionActions}
+        shelf={view.shelf}
+        showAutomation={view.listFilters.automation}
+        filterParams={computerFilterParams(view, source.isLocal)}
+        source={source}
+        subagentThreads={subagentThreads}
+        testIdPrefix={testIdPrefix}
+        worktreeId={view.worktreeId}
+        labelSources={view.labelSources}
+        labelView={view.labelView}
+      />
+    ));
+  }
+  if (view.labelView?.groupBy) {
+    return (
+      <SessionListTogetherLabelSectionsBody
+        collapsedThreads={collapsedThreads}
+        currentSessionId={currentSessionId}
+        onSelectSession={onSelectSession}
+        onThreadBranchChange={onThreadBranchChange}
+        scope={scope}
+        selection={bulk.rowSelection}
+        sessionActions={sessionActions}
+        sources={sources}
+        subagentThreads={subagentThreads}
+        testIdPrefix={testIdPrefix}
+        view={view}
+      />
+    );
+  }
+  if (view.groupBy === "project") {
+    return (
+      <SessionListTogetherProjectGroups
+        collapsedThreads={collapsedThreads}
+        currentSessionId={currentSessionId}
+        emptyMessage={emptyMessage}
+        filtering={filtering}
+        onNewSession={onNewSession}
+        onSelectSession={onSelectSession}
+        onThreadBranchChange={onThreadBranchChange}
+        sessionActions={sessionActions}
+        sources={sources}
+        subagentThreads={subagentThreads}
+        testIdPrefix={testIdPrefix}
+        view={view}
+      />
+    );
+  }
+  if (view.groupBy === "profile") {
+    return (
+      <SessionListTogetherProfileGroups
+        collapsedThreads={collapsedThreads}
+        currentSessionId={currentSessionId}
+        emptyMessage={emptyMessage}
+        filtering={filtering}
+        onNewSession={onNewSession}
+        onSelectSession={onSelectSession}
+        onThreadBranchChange={onThreadBranchChange}
+        scope={scope}
+        sessionActions={sessionActions}
+        sources={sources}
+        subagentThreads={subagentThreads}
+        testIdPrefix={testIdPrefix}
+        view={view}
+      />
+    );
+  }
+  return (
+    <SessionListTogetherFlatBody
+      collapsedThreads={collapsedThreads}
+      currentSessionId={currentSessionId}
+      emptyMessage={emptyMessage}
+      filtering={filtering}
+      onSelectSession={onSelectSession}
+      onThreadBranchChange={onThreadBranchChange}
+      scope={scope}
+      selection={bulk.rowSelection}
+      sessionActions={sessionActions}
+      sources={sources}
+      subagentThreads={subagentThreads}
+      testIdPrefix={testIdPrefix}
+      view={view}
+    />
+  );
+}
+
+/**
+ * Multi-computer body switching cleanly across Scoped (`F8`), Separate (`F7`),
+ * and Together (`F6`) without duplicating list primitives.
+ */
+export function SessionListMultiComputerBody(props: SessionListMultiComputerBodyProps) {
+  const {
+    pinnedSection,
+    sources,
+    scopedSource,
+    computersLayout,
+    view,
+    groupSelection,
+    filtering,
+    testIdPrefix,
+  } = props;
+  const separate = scopedSource === null && computersLayout === "separate";
+  const together = scopedSource === null && computersLayout === "together";
+  const emptyMessage = emptySessionListMessage(filtering, view);
+  const togetherLabelHealth = together
+    ? summarizeLabelSourceHealth({
+        labelSources: view.labelSources,
+        labelView: view.labelView,
+        mode: "list",
+      })
+    : null;
+  const { footerFailedIds, footerLoadingIds, footerUncountedNames } =
+    collectTogetherFooterExclusions(together, sources);
+
   return (
     <div
       className={cn(
@@ -328,115 +476,7 @@ export function SessionListMultiComputerBody({
         />
       ) : null}
       <SessionListGroupSelectionContext value={groupSelection}>
-        {scopedSource ? (
-          <SessionListComputerBody
-            collapsedThreads={collapsedThreads}
-            currentSessionId={currentSessionId}
-            onNewSession={onNewSession}
-            onOpenComputerDetails={onOpenComputerDetails}
-            onProjectFolderDialogChange={onProjectFolderDialog}
-            onSelectSession={onSelectSession}
-            onThreadBranchChange={onThreadBranchChange}
-            projectFolderDialog={projectFolderDialog}
-            scoped
-            search={search}
-            sectionRank={0}
-            sessionActions={sessionActions}
-            source={scopedSource}
-            subagentThreads={subagentThreads}
-            testIdPrefix={testIdPrefix}
-            worktreeId={view.worktreeId}
-            labelSources={view.labelSources}
-          />
-        ) : computersLayout === "separate" ? (
-          sources.map((source, index) => (
-            <SessionListComputerSection
-              collapsedThreads={collapsedThreads}
-              currentSessionId={currentSessionId}
-              groupBy={view.labelView?.groupBy ? "none" : view.groupBy}
-              key={source.key}
-              localLens={localLens}
-              onNewSession={onNewSession}
-              onOpenComputerDetails={onOpenComputerDetails}
-              onSelectSession={onSelectSession}
-              onThreadBranchChange={onThreadBranchChange}
-              scope={scope}
-              search={search}
-              sectionRank={index}
-              sessionActions={sessionActions}
-              shelf={view.shelf}
-              showAutomation={view.listFilters.automation}
-              filterParams={computerFilterParams(view, source.isLocal)}
-              source={source}
-              subagentThreads={subagentThreads}
-              testIdPrefix={testIdPrefix}
-              worktreeId={view.worktreeId}
-              labelSources={view.labelSources}
-              labelView={view.labelView}
-            />
-          ))
-        ) : view.labelView?.groupBy ? (
-          <SessionListTogetherLabelSectionsBody
-            collapsedThreads={collapsedThreads}
-            currentSessionId={currentSessionId}
-            onSelectSession={onSelectSession}
-            onThreadBranchChange={onThreadBranchChange}
-            scope={scope}
-            selection={bulk.rowSelection}
-            sessionActions={sessionActions}
-            sources={sources}
-            subagentThreads={subagentThreads}
-            testIdPrefix={testIdPrefix}
-            view={view}
-          />
-        ) : view.groupBy === "project" ? (
-          <SessionListTogetherProjectGroups
-            collapsedThreads={collapsedThreads}
-            currentSessionId={currentSessionId}
-            emptyMessage={emptyMessage}
-            filtering={filtering}
-            onNewSession={onNewSession}
-            onSelectSession={onSelectSession}
-            onThreadBranchChange={onThreadBranchChange}
-            sessionActions={sessionActions}
-            sources={sources}
-            subagentThreads={subagentThreads}
-            testIdPrefix={testIdPrefix}
-            view={view}
-          />
-        ) : view.groupBy === "profile" ? (
-          <SessionListTogetherProfileGroups
-            collapsedThreads={collapsedThreads}
-            currentSessionId={currentSessionId}
-            emptyMessage={emptyMessage}
-            filtering={filtering}
-            onNewSession={onNewSession}
-            onSelectSession={onSelectSession}
-            onThreadBranchChange={onThreadBranchChange}
-            scope={scope}
-            sessionActions={sessionActions}
-            sources={sources}
-            subagentThreads={subagentThreads}
-            testIdPrefix={testIdPrefix}
-            view={view}
-          />
-        ) : (
-          <SessionListTogetherFlatBody
-            collapsedThreads={collapsedThreads}
-            currentSessionId={currentSessionId}
-            emptyMessage={emptyMessage}
-            filtering={filtering}
-            onSelectSession={onSelectSession}
-            onThreadBranchChange={onThreadBranchChange}
-            scope={scope}
-            selection={bulk.rowSelection}
-            sessionActions={sessionActions}
-            sources={sources}
-            subagentThreads={subagentThreads}
-            testIdPrefix={testIdPrefix}
-            view={view}
-          />
-        )}
+        <SessionListMultiComputerContent {...props} emptyMessage={emptyMessage} />
       </SessionListGroupSelectionContext>
     </div>
   );

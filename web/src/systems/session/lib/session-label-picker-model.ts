@@ -287,6 +287,7 @@ export async function prepareBulkPatchRequests(options: {
       let freshRoot: SessionRootLabelsResponse | null = null;
       let rootError: unknown;
       try {
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop -- Sequential retry reconciliation shares and updates freshCatalogResult across targets to avoid duplicate catalog refetches.
         freshRoot = await fetchSessionRootLabels(scope, undefined, resolvedComputer);
       } catch (err) {
         rootError = err;

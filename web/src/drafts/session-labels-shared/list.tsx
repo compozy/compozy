@@ -286,14 +286,86 @@ export function NothingFound() {
   );
 }
 
-export function SessionRail() {
-  const { s, rows, patch, pinned, standard, visible, canEdit } = useLabels();
-  const separate = s.scope === "all" && !s.together;
+function resolveSessionRailCounts(
+  visible: ReturnType<typeof useLabels>["visible"],
+  offline: boolean
+) {
   const counted = visible.filter(
-    n => !n.context && !n.row.roster && !(s.offline && n.row.computer === "omarchy")
+    n => !n.context && !n.row.roster && !(offline && n.row.computer === "omarchy")
   );
   const needsYou = counted.filter(n => n.row.session.board_column === "needs_you").length;
   const working = counted.filter(n => n.row.session.board_column === "working").length;
+  return { needsYou, working, idle: counted.length - needsYou - working };
+}
+
+function SessionRailBody({
+  separate,
+  pinned,
+  standard,
+  hasVisible,
+}: {
+  separate: boolean;
+  pinned: ReturnType<typeof useLabels>["pinned"];
+  standard: ReturnType<typeof useLabels>["standard"];
+  hasVisible: boolean;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-4">
+      <AgentIdentityCatalogContext value={readAgents}>
+        <SessionListLocationContext
+          value={session => ({
+            project: { kind: "project", name: session.workspace_id ?? "User" },
+            sessionFolder: session.id === "login" ? "Authentication" : undefined,
+          })}
+        >
+          <LabelListSection
+            id="pinned"
+            title="Pinned"
+            nodes={pinned}
+            icon={<Pin className="size-3.5 text-subtle" />}
+          />
+          {separate ? (
+            machines.map(host => {
+              const nodes = standard.filter(n => n.row.computer === host);
+              return (
+                <LabelListSection
+                  key={host}
+                  id={host}
+                  nodes={nodes}
+                  title={computerName(host)}
+                  icon={
+                    host === "local" ? (
+                      <Laptop className="size-3.5 text-subtle" />
+                    ) : (
+                      <Monitor className="size-3.5 text-subtle" />
+                    )
+                  }
+                >
+                  <Partition nodes={nodes} host={host} />
+                </LabelListSection>
+              );
+            })
+          ) : (
+            <Partition nodes={standard} />
+          )}
+          {!hasVisible && <NothingFound />}
+        </SessionListLocationContext>
+      </AgentIdentityCatalogContext>
+    </div>
+  );
+}
+
+export function SessionRail() {
+  const { s, rows, patch, pinned, standard, visible, canEdit } = useLabels();
+  const separate = s.scope === "all" && !s.together;
+  const totals = resolveSessionRailCounts(visible, s.offline);
+  const foldAll = s.folded.includes("all")
+    ? "collapsed"
+    : s.expanded.length
+      ? "expanded"
+      : "groups";
+  const pinnedCount = s.shelf === "active" || s.shelf === "pinned" ? pinned.length : undefined;
+  const canCreate = canEdit(s.scope === "omarchy" ? "omarchy" : "local");
   return (
     <aside
       aria-label="Sessions"
@@ -306,7 +378,7 @@ export function SessionRail() {
           shelf={s.shelf}
           onShelfChange={shelf => patch({ shelf, selected: [], hiddenContext: [] })}
           laterCount={rows.filter(r => r.shelf === "later").length}
-          pinnedCount={s.shelf === "active" || s.shelf === "pinned" ? pinned.length : undefined}
+          pinnedCount={pinnedCount}
           testIdPrefix="labels"
           sort="created"
           onSortChange={sort => patch({ sort })}
@@ -317,9 +389,7 @@ export function SessionRail() {
           onShowEmptyProjectsChange={() => undefined}
           filter={<FilterMenu />}
           viewOptions={<ViewOptions />}
-          foldAll={
-            s.folded.includes("all") ? "collapsed" : s.expanded.length ? "expanded" : "groups"
-          }
+          foldAll={foldAll}
           onFoldAllChange={mode =>
             patch({
               folded: mode === "collapsed" ? ["all"] : [],
@@ -329,11 +399,7 @@ export function SessionRail() {
             })
           }
           onNewSession={() => patch({ request: { kind: "new", id: "" } })}
-          createMenu={
-            !canEdit(s.scope === "omarchy" ? "omarchy" : "local") ? (
-              <span className="w-6" />
-            ) : undefined
-          }
+          createMenu={canCreate ? undefined : <span className="w-6" />}
         />
       )}
       <div className="px-3 pb-2">
@@ -343,52 +409,16 @@ export function SessionRail() {
       {s.loading ? (
         <SessionListSkeleton showLocation />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 pb-4">
-          <AgentIdentityCatalogContext value={readAgents}>
-            <SessionListLocationContext
-              value={session => ({
-                project: { kind: "project", name: session.workspace_id ?? "User" },
-                sessionFolder: session.id === "login" ? "Authentication" : undefined,
-              })}
-            >
-              <LabelListSection
-                id="pinned"
-                title="Pinned"
-                nodes={pinned}
-                icon={<Pin className="size-3.5 text-subtle" />}
-              />
-              {separate ? (
-                machines.map(host => {
-                  const nodes = standard.filter(n => n.row.computer === host);
-                  return (
-                    <LabelListSection
-                      key={host}
-                      id={host}
-                      nodes={nodes}
-                      title={computerName(host)}
-                      icon={
-                        host === "local" ? (
-                          <Laptop className="size-3.5 text-subtle" />
-                        ) : (
-                          <Monitor className="size-3.5 text-subtle" />
-                        )
-                      }
-                    >
-                      <Partition nodes={nodes} host={host} />
-                    </LabelListSection>
-                  );
-                })
-              ) : (
-                <Partition nodes={standard} />
-              )}
-              {!visible.length && <NothingFound />}
-            </SessionListLocationContext>
-          </AgentIdentityCatalogContext>
-        </div>
+        <SessionRailBody
+          separate={separate}
+          pinned={pinned}
+          standard={standard}
+          hasVisible={visible.length > 0}
+        />
       )}
       {!s.loading && (
         <SessionListTotals
-          totals={{ needsYou, working, idle: counted.length - needsYou - working }}
+          totals={totals}
           testIdPrefix="labels"
           uncountedNames={s.offline && s.scope !== "local" ? ["omarchy"] : undefined}
         />

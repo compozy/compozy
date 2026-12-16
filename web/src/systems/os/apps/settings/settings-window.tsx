@@ -168,15 +168,7 @@ function focusCommandFromSearch(search: Record<string, unknown>): string | undef
  * (the keyed transition remounts the boundary per section), so the nav keeps working and another
  * section still opens.
  */
-function SettingsSectionOutlet({
-  activeSlug,
-  search,
-}: {
-  activeSlug: MappedSectionSlug;
-  search: Record<string, unknown>;
-}) {
-  const shownSlug = useDeferredValue(activeSlug);
-  const SectionPage = SECTION_PAGES[shownSlug];
+function resolveOutletSectionProps(shownSlug: MappedSectionSlug, search: Record<string, unknown>) {
   const focusCommandId = shownSlug === "shortcuts" ? focusCommandFromSearch(search) : undefined;
   const mcpAuthTarget = shownSlug === "mcp" ? mcpAuthNoticeTargetFromSearch(search) : undefined;
   const labelOwner =
@@ -193,6 +185,20 @@ function SettingsSectionOutlet({
     : shownSlug === "labels" && (labelOwner?.computerId || labelOwner?.profile)
       ? JSON.stringify([labelOwner.computerId ?? null, labelOwner.profile ?? null])
       : undefined;
+  return { focusCommandId, mcpAuthTarget, labelOwner, mcpAuthActivation };
+}
+
+function SettingsSectionOutlet({
+  activeSlug,
+  search,
+}: {
+  activeSlug: MappedSectionSlug;
+  search: Record<string, unknown>;
+}) {
+  const shownSlug = useDeferredValue(activeSlug);
+  const SectionPage = SECTION_PAGES[shownSlug];
+  const { focusCommandId, mcpAuthTarget, labelOwner, mcpAuthActivation } =
+    resolveOutletSectionProps(shownSlug, search);
 
   return (
     <div

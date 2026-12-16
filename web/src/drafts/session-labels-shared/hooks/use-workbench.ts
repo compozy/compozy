@@ -199,7 +199,7 @@ export function useWorkbench(screen: Screen, scenario: string, viewer: boolean) 
     const currentId =
       scope === "all" || current.computer === scope
         ? current.id
-        : s.rows.find(r => r.computer === scope)!.id;
+        : (s.rows.find(r => r.computer === scope)?.id ?? current.id);
     patch({
       scope,
       current: currentId,
@@ -219,13 +219,14 @@ export function useWorkbench(screen: Screen, scenario: string, viewer: boolean) 
   }
   function open(id: string) {
     const path = new Set<string>();
-    let entry = s.rows.find(row => row.id === id);
+    const rowsById = new Map(s.rows.map(row => [row.id, row]));
+    let entry = rowsById.get(id);
     const shelf = entry?.shelf;
     const rosterParent = entry?.roster ? entry.parent : undefined;
     while (entry?.parent && !path.has(entry.parent)) {
       const parent = entry.parent;
       path.add(parent);
-      entry = s.rows.find(row => row.id === parent);
+      entry = rowsById.get(parent);
     }
     patch({
       screen: "list",

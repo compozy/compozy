@@ -4,17 +4,13 @@ import { useContext, useState } from "react";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
-import type { SessionBoardPayload } from "../lib/session-board-contract";
 import {
   appendMultiBoardCursor as appendMultiCursor,
-  collectLabelSortedBoardEntries,
   resolveMultiBoardPageFailure as resolveMultiBoardFailure,
 } from "../lib/session-board-label-merge";
 import {
   applyBoardLabelRetryResult,
   emptyBoardLabelPagingState,
-  isLabelConstrainedBoardFilters,
-  mergeBoardOrderedEntries,
   pruneMultiBoardCursors,
   type BoardLabelPagingState,
   type BoardSpecFailureState,
@@ -22,19 +18,16 @@ import {
 import {
   boardHeadGateQueryOptions,
   filterGatedBoardContinuationSlots,
-  retryGatedBoardLabelHead,
 } from "../lib/session-board-label-retry";
+import { reconcileBoardPagingAndChains } from "../lib/session-board-frontier";
 import {
-  hasLoadingBoardLabelCatalog,
-  reconcileBoardPagingAndChains,
-} from "../lib/session-board-frontier";
+  assembleMultiBoardShelfResult,
+  buildMultiBoardShelfSlotEntries,
+} from "../lib/session-board-multi-pages-helpers";
 import {
   boardFilterSpecsForSource,
   boardFiltersForSource,
-  collectBoardShelfEntries,
-  hasBoardLabelConstraints,
   resolveBoardLabelSortContext,
-  resolveScopedBoardTotal,
   summarizeMultiQuerySlots,
   type BoardSourceFilterSpec,
   type MultiPageSlot,
@@ -48,10 +41,7 @@ import {
 } from "../lib/session-catalog-options";
 import type { LabelSourcesLookup } from "../lib/session-labels-query-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
-import type { SessionListSort } from "../lib/session-list-preferences";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
-import { mergeTogetherFlatRows } from "../lib/session-list-together";
-import { mergeTogetherLabelRows } from "../lib/session-list-together-labels";
 import type { SessionListFilters } from "../types";
 import {
   buildGatedBoardHeads,
@@ -192,15 +182,7 @@ export function useMultiComputerBoardShelf(
     })),
   });
   const paging = reconcileBoardPagingAndChains({
-    slotEntries: slots.map(slot => ({
-      key: slot.specKey ?? slot.source.key,
-      computerId: slot.source.key,
-      cursor: slot.cursor,
-      filters: slot.filters,
-      active: enabled && slot.source.read === "ok" && !slot.emptyRemoteMatch && scope !== null,
-      offline: slot.source.read === "offline" && !slot.emptyRemoteMatch && scope !== null,
-      labelConstrained: isLabelConstrainedBoardFilters(slot.filters),
-    })),
+    slotEntries: buildMultiBoardShelfSlotEntries(slots, enabled, scope),
     queries: queries.map(q => ({
       data: q.data,
       isError: q.isError,
@@ -216,18 +198,13 @@ export function useMultiComputerBoardShelf(
     setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });
   }
   const { headEntries, effectiveFailed, restartingKeys } = paging;
+  const recoveryActive = Boolean(queryClient && enabled && scope !== null);
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
     resetKey,
-    gatedHeads:
-      queryClient && enabled && scope !== null
-        ? buildGatedBoardHeads(headEntries, effectiveFailed)
-        : [],
-    restartingHeads:
-      queryClient && enabled && scope !== null
-        ? buildGatedBoardHeads(headEntries, restartingKeys)
-        : [],
+    gatedHeads: recoveryActive ? buildGatedBoardHeads(headEntries, effectiveFailed) : [],
+    restartingHeads: recoveryActive ? buildGatedBoardHeads(headEntries, restartingKeys) : [],
     onNetworkSuccess: (entry, data) => {
       setPagingState(prev =>
         applyBoardLabelRetryResult({
@@ -243,123 +220,22 @@ export function useMultiComputerBoardShelf(
 
   if (!enabled) return undefined;
 
-  const labelConstrained = hasBoardLabelConstraints(labelView);
-  const summary = summarizeMultiQuerySlots(slots, queries, effectiveFailed, restartingKeys);
-  const collected = collectBoardShelfEntries({
+  return assembleMultiBoardShelfResult({
+    sources,
     answered,
-    slots,
-    summary,
-    queryClient,
+    scope,
+    shared,
+    localLens,
     shelf,
-    labelConstrained,
+    slots,
+    queries,
+    effectiveFailed,
+    restartingKeys,
+    queryClient,
+    gateStore,
+    resetKey,
+    setPagingState,
+    labelView,
+    labelSources,
   });
-  const scopedTotals = labelConstrained
-    ? resolveScopedBoardTotal({
-        summary,
-        allSources: sources,
-        slots,
-        localLens,
-        labelSources,
-      })
-    : { total: collected.total, hasTotal: collected.hasTotal };
-  const frontiersKnown =
-    !labelConstrained ||
-    (summary.allFrontiersKnown &&
-      !hasLoadingBoardLabelCatalog(sources, localLens, labelSources, scope?.kind === "project"));
-  const { entries } = collected;
-  const total = scopedTotals.total;
-  const hasTotal = frontiersKnown && scopedTotals.hasTotal;
-  const sort: SessionListSort =
-    shared.sort === "created" || shared.sort === "attention" || shared.sort === "name"
-      ? shared.sort
-      : "last_activity";
-  const labelMerge =
-    frontiersKnown && labelView?.sortGroup && labelSources
-      ? mergeBoardOrderedEntries({
-          entries: collectLabelSortedBoardEntries({
-            slots,
-            sessionsBySpec: summary.sessionsBySpec,
-            lastPageBySpec: summary.lastPageBySpec,
-            pendingHeadSpecs: summary.pendingHeadSpecs,
-            queryClient,
-          }),
-          sortGroup: labelView.sortGroup,
-          facets: labelSources.facets,
-          sortFacet: resolveBoardLabelSortContext(answered, localLens, labelView, labelSources)
-            .sortFacet,
-          boardSort: sort,
-        })
-      : null;
-  const flatMerge =
-    !frontiersKnown || labelMerge
-      ? null
-      : labelConstrained
-        ? mergeTogetherLabelRows(entries, sort)
-        : mergeTogetherFlatRows(entries, sort);
-  const allSessions = !frontiersKnown
-    ? []
-    : labelMerge
-      ? labelMerge.sessions
-      : flatMerge!.rows.map(row => row.session as SessionBoardPayload);
-  const nextBucketKey = !frontiersKnown
-    ? null
-    : labelMerge
-      ? (labelMerge.nextTarget?.specKey ?? null)
-      : (flatMerge!.next?.sourceKey ?? flatMerge!.next?.computerId ?? null);
-  const nextCursor = !frontiersKnown
-    ? null
-    : labelMerge
-      ? (labelMerge.nextTarget?.cursor ?? null)
-      : (flatMerge!.next?.nextCursor ?? null);
-  const failure = resolveMultiBoardFailure(summary, allSessions.length);
-  return {
-    sessions: allSessions,
-    loading: (summary.initialLoading || !frontiersKnown) && allSessions.length === 0,
-    failure,
-    retrying: failure !== null && summary.fetching,
-    fetching: summary.fetching,
-    hasMore: nextBucketKey !== null && nextCursor !== null,
-    loadingMore: summary.loadingMore,
-    loadMore: () => {
-      if (
-        !nextBucketKey ||
-        !nextCursor ||
-        summary.loadingMore ||
-        nextBucketKey in effectiveFailed
-      ) {
-        return;
-      }
-      setPagingState(prev => {
-        const base = prev.resetKey === resetKey ? prev : emptyBoardLabelPagingState(resetKey);
-        if (nextBucketKey in base.failed) return base;
-        const next = appendMultiCursor(base, resetKey, nextBucketKey, nextCursor);
-        return { ...base, cursors: next.cursors };
-      });
-    },
-    retry: () => {
-      const capturedResetKey = resetKey;
-      for (const idx of summary.retryableSlotIndices) {
-        const slot = slots[idx];
-        const query = queries[idx];
-        if (!slot || slot.source.read !== "ok" || slot.emptyRemoteMatch || !query) continue;
-        const key = slot.specKey ?? slot.source.key;
-        if (key in effectiveFailed) {
-          retryGatedBoardLabelHead({
-            gateStore,
-            computerId: slot.source.key,
-            key,
-            filters: slot.filters,
-            capturedResetKey,
-            refetch: () => query.refetch(),
-            setPagingState,
-          });
-        } else {
-          void query.refetch();
-        }
-      }
-    },
-    total: hasTotal ? total : undefined,
-    count: hasTotal ? total : undefined,
-    deniedSpecs: summary.deniedSpecs,
-  };
 }

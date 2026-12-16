@@ -19,6 +19,69 @@ const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
 });
 
+type DeniedComputerSourceOptions =
+  | boolean
+  | {
+      probeAllowed?: boolean;
+      emptyRemoteMatch?: boolean;
+      /** Per-profile translated `limit: 1` probes when a label filter is active (`#686`, `#695`). */
+      probeFiltersList?: readonly SessionListFilters[];
+    };
+
+function resolveDeniedComputerProbeState(input: {
+  rawSource: ComputerSessionsSource;
+  probeFilters: SessionListFilters;
+  options: DeniedComputerSourceOptions;
+  queryClient: QueryClient | undefined;
+  store: UnlabeledCatalogDenialStore | null;
+}) {
+  const { rawSource, probeFilters, options, queryClient, store } = input;
+  const probeAllowed = typeof options === "boolean" ? options : (options.probeAllowed ?? true);
+  const emptyRemoteMatch = typeof options === "boolean" ? false : Boolean(options.emptyRemoteMatch);
+  const probeFiltersList = typeof options === "boolean" ? undefined : options.probeFiltersList;
+  const storeDenied =
+    !rawSource.isLocal && !emptyRemoteMatch && isUnlabeledCatalogDenied(queryClient, rawSource.key);
+  const probeReady = store ? store.canProbeRecovery(rawSource.key) : true;
+  const isConnected = "status" in rawSource.computer && rawSource.computer.status === "connected";
+  const registryScopeDenied =
+    "status" in rawSource.computer && isRemoteSessionScopeDenied(rawSource.computer);
+  const canProbe =
+    queryClient !== undefined &&
+    storeDenied &&
+    probeAllowed &&
+    probeReady &&
+    isConnected &&
+    !registryScopeDenied &&
+    rawSource.read !== "offline";
+  const probeQueries = canProbe
+    ? (probeFiltersList ?? [probeFilters]).map(filters => ({
+        ...sessionCatalogPageQueryOptions(filters, undefined, rawSource.key),
+        enabled: true,
+        retry: false as const,
+      }))
+    : [];
+  return { storeDenied, probeQueries };
+}
+
+function buildDeniedComputerSourceResult(
+  rawSource: ComputerSessionsSource,
+  storeDenied: boolean
+): ComputerSessionsSource {
+  if (!storeDenied || rawSource.read === "denied") return rawSource;
+  return {
+    ...rawSource,
+    read: "denied",
+    detail: computerReadDetail(null, "denied", false),
+    canOperate: false,
+    canCreate: false,
+    facets: undefined,
+    count: null,
+    needsYou: 0,
+    working: 0,
+    laterCount: 0,
+  };
+}
+
 /** Subscribes a React hook/component to the QueryClient-scoped unlabeled denial store. */
 export function useUnlabeledCatalogDenialStore(
   queryClient: QueryClient | undefined,
@@ -41,58 +104,17 @@ export function useUnlabeledCatalogDenialStore(
 export function useDeniedComputerSource(
   rawSource: ComputerSessionsSource,
   probeFilters: SessionListFilters,
-  options:
-    | boolean
-    | {
-        probeAllowed?: boolean;
-        emptyRemoteMatch?: boolean;
-        /** Per-profile translated `limit: 1` probes when a label filter is active (`#686`, `#695`). */
-        probeFiltersList?: readonly SessionListFilters[];
-      } = true
+  options: DeniedComputerSourceOptions = true
 ): ComputerSessionsSource {
-  const probeAllowed = typeof options === "boolean" ? options : (options.probeAllowed ?? true);
-  const emptyRemoteMatch = typeof options === "boolean" ? false : Boolean(options.emptyRemoteMatch);
-  const probeFiltersList = typeof options === "boolean" ? undefined : options.probeFiltersList;
   const queryClient = useContext(QueryClientContext);
   const store = useUnlabeledCatalogDenialStore(queryClient, !rawSource.isLocal);
-  const storeDenied =
-    !rawSource.isLocal && !emptyRemoteMatch && isUnlabeledCatalogDenied(queryClient, rawSource.key);
-  const probeReady = store ? store.canProbeRecovery(rawSource.key) : true;
-  const isConnected = "status" in rawSource.computer && rawSource.computer.status === "connected";
-  const registryScopeDenied =
-    "status" in rawSource.computer && isRemoteSessionScopeDenied(rawSource.computer);
-  const canProbe =
-    queryClient !== undefined &&
-    storeDenied &&
-    probeAllowed &&
-    probeReady &&
-    isConnected &&
-    !registryScopeDenied &&
-    rawSource.read !== "offline";
-  const activeProbeFilters = probeFiltersList ?? [probeFilters];
-  useQueries(
-    {
-      queries: canProbe
-        ? activeProbeFilters.map(filters => ({
-            ...sessionCatalogPageQueryOptions(filters, undefined, rawSource.key),
-            enabled: true,
-            retry: false as const,
-          }))
-        : [],
-    },
-    queryClient ?? NOOP_QUERY_CLIENT
-  );
-  if (!storeDenied || rawSource.read === "denied") return rawSource;
-  return {
-    ...rawSource,
-    read: "denied",
-    detail: computerReadDetail(null, "denied", false),
-    canOperate: false,
-    canCreate: false,
-    facets: undefined,
-    count: null,
-    needsYou: 0,
-    working: 0,
-    laterCount: 0,
-  };
+  const { storeDenied, probeQueries } = resolveDeniedComputerProbeState({
+    rawSource,
+    probeFilters,
+    options,
+    queryClient,
+    store,
+  });
+  useQueries({ queries: probeQueries }, queryClient ?? NOOP_QUERY_CLIENT);
+  return buildDeniedComputerSourceResult(rawSource, storeDenied);
 }

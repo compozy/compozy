@@ -7,37 +7,24 @@ import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import {
   isLabeledCatalogDeniedError,
   LABELED_CATALOG_GATED_QUERY_OPTIONS,
-  labeledCatalogPageHeadHash,
-  type LabeledCatalogGateEntry,
 } from "../lib/session-labeled-catalog-gate";
-import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
+import {
+  buildMultiProfileHeadGateMap,
+  buildMultiProfileSlotDefs,
+  evaluateMultiProfileCursorEntries,
+  omitCursorKeys,
+  planMultiProfileRetries,
+  settleLocalRetryFailureState,
+  type MultiProfileCursorEntry,
+  type MultiProfileCursorSpec,
+  type SourceFailureRecord,
+} from "../lib/session-multi-profile-cursor-helpers";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
+
+export type { MultiProfileCursorEntry, MultiProfileCursorSpec };
 
 export function isDeniedLabelQueryError(error: unknown): boolean {
   return isLabeledCatalogDeniedError(error);
-}
-
-export interface MultiProfileCursorSpec {
-  sk: string;
-  filters: SessionListFilters;
-}
-
-export interface MultiProfileCursorEntry<TSpec extends MultiProfileCursorSpec> {
-  spec: TSpec;
-  status: "ok" | "unavailable";
-  denied: boolean;
-  retryable: boolean;
-  loading: boolean;
-  loadingMore: boolean;
-  pages: SessionCatalogPageResponse[];
-  nextCursor: string | undefined;
-}
-
-interface SourceFailureRecord {
-  kind: "error" | "denied";
-  fromContinuation: boolean;
-  retrying: boolean;
-  retryToken: number;
 }
 
 /**
@@ -100,25 +87,8 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
   const activeFailed = failedState.sig === signature ? failedState.bySource : {};
 
   const gateStore = useLabeledCatalogGateStore(queryClient, true);
-  const headGateBySpec = new Map<
-    string,
-    { headHash: string; entry: LabeledCatalogGateEntry | null }
-  >();
-  for (const spec of specs) {
-    const headHash = labeledCatalogPageHeadHash(spec.filters, computerId);
-    if (headHash) {
-      headGateBySpec.set(spec.sk, { headHash, entry: gateStore?.get(headHash) ?? null });
-    }
-  }
-
-  const slotDefs = specs.flatMap(spec => {
-    const gateEntry = headGateBySpec.get(spec.sk)?.entry ?? null;
-    const extraCursors = gateEntry !== null ? [] : (activeCursors[spec.sk] ?? []);
-    return [
-      { spec, cursor: undefined as string | undefined, gateEntry },
-      ...extraCursors.map(cursor => ({ spec, cursor, gateEntry: null })),
-    ];
-  });
+  const headGateBySpec = buildMultiProfileHeadGateMap(specs, computerId, gateStore);
+  const slotDefs = buildMultiProfileSlotDefs(specs, headGateBySpec, activeCursors);
 
   const queries = useQueries({
     queries: slotDefs.map(slot => ({
@@ -136,137 +106,26 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
     queryBySource.set(slot.spec.sk, list);
   });
 
-  const cursorsToPrune: string[] = [];
-  const nextFailedUpdates: Record<string, SourceFailureRecord> = {};
-  let hasFailedUpdates = false;
-  const entries: MultiProfileCursorEntry<TSpec>[] = [];
-  let loading = false;
-  let loadingMore = false;
-  let retryableFailed = false;
-  let loadMoreFailed = false;
-  let hasAnyFailure = false;
+  const evaluated = evaluateMultiProfileCursorEntries({
+    specs,
+    queryBySource,
+    headGateBySpec,
+    activeCursors,
+    activeFailed,
+    enabled,
+  });
 
-  for (const spec of specs) {
-    const sourceQueries = queryBySource.get(spec.sk) ?? [];
-    const firstQ = sourceQueries[0];
-    const lastQ = sourceQueries.at(-1);
-    const gateInfo = headGateBySpec.get(spec.sk);
-    const storedGate = gateInfo?.entry ?? null;
-    const erroredQueries = enabled ? sourceQueries.filter(q => q.isError) : [];
-    const hasLiveError = erroredQueries.length > 0;
-    const liveDenied = erroredQueries.some(q => isDeniedLabelQueryError(q.error));
-    const liveFromContinuation = sourceQueries.length > 1 && erroredQueries.some(q => q !== firstQ);
-
-    if (storedGate !== null) {
-      if ((activeCursors[spec.sk]?.length ?? 0) > 0) {
-        cursorsToPrune.push(spec.sk);
-      }
-      const denied = storedGate.kind === "denied";
-      const retrying = storedGate.retrying;
-      const retryable = !denied && !retrying;
-      const fromContinuation = !storedGate.fromHead;
-      const entryLoading = enabled && retrying;
-      if (entryLoading) loading = true;
-      hasAnyFailure = true;
-      if (retryable) {
-        retryableFailed = true;
-        if (fromContinuation) loadMoreFailed = true;
-      }
-      entries.push({
-        spec,
-        status: "unavailable",
-        denied,
-        retryable,
-        loading: entryLoading,
-        loadingMore: false,
-        pages: [],
-        nextCursor: undefined,
-      });
-      continue;
-    }
-
-    const recorded = activeFailed[spec.sk];
-    if (hasLiveError) {
-      if ((activeCursors[spec.sk]?.length ?? 0) > 0) {
-        cursorsToPrune.push(spec.sk);
-      }
-      const nextKind = liveDenied || recorded?.kind === "denied" ? "denied" : "error";
-      const gateOwned = gateInfo !== undefined && (liveDenied || liveFromContinuation);
-      if (!gateOwned && (!recorded || (!recorded.retrying && recorded.kind !== nextKind))) {
-        nextFailedUpdates[spec.sk] = {
-          kind: nextKind,
-          fromContinuation: recorded?.fromContinuation || liveFromContinuation,
-          retrying: false,
-          retryToken: recorded?.retryToken ?? 0,
-        };
-        hasFailedUpdates = true;
-      }
-    }
-
-    const effectiveFailure = nextFailedUpdates[spec.sk] ?? recorded;
-    const unavailable = hasLiveError || effectiveFailure !== undefined;
-    const denied = effectiveFailure ? effectiveFailure.kind === "denied" : liveDenied;
-    const retrying = effectiveFailure?.retrying === true;
-    const retryable = unavailable && !denied && !retrying;
-    const fromContinuation = effectiveFailure?.fromContinuation === true || liveFromContinuation;
-
-    const entryLoading =
-      (enabled && firstQ?.isLoading === true && !unavailable) || (enabled && retrying);
-    const entryLoadingMore = !unavailable && sourceQueries.length > 1 && lastQ?.isFetching === true;
-    if (entryLoading) loading = true;
-    if (entryLoadingMore) loadingMore = true;
-    if (unavailable) hasAnyFailure = true;
-    if (retryable) {
-      retryableFailed = true;
-      if (fromContinuation) loadMoreFailed = true;
-    }
-
-    if (unavailable) {
-      entries.push({
-        spec,
-        status: "unavailable",
-        denied,
-        retryable,
-        loading: entryLoading,
-        loadingMore: entryLoadingMore,
-        pages: [],
-        nextCursor: undefined,
-      });
-      continue;
-    }
-
-    const pages: SessionCatalogPageResponse[] = [];
-    for (const q of sourceQueries) {
-      if (q.data) pages.push(q.data);
-    }
-    const lastPage = pages.at(-1);
-    const nextCursor =
-      lastPage?.page.has_more && lastPage.page.next_cursor ? lastPage.page.next_cursor : undefined;
-    entries.push({
-      spec,
-      status: "ok",
-      denied: false,
-      retryable: false,
-      loading: entryLoading,
-      loadingMore: entryLoadingMore,
-      pages,
-      nextCursor,
+  if (evaluated.cursorsToPrune.length > 0) {
+    setCursorState({
+      sig: signature,
+      bySource: omitCursorKeys(activeCursors, new Set(evaluated.cursorsToPrune)),
     });
   }
 
-  if (cursorsToPrune.length > 0) {
-    const pruneSet = new Set(cursorsToPrune);
-    const nextCursors: Record<string, string[]> = {};
-    for (const [key, cursors] of Object.entries(activeCursors)) {
-      if (!pruneSet.has(key)) nextCursors[key] = cursors;
-    }
-    setCursorState({ sig: signature, bySource: nextCursors });
-  }
-
-  if (hasFailedUpdates) {
+  if (evaluated.hasFailedUpdates) {
     setFailedState({
       sig: signature,
-      bySource: { ...activeFailed, ...nextFailedUpdates },
+      bySource: { ...activeFailed, ...evaluated.nextFailedUpdates },
     });
   }
 
@@ -283,40 +142,20 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
   };
 
   const retryKeys = (keys: readonly string[]) => {
-    const retryableKeys: string[] = [];
-    for (const key of keys) {
-      const entry = entries.find(item => item.spec.sk === key);
-      if (entry && entry.retryable && !entry.denied) retryableKeys.push(key);
-    }
+    const { retryableKeys, localRetryKeys, gatedRetries } = planMultiProfileRetries({
+      keys,
+      entries: evaluated.entries,
+      specs,
+      headGateBySpec,
+      gateStore,
+    });
     if (retryableKeys.length === 0) return;
 
     const retrySet = new Set(retryableKeys);
-    setCursorState(prev => {
-      const base = prev.sig === signature ? prev.bySource : {};
-      const next: Record<string, string[]> = {};
-      for (const [key, cursors] of Object.entries(base)) {
-        if (!retrySet.has(key)) next[key] = cursors;
-      }
-      return { sig: signature, bySource: next };
-    });
-
-    const localRetryKeys: string[] = [];
-    const gatedRetries: Array<{
-      key: string;
-      headHash: string;
-      filters: SessionListFilters;
-    }> = [];
-    for (const key of retryableKeys) {
-      const gateInfo = headGateBySpec.get(key);
-      if (gateInfo?.entry && gateStore) {
-        const spec = specs.find(item => item.sk === key);
-        if (spec && gateStore.markRetrying(gateInfo.headHash)) {
-          gatedRetries.push({ key, headHash: gateInfo.headHash, filters: spec.filters });
-        }
-      } else {
-        localRetryKeys.push(key);
-      }
-    }
+    setCursorState(prev => ({
+      sig: signature,
+      bySource: omitCursorKeys(prev.sig === signature ? prev.bySource : {}, retrySet),
+    }));
 
     for (const item of gatedRetries) {
       const firstQ = queryBySource.get(item.key)?.[0];
@@ -338,10 +177,9 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
       const base = prev.sig === signature ? prev.bySource : {};
       const next: Record<string, SourceFailureRecord> = { ...base };
       for (const key of localRetryKeys) {
-        const existing = base[key];
         next[key] = {
           kind: "error",
-          fromContinuation: existing?.fromContinuation ?? false,
+          fromContinuation: base[key]?.fromContinuation ?? false,
           retrying: true,
           retryToken: tokens.get(key)!,
         };
@@ -355,45 +193,20 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
       if (!firstQ) continue;
       void firstQ.refetch().then(result => {
         if (!mountedRef.current) return;
-        const succeeded = !result.isError && result.data !== undefined;
-        setFailedState(prev => {
-          if (prev.sig !== signature) return prev;
-          const current = prev.bySource[key];
-          if (!current || current.retryToken !== token) return prev;
-          const next = { ...prev.bySource };
-          if (succeeded) {
-            delete next[key];
-          } else {
-            next[key] = {
-              kind: isDeniedLabelQueryError(result.error) ? "denied" : "error",
-              fromContinuation: false,
-              retrying: false,
-              retryToken: token,
-            };
-          }
-          return { sig: signature, bySource: next };
-        });
+        setFailedState(prev => settleLocalRetryFailureState(prev, signature, key, token, result));
       });
     }
   };
 
-  const retrySource = (sourceKey: string) => {
-    retryKeys([sourceKey]);
-  };
-
-  const retryFailed = () => {
-    retryKeys(entries.map(entry => entry.spec.sk));
-  };
-
   return {
-    entries,
-    loading,
-    loadingMore,
-    retryableFailed,
-    loadMoreFailed,
-    hasAnyFailure,
+    entries: evaluated.entries,
+    loading: evaluated.loading,
+    loadingMore: evaluated.loadingMore,
+    retryableFailed: evaluated.retryableFailed,
+    loadMoreFailed: evaluated.loadMoreFailed,
+    hasAnyFailure: evaluated.hasAnyFailure,
     pushCursor,
-    retrySource,
-    retryFailed,
+    retrySource: (sourceKey: string) => retryKeys([sourceKey]),
+    retryFailed: () => retryKeys(evaluated.entries.map(entry => entry.spec.sk)),
   };
 }

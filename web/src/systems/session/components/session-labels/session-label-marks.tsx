@@ -34,6 +34,54 @@ export interface SessionLabelMarksProps {
   testIdPrefix?: string;
 }
 
+function formatAssignedLabelNames(
+  ordered: readonly SessionLabelPayload[],
+  groups: readonly SessionLabelGroupPayload[]
+) {
+  const groupNames = new Map(groups.map(group => [group.id, group.name]));
+  return ordered.map(label =>
+    [
+      label.group_id ? groupNames.get(label.group_id) : "",
+      label.name,
+      label.archived ? "Archived" : "",
+    ]
+      .filter(Boolean)
+      .join(", ")
+  );
+}
+
+function SessionLabelMarksList({
+  displayed,
+  more,
+  inline,
+  limit,
+}: {
+  displayed: readonly SessionLabelPayload[];
+  more: number;
+  inline: boolean;
+  limit: number;
+}) {
+  if (limit === 0) {
+    return <Icon as={Tag} size="lg" aria-hidden="true" />;
+  }
+  return (
+    <>
+      {displayed.map(label => (
+        <LabelPill key={label.id} label={label} inline={inline} />
+      ))}
+      {more > 0 ? (
+        inline ? (
+          <InlineCount count={more} />
+        ) : (
+          <Pill size="sm" className="shrink-0 tabular-nums">
+            +{more}
+          </Pill>
+        )
+      ) : null}
+    </>
+  );
+}
+
 /**
  * Responsive label marks for a top-level session row (`layout="inline"`, Q16) or Kanban card
  * (`layout="board"`). Never rendered on descendants or subagent rows.
@@ -55,39 +103,10 @@ export function SessionLabelMarks({
 
   if (ordered.length === 0) return null;
 
-  const groupNames = new Map(groups.map(group => [group.id, group.name]));
   const displayed = ordered.slice(0, limit);
-  const names = ordered.map(label =>
-    [
-      label.group_id ? groupNames.get(label.group_id) : "",
-      label.name,
-      label.archived ? "Archived" : "",
-    ]
-      .filter(Boolean)
-      .join(", ")
-  );
+  const names = formatAssignedLabelNames(ordered, groups);
   const more = ordered.length - displayed.length;
   const enabled = editable && onOpenPicker !== undefined;
-
-  const list =
-    limit === 0 ? (
-      <Icon as={Tag} size="lg" aria-hidden="true" />
-    ) : (
-      <>
-        {displayed.map(label => (
-          <LabelPill key={label.id} label={label} inline={inline} />
-        ))}
-        {more > 0 ? (
-          inline ? (
-            <InlineCount count={more} />
-          ) : (
-            <Pill size="sm" className="shrink-0 tabular-nums">
-              +{more}
-            </Pill>
-          )
-        ) : null}
-      </>
-    );
 
   return (
     <span
@@ -138,7 +157,7 @@ export function SessionLabelMarks({
             />
           }
         >
-          {list}
+          <SessionLabelMarksList displayed={displayed} inline={inline} limit={limit} more={more} />
         </TooltipTrigger>
         <TooltipContent className="flex max-h-60 max-w-72 flex-col items-start gap-1 overflow-auto whitespace-normal wrap-anywhere">
           {ordered.map((label, index) => (

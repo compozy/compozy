@@ -184,42 +184,23 @@ function SessionLabelPickerBody({
   );
 }
 
-function SessionLabelPickerList({
-  picker,
-  targetCount,
-  onClose,
-  onManageLabels,
-}: {
-  picker: ReturnType<typeof useSessionLabelPicker>;
-  targetCount: number;
-  onClose: () => void;
-  onManageLabels?: (owner: { computerId: ComputerId; profile: string }) => void;
-}) {
+type SessionLabelPickerModel = ReturnType<typeof useSessionLabelPicker>;
+
+function handlePickerSearchEnter(event: React.KeyboardEvent, picker: SessionLabelPickerModel) {
+  if (event.key !== "Enter") return;
+  const top = picker.visibleLabels[0];
+  if (top && (!top.archived || picker.allSelected(top.id))) {
+    event.preventDefault();
+    picker.handleToggle([{ label: top, add: !picker.allSelected(top.id) }]);
+  } else if (picker.canQuickCreate && picker.query.trim()) {
+    event.preventDefault();
+    picker.beginQuickCreate();
+  }
+}
+
+function SessionLabelPickerAlerts({ picker }: { picker: SessionLabelPickerModel }) {
   return (
     <>
-      <div className="px-2 pb-2">
-        <SearchInput
-          ref={picker.searchRef}
-          containerClassName="w-full"
-          aria-label="Search labels"
-          placeholder="Search labels…"
-          value={picker.query}
-          onChange={picker.setQuery}
-          onKeyDown={event => {
-            if (event.key === "Enter") {
-              const top = picker.visibleLabels[0];
-              if (top && (!top.archived || picker.allSelected(top.id))) {
-                event.preventDefault();
-                picker.handleToggle([{ label: top, add: !picker.allSelected(top.id) }]);
-              } else if (picker.canQuickCreate && picker.query.trim()) {
-                event.preventDefault();
-                picker.beginQuickCreate();
-              }
-            }
-          }}
-        />
-      </div>
-
       {picker.applyFailure ? (
         <div
           role="alert"
@@ -280,6 +261,195 @@ function SessionLabelPickerList({
           </div>
         </div>
       ) : null}
+    </>
+  );
+}
+
+function SessionLabelPickerGroupSection({
+  picker,
+  section,
+}: {
+  picker: SessionLabelPickerModel;
+  section: SessionLabelPickerModel["groupedSections"][number];
+}) {
+  const items = picker.visibleLabels.filter(
+    label => (label.group_id ?? UNGROUPED_LABEL_GROUP_ID) === section.id
+  );
+  if (items.length === 0) return null;
+  const selectedInGroup = picker.allLabels.filter(
+    label =>
+      (label.group_id ?? UNGROUPED_LABEL_GROUP_ID) === section.id &&
+      picker.memberCount(label.id) > 0
+  );
+  const isSingle = section.isGroup && section.mode === "single";
+
+  const choices = items.map(label => (
+    <label
+      key={label.id}
+      className={LABEL_OPTION_ROW_CLASS}
+      title={label.name}
+      onKeyDown={event => {
+        if (event.key !== "Enter" || (label.archived && !picker.allSelected(label.id))) {
+          return;
+        }
+        event.preventDefault();
+        picker.handleToggle([{ label, add: isSingle || !picker.allSelected(label.id) }]);
+      }}
+    >
+      {isSingle ? (
+        <RadioGroupItem value={label.id} disabled={label.archived || picker.mutations.isPending} />
+      ) : (
+        <Checkbox
+          checked={picker.allSelected(label.id)}
+          indeterminate={picker.someSelected(label.id)}
+          disabled={picker.mutations.isPending || (label.archived && picker.someSelected(label.id))}
+          onCheckedChange={checked => picker.handleToggle([{ label, add: checked === true }])}
+        />
+      )}
+      <Pill.Dot color={label.color} />
+      <span className="min-w-0 flex-1 truncate">{label.name}</span>
+      {picker.someSelected(label.id) ? (
+        <span className="text-eyebrow text-subtle">Some</span>
+      ) : null}
+      {label.archived ? <span className="text-eyebrow text-subtle">Archived</span> : null}
+    </label>
+  ));
+
+  return (
+    <section className="border-t border-line-soft py-1 first:border-t-0">
+      {picker.catalog.groups.length > 0 ? (
+        <div className="flex min-h-7 items-center gap-2 px-2 text-eyebrow text-subtle">
+          <span className="min-w-0 truncate font-medium text-fg-2">{section.name}</span>
+          {section.isGroup ? (section.mode === "single" ? "Single" : "Multiple") : null}
+          {isSingle && selectedInGroup.length > 0 ? (
+            <Button
+              size="xs"
+              variant="quiet"
+              className="ml-auto"
+              aria-label={`Clear ${section.name}`}
+              disabled={picker.mutations.isPending}
+              onClick={() =>
+                picker.handleToggle(selectedInGroup.map(label => ({ label, add: false })))
+              }
+            >
+              Clear
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {isSingle ? (
+        <RadioGroup
+          className="gap-0"
+          aria-label={section.name}
+          value={selectedInGroup.find(label => picker.allSelected(label.id))?.id ?? ""}
+          onValueChange={selectedId => {
+            const label = items.find(item => item.id === selectedId);
+            if (label) picker.handleToggle([{ label, add: true }]);
+          }}
+        >
+          {choices}
+        </RadioGroup>
+      ) : (
+        choices
+      )}
+    </section>
+  );
+}
+
+function SessionLabelPickerFooter({
+  picker,
+  targetCount,
+  onClose,
+  onManageLabels,
+}: {
+  picker: SessionLabelPickerModel;
+  targetCount: number;
+  onClose: () => void;
+  onManageLabels?: (owner: { computerId: ComputerId; profile: string }) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1 border-t border-line p-1.5">
+      {picker.canQuickCreate ? (
+        <Button
+          variant="quiet"
+          size="sm"
+          className="justify-start gap-2"
+          disabled={picker.mutations.isPending}
+          onClick={picker.beginQuickCreate}
+        >
+          <Plus />
+          <span className="truncate">
+            {picker.query.trim() ? `Create “${picker.query.trim()}”` : "New label"}
+          </span>
+        </Button>
+      ) : null}
+      {picker.bulk ? (
+        <>
+          {picker.replacedSingleGroups.length > 0 ? (
+            <p role="status" className="px-2 py-1 text-eyebrow text-muted-foreground wrap-anywhere">
+              Replaces current labels in{" "}
+              {picker.replacedSingleGroups.map(group => group.name).join(", ")}.
+            </p>
+          ) : null}
+          <Button
+            disabled={
+              picker.pendingChanges.length === 0 ||
+              picker.bulkFailures.length > 0 ||
+              picker.mutations.isPending
+            }
+            onClick={() => void picker.handleApplyBulk()}
+          >
+            <Check />
+            Apply to {targetCount} sessions
+          </Button>
+        </>
+      ) : onManageLabels ? (
+        <Button
+          variant="quiet"
+          size="sm"
+          className="justify-start gap-2 text-subtle"
+          onClick={() => {
+            onClose();
+            onManageLabels({
+              computerId: picker.resolvedComputer,
+              profile: picker.resolvedProfile,
+            });
+          }}
+        >
+          <Settings2 />
+          Manage labels
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function SessionLabelPickerList({
+  picker,
+  targetCount,
+  onClose,
+  onManageLabels,
+}: {
+  picker: SessionLabelPickerModel;
+  targetCount: number;
+  onClose: () => void;
+  onManageLabels?: (owner: { computerId: ComputerId; profile: string }) => void;
+}) {
+  return (
+    <>
+      <div className="px-2 pb-2">
+        <SearchInput
+          ref={picker.searchRef}
+          containerClassName="w-full"
+          aria-label="Search labels"
+          placeholder="Search labels…"
+          value={picker.query}
+          onChange={picker.setQuery}
+          onKeyDown={event => handlePickerSearchEnter(event, picker)}
+        />
+      </div>
+
+      <SessionLabelPickerAlerts picker={picker} />
 
       {picker.catalog.error && !picker.catalog.unsupported ? (
         <div className="flex flex-col items-start gap-2 px-3 py-3 text-small-body text-destructive">
@@ -296,98 +466,9 @@ function SessionLabelPickerList({
             picker.bulkFailures.length > 0 && "opacity-60"
           )}
         >
-          {picker.groupedSections.map(section => {
-            const items = picker.visibleLabels.filter(
-              label => (label.group_id ?? UNGROUPED_LABEL_GROUP_ID) === section.id
-            );
-            const selectedInGroup = picker.allLabels.filter(
-              label =>
-                (label.group_id ?? UNGROUPED_LABEL_GROUP_ID) === section.id &&
-                picker.memberCount(label.id) > 0
-            );
-            const isSingle = section.isGroup && section.mode === "single";
-            if (items.length === 0) return null;
-
-            const choices = items.map(label => (
-              <label
-                key={label.id}
-                className={LABEL_OPTION_ROW_CLASS}
-                title={label.name}
-                onKeyDown={event => {
-                  if (event.key !== "Enter" || (label.archived && !picker.allSelected(label.id))) {
-                    return;
-                  }
-                  event.preventDefault();
-                  picker.handleToggle([{ label, add: isSingle || !picker.allSelected(label.id) }]);
-                }}
-              >
-                {isSingle ? (
-                  <RadioGroupItem
-                    value={label.id}
-                    disabled={label.archived || picker.mutations.isPending}
-                  />
-                ) : (
-                  <Checkbox
-                    checked={picker.allSelected(label.id)}
-                    indeterminate={picker.someSelected(label.id)}
-                    disabled={
-                      picker.mutations.isPending ||
-                      (label.archived && picker.someSelected(label.id))
-                    }
-                    onCheckedChange={checked =>
-                      picker.handleToggle([{ label, add: checked === true }])
-                    }
-                  />
-                )}
-                <Pill.Dot color={label.color} />
-                <span className="min-w-0 flex-1 truncate">{label.name}</span>
-                {picker.someSelected(label.id) ? (
-                  <span className="text-eyebrow text-subtle">Some</span>
-                ) : null}
-                {label.archived ? <span className="text-eyebrow text-subtle">Archived</span> : null}
-              </label>
-            ));
-
-            return (
-              <section key={section.id} className="border-t border-line-soft py-1 first:border-t-0">
-                {picker.catalog.groups.length > 0 ? (
-                  <div className="flex min-h-7 items-center gap-2 px-2 text-eyebrow text-subtle">
-                    <span className="min-w-0 truncate font-medium text-fg-2">{section.name}</span>
-                    {section.isGroup ? (section.mode === "single" ? "Single" : "Multiple") : null}
-                    {isSingle && selectedInGroup.length > 0 ? (
-                      <Button
-                        size="xs"
-                        variant="quiet"
-                        className="ml-auto"
-                        aria-label={`Clear ${section.name}`}
-                        disabled={picker.mutations.isPending}
-                        onClick={() =>
-                          picker.handleToggle(selectedInGroup.map(label => ({ label, add: false })))
-                        }
-                      >
-                        Clear
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {isSingle ? (
-                  <RadioGroup
-                    className="gap-0"
-                    aria-label={section.name}
-                    value={selectedInGroup.find(label => picker.allSelected(label.id))?.id ?? ""}
-                    onValueChange={selectedId => {
-                      const label = items.find(item => item.id === selectedId);
-                      if (label) picker.handleToggle([{ label, add: true }]);
-                    }}
-                  >
-                    {choices}
-                  </RadioGroup>
-                ) : (
-                  choices
-                )}
-              </section>
-            );
-          })}
+          {picker.groupedSections.map(section => (
+            <SessionLabelPickerGroupSection key={section.id} picker={picker} section={section} />
+          ))}
           {!picker.catalog.isLoading && picker.visibleLabels.length === 0 ? (
             <p className="px-2 py-4 text-small-body text-subtle">
               {picker.query ? "No labels found." : "No labels yet."}
@@ -396,62 +477,12 @@ function SessionLabelPickerList({
         </div>
       )}
 
-      <div className="flex flex-col gap-1 border-t border-line p-1.5">
-        {picker.canQuickCreate ? (
-          <Button
-            variant="quiet"
-            size="sm"
-            className="justify-start gap-2"
-            disabled={picker.mutations.isPending}
-            onClick={picker.beginQuickCreate}
-          >
-            <Plus />
-            <span className="truncate">
-              {picker.query.trim() ? `Create “${picker.query.trim()}”` : "New label"}
-            </span>
-          </Button>
-        ) : null}
-        {picker.bulk ? (
-          <>
-            {picker.replacedSingleGroups.length > 0 ? (
-              <p
-                role="status"
-                className="px-2 py-1 text-eyebrow text-muted-foreground wrap-anywhere"
-              >
-                Replaces current labels in{" "}
-                {picker.replacedSingleGroups.map(group => group.name).join(", ")}.
-              </p>
-            ) : null}
-            <Button
-              disabled={
-                picker.pendingChanges.length === 0 ||
-                picker.bulkFailures.length > 0 ||
-                picker.mutations.isPending
-              }
-              onClick={() => void picker.handleApplyBulk()}
-            >
-              <Check />
-              Apply to {targetCount} sessions
-            </Button>
-          </>
-        ) : onManageLabels ? (
-          <Button
-            variant="quiet"
-            size="sm"
-            className="justify-start gap-2 text-subtle"
-            onClick={() => {
-              onClose();
-              onManageLabels({
-                computerId: picker.resolvedComputer,
-                profile: picker.resolvedProfile,
-              });
-            }}
-          >
-            <Settings2 />
-            Manage labels
-          </Button>
-        ) : null}
-      </div>
+      <SessionLabelPickerFooter
+        onClose={onClose}
+        onManageLabels={onManageLabels}
+        picker={picker}
+        targetCount={targetCount}
+      />
     </>
   );
 }
