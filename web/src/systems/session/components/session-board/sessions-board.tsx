@@ -1,3 +1,4 @@
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import { ScopedComputerBoardFailureStrip } from "@/systems/computers";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
@@ -96,7 +97,9 @@ export function SessionsBoard(props: SessionsBoardProps) {
                 currentSessionId={props.currentSessionId}
                 labelSources={labelBoard.labelSources}
                 labelView={labelBoard.labelView}
-                lens={labelBoard.lens}
+                lens={
+                  isRemoteComputerId(band.source.key) ? { all_profiles: true } : labelBoard.lens
+                }
                 matchedWorkspaceIdsByComputer={
                   props.board.labelReadContext?.matchedWorkspaceIdsByComputer
                 }
@@ -120,7 +123,11 @@ export function SessionsBoard(props: SessionsBoardProps) {
           currentSessionId={props.currentSessionId}
           labelSources={labelBoard.labelSources}
           labelView={labelBoard.labelView}
-          lens={labelBoard.lens}
+          lens={
+            props.board.scopedComputerId && isRemoteComputerId(props.board.scopedComputerId)
+              ? { all_profiles: true }
+              : labelBoard.lens
+          }
           matchedWorkspaceIdsByComputer={
             props.board.labelReadContext?.matchedWorkspaceIdsByComputer
           }

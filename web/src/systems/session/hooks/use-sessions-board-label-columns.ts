@@ -14,13 +14,19 @@ import {
   type SessionBoardLabelColumnIdentity,
 } from "../lib/session-board-label-columns";
 import {
+  isRemoteCreateOwnerAccessible,
+  resolveBoardCardOwnerProfile,
+  resolveBoardLabelActiveSources,
+  resolveBoardLabelFacet,
+  resolveBoardLabelOwnerKey,
+  runRemoteCreateConfirmation,
+} from "../lib/session-board-label-owners";
+import {
   boardSourceStatusSummary,
   buildBoardLabelHeadSpecs,
   emptyBoardOwnerUiState,
   evaluateBoardLabelHeadQueries,
   focusMovedBoardLabelTarget,
-  reconcileRemoteCreateRetry,
-  resolveBoardLabelFacet,
   resolveBoardSourceBucketId,
   resolveBoardTargetBucketId,
   type BoardOwnerUiState,
@@ -29,7 +35,7 @@ import {
 import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sourceCatalogKey } from "../lib/session-labels-model";
-import type { SessionLabelSourceCatalog, SessionLabelViewState } from "../lib/session-labels-types";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../types";
 
@@ -66,17 +72,37 @@ export function useSessionsBoardLabelColumns({
   const queryClient = useQueryClient();
   const mutations = useSessionRootLabelsMutation();
   const normalizedComputer = normalizeComputerId(computerId);
+  const activeSources = resolveBoardLabelActiveSources({
+    sources: labelSources.sources,
+    computerId: normalizedComputer,
+    lens,
+    together,
+  });
+  const sourceCatalog = activeSources.length === 1 ? activeSources[0] : undefined;
   const profileId =
-    "profile" in lens && lens.profile ? lens.profile : (groupRef?.profileId ?? "default");
-  const sk = sourceCatalogKey(normalizedComputer, profileId);
+    sourceCatalog?.profileId ??
+    (!together && normalizedComputer === LOCAL_COMPUTER_ID && "profile" in lens && lens.profile
+      ? lens.profile
+      : "");
+  const sk = sourceCatalog ? sourceCatalogKey(normalizedComputer, sourceCatalog.profileId) : "";
+  const ownerKey = resolveBoardLabelOwnerKey({
+    together,
+    computerId: normalizedComputer,
+    lens,
+    activeSources,
+  });
 
-  const [rawUi, setRawUi] = useState<BoardOwnerUiState>(() => emptyBoardOwnerUiState(sk));
-  const ui = rawUi.ownerKey === sk ? rawUi : emptyBoardOwnerUiState(sk);
+  const [rawUi, setRawUi] = useState<BoardOwnerUiState>(() => emptyBoardOwnerUiState(ownerKey));
+  // Permanently clear owner-scoped UI state on scope/profile change so reconnect cannot resurrect it.
+  if (rawUi.ownerKey !== ownerKey) {
+    setRawUi(emptyBoardOwnerUiState(ownerKey));
+  }
+  const ui = rawUi.ownerKey === ownerKey ? rawUi : emptyBoardOwnerUiState(ownerKey);
   const updateUi = (
     patch: Partial<BoardOwnerUiState> | ((prev: BoardOwnerUiState) => BoardOwnerUiState)
   ) => {
     setRawUi(prev => {
-      const base = prev.ownerKey === sk ? prev : emptyBoardOwnerUiState(sk);
+      const base = prev.ownerKey === ownerKey ? prev : emptyBoardOwnerUiState(ownerKey);
       return typeof patch === "function" ? patch(base) : { ...base, ...patch };
     });
   };
@@ -112,7 +138,7 @@ export function useSessionsBoardLabelColumns({
 
   useLayoutEffect(() => {
     ownerEpochRef.current += 1;
-  }, [sk]);
+  }, [ownerKey]);
 
   useEffect(() => {
     const target = ui.focusMoveCard;
@@ -141,25 +167,20 @@ export function useSessionsBoardLabelColumns({
       if (event.key === "Escape") {
         event.preventDefault();
         setRawUi(prev =>
-          prev.ownerKey === sk ? { ...prev, draggingCard: null, hoverColumnKey: null } : prev
+          prev.ownerKey === ownerKey ? { ...prev, draggingCard: null, hoverColumnKey: null } : prev
         );
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sk, ui.draggingCard]);
-  const sourceCatalog = labelSources.bySourceKey.get(sk);
-  const activeSources: readonly SessionLabelSourceCatalog[] = together
-    ? labelSources.sources.filter(src => src.status === "ok" || src.status === "offline")
-    : sourceCatalog
-      ? [sourceCatalog]
-      : [];
+  }, [ownerKey, ui.draggingCard]);
   const facet = resolveBoardLabelFacet({
     groupRef,
     facets: labelSources.facets,
     together,
     bandComputerId,
     sourceCatalog,
+    activeSources,
     sk,
   });
 
@@ -188,6 +209,29 @@ export function useSessionsBoardLabelColumns({
     headFailedSources,
     headDeniedSources,
   } = evaluateBoardLabelHeadQueries(headSpecs, headQueries);
+  const canConfirmRemoteCreate = (plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>) =>
+    isRemoteCreateOwnerAccessible({
+      plan,
+      labelSources,
+      activeSources,
+      headStatusBySource,
+      offline,
+      canOperate,
+    });
+  const latestAccessRef = useRef(canConfirmRemoteCreate);
+  useLayoutEffect(() => {
+    latestAccessRef.current = canConfirmRemoteCreate;
+  });
+  const activeRemoteCreate =
+    ui.remoteCreate && canConfirmRemoteCreate(ui.remoteCreate.plan) ? ui.remoteCreate : null;
+  // Permanently clear an invalidated confirmation so reconnect or re-grant cannot resurrect it.
+  if (ui.remoteCreate !== null && activeRemoteCreate === null) {
+    setRawUi(prev =>
+      prev.ownerKey === ownerKey && prev.remoteCreate !== null
+        ? { ...prev, remoteCreate: null }
+        : prev
+    );
+  }
   const columns =
     groupRef && facet
       ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets, missingAxisTotals })
@@ -264,17 +308,30 @@ export function useSessionsBoardLabelColumns({
     }
     const capturedEpoch = ownerEpochRef.current;
     const cardComputer = sessionComputerOf(card, normalizedComputer);
+    const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
+    const cardSk = cardProfile ? sourceCatalogKey(cardComputer, cardProfile) : "";
+    const cardCatalog = cardSk ? labelSources.bySourceKey.get(cardSk) : undefined;
+    const isAuthorizedOwner =
+      Boolean(cardProfile) &&
+      Boolean(cardCatalog) &&
+      cardCatalog!.status === "ok" &&
+      cardCatalog!.canManage !== false &&
+      activeSources.some(src => sourceCatalogKey(src.computerId, src.profileId) === cardSk);
+    if (!cardProfile || !isAuthorizedOwner) {
+      setBoardNotice({ tone: "error", text: "Cannot update labels for this session owner." });
+      return;
+    }
     const sourceBucketId = resolveBoardSourceBucketId({
       card,
       cardComputer,
-      fallbackProfileId: profileId,
+      fallbackProfileId: cardProfile,
       facet,
       columns,
     });
     const targetBucketId = resolveBoardTargetBucketId({
       card,
       cardComputer,
-      fallbackProfileId: profileId,
+      fallbackProfileId: cardProfile,
       plan,
       columns,
       targetColumn,
@@ -285,7 +342,7 @@ export function useSessionsBoardLabelColumns({
         {
           workspaceId: card.workspace_id ?? "",
           sessionId: card.id,
-          profile: card.profile_name || profileId,
+          profile: cardProfile,
         },
         plan.kind === "clear"
           ? {
@@ -328,110 +385,20 @@ export function useSessionsBoardLabelColumns({
   };
 
   const handleConfirmRemoteCreate = async () => {
-    if (!ui.remoteCreate) return;
+    if (!activeRemoteCreate) return;
     const capturedEpoch = ownerEpochRef.current;
-    const { card, rootId, workspaceId, plan, createdLabelId, createdCatalogRevision } =
-      ui.remoteCreate;
-    if (card.id !== rootId || (card.workspace_id ?? "") !== workspaceId) {
-      setRemoteCreate(prev =>
-        prev ? { ...prev, error: "Target session changed. Cancel and try again." } : null
-      );
-      return;
-    }
-    const sourceBucketId = resolveBoardSourceBucketId({
-      card,
-      cardComputer: plan.computerId,
-      fallbackProfileId: profileId,
+    await runRemoteCreateConfirmation({
+      activeRemoteCreate,
       facet,
       columns,
+      mutations,
+      isStillCurrent: () => ownerEpochRef.current === capturedEpoch,
+      isOwnerStillAccessible: plan => latestAccessRef.current(plan),
+      refetchComputer,
+      updateUi,
+      setRemoteCreate,
+      completeMoveSuccess,
     });
-    const targetBucketId =
-      columns.find(col => col.bucketId !== null && col.label === plan.proposedName)?.bucketId ??
-      null;
-    updateUi({ pendingCardId: card.id });
-
-    if (createdLabelId && createdCatalogRevision) {
-      try {
-        const reconciled = await reconcileRemoteCreateRetry({
-          workspaceId,
-          sessionId: rootId,
-          computerId: plan.computerId,
-          computerName: plan.computerName,
-          profileId: plan.profileId,
-          groupId: plan.groupId,
-          proposedName: plan.proposedName,
-          createdLabelId,
-        });
-        if (ownerEpochRef.current !== capturedEpoch) return;
-        if (!reconciled.ok) {
-          setRemoteCreate(prev => (prev ? { ...prev, error: reconciled.error } : null));
-          return;
-        }
-        await mutations.patchRoot(
-          { workspaceId, sessionId: rootId, profile: plan.profileId },
-          {
-            expected_revision: reconciled.expectedRootRevision,
-            catalog_revision: reconciled.expectedCatalogRevision,
-            add: [reconciled.labelId],
-          },
-          plan.computerId
-        );
-        if (ownerEpochRef.current !== capturedEpoch) return;
-        await refetchComputer(plan.computerId, true);
-        if (ownerEpochRef.current !== capturedEpoch) return;
-        completeMoveSuccess(
-          `Moved to ${plan.proposedName} on ${plan.computerName}.`,
-          { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
-          true
-        );
-      } catch (err) {
-        if (ownerEpochRef.current !== capturedEpoch) return;
-        const msg = err instanceof Error ? err.message : "Assignment failed. Try again.";
-        setRemoteCreate(prev => (prev ? { ...prev, error: msg } : null));
-      } finally {
-        if (ownerEpochRef.current === capturedEpoch) updateUi({ pendingCardId: null });
-      }
-      return;
-    }
-
-    const result = await mutations.createAndApply({
-      scope: { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile: plan.profileId },
-      computerId: plan.computerId,
-      expectedCatalogRevision: plan.catalogRevision,
-      expectedRootRevision: card.label_revision ?? "r0",
-      name: plan.proposedName,
-      color: plan.proposedColor,
-      groupId: plan.groupId,
-    });
-    if (ownerEpochRef.current !== capturedEpoch) return;
-    if (!result.createError && !result.applyError) {
-      await refetchComputer(plan.computerId, true);
-    }
-    if (ownerEpochRef.current !== capturedEpoch) return;
-    updateUi({ pendingCardId: null });
-
-    if (result.createError) {
-      setRemoteCreate(prev => (prev ? { ...prev, error: result.createError!.message } : null));
-      return;
-    }
-    if (result.applyError && result.createdLabel && result.newCatalogRevision) {
-      setRemoteCreate(prev =>
-        prev
-          ? {
-              ...prev,
-              createdLabelId: result.createdLabel!.id,
-              createdCatalogRevision: result.newCatalogRevision!,
-              error: `${result.createdLabel!.name} was created on ${plan.computerName}, but assigning it failed: ${result.applyError!.message}`,
-            }
-          : null
-      );
-      return;
-    }
-    completeMoveSuccess(
-      `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
-      { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
-      true
-    );
   };
 
   const planFor = (
@@ -440,13 +407,20 @@ export function useSessionsBoardLabelColumns({
   ): BoardLabelDropPlan => {
     if (!facet) return { kind: "noop" };
     const cardComputer = sessionComputerOf(card, normalizedComputer);
-    const cardProfile = card.profile_name || profileId;
-    const cardCatalog = labelSources.bySourceKey.get(sourceCatalogKey(cardComputer, cardProfile));
+    const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
+    if (!cardProfile) {
+      return { kind: "refuse", reason: "Session profile owner is unavailable." };
+    }
+    const cardSk = sourceCatalogKey(cardComputer, cardProfile);
+    const cardCatalog = labelSources.bySourceKey.get(cardSk);
+    const inScope = activeSources.some(
+      src => sourceCatalogKey(src.computerId, src.profileId) === cardSk
+    );
     return planBoardLabelDrop({
       card,
       cardComputerId: cardComputer,
       cardProfileId: cardProfile,
-      sourceCatalog: cardCatalog,
+      sourceCatalog: inScope ? cardCatalog : undefined,
       destinationGroupFacet: facet,
       targetColumn: column,
       targetBandComputerId: bandComputerId,
@@ -475,7 +449,7 @@ export function useSessionsBoardLabelColumns({
     pendingCardId: ui.pendingCardId,
     boardNotice: ui.boardNotice,
     setBoardNotice,
-    remoteCreate: ui.remoteCreate,
+    remoteCreate: activeRemoteCreate,
     setRemoteCreate,
     planFor,
     executeTransition,

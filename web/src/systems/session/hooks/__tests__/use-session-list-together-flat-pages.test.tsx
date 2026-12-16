@@ -1461,7 +1461,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c3",
-            label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+            label_buckets: [
+              { label_id: "ll-urgent", total: 1 },
+              { label_id: null, total: 0 },
+            ],
             page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
           };
         }
@@ -1477,7 +1480,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
                 }),
               ],
               label_catalog_revision: "c7",
-              label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+              label_buckets: [
+                { label_id: "ol-urgent", total: 2 },
+                { label_id: null, total: 0 },
+              ],
               page: { has_more: true, next_cursor: "cur-ru-2", limit: 1, total: 2, unit: "thread" },
             };
           }
@@ -1491,7 +1497,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c7",
-            label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+            label_buckets: [
+              { label_id: "ol-urgent", total: 2 },
+              { label_id: null, total: 0 },
+            ],
             page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
           };
         }
@@ -2282,6 +2291,190 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
         "sess-a-none",
       ]);
       expect(result.current.nextToLoad).toBeNull();
+    });
+  });
+
+  it("Should ignore manual setQueryData writes on gated failed or forbidden heads while recovering on real network fetches", async () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const profACat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "prof-a",
+      revision: "c1",
+      groupId: "ag-prio",
+      labels: [],
+    });
+    const profBCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "prof-b",
+      revision: "c2",
+      groupId: "bg-prio",
+      labels: [
+        { id: "bl-urgent", name: "Urgent", position: 0 },
+        { id: "bl-high", name: "High", position: 1 },
+      ],
+    });
+    const labelSources = makeLabelSources([profACat, profBCat]);
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "prof-b", id: "bg-prio" },
+    };
+
+    const identicalProfBPage1 = (): SessionCatalogPageResponse => ({
+      sessions: [
+        makeSession({
+          id: "sess-b-u",
+          profile_name: "prof-b",
+          created_at: "2026-12-10T11:00:00.000Z",
+          label_root_id: "sess-b-u",
+          label_sort_key: {
+            value_id: "bl-urgent",
+            position: 0,
+            archived: false,
+            root_id: "sess-b-u",
+            created_at: "2026-12-10T11:00:00.000Z",
+          },
+        }),
+      ],
+      label_catalog_revision: "c2",
+      page: { has_more: true, next_cursor: "cur-b-stable", limit: 1, unit: "thread" },
+    });
+    const profARow = makeSession({
+      id: "sess-a-none",
+      profile_name: "prof-a",
+      created_at: "2026-12-10T12:00:00.000Z",
+      label_root_id: "sess-a-none",
+      label_sort_key: {
+        value_id: null,
+        position: null,
+        archived: false,
+        root_id: "sess-a-none",
+        created_at: "2026-12-10T12:00:00.000Z",
+      },
+    });
+
+    let profBHeadMode: "ok" | "403" = "ok";
+    let profBPage2Mode: "503" | "ok" = "503";
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters): Promise<SessionCatalogPageResponse> => {
+        if (filters?.profile === "prof-a") {
+          return makeCatalogPage([profARow], { revision: "c1", unit: "thread" });
+        }
+        if (filters?.profile === "prof-b") {
+          if (!filters.cursor) {
+            if (profBHeadMode === "403") {
+              throw new SessionApiError("Forbidden", 403, undefined, {
+                code: "session_label_forbidden",
+              });
+            }
+            return identicalProfBPage1();
+          }
+          if (profBPage2Mode === "503") {
+            throw new SessionApiError("Unavailable", 503);
+          }
+          return makeCatalogPage([], { revision: "c2", unit: "thread" });
+        }
+        throw new Error(`unexpected profile ${filters?.profile}`);
+      }
+    );
+
+    const profBSpecKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const client = createTestClient();
+    const { result } = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [local],
+          scope: { kind: "all" },
+          view: {
+            sort: "last_activity",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+            labelView,
+            labelSources,
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-stable");
+    });
+
+    const findProfBHeadQuery = () =>
+      client
+        .getQueryCache()
+        .getAll()
+        .find(query => {
+          const key = query.queryKey;
+          const filters = key[key.length - 2] as SessionListFilters | undefined;
+          return key[key.length - 1] === "first-page" && filters?.profile === "prof-b";
+        });
+    const profBHeadQuery = findProfBHeadQuery();
+    expect(profBHeadQuery).toBeDefined();
+
+    // 1. Page-2 503 gates prof-b. A manual setQueryData write on the head query increments
+    //    dataUpdateCount and publishes action.manual=true, but MUST NOT ungate prof-b.
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-none"]);
+      expect(result.current.failed).toHaveLength(1);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    });
+
+    const countBeforeManual1 = profBHeadQuery!.state.dataUpdateCount;
+    act(() => {
+      client.setQueryData(profBHeadQuery!.queryKey, identicalProfBPage1());
+    });
+    expect(profBHeadQuery!.state.dataUpdateCount).toBe(countBeforeManual1 + 1);
+    expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-none"]);
+    expect(result.current.failed).toHaveLength(1);
+    expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+
+    // Real Retry returning byte-identical page 1 DOES recover cleanly.
+    profBPage2Mode = "ok";
+    act(() => result.current.failed[0]!.retry());
+    await waitFor(() => {
+      expect(result.current.failed).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
+    });
+
+    // 2. Head 403 denies prof-b. A manual setQueryData write clears query.state.isError and
+    //    sets status=success in TanStack Query, but MUST NOT restore forbidden rows.
+    profBHeadMode = "403";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-none"]);
+      expect(result.current.denied).toHaveLength(1);
+      expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    });
+
+    const countBeforeManual2 = profBHeadQuery!.state.dataUpdateCount;
+    act(() => {
+      client.setQueryData(profBHeadQuery!.queryKey, identicalProfBPage1());
+    });
+    expect(profBHeadQuery!.state.status).toBe("success");
+    expect(profBHeadQuery!.state.error).toBeNull();
+    expect(profBHeadQuery!.state.dataUpdateCount).toBe(countBeforeManual2 + 1);
+    expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-a-none"]);
+    expect(result.current.denied).toHaveLength(1);
+    expect([...result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+
+    // Subsequent genuine network invalidation returning byte-identical page 1 DOES recover.
+    profBHeadMode = "ok";
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.unavailableSpecKeys.size).toBe(0);
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["sess-b-u"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-b-stable");
     });
   });
 });

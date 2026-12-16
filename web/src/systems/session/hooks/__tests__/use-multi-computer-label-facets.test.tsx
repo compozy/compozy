@@ -83,6 +83,7 @@ function makeFacetsPayload(
       : [],
     by_profile: options.profileId ? [{ profile_id: options.profileId, facets: counts }] : [],
     later: options.later ?? 0,
+    label_catalog_revision: "c2",
   };
 }
 
@@ -727,7 +728,12 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
         labels: [],
       }),
     ];
-    const labelView = makeUrgentFilterView(catalogs);
+    const lookup = makeLookup(catalogs);
+    const labelView: SessionLabelViewState = {
+      ...makeUrgentFilterView(catalogs),
+      groupBy: lookup.facets[0]!.anchor,
+      sortGroup: lookup.facets[0]!.anchor,
+    };
 
     const { result } = renderHook(
       () =>
@@ -739,12 +745,16 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
           showAutomation: false,
           filterParams: {},
           labelView,
-          labelSources: makeLookup(catalogs),
+          labelSources: lookup,
         }),
       { wrapper: createWrapper(qc) }
     );
 
     await waitFor(() => expect(result.current.sources[0]?.count).toBe(2));
+    // Facet aggregation never requests grouped label_buckets or label_sort_group on /api/sessions/facets.
+    expect(
+      fetchedPaths.some(p => p.includes("label_group_by=") || p.includes("label_sort_group="))
+    ).toBe(false);
 
     // Offline box clears stale counts and sends zero facet requests.
     expect(result.current.sources[1]?.count).toBeNull();

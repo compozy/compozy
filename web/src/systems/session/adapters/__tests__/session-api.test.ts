@@ -87,7 +87,12 @@ import {
   stopSession,
   unarchiveSession,
 } from "../session-api";
-import { fetchSessionCatalogPage, fetchSessionFacets } from "../session-catalog-api";
+import {
+  expectedActiveGroupLabelIds,
+  fetchSessionCatalogPage,
+  fetchSessionFacets,
+  validateSourceGroupedBuckets,
+} from "../session-catalog-api";
 import { fetchSessionCommands, invokeSessionCommand } from "../session-command-api";
 import { cancelSessionMonitor, fetchSessionMonitors } from "../session-monitor-api";
 import {
@@ -530,7 +535,23 @@ describe("fetchSessions", () => {
         },
       ],
       label_catalog_revision: "c4",
-      label_buckets: [{ label_id: null, total: 1 }],
+      label_buckets: [
+        { label_id: "ll-urgent", total: 1 },
+        {
+          label_id: "ll-archived",
+          total: 2,
+          archived_label: {
+            id: "ll-archived",
+            name: "Legacy",
+            name_key: "legacy",
+            color: "#6B7280",
+            group_id: "lg-prio",
+            position: 9,
+            archived: true,
+          },
+        },
+        { label_id: null, total: 0 },
+      ],
       page: { has_more: false, limit: 50, unit: "thread" },
     };
     mockJsonResponse(compliant);
@@ -543,6 +564,145 @@ describe("fetchSessions", () => {
         sort: "label",
       })
     ).resolves.toEqual(compliant);
+
+    // Grouped page & facets reject missing explicit null bucket, duplicate IDs, unsafe totals, and invalid archived_label.
+    const invalidBucketLists = [
+      [{ label_id: "ll-urgent", total: 1 }],
+      [
+        { label_id: "ll-urgent", total: 1 },
+        { label_id: "ll-urgent", total: 0 },
+        { label_id: null, total: 0 },
+      ],
+      [
+        { label_id: null, total: 0 },
+        { label_id: null, total: 1 },
+      ],
+      [
+        { label_id: "ll-urgent", total: -1 },
+        { label_id: null, total: 0 },
+      ],
+      [
+        { label_id: "ll-urgent", total: 1.5 },
+        { label_id: null, total: 0 },
+      ],
+      [
+        {
+          label_id: "ll-archived",
+          total: 1,
+          archived_label: { id: "wrong-id", name: "Legacy", archived: true },
+        },
+        { label_id: null, total: 0 },
+      ],
+    ];
+    for (const badBuckets of invalidBucketLists) {
+      mockJsonResponse({
+        sessions: [
+          {
+            ...mockSession,
+            label_root_id: mockSession.id,
+          },
+        ],
+        label_catalog_revision: "c4",
+        label_buckets: badBuckets,
+        page: { has_more: false, limit: 50, unit: "thread" },
+      });
+      await expect(
+        fetchSessionCatalogPage({
+          label_catalog_revision: "c4",
+          label_view: "threads",
+          label_group_by: "lg-prio",
+        })
+      ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+
+      mockJsonResponse({
+        label_catalog_revision: "c4",
+        label_buckets: badBuckets,
+        facets: {
+          all: 1,
+          needs_you: 0,
+          working: 0,
+          idle: 1,
+          finished: 0,
+          instances_needing_attention: 0,
+          terminal_approvals: 0,
+          board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 1 },
+        },
+        by_workspace: [],
+        by_profile: [],
+      });
+      await expect(
+        fetchSessionFacets({ label_catalog_revision: "c4", label_group_by: "lg-prio" })
+      ).rejects.toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    }
+
+    // Catalog-aware boundary validation verifies all expected active IDs while preserving archived buckets and missing-axis sources.
+    const catalog = {
+      labels: [
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-low",
+          group_id: "lg-prio",
+          name: "Low",
+          name_key: "low",
+          color: "#3B82F6",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ll-other-group",
+          group_id: "lg-area",
+          name: "Web",
+          name_key: "web",
+          color: "#10B981",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    expect(expectedActiveGroupLabelIds(catalog, "lg-prio")).toEqual(["ll-high", "ll-low"]);
+    expect(
+      validateSourceGroupedBuckets(
+        [
+          { label_id: "ll-low", total: 1 },
+          { label_id: null, total: 0 },
+        ],
+        catalog,
+        "lg-prio"
+      )
+    ).toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    expect(
+      validateSourceGroupedBuckets(
+        [
+          { label_id: "ll-high", total: 0 },
+          { label_id: "ll-low", total: 1 },
+          {
+            label_id: "ll-arch",
+            total: 2,
+            archived_label: {
+              id: "ll-arch",
+              name: "Old",
+              name_key: "old",
+              color: "#6B7280",
+              group_id: "lg-prio",
+              position: 2,
+              archived: true,
+            },
+          },
+          { label_id: null, total: 0 },
+        ],
+        catalog,
+        "lg-prio"
+      )
+    ).toBeNull();
+    expect(validateSourceGroupedBuckets(undefined, catalog, null)).toBeNull();
   });
 });
 

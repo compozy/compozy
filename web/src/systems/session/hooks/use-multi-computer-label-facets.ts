@@ -1,8 +1,15 @@
-import { useQueries, type UseQueryResult } from "@tanstack/react-query";
+import { QueryClientContext, useQueries, type UseQueryResult } from "@tanstack/react-query";
+import { useContext, useEffect } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
+
+import {
+  emptyFacetsPayload,
+  evictDeniedProfileSessionRows,
+  mergeFacets,
+} from "../lib/computer-sessions-source-helpers";
 
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
@@ -53,7 +60,6 @@ export interface MultiComputerLabelFacetsResult extends ComputerSessionsSourcesR
 }
 
 type LabelFacetSourcesLookup = LabelSourcesLookup & { retrySource?: (sourceKey: string) => void };
-type FacetCounts = SessionCatalogFacetsPayload["facets"];
 
 interface LabelFacetSpec {
   computerId: ComputerId;
@@ -73,69 +79,6 @@ type ClassifiedSpec =
   | { kind: "catalog_error" | "denied" | "offline" | "unsupported" | "loading" };
 
 const NOOP_RETRY = () => undefined;
-
-const FACET_SCALARS = [
-  "all",
-  "working",
-  "needs_you",
-  "idle",
-  "finished",
-  "terminal_approvals",
-  "instances_needing_attention",
-] as const;
-const BOARD_SCALARS = ["needs_you", "working", "waiting", "in_review", "done"] as const;
-
-function emptyFacetCounts(): FacetCounts {
-  return {
-    all: 0,
-    working: 0,
-    needs_you: 0,
-    idle: 0,
-    finished: 0,
-    terminal_approvals: 0,
-    instances_needing_attention: 0,
-    board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
-  };
-}
-
-function addFacetCounts(target: FacetCounts, next: FacetCounts) {
-  for (const key of FACET_SCALARS) target[key] += next[key];
-  for (const key of BOARD_SCALARS) target.board[key] += next.board[key];
-}
-
-function emptyFacetsPayload(): SessionCatalogFacetsPayload {
-  return { facets: emptyFacetCounts(), by_workspace: [], by_profile: [], later: 0 };
-}
-
-function mergeFacets(
-  payloads: readonly SessionCatalogFacetsPayload[]
-): SessionCatalogFacetsPayload {
-  if (payloads.length === 0) return emptyFacetsPayload();
-  if (payloads.length === 1) return payloads[0]!;
-  const merged = emptyFacetsPayload();
-  const byWorkspace = new Map<string, FacetCounts>();
-  const byProfile = new Map<string, FacetCounts>();
-  for (const item of payloads) {
-    addFacetCounts(merged.facets, item.facets);
-    merged.later = (merged.later ?? 0) + (item.later ?? 0);
-    for (const row of item.by_workspace ?? []) {
-      const existing = byWorkspace.get(row.workspace_id) ?? emptyFacetCounts();
-      addFacetCounts(existing, row.facets);
-      byWorkspace.set(row.workspace_id, existing);
-    }
-    for (const row of item.by_profile ?? []) {
-      const existing = byProfile.get(row.profile_id) ?? emptyFacetCounts();
-      addFacetCounts(existing, row.facets);
-      byProfile.set(row.profile_id, existing);
-    }
-  }
-  merged.by_workspace = [...byWorkspace].map(([workspace_id, facets]) => ({
-    workspace_id,
-    facets,
-  }));
-  merged.by_profile = [...byProfile].map(([profile_id, facets]) => ({ profile_id, facets }));
-  return merged;
-}
 
 function isDeniedFacetError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -224,6 +167,12 @@ function buildSourceFacetSpecs(
   }
 ): LabelFacetSpec[] {
   const { scope, localLens, labelView, labelSources } = ctx;
+  const filterOnlyLabelView: SessionLabelViewState = {
+    ...labelView,
+    groupBy: null,
+    columnGroup: null,
+    sortGroup: null,
+  };
   const sourceBase = computerReadFilters(basePopulation, source.isLocal);
   const noRepoMatch = isRemoteNoRepoMatch(source, scope);
   return catalogs.map(catalog => {
@@ -234,7 +183,7 @@ function buildSourceFacetSpecs(
           baseFilters: sourceBase,
           computerId: source.key,
           profileId: catalog.profileId,
-          labelView,
+          labelView: filterOnlyLabelView,
           labelSources,
           mode: "list",
           isPinnedQuery: false,
@@ -322,6 +271,7 @@ export function useMultiComputerLabelFacets(options: {
   labelView: SessionLabelViewState | undefined;
   labelSources: LabelFacetSourcesLookup;
 }): MultiComputerLabelFacetsResult {
+  const queryClient = useContext(QueryClientContext);
   const { computerSources, scope, localLens, labelView, labelSources } = options;
   const hasFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
   const active = computerSources.hasRemoteComputers && scope !== null && hasFilters;
@@ -357,6 +307,130 @@ export function useMultiComputerLabelFacets(options: {
     })),
   });
 
+  const addedUncounted: string[] = [];
+  const failedLabelFacets: LabelFacetFailureEntry[] = [];
+  const deniedLabelFacets: LabelFacetDeniedEntry[] = [];
+  const unavailableLabelFacetKeys = new Set<string>();
+
+  const sources: readonly ComputerSessionsSource[] =
+    !active && !labelViewActive
+      ? computerSources.sources
+      : computerSources.sources.map(source => {
+          const catalogs = catalogsByComputer.get(normalizeComputerId(source.key)) ?? [];
+
+          if (source.read === "offline" || source.read === "offline_empty") {
+            addedUncounted.push(source.name);
+            for (const catalog of catalogs) {
+              unavailableLabelFacetKeys.add(sourceCatalogKey(source.key, catalog.profileId));
+            }
+            return unknownCountSource(source);
+          }
+
+          if (source.read !== "ok") {
+            if (isSourceScopeDenied(source, catalogs)) {
+              const deniedTargets =
+                catalogs.length > 0 ? catalogs : [{ profileId: "", profileName: "" }];
+              for (const catalog of deniedTargets) {
+                const entry = toFacetEntry(source, catalog, deniedTargets.length);
+                unavailableLabelFacetKeys.add(entry.sourceKey);
+                deniedLabelFacets.push(entry);
+              }
+              return unknownCountSource(source, {
+                canOperate: false,
+                canCreate: false,
+                retry: NOOP_RETRY,
+              });
+            }
+            return source;
+          }
+
+          if (!active) return source;
+
+          if (isRemoteNoRepoMatch(source, scope) && !isSourceScopeDenied(source, catalogs)) {
+            return countedSource(source, emptyFacetsPayload());
+          }
+
+          const matchedIndices: number[] = [];
+          for (let i = 0; i < specs.length; i++) {
+            if (specs[i]!.computerId === source.key) matchedIndices.push(i);
+          }
+          if (matchedIndices.length === 0) {
+            addedUncounted.push(source.name);
+            return unknownCountSource(source);
+          }
+
+          const profileCount = matchedIndices.length;
+          const healthyPayloads: SessionCatalogFacetsPayload[] = [];
+          const retryCallbacks: Array<() => void> = [];
+          const unavailableProfileNames: string[] = [];
+          let deniedCount = 0;
+
+          for (const index of matchedIndices) {
+            const spec = specs[index]!;
+            const classified = classifyFacetSpec(spec, queries[index]);
+            if (classified.kind === "healthy") {
+              healthyPayloads.push(classified.payload);
+              continue;
+            }
+
+            const entry = toFacetEntry(source, spec, profileCount);
+            unavailableProfileNames.push(entry.name);
+            unavailableLabelFacetKeys.add(entry.sourceKey);
+
+            if (classified.kind === "denied") {
+              deniedCount += 1;
+              deniedLabelFacets.push(entry);
+            } else if (classified.kind === "query_error" || classified.kind === "catalog_error") {
+              const retryOne =
+                classified.kind === "query_error"
+                  ? () => void classified.query.refetch()
+                  : () => labelSources.retrySource?.(spec.sourceKey);
+              retryCallbacks.push(retryOne);
+              failedLabelFacets.push({ ...entry, retry: retryOne });
+            }
+          }
+
+          const retryFailedOnly =
+            retryCallbacks.length > 0
+              ? () => {
+                  for (const run of retryCallbacks) run();
+                }
+              : NOOP_RETRY;
+
+          if (unavailableProfileNames.length === 0) {
+            return countedSource(source, mergeFacets(healthyPayloads));
+          }
+
+          if (healthyPayloads.length === 0) {
+            const allDenied = deniedCount === profileCount;
+            addedUncounted.push(source.name);
+            return unknownCountSource(source, {
+              ...(allDenied ? { canOperate: false, canCreate: false } : {}),
+              retry: allDenied ? NOOP_RETRY : retryFailedOnly,
+            });
+          }
+
+          addedUncounted.push(...unavailableProfileNames);
+          const mergedHealthy = mergeFacets(healthyPayloads);
+          // Keep true zero distinct: if healthy profiles sum to 0 while a sibling is unavailable,
+          // keep count unknown (`null`) and `facets: undefined` so filter-empty checks never fire falsely.
+          if (mergedHealthy.facets.all === 0) {
+            return unknownCountSource(source, { retry: retryFailedOnly });
+          }
+          return countedSource(source, mergedHealthy, retryFailedOnly);
+        });
+
+  const deniedRowTargets = active
+    ? deniedLabelFacets
+        .map(entry => `${normalizeComputerId(entry.computerId)}\u0000${entry.profileId}`)
+        .sort()
+        .join("\n")
+    : "";
+  useEffect(() => {
+    if (!queryClient || !deniedRowTargets) return;
+    evictDeniedProfileSessionRows(queryClient, deniedRowTargets);
+  }, [deniedRowTargets, queryClient]);
+
   if (!active && !labelViewActive) {
     return {
       ...computerSources,
@@ -366,115 +440,6 @@ export function useMultiComputerLabelFacets(options: {
       unavailableLabelFacetKeys: new Set<string>(),
     };
   }
-
-  const addedUncounted: string[] = [];
-  const failedLabelFacets: LabelFacetFailureEntry[] = [];
-  const deniedLabelFacets: LabelFacetDeniedEntry[] = [];
-  const unavailableLabelFacetKeys = new Set<string>();
-
-  const sources: ComputerSessionsSource[] = computerSources.sources.map(source => {
-    const catalogs = catalogsByComputer.get(normalizeComputerId(source.key)) ?? [];
-
-    if (source.read === "offline" || source.read === "offline_empty") {
-      addedUncounted.push(source.name);
-      for (const catalog of catalogs) {
-        unavailableLabelFacetKeys.add(sourceCatalogKey(source.key, catalog.profileId));
-      }
-      return unknownCountSource(source);
-    }
-
-    if (source.read !== "ok") {
-      if (isSourceScopeDenied(source, catalogs)) {
-        const deniedTargets = catalogs.length > 0 ? catalogs : [{ profileId: "", profileName: "" }];
-        for (const catalog of deniedTargets) {
-          const entry = toFacetEntry(source, catalog, deniedTargets.length);
-          unavailableLabelFacetKeys.add(entry.sourceKey);
-          deniedLabelFacets.push(entry);
-        }
-        return unknownCountSource(source, {
-          canOperate: false,
-          canCreate: false,
-          retry: NOOP_RETRY,
-        });
-      }
-      return source;
-    }
-
-    if (!active) return source;
-
-    if (isRemoteNoRepoMatch(source, scope) && !isSourceScopeDenied(source, catalogs)) {
-      return countedSource(source, emptyFacetsPayload());
-    }
-
-    const matchedIndices: number[] = [];
-    for (let i = 0; i < specs.length; i++) {
-      if (specs[i]!.computerId === source.key) matchedIndices.push(i);
-    }
-    if (matchedIndices.length === 0) {
-      addedUncounted.push(source.name);
-      return unknownCountSource(source);
-    }
-
-    const profileCount = matchedIndices.length;
-    const healthyPayloads: SessionCatalogFacetsPayload[] = [];
-    const retryCallbacks: Array<() => void> = [];
-    const unavailableProfileNames: string[] = [];
-    let deniedCount = 0;
-
-    for (const index of matchedIndices) {
-      const spec = specs[index]!;
-      const classified = classifyFacetSpec(spec, queries[index]);
-      if (classified.kind === "healthy") {
-        healthyPayloads.push(classified.payload);
-        continue;
-      }
-
-      const entry = toFacetEntry(source, spec, profileCount);
-      unavailableProfileNames.push(entry.name);
-      unavailableLabelFacetKeys.add(entry.sourceKey);
-
-      if (classified.kind === "denied") {
-        deniedCount += 1;
-        deniedLabelFacets.push(entry);
-      } else if (classified.kind === "query_error" || classified.kind === "catalog_error") {
-        const retryOne =
-          classified.kind === "query_error"
-            ? () => void classified.query.refetch()
-            : () => labelSources.retrySource?.(spec.sourceKey);
-        retryCallbacks.push(retryOne);
-        failedLabelFacets.push({ ...entry, retry: retryOne });
-      }
-    }
-
-    const retryFailedOnly =
-      retryCallbacks.length > 0
-        ? () => {
-            for (const run of retryCallbacks) run();
-          }
-        : NOOP_RETRY;
-
-    if (unavailableProfileNames.length === 0) {
-      return countedSource(source, mergeFacets(healthyPayloads));
-    }
-
-    if (healthyPayloads.length === 0) {
-      const allDenied = deniedCount === profileCount;
-      addedUncounted.push(source.name);
-      return unknownCountSource(source, {
-        ...(allDenied ? { canOperate: false, canCreate: false } : {}),
-        retry: allDenied ? NOOP_RETRY : retryFailedOnly,
-      });
-    }
-
-    addedUncounted.push(...unavailableProfileNames);
-    const mergedHealthy = mergeFacets(healthyPayloads);
-    // Keep true zero distinct: if healthy profiles sum to 0 while a sibling is unavailable,
-    // keep count unknown (`null`) and `facets: undefined` so filter-empty checks never fire falsely.
-    if (mergedHealthy.facets.all === 0) {
-      return unknownCountSource(source, { retry: retryFailedOnly });
-    }
-    return countedSource(source, mergedHealthy, retryFailedOnly);
-  });
 
   const uncountedNames =
     addedUncounted.length > 0
