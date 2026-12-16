@@ -129,7 +129,7 @@ export function buildBoardStatusLabelLanes(options: {
   for (const [sk, total] of missingAxisTotals) {
     hasMissingData = true;
     missingTotal += total;
-    if (total > 0) addCount(missingCountBySource, sk, total);
+    addCount(missingCountBySource, sk, total);
   }
 
   for (const [sk, buckets] of sourceBuckets) {
@@ -138,7 +138,7 @@ export function buildBoardStatusLabelLanes(options: {
       if (bucket.label_id === null) {
         hasMissingData = true;
         missingTotal += bucket.total;
-        if (bucket.total > 0) addCount(missingCountBySource, sk, bucket.total);
+        addCount(missingCountBySource, sk, bucket.total);
         continue;
       }
       const choice = choiceBySourceLabel.get(`${sk}::${bucket.label_id}`);
@@ -150,7 +150,7 @@ export function buildBoardStatusLabelLanes(options: {
           activeCounts.set(key, acc);
         }
         acc.total += bucket.total;
-        if (bucket.total > 0) addCount(acc.bySource, sk, bucket.total);
+        addCount(acc.bySource, sk, bucket.total);
         continue;
       }
       if (bucket.total <= 0) continue;
@@ -308,8 +308,7 @@ export function boardStatusLaneEffectiveCount(options: {
   if (lane.offline) return undefined;
   const hasUnavailable = unavailableSpecKeys.size > 0;
   if (!collapsed && columnCounts.length > 0 && columnCounts.every(c => typeof c === "number")) {
-    const sum = columnCounts.reduce((acc, c) => acc + (c ?? 0), 0);
-    if (!hasUnavailable || sum > 0) return sum;
+    return columnCounts.reduce((acc, c) => acc + (c ?? 0), 0);
   }
   if (!hasUnavailable) return lane.count;
   if (lane.countBySource.size === 0) return undefined;
