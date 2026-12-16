@@ -194,7 +194,8 @@ export function resolveLabeledCatalogSetDecision(
     targetSelector !== undefined && state.deniedSelectors.has(targetSelector);
   const effectiveEntry =
     alreadyDeniedSelector && entry.kind !== "denied" ? DENIED_HEAD_GATE_ENTRY : entry;
-  const alreadyDeniedHead = !keyInfo || headDenials.isDeniedForInfo(keyInfo);
+  const alreadyDeniedHead =
+    !keyInfo || !isLabeledCatalogDeniedError(error) || headDenials.isDeniedForInfo(keyInfo);
   const skipNoChange =
     isEqualGateEntry(prevEntry, effectiveEntry) &&
     (effectiveEntry.kind !== "denied" || (alreadyDeniedSelector && alreadyDeniedHead));

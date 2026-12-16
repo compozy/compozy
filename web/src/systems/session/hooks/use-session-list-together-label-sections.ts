@@ -64,7 +64,7 @@ function collectOfflineBucketCounts(options: {
   facet: SharedLabelFacet | undefined;
   queryClient: QueryClient | undefined;
   scope: DataScope | null;
-  isHeadDenied: (computerId: ComputerId, profileId: string) => boolean;
+  isHeadDenied: (computerId: ComputerId, profileId: string, filters: SessionListFilters) => boolean;
 }): Map<string, number> {
   const { specs, facet, queryClient, scope, isHeadDenied } = options;
   const counts = new Map<string, number>();
@@ -78,7 +78,7 @@ function collectOfflineBucketCounts(options: {
       spec.emptyRemoteMatch ||
       spec.compiled.impossible ||
       spec.compiled.blockedByCatalog ||
-      isHeadDenied(spec.source.key, spec.catalog.profileId)
+      isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)
     ) {
       continue;
     }
@@ -156,8 +156,8 @@ export function useSessionListTogetherLabelSections({
   const labelSources = view.labelSources;
   const groupRef = labelView?.groupBy ?? null;
   const gateStore = useLabeledCatalogGateStore(queryClient, Boolean(groupRef));
-  const isHeadDenied = (computerId: ComputerId, profileId: string) =>
-    Boolean(gateStore?.isHeadDenied(computerId, profileId));
+  const isHeadDenied = (computerId: ComputerId, profileId: string, filters: SessionListFilters) =>
+    Boolean(gateStore?.isHeadQueryDenied(filters, computerId, profileId));
 
   const invalidation =
     groupRef && labelSources
@@ -291,7 +291,7 @@ export function useSessionListTogetherLabelSections({
       continue;
     }
     if (spec.source.read === "offline" && spec.catalog.status === "offline") {
-      if (isHeadDenied(spec.source.key, spec.catalog.profileId)) {
+      if (isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)) {
         recordHeadUnavailable(index, spec, () => Promise.resolve(), true);
         continue;
       }
@@ -308,7 +308,8 @@ export function useSessionListTogetherLabelSections({
         index,
         spec,
         query.refetch,
-        isHeadDenialError(query.error) || isHeadDenied(spec.source.key, spec.catalog.profileId)
+        isHeadDenialError(query.error) ||
+          isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)
       );
       continue;
     }

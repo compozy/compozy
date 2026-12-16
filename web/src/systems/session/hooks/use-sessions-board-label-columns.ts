@@ -218,8 +218,8 @@ export function useSessionsBoardLabelColumns({
     headStatusBySource,
     headFailedSources,
     headDeniedSources,
-  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries, (cid, pid) =>
-    Boolean(gateStore?.isHeadDenied(cid, pid))
+  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries, (cid, pid, filters) =>
+    Boolean(gateStore?.isHeadQueryDenied(filters, cid, pid))
   );
   const columns =
     groupRef && facet

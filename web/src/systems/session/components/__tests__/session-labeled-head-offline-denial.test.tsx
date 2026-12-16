@@ -1033,4 +1033,545 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
     expect(screen.getByTestId("sessions-board-label-lane-high-count").textContent).toBe("1");
     expect(gateStore.trackedDeniedHeadCount).toBe(0);
   });
+
+  it("Should not advance the profile head-403 epoch on a transient 503 of denied Window A before Window B finishes its valid 200 head (#749 Order 1)", async () => {
+    const scopeGroupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-scope",
+      fallbackGroupName: "Scope",
+      fallbackGroupNameKey: "scope",
+      fallbackGroupMode: "single",
+    };
+
+    const makeTwoGroupCatalog = (options: {
+      computerId: ComputerId;
+      computerName: string;
+      profileId: string;
+      revision: string;
+      status: SessionLabelSourceCatalog["status"];
+      prefix: string;
+    }): SessionLabelSourceCatalog => {
+      const base = makePriorityCatalog(options);
+      const scopeGroupId = `${options.prefix}-scope`;
+      return {
+        ...base,
+        groups: [
+          ...base.groups,
+          { id: scopeGroupId, name: "Scope", name_key: "scope", mode: "single", position: 1 },
+        ],
+        labels: [
+          ...base.labels,
+          {
+            id: `${options.prefix}-backend`,
+            name: "Backend",
+            name_key: "backend",
+            color: "#3B82F6",
+            group_id: scopeGroupId,
+            position: 0,
+            archived: false,
+          },
+        ],
+      };
+    };
+
+    const localUrgent = makeLabeledSession({
+      id: "sess-749-o1-loc-prio",
+      name: "Local Priority O1",
+      profileName: "default",
+      groupId: "lg-prio",
+      labelId: "ll-urgent",
+      labelName: "Urgent",
+    });
+    const localBackend = makeLabeledSession({
+      id: "sess-749-o1-loc-scope",
+      name: "Local Backend O1",
+      profileName: "default",
+      groupId: "lg-scope",
+      labelId: "ll-backend",
+      labelName: "Backend",
+    });
+    const workBackend = makeLabeledSession({
+      id: "sess-749-o1-work-scope",
+      name: "Peer Work Backend O1",
+      profileName: "work",
+      groupId: "pw-scope",
+      labelId: "pw-backend",
+      labelName: "Backend",
+    });
+
+    const localPrioBuckets = [
+      { label_id: "ll-urgent", total: 1 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const localScopeBuckets = [
+      { label_id: "ll-backend", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const workScopeBuckets = [
+      { label_id: "pw-backend", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+
+    let winAWorkHeadMode: "403" | "503" = "403";
+    let winA503Hits = 0;
+    let releaseWinBHead: ((value: SessionCatalogPageResponse) => void) | null = null;
+    let winBHeadStarted = false;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _cursor, computerId) => {
+      const filters = query as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        if (filters.label_group_by === "lg-scope") {
+          return makePageResponse([localBackend], "c3", {
+            label_buckets: localScopeBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          });
+        }
+        return makePageResponse([localUrgent], "c3", {
+          label_buckets: localPrioBuckets,
+          page: {
+            has_more: false,
+            limit: filters.limit ?? 50,
+            total: 1,
+            working: 1,
+            needs_you: 0,
+            unit: "thread",
+          },
+        });
+      }
+      // Peer profile "work"
+      if (filters.label_group_by === "pw-prio" && filters.limit === 1) {
+        if (winAWorkHeadMode === "403") {
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        winA503Hits += 1;
+        throw new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" });
+      }
+      if (filters.label_group_by === "pw-scope" && filters.limit === 1) {
+        winBHeadStarted = true;
+        return await new Promise<SessionCatalogPageResponse>(resolve => {
+          releaseWinBHead = resolve;
+        });
+      }
+      if (filters.label_group_by === "pw-scope") {
+        return makePageResponse(filters.label_bucket === "pw-backend" ? [workBackend] : [], "c5", {
+          label_buckets: workScopeBuckets,
+        });
+      }
+      return makePageResponse([], "c5");
+    });
+
+    const queryClient = makeQueryClient();
+    const buildTree = (options: { mountWinB: boolean; peerStatus: "ok" | "offline" }) => {
+      const localCatalog = makeTwoGroupCatalog({
+        computerId: LOCAL_COMPUTER_ID,
+        computerName: "This computer",
+        profileId: "default",
+        revision: "c3",
+        status: "ok",
+        prefix: "lg",
+      });
+      localCatalog.labels[0]!.id = "ll-urgent";
+      localCatalog.labels[1]!.id = "ll-high";
+      localCatalog.labels[2]!.id = "ll-backend";
+      const peerWorkCatalog = makeTwoGroupCatalog({
+        computerId: PEER_ID,
+        computerName: "peer-box",
+        profileId: "work",
+        revision: "c5",
+        status: options.peerStatus,
+        prefix: "pw",
+      });
+      const labelSources = makeLabelSources([localCatalog, peerWorkCatalog]);
+      const sources = [
+        makeComputerSource(LOCAL_COMPUTER_ID, "This computer", "ok"),
+        makeComputerSource(PEER_ID, "peer-box", options.peerStatus),
+      ];
+      const viewA = sessionListViewFixture({
+        allProjects: true,
+        labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: GROUP_REF },
+        labelSources,
+        setLabelView: vi.fn(),
+        toggleLabelFold: vi.fn(),
+      });
+      const viewB = sessionListViewFixture({
+        allProjects: true,
+        labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: scopeGroupRef },
+        labelSources,
+        setLabelView: vi.fn(),
+        toggleLabelFold: vi.fn(),
+      });
+      return (
+        <QueryClientProvider client={queryClient}>
+          <div data-testid="window-a">
+            <SessionListTogetherLabelSectionsBody
+              collapsedThreads={EMPTY_SET}
+              onSelectSession={vi.fn()}
+              onThreadBranchChange={vi.fn()}
+              scope={{ kind: "all" }}
+              sessionActions={sessionLifecycleActionsFixture()}
+              sources={sources}
+              subagentThreads={EMPTY_SET}
+              testIdPrefix="winA"
+              view={viewA}
+            />
+          </div>
+          {options.mountWinB ? (
+            <div data-testid="window-b">
+              <SessionListTogetherLabelSectionsBody
+                collapsedThreads={EMPTY_SET}
+                onSelectSession={vi.fn()}
+                onThreadBranchChange={vi.fn()}
+                scope={{ kind: "all" }}
+                sessionActions={sessionLifecycleActionsFixture()}
+                sources={sources}
+                subagentThreads={EMPTY_SET}
+                testIdPrefix="winB"
+                view={viewB}
+              />
+            </div>
+          ) : null}
+        </QueryClientProvider>
+      );
+    };
+
+    // 1. Window A (Priority) gets 403 on peer/work head.
+    const { rerender } = render(buildTree({ mountWinB: false, peerStatus: "ok" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("winA-label-head-denied")).toBeTruthy();
+    });
+    const gateStore = getLabeledCatalogGateStore(queryClient)!;
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+    expect(
+      within(screen.getByTestId("window-a")).queryByRole("button", { name: /retry/i })
+    ).toBeNull();
+
+    // 2. Window B (Scope) starts its peer/work head fetch after A's 403 and pauses in flight.
+    rerender(buildTree({ mountWinB: true, peerStatus: "ok" }));
+    await waitFor(() => {
+      expect(winBHeadStarted).toBe(true);
+      expect(releaseWinBHead).not.toBeNull();
+    });
+
+    // 3. Window A refetches and hits transient 503 BEFORE Window B resolves (no new 403).
+    winAWorkHeadMode = "503";
+    await act(async () => {
+      await queryClient.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as SessionListFilters | undefined;
+          return (
+            q.queryKey[1] === PEER_ID && f?.profile === "work" && f.label_group_by === "pw-prio"
+          );
+        },
+      });
+    });
+    expect(winA503Hits).toBe(1);
+    expect(screen.getByTestId("winA-label-head-denied")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("window-a")).queryByRole("button", { name: /retry/i })
+    ).toBeNull();
+
+    // 4. Window B resolves its valid 200 head: B MUST NOT be discarded as pre-denial; B recovers
+    //    online and offline while Window A keeps its local denial with zero Retry.
+    await act(async () => {
+      releaseWinBHead!(
+        makePageResponse([workBackend], "c5", {
+          label_buckets: workScopeBuckets,
+          page: { has_more: false, limit: 1, total: 1, working: 1, needs_you: 0, unit: "thread" },
+        })
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Backend O1")).toBeTruthy();
+      expect(screen.queryByTestId("winB-label-head-denied")).toBeNull();
+    });
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+    expect(gateStore.isHeadDenied(PEER_ID, "work")).toBe(false);
+    expect(screen.getByTestId("winA-label-head-denied")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("window-a")).queryByRole("button", { name: /retry/i })
+    ).toBeNull();
+
+    // Offline after B's 200: Window B's cached work row stays visible, while Window A stays denied.
+    rerender(buildTree({ mountWinB: true, peerStatus: "offline" }));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Backend O1")).toBeTruthy();
+      expect(screen.getByTestId("winA-label-head-denied")).toBeTruthy();
+    });
+    expect(screen.queryByTestId("winB-label-head-denied")).toBeNull();
+    expect(
+      within(screen.getByTestId("window-a")).queryByRole("button", { name: /retry/i })
+    ).toBeNull();
+  });
+
+  it("Should not recreate the profile head-403 veto when denied Window A fails with 503 after Window B already released it with 200 (#749 Order 2)", async () => {
+    const scopeGroupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-scope",
+      fallbackGroupName: "Scope",
+      fallbackGroupNameKey: "scope",
+      fallbackGroupMode: "single",
+    };
+
+    const makeTwoGroupCatalog = (options: {
+      computerId: ComputerId;
+      computerName: string;
+      profileId: string;
+      revision: string;
+      status: SessionLabelSourceCatalog["status"];
+      prefix: string;
+    }): SessionLabelSourceCatalog => {
+      const base = makePriorityCatalog(options);
+      const scopeGroupId = `${options.prefix}-scope`;
+      return {
+        ...base,
+        groups: [
+          ...base.groups,
+          { id: scopeGroupId, name: "Scope", name_key: "scope", mode: "single", position: 1 },
+        ],
+        labels: [
+          ...base.labels,
+          {
+            id: `${options.prefix}-backend`,
+            name: "Backend",
+            name_key: "backend",
+            color: "#3B82F6",
+            group_id: scopeGroupId,
+            position: 0,
+            archived: false,
+          },
+        ],
+      };
+    };
+
+    const localUrgent = makeLabeledSession({
+      id: "sess-749-o2-loc-prio",
+      name: "Local Priority O2",
+      profileName: "default",
+      groupId: "lg-prio",
+      labelId: "ll-urgent",
+      labelName: "Urgent",
+    });
+    const localBackend = makeLabeledSession({
+      id: "sess-749-o2-loc-scope",
+      name: "Local Backend O2",
+      profileName: "default",
+      groupId: "lg-scope",
+      labelId: "ll-backend",
+      labelName: "Backend",
+    });
+    const workBackend = makeLabeledSession({
+      id: "sess-749-o2-work-scope",
+      name: "Peer Work Backend O2",
+      profileName: "work",
+      groupId: "pw-scope",
+      labelId: "pw-backend",
+      labelName: "Backend",
+    });
+
+    const localPrioBuckets = [
+      { label_id: "ll-urgent", total: 1 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const localScopeBuckets = [
+      { label_id: "ll-backend", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const workScopeBuckets = [
+      { label_id: "pw-backend", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+
+    let winAWorkHeadMode: "403" | "503" = "403";
+    let winA503Hits = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _cursor, computerId) => {
+      const filters = query as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        if (filters.label_group_by === "lg-scope") {
+          return makePageResponse([localBackend], "c3", {
+            label_buckets: localScopeBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          });
+        }
+        return makePageResponse([localUrgent], "c3", {
+          label_buckets: localPrioBuckets,
+          page: {
+            has_more: false,
+            limit: filters.limit ?? 50,
+            total: 1,
+            working: 1,
+            needs_you: 0,
+            unit: "thread",
+          },
+        });
+      }
+      if (filters.label_group_by === "pw-prio" && filters.limit === 1) {
+        if (winAWorkHeadMode === "403") {
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        winA503Hits += 1;
+        throw new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" });
+      }
+      if (filters.label_group_by === "pw-scope" && filters.limit === 1) {
+        return makePageResponse([workBackend], "c5", {
+          label_buckets: workScopeBuckets,
+          page: { has_more: false, limit: 1, total: 1, working: 1, needs_you: 0, unit: "thread" },
+        });
+      }
+      if (filters.label_group_by === "pw-scope") {
+        return makePageResponse(filters.label_bucket === "pw-backend" ? [workBackend] : [], "c5", {
+          label_buckets: workScopeBuckets,
+        });
+      }
+      return makePageResponse([], "c5");
+    });
+
+    const queryClient = makeQueryClient();
+    const buildTree = (options: { mountWinB: boolean; peerStatus: "ok" | "offline" }) => {
+      const localCatalog = makeTwoGroupCatalog({
+        computerId: LOCAL_COMPUTER_ID,
+        computerName: "This computer",
+        profileId: "default",
+        revision: "c3",
+        status: "ok",
+        prefix: "lg",
+      });
+      localCatalog.labels[0]!.id = "ll-urgent";
+      localCatalog.labels[1]!.id = "ll-high";
+      localCatalog.labels[2]!.id = "ll-backend";
+      const peerWorkCatalog = makeTwoGroupCatalog({
+        computerId: PEER_ID,
+        computerName: "peer-box",
+        profileId: "work",
+        revision: "c5",
+        status: options.peerStatus,
+        prefix: "pw",
+      });
+      const labelSources = makeLabelSources([localCatalog, peerWorkCatalog]);
+      const sources = [
+        makeComputerSource(LOCAL_COMPUTER_ID, "This computer", "ok"),
+        makeComputerSource(PEER_ID, "peer-box", options.peerStatus),
+      ];
+      const viewA = sessionListViewFixture({
+        allProjects: true,
+        labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: GROUP_REF },
+        labelSources,
+        setLabelView: vi.fn(),
+        toggleLabelFold: vi.fn(),
+      });
+      const viewB = sessionListViewFixture({
+        allProjects: true,
+        labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: scopeGroupRef },
+        labelSources,
+        setLabelView: vi.fn(),
+        toggleLabelFold: vi.fn(),
+      });
+      return (
+        <QueryClientProvider client={queryClient}>
+          <div data-testid="window-a">
+            <SessionListTogetherLabelSectionsBody
+              collapsedThreads={EMPTY_SET}
+              onSelectSession={vi.fn()}
+              onThreadBranchChange={vi.fn()}
+              scope={{ kind: "all" }}
+              sessionActions={sessionLifecycleActionsFixture()}
+              sources={sources}
+              subagentThreads={EMPTY_SET}
+              testIdPrefix="winA"
+              view={viewA}
+            />
+          </div>
+          {options.mountWinB ? (
+            <div data-testid="window-b">
+              <SessionListTogetherLabelSectionsBody
+                collapsedThreads={EMPTY_SET}
+                onSelectSession={vi.fn()}
+                onThreadBranchChange={vi.fn()}
+                scope={{ kind: "all" }}
+                sessionActions={sessionLifecycleActionsFixture()}
+                sources={sources}
+                subagentThreads={EMPTY_SET}
+                testIdPrefix="winB"
+                view={viewB}
+              />
+            </div>
+          ) : null}
+        </QueryClientProvider>
+      );
+    };
+
+    // 1. Window A gets 403 on peer/work head.
+    const { rerender } = render(buildTree({ mountWinB: false, peerStatus: "ok" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("winA-label-head-denied")).toBeTruthy();
+    });
+    const gateStore = getLabeledCatalogGateStore(queryClient)!;
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+
+    // 2. Window B mounts and completes its valid 200 head, releasing the profile head-403 veto.
+    rerender(buildTree({ mountWinB: true, peerStatus: "ok" }));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Backend O2")).toBeTruthy();
+      expect(screen.queryByTestId("winB-label-head-denied")).toBeNull();
+    });
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+    expect(gateStore.isHeadDenied(PEER_ID, "work")).toBe(false);
+
+    // 3. Window A refetches and fails with transient 503 AFTER B released the veto (no new 403):
+    //    MUST NOT recreate the profile veto, MUST keep Window A denied without Retry.
+    winAWorkHeadMode = "503";
+    await act(async () => {
+      await queryClient.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as SessionListFilters | undefined;
+          return (
+            q.queryKey[1] === PEER_ID && f?.profile === "work" && f.label_group_by === "pw-prio"
+          );
+        },
+      });
+    });
+    expect(winA503Hits).toBe(1);
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+    expect(gateStore.isHeadDenied(PEER_ID, "work")).toBe(false);
+    expect(screen.getByTestId("winA-label-head-denied")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("window-a")).queryByRole("button", { name: /retry/i })
+    ).toBeNull();
+
+    // 4. Peer goes offline: Window B's cached work row stays visible (no recreated profile veto),
+    //    while Window A remains denied with zero Retry.
+    rerender(buildTree({ mountWinB: true, peerStatus: "offline" }));
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Backend O2")).toBeTruthy();
+      expect(screen.getByTestId("winA-label-head-denied")).toBeTruthy();
+    });
+    expect(screen.queryByTestId("winB-label-head-denied")).toBeNull();
+    expect(
+      within(screen.getByTestId("window-a")).queryByRole("button", { name: /retry/i })
+    ).toBeNull();
+  });
 });

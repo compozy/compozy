@@ -245,7 +245,7 @@ export function useSessionsBoardStatusLabelLanes({
     if (query.isError) {
       if (
         isBoardForbiddenError(query.error) ||
-        isHeadDenied(spec.src.computerId, spec.src.profileId)
+        Boolean(gateStore?.isHeadQueryDenied(spec.filters, spec.src.computerId, spec.src.profileId))
       ) {
         headDeniedSources.push(spec.src);
       } else {
