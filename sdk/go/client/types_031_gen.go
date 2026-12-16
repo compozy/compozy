@@ -2,10 +2,28 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// TabID is a daemon API value.
+type TabID string
+
+// TargetKind is a daemon API value.
+type TargetKind string
+
+// TerminalActorKind is a daemon API value.
+type TerminalActorKind string
+
+// TerminalAnswerInputRequest is a daemon API value.
+type TerminalAnswerInputRequest struct {
+	Input string `json:"input"`
+}
+
+// TerminalApprovalCountPayload is a daemon API value.
+type TerminalApprovalCountPayload struct {
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+	Count       int    `json:"count"`
+}
 
 // TerminalAttachMode is a daemon API value.
 type TerminalAttachMode string
@@ -423,26 +441,4 @@ type ToolApprovalGrantSetRequest struct {
 	Decision  ApprovalGrantDecision        `json:"decision"`
 	Scope     ApprovalGrantManagementScope `json:"scope"`
 	AgentName string                       `json:"agent_name,omitempty"`
-}
-
-// ToolApprovalPayload is a daemon API value.
-type ToolApprovalPayload struct {
-	ApprovalToken string    `json:"approval_token"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	ToolID        ToolID    `json:"tool_id"`
-	InputDigest   string    `json:"input_digest"`
-}
-
-// ToolApprovalRequest is a daemon API value.
-type ToolApprovalRequest struct {
-	SessionID   string          `json:"session_id"`
-	WorkspaceID string          `json:"workspace_id,omitempty"`
-	AgentName   string          `json:"agent_name,omitempty"`
-	Input       json.RawMessage `json:"input,omitempty"`
-	InputDigest string          `json:"input_digest,omitempty"`
-}
-
-// ToolApprovalResponse is a daemon API value.
-type ToolApprovalResponse struct {
-	Approval ToolApprovalPayload `json:"approval"`
 }

@@ -55,6 +55,7 @@ func (d *Daemon) applySessionManagerFactoryDefault() {
 			session.WithSessionBusyInputConfig(deps.SessionBusyInput),
 			session.WithSessionMessagingConfig(deps.SessionMessaging),
 			session.WithSessionDeriveConfig(deps.SessionDerive),
+			session.WithSessionSurfaceConfig(deps.SessionSurface),
 			session.WithSessionInputQueueStore(deps.SessionInputQueue),
 			session.WithSessionPromptAdmissionStore(deps.SessionPromptAdmission),
 			session.WithAttachmentOpener(deps.SessionAttachments),

@@ -1150,6 +1150,49 @@ func TestSessionDBAppendEventIfAbsent(t *testing.T) {
 			t.Fatalf("stored events = %#v, want one original event", stored)
 		}
 	})
+
+	t.Run("Should commit a batch atomically and reject a partial replay", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		sessionDB := openTestSessionDB(t, "sess-idempotent-batch")
+		timestamp := time.Date(2026, 7, 10, 18, 30, 0, 0, time.UTC)
+		events := []SessionEvent{
+			{
+				ID: "batch-event:1", TurnID: "turn", Type: "goal_snapshot_changed", AgentName: "system",
+				Content: `{"session_id":"sess-idempotent-batch","revision":1}`, Timestamp: timestamp,
+			},
+			{
+				ID: "batch-event:2", TurnID: "turn", Type: "goal_snapshot_changed", AgentName: "system",
+				Content: `{"session_id":"sess-idempotent-batch","revision":2}`, Timestamp: timestamp,
+			},
+		}
+		persisted, inserted, err := sessionDB.AppendEventsIfAbsent(ctx, events)
+		if err != nil {
+			t.Fatalf("AppendEventsIfAbsent() error = %v", err)
+		}
+		if !inserted || len(persisted) != 2 || persisted[0].Sequence+1 != persisted[1].Sequence {
+			t.Fatalf("persisted batch = %#v, inserted = %t", persisted, inserted)
+		}
+		replayed, replayInserted, err := sessionDB.AppendEventsIfAbsent(ctx, events)
+		if err != nil || replayInserted || len(replayed) != 2 || replayed[0].Sequence != persisted[0].Sequence {
+			t.Fatalf("idempotent batch = %#v, %t, %v", replayed, replayInserted, err)
+		}
+		partial := []SessionEvent{events[0], {
+			ID: "batch-event:3", TurnID: "turn", Type: "goal_snapshot_changed", AgentName: "system",
+			Content: `{"session_id":"sess-idempotent-batch","revision":3}`, Timestamp: timestamp,
+		}}
+		if _, _, err := sessionDB.AppendEventsIfAbsent(ctx, partial); !errors.Is(err, ErrEventIdentityCollision) {
+			t.Fatalf("partial batch error = %v, want %v", err, ErrEventIdentityCollision)
+		}
+		stored, err := sessionDB.Query(ctx, EventQuery{})
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		if len(stored) != 2 {
+			t.Fatalf("stored events = %d, want the committed batch only", len(stored))
+		}
+	})
 }
 
 func TestSessionDBArchivesEventRangesWithoutDeletingHistory(t *testing.T) {

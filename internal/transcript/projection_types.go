@@ -121,7 +121,10 @@ const (
 	EntryKindMarker     EntryKind = "marker"
 	EntryKindCompaction EntryKind = "compaction"
 	EntryKindReport     EntryKind = "report"
-	EntryKindComponent  EntryKind = "component"
+	EntryKindSurface    EntryKind = "surface"
+	EntryKindSurfaceRef EntryKind = "surface_ref"
+
+	EntryKindComponent EntryKind = "component"
 )
 
 // EntryIdentity is the stable metadata for one logical transcript segment.

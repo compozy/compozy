@@ -3391,6 +3391,33 @@ func TestHostedServiceReleaseAndFailureBranches(t *testing.T) {
 			t.Fatalf("Call input = %s, want {}", call.Input)
 		}
 	})
+
+	t.Run("Should attach the authoritative turn to a hosted UI tool call", func(t *testing.T) {
+		t.Parallel()
+		localRegistry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView("compozy__ui")}}
+		service := newHostedTestService(t, executable, localRegistry, func() time.Time { return now })
+		service.activeTurnID = func(_ context.Context, sessionID, runID string, generation int64) string {
+			if sessionID == "sess-ui" && runID == "run-ui" && generation == 23 {
+				return "turn-ui"
+			}
+			return ""
+		}
+		bind := hostedTestBind(t, service, "sess-ui", peer)
+		if err := service.BindRun(t.Context(), "sess-ui", "run-ui", 23); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Call(
+			t.Context(),
+			HostedCallRequest{BindID: bind.BindID, ToolName: "compozy__ui"},
+			peer,
+		); err != nil {
+			t.Fatal(err)
+		}
+		_, call := localRegistry.lastCall(t)
+		if call.TurnID != "turn-ui" {
+			t.Fatalf("Call turn = %q, want turn-ui", call.TurnID)
+		}
+	})
 }
 
 func newHostedTestService(

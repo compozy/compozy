@@ -49,6 +49,7 @@ import {
 import {
   entriesContainClarifyEvent,
   entriesContainMCPEvent,
+  entriesContainSurface,
   numberFromEventID,
   parseSessionStreamPayload,
   terminalFailureMessage,
@@ -306,6 +307,8 @@ export function createSessionLiveTailRuntime({
       const message = event as MessageEvent;
       const payload = parseSessionStreamPayload<TranscriptSnapshotPayload>(message);
       if (!payload) return;
+      if (entriesContainSurface(payload.entries))
+        invalidateExact(keys.surfaces(workspaceId, sessionId), "session surfaces");
       handlers.frame({
         containsClarification: entriesContainClarifyEvent(payload.entries),
         containsMCPChange: entriesContainMCPEvent(payload.entries),
@@ -319,6 +322,8 @@ export function createSessionLiveTailRuntime({
       const message = event as MessageEvent;
       const payload = parseSessionStreamPayload<TranscriptDeltaPayload>(message);
       if (!payload) return;
+      if (entriesContainSurface(payload.entries))
+        invalidateExact(keys.surfaces(workspaceId, sessionId), "session surfaces");
       handlers.frame({
         containsClarification: entriesContainClarifyEvent(payload.entries),
         containsMCPChange: entriesContainMCPEvent(payload.entries),

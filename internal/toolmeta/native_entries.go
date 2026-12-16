@@ -278,6 +278,8 @@ var nativeEntries = map[string]Entry{
 	"compozy__tool_info":                              nativeEntry("Reading", " ", false, "🔧", "auto"),
 	"compozy__tool_list":                              nativeEntry("Reading", " ", false, "🔧", "auto"),
 	"compozy__tool_search":                            nativeEntry("Searching", " for ", false, "🔧", previewHintQuery),
+	"compozy__ui":                                     nativeEntry("Publishing", " ", false, "🧩", "auto"),
+	"compozy__ui_catalog":                             nativeEntry("Reading", " ", false, "🧩", "auto"),
 	"compozy__vault_list":                             nativeEntry("Reading", " ", false, "🔐", "auto"),
 	"compozy__window_activate":                        nativeEntry("Activating", " ", false, "🪟", "auto"),
 	"compozy__window_close":                           nativeEntry("Closing", " ", false, "🪟", "auto"),

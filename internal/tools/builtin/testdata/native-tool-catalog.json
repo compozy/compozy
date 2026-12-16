@@ -4272,6 +4272,36 @@
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
+    "tool_id": "compozy__ui",
+    "native_name": "ui",
+    "toolsets": [
+      "compozy__ui"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "e570f71f8fd53fd07a893850dca069a1837a7688bd0bf171a37e0d635dc403bb",
+    "output_schema_digest": "4d82465d0a67052efad5c92f9b9cf637472ccfaa4742c04d38713da3a9c5d781",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__ui_catalog",
+    "native_name": "ui_catalog",
+    "toolsets": [
+      "compozy__ui"
+    ],
+    "risk": "read",
+    "read_only": true,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
+    "output_schema_digest": "82ef96cebaf5fbe16269fd18b0240d78f5b9b90a4155a17eb797115b09148ecf",
+    "result_contract": "single",
+    "single_result_reason": "content"
+  },
+  {
     "tool_id": "compozy__vault_list",
     "native_name": "vault_list",
     "toolsets": [

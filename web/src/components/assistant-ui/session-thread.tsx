@@ -24,6 +24,7 @@ import { SessionTurnOutcomesProvider } from "@/systems/session/lib/session-turn-
 import { threadScrollLogic } from "./hooks/thread-scroll-store";
 import { SessionSubagentBanner } from "./session-subagent-banner";
 import { SessionSubagentsProvider } from "@/systems/session/contexts/session-subagents-provider";
+import { SessionSurfaceScopeProvider } from "./a2ui/surface-scope";
 import {
   SubagentNavigationContext,
   SubagentOriginContext,
@@ -318,7 +319,9 @@ export function SessionThread({
     <SubagentNavigationContext value={subagentNavigation}>
       <SubagentOriginContext value={subagentOrigin}>
         <SessionSubagentsProvider workspaceId={workspaceId ?? ""} sessionId={sessionId}>
-          {content}
+          <SessionSurfaceScopeProvider sessionId={sessionId} workspaceId={workspaceId}>
+            {content}
+          </SessionSurfaceScopeProvider>
         </SessionSubagentsProvider>
       </SubagentOriginContext>
     </SubagentNavigationContext>

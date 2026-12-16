@@ -39,6 +39,7 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     [...detail(ws, id), "transcript-search"] as const;
   const fileSearchRoot = (ws: string, id: string) => [...detail(ws, id), "files"] as const;
   const subagents = (ws: string, id: string) => [...detail(ws, id), "subagents"] as const;
+  const surfaces = (ws: string, id: string) => [...detail(ws, id), "surfaces"] as const;
   const sides = (ws: string, id: string) => [...detail(ws, id), "sides"] as const;
   const processes = (ws: string, id: string) => [...detail(ws, id), "processes"] as const;
   const linkCandidatesRoot = (ws: string, id: string) =>
@@ -142,6 +143,7 @@ export function sessionKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...detail(ws, id), "subagent-roster-poll"] as const,
     /** A parent's direct subagents, every page of the list route (S10, chip preview). */
     subagents,
+    surfaces,
     /** Short pages of the same list for a session row's subagent branch; parent invalidation reaches it. */
     subagentBranch: (ws: string, id: string) => [...subagents(ws, id), "branch"] as const,
     /** A session's side chats; `session_side_changed` for this parent rereads every variant. */

@@ -17,6 +17,9 @@ func (m *Manager) resumeCommittedConversationRewind(
 	sessionID string,
 	stored store.ConversationRewindResult,
 ) (ConversationRewindResult, error) {
+	// The rewind archived the active suffix: cached surface revisions and
+	// sequence no longer describe the live conversation.
+	m.invalidateSurfaceCache(sessionID)
 	resumed, active := m.Get(sessionID)
 	if !active || resumed.Info().State != StateActive {
 		meta, err := m.readMetaWithContext(ctx, sessionID)

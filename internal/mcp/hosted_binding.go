@@ -246,8 +246,12 @@ func (s *HostedService) callRecord(
 		Input:         input,
 	}
 	var turnID string
-	if s.componentRenderer != nil && s.activeTurnID != nil && strings.HasPrefix(toolID.String(), "ext__") {
+	if s.activeTurnID != nil && (toolID == tools.ToolIDUI ||
+		(s.componentRenderer != nil && strings.HasPrefix(toolID.String(), "ext__"))) {
 		turnID = s.activeTurnID(ctx, record.sessionID, record.runID, record.generation)
+	}
+	if toolID == tools.ToolIDUI {
+		call.TurnID = turnID
 	}
 	var (
 		result        tools.ToolResult

@@ -136,6 +136,9 @@ func (s *SessionDB) executeWrite(req sessionWriteRequest) sessionWriteResult {
 	case sessionWriteEventBatch:
 		events, err := s.writeEventBatch(req.ctx, req.events)
 		return sessionWriteResult{events: events, err: err}
+	case sessionWriteEventBatchIfAbsent:
+		events, inserted, err := s.writeEventsIfAbsent(req.ctx, req.events)
+		return sessionWriteResult{events: events, inserted: inserted, err: err}
 	case sessionWriteComponentClaim:
 		record, event, err := s.writeComponentClaim(req.ctx, *req.component)
 		return sessionWriteResult{component: record, event: event, err: err}
@@ -172,7 +175,7 @@ func sessionWriteCheckpointWeight(kind sessionWriteKind, eventCount int) int {
 	switch kind {
 	case sessionWriteEvent, sessionWriteEventIfAbsent:
 		return 1
-	case sessionWriteEventBatch:
+	case sessionWriteEventBatch, sessionWriteEventBatchIfAbsent:
 		return eventCount
 	case sessionWriteUsage,
 		sessionWriteComponentClaim,

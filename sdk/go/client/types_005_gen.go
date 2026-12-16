@@ -216,6 +216,11 @@ type ClarifyItemAnswerRequest struct {
 	Text        string `json:"text,omitempty"`
 }
 
+// ClearSurfaceRequest is a daemon API value.
+type ClearSurfaceRequest struct {
+	ExpectedRevision int `json:"expected_revision"`
+}
+
 // ClientID is a daemon API value.
 type ClientID string
 

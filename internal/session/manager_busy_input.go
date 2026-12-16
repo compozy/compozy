@@ -38,6 +38,11 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 		return SendPromptResult{}, err
 	}
 	defer releaseMove()
+	releaseSurface, err := m.prepareSurfaceAction(ctx, id, opts)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	defer releaseSurface()
 	if len(opts.RefuseIfStoppedBy) != 0 {
 		ctx = context.WithValue(ctx, promptStopActorsKey{}, opts.RefuseIfStoppedBy)
 	}
@@ -53,6 +58,11 @@ func (m *Manager) SendPrompt(ctx context.Context, id string, opts SendPromptOpts
 	}
 	if commandResult != nil {
 		return *commandResult, nil
+	}
+	if opts.SurfaceAction != nil && !preparation.request.hasPromptAdmissionIdentity() {
+		if err := m.validateSurfaceAdmission(ctx, id, opts.SurfaceAction); err != nil {
+			return SendPromptResult{}, err
+		}
 	}
 	if result, handled, err := m.submitTargetedPrompt(ctx, preparation, opts); handled {
 		return result, err
@@ -178,18 +188,15 @@ func (m *Manager) prepareSendPrompt(
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	if opts.SurfaceAction != nil && mode != BusyInputModeQueue {
+		return sendPromptPreparation{}, nil, errors.New("session: surface actions require queue mode")
+	}
 	req, err := m.parseSendPromptRequest(ctx, id, opts)
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
-	if opts.ForceAgentCommand {
-		if !opts.AllowCommands {
-			return sendPromptPreparation{}, nil, errors.New(
-				"session: a forced agent command requires command ingress",
-			)
-		}
-		req.delivery = PromptDeliveryAgentCommand
-		req.forceAgentCommand = true
+	if err := prepareForcedAgentCommand(&req, opts); err != nil {
+		return sendPromptPreparation{}, nil, err
 	}
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
@@ -200,6 +207,7 @@ func (m *Manager) prepareSendPrompt(
 	}
 	req.messageID = strings.TrimSpace(opts.MessageID)
 	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
+	req.surfaceAction = opts.SurfaceAction
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
 	req.runtime = cloneRuntimeSelection(opts.Runtime)
 	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == "" || req.meta.Origin.IsComponent()
@@ -211,9 +219,7 @@ func (m *Manager) prepareSendPrompt(
 	req.humanSpawnOrigin = opts.humanSpawnOrigin
 	req.humanIngress = humanPromptCaller(opts.Caller)
 	req.appIngress = opts.Caller.AppIngress
-	if !opts.ForceAgentCommand {
-		m.prepareMentions(ctx, &req)
-	}
+	preparePromptMentions(ctx, m, &req, opts)
 	if err := req.validatePromptAdmissionIdentity(); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
@@ -407,58 +413,4 @@ func (m *Manager) interruptAndSubmitPrompt(
 		QueueGeneration:       entry.SessionGeneration,
 		CanceledQueuedEntries: canceled,
 	}, nil
-}
-
-func validateCommandIngress(allowCommands bool, caller PromptCaller) error {
-	if !allowCommands {
-		return nil
-	}
-	if err := caller.Validate(); err != nil {
-		return fmt.Errorf("session: authorize slash commands: %w", err)
-	}
-	if !strings.EqualFold(strings.TrimSpace(caller.Kind), "human") {
-		return errors.New("session: slash commands require human operator ingress")
-	}
-	return nil
-}
-
-// agentBusyInputMode keeps another session from canceling the target's active turn.
-func agentBusyInputMode(mode BusyInputMode) BusyInputMode {
-	if mode == BusyInputModeInterrupt {
-		return BusyInputModeSteer
-	}
-	return mode
-}
-
-func (m *Manager) normalizeBusyInputMode(mode BusyInputMode) (BusyInputMode, error) {
-	value := strings.TrimSpace(string(mode))
-	if value == "" {
-		value = m.busyInputDefaultMode()
-	}
-	switch BusyInputMode(value) {
-	case BusyInputModeQueue, BusyInputModeInterrupt, BusyInputModeSteer:
-		return BusyInputMode(value), nil
-	default:
-		return "", fmt.Errorf("session: invalid busy input mode %q", value)
-	}
-}
-
-func (m *Manager) currentInputGeneration(ctx context.Context, sessionID string) (int64, error) {
-	if m.inputQueue == nil {
-		return 0, nil
-	}
-	return m.inputQueue.CurrentGeneration(ctx, sessionID)
-}
-
-func queueEntryEvidence(entryID string, generation int64, status string, mode string, position int) map[string]any {
-	evidence := map[string]any{
-		promptEvidenceQueueEntryIDKey:    entryID,
-		promptEvidenceQueueGenerationKey: generation,
-		"queue_status":                   status,
-		"mode":                           mode,
-	}
-	if position > 0 {
-		evidence["queue_position"] = position
-	}
-	return evidence
 }

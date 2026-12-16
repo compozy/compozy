@@ -21,6 +21,13 @@ import {
   forkedSessionFixture,
 } from "../../mocks/derive-fixtures";
 
+// The inspector surfaces section reads its own inventory. These tests own the
+// context/subagent sections, so keep that background read out of fetch counts.
+vi.mock("../../adapters/session-surface-api", () => ({
+  fetchSessionSurfaces: vi.fn(async () => []),
+  clearSessionSurface: vi.fn(),
+}));
+
 beforeEach(() => {
   vi.spyOn(toast, "error").mockReturnValue("toast");
   vi.spyOn(toast, "success").mockReturnValue("toast");

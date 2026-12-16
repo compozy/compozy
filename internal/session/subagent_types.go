@@ -259,6 +259,8 @@ type SubagentService interface {
 	SetArchived(ctx context.Context, actor SubagentActor, workspaceID, id string, archived bool) (Subagent, error)
 	Rename(ctx context.Context, actor SubagentActor, workspaceID, id, title string) (Subagent, error)
 	Get(ctx context.Context, workspaceID, id string) (Subagent, error)
+	// GetByChildSession resolves the delegated subagent that owns a hosted child session.
+	GetByChildSession(ctx context.Context, workspaceID, childSessionID string) (Subagent, error)
 	List(ctx context.Context, q store.SubagentListQuery) (store.SubagentPage, error)
 	Summaries(ctx context.Context, parentIDs []string) (map[string]store.SubagentSummary, error)
 

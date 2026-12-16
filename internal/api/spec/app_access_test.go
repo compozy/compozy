@@ -209,6 +209,10 @@ func TestAppAccessPolicy(t *testing.T) {
 			"waitForSession",
 		},
 		AppAccessDenied: {
+			"listSessionSurfaces",
+			"postSessionSurfaceAction",
+			"clearSessionSurface",
+
 			"getVoiceLocalModel", "downloadVoiceLocalModel", "removeVoiceLocalModel", "readVoiceLocalModelFile",
 			"confirmComputerMove",
 			"dismissComputerMove",

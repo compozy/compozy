@@ -32,6 +32,7 @@ func bootConsumedGlobalPath(clean []string) bool {
 		slices.Equal(clean, mcpStatusProbeTimeoutSegments) ||
 		hasPrefix(mcpStdioConfigSegments) ||
 		hasPrefix(sessionAuthRecoverySegments) ||
+		hasPrefix(sessionSurfaceConfigSegments) ||
 		hasPrefix(otelConfigSegments)
 }
 

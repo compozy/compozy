@@ -154,6 +154,9 @@ type sessionResumeRun struct {
 
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
+	surfacesMu                    sync.Mutex
+	surfaces                      map[string]*surfaceSessionState
+	surfacesHighWater             int64
 	childWakePending              sync.Map
 	checkInToolsDisabled          bool
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
@@ -348,6 +351,7 @@ type Manager struct {
 	busyInputMu                  sync.RWMutex
 	messaging                    compozyconfig.SessionMessagingConfig
 	deriveConfig                 compozyconfig.SessionDeriveConfig
+	surfaceConfig                compozyconfig.SessionSurfaceConfig
 	sessionHealthStaleAfter      time.Duration
 	lifecycleCtx                 context.Context
 	now                          func() time.Time
