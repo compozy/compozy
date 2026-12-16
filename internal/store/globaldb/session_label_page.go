@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/listcursor"
@@ -124,11 +123,11 @@ func (f *labelFilter) matchingRows(
 	}
 	args = append(args, folderArgs...)
 	order := labelRankOrder(q.Sort, q.Labels.View)
-	boundary, boundaryArgs, err := order.boundary(q.After)
+	window, windowArgs, err := order.window(q.After)
 	if err != nil {
 		return nil, err
 	}
-	args = append(args, boundaryArgs...)
+	args = append(args, windowArgs...)
 	args = append(args, q.Limit)
 	membership := "hits JOIN membership ON mid=member"
 	if f.projectRows {
@@ -159,19 +158,13 @@ func (f *labelFilter) matchingRows(
  COALESCE(sec,updated_at) AS secondary_at,COALESCE(live_band,disk_band) AS band,
  COALESCE(live_title,disk_title) AS title,folder_rank,manual_rank FROM units
  LEFT JOIN keys ON id=sort_id LEFT JOIN live ON lid=sort_id),
- numbered AS MATERIALIZED (
- SELECT *,dense_rank() OVER(ORDER BY ` + strings.Join(order, ",") + `) AS ordinal,
- json_array(` + order.tuple() + `) AS anchor FROM ranked
- )` + labelPageCut(boundary, cycle)
+` + window + labelPageCut(cycle)
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
 	return tx.QueryContext(ctx, statement, slices.Concat(bindings, []any{string(live)}, args)...)
 }
 
-// If the previous unit moved behind its saved key, skip it without consuming another page slot.
-func labelPageCut(boundary, cycle string) string {
-	return `, boundary AS (
- ` + boundary + `
- ), counts AS (
+func labelPageCut(cycle string) string {
+	return `, counts AS (
  SELECT COALESCE(MAX(ordinal),0) AS total,
  COUNT(DISTINCT unit) FILTER (WHERE signal='running') AS working,
  COUNT(DISTINCT unit) FILTER (WHERE signal IN
@@ -183,13 +176,13 @@ func labelPageCut(boundary, cycle string) string {
  SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,
  row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,
  primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
- FROM numbered,boundary WHERE ordinal>start AND ordinal<>seen
- AND ordinal-(seen>start AND ordinal>seen)<=start+?
+ FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
  )
- SELECT '', '', '', '', '', 0, previous,start+(seen>start),total,working,needs,
+ SELECT '', '', '', '', '', 0, previous,start,total,working,needs,displaced,
  ` + labelBucketSummary + `,` + cycle + ` AS cyclic,0 AS member_order
  FROM boundary,counts
- UNION ALL SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,0,0,0,'',0,member_order FROM selected
+ UNION ALL
+ SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,0,0,0,'','',0,member_order FROM selected
  ORDER BY member_order`
 }
 
@@ -258,8 +251,9 @@ func (f *labelFilter) cut(
 	}
 	var anchor *store.SessionCatalogPosition
 	var cursorUnit int
+	var displaced string
 	for rows.Next() {
-		var id, root, unit, stamp, primary, tuple, buckets string
+		var id, root, unit, stamp, primary, tuple, pending, buckets string
 		var pin, ordinal, total, working, needs, memberOrder int
 		var cyclic bool
 		if err = rows.Scan(
@@ -274,6 +268,7 @@ func (f *labelFilter) cut(
 			&total,
 			&working,
 			&needs,
+			&pending,
 			&buckets,
 			&cyclic,
 			&memberOrder,
@@ -284,7 +279,8 @@ func (f *labelFilter) cut(
 			if cyclic {
 				return nil, errLabelCycle
 			}
-			if q.After != nil && (tuple == "" || q.After.LabelAnchor != labelTupleDigest(tuple)) {
+			if q.After != nil &&
+				(tuple == "" || q.After.LabelAnchor != labelTupleDigest(tuple, q.After.LabelDisplaced)) {
 				return nil, listcursor.ErrInvalid
 			}
 			page.Total, page.Working, page.NeedsYou = total, working, needs
@@ -292,6 +288,7 @@ func (f *labelFilter) cut(
 			if err != nil {
 				return nil, err
 			}
+			displaced = pending
 			cursorUnit = ordinal + q.Limit
 			continue
 		}
@@ -319,9 +316,25 @@ func (f *labelFilter) cut(
 		return nil, err
 	}
 	if page.Total > cursorUnit {
-		p.Next = anchor
+		p.Next, err = nextLabelAnchor(anchor, displaced)
 	}
-	return ids, nil
+	return ids, err
+}
+
+func nextLabelAnchor(anchor *store.SessionCatalogPosition, displaced string) (*store.SessionCatalogPosition, error) {
+	if displaced != "[]" {
+		if err := json.Unmarshal([]byte(displaced), &anchor.LabelDisplaced); err != nil {
+			return nil, err
+		}
+	}
+	// Reserve space for the tuple, label key and envelope. The session encoder
+	// also checks the exact wire size because IDs and sort values can vary.
+	const maxDisplacedUnits = 64
+	if len(anchor.LabelDisplaced) > maxDisplacedUnits {
+		return nil, store.LabelFailure("stale", nil)
+	}
+	anchor.LabelAnchor = labelTupleDigest(anchor.LabelTuple, anchor.LabelDisplaced)
+	return anchor, nil
 }
 
 func (f *labelFilter) pageAnchor(
@@ -333,7 +346,7 @@ func (f *labelFilter) pageAnchor(
 	}
 	anchor := &store.SessionCatalogPosition{
 		ID: unit, CreatedAt: created, PrimaryAt: created, SecondaryAt: created,
-		LabelVersion: f.catalog.version(), LabelAnchor: labelTupleDigest(tuple), LabelTuple: tuple,
+		LabelVersion: f.catalog.version(), LabelTuple: tuple,
 	}
 	switch sort {
 	case "last_activity":
@@ -350,7 +363,12 @@ func (f *labelFilter) pageAnchor(
 	return anchor, nil
 }
 
-func labelTupleDigest(tuple string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(tuple))) }
+func labelTupleDigest(tuple string, displaced []string) string {
+	if len(displaced) != 0 {
+		tuple += fmt.Sprintf("%q", displaced)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(tuple)))
+}
 
 func (f *labelFilter) hydrateLabelPage(
 	ctx context.Context,

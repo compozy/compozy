@@ -31133,6 +31133,10 @@ export type ListSessionsErrors = {
    */
   400: ErrorPayload;
   /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
    * Workspace not found
    */
   404: ErrorPayload;
@@ -31514,6 +31518,10 @@ export type ListSessionFacetsErrors = {
    * Invalid catalog scope or filters
    */
   400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
   /**
    * Workspace not found
    */
@@ -42296,6 +42304,10 @@ export type ListWorkspaceSessionsErrors = {
    * Invalid session list query or cursor
    */
   400: ErrorPayload;
+  /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
   /**
    * Workspace not found
    */

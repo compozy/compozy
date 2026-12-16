@@ -51,26 +51,43 @@ func (order labelOrder) tuple() string {
 	return strings.ReplaceAll(strings.Join(order, ","), " DESC", "")
 }
 
-func (order labelOrder) boundary(after *store.SessionCatalogPosition) (string, []any, error) {
+func (order labelOrder) window(after *store.SessionCatalogPosition) (string, []any, error) {
+	number := func(source, prefix, boundary string) string {
+		return `numbered AS MATERIALIZED (
+ SELECT *,dense_rank() OVER(ORDER BY ` + prefix + strings.Join(order, ",") + `) AS ordinal,
+ json_array(` + order.tuple() + `) AS anchor FROM ` + source + `
+ ), boundary AS (` + boundary + `)`
+	}
 	if after == nil {
-		return "SELECT 0 AS start, 0 AS seen, '' AS previous", nil, nil
+		return number("ranked", "", "SELECT 0 AS start, '[]' AS displaced, '' AS previous"), nil, nil
 	}
 	if after.LabelTuple == "" {
 		// Digest-only cursors can still resume from an unchanged unit.
-		return `SELECT COALESCE(MAX(ordinal),0) AS start, 0 AS seen,
- COALESCE(MAX(anchor),'') AS previous FROM numbered WHERE unit=?`, []any{after.ID}, nil
+		if len(after.LabelDisplaced) != 0 {
+			return "", nil, listcursor.ErrInvalid
+		}
+		return number("ranked", "", `SELECT COALESCE(MAX(ordinal),0) AS start, '[]' AS displaced,
+ COALESCE(MAX(anchor),'') AS previous FROM numbered WHERE unit=?`), []any{after.ID}, nil
 	}
 	var values []json.RawMessage
 	var id string
-	if labelTupleDigest(after.LabelTuple) != after.LabelAnchor ||
+	if labelTupleDigest(after.LabelTuple, after.LabelDisplaced) != after.LabelAnchor ||
 		json.Unmarshal([]byte(after.LabelTuple), &values) != nil || len(values) != len(order) ||
 		json.Unmarshal(values[len(values)-1], &id) != nil || id != after.ID {
 		return "", nil, listcursor.ErrInvalid
 	}
-	// Seek from the saved key even if activity or a label edit has moved the unit.
-	return `SELECT COALESCE(MAX(ordinal) FILTER (WHERE ` + order.through() + `),0) AS start,
- COALESCE(MAX(ordinal) FILTER (WHERE unit=?),0) AS seen, ? AS previous
- FROM numbered CROSS JOIN (SELECT ? AS saved)`, []any{after.ID, after.LabelTuple, after.LabelTuple}, nil
+	// Carry previously displaced units along with the latest page boundary.
+	excluded, err := json.Marshal(append(slices.Clone(after.LabelDisplaced), after.ID))
+	if err != nil {
+		return "", nil, err
+	}
+	// Move issued units into the consumed prefix without changing the saved sort tuple.
+	// Keep only those still beyond that tuple for the next continuation.
+	source := `(SELECT ranked.*,unit IN (SELECT value FROM json_each(?)) AS issued,
+ ` + order.through() + ` AS passed FROM ranked CROSS JOIN (SELECT ? AS saved))`
+	boundary := `SELECT COALESCE(MAX(ordinal) FILTER (WHERE passed OR issued),0) AS start,
+ json_group_array(DISTINCT unit) FILTER (WHERE issued AND NOT passed) AS displaced, ? AS previous FROM numbered`
+	return number(source, "issued DESC,", boundary), []any{string(excluded), after.LabelTuple, after.LabelTuple}, nil
 }
 
 func (order labelOrder) through() string {

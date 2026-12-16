@@ -4137,6 +4137,43 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 func TestUDSTransportSessionLabels(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
+	t.Run("Should deny labeled lists and facets without the session list grant", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath: writeTransportNavigationFixture(t), FixtureAgent: "navigation-runner",
+			AgentName: "catalog-reader", Tools: []string{"compozy__session_label_catalog"},
+		}}})
+		caller, err := h.CreateSession(t.Context(), compozycontract.CreateSessionRequest{
+			AgentName: "catalog-reader", WorkspacePath: h.WorkspaceRoot,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		headers := map[string]string{
+			agentidentity.HeaderSessionID: caller.ID,
+			agentidentity.HeaderAgent:     caller.AgentName,
+		}
+		for _, route := range []struct {
+			client *http.Client
+			url    func(string) string
+		}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+			for _, path := range []string{
+				"/api/sessions?all_workspaces=true&unlabeled=true",
+				"/api/workspaces/" + url.PathEscape(h.WorkspaceID) + "/sessions?unlabeled=true",
+				"/api/sessions/facets?all_workspaces=true&unlabeled=true",
+			} {
+				resp := mustUnixRequest(t, route.client, http.MethodGet, route.url(path), nil, headers)
+				var refusal compozycontract.ErrorPayload
+				err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&refusal)
+				if closeErr := resp.Body.Close(); closeErr != nil {
+					t.Fatal(closeErr)
+				}
+				if err != nil || resp.StatusCode != http.StatusForbidden || refusal.Code != "session_label_forbidden" {
+					t.Fatalf("%s: status %d, code %q, err %v", route.url(path), resp.StatusCode, refusal.Code, err)
+				}
+			}
+		}
+	})
 	t.Run("Should continue ordinary and projected pages over UDS after pinning the HTTP boundary", func(t *testing.T) {
 		t.Parallel()
 		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
@@ -4158,6 +4195,7 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 			}
 			ids = append(ids, v.ID)
 		}
+		assertDisplacedLabelThread(t, h, ids)
 		base := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID) + "&sort=created&limit=2&pinned=exclude"
 		var paths []string
 		for _, path := range []string{base, base + "&include_labels=true"} {
@@ -4721,6 +4759,75 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 			}
 		}
 	})
+}
+
+func assertDisplacedLabelThread(t *testing.T, h *e2etest.RuntimeHarness, ids []string) {
+	t.Helper()
+	ctx := t.Context()
+	revision := "c0"
+	edit := func(change store.SessionLabelEdit) store.SessionLabelResult {
+		t.Helper()
+		change.ExpectedRevision = revision
+		var result store.SessionLabelResult
+		if err := h.HTTPJSON(ctx, http.MethodPost, "/api/session-labels/edits", change, &result); err != nil {
+			t.Fatal(err)
+		}
+		revision = result.Revision
+		return result
+	}
+	group := edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+	urgent := edit(store.SessionLabelEdit{Op: "create_label", GroupID: &group.ID, Name: new("Urgent")}).Label
+	high := edit(store.SessionLabelEdit{Op: "create_label", GroupID: &group.ID, Name: new("High")}).Label
+	for i, id := range ids {
+		value := high.ID
+		if i == 0 {
+			value = urgent.ID
+		}
+		change := store.RootLabelChange{ExpectedRevision: "r0", CatalogRevision: revision, Add: []string{value}}
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodPatch,
+			transportHarnessSessionPath(t, h, id, "/labels"),
+			change,
+			nil,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID) +
+		"&label_view=threads&sort=label&label_sort_group=" + url.QueryEscape(group.ID) + "&limit=1"
+	path := base
+	for i, want := range []string{ids[0], ids[2], ids[1]} {
+		var httpPage, udsPage compozycontract.SessionCatalogResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &httpPage); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.UDSJSON(ctx, http.MethodGet, path, nil, &udsPage); err != nil {
+			t.Fatal(err)
+		}
+		for _, page := range []*compozycontract.SessionCatalogResponse{&httpPage, &udsPage} {
+			if len(page.Sessions) != 1 || page.Sessions[0].ID != want || page.Page.Total == nil ||
+				*page.Page.Total != 3 || page.Page.HasMore != (i < 2) || (page.Page.NextCursor != "") != (i < 2) {
+				t.Fatalf("page %d: want only %s, total 3, more=%v, got %+v", i, want, i < 2, page.Page)
+			}
+		}
+		if httpPage.Page.NextCursor != udsPage.Page.NextCursor {
+			t.Fatalf("page %d: HTTP and UDS disagree on the label cursor", i)
+		}
+		if i == 0 {
+			change := store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: revision, ClearGroup: group.ID}
+			if err := h.UDSJSON(
+				ctx,
+				http.MethodPatch,
+				transportHarnessSessionPath(t, h, want, "/labels"),
+				change,
+				nil,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		path = base + "&cursor=" + url.QueryEscape(httpPage.Page.NextCursor)
+	}
 }
 
 func assertLabelTransportOwner(t *testing.T, h *e2etest.RuntimeHarness, child, root string, headers map[string]string) {

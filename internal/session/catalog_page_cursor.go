@@ -58,6 +58,10 @@ func encodeSessionListCursor(fingerprint string, position store.SessionCatalogPo
 	if err != nil {
 		return "", fmt.Errorf("session: encode list cursor: %w", err)
 	}
+	// A burst of rank changes must never produce a cursor our decoder would reject.
+	if len(position.LabelDisplaced) != 0 && len(encoded) > listcursor.DefaultMaxEncodedSize {
+		return "", store.LabelFailure("stale", nil)
+	}
 	return encoded, nil
 }
 

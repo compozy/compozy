@@ -29,6 +29,7 @@ import {
 } from "../lib/session-board-label-retry";
 import {
   buildTogetherColumnSlots,
+  resolveBoardLabelSortContext,
   type TogetherColumnSlot,
 } from "../lib/session-board-multi-specs";
 import {
@@ -213,6 +214,8 @@ function buildTogetherColumnView(input: {
       }),
       sortGroup: labelView.sortGroup,
       facets: labelSources.facets,
+      sortFacet: resolveBoardLabelSortContext(answered, localLens, labelView, labelSources)
+        .sortFacet,
       boardSort: sort,
     });
     sessions = merged.sessions;

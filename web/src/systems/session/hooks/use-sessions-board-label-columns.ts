@@ -6,6 +6,7 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import {
+  clearInvalidatedBoardOwnerUi,
   runDirectBoardLabelMove,
   useBoardLabelDeniedPanes,
   useBoardLabelUiEffects,
@@ -18,8 +19,10 @@ import {
   type SessionBoardLabelColumnIdentity,
 } from "../lib/session-board-label-columns";
 import {
+  isBoardOwnerSourceAccessible,
   isRemoteCreateOwnerAccessible,
   planBoardLabelDropForCard,
+  resolveBoardCardOwnerProfile,
   resolveBoardLabelActiveSources,
   resolveBoardLabelFacet,
   resolveBoardLabelOwnerKey,
@@ -38,6 +41,7 @@ import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sourceCatalogKey } from "../lib/session-labels-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
+import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../types";
 
 export type { RemoteCreatePendingState };
@@ -108,16 +112,14 @@ export function useSessionsBoardLabelColumns({
     });
   };
   const { deniedSourcesByColumn, reportPaneDeniedSources } = useBoardLabelDeniedPanes(ownerKey);
-  const draggingSourceRef = useRef<{ cardId: string; columnKey: string } | null>(null);
   const setDraggingCard = (
     draggingCard: SessionPayload | null,
     sourceColumn?: SessionBoardLabelColumnIdentity | null
   ) => {
-    draggingSourceRef.current =
-      draggingCard && sourceColumn
-        ? { cardId: draggingCard.id, columnKey: sourceColumn.key }
-        : null;
-    updateUi({ draggingCard });
+    updateUi({
+      draggingCard,
+      draggingSourceColumnKey: draggingCard && sourceColumn ? sourceColumn.key : null,
+    });
   };
   const setHoverColumnKey = (next: string | null | ((prev: string | null) => string | null)) =>
     updateUi(prev => ({
@@ -173,9 +175,10 @@ export function useSessionsBoardLabelColumns({
     bandComputerId,
     ui,
     clearDragging: () => {
-      draggingSourceRef.current = null;
       setRawUi(prev =>
-        prev.ownerKey === ownerKey ? { ...prev, draggingCard: null, hoverColumnKey: null } : prev
+        prev.ownerKey === ownerKey
+          ? { ...prev, draggingCard: null, draggingSourceColumnKey: null, hoverColumnKey: null }
+          : prev
       );
     },
   });
@@ -214,23 +217,51 @@ export function useSessionsBoardLabelColumns({
     headFailedSources,
     headDeniedSources,
   } = evaluateBoardLabelHeadQueries(headSpecs, headQueries);
+  const columns =
+    groupRef && facet
+      ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets, missingAxisTotals })
+      : [];
+  const ownerAccessContext = {
+    scope,
+    matchedWorkspaceIdsByComputer,
+    labelSources,
+    activeSources,
+    headStatusBySource,
+    deniedSourcesByColumn,
+    offline,
+    canOperate,
+  };
+  const isCardSourceAccessible = (card: SessionPayload, sourceColumnKey?: string) => {
+    const cardComputer = sessionComputerOf(card, normalizedComputer);
+    const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
+    if (!cardProfile) return false;
+    const resolvedSourceKey =
+      sourceColumnKey ??
+      resolveBoardSourceColumnKey({
+        card,
+        cardComputer,
+        fallbackProfileId: cardProfile,
+        facet,
+        columns,
+      });
+    return isBoardOwnerSourceAccessible({
+      ...ownerAccessContext,
+      computerId: cardComputer,
+      profileId: cardProfile,
+      workspaceId: card.workspace_id ?? "",
+      sourceColumnKey: resolvedSourceKey,
+    });
+  };
   const canConfirmRemoteCreate = (
     plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>,
     workspaceId: string,
     sourceColumnKey?: string
   ) =>
     isRemoteCreateOwnerAccessible({
+      ...ownerAccessContext,
       plan,
       workspaceId,
       sourceColumnKey,
-      scope,
-      matchedWorkspaceIdsByComputer,
-      labelSources,
-      activeSources,
-      headStatusBySource,
-      deniedSourcesByColumn,
-      offline,
-      canOperate,
     });
   const latestAccessRef = useRef(canConfirmRemoteCreate);
   useLayoutEffect(() => {
@@ -254,24 +285,24 @@ export function useSessionsBoardLabelColumns({
     )
       ? ui.remoteCreate
       : null;
-  // Permanently clear an invalidated confirmation and its pending card state so reconnect or
-  // re-grant cannot resurrect the dialog or leave busy state stuck.
-  if (ui.remoteCreate !== null && activeRemoteCreate === null) {
-    const invalidatedCardId = ui.remoteCreate.card.id;
+  const activeDraggingCard =
+    ui.draggingCard &&
+    isCardSourceAccessible(ui.draggingCard, ui.draggingSourceColumnKey ?? undefined)
+      ? ui.draggingCard
+      : null;
+  // Permanently clear an invalidated confirmation, drag, and pending card state so reconnect or
+  // re-grant cannot resurrect the dialog, active drag, or stuck busy state.
+  if (
+    (ui.remoteCreate !== null && activeRemoteCreate === null) ||
+    (ui.draggingCard !== null && activeDraggingCard === null)
+  ) {
+    const clearRemote = ui.remoteCreate !== null && activeRemoteCreate === null;
+    const clearDrag = ui.draggingCard !== null && activeDraggingCard === null;
+    const invalidatedCardId = clearRemote ? ui.remoteCreate?.card.id : undefined;
     setRawUi(prev =>
-      prev.ownerKey === ownerKey && prev.remoteCreate !== null
-        ? {
-            ...prev,
-            remoteCreate: null,
-            pendingCardId: prev.pendingCardId === invalidatedCardId ? null : prev.pendingCardId,
-          }
-        : prev
+      clearInvalidatedBoardOwnerUi(prev, ownerKey, clearRemote, clearDrag, invalidatedCardId)
     );
   }
-  const columns =
-    groupRef && facet
-      ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets, missingAxisTotals })
-      : [];
 
   const sourceStatus = boardSourceStatusSummary(
     labelSources.sources,
@@ -334,11 +365,9 @@ export function useSessionsBoardLabelColumns({
       setBoardNotice({ tone: "error", text: plan.reason });
       return;
     }
+    const draggedSourceKey =
+      ui.draggingCard?.id === card.id ? (ui.draggingSourceColumnKey ?? undefined) : undefined;
     if (plan.kind === "remote_create") {
-      const draggedSourceKey =
-        draggingSourceRef.current?.cardId === card.id
-          ? draggingSourceRef.current.columnKey
-          : undefined;
       const sourceColumnKey =
         sourceColumn?.key ??
         draggedSourceKey ??
@@ -358,6 +387,7 @@ export function useSessionsBoardLabelColumns({
       });
       return;
     }
+    const sourceColumnKey = sourceColumn?.key ?? draggedSourceKey;
     const capturedEpoch = ownerEpochRef.current;
     await runDirectBoardLabelMove({
       card,
@@ -365,7 +395,7 @@ export function useSessionsBoardLabelColumns({
       targetColumn,
       normalizedComputer,
       activeSources,
-      labelSources,
+      isSourceAccessible: isCardSourceAccessible(card, sourceColumnKey),
       facet,
       columns,
       mutations,
@@ -441,9 +471,9 @@ export function useSessionsBoardLabelColumns({
     headDeniedSources,
     sourceStatus,
     retryFailedSources,
-    draggingCard: ui.draggingCard,
+    draggingCard: activeDraggingCard,
     setDraggingCard,
-    hoverColumnKey: ui.hoverColumnKey,
+    hoverColumnKey: activeDraggingCard ? ui.hoverColumnKey : null,
     setHoverColumnKey,
     pendingCardId: ui.pendingCardId,
     boardNotice: ui.boardNotice,

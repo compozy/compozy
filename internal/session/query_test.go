@@ -8048,6 +8048,21 @@ func TestCatalogSortProjection(t *testing.T) {
 
 func TestSessionLabelThreads(t *testing.T) {
 	t.Parallel()
+	t.Run("Should signal stale labels before issuing an oversized continuation", func(t *testing.T) {
+		t.Parallel()
+		position := store.SessionCatalogPosition{
+			ID: "root", LabelVersion: "c1", CreatedAt: benchmarkSessionTime,
+			PrimaryAt: benchmarkSessionTime, SecondaryAt: benchmarkSessionTime,
+		}
+		for i := range 160 {
+			position.LabelDisplaced = append(position.LabelDisplaced, fmt.Sprintf("sess-%016x", i))
+		}
+		cursor, err := encodeSessionListCursor("threads", position)
+		failure, ok := errors.AsType[*store.LabelError](err)
+		if !ok || failure.Code != "session_label_stale" || cursor != "" {
+			t.Fatalf("got cursor of length %d and error %v, want only a stale label error", len(cursor), err)
+		}
+	})
 	for _, tc := range []struct {
 		name      string
 		liveChild bool
