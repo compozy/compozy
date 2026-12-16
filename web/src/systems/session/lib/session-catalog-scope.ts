@@ -15,8 +15,9 @@ export function sessionCatalogScopedFilters(
   filters: SessionListFilters,
   lens: ProfileScopeParams
 ): SessionListFilters {
+  const { all_profiles: _allProfiles, profile: _profile, ...base } = filters;
   return {
-    ...filters,
+    ...base,
     ...sessionCatalogBreadthParams(breadthQuery(scope ?? { kind: "all" })),
     ...lens,
   };

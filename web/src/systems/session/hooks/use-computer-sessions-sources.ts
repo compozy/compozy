@@ -122,6 +122,8 @@ export function useComputerSessionsSources(options: {
   enabled?: boolean;
   /** Suppresses the unfiltered `all_profiles` parent denial probe while a label filter is active (`#669`). */
   hasLabelFilter?: boolean;
+  /** Disables the parent denial recovery probe for non-view consumers such as the topbar selector (`#689`). */
+  disableDenialRecoveryProbe?: boolean;
 }): ComputerSessionsSourcesResult {
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
@@ -194,7 +196,7 @@ export function useComputerSessionsSources(options: {
           focusedRepoKey,
           scope,
           basePopulation,
-          enabled,
+          enabled: enabled && !options.disableDenialRecoveryProbe,
           facetsError: remoteFacetsQueries[index]?.error,
           queryClient,
           hasLabelFilter: options.hasLabelFilter,
