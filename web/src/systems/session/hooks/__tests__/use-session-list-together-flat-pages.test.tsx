@@ -2729,4 +2729,389 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     });
     remount503.unmount();
   });
+
+  it("Should drop a divergent cursor tail on page-1 refetch after membership change and rebuild from the new predecessor without losing R2", async () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const localCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "default",
+      revision: "c2",
+      groupId: "lg-prio",
+      labels: [{ id: "ll-high", name: "High", position: 0 }],
+    });
+    const labelSources = makeLabelSources([localCat]);
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-high" }],
+    };
+
+    const rowX = makeSession({
+      id: "r-x",
+      created_at: "2026-12-10T15:00:00.000Z",
+      updated_at: "2026-12-10T15:00:00.000Z",
+      label_root_id: "r-x",
+    });
+    const row1 = makeSession({
+      id: "r-1",
+      created_at: "2026-12-10T14:00:00.000Z",
+      updated_at: "2026-12-10T14:00:00.000Z",
+      label_root_id: "r-1",
+    });
+    const row2 = makeSession({
+      id: "r-2",
+      created_at: "2026-12-10T13:00:00.000Z",
+      updated_at: "2026-12-10T13:00:00.000Z",
+      label_root_id: "r-2",
+    });
+    const row3 = makeSession({
+      id: "r-3",
+      created_at: "2026-12-10T12:00:00.000Z",
+      updated_at: "2026-12-10T12:00:00.000Z",
+      label_root_id: "r-3",
+    });
+    const row4 = makeSession({
+      id: "r-4",
+      created_at: "2026-12-10T11:00:00.000Z",
+      updated_at: "2026-12-10T11:00:00.000Z",
+      label_root_id: "r-4",
+    });
+
+    let membershipAddedX = false;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters): Promise<SessionCatalogPageResponse> => {
+        const cursor = (filters as { cursor?: string } | undefined)?.cursor;
+        if (!membershipAddedX) {
+          if (!cursor) {
+            return makeCatalogPage([row1, row2], {
+              revision: "c2",
+              hasMore: true,
+              nextCursor: "cur-r2",
+              total: 4,
+              unit: "thread",
+            });
+          }
+          if (cursor === "cur-r2") {
+            return makeCatalogPage([row3, row4], {
+              revision: "c2",
+              hasMore: false,
+              total: 4,
+              unit: "thread",
+            });
+          }
+        }
+        // After X gets High (same catalog revision c2!):
+        // Page 1 shifts to [X, R1] with next_cursor="cur-r1".
+        // Stale cursor "cur-r2" STILL returns 200 [R3, R4] (has_more=false), dropping R2 if kept!
+        // Rebuilt predecessor "cur-r1" returns [R2, R3] (next_cursor="cur-r3"), then "cur-r3" returns [R4].
+        if (!cursor) {
+          return makeCatalogPage([rowX, row1], {
+            revision: "c2",
+            hasMore: true,
+            nextCursor: "cur-r1",
+            total: 5,
+            unit: "thread",
+          });
+        }
+        if (cursor === "cur-r2") {
+          return makeCatalogPage([row3, row4], {
+            revision: "c2",
+            hasMore: false,
+            total: 5,
+            unit: "thread",
+          });
+        }
+        if (cursor === "cur-r1") {
+          return makeCatalogPage([row2, row3], {
+            revision: "c2",
+            hasMore: true,
+            nextCursor: "cur-r3",
+            total: 5,
+            unit: "thread",
+          });
+        }
+        if (cursor === "cur-r3") {
+          return makeCatalogPage([row4], {
+            revision: "c2",
+            hasMore: false,
+            total: 5,
+            unit: "thread",
+          });
+        }
+        throw new Error(`unexpected cursor ${cursor}`);
+      }
+    );
+
+    const client = createTestClient();
+    const { result } = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [local],
+          scope: { kind: "all" },
+          view: {
+            sort: "created",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+            labelView,
+            labelSources,
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    // 1. Load both initial pages [r-1, r-2] + [r-3, r-4].
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["r-1", "r-2"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-r2");
+    });
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["r-1", "r-2", "r-3", "r-4"]);
+      expect(result.current.nextToLoad).toBeNull();
+    });
+
+    // 2. X gets High (same revision c2), both pages refetch 200 -> stale cur-r2 tail MUST be
+    //    invalidated and rebuilt from cur-r1 so r-2 is present and hasMore points to cur-r3!
+    membershipAddedX = true;
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["r-x", "r-1", "r-2", "r-3"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-r3");
+    });
+
+    // 3. Advancing cur-r3 reaches all 5 unique roots (count === total === 5).
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual([
+        "r-x",
+        "r-1",
+        "r-2",
+        "r-3",
+        "r-4",
+      ]);
+      expect(result.current.nextToLoad).toBeNull();
+    });
+  });
+
+  it("Should keep a 403-denied label selector blocked across offline cache fallback from another sort and pending reconnect until the first authorized 200", async () => {
+    const localOnline = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const remoteOnline = makeSource({ key: "cmp_peer", name: "Studio", read: "ok" });
+    const remoteOffline = makeSource({ key: "cmp_peer", name: "Studio", read: "offline" });
+
+    const localCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localOnline.name,
+      profileId: "default",
+      revision: "c1",
+      groupId: "lg-prio",
+      labels: [
+        { id: "ll-high", name: "High", position: 0 },
+        { id: "ll-urgent", name: "Urgent", position: 1 },
+      ],
+    });
+    const remoteCat = makePriorityCatalog({
+      computerId: "cmp_peer",
+      computerName: "Studio",
+      profileId: "default",
+      revision: "c7",
+      groupId: "rg-prio",
+      labels: [
+        { id: "rl-high", name: "High", position: 0 },
+        { id: "rl-urgent", name: "Urgent", position: 1 },
+      ],
+    });
+    const labelSources = makeLabelSources([localCat, remoteCat]);
+    const highView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-high" }],
+    };
+    const urgentView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-urgent" }],
+    };
+
+    const localHigh = makeSession({
+      id: "local-high",
+      created_at: "2026-12-10T10:00:00.000Z",
+      updated_at: "2026-12-10T10:00:00.000Z",
+      label_root_id: "local-high",
+    });
+    const remoteHigh1 = makeSession({
+      id: "remote-high-1",
+      computerId: "cmp_peer",
+      profile_name: "default",
+      created_at: "2026-12-10T12:00:00.000Z",
+      updated_at: "2026-12-10T12:00:00.000Z",
+      label_root_id: "remote-high-1",
+      session_labels: [
+        {
+          id: "rl-high",
+          group_id: "rg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const remoteUrgent = makeSession({
+      id: "remote-urgent-ok",
+      computerId: "cmp_peer",
+      profile_name: "default",
+      created_at: "2026-12-10T13:00:00.000Z",
+      updated_at: "2026-12-10T13:00:00.000Z",
+      label_root_id: "remote-urgent-ok",
+      session_labels: [
+        {
+          id: "rl-urgent",
+          group_id: "rg-prio",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          position: 1,
+          archived: false,
+        },
+      ],
+    });
+
+    let remoteHighPage2Denied = true;
+    let deferRemoteReconnect = false;
+    let releaseRemoteReconnect: (() => void) | null = null;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+        if (cid === LOCAL_COMPUTER_ID) {
+          return makeCatalogPage([localHigh], { revision: "c1", unit: "thread" });
+        }
+        if (req.label?.includes("rl-urgent")) {
+          return makeCatalogPage([remoteUrgent], { revision: "c7", unit: "thread" });
+        }
+        if (req.cursor === "cur-rh-2" && remoteHighPage2Denied) {
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        if (deferRemoteReconnect) {
+          await new Promise<void>(resolve => {
+            releaseRemoteReconnect = resolve;
+          });
+        }
+        return makeCatalogPage([remoteHigh1], {
+          revision: "c7",
+          hasMore: req.sort === "last_activity" && !req.cursor,
+          nextCursor: req.sort === "last_activity" && !req.cursor ? "cur-rh-2" : "",
+          unit: "thread",
+        });
+      }
+    );
+
+    const client = createTestClient();
+    const { result, rerender } = renderHook(
+      ({
+        sources,
+        sort,
+        labelView,
+      }: {
+        sources: ComputerSessionsSource[];
+        sort: "created" | "last_activity";
+        labelView: SessionLabelViewState;
+      }) =>
+        useSessionListTogetherFlatPages({
+          sources,
+          scope: { kind: "all" },
+          view: {
+            sort,
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+            labelView,
+            labelSources,
+          },
+        }),
+      {
+        initialProps: {
+          sources: [localOnline, remoteOnline],
+          sort: "created" as "created" | "last_activity",
+          labelView: highView,
+        },
+        wrapper: wrap(client),
+      }
+    );
+
+    // 1. Load High by Created (populates compatible cache for cmp_peer) and verify offline fallback
+    //    is genuinely eligible before any denial occurs.
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-high-1", "local-high"]);
+    });
+    rerender({ sources: [localOnline, remoteOffline], sort: "last_activity", labelView: highView });
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-high-1", "local-high"]);
+    });
+    expect(result.current.denied).toEqual([]);
+
+    // 2. Switch to High by Last activity -> page 2 returns 403!
+    rerender({ sources: [localOnline, remoteOnline], sort: "last_activity", labelView: highView });
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-high-1"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-rh-2");
+    });
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.denied).toHaveLength(1);
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["local-high"]);
+    });
+
+    // 3. Peer goes offline BEFORE any authorized 200 -> MUST NOT resurface remote-high-1 from the
+    //    compatible Created cache! Denial notice stays active, local-high stays intact.
+    rerender({ sources: [localOnline, remoteOffline], sort: "last_activity", labelView: highView });
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-high"]);
+    expect(result.current.denied).toHaveLength(1);
+    // Also check switching back to Created while offline stays blocked for that same selector!
+    rerender({ sources: [localOnline, remoteOffline], sort: "created", labelView: highView });
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-high"]);
+    expect(result.current.denied).toHaveLength(1);
+
+    // Unrelated authorized selector (Urgent) on the same peer is NOT affected online or offline!
+    rerender({ sources: [localOnline, remoteOnline], sort: "created", labelView: urgentView });
+    await waitFor(() => {
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.rows.map(r => r.session.id)).toContain("remote-urgent-ok");
+    });
+    rerender({ sources: [localOnline, remoteOffline], sort: "created", labelView: urgentView });
+    expect(result.current.denied).toEqual([]);
+    expect(result.current.rows.map(r => r.session.id)).toContain("remote-urgent-ok");
+
+    // 4. Return to High (last_activity) -> reconnect pending (deferred) -> still 0 remote rows
+    //    until the first authorized 200 settles!
+    rerender({ sources: [localOnline, remoteOffline], sort: "last_activity", labelView: highView });
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-high"]);
+    expect(result.current.denied).toHaveLength(1);
+
+    deferRemoteReconnect = true;
+    remoteHighPage2Denied = false;
+    rerender({ sources: [localOnline, remoteOnline], sort: "last_activity", labelView: highView });
+    let pendingReauth: Promise<void> | undefined;
+    act(() => {
+      pendingReauth = client.invalidateQueries();
+    });
+    await waitFor(() => expect(releaseRemoteReconnect).not.toBeNull());
+    // Still hidden while reconnection head fetch is pending!
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-high"]);
+    expect(result.current.denied).toHaveLength(1);
+
+    // First genuine authorized 200 releases the denial cleanly.
+    await act(async () => {
+      releaseRemoteReconnect?.();
+      releaseRemoteReconnect = null;
+      await pendingReauth;
+    });
+    await waitFor(() => {
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-high-1"]);
+    });
+  });
 });
