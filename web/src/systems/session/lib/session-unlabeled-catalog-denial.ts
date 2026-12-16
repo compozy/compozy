@@ -39,6 +39,7 @@ interface CatalogListKeyInfo {
   isHead: boolean;
   isLabeled: boolean;
   isMultiPage: boolean;
+  isFacets: boolean;
   filters: SessionListFilters;
 }
 
@@ -49,25 +50,28 @@ function classifyCatalogListKey(queryKey: readonly unknown[]): CatalogListKeyInf
     typeof queryKey[1] !== "string" ||
     queryKey[2] !== "sessions" ||
     queryKey[3] !== "list" ||
-    (queryKey[5] !== "page" && queryKey[5] !== "board")
+    (queryKey[5] !== "page" && queryKey[5] !== "board" && queryKey[5] !== "facets")
   ) {
     return null;
   }
   const filters = queryKey[6];
   if (!filters || typeof filters !== "object") return null;
   const typedFilters = filters as SessionListFilters;
+  const isFacets = queryKey[5] === "facets";
   const isMultiPage =
     queryKey.length === 8 && queryKey[5] === "page" && typeof queryKey[7] === "string";
   if (isMultiPage) {
     const pageTag = queryKey[7] as string;
     if (pageTag !== "first-page" && !pageTag.startsWith("cursor:")) return null;
   }
-  const isHead = queryKey[5] === "board" || queryKey.length === 7 || queryKey[7] === "first-page";
+  const isHead =
+    isFacets || queryKey[5] === "board" || queryKey.length === 7 || queryKey[7] === "first-page";
   return {
     computerId: normalizeComputerId(queryKey[1]),
     isHead,
     isLabeled: isLabeledCatalogQuery(typedFilters),
     isMultiPage,
+    isFacets,
     filters: typedFilters,
   };
 }
@@ -176,6 +180,7 @@ export class UnlabeledCatalogDenialStore {
           }
         }
         this.deniedComputers.delete(info.computerId);
+        this.releasePurgedSiblingQueries(info.computerId, event.query, deniedError);
         this.emit();
       }
     });
@@ -234,8 +239,42 @@ export class UnlabeledCatalogDenialStore {
     const listPrefix = sessionKeys.forComputer(computerId).lists();
     for (const query of this.queryClient.getQueryCache().findAll({ queryKey: listPrefix })) {
       const kind = query.queryKey[5];
-      if (kind !== "page" && kind !== "board") continue;
+      if (kind !== "page" && kind !== "board" && kind !== "facets") continue;
       purgeUnlabeledQuery(query, err);
+    }
+  }
+
+  private releasePurgedSiblingQueries(
+    computerId: string,
+    recoveredQuery: Query<unknown, Error, unknown, readonly unknown[]>,
+    deniedError: Error
+  ): void {
+    const listPrefix = sessionKeys.forComputer(computerId).lists();
+    let released = false;
+    for (const query of this.queryClient.getQueryCache().findAll({ queryKey: listPrefix })) {
+      if (query === recoveredQuery) continue;
+      const kind = query.queryKey[5];
+      if (kind !== "page" && kind !== "board" && kind !== "facets") continue;
+      if (query.state.status !== "error" || query.state.error !== deniedError) continue;
+      query.setState({
+        status: "pending",
+        error: null,
+        errorUpdatedAt: 0,
+        isInvalidated: true,
+      });
+      released = true;
+    }
+    if (released) {
+      void this.queryClient.invalidateQueries({
+        queryKey: listPrefix,
+        predicate: query =>
+          query !== recoveredQuery &&
+          (query.queryKey[5] === "page" ||
+            query.queryKey[5] === "board" ||
+            query.queryKey[5] === "facets") &&
+          query.state.status === "pending" &&
+          query.state.isInvalidated,
+      });
     }
   }
 }
