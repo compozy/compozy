@@ -142,6 +142,18 @@ function SessionsBoardLanes({
 }) {
   if (board.lanesError) return <SessionsBoardLanesFailure onRetry={board.lanesError.retry} />;
   if (board.lanesLoading) return <SessionsBoardLanesSkeleton />;
+  if (board.lanesDenied) {
+    if (board.failedComputers?.some(item => item.denied)) return null;
+    return (
+      <p
+        className="px-3 py-8 text-center text-small-body text-muted-foreground"
+        data-testid="sessions-board-lanes-denied"
+        role="status"
+      >
+        Access to sessions was denied.
+      </p>
+    );
+  }
   if (board.lanes === null || board.lanes.length === 0) {
     return (
       <p

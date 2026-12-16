@@ -306,12 +306,7 @@ export function evaluateMultiSourceBoardLabelGate(options: {
   if (loadingCount > 0 || (participating.length === 0 && labelSources.isLoading)) {
     return { kind: "loading" };
   }
-  if (
-    forbiddenCount > 0 &&
-    errorCount === 0 &&
-    nonRetryableBlockedCount === 0 &&
-    impossibleCount === 0
-  ) {
+  if (forbiddenCount > 0 && errorCount === 0 && nonRetryableBlockedCount === 0) {
     return { kind: "denied" };
   }
   return {

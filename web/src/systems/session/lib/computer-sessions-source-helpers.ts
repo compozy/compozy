@@ -301,15 +301,19 @@ export function buildRemoteSource(input: {
   const workspaces = wsQuery?.data ?? [];
   const matchedWorkspaceIds =
     scope?.kind === "project" ? matchRemoteWorkspaceIds(focusedRepoKey, workspaces) : null;
+  const registryDenied = isRemoteSessionScopeDenied(computer);
   const noRepoMatch =
+    !registryDenied &&
     computer.status === "connected" &&
     scope?.kind === "project" &&
     wsQuery?.data !== undefined &&
     matchedWorkspaceIds !== null &&
     matchedWorkspaceIds.length === 0;
   const denied =
-    isRemoteSessionScopeDenied(computer, facetsQuery?.error) ||
-    (!noRepoMatch && isUnlabeledCatalogDenied(queryClient, computer.id));
+    registryDenied ||
+    (!noRepoMatch &&
+      (isRemoteSessionScopeDenied(computer, facetsQuery?.error) ||
+        isUnlabeledCatalogDenied(queryClient, computer.id)));
   const facets =
     denied || scope === null || matchedWorkspaceIds?.length === 0 ? undefined : facetsQuery?.data;
   const hasCached =
