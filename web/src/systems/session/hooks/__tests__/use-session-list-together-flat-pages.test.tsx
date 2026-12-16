@@ -3388,4 +3388,302 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       ]);
     });
   });
+
+  it("Should keep denial intact when a pre-403 first-page refetch resolves 200 after a concurrent continuation 403, releasing only on a new post-403 authorized head", async () => {
+    const localOnline = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const remoteOnline = makeSource({ key: "cmp_peer", name: "Studio", read: "ok" });
+    const remoteOffline = makeSource({ key: "cmp_peer", name: "Studio", read: "offline" });
+
+    const localCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      revision: "c1",
+      groupId: "lg-prio",
+      labels: [{ id: "ll-high", name: "High", position: 0 }],
+    });
+    const remoteCat = makePriorityCatalog({
+      computerId: "cmp_peer",
+      computerName: "Studio",
+      profileId: "default",
+      revision: "c7",
+      groupId: "rg-prio",
+      labels: [{ id: "rl-high", name: "High", position: 0 }],
+    });
+    const labelSources = makeLabelSources([localCat, remoteCat]);
+    const highView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-high" }],
+    };
+
+    const localHigh = makeSession({
+      id: "local-high",
+      created_at: "2026-12-10T10:00:00.000Z",
+      updated_at: "2026-12-10T10:00:00.000Z",
+      label_root_id: "local-high",
+    });
+    const remoteHigh1 = makeSession({
+      id: "remote-high-1",
+      computerId: "cmp_peer",
+      profile_name: "default",
+      created_at: "2026-12-10T12:00:00.000Z",
+      updated_at: "2026-12-10T12:00:00.000Z",
+      label_root_id: "remote-high-1",
+      session_labels: [
+        {
+          id: "rl-high",
+          group_id: "rg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const remoteHighFresh = makeSession({
+      id: "remote-high-fresh",
+      computerId: "cmp_peer",
+      profile_name: "default",
+      created_at: "2026-12-10T13:00:00.000Z",
+      updated_at: "2026-12-10T13:00:00.000Z",
+      label_root_id: "remote-high-fresh",
+      session_labels: [
+        {
+          id: "rl-high",
+          group_id: "rg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+
+    let remoteHeadCalls = 0;
+    let releaseInFlightPre403Head: ((page: SessionCatalogPageResponse) => void) | null = null;
+    let releaseContinuation403: (() => void) | null = null;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+        if (cid === LOCAL_COMPUTER_ID) {
+          return makeCatalogPage([localHigh], { revision: "c1", unit: "thread" });
+        }
+        if (req.cursor === "cur-race-2") {
+          await new Promise<void>(resolve => {
+            releaseContinuation403 = resolve;
+          });
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        remoteHeadCalls += 1;
+        if (remoteHeadCalls === 1) {
+          return makeCatalogPage([remoteHigh1], {
+            revision: "c7",
+            hasMore: true,
+            nextCursor: "cur-race-2",
+            unit: "thread",
+          });
+        }
+        if (remoteHeadCalls === 2) {
+          // Concurrent head refetch started BEFORE the continuation 403 settles.
+          return await new Promise<SessionCatalogPageResponse>(resolve => {
+            releaseInFlightPre403Head = resolve;
+          });
+        }
+        // Post-403 fresh authorized head.
+        return makeCatalogPage([remoteHighFresh], { revision: "c7", unit: "thread" });
+      }
+    );
+
+    const client = createTestClient();
+    const { result, rerender } = renderHook(
+      ({ sources }: { sources: ComputerSessionsSource[] }) =>
+        useSessionListTogetherFlatPages({
+          sources,
+          scope: { kind: "all" },
+          view: {
+            sort: "created",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+            labelView: highView,
+            labelSources,
+          },
+        }),
+      { initialProps: { sources: [localOnline, remoteOnline] }, wrapper: wrap(client) }
+    );
+
+    // 1. Page 1 settles with next_cursor "cur-race-2".
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-high-1"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-race-2");
+    });
+
+    // 2. Start continuation ("cur-race-2") AND concurrent first-page refetch BEFORE 403 arrives.
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => expect(releaseContinuation403).not.toBeNull());
+    let refetchPromise: Promise<void> | undefined;
+    act(() => {
+      refetchPromise = client.invalidateQueries();
+    });
+    await waitFor(() => expect(releaseInFlightPre403Head).not.toBeNull());
+
+    // 3. Continuation 403 lands first -> peer is denied immediately.
+    await act(async () => {
+      releaseContinuation403?.();
+      releaseContinuation403 = null;
+    });
+    await waitFor(() => {
+      expect(result.current.denied).toHaveLength(1);
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["local-high"]);
+    });
+
+    // 4. Stale pre-403 first-page 200 now resolves -> MUST be dropped; denial stays active
+    //    both online AND offline!
+    await act(async () => {
+      releaseInFlightPre403Head?.(
+        makeCatalogPage([remoteHigh1], { revision: "c7", hasMore: false, unit: "thread" })
+      );
+      releaseInFlightPre403Head = null;
+      await refetchPromise;
+    });
+    expect(result.current.denied).toHaveLength(1);
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-high"]);
+
+    rerender({ sources: [localOnline, remoteOffline] });
+    expect(result.current.denied).toHaveLength(1);
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-high"]);
+
+    // 5. New post-403 authorized first page releases the denial cleanly.
+    rerender({ sources: [localOnline, remoteOnline] });
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.denied).toEqual([]);
+      expect(result.current.rows.map(r => r.session.id)).toEqual([
+        "remote-high-fresh",
+        "local-high",
+      ]);
+    });
+  });
+
+  it("Should release local rows immediately on project scope when peer workspaces settle with confirmed zero match despite pending profiles or catalog, while holding while workspace discovery is pending", async () => {
+    const localOnline = makeSource({
+      key: LOCAL_COMPUTER_ID,
+      name: "This computer",
+      read: "ok",
+      matchedWorkspaceIds: ["ws_1"],
+    });
+    const peerWorkspacesPending = makeSource({
+      key: "cmp_peer",
+      name: "Studio",
+      read: "connecting",
+      workspacesLoading: true,
+      workspacesError: false,
+      matchedWorkspaceIds: [],
+      profilesStatus: "loading",
+    });
+    const peerConfirmedEmpty = makeSource({
+      key: "cmp_peer",
+      name: "Studio",
+      read: "ok",
+      workspacesLoading: false,
+      workspacesError: false,
+      matchedWorkspaceIds: [],
+      profilesStatus: "loading",
+    });
+
+    const localCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      revision: "c1",
+      groupId: "lg-prio",
+      labels: [{ id: "ll-high", name: "High", position: 0 }],
+    });
+    const peerLoadingCat: SessionLabelSourceCatalog = {
+      computerId: "cmp_peer",
+      computerName: "Studio",
+      profileId: "default",
+      profileName: "default",
+      revision: "",
+      groups: [],
+      labels: [],
+      status: "loading",
+    };
+    const labelSources = makeLabelSources([localCat, peerLoadingCat]);
+    const sortView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+    };
+
+    const localHigh = makeSession({
+      id: "local-proj-high",
+      workspace_id: "ws_1",
+      created_at: "2026-12-10T10:00:00.000Z",
+      updated_at: "2026-12-10T10:00:00.000Z",
+      label_root_id: "local-proj-high",
+      label_sort_key: {
+        value_id: "ll-high",
+        position: 0,
+        archived: false,
+        root_id: "local-proj-high",
+        created_at: "2026-12-10T10:00:00.000Z",
+      },
+    });
+
+    let remoteSessionCalls = 0;
+    let localSettled = false;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (_filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        if (cid !== LOCAL_COMPUTER_ID) {
+          remoteSessionCalls += 1;
+          return makeCatalogPage([], { revision: "c7", unit: "thread" });
+        }
+        localSettled = true;
+        return makeCatalogPage([localHigh], { revision: "c1", unit: "thread" });
+      }
+    );
+
+    const client = createTestClient();
+    const { result, rerender } = renderHook(
+      ({ sources }: { sources: ComputerSessionsSource[] }) =>
+        useSessionListTogetherFlatPages({
+          sources,
+          scope: { kind: "project", workspaceId: "ws_1" },
+          view: {
+            sort: "created",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+            labelView: sortView,
+            labelSources,
+          },
+        }),
+      { initialProps: { sources: [localOnline, peerWorkspacesPending] }, wrapper: wrap(client) }
+    );
+
+    // 1. Peer workspaces still pending -> local rows MUST stay held, zero remote session calls.
+    await waitFor(() => expect(localSettled).toBe(true));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    });
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.initialLoading).toBe(true);
+    expect(remoteSessionCalls).toBe(0);
+
+    // 2. Peer workspaces settle with confirmed zero match (`matchedWorkspaceIds: []`), even while
+    //    peer profiles and label catalog are STILL loading -> local rows show immediately!
+    rerender({ sources: [localOnline, peerConfirmedEmpty] });
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["local-proj-high"]);
+      expect(result.current.initialLoading).toBe(false);
+    });
+    expect(remoteSessionCalls).toBe(0);
+  });
 });

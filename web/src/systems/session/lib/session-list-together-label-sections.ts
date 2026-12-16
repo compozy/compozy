@@ -15,6 +15,10 @@ import {
   sumTogetherLabelBuckets,
   type TogetherLabelBucketSummary,
 } from "./session-list-together-labels";
+import {
+  resolveTogetherWorkspaceMatchState,
+  type TogetherWorkspaceMatchState,
+} from "./session-together-frontier";
 
 export interface TogetherLabelHeadSourceInput {
   computerId: ComputerId;
@@ -72,8 +76,12 @@ export function togetherLabelScopedFilters(
   if (!source.isLocal) {
     const remoteFilters = computerReadFilters(baseFilters, false);
     if (scope?.kind === "project") {
+      const matchState: TogetherWorkspaceMatchState = resolveTogetherWorkspaceMatchState(
+        source,
+        true
+      );
       const matched = source.matchedWorkspaceIds ?? [];
-      if (matched.length === 0) {
+      if (matchState !== "matched" || matched.length === 0) {
         return {
           filters: {
             ...remoteFilters,
