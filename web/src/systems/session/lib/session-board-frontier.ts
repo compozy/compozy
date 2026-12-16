@@ -156,11 +156,13 @@ export function reconcileBoardPagingAndChains(options: {
     previousCursors,
     gatedKeys,
   });
-  const effectiveFailed = mergeBoardGateStoreFailures({
+  const effectiveMerged = mergeBoardGateStoreFailures({
     localFailed: reconciled.failed,
     gateStore,
     heads: headEntries,
-  }).failed;
+  });
+  const effectiveFailed = effectiveMerged.failed;
+  const restartingKeys = effectiveMerged.restartingKeys;
   const chain = reconcileBoardCursorChains({
     slots: slotEntries,
     queries,
@@ -171,6 +173,7 @@ export function reconcileBoardPagingAndChains(options: {
     headEntries,
     localFailed: reconciled.failed,
     effectiveFailed,
+    restartingKeys,
     cursors: chain.cursors,
     validCountByKey: chain.validCountByKey,
     changed: reconciled.changed || chain.changed,

@@ -261,7 +261,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       failed: paging.localFailed,
     });
   }
-  const { headEntries, effectiveFailed: activeFailed, validCountByKey } = paging;
+  const { headEntries, effectiveFailed: activeFailed, restartingKeys, validCountByKey } = paging;
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
@@ -330,6 +330,10 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     }
     const q = queries[index];
     if (!q || !slot.enabled) return;
+    if (restartingKeys.has(slot.sk)) {
+      isLoading = true;
+      return;
+    }
     if (slot.sk in activeFailed) {
       unavailableSources.add(slot.sk);
       return;

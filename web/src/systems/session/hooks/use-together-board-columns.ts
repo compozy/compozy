@@ -83,6 +83,7 @@ function buildTogetherColumnView(input: {
   bucket?: BoardStatusLaneBucket;
   onLoadMore: (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => void;
   activeFailed: Readonly<Record<string, BoardSpecFailureState>>;
+  restartingKeys?: ReadonlySet<string>;
   onRetryLabelSpec: (
     bucketKey: string,
     computerId: ComputerId,
@@ -105,6 +106,7 @@ function buildTogetherColumnView(input: {
     bucket,
     onLoadMore,
     activeFailed,
+    restartingKeys,
     onRetryLabelSpec,
     computerBySessionId,
   } = input;
@@ -122,11 +124,17 @@ function buildTogetherColumnView(input: {
     if (queries[index]) colQueries.push(queries[index]!);
   }
   const colFailed: Record<string, BoardSpecFailureState> = {};
+  const colRestarting = new Set<string>();
   const prefix = `${column.id}:`;
   for (const [key, value] of Object.entries(activeFailed)) {
     if (key.startsWith(prefix)) colFailed[key.slice(prefix.length)] = value;
   }
-  const summary = summarizeMultiQuerySlots(colSlots, colQueries, colFailed);
+  if (restartingKeys) {
+    for (const key of restartingKeys) {
+      if (key.startsWith(prefix)) colRestarting.add(key.slice(prefix.length));
+    }
+  }
+  const summary = summarizeMultiQuerySlots(colSlots, colQueries, colFailed, colRestarting);
 
   const labelConstrained = hasBoardLabelConstraints(labelView, bucket);
   const collected = collectTogetherColumnEntries({
@@ -344,7 +352,7 @@ export function useTogetherBoardColumns(options: {
   if (paging.changed && pagingState.resetKey === resetKey) {
     setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });
   }
-  const { headEntries, effectiveFailed } = paging;
+  const { headEntries, effectiveFailed, restartingKeys } = paging;
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
@@ -418,6 +426,7 @@ export function useTogetherBoardColumns(options: {
       bucket,
       onLoadMore,
       activeFailed: effectiveFailed,
+      restartingKeys,
       onRetryLabelSpec,
       computerBySessionId,
     })

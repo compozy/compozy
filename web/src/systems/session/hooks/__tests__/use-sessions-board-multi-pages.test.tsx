@@ -4610,4 +4610,155 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     hook.unmount();
     qc.clear();
   });
+
+  it("Should drop a stale continuation chain and restart from page 1 on HTTP 409 session_label_stale without current_revision in Kanban Together (#437)", async () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const localCat: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c1",
+    };
+    const labelSources = {
+      sources: [localCat],
+      facets: buildSharedLabelFacets([localCat]),
+      bySourceKey: new Map([[sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), localCat]]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+    const highView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-high" }],
+    };
+
+    let headCalls = 0;
+    let staleCursorCalls = 0;
+    let releaseRestartHead: (() => void) | null = null;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (!filters?.board_column?.includes("working")) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        };
+      }
+      if (filters.cursor === "cur-stale-overflow") {
+        staleCursorCalls += 1;
+        // HTTP 409 session_label_stale WITHOUT current_revision (#435/#437).
+        throw Object.assign(new Error("Cursor displacement limit exceeded"), {
+          status: 409,
+          code: "session_label_stale",
+        });
+      }
+      if (filters.cursor === "cur-fresh-2") {
+        return {
+          sessions: [
+            { ...makeSession("fresh-2", "2026-04-01T11:00:00Z"), label_root_id: "fresh-2" },
+          ],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 2 },
+        };
+      }
+      headCalls += 1;
+      if (headCalls === 1) {
+        return {
+          sessions: [{ ...makeSession("old-1", "2026-04-01T12:00:00Z"), label_root_id: "old-1" }],
+          ancestors: [],
+          label_catalog_revision: "c1",
+          page: { has_more: true, next_cursor: "cur-stale-overflow", limit: 50, total: 2 },
+        };
+      }
+      await new Promise<void>(resolve => {
+        releaseRestartHead = resolve;
+      });
+      return {
+        sessions: [{ ...makeSession("fresh-1", "2026-04-01T13:00:00Z"), label_root_id: "fresh-1" }],
+        ancestors: [],
+        label_catalog_revision: "c1",
+        page: { has_more: true, next_cursor: "cur-fresh-2", limit: 50, total: 2 },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const hook = renderHook(
+      () =>
+        useTogetherBoardColumns({
+          sources: [localSrc],
+          scope: { kind: "all" },
+          shared: { exclude_instance_main: true },
+          localLens: { profile: "default" },
+          sort: "last_activity",
+          enabled: true,
+          labelView: highView,
+          labelSources,
+        }),
+      { wrapper: wrap(qc) }
+    );
+
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["old-1"]);
+      expect(working?.hasMore).toBe(true);
+    });
+
+    // Continuation returns 409 session_label_stale (no current_revision) -> drops stale chain and
+    // automatically restarts at page 1 without surfacing a raw failure!
+    act(() => hook.result.current.columns?.find(c => c.id === "working")?.loadMore());
+    await waitFor(() => expect(releaseRestartHead).not.toBeNull());
+    const restarting = hook.result.current.columns?.find(c => c.id === "working");
+    expect(restarting?.failure).toBeNull();
+    expect(restarting?.loading).toBe(true);
+    expect(restarting?.sessions).toEqual([]);
+    expect(hook.result.current.failedSpecs.size).toBe(0);
+    expect(hook.result.current.deniedSpecs.size).toBe(0);
+    expect(staleCursorCalls).toBe(1);
+
+    // Restarted page 1 settles -> fresh page 1 + fresh cursor work cleanly without replaying stale cursor!
+    await act(async () => {
+      releaseRestartHead?.();
+      releaseRestartHead = null;
+    });
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["fresh-1"]);
+      expect(working?.total).toBe(2);
+      expect(working?.hasMore).toBe(true);
+      expect(working?.failure).toBeNull();
+    });
+
+    act(() => hook.result.current.columns?.find(c => c.id === "working")?.loadMore());
+    await waitFor(() => {
+      const working = hook.result.current.columns?.find(c => c.id === "working");
+      expect(working?.sessions.map(s => s.id)).toEqual(["fresh-1", "fresh-2"]);
+      expect(working?.hasMore).toBe(false);
+    });
+    expect(staleCursorCalls).toBe(1);
+
+    hook.unmount();
+    qc.clear();
+  });
 });

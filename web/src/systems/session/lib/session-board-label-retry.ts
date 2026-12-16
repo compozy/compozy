@@ -256,10 +256,12 @@ export function mergeBoardGateStoreFailures(options: {
 }): {
   failed: Record<string, BoardSpecFailureState>;
   gatedKeys: Set<string>;
+  restartingKeys: Set<string>;
 } {
   const { localFailed, gateStore, heads } = options;
   const gatedKeys = new Set<string>();
-  if (!gateStore) return { failed: { ...localFailed }, gatedKeys };
+  const restartingKeys = new Set<string>();
+  if (!gateStore) return { failed: { ...localFailed }, gatedKeys, restartingKeys };
   const merged: Record<string, BoardSpecFailureState> = { ...localFailed };
   for (const head of heads) {
     if (head.offline) {
@@ -272,6 +274,11 @@ export function mergeBoardGateStoreFailures(options: {
     const gate = gateStore.getForFilters(head.filters, head.computerId);
     if (!gate) continue;
     gatedKeys.add(head.key);
+    if (gate.staleRestart) {
+      restartingKeys.add(head.key);
+      delete merged[head.key];
+      continue;
+    }
     const prev = merged[head.key];
     const kind: "error" | "denied" =
       prev?.kind === "denied" || gate.kind === "denied" ? "denied" : "error";
@@ -280,7 +287,7 @@ export function mergeBoardGateStoreFailures(options: {
       page1WasFailed: Boolean(prev?.page1WasFailed) || gate.fromHead,
     };
   }
-  return { failed: merged, gatedKeys };
+  return { failed: merged, gatedKeys, restartingKeys };
 }
 
 /**

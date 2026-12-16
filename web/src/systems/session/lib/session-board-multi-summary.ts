@@ -167,7 +167,8 @@ export function recordBoardColumnProvenance(
 export function summarizeMultiQuerySlots(
   slots: readonly MultiPageSlot[],
   queries: readonly MultiQuerySlotResult[],
-  activeFailed?: Readonly<Record<string, BoardSpecFailureState>>
+  activeFailed?: Readonly<Record<string, BoardSpecFailureState>>,
+  restartingSpecs?: ReadonlySet<string>
 ): MultiSlotSummary {
   const sessionsBySpec = new Map<string, SessionBoardPayload[]>();
   const lastPageBySpec = new Map<string, SessionCatalogPageResponse>();
@@ -214,6 +215,11 @@ export function summarizeMultiQuerySlots(
       if (isMore) loadingMore = true;
     }
     if (query?.isLoading && !isMore) initialLoading = true;
+    if (restartingSpecs?.has(specKey)) {
+      initialLoading = true;
+      fetching = true;
+      continue;
+    }
     const persistedFailure = activeFailed?.[specKey];
     if (persistedFailure) {
       haltedSpecs.add(specKey);

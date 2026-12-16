@@ -212,7 +212,7 @@ export function useMultiComputerBoardShelf(
   if (paging.changed && pagingState.resetKey === resetKey) {
     setPagingState({ resetKey, cursors: paging.cursors, failed: paging.localFailed });
   }
-  const { headEntries, effectiveFailed } = paging;
+  const { headEntries, effectiveFailed, restartingKeys } = paging;
 
   useBoardLabelGatedHeadRecovery({
     queryClient,
@@ -237,7 +237,7 @@ export function useMultiComputerBoardShelf(
   if (!enabled) return undefined;
 
   const labelConstrained = hasBoardLabelConstraints(labelView);
-  const summary = summarizeMultiQuerySlots(slots, queries, effectiveFailed);
+  const summary = summarizeMultiQuerySlots(slots, queries, effectiveFailed, restartingKeys);
   const collected = collectBoardShelfEntries({
     answered,
     slots,

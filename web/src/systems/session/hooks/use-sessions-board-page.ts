@@ -108,6 +108,21 @@ export function useSessionsBoardPage(
     };
   }
 
+  if (effectiveGate?.staleRestart) {
+    return {
+      sessions: [],
+      loading: true,
+      failure: null,
+      retrying: false,
+      fetching: true,
+      hasMore: false,
+      loadingMore: false,
+      loadMore: NOOP,
+      retry: NOOP,
+      total: undefined,
+    };
+  }
+
   if (effectiveGate?.kind === "retryable") {
     const retryFromPageOne = () => {
       const store = getLabeledCatalogGateStore(queryClient);
