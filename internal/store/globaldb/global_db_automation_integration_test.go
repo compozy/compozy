@@ -203,6 +203,7 @@ func TestGlobalDBRunWindowQueriesSurviveReopen(t *testing.T) {
 }
 
 func TestGlobalDBAutomationRunReservation(t *testing.T) {
+	t.Parallel()
 	t.Run("Should reserve at most the fire limit across independent database handles", func(t *testing.T) {
 		t.Parallel()
 
@@ -474,6 +475,7 @@ func TestGlobalDBAutomationLatestRunsBatch(t *testing.T) {
 }
 
 func TestGlobalDBAutomationScheduledClaimContention(t *testing.T) {
+	t.Parallel()
 	t.Run("Should wait for a competing writer without partially claiming the fire", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
@@ -524,6 +526,7 @@ func TestGlobalDBAutomationScheduledClaimContention(t *testing.T) {
 }
 
 func TestGlobalDBAutomationTriggerUpdateContention(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve the trigger while waiting for a competing writer", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)

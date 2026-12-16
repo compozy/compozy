@@ -569,6 +569,128 @@ func TestGoTestObservation(t *testing.T) {
 		},
 	)
 
+	t.Run(
+		"Should scale top-level parallel tests like parallel subtests while keeping sequential tests unscaled",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
+			for _, event := range []gotestsumEvent{
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParLeaf"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParLeaf"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParLeaf"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParLeaf", Elapsed: 120},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParSeqChild"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParSeqChild"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParSeqChild"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParSeqChild/sub"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParSeqChild/sub", Elapsed: 120},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParSeqChild", Elapsed: 120},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParParChild"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParParChild"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParParChild"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParParChild/sub"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParParChild/sub"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParParChild/sub"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParParChild/sub", Elapsed: 120},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParParChild", Elapsed: 0},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParSetupChild"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParSetupChild"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParSetupChild"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopParSetupChild/sub"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestTopParSetupChild/sub"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestTopParSetupChild/sub"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParSetupChild/sub", Elapsed: 100},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopParSetupChild", Elapsed: 20},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestTopSequential"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestTopSequential", Elapsed: 120},
+			} {
+				observed.recordEvent(event)
+			}
+			wantParallel := 120.0 / goUnitTestParallelism
+			for _, name := range []string{
+				"TestTopParLeaf",
+				"TestTopParSeqChild",
+				"TestTopParParChild",
+				"TestTopParSetupChild",
+			} {
+				if got := observed.splitTests[name]; got != wantParallel {
+					t.Fatalf("%s weight = %v, want %v", name, got, wantParallel)
+				}
+			}
+			if got := observed.splitTests["TestTopSequential"]; got != 120 {
+				t.Fatalf("TestTopSequential weight = %v, want 120", got)
+			}
+		},
+	)
+
+	t.Run(
+		"Should calibrate parallel split weights to shard wall time and average across independent files",
+		func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			pkg := goSplitTestPackage
+			writeReceipt := func(name string, lines []string) string {
+				t.Helper()
+				path := filepath.Join(root, name)
+				if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return path
+			}
+			// Run 1: 1 sequential test (100s) + 2 parallel tests (200s each -> 50s each at /4).
+			// Actual shard wall is 300s (remaining 200s across 100s parSum -> 2x scale -> 100s each).
+			file1 := writeReceipt("run1.json", []string{
+				fmt.Sprintf(`{"Action":"start","Package":%q}`, pkg),
+				fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestSeq"}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Test":"TestSeq","Elapsed":100}`, pkg),
+				fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestParA"}`, pkg),
+				fmt.Sprintf(`{"Action":"pause","Package":%q,"Test":"TestParA"}`, pkg),
+				fmt.Sprintf(`{"Action":"cont","Package":%q,"Test":"TestParA"}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Test":"TestParA","Elapsed":200}`, pkg),
+				fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestParB"}`, pkg),
+				fmt.Sprintf(`{"Action":"pause","Package":%q,"Test":"TestParB"}`, pkg),
+				fmt.Sprintf(`{"Action":"cont","Package":%q,"Test":"TestParB"}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Test":"TestParB","Elapsed":200}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Elapsed":300}`, pkg),
+			})
+			// Run 2 (faster VM): TestSeq=60s, TestParA=120s, TestParB=120s, shard wall=180s -> 60s each.
+			file2 := writeReceipt("run2.json", []string{
+				fmt.Sprintf(`{"Action":"start","Package":%q}`, pkg),
+				fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestSeq"}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Test":"TestSeq","Elapsed":60}`, pkg),
+				fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestParA"}`, pkg),
+				fmt.Sprintf(`{"Action":"pause","Package":%q,"Test":"TestParA"}`, pkg),
+				fmt.Sprintf(`{"Action":"cont","Package":%q,"Test":"TestParA"}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Test":"TestParA","Elapsed":120}`, pkg),
+				fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestParB"}`, pkg),
+				fmt.Sprintf(`{"Action":"pause","Package":%q,"Test":"TestParB"}`, pkg),
+				fmt.Sprintf(`{"Action":"cont","Package":%q,"Test":"TestParB"}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Test":"TestParB","Elapsed":120}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Elapsed":180}`, pkg),
+			})
+			observed := newGoTestObservation()
+			observed.lane = "integration"
+			if err := observed.readGotestsumJSONFile(file1); err != nil {
+				t.Fatal(err)
+			}
+			if got := observed.splitTests[pkg+"#TestSeq"]; got != 100 {
+				t.Fatalf("run1 TestSeq = %v, want 100 (unscaled sequential)", got)
+			}
+			if got := observed.splitTests[pkg+"#TestParA"]; got != 100 {
+				t.Fatalf("run1 TestParA = %v, want 100 (calibrated to 300s wall)", got)
+			}
+			if err := observed.readGotestsumJSONFile(file2); err != nil {
+				t.Fatal(err)
+			}
+			if got := observed.splitTests[pkg+"#TestSeq"]; got != 80 {
+				t.Fatalf("2-run mean TestSeq = %v, want 80", got)
+			}
+			if got := observed.splitTests[pkg+"#TestParA"]; got != 80 {
+				t.Fatalf("2-run mean TestParA = %v, want 80", got)
+			}
+		},
+	)
+
 	t.Run("Should fold observations into the census with median defaults", func(t *testing.T) {
 		t.Parallel()
 		census := &goTestCensus{
@@ -1120,4 +1242,51 @@ func TestPerfCensusJudgment(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCensusRecordsMultiPackageUnitSplitWeights(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should record qualified unit split weights for session and daemon while preserving bare globaldb keys",
+		func(t *testing.T) {
+			t.Parallel()
+			obs := newGoTestObservation()
+			events := []gotestsumEvent{
+				{Action: "start", Package: goUnitSplitSessionPkg},
+				{Action: "run", Package: goUnitSplitSessionPkg, Test: "TestResumeInterruptedSession"},
+				{Action: "pass", Package: goUnitSplitSessionPkg, Test: "TestResumeInterruptedSession", Elapsed: 18.5},
+				{Action: "pass", Package: goUnitSplitSessionPkg, Elapsed: 800},
+				{Action: "start", Package: goUnitSplitDaemonPkg},
+				{Action: "run", Package: goUnitSplitDaemonPkg, Test: "TestNativeAgentCreate"},
+				{Action: "pass", Package: goUnitSplitDaemonPkg, Test: "TestNativeAgentCreate", Elapsed: 6.2},
+				{Action: "pass", Package: goUnitSplitDaemonPkg, Elapsed: 700},
+				{Action: "start", Package: goSplitTestPackage},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestGlobalDBGuardClauses"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestGlobalDBGuardClauses", Elapsed: 1.8},
+				{Action: "pass", Package: goSplitTestPackage, Elapsed: 500},
+			}
+			for _, ev := range events {
+				obs.recordEvent(ev)
+			}
+			census := &goTestCensus{DefaultPackageSeconds: 1, DefaultSplitTestSeconds: 1}
+			obs.applyTo(census)
+
+			if _, exists := census.Packages[goUnitSplitSessionPkg]; exists {
+				t.Fatalf("split package %s should not record aggregate package weight", goUnitSplitSessionPkg)
+			}
+			if _, exists := census.Packages[goUnitSplitDaemonPkg]; exists {
+				t.Fatalf("split package %s should not record aggregate package weight", goUnitSplitDaemonPkg)
+			}
+			if got := census.unitSplitTestWeight(goUnitSplitSessionPkg, "TestResumeInterruptedSession"); got != 18.5 {
+				t.Fatalf("session split weight = %v, want 18.5", got)
+			}
+			if got := census.unitSplitTestWeight(goUnitSplitDaemonPkg, "TestNativeAgentCreate"); got != 6.2 {
+				t.Fatalf("daemon split weight = %v, want 6.2", got)
+			}
+			if got := census.unitSplitTestWeight(goSplitTestPackage, "TestGlobalDBGuardClauses"); got != 1.8 {
+				t.Fatalf("globaldb legacy bare split weight = %v, want 1.8", got)
+			}
+		},
+	)
 }

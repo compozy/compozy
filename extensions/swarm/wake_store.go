@@ -108,15 +108,23 @@ func claimWake(ctx context.Context, db *swarmStore, w *wake) (bool, error) {
 
 func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettlement) (updated bool, err error) {
 	err = db.write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?, last_error = NULLIF(?, ''),
+		// Pause marks pause_cancel in SQLite before canceling the queued prompt; a stale
+		// background status check must neither consume that cancellation nor erase the fence.
+		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?,
+			last_error = CASE WHEN ? = 'admitted' AND ? = '' AND ? = '' AND COALESCE(last_error, '') = ?
+				THEN last_error ELSE NULLIF(?, '') END,
 			disposition = COALESCE(NULLIF(?, ''), disposition),
 			turn_id = COALESCE(NULLIF(?, ''), turn_id),
 			queue_entry_id = COALESCE(NULLIF(?, ''), queue_entry_id),
 			settled_at = CASE WHEN ? IN ('pending', 'sending') THEN NULL ELSE
 				strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
-			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?`,
-			result.state, result.reason, result.disposition, result.turnID, result.queueID,
-			result.state, w.id, w.state, w.attempt, w.key)
+			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
+				AND NOT (? = 'consumed' AND ? = 'canceled' AND COALESCE(last_error, '') = ?)`,
+			result.state,
+			result.state, result.reason, result.turnID, pauseCancelPending, result.reason,
+			result.disposition, result.turnID, result.queueID,
+			result.state, w.id, w.state, w.attempt, w.key,
+			result.state, result.reason, pauseCancelPending)
 		if err != nil {
 			return err
 		}

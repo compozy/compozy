@@ -88,9 +88,10 @@ func (m *Manager) publishSubagentLifecycleEdge(ctx context.Context, before, afte
 	if service == nil {
 		return
 	}
-	// Terminal transcript queries wait for recorder finalization; that edge is
-	// delivered by finalizeStoppedOwned after releasing its finalization receipt.
-	if BadgeForInfo(before) != BadgeForInfo(after) && after.State != StateStopped &&
+	// Terminal transcript queries wait for recorder finalization; stopping and stopped
+	// edges are delivered by finalizeStoppedOwned after releasing its finalization receipt.
+	if BadgeForInfo(before) != BadgeForInfo(after) &&
+		after.State != StateStopped && after.State != StateStopping &&
 		after.Lineage != nil && after.Lineage.SpawnRole == store.SubagentSpawnRole {
 		m.logSubagentError(service.OnChildSettled(ctx, after.ID))
 	}

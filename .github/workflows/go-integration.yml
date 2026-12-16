@@ -8,6 +8,11 @@ on:
       save-cache:
         type: boolean
         default: false
+      # Callers whose workflow already gates make codegen-check on the same head
+      # (ci.yml preflight) opt in to skip repeating codegen-check per shard.
+      codegen-checked:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,12 +30,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { group: daemon, shard_index: 0, shard_total: 4 }
-          - { group: daemon, shard_index: 1, shard_total: 4 }
-          - { group: daemon, shard_index: 2, shard_total: 4 }
-          - { group: daemon, shard_index: 3, shard_total: 4 }
-          - { group: globaldb, shard_index: 0, shard_total: 2 }
-          - { group: globaldb, shard_index: 1, shard_total: 2 }
+          - { group: daemon, shard_index: 0, shard_total: 3 }
+          - { group: daemon, shard_index: 1, shard_total: 3 }
+          - { group: daemon, shard_index: 2, shard_total: 3 }
+          - { group: globaldb, shard_index: 0, shard_total: 6 }
+          - { group: globaldb, shard_index: 1, shard_total: 6 }
+          - { group: globaldb, shard_index: 2, shard_total: 6 }
+          - { group: globaldb, shard_index: 3, shard_total: 6 }
+          - { group: globaldb, shard_index: 4, shard_total: 6 }
+          - { group: globaldb, shard_index: 5, shard_total: 6 }
           - { group: other, shard_index: 0, shard_total: 3 }
           - { group: other, shard_index: 1, shard_total: 3 }
           - { group: other, shard_index: 2, shard_total: 3 }
@@ -50,6 +58,7 @@ jobs:
           --health-retries 10
     env:
       COMPOZY_GO_INTEGRATION_GROUP: ${{ matrix.group }}
+      COMPOZY_GO_INTEGRATION_PROCESSES: ${{ matrix.group == 'globaldb' && '2' || '1' }}
       COMPOZY_GO_TEST_P: "1"
       COMPOZY_GO_TEST_SHARD_INDEX: ${{ matrix.shard_index }}
       COMPOZY_GO_TEST_SHARD_TOTAL: ${{ matrix.shard_total }}
@@ -60,7 +69,8 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: Install ripgrep
+      - name: Install ripgrep and zsh for other integration suites
+        if: matrix.group == 'other'
         run: |
           # Only Ubuntu supplies this dependency; unrelated runner repositories
           # must not block preflight when their indexes are inconsistent.
@@ -83,15 +93,44 @@ jobs:
           build-cache-job: go-race
           save-cache: "false"
 
+      - name: Build ACP mock fixture driver
+        if: matrix.group != 'globaldb'
+        timeout-minutes: 5
+        env:
+          CGO_ENABLED: "0"
+          COMPOZY_TEST_ACPMOCK_DRIVER_BIN: ${{ runner.temp }}/acpmock-driver
+        run: |
+          go build -o "$COMPOZY_TEST_ACPMOCK_DRIVER_BIN" ./internal/testutil/acpmock/cmd/acpmock-driver
+          printf 'COMPOZY_TEST_ACPMOCK_DRIVER_BIN=%s\n' "$COMPOZY_TEST_ACPMOCK_DRIVER_BIN" >> "$GITHUB_ENV"
+
+      # daemon needs only the bun binary (TestStartupComponentCatalog runs bun build);
+      # globaldb needs no Bun/Playwright; other needs full workspace deps and Playwright.
       - uses: ./.github/actions/setup-bun
+        if: matrix.group != 'globaldb'
         with:
+          install-dependencies: ${{ matrix.group == 'other' && 'true' || 'false' }}
           install-playwright: ${{ matrix.group == 'other' && 'true' || 'false' }}
 
+      - name: Restore Turbo cache
+        if: matrix.group == 'other'
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-integration-other-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-
+            ${{ runner.os }}-turbo-
+
       - name: Build integration fixture dependencies
+        if: matrix.group == 'other'
+        env:
+          COMPOZY_CODEGEN_CHECKED: ${{ inputs.codegen-checked && '1' || '' }}
         run: bun run turbo run build --filter=@compozy/extension-react --filter=@compozy/client
 
       - name: Build the hosted browser fixture bundle
         if: matrix.group == 'other'
+        env:
+          COMPOZY_CODEGEN_CHECKED: ${{ inputs.codegen-checked && '1' || '' }}
         run: bun run turbo run build --filter=./web
 
       - name: Start the user service manager for daemon integration
@@ -113,12 +152,24 @@ jobs:
           GOTMPDIR: ${{ runner.temp }}/go-tmp
         run: make test-integration
 
+      - name: Log runner memory usage
+        if: always() && matrix.group == 'globaldb'
+        run: |
+          free -m || true
+          grep -E '^(MemTotal|MemAvailable|Committed_AS|CommitLimit):' /proc/meminfo || true
+          cg="$(cut -d: -f3 /proc/self/cgroup 2>/dev/null | head -n 1 || true)"
+          for f in "/sys/fs/cgroup${cg}/memory.peak" /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memory.max_usage_in_bytes; do
+            if [[ -r "$f" ]]; then
+              echo "${f}=$(cat "$f")"
+            fi
+          done
+
       - uses: ./.github/actions/report-flakes
         if: always()
         with:
           job: integration-${{ matrix.group }}-${{ matrix.shard_index }}
 
-      - name: Upload integration timing and failure artifacts
+      - name: Upload integration timing results
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -127,6 +178,14 @@ jobs:
             /tmp/integration-results
             coverage.out
             test-results.xml
-            /tmp/compozy-e2e-*
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload integration E2E diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-e2e-diagnostics-${{ matrix.group }}-${{ matrix.shard_index }}
+          path: /tmp/compozy-e2e-*
           if-no-files-found: ignore
           retention-days: 14

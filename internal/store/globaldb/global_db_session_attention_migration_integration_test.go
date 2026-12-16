@@ -1,3 +1,5 @@
+//go:build integration
+
 package globaldb
 
 import (
@@ -216,6 +218,7 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 // UT-049: existing audit rows retain unknown attribution after migration.
 // Owner: globaldb migrations; canonical suite: session attention migration.
 func TestPermissionInitiatorMigration(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve unknown initiators on pre-migration rows", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/compozy/compozy/internal/account"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -14,6 +15,8 @@ import (
 	compozylogger "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/procutil"
 )
+
+const compozyHomeEnvKey = "COMPOZY_HOME"
 
 func spawnDetachedDaemonProcess(
 	ctx context.Context,
@@ -33,6 +36,9 @@ func spawnDetachedDaemonProcess(
 	}
 
 	sandbox := compozylogger.WithMirrorToStderrEnv(procutil.WithoutInternalHandoffEnv(os.Environ()), false)
+	if homePaths.HomeDir != "" {
+		sandbox = withSandboxEnvVar(sandbox, compozyHomeEnvKey, homePaths.HomeDir)
+	}
 	if token := cmp.Or(os.Getenv(procutil.InternalAccountTokenEnv), os.Getenv(account.TokenEnv)); token != "" {
 		sandbox = append(sandbox, procutil.InternalAccountTokenEnv+"="+token)
 	}
@@ -52,4 +58,15 @@ func spawnDetachedDaemonProcess(
 // A lifetime stdio handle prevents structured log rotation on Windows.
 func daemonStdioLogPath(homePaths compozyconfig.HomePaths) string {
 	return filepath.Join(filepath.Dir(homePaths.LogFile), "daemon-stdio.log")
+}
+
+func withSandboxEnvVar(env []string, key, value string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if k, _, ok := strings.Cut(entry, "="); ok && strings.EqualFold(k, key) {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return append(out, key+"="+value)
 }

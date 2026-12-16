@@ -26,15 +26,10 @@ func TestSeedAlwaysOn(t *testing.T) {
 		t.Parallel()
 
 		ctx := t.Context()
-		now := time.Date(2026, 11, 9, 18, 0, 0, 0, time.UTC)
-		homeDir := filepath.Join(t.TempDir(), "home")
-		if _, err := Seed(ctx, Options{HomeDir: homeDir, Now: now}); err != nil {
-			t.Fatalf("Seed(first) error = %v", err)
-		}
-		result, err := Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now})
-		if err != nil {
-			t.Fatalf("Seed(replace) error = %v", err)
-		}
+		fx := getSharedReplacedSeed(t)
+		now := fx.replacedNow
+		homeDir := fx.homeDir
+		result := fx.replacedAgain
 		if result.Counts.AlwaysOnInstances != len(scenarioInstances(newTimeline(now))) ||
 			result.Counts.InstanceReports == 0 ||
 			result.Counts.ProposalPicks == 0 ||
@@ -44,15 +39,7 @@ func TestSeedAlwaysOn(t *testing.T) {
 				result.Counts,
 			)
 		}
-		db, err := globaldb.OpenGlobalDB(ctx, result.DatabaseFile)
-		if err != nil {
-			t.Fatalf("OpenGlobalDB() error = %v", err)
-		}
-		t.Cleanup(func() {
-			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
-				t.Errorf("Close() error = %v", err)
-			}
-		})
+		db := fx.db
 		instances, err := db.Instances().List(ctx, agentinstance.ListQuery{
 			ProfileID: store.DefaultProfileID, AllWorkspaces: true, Limit: 100,
 		})

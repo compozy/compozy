@@ -1,12 +1,17 @@
 package globaldb
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/store/workspacedb"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/windowmanager/statekeys"
 )
 
@@ -349,5 +354,68 @@ func buildUpgradeFixturePre00190(t *testing.T, homeDir string) upgradeFixturePre
 		CostRepairDay:        costDay,
 		ExpectedRepairedCost: 3.25,
 		EventSummaryMaxSeq:   105,
+	}
+}
+
+func seedCostRepairLedger(t *testing.T, globalPath, sessionID, workspaceID, agent string, amounts []float64) {
+	t.Helper()
+	ledgerPath := store.SessionDBFile(filepath.Join(filepath.Dir(globalPath), "sessions", sessionID))
+	ledger, err := sessiondb.OpenSessionDB(
+		t.Context(),
+		store.SessionDBOwner{SessionID: sessionID, WorkspaceID: workspaceID},
+		ledgerPath,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var previous float64
+	for index, amount := range amounts {
+		cost := 0.0
+		if amount >= previous {
+			cost = amount - previous
+		}
+		previous = amount
+		turnID := fmt.Sprintf("cost-turn-%d", index)
+		timestamp := time.Date(2026, 7, 15, 12, index, 0, 0, time.UTC)
+		usage := acp.TokenUsage{
+			TurnID:             turnID,
+			CostAmount:         new(cost),
+			ReportedCostAmount: new(amount),
+			CostCurrency:       new("USD"),
+			Timestamp:          timestamp,
+		}
+		payload, err := transcript.MarshalAgentEvent(
+			acp.AgentEvent{Type: acp.EventTypeDone, TurnID: turnID, Usage: &usage},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ledger.Record(
+			t.Context(),
+			store.SessionEvent{
+				TurnID:    turnID,
+				Type:      acp.EventTypeDone,
+				AgentName: agent,
+				Content:   payload,
+				Timestamp: timestamp,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := ledger.RecordTokenUsage(
+			t.Context(),
+			store.TokenUsage{
+				TurnID:             turnID,
+				CostAmount:         new(cost),
+				ReportedCostAmount: new(amount),
+				CostCurrency:       new("USD"),
+				Timestamp:          timestamp,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ledger.Close(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }

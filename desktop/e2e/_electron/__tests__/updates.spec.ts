@@ -24,6 +24,7 @@ import {
   terminateRestartedDesktop,
   terminateRuntime,
 } from "../fixtures";
+import { ensureAppStageBinary } from "../go-fixtures";
 import { completeOnboarding, readDiagnosticFile } from "../helpers";
 import { runCommand } from "../process";
 import {
@@ -211,13 +212,10 @@ async function stageAppOperation(
   fixture: UpdateFixture,
   digest: string
 ): Promise<void> {
+  const appStage = await ensureAppStageBinary();
   const stageResult = await runCommand(
-    "go",
+    appStage,
     [
-      "run",
-      "-tags",
-      "e2e",
-      "./desktop/e2e/fixtures/appstage",
       "--home",
       desktop.home,
       "--from-version",

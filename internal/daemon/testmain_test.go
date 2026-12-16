@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil/extfixture"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	"github.com/compozy/compozy/internal/testutil/storeseed"
 )
@@ -30,6 +31,12 @@ func runDaemonTests(m *testing.M) (code int) {
 	defer func() {
 		if err := mcpfixture.CleanupStdioBinary(context.Background()); err != nil {
 			reportDaemonTestMainError("cleanup stdio mcp fixture: %v", err)
+			if code == 0 {
+				code = 1
+			}
+		}
+		if err := extfixture.CleanupActivationBinary(context.Background()); err != nil {
+			reportDaemonTestMainError("cleanup activation extension fixture: %v", err)
 			if code == 0 {
 				code = 1
 			}
@@ -60,6 +67,10 @@ func runDaemonTests(m *testing.M) (code int) {
 	}()
 
 	daemonTestStoreSeed = seed
+	if err := prebuildDaemonIntegrationFixtures(); err != nil {
+		reportDaemonTestMainError("prebuild daemon integration fixtures: %v", err)
+		return 1
+	}
 	return m.Run()
 }
 
@@ -74,7 +85,6 @@ func isDaemonTestHelperProcess() bool {
 		systemdServiceHelperEnv,
 		settingsMCPStdioCrashHelperEnv,
 		"COMPOZY_TEST_NIGHTLY_COMBINED_HELPER",
-		settingsMCPStdioCrashHelperEnv,
 	} {
 		if os.Getenv(name) == "1" {
 			return true

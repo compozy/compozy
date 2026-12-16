@@ -30,6 +30,7 @@ const remoteLiveFrame = "component.live.frame"
 
 func remoteLiveComponentJourney(t *testing.T) {
 	t.Helper()
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the TypeScript extension fixture requires the Unix runtime lab")
 	}

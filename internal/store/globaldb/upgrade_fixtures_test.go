@@ -137,7 +137,7 @@ func openUpgradeFixtureDB(
 		db  *sql.DB
 		err error
 	)
-	if len(testGlobalDBMigrationTemplatePaths) > 0 {
+	if testGlobalDBMigrationSeeds != nil {
 		db, err = openGlobalMigrationPrefixDatabase(t, dbPath, globalMigrationPrefixThrough(t, targetMigration))
 	} else {
 		db, err = store.OpenSQLiteDatabase(

@@ -32,6 +32,11 @@ func WithHostedRouteTransport(transport http.RoundTripper) Option {
 	return func(d *Daemon) { d.hostedRouteTransport = transport }
 }
 
+// WithHostedWebDistDir overrides the web bundle directory served on the hosted app route.
+func WithHostedWebDistDir(dir string) Option {
+	return func(d *Daemon) { d.hostedWebDistDir = dir }
+}
+
 func WithRemoteHostClock(clock clockwork.Clock) Option {
 	return func(d *Daemon) { d.remoteHostClock = clock }
 }
@@ -70,7 +75,12 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 	if !ok || workers.account == nil {
 		return nil
 	}
-	app, err := httpapi.NewHostedAppHandler(state.logger, state.startedAt, workers.cloud.Origin())
+	app, err := httpapi.NewHostedAppHandlerFromDir(
+		state.logger,
+		state.startedAt,
+		workers.cloud.Origin(),
+		d.hostedWebDistDir,
+	)
 	if err != nil {
 		return fmt.Errorf("daemon: load hosted web app: %w", err)
 	}

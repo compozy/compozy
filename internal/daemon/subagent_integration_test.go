@@ -253,8 +253,18 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 			})
 			done <- result{row, err}
 		}()
+		type subscriberCounter interface {
+			SubagentSubscriberCount(parent string) int
+		}
+		waitSubscribers, ok := service.(subscriberCounter)
+		if !ok {
+			t.Fatalf("SubagentService %T does not expose SubagentSubscriberCount", service)
+		}
 		var childID string
-		waitForRuntimeCondition(t, "wait-mode child active", 10*time.Second, func() bool {
+		// Wait until Delegate finishes MarkFirstPromptAdmitted + OnChildSettled and
+		// enters wait() before simulating a missed stop callback; otherwise a delayed
+		// post-admit OnChildSettled observes StopUserCanceled and finalizes as canceled.
+		waitForRuntimeCondition(t, "wait-mode child active and caller waiting", 10*time.Second, func() bool {
 			page, err := service.List(ctx, store.SubagentListQuery{
 				WorkspaceID: workspace, ParentSessionID: parent.ID, Limit: 10,
 			})
@@ -263,7 +273,8 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 			}
 			childID = *page.Items[0].ChildSessionID
 			child, ok := manager.Get(childID)
-			return ok && child.IsPrompting() && child.CurrentTurnID() != ""
+			return ok && child.IsPrompting() && child.CurrentTurnID() != "" &&
+				waitSubscribers.SubagentSubscriberCount(parent.ID) > 0
 		})
 		// A missed stop callback makes deletion itself own terminalization and wait notification.
 		manager.SetSubagentService(nil)

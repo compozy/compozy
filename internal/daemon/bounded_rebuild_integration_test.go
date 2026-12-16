@@ -28,6 +28,7 @@ const rebuildFirstUser = "Preserve the original bounded rebuild request"
 
 // IT-018 and IT-019 own the real ACP process/SQLite rebuild contract.
 func TestDaemonBoundedRebuild(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, path string
 		native     bool
@@ -38,6 +39,7 @@ func TestDaemonBoundedRebuild(t *testing.T) {
 		{"Should load native history without sending replay", "resume", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			home, deps, resolved, diagnostics, daemon := newBoundedRebuildFixture(t, tc.native, false)
 			if tc.path == "account" {
 				provider := resolved.Config.Providers[acpmock.ProviderName]
@@ -148,7 +150,9 @@ func TestDaemonBoundedRebuild(t *testing.T) {
 
 // IT-020 owns durable history and lineage under provider pressure updates.
 func TestDaemonBoundedRebuildPressure(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve raw history and the root session through ten high usage turns", func(t *testing.T) {
+		t.Parallel()
 		home, deps, resolved, diagnostics, daemon := newBoundedRebuildFixture(t, false, true)
 		manager := newBoundedRebuildManager(t, home, deps, resolved, daemon)
 		active, err := manager.Create(
@@ -231,7 +235,7 @@ func newBoundedRebuildFixture(
 	fixturePath := writeBoundedRebuildAgent(t, native, pressure)
 	diagnostics := filepath.Join(t.TempDir(), "rebuild-diagnostics.jsonl")
 	command := acpmock.BuildCommand(driverPath, fixturePath, "rebuild-agent", diagnostics)
-	home := integrationHomePaths(t)
+	home := testHomePaths(t)
 	cfg := testConfig(t, home)
 	cfg.Roles.AutoTitle.Enabled = false
 	cfg.Providers[acpmock.ProviderName] = acpmock.ProviderConfig(command)

@@ -154,10 +154,7 @@ func TestValidateOperationRegistry(t *testing.T) {
 func TestDocumentDescribesAgentNameRequestConstraints(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should describe strict authored and required agent identities", func(t *testing.T) {
 		t.Parallel()
@@ -267,10 +264,7 @@ func TestDocumentDescribesWorkspaceProfileHints(t *testing.T) {
 	t.Run("Should describe workspace profile hints", func(t *testing.T) {
 		t.Parallel()
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		workspace := jsonResponseSchema(t, operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet), http.StatusOK)
 		hints := propertySchema(t, workspace, "profile_hints")
 		if hints.Type == nil || !hints.Type.Is("array") || hints.Items == nil || hints.Items.Value == nil {
@@ -284,10 +278,7 @@ func TestDocumentDescribesWorkspaceProfileHints(t *testing.T) {
 func TestDocumentDescribesSessionAttachmentContracts(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should describe multipart upload, binary attachment reads, and deletion", func(t *testing.T) {
 		t.Parallel()
@@ -357,10 +348,7 @@ func validRegistryOperation() OperationSpec {
 func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	tests := []struct {
 		name  string
@@ -2223,10 +2211,7 @@ func TestExtensionAuthoringComponentSchemas(t *testing.T) {
 	t.Run("Should expose closed validation contracts", func(t *testing.T) {
 		t.Parallel()
 
-		document, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		document := sharedSpecDocument(t)
 		severity := document.Components.Schemas["IssueSeverity"]
 		if severity == nil || severity.Value == nil {
 			t.Fatal("IssueSeverity component is missing")
@@ -2564,10 +2549,7 @@ func contains(values []string, target string) bool {
 
 func TestDocumentSchemaComponents(t *testing.T) {
 	t.Parallel()
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	t.Run("Should publish named components and retain the existing component names", func(t *testing.T) {
 		t.Parallel()
 		for _, name := range []string{"SessionPayload", "WorkspacePayload", "SendPromptResultPayload", "SessionCompactRequest", "OptionalStringList"} {
@@ -2781,10 +2763,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addOTelStatusSchema(t, baseline)
 		// clarify-text: the pending clarification payload discloses whether free text is accepted.
 		addClarifyChoicesOnlyField(t, baseline)
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document: %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		data, err := json.Marshal(doc)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
@@ -4816,10 +4795,7 @@ func TestSessionStreamRawFrameContract(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate the raw transcript frame emitted by the session stream writer", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		document := sharedSpecDocument(t)
 		for _, path := range []string{"/api/sessions/{session_id}/stream", "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"} {
 			schema := responseSchema(
 				t,
@@ -5947,10 +5923,7 @@ func addAgentIdentitySchemas(t *testing.T, baseline map[string]any) {
 func TestAgentMemoryOpenAPI(t *testing.T) {
 	t.Run("Should expose experimental memory operations on both transports", func(t *testing.T) {
 		t.Parallel()
-		doc, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := sharedSpecDocument(t)
 		for _, operation := range agentMemoryOperations() {
 			rendered := operationFor(t, doc, operation.Path, operation.Method)
 			if rendered.Extensions["x-stability"] != "experimental" {
@@ -6629,10 +6602,7 @@ func addInstanceReadSchemas(t *testing.T, baseline map[string]any) {
 func TestSessionLinkedWorkSummary(t *testing.T) {
 	t.Run("Should expose the pull request count in the session summary", func(t *testing.T) {
 		t.Parallel()
-		doc, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := sharedSpecDocument(t)
 		schema := doc.Components.Schemas["SessionLinkedWorkSummary"].Value
 		assertRequired(t, schema, "total", "needs_you", "pull_requests")
 		if !schema.Properties["pull_requests"].Value.Type.Is("integer") {
@@ -6763,10 +6733,7 @@ func addApprovalAccessScope(value any) int {
 // addAgentMCPAttachmentSchemas applies only approved additive shapes before historical comparison.
 func addAgentMCPAttachmentSchemas(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	doc, err := Document()
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := sharedSpecDocument(t)
 	encoded, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)

@@ -78,17 +78,21 @@ func TestCensusUpdate(jsonDir string) error {
 }
 
 type goTestObservation struct {
-	lane        string
-	packages    map[string]float64
-	splitTests  map[string]float64
-	subtests    map[string]*subtestState
-	pkgAttempts map[string]*packageAttempt
+	lane            string
+	packages        map[string]float64
+	splitTests      map[string]float64
+	splitTestSums   map[string]float64
+	splitTestCounts map[string]int
+	fileSplits      map[string]float64
+	subtests        map[string]*subtestState
+	pkgAttempts     map[string]*packageAttempt
 }
 
 type packageAttempt struct {
-	started bool
-	cached  bool
-	splits  map[string]float64
+	started        bool
+	cached         bool
+	splits         map[string]float64
+	parallelSplits map[string]bool
 }
 
 type gotestsumEvent struct {
@@ -101,16 +105,22 @@ type gotestsumEvent struct {
 
 func newGoTestObservation() *goTestObservation {
 	return &goTestObservation{
-		packages:    make(map[string]float64),
-		splitTests:  make(map[string]float64),
-		subtests:    make(map[string]*subtestState),
-		pkgAttempts: make(map[string]*packageAttempt),
+		packages:        make(map[string]float64),
+		splitTests:      make(map[string]float64),
+		splitTestSums:   make(map[string]float64),
+		splitTestCounts: make(map[string]int),
+		subtests:        make(map[string]*subtestState),
+		pkgAttempts:     make(map[string]*packageAttempt),
 	}
 }
 
 func (o *goTestObservation) readGotestsumJSONFile(path string) error {
 	clear(o.subtests)
 	clear(o.pkgAttempts)
+	o.fileSplits = make(map[string]float64)
+	defer func() {
+		o.fileSplits = nil
+	}()
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open gotestsum JSON file %q: %w", path, err)
@@ -133,6 +143,11 @@ func (o *goTestObservation) readGotestsumJSONFile(path string) error {
 		return fmt.Errorf("scan gotestsum JSON file %q: %w", path, err)
 	}
 	o.flushPendingSplitTests()
+	for key, seconds := range o.fileSplits {
+		o.splitTestSums[key] += seconds
+		o.splitTestCounts[key]++
+		o.splitTests[key] = o.splitTestSums[key] / float64(o.splitTestCounts[key])
+	}
 	return nil
 }
 
@@ -147,6 +162,10 @@ func (o *goTestObservation) recordEvent(event gotestsumEvent) {
 	}
 	if event.Package == goSplitTestPackage {
 		o.recordSplitTest(event, "")
+		return
+	}
+	if isGoUnitSplitPackage(event.Package) {
+		o.recordSplitTest(event, event.Package+"#")
 	}
 }
 
@@ -176,12 +195,12 @@ func (o *goTestObservation) recordPackageEvent(event gotestsumEvent) {
 			return
 		}
 		if attempt != nil {
-			o.mergeSplitTests(attempt.splits)
+			o.mergeSplitTests(calibrateAttemptSplits(attempt, event.Action, event.Elapsed))
 		}
 		if event.Action == "skip" || event.Elapsed <= 0 {
 			return
 		}
-		if o.lane != "integration" && event.Package == goSplitTestPackage {
+		if o.lane != "integration" && isGoUnitSplitPackage(event.Package) {
 			return
 		}
 		o.packages[event.Package] = max(o.packages[event.Package], event.Elapsed)
@@ -189,9 +208,48 @@ func (o *goTestObservation) recordPackageEvent(event gotestsumEvent) {
 }
 
 func (o *goTestObservation) mergeSplitTests(splits map[string]float64) {
+	if o.fileSplits != nil {
+		for key, seconds := range splits {
+			o.fileSplits[key] = max(o.fileSplits[key], seconds)
+		}
+		return
+	}
 	for key, seconds := range splits {
 		o.splitTests[key] = max(o.splitTests[key], seconds)
 	}
+}
+
+// calibrateAttemptSplits scales parallel-divided split-test estimates in a
+// completed multi-test shard so their sum matches the measured package wall
+// time. Packages constrained by lower effective concurrency (such as
+// globaldb's 2-slot upgrade semaphore or CPU-bound -race suites) avoid
+// systematic under-prediction from the optimistic -parallel=4 divisor.
+func calibrateAttemptSplits(attempt *packageAttempt, action string, pkgElapsed float64) map[string]float64 {
+	if action != "pass" || pkgElapsed <= 0 || len(attempt.splits) < 2 {
+		return attempt.splits
+	}
+	var seqSum, parSum float64
+	for key, seconds := range attempt.splits {
+		if attempt.parallelSplits[key] {
+			parSum += seconds
+		} else {
+			seqSum += seconds
+		}
+	}
+	remaining := pkgElapsed - seqSum
+	if parSum <= 0 || remaining <= parSum {
+		return attempt.splits
+	}
+	scale := min(remaining/parSum, goUnitTestParallelism)
+	calibrated := make(map[string]float64, len(attempt.splits))
+	for key, seconds := range attempt.splits {
+		if attempt.parallelSplits[key] {
+			calibrated[key] = seconds * scale
+		} else {
+			calibrated[key] = seconds
+		}
+	}
+	return calibrated
 }
 
 // Interrupted runs (such as a 45-minute integration step timeout) upload
@@ -207,7 +265,7 @@ func (o *goTestObservation) flushPendingSplitTests() {
 	clear(o.pkgAttempts)
 }
 
-func (o *goTestObservation) stageSplitTest(packagePath, targetKey string, seconds float64) {
+func (o *goTestObservation) stageSplitTest(packagePath, targetKey string, seconds float64, parallel bool) {
 	if attempt := o.pkgAttempts[packagePath]; attempt != nil {
 		if attempt.cached {
 			return
@@ -215,10 +273,18 @@ func (o *goTestObservation) stageSplitTest(packagePath, targetKey string, second
 		if attempt.started {
 			if attempt.splits == nil {
 				attempt.splits = make(map[string]float64)
+				attempt.parallelSplits = make(map[string]bool)
 			}
-			attempt.splits[targetKey] = max(attempt.splits[targetKey], seconds)
+			if seconds >= attempt.splits[targetKey] {
+				attempt.splits[targetKey] = seconds
+				attempt.parallelSplits[targetKey] = parallel
+			}
 			return
 		}
+	}
+	if o.fileSplits != nil {
+		o.fileSplits[targetKey] = max(o.fileSplits[targetKey], seconds)
+		return
 	}
 	o.splitTests[targetKey] = max(o.splitTests[targetKey], seconds)
 }

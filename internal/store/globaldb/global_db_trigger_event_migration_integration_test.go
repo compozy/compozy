@@ -1,3 +1,5 @@
+//go:build integration
+
 package globaldb
 
 import (
@@ -13,6 +15,7 @@ import (
 )
 
 func TestGlobalDBInstanceTriggerRebuild(t *testing.T) {
+	t.Parallel()
 	t.Run("Should preserve triggers and cascading catalog rows across rebuild and reopen", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)

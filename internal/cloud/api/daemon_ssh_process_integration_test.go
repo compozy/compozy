@@ -194,10 +194,17 @@ func (j sshJourney) controller(t *testing.T) (daemonAccountFixture, string) {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, "unix", j.socket)
 	}}
+	streamTransport := http.DefaultTransport.(*http.Transport).Clone()
 	t.Cleanup(transport.CloseIdleConnections)
-	controller := daemonAccountFixture{httpBase: j.httpBase, socket: j.socket, stop: stop,
-		httpClient: &http.Client{Timeout: 2 * time.Minute},
-		udsClient:  &http.Client{Timeout: 10 * time.Second, Transport: transport}}
+	t.Cleanup(streamTransport.CloseIdleConnections)
+	controller := daemonAccountFixture{
+		httpBase:     j.httpBase,
+		socket:       j.socket,
+		stop:         stop,
+		httpClient:   &http.Client{Timeout: 2 * time.Minute},
+		streamClient: &http.Client{Transport: streamTransport},
+		udsClient:    &http.Client{Timeout: 10 * time.Second, Transport: transport},
+	}
 	testutil.Eventually(t, "SSH controller daemon ready", 25*time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()

@@ -4489,6 +4489,7 @@ describe("SessionList folders and manual order", () => {
     ]);
     await user.click(screen.getByRole("menuitem", { name: "New session" }));
     expect(onNewSession).toHaveBeenCalledWith();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     await user.click(screen.getByTestId("session-sidebar-new"));
     await user.click(await screen.findByRole("menuitem", { name: "New folder" }));
@@ -6229,6 +6230,7 @@ describe("SessionList breadth and Group by", () => {
       expect(screen.getByRole("menuitem", { name: "Archive project" })).toBeVisible();
     });
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
 
     toggle.focus();
     await user.keyboard("{Shift>}{F10}{/Shift}");

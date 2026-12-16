@@ -1,3 +1,5 @@
+//go:build integration
+
 package globaldb
 
 import (
@@ -73,12 +75,6 @@ func seedGlobalTelemetryAt(t *testing.T, dbPath string, version int64) {
 		t, db, globalMigrationPrefixThrough(t, "00190_freeze_telemetry_export.sql"),
 	); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func withUpgradeTargetVersion(version int64) OpenOption {
-	return func(config *openConfig) {
-		config.upgradeTargetVersion = version
 	}
 }
 
@@ -623,37 +619,35 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 	t.Run("Should recover missing .ok backup marker on next daemon open at target version", func(t *testing.T) {
 		t.Parallel()
 		paths := testUpgradeHomePaths(t)
-		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
-		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
-
-		db, err := openGlobalMigrationUpgradeWithOptions(
-			t,
-			paths.DatabaseFile,
-			WithDaemonUpgradeAuthority(paths),
-			withUpgradeTargetVersion(236),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
+		copyCurrentSchemaGlobalDBSeed(t, paths.DatabaseFile)
 		ctx := globalMigrationTestContext(t)
-		if err := db.Close(ctx); err != nil {
-			t.Fatal(err)
+		plan, err := store.PlanMigrationsAtPath(ctx, paths.DatabaseFile, MigrationStream())
+		if err != nil || !plan.DatabaseExists || plan.Version != plan.HeadVersion || plan.Version <= 235 {
+			t.Fatalf("seed plan = %+v, err = %v; want live database at head version > 235", plan, err)
 		}
+		targetVersion := plan.Version
 		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
-		markers, err := filepath.Glob(filepath.Join(layout.backupsDir, "compozy-00235-*.db.ok"))
-		if err != nil || len(markers) != 1 {
-			t.Fatalf("markers = %v, %v", markers, err)
-		}
-		backupPath := strings.TrimSuffix(markers[0], upgradeBackupMarkerSuffix)
-		// Simulate crash between core rename and .ok write.
-		if err := os.Remove(markers[0]); err != nil {
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
 			t.Fatal(err)
 		}
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.backupsDir); err != nil {
+			t.Fatal(err)
+		}
+		backupPath := filepath.Join(layout.backupsDir, "compozy-00235-20261208T120000Z.db")
+		if err := copyGlobalMigrationTemplate(
+			ctx,
+			backupPath,
+			globalMigrationPrefixBefore(t, "00236_schema.sql"),
+		); err != nil {
+			t.Fatalf("seed committed v235 backup: %v", err)
+		}
+		markerPath := backupPath + upgradeBackupMarkerSuffix
+		// Simulate crash between core rename and .ok write with liveVersion == TargetVersion.
 		if err := writeTelemetryPublishRecord(layout.telemetryPublishFile, telemetryPublishRecord{
 			Mode:           publishModeCoreOnly,
 			Phase:          publishPhaseCoreRenamed,
 			SourceVersion:  235,
-			TargetVersion:  236,
+			TargetVersion:  targetVersion,
 			LiveCorePath:   layout.livePath,
 			CoreBackupPath: backupPath,
 		}); err != nil {
@@ -665,13 +659,13 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			t,
 			paths.DatabaseFile,
 			WithDaemonUpgradeAuthority(paths),
-			withUpgradeTargetVersion(236),
+			withUpgradeTargetVersion(targetVersion),
 		)
 		if err != nil {
 			t.Fatalf("reopen daemon after missing .ok crash: %v", err)
 		}
 		defer func() { _ = reopened.Close(ctx) }()
-		if _, err := os.Stat(markers[0]); err != nil {
+		if _, err := os.Stat(markerPath); err != nil {
 			t.Fatalf("missing .ok marker was not recovered on next daemon open: %v", err)
 		}
 		if _, err := os.Stat(layout.telemetryPublishFile); !errors.Is(err, os.ErrNotExist) {
@@ -691,9 +685,11 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err := os.WriteFile(layout.telemetryPublishFile, []byte("{corrupt-json"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := openGlobalMigrationUpgradeWithOptions(
+		_, err := openGlobalMigrationUpgradeWithSlot(
+			t.Context(),
 			t,
 			paths.DatabaseFile,
+			false,
 			WithDaemonUpgradeAuthority(paths),
 			withUpgradeTargetVersion(236),
 		)
@@ -710,31 +706,22 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 	) {
 		t.Parallel()
 		paths := testUpgradeHomePaths(t)
-		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
-		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
-
-		db, err := openGlobalMigrationUpgradeWithOptions(
-			t,
-			paths.DatabaseFile,
-			WithDaemonUpgradeAuthority(paths),
-			withUpgradeTargetVersion(236),
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
+		copyCurrentSchemaGlobalDBSeed(t, paths.DatabaseFile)
 		ctx := globalMigrationTestContext(t)
-		if err := db.Close(ctx); err != nil {
-			t.Fatal(err)
+		plan, err := store.PlanMigrationsAtPath(ctx, paths.DatabaseFile, MigrationStream())
+		if err != nil || !plan.DatabaseExists || plan.Version != plan.HeadVersion || plan.Version <= 235 {
+			t.Fatalf("seed plan = %+v, err = %v; want live database at head version > 235", plan, err)
 		}
+		targetVersion := plan.Version
 		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
-		markers, err := filepath.Glob(filepath.Join(layout.backupsDir, "compozy-00235-*.db.ok"))
-		if err != nil || len(markers) != 1 {
-			t.Fatalf("markers = %v, %v", markers, err)
-		}
-		backupPath := strings.TrimSuffix(markers[0], upgradeBackupMarkerSuffix)
-		if err := os.Remove(markers[0]); err != nil {
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
 			t.Fatal(err)
 		}
+		if err := store.PrepareSQLiteUpgradeDirectory(layout.backupsDir); err != nil {
+			t.Fatal(err)
+		}
+		backupPath := filepath.Join(layout.backupsDir, "compozy-00235-20261208T120000Z.db")
+		markerPath := backupPath + upgradeBackupMarkerSuffix
 		// Corrupt the backup file so committed recovery verification must fail closed without deleting artifacts.
 		if err := os.WriteFile(backupPath, []byte("not-a-valid-sqlite-backup"), 0o600); err != nil {
 			t.Fatal(err)
@@ -743,7 +730,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			Mode:           publishModeCoreOnly,
 			Phase:          publishPhaseCoreRenamed,
 			SourceVersion:  235,
-			TargetVersion:  236,
+			TargetVersion:  targetVersion,
 			LiveCorePath:   layout.livePath,
 			CoreBackupPath: backupPath,
 		}); err != nil {
@@ -755,10 +742,15 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			t,
 			paths.DatabaseFile,
 			WithDaemonUpgradeAuthority(paths),
-			withUpgradeTargetVersion(236),
+			withUpgradeTargetVersion(targetVersion),
 		)
-		if err == nil {
-			t.Fatal("OpenGlobalDB() succeeded with corrupt committed backup during recovery, want error")
+		upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || upgradeErr.Step != upgradeStepReconcilePublish ||
+			!strings.Contains(err.Error(), "verify committed backup during recovery") {
+			t.Fatalf(
+				"OpenGlobalDB() error = %v, want SQLiteUpgradeError(step=%q) for committed backup verification",
+				err, upgradeStepReconcilePublish,
+			)
 		}
 		if _, statErr := os.Stat(layout.telemetryPublishFile); statErr != nil {
 			t.Fatalf("telemetry-publish.json deleted despite recovery error: %v", statErr)
@@ -766,7 +758,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if _, statErr := os.Stat(backupPath); statErr != nil {
 			t.Fatalf("backup file deleted despite recovery error: %v", statErr)
 		}
-		if _, statErr := os.Stat(markers[0]); !errors.Is(statErr, os.ErrNotExist) {
+		if _, statErr := os.Stat(markerPath); !errors.Is(statErr, os.ErrNotExist) {
 			t.Fatalf(".ok marker written for corrupt backup: %v", statErr)
 		}
 	})
@@ -864,9 +856,11 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err := os.WriteFile(layout.telemetryPublishFile, []byte("{}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := openGlobalMigrationUpgradeWithOptions(
+		_, err := openGlobalMigrationUpgradeWithSlot(
+			t.Context(),
 			t,
 			paths.DatabaseFile,
+			false,
 			WithDaemonUpgradeAuthority(paths),
 			withUpgradeTargetVersion(236),
 		)
@@ -1006,9 +1000,11 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		_, err = openGlobalMigrationUpgradeWithOptions(
+		_, err = openGlobalMigrationUpgradeWithSlot(
+			t.Context(),
 			t,
 			copyPaths.DatabaseFile,
+			false,
 			WithDaemonUpgradeAuthority(copyPaths),
 			withUpgradeTargetVersion(236),
 		)

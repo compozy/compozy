@@ -24,6 +24,7 @@ func TestMessageWakes(t *testing.T) {
 	t.Run("Should skip the recipient's own pointer without skipping unread feed entries", testWakePointer)
 	t.Run("Should reserve one wake for concurrent mentions", testConcurrentWakes)
 	t.Run("Should keep queued wakes through working notices and settle terminal prompt states", testWakeStatus)
+	t.Run("Should preserve pause cancellation when a stale status check observes canceled", testPauseCancelFenceRace)
 	t.Run("Should recover a pending wake without prompting the member", testWakeStartup)
 }
 
@@ -1538,5 +1539,77 @@ func testConcurrentOperatorStop(t *testing.T) {
 	got := requirePost(t, memberCall(c, "peer"), postInput{Text: "@api review", RequestID: "peer"})
 	if len(host.prompts) != 1 || !slices.Equal(got.NotWoken, []wakeOutcome{{"api", wakeRefusalStopped}}) {
 		t.Fatalf("older admission released a newer stop: %+v, prompts = %+v", got, host.prompts)
+	}
+}
+
+func testPauseCancelFenceRace(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, id, host := messageFixture(t, "api")
+	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		return contracts.SessionPromptResult{Disposition: contracts.DispositionQueued, QueueEntryID: "q-pause"}, nil
+	}
+	requirePost(t, c, postInput{Text: "@api Check while busy", RequestID: "queued-before-pause"})
+
+	// Snapshot the admitted wake before pause marks pause_cancel, mirroring a concurrent
+	// reconcileOpenRoster -> refreshWakeStatuses pass that has no controls lock.
+	staleRows, err := wakesToCheck(ctx, c.db, id, "sess-api")
+	if err != nil || len(staleRows) != 1 || staleRows[0].lastError != "" {
+		t.Fatalf("stale wakes = %+v, %v", staleRows, err)
+	}
+	staleWake := staleRows[0]
+
+	// Run a real pause whose cancelInput hook triggers the stale refreshWakeStatus right
+	// after the daemon cancels the queued entry, before holdCanceledWake runs.
+	var staleErr error
+	staleHost := &testHost{
+		onPromptStatus: func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+			return contracts.SessionPromptStatusResult{State: promptStateCanceled, QueueEntryID: "q-pause"}, nil
+		},
+	}
+	staleCall := c
+	staleCall.host = staleHost
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "q-pause"}, nil
+	}
+	host.onRequest = func(method sdk.HostAPIMethod, _ any, _ any) (bool, error) {
+		if method != cancelInputMethod {
+			return false, nil
+		}
+		staleErr = refreshWakeStatus(ctx, staleCall, staleWake)
+		return true, nil
+	}
+
+	paused, err := pause(ctx, c, controlInput{})
+	if err != nil || staleErr != nil || paused.State != statePaused || paused.HeldWakes != 1 {
+		t.Fatalf("pause = %+v, err = %v, staleErr = %v, want paused with 1 held wake", paused, err, staleErr)
+	}
+	if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'held' AND send_epoch = 1") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'api' AND outstanding_wake_id IS NOT NULL") != 1 {
+		t.Fatal("stale refreshWakeStatus clobbered the paused wake before holdCanceledWake ran")
+	}
+
+	// Also verify a stale sending -> admitted (queued) settlement cannot wipe pause_cancel.
+	sendingWake := staleWake
+	sendingWake.state = promptSending
+	applySQL(
+		t,
+		c.db,
+		"UPDATE outbox SET state = 'sending', last_error = ?, idempotency_key = ?, attempt = ? WHERE id = ?",
+		pauseCancelPending,
+		sendingWake.key,
+		sendingWake.attempt,
+		sendingWake.id,
+	)
+	updated, err := settleWake(ctx, c.db, sendingWake, wakeSettlement{
+		state: promptAdmitted, disposition: promptStateQueued, queueID: "q-pause",
+	})
+	if err != nil || !updated {
+		t.Fatalf("settleWake(sending->admitted) = (%v, %v)", updated, err)
+	}
+	var lastError string
+	if err := c.db.QueryRowContext(ctx, "SELECT COALESCE(last_error, '') FROM outbox WHERE id = ?", sendingWake.id).
+		Scan(&lastError); err != nil || lastError != pauseCancelPending {
+		t.Fatalf("outbox last_error = %q, %v, want %q preserved", lastError, err, pauseCancelPending)
 	}
 }

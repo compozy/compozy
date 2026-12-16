@@ -1,3 +1,5 @@
+//go:build integration
+
 package globaldb
 
 import (
@@ -12,7 +14,9 @@ import (
 )
 
 func TestTokenUsageReceiptSurvivesPreLineageMigrationOrdinaryDelete(t *testing.T) {
+	t.Parallel()
 	t.Run("Should retain standalone usage and admission after upgrading an old parent deletion", func(t *testing.T) {
+		t.Parallel()
 		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00216_schema.sql"))

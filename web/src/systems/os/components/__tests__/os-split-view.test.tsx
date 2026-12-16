@@ -10,10 +10,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { UIProvider } from "@compozy/ui";
+
 import type { OsWindow } from "../../lib/os-types";
 import type { ProjectionGaps } from "../../lib/tab-projection-types";
 import type { CollapsedSplit, LayoutNode } from "../../lib/window-manager-types";
 import { OsSplitSeam, OsSplitView } from "../os-split-view";
+import { OsWindowSurface } from "../os-window-surface";
 
 function win(id: string, app: OsWindow["app"]): OsWindow {
   return {
@@ -184,5 +187,20 @@ describe("OsSplitView", () => {
 
     expect(within(screen.getByTestId("editor-seam")).getByText("Minimum size")).toBeInTheDocument();
     expect(screen.queryByText("readout")).not.toBeInTheDocument();
+  });
+
+  it("Should render strictly Move to new tab and Close window controls in a split window head [US-018]", () => {
+    const { container } = render(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <OsWindowSurface title="Loops" onUnsplit={vi.fn()} onClose={vi.fn()}>
+          <div>body</div>
+        </OsWindowSurface>
+      </UIProvider>
+    );
+
+    const labels = Array.from(container.querySelectorAll('[data-slot="os-window-control"]')).map(
+      node => node.getAttribute("aria-label")
+    );
+    expect(labels).toEqual(["Move to new tab", "Close window"]);
   });
 });

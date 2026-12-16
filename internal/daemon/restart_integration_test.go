@@ -243,12 +243,14 @@ func TestSystemdServiceDaemonProcess(t *testing.T) {
 // transcript and never project failed. Owner: composition-root restart suite.
 // Idle worker monitors also survive replacement without replay. The worker and parent both report waiting.
 func TestDaemonRestartContinuesSessions(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("subprocess signal scenario requires Unix")
 	}
 	driver := acpmock.RequireDriver(t)
 	for _, mode := range []string{"restart", "crash", "stop"} {
 		t.Run("Should recover concurrent sessions after "+mode, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			restartLabFixture(t, root)
 			first, original := startRestartLabDaemon(t, root, driver, mode, "first")
@@ -326,6 +328,7 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 }
 
 func TestDaemonRestartReapsOrphanedACPProcesses(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("requires Unix process attribution")
 	}

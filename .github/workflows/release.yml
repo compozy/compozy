@@ -117,6 +117,7 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-build
 
       - uses: ./.github/actions/setup-node
         with:
@@ -242,8 +243,7 @@ jobs:
             ' "${RUNNER_TEMP}/.goreleaser.yml" >"${target}"
             grep -Fxq "dist: ${release_dist}" "${target}"
           }
-          render_goreleaser_config ".release-dist/npm" "${RUNNER_TEMP}/.goreleaser-npm.yml"
-          render_goreleaser_config ".release-dist/github" "${RUNNER_TEMP}/.goreleaser-github.yml"
+          render_goreleaser_config ".release-dist/release" "${RUNNER_TEMP}/.goreleaser-release.yml"
           git_exclude="$(git rev-parse --git-path info/exclude)"
           grep -Fxq '/.release-dist/' "${git_exclude}" || printf '/.release-dist/\n' >>"${git_exclude}"
 
@@ -252,8 +252,8 @@ jobs:
           set -euo pipefail
           git_exclude="$(git rev-parse --git-path info/exclude)"
           grep -Fxq '/.release-dist/' "${git_exclude}"
+          git check-ignore -q .release-dist/release/artifact
           git check-ignore -q .release-dist/npm/artifact
-          git check-ignore -q .release-dist/github/artifact
 
       - name: Prepare Go temporary directory
         env:
@@ -264,6 +264,7 @@ jobs:
         with:
           install-gotestsum: "true"
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-race
 
       - &validate-release-workflow-contract
         name: Validate release workflow contract
@@ -291,6 +292,13 @@ jobs:
         with:
           install-playwright: "false"
 
+      - name: Validate generated artifacts
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          make codegen-check
+          echo "COMPOZY_CODEGEN_CHECKED=1" >> "$GITHUB_ENV"
+
       - name: Setup Release Tools
         uses: ./.github/actions/setup-release
         with:
@@ -305,18 +313,12 @@ jobs:
         run: |
           set -euo pipefail
           goreleaser release --clean --prepare \
-            --config="${RUNNER_TEMP}/.goreleaser-npm.yml" \
+            --config="${RUNNER_TEMP}/.goreleaser-release.yml" \
             --release-notes="${RUNNER_TEMP}/RELEASE_BODY.md" \
             --release-header-tmpl=.goreleaser.release-header.md.tmpl \
             --release-footer-tmpl=.goreleaser.release-footer.md.tmpl \
             --help >/dev/null
-          goreleaser release --clean --prepare \
-            --config="${RUNNER_TEMP}/.goreleaser-github.yml" \
-            --release-notes="${RUNNER_TEMP}/RELEASE_BODY.md" \
-            --release-header-tmpl=.goreleaser.release-header.md.tmpl \
-            --release-footer-tmpl=.goreleaser.release-footer.md.tmpl \
-            --help >/dev/null
-          goreleaser publish --dist=.release-dist/github --help >/dev/null
+          goreleaser publish --dist=.release-dist/release --help >/dev/null
 
       - name: Verify explicit release plan contract
         run: scripts/release-plan-contract.sh "${{ env.PR_RELEASE_MODULE }}"
@@ -491,6 +493,7 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: ${{ matrix.platform == 'win' && 'go-terminal-windows' || (matrix.platform == 'mac' && 'go-peer-darwin' || 'go-build') }}
 
       - uses: ./.github/actions/setup-bun
         with:
@@ -561,10 +564,6 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/setup-go
-        with:
-          go-version: ${{ env.GO_VERSION }}
 
       - name: Install Linux desktop smoke dependencies
         if: matrix.platform == 'linux'
@@ -681,6 +680,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           install-gotestsum: "true"
+          build-cache-job: go-build
 
       - uses: ./.github/actions/setup-bun
         with:
@@ -742,6 +742,7 @@ jobs:
         uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-build
 
       - name: Preserve Go caches across isolated desktop homes
         run: |
@@ -763,7 +764,7 @@ jobs:
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -854,6 +855,7 @@ jobs:
         with:
           install-gotestsum: "true"
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-race
 
       - *validate-release-workflow-contract
       - *report-release-contract-flakes
@@ -863,6 +865,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - uses: ./.github/actions/setup-bun
+        if: github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check
         with:
           install-playwright: "false"
 
@@ -998,17 +1001,113 @@ jobs:
           esac
           printf 'desktop_channel=%s\n' "${desktop_channel}" >>"${GITHUB_OUTPUT}"
 
+  # Run release preflight and warm the 5-target Go cross-compile cache in parallel
+  # with desktop builds and smokes so Stage Production Release never pays cold
+  # preflight or cross-compile latency on the critical path.
+  release-preflight:
+    name: Release Preflight & Cross-Compile Cache
+    needs: release-plan
+    if: |
+      !inputs.windows_signing_check &&
+      needs.release-plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      cache_week: ${{ steps.cache-meta.outputs.week }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-plan.outputs.release_ref }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - *load-release-workflow-tools
+
+      - name: Prepare Go temporary directory
+        env:
+          GOTMPDIR: ${{ runner.temp }}/go-tmp
+        run: mkdir -p "$GOTMPDIR"
+
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          build-cache: "false"
+
+      - name: Resolve Go cross-compile cache metadata
+        id: cache-meta
+        run: |
+          echo "build=$(go env GOCACHE)" >> "${GITHUB_OUTPUT}"
+          echo "week=$(date -u +%G-W%V)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore 5-target Go cross-compile cache
+        id: xcompile-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.cache-meta.outputs.build }}
+          key: ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-release-xcompile-${{ steps.cache-meta.outputs.week }}-${{ needs.release-plan.outputs.release_commit }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-release-xcompile-${{ steps.cache-meta.outputs.week }}-
+            ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-go-build-${{ steps.cache-meta.outputs.week }}-
+            ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-go-build-
+
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "false"
+
+      - *run-release-preflight
+
+      - name: Validate generated artifacts
+        env:
+          CGO_ENABLED: "0"
+        run: make codegen-check
+
+      - name: Warm 5-target Go cross-compile cache
+        if: steps.xcompile-cache.outputs.cache-hit != 'true'
+        env:
+          CGO_ENABLED: "0"
+          GOTMPDIR: ${{ runner.temp }}/go-tmp
+        run: |
+          set -euo pipefail
+          out_dir="${RUNNER_TEMP}/xcompile-warm"
+          mkdir -p "${out_dir}"
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            echo "Warming Go build cache for ${goos}/${goarch}..."
+            GOOS="${goos}" GOARCH="${goarch}" go build \
+              -trimpath \
+              -o "${out_dir}/compozy-${goos}-${goarch}" \
+              .
+          done
+          rm -rf "${out_dir}"
+
+      - name: Save 5-target Go cross-compile cache
+        if: steps.xcompile-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.cache-meta.outputs.build }}
+          key: ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-release-xcompile-${{ steps.cache-meta.outputs.week }}-${{ needs.release-plan.outputs.release_commit }}
+
   # Publish only from an explicit, validated plan.
   release:
     name: Stage Production Release
-    needs: [release-plan, desktop-compatibility, desktop-build, desktop-smoke]
+    needs: [release-plan, release-preflight, desktop-compatibility, desktop-build, desktop-smoke]
     if: |
       !inputs.windows_signing_check &&
       needs.release-plan.result == 'success' &&
+      needs.release-preflight.result == 'success' &&
       needs.desktop-build.result == 'success' &&
       needs.desktop-smoke.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      # release-preflight already validated this exact release ref before tag push.
+      COMPOZY_CODEGEN_CHECKED: "1"
     outputs:
       publication_state: ${{ steps.publication.outputs.publication_state }}
       release_state: ${{ steps.publication.outputs.release_state }}
@@ -1040,6 +1139,21 @@ jobs:
         uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache: "false"
+
+      - name: Resolve Go build cache path
+        id: go-cache-path
+        run: echo "build=$(go env GOCACHE)" >> "${GITHUB_OUTPUT}"
+
+      - name: Restore 5-target Go cross-compile cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.go-cache-path.outputs.build }}
+          key: ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-release-xcompile-${{ needs.release-preflight.outputs.cache_week }}-${{ needs.release-plan.outputs.release_commit }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-release-xcompile-${{ needs.release-preflight.outputs.cache_week }}-
+            ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-go-build-${{ needs.release-preflight.outputs.cache_week }}-
+            ${{ runner.os }}-${{ runner.arch }}-gobuild-${{ env.GO_VERSION }}-go-build-
 
       - uses: ./.github/actions/setup-node
         with:
@@ -1048,6 +1162,15 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
+
+      - name: Restore Turbo cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-
+            ${{ runner.os }}-turbo-
 
       - uses: ./.github/actions/setup-git-cliff
 
@@ -1085,8 +1208,6 @@ jobs:
           setup-docker-login: false
           setup-qemu: false
           cosign-version: ${{ env.COSIGN_VERSION }}
-
-      - *run-release-preflight
 
       - name: Render canonical release body
         if: steps.publication.outputs.stage_release == 'true'
@@ -1172,14 +1293,16 @@ jobs:
           git push origin "refs/tags/${RELEASE_TAG}" "refs/tags/${sdk_go_tag}"
 
       - uses: goreleaser/goreleaser-action@v7
-        name: Prepare npm CLI package without publication
-        if: steps.publication.outputs.cli_state == 'missing'
+        name: Prepare release artifacts without publication
+        if: |
+          steps.publication.outputs.stage_release == 'true' ||
+          steps.publication.outputs.cli_state == 'missing'
         with:
           distribution: goreleaser-pro
           version: v2.17.1
           args: >-
             release --clean --prepare
-            --config=${{ runner.temp }}/.goreleaser-npm.yml
+            --config=${{ runner.temp }}/.goreleaser-release.yml
             --release-notes=${{ runner.temp }}/RELEASE_BODY.md
             --release-header-tmpl=.goreleaser.release-header.md.tmpl
             --release-footer-tmpl=.goreleaser.release-footer.md.tmpl
@@ -1194,24 +1317,48 @@ jobs:
           GITHUB_MAKE_LATEST: ${{ needs.release-plan.outputs.github_make_latest }}
           NPM_TAG: ${{ needs.release-plan.outputs.npm_tag }}
           HOMEBREW_SKIP_UPLOAD: ${{ needs.release-plan.outputs.homebrew_skip_upload }}
+          GORELEASER_PUBLISH_NPM: ${{ steps.publication.outputs.cli_state == 'missing' && 'true' || 'false' }}
+
+      - name: Isolate npm CLI package from GitHub draft
+        if: |
+          steps.publication.outputs.stage_release == 'true' ||
+          steps.publication.outputs.cli_state == 'missing'
+        env:
+          CLI_STATE: ${{ steps.publication.outputs.cli_state }}
+          STAGE_RELEASE: ${{ steps.publication.outputs.stage_release }}
+        run: |
+          set -euo pipefail
+          rm -rf .release-dist/npm
+          if [[ "${CLI_STATE}" == "missing" ]]; then
+            test -d .release-dist/release/npm/@compozy/cli
+            mkdir -p .release-dist/npm/@compozy
+            cp -R .release-dist/release/npm/@compozy/cli .release-dist/npm/@compozy/cli
+            test -s .release-dist/npm/@compozy/cli/package.json
+          fi
+          rm -rf .release-dist/release/npm
+          if [[ "${STAGE_RELEASE}" == "true" ]]; then
+            artifacts_file=".release-dist/release/artifacts.json"
+            test -s "${artifacts_file}"
+            filtered_file="${RUNNER_TEMP}/release-artifacts-without-npm.json"
+            jq '[.[] | select(.type != "NPM Package" and .internal_type != 46)]' \
+              "${artifacts_file}" >"${filtered_file}"
+            mv "${filtered_file}" "${artifacts_file}"
+            jq -e 'length > 0 and ([.[] | select(.type == "NPM Package" or .internal_type == 46)] | length == 0)' \
+              "${artifacts_file}" >/dev/null
+            test ! -e .release-dist/release/npm
+          fi
 
       - uses: goreleaser/goreleaser-action@v7
-        name: Prepare GitHub artifacts without npm publisher
+        name: Stage GitHub draft without publishing npm
         if: steps.publication.outputs.stage_release == 'true'
         with:
           distribution: goreleaser-pro
           version: v2.17.1
-          args: >-
-            release --clean --prepare
-            --config=${{ runner.temp }}/.goreleaser-github.yml
-            --release-notes=${{ runner.temp }}/RELEASE_BODY.md
-            --release-header-tmpl=.goreleaser.release-header.md.tmpl
-            --release-footer-tmpl=.goreleaser.release-footer.md.tmpl
+          args: publish --dist=.release-dist/release
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           GORELEASER_KEY: ${{ secrets.GORELEASER_KEY }}
-          GOTMPDIR: ${{ runner.temp }}/go-tmp
           GORELEASER_CURRENT_TAG: ${{ needs.release-plan.outputs.release_tag }}
           RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
           RELEASE_CHANNEL: ${{ needs.release-plan.outputs.release_channel }}
@@ -1220,30 +1367,12 @@ jobs:
           HOMEBREW_SKIP_UPLOAD: ${{ needs.release-plan.outputs.homebrew_skip_upload }}
           GORELEASER_PUBLISH_NPM: "false"
 
-      - uses: goreleaser/goreleaser-action@v7
-        name: Stage GitHub draft without publishing npm
-        if: steps.publication.outputs.stage_release == 'true'
-        with:
-          distribution: goreleaser-pro
-          version: v2.17.1
-          args: publish --dist=.release-dist/github
-        env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          GORELEASER_KEY: ${{ secrets.GORELEASER_KEY }}
-          GORELEASER_CURRENT_TAG: ${{ needs.release-plan.outputs.release_tag }}
-          RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
-          RELEASE_CHANNEL: ${{ needs.release-plan.outputs.release_channel }}
-          GITHUB_MAKE_LATEST: ${{ needs.release-plan.outputs.github_make_latest }}
-          NPM_TAG: ${{ needs.release-plan.outputs.npm_tag }}
-          HOMEBREW_SKIP_UPLOAD: ${{ needs.release-plan.outputs.homebrew_skip_upload }}
-
       - name: Upload prepared npm CLI package
         if: steps.publication.outputs.cli_state == 'missing'
         uses: actions/upload-artifact@v7
         with:
           name: npm-cli-${{ needs.release-plan.outputs.release_version }}
-          path: .release-dist/npm/npm/@compozy/cli/*
+          path: .release-dist/npm/@compozy/cli/*
           if-no-files-found: error
           retention-days: 14
 
@@ -1264,6 +1393,7 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-build
 
       # The runtime must keep serving the oldest app live on any channel this release serves.
       - name: Resolve the oldest live app across the compatibility channels
@@ -1358,6 +1488,7 @@ jobs:
         if: steps.reuse.outputs.available != 'true'
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: ${{ matrix.platform == 'win' && 'go-terminal-windows' || (matrix.platform == 'mac' && 'go-peer-darwin' || 'go-build') }}
 
       - uses: ./.github/actions/setup-bun
         if: steps.reuse.outputs.available != 'true'
@@ -1569,6 +1700,7 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-build
 
       - uses: ./.github/actions/setup-bun
         with:
@@ -1667,10 +1799,6 @@ jobs:
           ref: ${{ needs.release-plan.outputs.release_ref }}
 
       - *load-release-workflow-tools
-
-      - uses: ./.github/actions/setup-go
-        with:
-          go-version: ${{ env.GO_VERSION }}
 
       - name: Install Linux desktop smoke dependencies
         if: matrix.platform == 'linux'
@@ -1900,6 +2028,9 @@ jobs:
       needs.cli-public-install-smoke.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # release-preflight and Stage Production Release already validated this ref.
+      COMPOZY_CODEGEN_CHECKED: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1916,6 +2047,15 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
+
+      - name: Restore Turbo cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-
+            ${{ runner.os }}-turbo-
 
       - name: Download verified CLI package
         if: needs.release.outputs.cli_state == 'missing'
@@ -2010,7 +2150,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [dry-run, release-plan, e2e-nightly, e2e-desktop-nightly, integration]
-    if: always() && !cancelled()
+    if: |
+      always() && !cancelled() && (
+        needs.dry-run.result != 'skipped' ||
+        needs.release-plan.result != 'skipped' ||
+        needs.e2e-nightly.result != 'skipped' ||
+        needs.e2e-desktop-nightly.result != 'skipped' ||
+        needs.integration.result != 'skipped'
+      )
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/collect-flakes

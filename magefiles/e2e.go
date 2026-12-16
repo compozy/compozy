@@ -42,7 +42,18 @@ func TestE2ENightlyOnly(ctx context.Context) error {
 }
 
 func ensureE2EAssets() error {
-	return ensureE2EAssetsWith(CodegenCheck, ExtensionSDKBuild, WebBuild)
+	return ensureE2EAssetsWith(
+		e2eCodegenCheckForEnv(os.Getenv(codegenCheckedEnvVar), CodegenCheck),
+		ExtensionSDKBuild,
+		WebBuild,
+	)
+}
+
+func e2eCodegenCheckForEnv(checked string, codegenCheck func() error) func() error {
+	if checked == "1" {
+		return func() error { return nil }
+	}
+	return codegenCheck
 }
 
 func ensureE2EAssetsWith(codegenCheck, extensionSDKBuild, webBuild func() error) error {
