@@ -14,6 +14,7 @@ import { UIProvider } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { resetProfileViews, setProfileView } from "@/systems/profiles/stores/profile-view-store";
 import { SHELL_WORKTREE_SCOPE, type DataScope } from "@/systems/workspace";
 
@@ -22,6 +23,7 @@ import { SessionBoardCardSlot } from "../../components/session-board/session-boa
 import { SessionsBoard } from "../../components/session-board/sessions-board";
 import { SessionsBoardComputerBandView } from "../../components/session-board/sessions-board-computer-band";
 import { SessionsBoardSwimlane } from "../../components/session-board/sessions-board-swimlane";
+import { buildBoardLabelLaneRead, gatedBoardColumns } from "../../lib/session-board-label-status";
 import { sessionKeys } from "../../lib/query-keys";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
 import type { SessionLabelRef, SessionLabelViewState } from "../../lib/session-labels-types";
@@ -3516,5 +3518,132 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       fetchSpy.mockRestore();
       qc.clear();
     }
+  });
+
+  it("Should return non-retryable blocked gates without inert Retry buttons from buildBoardLabelLaneRead defensive fallbacks (#672)", () => {
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const dummySource = {
+      key: LOCAL_COMPUTER_ID,
+      isLocal: true,
+      name: "This computer",
+      computer: LOCAL_COMPUTER,
+      read: "ok" as const,
+      detail: "",
+      canOperate: true,
+      canCreate: true,
+      facets: undefined,
+      count: null,
+      needsYou: 0,
+      working: 0,
+      laterCount: 0,
+      workspaces: [],
+      workspacesLoading: false,
+      workspacesError: false,
+      matchedWorkspaceIds: null,
+      retry: vi.fn(),
+    };
+    const projectGroup = {
+      key: "project:ws_alpha",
+      kind: "project" as const,
+      label: "Alpha",
+      scope: { kind: "project" as const, workspaceId: "ws_alpha" },
+      lens: { profile: "default" },
+      total: 0,
+      working: 0,
+      needsYou: 0,
+      instancesNeedingAttention: 0,
+      pair: null,
+    };
+    const missingProfileGroup = {
+      key: "profile:missing",
+      kind: "profile" as const,
+      label: "Missing",
+      scope: SCOPE_ALL,
+      lens: { all_profiles: true as const },
+      total: 2,
+      working: 1,
+      needsYou: 0,
+      instancesNeedingAttention: 0,
+      pair: null,
+    };
+    const emptyLabelSources = {
+      sources: [],
+      bySourceKey: new Map(),
+      facets: [],
+      hasAnySupportedSource: false,
+      allUnsupported: false,
+      isLoading: false,
+      retrySource: vi.fn(),
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    // 1. Defensive !labelSources fallback
+    const noSourcesLane = buildBoardLabelLaneRead({
+      group: projectGroup,
+      source: dummySource,
+      boardScope: SCOPE_ALL,
+      localLens: { profile: "default" },
+      shared: {},
+      sort: "last_activity",
+      labelView: unlabeledView,
+      labelSources: undefined,
+    });
+    expect(noSourcesLane?.gate).toEqual({ kind: "blocked" });
+    expect(
+      noSourcesLane?.gate.kind === "blocked" ? noSourcesLane.gate.retry : "unexpected"
+    ).toBeUndefined();
+    const noSourcesCols = gatedBoardColumns(noSourcesLane!.gate, []);
+    expect(noSourcesCols.every(col => col.failure === "initial" && col.canRetry === false)).toBe(
+      true
+    );
+
+    // 2. Defensive profile lane without profileId fallback
+    const missingProfileLane = buildBoardLabelLaneRead({
+      group: missingProfileGroup,
+      source: dummySource,
+      boardScope: SCOPE_ALL,
+      localLens: { all_profiles: true },
+      shared: {},
+      sort: "last_activity",
+      labelView: unlabeledView,
+      labelSources: emptyLabelSources,
+    });
+    expect(missingProfileLane?.gate).toEqual({ kind: "blocked" });
+    expect(
+      missingProfileLane?.gate.kind === "blocked" ? missingProfileLane.gate.retry : "unexpected"
+    ).toBeUndefined();
+
+    // Render swimlane with the non-retryable blocked gate: shows blocked copy and zero Retry buttons.
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const rendered = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <SessionsBoardSwimlane
+              collapsedColumns={{}}
+              currentSessionId={null}
+              lane={{
+                group: missingProfileGroup,
+                filters: {},
+                labelRead: missingProfileLane,
+                collapsed: false,
+                onToggle: vi.fn(),
+              }}
+              onColumnCollapsedChange={vi.fn()}
+              onOpen={vi.fn()}
+              workspaceNameOf={() => null}
+            />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    expect(screen.getByText("Couldn't load working sessions.")).toBeInTheDocument();
+    expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
+
+    rendered.unmount();
+    qc.clear();
   });
 });
