@@ -8767,3 +8767,311 @@ func TestCheckInMigrationPreservesReports(t *testing.T) {
 		assertCompleteMigrationStream(t, status, MigrationStream())
 	})
 }
+
+func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve runtime pragmas, rows, and telemetry binding across at-head reopen", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		copyCurrentSchemaGlobalDBSeed(t, path)
+
+		first, err := OpenGlobalDB(ctx, path)
+		if err != nil {
+			t.Fatalf("OpenGlobalDB(first) error = %v", err)
+		}
+		ws := compozyworkspace.Workspace{
+			ID:        "ws-fastpath",
+			RootDir:   t.TempDir(),
+			Name:      "fastpath",
+			CreatedAt: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC),
+			UpdatedAt: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC),
+		}
+		if err := first.InsertWorkspace(ctx, ws); err != nil {
+			t.Fatalf("InsertWorkspace() error = %v", err)
+		}
+		if err := first.Close(ctx); err != nil {
+			t.Fatalf("Close(first) error = %v", err)
+		}
+
+		reopened, err := OpenGlobalDB(ctx, path)
+		if err != nil {
+			t.Fatalf("OpenGlobalDB(reopened) error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := reopened.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("Close(reopened) error = %v", closeErr)
+			}
+		})
+
+		var journalMode string
+		if err := reopened.db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode); err != nil {
+			t.Fatalf("PRAGMA journal_mode error = %v", err)
+		}
+		if !strings.EqualFold(journalMode, "wal") {
+			t.Fatalf("PRAGMA journal_mode = %q, want wal", journalMode)
+		}
+		assertSQLInt64(ctx, t, reopened.db, `PRAGMA foreign_keys`, 1)
+		assertSQLInt64(ctx, t, reopened.db, `PRAGMA synchronous`, 1)
+		assertSQLInt64(ctx, t, reopened.db, `PRAGMA wal_autocheckpoint`, 0)
+
+		loaded, err := reopened.GetWorkspace(ctx, ws.ID)
+		if err != nil || loaded.ID != ws.ID || loaded.Name != ws.Name {
+			t.Fatalf("GetWorkspace(reopened) = %#v, %v; want %q", loaded, err, ws.ID)
+		}
+		status, err := store.Status(ctx, reopened.db, MigrationStream())
+		if err != nil {
+			t.Fatalf("Status(reopened) error = %v", err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		if reopened.telemetry == nil {
+			t.Fatal("reopened telemetry handle = nil, want open telemetrydb")
+		}
+	})
+
+	t.Run("Should refuse legacy, ahead, corrupt, and missing-telemetry databases fail-closed", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("Should refuse legacy database without mutating bytes or creating sidecars", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			legacyPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			seedDB, err := sql.Open(sqliteDriverName, legacyPath)
+			if err != nil {
+				t.Fatalf("sql.Open(legacy) error = %v", err)
+			}
+			if _, err := seedDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER)`); err != nil {
+				if closeErr := seedDB.Close(); closeErr != nil {
+					t.Errorf("close legacy seed after error: %v", closeErr)
+				}
+				t.Fatalf("seed legacy table: %v", err)
+			}
+			if err := seedDB.Close(); err != nil {
+				t.Fatalf("close legacy seed: %v", err)
+			}
+			beforeBytes, err := os.ReadFile(legacyPath)
+			if err != nil {
+				t.Fatalf("read legacy file before open: %v", err)
+			}
+			if _, err := OpenGlobalDB(ctx, legacyPath); !errors.Is(err, store.ErrLegacyDatabase) {
+				t.Fatalf("OpenGlobalDB(legacy) error = %v, want ErrLegacyDatabase", err)
+			}
+			afterBytes, err := os.ReadFile(legacyPath)
+			if err != nil {
+				t.Fatalf("read legacy file after open: %v", err)
+			}
+			if !bytes.Equal(beforeBytes, afterBytes) {
+				t.Fatal("refused legacy database was mutated on open")
+			}
+			for _, suffix := range []string{"-wal", "-shm"} {
+				if _, statErr := os.Stat(legacyPath + suffix); !errors.Is(statErr, os.ErrNotExist) {
+					t.Fatalf("refused legacy sidecar %s stat error = %v, want ErrNotExist", suffix, statErr)
+				}
+			}
+		})
+
+		t.Run("Should refuse ahead-of-head database with ErrSchemaAhead", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			aheadPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			copyCurrentSchemaGlobalDBSeed(t, aheadPath)
+			aheadDB, err := sql.Open(sqliteDriverName, aheadPath)
+			if err != nil {
+				t.Fatalf("sql.Open(ahead) error = %v", err)
+			}
+			if _, err := aheadDB.ExecContext(
+				ctx,
+				`INSERT INTO goose_db_version_global (version_id, is_applied) VALUES (999999, 1)`,
+			); err != nil {
+				if closeErr := aheadDB.Close(); closeErr != nil {
+					t.Errorf("close ahead seed after error: %v", closeErr)
+				}
+				t.Fatalf("seed ahead version: %v", err)
+			}
+			if err := aheadDB.Close(); err != nil {
+				t.Fatalf("close ahead seed: %v", err)
+			}
+			if _, err := OpenGlobalDB(ctx, aheadPath); !errors.Is(err, store.ErrSchemaAhead) {
+				t.Fatalf("OpenGlobalDB(ahead) error = %v, want ErrSchemaAhead", err)
+			}
+		})
+
+		t.Run("Should refuse corrupt database file with ErrSQLiteCorrupt", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			corruptPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			if err := os.WriteFile(corruptPath, []byte("not-a-valid-sqlite-header"), 0o600); err != nil {
+				t.Fatalf("write corrupt file: %v", err)
+			}
+			if _, err := OpenGlobalDB(ctx, corruptPath); !errors.Is(err, store.ErrSQLiteCorrupt) {
+				t.Fatalf("OpenGlobalDB(corrupt) error = %v, want ErrSQLiteCorrupt", err)
+			}
+		})
+
+		t.Run(
+			"Should refuse at-head database with missing sibling telemetry without recreating it",
+			func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t)
+				missingTelPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
+				copyCurrentSchemaGlobalDBSeed(t, missingTelPath)
+				telPath := telemetrydb.Path(missingTelPath)
+				for _, suffix := range []string{"", "-wal", "-shm"} {
+					if rmErr := os.Remove(telPath + suffix); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+						t.Fatalf("remove telemetry%s: %v", suffix, rmErr)
+					}
+				}
+				if _, err := OpenGlobalDB(ctx, missingTelPath); err == nil ||
+					!strings.Contains(err.Error(), "relocated telemetry database is required") {
+					t.Fatalf(
+						"OpenGlobalDB(missing telemetry) error = %v, want relocated telemetry database is required",
+						err,
+					)
+				}
+				if _, statErr := os.Stat(telPath); !errors.Is(statErr, os.ErrNotExist) {
+					t.Fatalf("missing telemetry file stat error = %v, want ErrNotExist (must not recreate)", statErr)
+				}
+			},
+		)
+
+		t.Run("Should refuse at-head database with pre-runtime session metadata", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			metaPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			copyCurrentSchemaGlobalDBSeed(t, metaPath)
+			sessionDir := filepath.Join(filepath.Dir(metaPath), "sessions", "sess-legacy")
+			if err := os.MkdirAll(sessionDir, 0o755); err != nil {
+				t.Fatalf("mkdir session dir: %v", err)
+			}
+			if err := os.WriteFile(
+				store.SessionMetaFile(sessionDir),
+				[]byte(`{"id":"sess-legacy"}`),
+				0o600,
+			); err != nil {
+				t.Fatalf("write legacy session metadata: %v", err)
+			}
+			if _, err := OpenGlobalDB(ctx, metaPath); !errors.Is(err, store.ErrSessionMetadataSchemaBehind) {
+				t.Fatalf("OpenGlobalDB(pre-runtime session meta) error = %v, want ErrSessionMetadataSchemaBehind", err)
+			}
+		})
+	})
+
+	t.Run("Should gate at-head fast path and fall back when a fresh database is opened", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		defaultCfg := newOpenConfig(nil)
+		targetedCfg := newOpenConfig([]OpenOption{withUpgradeTargetVersion(236)})
+		for _, tc := range []struct {
+			name     string
+			plan     store.MigrationPlanSummary
+			copied   bool
+			cfg      *openConfig
+			wantFast bool
+		}{
+			{
+				name:     "Should allow fast path on an at-head steady-state database",
+				plan:     store.MigrationPlanSummary{DatabaseExists: true, Version: 254, HeadVersion: 254, Pending: 0},
+				cfg:      defaultCfg,
+				wantFast: true,
+			},
+			{
+				name:     "Should reject fast path on an absent fresh database",
+				plan:     store.MigrationPlanSummary{DatabaseExists: false, Version: 0, HeadVersion: 254, Pending: 254},
+				cfg:      defaultCfg,
+				wantFast: false,
+			},
+			{
+				name:     "Should reject fast path when database is behind head",
+				plan:     store.MigrationPlanSummary{DatabaseExists: true, Version: 253, HeadVersion: 254, Pending: 1},
+				cfg:      defaultCfg,
+				wantFast: false,
+			},
+			{
+				name:     "Should reject fast path when database was upgraded via copy",
+				plan:     store.MigrationPlanSummary{DatabaseExists: true, Version: 254, HeadVersion: 254, Pending: 0},
+				copied:   true,
+				cfg:      defaultCfg,
+				wantFast: false,
+			},
+			{
+				name:     "Should reject fast path when an explicit target version is configured",
+				plan:     store.MigrationPlanSummary{DatabaseExists: true, Version: 254, HeadVersion: 254, Pending: 0},
+				cfg:      targetedCfg,
+				wantFast: false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				if got := canOpenGlobalSQLiteAtHead(tc.plan, tc.copied, tc.cfg); got != tc.wantFast {
+					t.Fatalf("canOpenGlobalSQLiteAtHead(%s) = %t, want %t", tc.name, got, tc.wantFast)
+				}
+			})
+		}
+
+		// Simulating a TOCTOU swap: calling openAtHeadGlobalSQLite on an empty file must signal fallback cleanly.
+		freshPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		db, current, err := openAtHeadGlobalSQLite(ctx, freshPath, filepath.Dir(freshPath), defaultCfg)
+		if err != nil || current || db != nil {
+			if db != nil {
+				if closeErr := db.Close(); closeErr != nil {
+					t.Errorf("close unexpected db handle: %v", closeErr)
+				}
+			}
+			t.Fatalf("openAtHeadGlobalSQLite(fresh) = (%v, %t, %v), want (nil, false, nil)", db, current, err)
+		}
+		bootstrapped, err := OpenGlobalDB(ctx, freshPath)
+		if err != nil {
+			t.Fatalf("OpenGlobalDB(fresh after fallback) error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := bootstrapped.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("Close(bootstrapped) error = %v", closeErr)
+			}
+		})
+		status, err := store.Status(ctx, bootstrapped.db, MigrationStream())
+		if err != nil {
+			t.Fatalf("Status(bootstrapped) error = %v", err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+
+	t.Run("Should complete pending usage cost repair on an at-head database", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		copyCurrentSchemaGlobalDBSeed(t, path)
+
+		seedDB, err := sql.Open(sqliteDriverName, path)
+		if err != nil {
+			t.Fatalf("sql.Open(seed) error = %v", err)
+		}
+		if _, err := seedDB.ExecContext(
+			ctx,
+			`INSERT INTO usage_cost_repair_state (singleton, pending) VALUES (1, 1)
+			 ON CONFLICT(singleton) DO UPDATE SET pending = 1`,
+		); err != nil {
+			if closeErr := seedDB.Close(); closeErr != nil {
+				t.Errorf("close seed after error: %v", closeErr)
+			}
+			t.Fatalf("mark usage_cost_repair_state pending: %v", err)
+		}
+		if err := seedDB.Close(); err != nil {
+			t.Fatalf("close seed: %v", err)
+		}
+
+		reopened, err := OpenGlobalDB(ctx, path)
+		if err != nil {
+			t.Fatalf("OpenGlobalDB(pending repair) error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := reopened.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("Close(reopened) error = %v", closeErr)
+			}
+		})
+		assertSQLInt64(ctx, t, reopened.db, `SELECT pending FROM usage_cost_repair_state WHERE singleton = 1`, 0)
+	})
+}
