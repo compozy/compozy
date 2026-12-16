@@ -99,12 +99,15 @@ export function scopedUncountedNames(
   const names = new Set<string>();
   const prefix = `${scoped.name} (`;
   for (const name of computerSources.uncountedNames) {
-    if (name === scoped.name || name.startsWith(prefix)) names.add(name);
-  }
-  for (const item of computerSources.failedLabelFacets ?? []) {
-    if (normalizeComputerId(item.computerId) === targetId) names.add(item.name);
+    if (name === scoped.name) return [scoped.name];
+    if (name.startsWith(prefix)) names.add(name);
   }
   for (const item of computerSources.deniedLabelFacets ?? []) {
+    if (normalizeComputerId(item.computerId) !== targetId) continue;
+    if (item.computerWide) return [scoped.name];
+    names.add(item.name);
+  }
+  for (const item of computerSources.failedLabelFacets ?? []) {
     if (normalizeComputerId(item.computerId) === targetId) names.add(item.name);
   }
   return names.size > 0 ? [...names] : undefined;

@@ -450,7 +450,7 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
         "http://localhost"
       );
       if (url.pathname.startsWith("/c/cmp_studio/") && url.searchParams.get("profile") === "work") {
-        return jsonResp({ code: "remote_scope_denied", error: "forbidden" }, 403);
+        return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
       }
       return jsonResp(makeFacets(2, { working: 1, idle: 1, later: 1, profileId: "default" }));
     });
@@ -575,7 +575,7 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
       if (isFacets) {
         if (isStudio && profile === "work") {
           if (workFacetsMode === "403") {
-            return jsonResp({ code: "remote_scope_denied", error: "forbidden" }, 403);
+            return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
           }
           if (workFacetsMode === "503") {
             return jsonResp({ error: "temporary outage" }, 503);
@@ -936,6 +936,73 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
       expect(screen.queryByTestId("list-label-facet-notices")).toBeNull();
       expect(screen.queryByTestId("list-label-source-notices")).toBeNull();
     });
+
+    qc.clear();
+  });
+
+  it("Should attribute whole peer as Not counted and evict default rows when one profile facet returns link-wide remote_scope_denied (#594)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const defaultRowsKey = [
+      ...sessionKeys.forComputer("cmp_studio").catalogPage({ profile: "default" }),
+      "first-page",
+    ];
+    const workRowsKey = [
+      ...sessionKeys.forComputer("cmp_studio").catalogPage({ profile: "work" }),
+      "first-page",
+    ];
+    const allProfilesRowsKey = [
+      ...sessionKeys.forComputer("cmp_studio").catalogPage({ all_profiles: true }),
+      "first-page",
+    ];
+    qc.setQueryData(defaultRowsKey, { sessions: [{ id: "sess-default-1" }] });
+    qc.setQueryData(workRowsKey, { sessions: [{ id: "sess-work-secret" }] });
+    qc.setQueryData(allProfilesRowsKey, { sessions: [{ id: "sess-mixed" }] });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input),
+        "http://localhost"
+      );
+      if (url.pathname.startsWith("/c/cmp_studio/") && url.searchParams.get("profile") === "work") {
+        return jsonResp({ code: "remote_scope_denied", error: "forbidden" }, 403);
+      }
+      return jsonResp(makeFacets(2, { working: 1, idle: 1, later: 1, profileId: "default" }));
+    });
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 10);
+    const studio = makeSource("cmp_studio", "Studio", 15);
+    const okCatalogs = [
+      makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default"),
+      makeCatalog("cmp_studio", "Studio", "default"),
+      makeCatalog("cmp_studio", "Studio", "work"),
+    ];
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <FooterHarness
+            baseResult={makeBaseResult([local, studio])}
+            catalogs={okCatalogs}
+            labelView={unlabeledView}
+            multiVisible={false}
+            scopedComputerId="cmp_studio"
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("list-not-counted")).toHaveTextContent(/^Not counted: Studio$/);
+    });
+    expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
+    expect(screen.queryByTestId("list-totals")).toBeNull();
+    expect(qc.getQueryData(defaultRowsKey)).toBeUndefined();
+    expect(qc.getQueryData(workRowsKey)).toBeUndefined();
+    expect(qc.getQueryData(allProfilesRowsKey)).toBeUndefined();
 
     qc.clear();
   });
