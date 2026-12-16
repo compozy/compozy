@@ -14,6 +14,7 @@ import { useComputerSectionSearch } from "../../hooks/use-computer-section-searc
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { SESSION_DROP_CROSS_COMPUTER_REASON } from "../../hooks/use-session-list-dnd";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
@@ -55,6 +56,8 @@ export interface SessionListComputerSectionProps {
   onOpenComputerDetails?: (computerId: string) => void;
   sectionRank?: number;
   worktreeId?: string;
+  /** Authoritative parent label sources (including per-profile facet denials) from `useSessionListComputers`. */
+  labelSources?: SessionLabelSourcesModel;
 }
 
 function defaultComputerFolded(source: ComputerSessionsSource): boolean {
@@ -184,6 +187,7 @@ export function SessionListComputerSection({
   onOpenComputerDetails,
   sectionRank = 0,
   worktreeId,
+  labelSources,
 }: SessionListComputerSectionProps) {
   const sidebar = useSessionSidebarState();
   const dragComputer = useSelector(
@@ -317,6 +321,7 @@ export function SessionListComputerSection({
             subagentThreads={subagentThreads}
             testIdPrefix={testIdPrefix}
             worktreeId={worktreeId}
+            labelSources={labelSources}
           />
         </div>
       )}
