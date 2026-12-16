@@ -488,4 +488,75 @@ describe("UnlabeledCatalogDenialStore", () => {
     unsubPersonal();
     client.clear();
   });
+
+  it("keeps denied source hashes across query eviction so probe 200 still arms 15s cooldown on both cycle orders (#627/#628)", async () => {
+    vi.useFakeTimers();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getUnlabeledCatalogDenialStore(client)!;
+    const workingOpts = sessionCatalogPageQueryOptions(
+      { all_workspaces: true, all_profiles: true, board_column: ["working"], limit: 50 },
+      undefined,
+      "cmp_peer"
+    );
+    const probeOpts = sessionCatalogPageQueryOptions(
+      { all_workspaces: true, all_profiles: true, limit: 1 },
+      undefined,
+      "cmp_peer"
+    );
+
+    let workingMode: "403" | "ok" = "403";
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (filters?.board_column?.includes("working")) {
+        if (workingMode === "403") {
+          throw new SessionApiError("Scope denied", 403, undefined, {
+            code: "remote_scope_denied",
+          });
+        }
+        return makePage("working-recovered");
+      }
+      return makePage("probe-head");
+    });
+
+    try {
+      // Order 1 (#627): Working 403 -> cache removes inactive Working -> probe 200 -> Working re-403s -> 15s cooldown armed.
+      await expect(client.fetchQuery(workingOpts)).rejects.toThrow(/Scope denied/);
+      expect(store.isDenied("cmp_peer")).toBe(true);
+      client.removeQueries({ queryKey: workingOpts.queryKey });
+      expect(client.getQueryCache().find({ queryKey: workingOpts.queryKey })).toBeUndefined();
+
+      await client.fetchQuery(probeOpts);
+      expect(store.isDenied("cmp_peer")).toBe(false);
+
+      await expect(client.fetchQuery(workingOpts)).rejects.toThrow(/Scope denied/);
+      expect(store.isDenied("cmp_peer")).toBe(true);
+      expect(store.canProbeRecovery("cmp_peer")).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(store.canProbeRecovery("cmp_peer")).toBe(false);
+
+      // Order 2 (#628): second-cycle eviction after epoch advances -> cooldown still arms on re-403.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(store.canProbeRecovery("cmp_peer")).toBe(true);
+      client.removeQueries({ queryKey: workingOpts.queryKey });
+
+      await client.fetchQuery(probeOpts);
+      expect(store.isDenied("cmp_peer")).toBe(false);
+
+      await expect(client.fetchQuery(workingOpts)).rejects.toThrow(/Scope denied/);
+      expect(store.isDenied("cmp_peer")).toBe(true);
+      expect(store.canProbeRecovery("cmp_peer")).toBe(false);
+
+      // After cooldown expires and Working itself returns 200, denial and cooldown clear cleanly.
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(store.canProbeRecovery("cmp_peer")).toBe(true);
+      workingMode = "ok";
+      await client.fetchQuery(probeOpts);
+      await client.fetchQuery(workingOpts);
+      expect(store.isDenied("cmp_peer")).toBe(false);
+      expect(store.canProbeRecovery("cmp_peer")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      client.clear();
+    }
+  });
 });

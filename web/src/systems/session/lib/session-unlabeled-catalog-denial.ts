@@ -169,10 +169,8 @@ export class UnlabeledCatalogDenialStore {
           hashes.delete(event.query.queryHash);
           if (hashes.size === 0) this.purgedSiblingFacets.delete(cid);
         }
-        for (const [cid, hashes] of this.deniedSourceHashes) {
-          hashes.delete(event.query.queryHash);
-          if (hashes.size === 0) this.deniedSourceHashes.delete(cid);
-        }
+        // Keep `deniedSourceHashes` across cache eviction (`#627`/`#628`): query removal is not
+        // recovery, and a subsequent probe 200 still needs the failed hash to arm `pendingRecovery`.
         return;
       }
       if (event.type !== "updated") return;
@@ -271,8 +269,10 @@ export class UnlabeledCatalogDenialStore {
     const pending = this.pendingRecovery.get(cid);
     const reDeniedBeforeConfirmation =
       pending !== undefined && Date.now() - pending.releasedAt < REMOTE_DENIAL_PROBE_COOLDOWN_MS;
-    if (reDeniedBeforeConfirmation) {
+    if (pending !== undefined) {
       this.pendingRecovery.delete(cid);
+    }
+    if (reDeniedBeforeConfirmation) {
       this.scheduleProbeCooldown(cid);
     }
     const deniedHashes = this.deniedSourceHashes.get(cid) ?? new Set<string>();
