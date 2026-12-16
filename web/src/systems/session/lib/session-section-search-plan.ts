@@ -5,8 +5,9 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
-import type { SessionListFilters, SessionCatalogPageResponse } from "../types";
+import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
+import { sessionListParentId } from "./session-hierarchy";
 import type { SessionLabelViewState } from "./session-labels-types";
 import {
   translateLabelFiltersForTarget,
@@ -63,6 +64,16 @@ export function buildLabelSectionSearchPlan(input: {
   } = input;
 
   if (!labelSources || scope === null) {
+    return { specs: [], impossibleCount: 0, hasIncompleteCatalogs: true };
+  }
+
+  // Never emit a broad `all_workspaces` spec without `workspace_ids` for a remote project scope
+  // (`#703`), or a disabled query could reuse the cached All-projects page key.
+  if (
+    !source.isLocal &&
+    scope.kind === "project" &&
+    (!source.matchedWorkspaceIds || source.matchedWorkspaceIds.length === 0)
+  ) {
     return { specs: [], impossibleCount: 0, hasIncompleteCatalogs: true };
   }
 
@@ -136,9 +147,7 @@ export function buildLabelSectionSearchPlan(input: {
         ? {
             ...translated.filters,
             all_workspaces: true,
-            ...(source.matchedWorkspaceIds?.length
-              ? { workspace_ids: [...source.matchedWorkspaceIds] }
-              : {}),
+            workspace_ids: [...(source.matchedWorkspaceIds ?? [])],
             profile: catalog.profileId,
           }
         : sessionCatalogScopedFilters(
@@ -155,6 +164,40 @@ export function buildLabelSectionSearchPlan(input: {
   }
 
   return { specs, impossibleCount, hasIncompleteCatalogs };
+}
+
+function resolveSessionRootId(
+  row: SessionPayload,
+  byId: ReadonlyMap<string, SessionPayload>
+): string {
+  if (row.label_root_id) return row.label_root_id;
+  let current = row;
+  const visited = new Set<string>([current.id]);
+  for (;;) {
+    const parentId = sessionListParentId(current);
+    if (!parentId || visited.has(parentId)) {
+      return current.label_root_id ?? current.id;
+    }
+    visited.add(parentId);
+    const parent = byId.get(parentId);
+    if (!parent) return parentId;
+    current = parent;
+  }
+}
+
+function countDistinctAuthorizedRoots(
+  sessions: readonly SessionPayload[],
+  ancestors: readonly SessionPayload[]
+): number {
+  if (sessions.length === 0) return 0;
+  const byId = new Map<string, SessionPayload>();
+  for (const row of ancestors) byId.set(row.id, row);
+  for (const row of sessions) byId.set(row.id, row);
+  const roots = new Set<string>();
+  for (const row of sessions) {
+    roots.add(resolveSessionRootId(row, byId));
+  }
+  return roots.size;
 }
 
 export function evaluateLabelSectionSearchResult(input: {
@@ -194,38 +237,61 @@ export function evaluateLabelSectionSearchResult(input: {
 
   if (source.read === "offline") {
     if (confirmedEmptyRemoteMatch) return { hidden: true, headerCount: 0 };
+    if (matchState !== "matched") return { hidden: false, headerCount: null };
     if (!labelSources) return { hidden: false, headerCount: null };
+    const offlineCatalogs = computerProfileCatalogs(labelSources, source.key);
+    const hasUsableOfflineCatalog = offlineCatalogs.some(
+      cat => (cat.status === "offline" || cat.status === "ok") && cat.revision.trim() !== ""
+    );
+    if (!hasUsableOfflineCatalog) return { hidden: false, headerCount: null };
+    const {
+      all_profiles: _allProfiles,
+      profile: _profile,
+      ...offlineBaseFilters
+    } = baseSearchFilters;
     const matched = readCachedOfflineLabelMatchesForComputer({
       queryClient,
       computerId: source.key,
       scope,
       matchedWorkspaceIds: source.matchedWorkspaceIds,
-      baseFilters: baseSearchFilters,
+      baseFilters: offlineBaseFilters,
       labelView,
       labelSources,
       mode: "list",
     });
-    if (matched.sessions.length === 0 && plan.hasIncompleteCatalogs) {
+    const rootCount = countDistinctAuthorizedRoots(matched.sessions, matched.ancestors);
+    const hasUnverifiedOfflineCatalog = offlineCatalogs.some(
+      cat =>
+        cat.status !== "forbidden" &&
+        !((cat.status === "offline" || cat.status === "ok") && cat.revision.trim() !== "")
+    );
+    if (rootCount === 0 && hasUnverifiedOfflineCatalog) {
       return { hidden: false, headerCount: null };
     }
-    return { hidden: matched.sessions.length === 0, headerCount: matched.sessions.length };
+    return { hidden: rootCount === 0, headerCount: rootCount };
   }
 
   if (source.read !== "ok") return { hidden: false, headerCount: null };
-  if (matchState === "pending") return { hidden: false, headerCount: null };
   if (confirmedEmptyRemoteMatch) return { hidden: true, headerCount: 0 };
+  if (matchState !== "matched") return { hidden: false, headerCount: null };
   if (plan.hasIncompleteCatalogs) return { hidden: false, headerCount: null };
   if (plan.specs.length === 0 && plan.impossibleCount > 0) {
     return { hidden: true, headerCount: 0 };
   }
-  if (pages.length !== plan.specs.length) return { hidden: false, headerCount: null };
+  if (plan.specs.length === 0 || pages.length !== plan.specs.length) {
+    return { hidden: false, headerCount: null };
+  }
 
   let total = 0;
   for (const page of pages) {
     if (page.isError || page.data === undefined) {
       return { hidden: false, headerCount: null };
     }
-    total += page.data.page.total ?? page.data.sessions.length;
+    const pageTotal = page.data.page.total;
+    if (typeof pageTotal !== "number" || !Number.isInteger(pageTotal) || pageTotal < 0) {
+      return { hidden: false, headerCount: null };
+    }
+    total += pageTotal;
   }
   return { hidden: total === 0, headerCount: total };
 }

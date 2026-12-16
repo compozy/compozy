@@ -1760,7 +1760,7 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
     }
   );
 
-  it("Should keep work hidden when peer disconnects and reopens offline with a second unfiltered all_profiles List observer active, then stay hidden on reconnect until facet 200 (#664)", async () => {
+  it("Should keep work hidden across disconnect/offline reopen and offline search with a real active-List all_profiles Window 2 observer while preserving Window 2, after proving the mixed cache alone restores work without a veto (#664/#684/#685)", async () => {
     const user = userEvent.setup();
     clearActiveWorkspaceSelection();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1859,10 +1859,11 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
           });
         }
         if (isStudio && allProfiles && !url.searchParams.has("unlabeled")) {
-          // Second unfiltered List window holding BOTH default and work roots active in cache!
+          // Second unfiltered List window holding BOTH default and work roots active in cache
+          // using the exact active-shelf population (`exclude_instance_main`, `exclude_automation`, `pinned=exclude`, `subagents=exclude`).
           const mixedRows = [
             makeRow("sess-studio-default", "Studio Default Visible", "default"),
-            makeRow("sess-studio-work", "Studio Work Secret", "work"),
+            makeRow("sess-studio-work", "Studio Work Secret ABC", "work"),
           ];
           return jsonResp({
             sessions: mixedRows,
@@ -1871,7 +1872,7 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
         }
         const rows = isStudio
           ? profile === "work"
-            ? [makeRow("sess-studio-work", "Studio Work Secret", "work")]
+            ? [makeRow("sess-studio-work", "Studio Work Secret ABC", "work")]
             : [makeRow("sess-studio-default", "Studio Default Visible", "default")]
           : [makeRow("sess-local-1", "Local Visible", "default")];
         return jsonResp({
@@ -1891,16 +1892,16 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
 
     const emptyIds: readonly string[] = [];
 
-    function RealSessionListOfflineHarness() {
-      const view = useSessionListView({ scope: { kind: "all" } });
-      // Second unfiltered List window observer keeping an all_profiles page with work's root active.
+    function RealSessionListOfflineHarness({ search }: { search: string }) {
+      const view = useSessionListView({ scope: { kind: "all" }, search });
+      // Second unfiltered List window observer with the exact real active-List population (#685).
       const unfilteredOtherWindow = useQuery(
         sessionCatalogPageQueryOptions(
           {
             all_workspaces: true,
             all_profiles: true,
-            archive: "exclude",
-            later: "exclude",
+            exclude_instance_main: true,
+            exclude_automation: true,
             pinned: "exclude",
             subagents: "exclude",
           },
@@ -1929,45 +1930,45 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
       );
     }
 
+    const renderHarness = (search: string) => (
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <WindowScopeContext value={scopeId}>
+            <RealSessionListOfflineHarness search={search} />
+          </WindowScopeContext>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
     try {
-      render(
-        <QueryClientProvider client={qc}>
-          <UIProvider reducedMotion="never" skipAnimations>
-            <WindowScopeContext value={scopeId}>
-              <RealSessionListOfflineHarness />
-            </WindowScopeContext>
-          </UIProvider>
-        </QueryClientProvider>
-      );
+      const rendered = render(renderHarness(""));
 
       // 1. Online 200: both rows visible in Window 1 and in Window 2's unfiltered observer.
       await waitFor(() => {
         expect(screen.getByText("Studio Default Visible")).toBeVisible();
-        expect(screen.getByText("Studio Work Secret")).toBeVisible();
+        expect(screen.getByText("Studio Work Secret ABC")).toBeVisible();
         expect(screen.getByTestId("other-window-unfiltered-rows")).toHaveTextContent(
           "sess-studio-default,sess-studio-work"
         );
       });
 
-      // 2. 403 session_label_forbidden on work /facets: work disappears in Window 1 while
-      //    default stays and Window 2's unfiltered observer remains untouched.
-      workFacetsMode = "403";
+      // 2. Control phase (#685): drop per-profile work pages so ONLY Window 2's mixed all_profiles
+      //    page holds `Studio Work Secret ABC`, then disconnect with NO veto -> Window 2's mixed
+      //    cache alone MUST restore `Studio Work Secret ABC` in Window 1 (proving population compatibility).
       await act(async () => {
-        await qc.invalidateQueries();
+        qc.removeQueries({
+          predicate: query => {
+            const filters = query.queryKey[6];
+            return (
+              query.queryKey[1] === "cmp_studio" &&
+              query.queryKey[5] === "page" &&
+              typeof filters === "object" &&
+              filters !== null &&
+              Reflect.get(filters, "profile") === "work"
+            );
+          },
+        });
       });
-      await waitFor(() => {
-        expect(screen.queryByText("Studio Work Secret")).toBeNull();
-        expect(screen.getByTestId("real-list-664-not-counted")).toHaveTextContent(
-          "Not counted: Studio (work)"
-        );
-      });
-      expect(screen.getByText("Studio Default Visible")).toBeVisible();
-      expect(screen.getByTestId("other-window-unfiltered-rows")).toHaveTextContent(
-        "sess-studio-default,sess-studio-work"
-      );
-
-      // 3. Disconnect peer with NO facet 200, then reopen the collapsed offline Studio section:
-      //    default stays visible offline, work MUST STAY HIDDEN offline, Window 2 stays intact!
       computersStatus = "disconnected";
       await act(async () => {
         qc.setQueryData(computerRegistryKeys.list(), computersListResponse());
@@ -1981,13 +1982,82 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
       await user.click(screen.getByTestId("real-list-664-computer-cmp_studio-toggle"));
       await waitFor(() => {
         expect(screen.getByText("Studio Default Visible")).toBeVisible();
+        expect(screen.getByText("Studio Work Secret ABC")).toBeVisible();
       });
-      expect(screen.queryByText("Studio Work Secret")).toBeNull();
+
+      // Reconnect before the 403 denial phase.
+      computersStatus = "connected";
+      await act(async () => {
+        qc.setQueryData(computerRegistryKeys.list(), computersListResponse());
+        await qc.invalidateQueries();
+      });
+      await waitFor(() => {
+        expect(screen.getByText("Studio Default Visible")).toBeVisible();
+        expect(screen.getByText("Studio Work Secret ABC")).toBeVisible();
+      });
+
+      // 3. 403 session_label_forbidden on work /facets: work disappears in Window 1 while
+      //    default stays and Window 2's unfiltered observer remains untouched.
+      workFacetsMode = "403";
+      await act(async () => {
+        await qc.invalidateQueries();
+      });
+      await waitFor(() => {
+        expect(screen.queryByText("Studio Work Secret ABC")).toBeNull();
+        expect(screen.getByTestId("real-list-664-not-counted")).toHaveTextContent(
+          "Not counted: Studio (work)"
+        );
+      });
+      expect(screen.getByText("Studio Default Visible")).toBeVisible();
       expect(screen.getByTestId("other-window-unfiltered-rows")).toHaveTextContent(
         "sess-studio-default,sess-studio-work"
       );
 
-      // 4. Reconnect peer while work /facets returns 503 (no facet 200 yet):
+      // 4. Disconnect peer with NO facet 200, then view the offline Studio section:
+      //    default stays visible offline, work MUST STAY HIDDEN offline, Window 2 stays intact!
+      computersStatus = "disconnected";
+      await act(async () => {
+        qc.setQueryData(computerRegistryKeys.list(), computersListResponse());
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId("real-list-664-computer-cmp_studio-toggle")).toHaveTextContent(
+          /Offline/
+        );
+      });
+      if (
+        screen.getByTestId("real-list-664-computer-cmp_studio").getAttribute("data-collapsed") ===
+        "true"
+      ) {
+        await user.click(screen.getByTestId("real-list-664-computer-cmp_studio-toggle"));
+      }
+      await waitFor(() => {
+        expect(screen.getByText("Studio Default Visible")).toBeVisible();
+      });
+      expect(screen.queryByText("Studio Work Secret ABC")).toBeNull();
+      expect(screen.getByTestId("other-window-unfiltered-rows")).toHaveTextContent(
+        "sess-studio-default,sess-studio-work"
+      );
+
+      // 5. Offline search "ABC" (#684): only default is allowed and default has no "ABC" match,
+      //    while Window 2's mixed all_profiles cache holds "Studio Work Secret ABC".
+      //    Studio MUST NOT show header count 1 or reveal work's match; Window 2 stays intact.
+      rendered.rerender(renderHarness("ABC"));
+      await waitFor(() => {
+        expect(screen.queryByTestId("real-list-664-computer-cmp_studio")).toBeNull();
+      });
+      expect(screen.queryByText("Studio Work Secret ABC")).toBeNull();
+      expect(screen.getByTestId("other-window-unfiltered-rows")).toHaveTextContent(
+        "sess-studio-default,sess-studio-work"
+      );
+
+      // Clear search before reconnecting.
+      rendered.rerender(renderHarness(""));
+      await waitFor(() => {
+        expect(screen.getByText("Studio Default Visible")).toBeVisible();
+      });
+      expect(screen.queryByText("Studio Work Secret ABC")).toBeNull();
+
+      // 6. Reconnect peer while work /facets returns 503 (no facet 200 yet):
       //    default stays visible and work stays hidden with no Retry.
       workFacetsMode = "503";
       computersStatus = "connected";
@@ -2001,16 +2071,16 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
         );
       });
       expect(screen.getByText("Studio Default Visible")).toBeVisible();
-      expect(screen.queryByText("Studio Work Secret")).toBeNull();
+      expect(screen.queryByText("Studio Work Secret ABC")).toBeNull();
       expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
 
-      // 5. Authorized facet 200 restores work cleanly.
+      // 7. Authorized facet 200 restores work cleanly.
       workFacetsMode = "ok";
       await act(async () => {
         await qc.invalidateQueries();
       });
       await waitFor(() => {
-        expect(screen.getByText("Studio Work Secret")).toBeVisible();
+        expect(screen.getByText("Studio Work Secret ABC")).toBeVisible();
         expect(screen.queryByTestId("real-list-664-not-counted")).toBeNull();
       });
       expect(screen.getByText("Studio Default Visible")).toBeVisible();

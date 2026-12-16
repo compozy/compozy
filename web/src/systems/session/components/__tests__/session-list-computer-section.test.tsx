@@ -19,6 +19,7 @@ import {
 import { resetProfileViews, setProfileView } from "@/systems/profiles/stores/profile-view-store";
 import {
   clearActiveWorkspaceSelection,
+  computerWorkspacesOptions,
   setActiveWorkspaceId,
   type DataScope,
 } from "@/systems/workspace";
@@ -61,6 +62,9 @@ import { useSessionLabelSources } from "../../hooks/use-session-label-sources";
 import { useDeniedComputerSource } from "../../hooks/use-unlabeled-catalog-denial";
 import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import { useSessionListDnd } from "../../hooks/use-session-list-dnd";
+import { useSessionWindowComputerControls } from "../../hooks/use-session-window-computer-controls";
+import { sessionFacetsOptions } from "../../lib/session-catalog-options";
+import { getLabelFacetDenialStore } from "../../lib/session-label-facet-denial";
 import { buildComputerPopulationFilters } from "../../lib/session-list-computer-filter";
 import { sessionKeys } from "../../lib/query-keys";
 import { primarySessionFixture } from "../../mocks/fixtures";
@@ -1634,7 +1638,10 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
     };
 
     let catalogMode: "ok" | "503" = "ok";
+    let workspacesMode: "ok" | "503" = "ok";
     let peerSessionsMode: "ok" | "403" = "ok";
+    let peerCatalog503Count = 0;
+    let peerWorkspaces503Count = 0;
     const peerSessionUrls: URL[] = [];
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
       const rawUrl =
@@ -1650,10 +1657,17 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       }
       if (url.pathname === "/api/workspaces") {
         return jsonResp({
-          workspaces: [{ id: "ws_focus", name: "Focus", repository_key: "repo:focus" }],
+          workspaces: [
+            { id: "ws_focus", name: "Focus", repository_key: "repo:focus" },
+            { id: "ws_nomatch", name: "NoMatch", repository_key: "repo:nomatch" },
+          ],
         });
       }
       if (url.pathname === `/c/${peerId}/api/workspaces`) {
+        if (workspacesMode === "503") {
+          peerWorkspaces503Count += 1;
+          return jsonResp({ error: "Workspaces unavailable" }, 503);
+        }
         return jsonResp({
           workspaces: [{ id: "ws_peer_focus", name: "Focus", repository_key: "repo:focus" }],
         });
@@ -1676,6 +1690,7 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       }
       if (url.pathname === `/c/${peerId}/api/session-labels`) {
         if (catalogMode === "503") {
+          peerCatalog503Count += 1;
           return jsonResp({ error: "Catalog unavailable" }, 503);
         }
         return jsonResp({
@@ -1716,14 +1731,17 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
         }
         const isUnlabeled = url.searchParams.get("unlabeled") === "true";
         const rev = url.searchParams.get("label_catalog_revision");
+        const isAllProjects =
+          url.searchParams.get("all_workspaces") === "true" &&
+          url.searchParams.getAll("workspace_ids").length === 0;
         const rows = isUnlabeled ? [unlabeledRoot] : [unlabeledRoot, labeledRoot];
         return jsonResp({
           sessions: rows,
           ancestors: [],
           page: {
-            has_more: false,
+            has_more: isAllProjects && isUnlabeled,
             limit: 50,
-            total: rows.length,
+            total: isAllProjects && isUnlabeled ? 9 : rows.length,
             ...(rev ? { unit: "thread" } : {}),
           },
           ...(rev ? { label_catalog_revision: rev } : {}),
@@ -1743,6 +1761,15 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
         root_dir: "/tmp/focus",
         add_dirs: [] as string[],
         repository_key: "repo:focus",
+        created_at: "2026-12-15T00:00:00Z",
+        updated_at: "2026-12-15T00:00:00Z",
+      },
+      {
+        id: "ws_nomatch",
+        name: "NoMatch",
+        root_dir: "/tmp/nomatch",
+        add_dirs: [] as string[],
+        repository_key: "repo:nomatch",
         created_at: "2026-12-15T00:00:00Z",
         updated_at: "2026-12-15T00:00:00Z",
       },
@@ -1766,9 +1793,9 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       view: unlabeledView,
     });
 
-    function UnlabeledSearchHarness() {
+    function UnlabeledSearchHarness({ scope = projectScope }: { scope?: DataScope }) {
       const rawSources = useComputerSessionsSources({
-        scope: projectScope,
+        scope,
         lens: { profile: "default" },
         shelf: "active",
         showAutomation: false,
@@ -1788,7 +1815,7 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       });
       const effectiveSources = useMultiComputerLabelFacets({
         computerSources: rawSources,
-        scope: projectScope,
+        scope,
         localLens: { profile: "default" },
         shelf: "active",
         showAutomation: false,
@@ -1808,7 +1835,7 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
           onNewSession={vi.fn()}
           onSelectSession={vi.fn()}
           onThreadBranchChange={vi.fn()}
-          scope={projectScope}
+          scope={scope}
           search="ABC"
           sessionActions={sessionLifecycleActionsFixture()}
           source={peer}
@@ -1972,13 +1999,14 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       validProbeRendered.unmount();
       probeClient.clear();
 
-      // 4. No valid catalog available (catalog 503): neither count read nor wide probe may run,
-      //    and the header stays not counted (no fabricated "1" or "2").
+      // 4. No valid catalog available (catalog 503): wait for proof the 503 settled (#694/#710),
+      //    then assert neither count read nor wide probe ran and header stays not counted.
       const freshClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       freshClient.setQueryData(computersListOptions(true).queryKey, registry);
       catalogMode = "503";
       peerSessionsMode = "ok";
       const countBeforeNoCatalog = peerSessionUrls.length;
+      const catalog503Before = peerCatalog503Count;
 
       const noCatalogRendered = render(
         <WindowScopeContext value={scopeId}>
@@ -1989,16 +2017,19 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       );
 
       await waitFor(() => {
-        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toBeInTheDocument();
+        expect(peerCatalog503Count).toBeGreaterThan(catalog503Before);
+        expect(
+          freshClient.getQueryState(sessionLabelCatalogOptions("default", peerId).queryKey)?.status
+        ).toBe("error");
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          /^Peer669Connected$/
+        );
       });
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();
       });
       expect(peerSessionUrls.slice(countBeforeNoCatalog)).toEqual([]);
-      expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
-        /^Peer669Connected$/
-      );
 
       // Even if a prior 403 denial exists while catalog is unavailable, zero wide probes may run.
       act(() => {
@@ -2015,6 +2046,78 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
 
       noCatalogRendered.unmount();
       freshClient.clear();
+
+      // 5. All-projects cached search total (9) MUST NOT bleed into a no-match project after a
+      //    workspaces 503 refresh (#703): 200 no-match hides with zero reads, 503 shows unknown
+      //    counter with zero new reads.
+      const scopeClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      scopeClient.setQueryData(computersListOptions(true).queryKey, registry);
+      catalogMode = "ok";
+      workspacesMode = "ok";
+      peerSessionsMode = "ok";
+      const allProjectsScope: DataScope = { kind: "all" };
+      const noMatchScope: DataScope = { kind: "project", workspaceId: "ws_nomatch" };
+
+      const scopeRendered = render(
+        <WindowScopeContext value={scopeId}>
+          <QueryClientProvider client={scopeClient}>
+            <UnlabeledSearchHarness scope={allProjectsScope} />
+          </QueryClientProvider>
+        </WindowScopeContext>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          /^Peer669Connected9$/
+        );
+      });
+
+      const countBeforeNoMatch = peerSessionUrls.length;
+      scopeRendered.rerender(
+        <WindowScopeContext value={scopeId}>
+          <QueryClientProvider client={scopeClient}>
+            <UnlabeledSearchHarness scope={noMatchScope} />
+          </QueryClientProvider>
+        </WindowScopeContext>
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.queryByTestId(`session-sidebar-computer-${peerId}-toggle`)
+        ).not.toBeInTheDocument();
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(peerSessionUrls.slice(countBeforeNoMatch)).toEqual([]);
+
+      // Trigger a workspaces 503 refresh while keeping the cached empty match array.
+      workspacesMode = "503";
+      const ws503Before = peerWorkspaces503Count;
+      await act(async () => {
+        await scopeClient.invalidateQueries({
+          queryKey: computerWorkspacesOptions(peerId).queryKey,
+        });
+      });
+
+      await waitFor(() => {
+        expect(peerWorkspaces503Count).toBeGreaterThan(ws503Before);
+        expect(scopeClient.getQueryState(computerWorkspacesOptions(peerId).queryKey)?.status).toBe(
+          "error"
+        );
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          /^Peer669Connected$/
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(peerSessionUrls.slice(countBeforeNoMatch)).toEqual([]);
+
+      scopeRendered.unmount();
+      scopeClient.clear();
     } finally {
       sessionSidebarStore.trigger.labelViewChanged({
         scopeId,
@@ -2022,6 +2125,843 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
         view: DEFAULT_SESSION_LABEL_VIEW_STATE,
       });
       clearActiveWorkspaceSelection();
+      resetProfileViews();
+      fetchSpy.mockRestore();
+      client.clear();
+    }
+  });
+
+  it("excludes per-profile offline matches accurately under exclude label filter + search and respects per-profile 403 facet denial (#684/#690)", async () => {
+    const peerId = "comp_peer_690";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(rawUrl, "http://localhost");
+      if (url.pathname === "/api/settings/shell") {
+        return new Response(
+          JSON.stringify({
+            config: { sessions: { sort: "created", group_by: "none", computers: "separate" } },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.pathname.endsWith("/api/workspaces")) {
+        return new Response(JSON.stringify({ workspaces: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.pathname.endsWith("/api/profiles")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: "default",
+              name: "default",
+              is_default: true,
+              color: "#3B82F6",
+              icon: null,
+              emoji: null,
+              archived_at: null,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ sessions: [], ancestors: [], page: { has_more: false, limit: 50 } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const scope: DataScope = { kind: "all" };
+    const scopeId = "win-690-offline-exclude";
+    const labelViewKey = sessionLabelViewKey("all", "default");
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({ scopeId, computerScope: "all" });
+    const basePopulation = buildComputerPopulationFilters({
+      shelf: "active",
+      showAutomation: false,
+      filterParams: {},
+      worktreeId: undefined,
+      search: undefined,
+      excludePinned: true,
+    });
+    const peerDefaultFilters = sessionCatalogScopedFilters(scope, basePopulation, {
+      profile: "default",
+    });
+    const peerWorkFilters = sessionCatalogScopedFilters(scope, basePopulation, {
+      profile: "work",
+    });
+
+    const defaultUrgentCatalog: SessionLabelSourceCatalog = {
+      computerId: peerId,
+      computerName: "Peer690",
+      profileId: "default",
+      profileName: "default",
+      status: "offline",
+      revision: "peer-default-c1",
+      groups: [
+        { id: "grp-def", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "lbl-default-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          group_id: "grp-def",
+          color: "red",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "idle",
+      canManage: true,
+      error: undefined,
+    };
+    const workUrgentCatalog: SessionLabelSourceCatalog = {
+      computerId: peerId,
+      computerName: "Peer690",
+      profileId: "work",
+      profileName: "work",
+      status: "offline",
+      revision: "peer-work-c1",
+      groups: [
+        { id: "grp-work", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "lbl-work-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          group_id: "grp-work",
+          color: "red",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "idle",
+      canManage: true,
+      error: undefined,
+    };
+    const labelSources = {
+      sources: [defaultUrgentCatalog, workUrgentCatalog],
+      bySourceKey: new Map([
+        [sourceCatalogKey(peerId, "default"), defaultUrgentCatalog],
+        [sourceCatalogKey(peerId, "work"), workUrgentCatalog],
+      ]),
+      facets: buildSharedLabelFacets([defaultUrgentCatalog, workUrgentCatalog]),
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      isLoading: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+      retrySource: vi.fn(),
+      loadArchivedForSource: vi.fn(),
+    };
+    const excludeUrgentView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      exclude: [
+        {
+          computerId: peerId,
+          profileId: "work",
+          id: "lbl-work-urgent",
+          fallbackName: "Urgent",
+          fallbackNameKey: "urgent",
+          fallbackGroupName: "Priority",
+          fallbackGroupNameKey: "priority",
+        },
+      ],
+    };
+    sessionSidebarStore.trigger.labelViewChanged({
+      scopeId,
+      viewKey: labelViewKey,
+      view: excludeUrgentView,
+    });
+
+    const workUrgentAbc: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-peer-work-urgent-abc",
+      name: "Work Urgent ABC",
+      workspace_id: "ws_peer",
+      profile_name: "work",
+      session_labels: [
+        {
+          id: "lbl-work-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          group_id: "grp-work",
+          color: "red",
+          position: 0,
+          archived: false,
+        },
+      ],
+      label_root_id: "sess-peer-work-urgent-abc",
+    };
+    const defaultCleanAbc: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-peer-default-clean-abc",
+      name: "Default Clean ABC",
+      workspace_id: "ws_peer",
+      profile_name: "default",
+      session_labels: [],
+      label_root_id: "sess-peer-default-clean-abc",
+    };
+    const workCleanAbc: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-peer-work-clean-abc",
+      name: "Work Clean ABC",
+      workspace_id: "ws_peer",
+      profile_name: "work",
+      session_labels: [],
+      label_root_id: "sess-peer-work-clean-abc",
+    };
+
+    const offlinePeerSource = makeSource({
+      key: peerId,
+      name: "Peer690",
+      computer: makeComputerFixture({
+        id: peerId,
+        name: "Peer690",
+        status: "offline",
+        scopes: ["sessions:operate"],
+      }),
+      read: "offline",
+      profilesStatus: "ok",
+      profiles: [
+        {
+          id: "default",
+          name: "default",
+          color: "#3B82F6",
+          icon: null,
+          emoji: null,
+          archived: false,
+        },
+        {
+          id: "work",
+          name: "work",
+          color: "#10B981",
+          icon: null,
+          emoji: null,
+          archived: false,
+        },
+      ],
+    });
+
+    function seedOfflinePages(defaultRows: SessionPayload[], workRows: SessionPayload[]) {
+      client.setQueryData(sessionCatalogOptions(peerDefaultFilters, peerId).queryKey, {
+        pages: [
+          {
+            sessions: defaultRows,
+            ancestors: [],
+            page: { has_more: false, limit: 50, total: defaultRows.length },
+          },
+        ],
+        pageParams: [undefined],
+      });
+      client.setQueryData(sessionCatalogOptions(peerWorkFilters, peerId).queryKey, {
+        pages: [
+          {
+            sessions: workRows,
+            ancestors: [],
+            page: { has_more: false, limit: 50, total: workRows.length },
+          },
+        ],
+        pageParams: [undefined],
+      });
+    }
+
+    const renderPeer = () => (
+      <WindowScopeContext value={scopeId}>
+        <QueryClientProvider client={client}>
+          <SessionListComputerSection
+            collapsedThreads={EMPTY_SET}
+            groupBy="none"
+            labelSources={labelSources}
+            labelView={excludeUrgentView}
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            scope={scope}
+            search="ABC"
+            sessionActions={sessionLifecycleActionsFixture()}
+            source={offlinePeerSource}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+          />
+        </QueryClientProvider>
+      </WindowScopeContext>
+    );
+
+    try {
+      // Scenario 1: only `work`'s excluded Urgent ABC session exists -> 0 matches across both
+      // profiles; default's pass must NOT strip `profile` via `all_profiles: true` and leak `work`.
+      seedOfflinePages([], [workUrgentAbc]);
+      const rendered = render(renderPeer());
+
+      await waitFor(() => {
+        expect(
+          screen.queryByTestId(`session-sidebar-computer-${peerId}-toggle`)
+        ).not.toBeInTheDocument();
+      });
+      expect(screen.queryByText("Work Urgent ABC")).not.toBeInTheDocument();
+
+      // Scenario 1b: add a clean match in `default` alongside `work`'s excluded Urgent ABC ->
+      // header count is 1 (matching the single body row), and Work Urgent ABC never renders.
+      seedOfflinePages([defaultCleanAbc], [workUrgentAbc]);
+      rendered.rerender(renderPeer());
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          "1"
+        );
+      });
+      const toggle = screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`);
+      if (toggle.getAttribute("data-collapsed") === "true") {
+        fireEvent.click(toggle);
+      }
+      await waitFor(() => {
+        expect(screen.getByText("Default Clean ABC")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("Work Urgent ABC")).not.toBeInTheDocument();
+
+      // Scenario 2 (#664 + #684 + #690): add a clean `work` match, then record a per-profile 403
+      // label-facet denial on `work` -> header count stays 1 (only `default`), and `work` never leaks.
+      getLabelFacetDenialStore(client);
+      await act(async () => {
+        seedOfflinePages([defaultCleanAbc], [workUrgentAbc, workCleanAbc]);
+        await client
+          .fetchQuery({
+            ...sessionFacetsOptions(
+              { ...peerWorkFilters, exclude_label: ["lbl-work-urgent"] },
+              peerId
+            ),
+            queryFn: () =>
+              Promise.reject(
+                new SessionApiError("Label access denied", 403, undefined, {
+                  code: "session_label_forbidden",
+                })
+              ),
+          })
+          .catch(() => {});
+        rendered.rerender(renderPeer());
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          "1"
+        );
+        expect(screen.getByText("Default Clean ABC")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("Work Clean ABC")).not.toBeInTheDocument();
+      expect(screen.queryByText("Work Urgent ABC")).not.toBeInTheDocument();
+
+      rendered.unmount();
+    } finally {
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId,
+        viewKey: labelViewKey,
+        view: DEFAULT_SESSION_LABEL_VIEW_STATE,
+      });
+      resetProfileViews();
+      fetchSpy.mockRestore();
+      client.clear();
+    }
+  });
+
+  it("top-bar computer selector does not fire a wide denial-recovery probe when population changes under Unlabeled + search (#689)", async () => {
+    const peerId = "comp_peer_689";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const peerSessionUrls: URL[] = [];
+    const peerFacetsUrls: URL[] = [];
+
+    const registry = {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "Peer689",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    };
+    client.setQueryData(computersListOptions(true).queryKey, registry);
+
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(rawUrl, "http://localhost");
+      if (url.pathname === "/api/settings/shell") {
+        return jsonResp({
+          config: { sessions: { sort: "created", group_by: "none", computers: "separate" } },
+        });
+      }
+      if (url.pathname === "/api/computers") {
+        return jsonResp(registry);
+      }
+      if (url.pathname === "/api/workspaces") {
+        return jsonResp({
+          workspaces: [{ id: "ws_focus_689", name: "Focus", repository_key: "repo:focus689" }],
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/workspaces`) {
+        return jsonResp({
+          workspaces: [{ id: "ws_peer_689", name: "Focus", repository_key: "repo:focus689" }],
+        });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === `/c/${peerId}/api/profiles`) {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp({ revision: "loc-1", groups: [], labels: [] });
+      }
+      if (url.pathname === `/c/${peerId}/api/session-labels`) {
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp({
+          facets: { all: 0, needs_you: 0, working: 0, idle: 0, archived: 0 },
+          later: 0,
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions/facets`) {
+        peerFacetsUrls.push(url);
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions`) {
+        peerSessionUrls.push(url);
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      return jsonResp({
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, limit: 50, total: 0 },
+      });
+    });
+
+    const localWorkspaces = [
+      {
+        id: "ws_focus_689",
+        name: "Focus",
+        root_dir: "/tmp/focus689",
+        add_dirs: [] as string[],
+        repository_key: "repo:focus689",
+        created_at: "2026-12-15T00:00:00Z",
+        updated_at: "2026-12-15T00:00:00Z",
+      },
+    ];
+    const projectScope: DataScope = { kind: "project", workspaceId: "ws_focus_689" };
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    const scopeId = "win-689-selector-probe";
+    const labelViewKey = sessionLabelViewKey("all", "default");
+    setProfileView({ kind: "profile", profile: "default" });
+    setActiveWorkspaceId("ws_focus_689");
+    sessionSidebarStore.trigger.computerScopeChanged({ scopeId, computerScope: "all" });
+    sessionSidebarStore.trigger.showAutomationChanged({ scopeId, show: false });
+    sessionSidebarStore.trigger.labelViewChanged({
+      scopeId,
+      viewKey: labelViewKey,
+      view: unlabeledView,
+    });
+
+    function SelectorAndListHarness() {
+      const selectorControls = useSessionWindowComputerControls();
+      const showAutomation = selectorControls.computerSources.sources.length >= 0;
+      const rawSources = useComputerSessionsSources({
+        scope: projectScope,
+        lens: { profile: "default" },
+        shelf: "active",
+        showAutomation: false,
+        search: "ABC",
+        includeProfiles: true,
+        workspaces: localWorkspaces,
+        hasLabelFilter: true,
+      });
+      const labelSources = useSessionLabelSources({
+        multiSources: rawSources.sources,
+        enabled: rawSources.hasRemoteComputers,
+        labelView: {
+          include: unlabeledView.include,
+          exclude: unlabeledView.exclude,
+          columnGroup: null,
+        },
+      });
+      const effectiveSources = useMultiComputerLabelFacets({
+        computerSources: rawSources,
+        scope: projectScope,
+        localLens: { profile: "default" },
+        shelf: "active",
+        showAutomation: false,
+        filterParams: {},
+        search: "ABC",
+        labelView: unlabeledView,
+        labelSources,
+      });
+      const peer = effectiveSources.sources.find(s => s.key === peerId);
+      return (
+        <div data-testid="selector-mounted" data-has-sources={String(showAutomation)}>
+          {peer ? (
+            <SessionListComputerSection
+              collapsedThreads={EMPTY_SET}
+              groupBy="none"
+              labelSources={labelSources}
+              labelView={unlabeledView}
+              onNewSession={vi.fn()}
+              onSelectSession={vi.fn()}
+              onThreadBranchChange={vi.fn()}
+              scope={projectScope}
+              search="ABC"
+              sessionActions={sessionLifecycleActionsFixture()}
+              source={peer}
+              subagentThreads={{ has: () => false }}
+              testIdPrefix="session-sidebar"
+            />
+          ) : null}
+        </div>
+      );
+    }
+
+    try {
+      const rendered = render(
+        <WindowScopeContext value={scopeId}>
+          <QueryClientProvider client={client}>
+            <SelectorAndListHarness />
+          </QueryClientProvider>
+        </WindowScopeContext>
+      );
+
+      // Record link-wide denial from the peer (as happens on a 403 sessions/facets read).
+      act(() => {
+        getUnlabeledCatalogDenialStore(client)?.recordDenied(
+          peerId,
+          new SessionApiError("Scope denied", 403, undefined, { code: "remote_scope_denied" })
+        );
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+          "Access to sessions on Peer689 was denied."
+        );
+        expect(peerFacetsUrls.length).toBeGreaterThanOrEqual(1);
+      });
+      expect(peerSessionUrls).toEqual([]);
+
+      // Toggle `Show automation` -> changes selector's facets key to an uncached population.
+      // Selector MUST NOT fire a wide `/sessions?limit=1&all_profiles=true` denial-recovery probe.
+      const facetsBeforeToggle = peerFacetsUrls.length;
+      act(() => {
+        sessionSidebarStore.trigger.showAutomationChanged({ scopeId, show: true });
+      });
+
+      await waitFor(() => {
+        expect(
+          peerFacetsUrls
+            .slice(facetsBeforeToggle)
+            .some(reqUrl => reqUrl.searchParams.get("exclude_automation") === null)
+        ).toBe(true);
+      });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(peerSessionUrls).toEqual([]);
+
+      rendered.unmount();
+    } finally {
+      sessionSidebarStore.trigger.showAutomationChanged({ scopeId, show: false });
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId,
+        viewKey: labelViewKey,
+        view: DEFAULT_SESSION_LABEL_VIEW_STATE,
+      });
+      clearActiveWorkspaceSelection();
+      resetProfileViews();
+      fetchSpy.mockRestore();
+      client.clear();
+    }
+  });
+
+  it("never infers online search header total from row count when page.total is omitted, and counts distinct authorized roots offline with partial note (#698)", async () => {
+    const peerId = "comp_peer_698";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let sessionsMode: "total-1" | "omit-total" = "total-1";
+
+    const rootMatch: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-698-root",
+      name: "ABC root thread",
+      workspace_id: "ws_peer_698",
+      profile_name: "default",
+      lineage: undefined,
+      label_root_id: "sess-698-root",
+      session_labels: [],
+    };
+    const childMatch: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-698-child",
+      name: "ABC child follow-up",
+      workspace_id: "ws_peer_698",
+      profile_name: "default",
+      lineage: {
+        parent_session_id: "sess-698-root",
+        root_session_id: "sess-698-root",
+        kind: "provenance",
+        spawn_depth: 1,
+        spawn_role: "worker",
+        auto_stop_on_parent: false,
+        notify_creator: false,
+        spawn_budget: { max_children: 4, max_depth: 1, ttl_seconds: 7200 },
+        permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+      },
+      label_root_id: "sess-698-root",
+      session_labels: [],
+    };
+
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(rawUrl, "http://localhost");
+      if (url.pathname === "/api/settings/shell") {
+        return jsonResp({
+          config: { sessions: { sort: "created", group_by: "none", computers: "separate" } },
+        });
+      }
+      if (url.pathname.endsWith("/api/workspaces")) {
+        return jsonResp({ workspaces: [] });
+      }
+      if (url.pathname.endsWith("/api/profiles")) {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions`) {
+        const rev = url.searchParams.get("label_catalog_revision") ?? "peer-698-c1";
+        return jsonResp({
+          sessions: [rootMatch, childMatch],
+          ancestors: [],
+          page: {
+            has_more: sessionsMode === "omit-total",
+            limit: 50,
+            unit: "thread",
+            ...(sessionsMode === "total-1" ? { total: 1 } : {}),
+          },
+          label_catalog_revision: rev,
+        });
+      }
+      return jsonResp({
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, limit: 50, total: 0 },
+      });
+    });
+
+    const scope: DataScope = { kind: "all" };
+    const scopeId = "win-698-root-count";
+    const labelViewKey = sessionLabelViewKey("all", "default");
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({ scopeId, computerScope: "all" });
+    sessionSidebarStore.trigger.labelViewChanged({
+      scopeId,
+      viewKey: labelViewKey,
+      view: unlabeledView,
+    });
+
+    const makeCatalog = (status: "ok" | "offline"): SessionLabelSourceCatalog => ({
+      computerId: peerId,
+      computerName: "Peer698",
+      profileId: "default",
+      profileName: "default",
+      status,
+      revision: "peer-698-c1",
+      groups: [],
+      labels: [],
+      archivedLabels: [],
+      archivedLabelsStatus: "idle",
+      canManage: true,
+      error: undefined,
+    });
+
+    const makeLabelSources = (status: "ok" | "offline") => {
+      const cat = makeCatalog(status);
+      return {
+        sources: [cat],
+        bySourceKey: new Map([[sourceCatalogKey(peerId, "default"), cat]]),
+        facets: buildSharedLabelFacets([cat]),
+        hasAnySupportedSource: true,
+        allUnsupported: false,
+        isLoading: false,
+        confirmedGroupInvalidation: () => ({ invalid: false }),
+        retrySource: vi.fn(),
+        loadArchivedForSource: vi.fn(),
+      };
+    };
+
+    const onlineSource = makeSource({
+      key: peerId,
+      name: "Peer698",
+      detail: "Connected",
+      computer: makeComputerFixture({
+        id: peerId,
+        name: "Peer698",
+        status: "connected",
+        scopes: ["sessions:operate"],
+      }),
+      read: "ok",
+      profilesStatus: "ok",
+    });
+
+    const offlineSource = makeSource({
+      key: peerId,
+      name: "Peer698",
+      detail: "Offline",
+      computer: makeComputerFixture({
+        id: peerId,
+        name: "Peer698",
+        status: "offline",
+        scopes: ["sessions:operate"],
+      }),
+      read: "offline",
+      profilesStatus: "ok",
+    });
+
+    const renderSectionFor = (mode: "online" | "offline") => (
+      <WindowScopeContext value={scopeId}>
+        <QueryClientProvider client={client}>
+          <SessionListComputerSection
+            collapsedThreads={EMPTY_SET}
+            groupBy="none"
+            labelSources={makeLabelSources(mode === "online" ? "ok" : "offline")}
+            labelView={unlabeledView}
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            scope={scope}
+            search="ABC"
+            sessionActions={sessionLifecycleActionsFixture()}
+            source={mode === "online" ? onlineSource : offlineSource}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+          />
+        </QueryClientProvider>
+      </WindowScopeContext>
+    );
+
+    try {
+      // Phase 1 (control online): page returns 2 rows (root + child) with page.total = 1 -> header shows 1.
+      const rendered = render(renderSectionFor("online"));
+      await waitFor(() => {
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          /^Peer698Connected1$/
+        );
+      });
+
+      // Phase 2 (online, omitted page.total + has_more: true): header MUST show NO total (not 2!).
+      sessionsMode = "omit-total";
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: sessionKeys.forComputer(peerId).lists() });
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          /^Peer698Connected$/
+        );
+      });
+
+      // Phase 3 (offline with both root + child cached): header counts 1 distinct authorized root
+      // (NOT 2 rows!) and shows the existing offline search partiality note.
+      const basePopulation = buildComputerPopulationFilters({
+        shelf: "active",
+        showAutomation: false,
+        filterParams: {},
+        worktreeId: undefined,
+        search: undefined,
+        excludePinned: true,
+      });
+      const peerDefaultFilters = sessionCatalogScopedFilters(scope, basePopulation, {
+        profile: "default",
+      });
+      client.setQueryData(sessionCatalogOptions(peerDefaultFilters, peerId).queryKey, {
+        pages: [
+          {
+            sessions: [rootMatch, childMatch],
+            ancestors: [],
+            page: { has_more: true, limit: 50 },
+          },
+        ],
+        pageParams: [undefined],
+      });
+
+      rendered.rerender(renderSectionFor("offline"));
+      await waitFor(() => {
+        expect(screen.getByTestId(`session-sidebar-computer-${peerId}-toggle`)).toHaveTextContent(
+          /^Peer698Offline1$/
+        );
+        expect(
+          screen.getByTestId(`session-sidebar-computer-${peerId}-offline-search-note`)
+        ).toHaveTextContent("Matches from the rows seen before it went offline.");
+      });
+
+      rendered.unmount();
+    } finally {
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId,
+        viewKey: labelViewKey,
+        view: DEFAULT_SESSION_LABEL_VIEW_STATE,
+      });
       resetProfileViews();
       fetchSpy.mockRestore();
       client.clear();
