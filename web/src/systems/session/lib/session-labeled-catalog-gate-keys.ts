@@ -145,6 +145,21 @@ export function findLabeledCatalogQueryByGateHash(queryClient: QueryClient, gate
   })[0];
 }
 
+export function resolveLabeledCatalogKeyForSet(
+  queryClient: QueryClient,
+  gateHash: string,
+  queryKey?: readonly unknown[]
+): {
+  query: Query<unknown, Error, unknown, readonly unknown[]> | undefined;
+  info: LabeledCatalogKeyInfo | null;
+} {
+  const query = findLabeledCatalogQueryByGateHash(queryClient, gateHash);
+  const info =
+    (queryKey ? classifyLabeledCatalogKey(queryKey) : null) ??
+    (query ? classifyLabeledCatalogKey(query.queryKey) : null);
+  return { query, info };
+}
+
 export function resolveLabeledCatalogQueryComputerId(
   queryClient: QueryClient,
   gateHash: string
