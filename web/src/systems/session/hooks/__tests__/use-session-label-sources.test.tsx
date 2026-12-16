@@ -228,14 +228,16 @@ describe("Verified owner archived catalog contract (UT-007)", () => {
           return jsonResp({
             sessions: [omarchyRoot],
             ancestors: [],
-            page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+            label_catalog_revision: "c7",
+            page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
             label_buckets: [{ label_id: "ol-urgent", total: 1 }],
           });
         }
         return jsonResp({
           sessions: [],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+          label_catalog_revision: "c7",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
           label_buckets: [{ label_id: "ol-urgent", total: 1 }],
         });
       }

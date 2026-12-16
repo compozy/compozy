@@ -108,6 +108,7 @@ export type ReconciledRetryResult =
  * already-assigned archived labels.
  */
 export function reconcileRetrySnapshot(options: {
+  expectedRootId: string;
   root: SessionRootLabelsResponse | null | undefined;
   rootFailed: boolean;
   rootError?: unknown;
@@ -118,6 +119,7 @@ export function reconcileRetrySnapshot(options: {
   fallbackAttachedLabels?: readonly SessionLabelPayload[];
 }): ReconciledRetryResult {
   const {
+    expectedRootId,
     root,
     rootFailed,
     rootError,
@@ -140,10 +142,24 @@ export function reconcileRetrySnapshot(options: {
         catalogError instanceof Error ? catalogError.message : "Failed to refresh label catalog.",
     };
   }
-  if (!root.revision || !catalog.revision) {
+  const rootId = typeof root.root_id === "string" ? root.root_id.trim() : "";
+  const rootRevision = typeof root.revision === "string" ? root.revision.trim() : "";
+  const rootCatalogRevision =
+    typeof root.catalog_revision === "string" ? root.catalog_revision.trim() : "";
+  const catalogRevision = typeof catalog.revision === "string" ? catalog.revision.trim() : "";
+  if (
+    !rootId ||
+    rootId !== expectedRootId.trim() ||
+    !rootRevision ||
+    !rootCatalogRevision ||
+    !catalogRevision ||
+    !Array.isArray(root.label_ids) ||
+    !Array.isArray(catalog.groups) ||
+    !Array.isArray(catalog.labels)
+  ) {
     return { ok: false, message: "Label state is incomplete. Retry again." };
   }
-  if (root.catalog_revision && root.catalog_revision !== catalog.revision) {
+  if (rootCatalogRevision !== catalogRevision) {
     return { ok: false, message: "Label catalog changed while refreshing. Retry again." };
   }
 
@@ -192,8 +208,8 @@ export function reconcileRetrySnapshot(options: {
     labels: [...freshLabelsById.values()],
     edits: reconciledEdits,
     before: root.label_ids,
-    expectedRevision: root.revision,
-    catalogRevision: catalog.revision,
+    expectedRevision: rootRevision,
+    catalogRevision,
   };
 }
 
@@ -282,6 +298,7 @@ export async function prepareBulkPatchRequests(options: {
         freshCatalogResult = await refetchCatalog();
       }
       const reconciled = reconcileRetrySnapshot({
+        expectedRootId: target.id,
         root: freshRoot,
         rootFailed: rootError !== undefined,
         rootError,

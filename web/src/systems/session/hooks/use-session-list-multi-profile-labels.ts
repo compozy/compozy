@@ -44,6 +44,33 @@ export interface MultiProfileLabelOption {
   labelSources: SessionLabelSourcesModel;
 }
 
+export interface MultiProfileLabelSourceIssue {
+  /** Profile identifier on the target computer. */
+  id: string;
+  /** Exact `sourceCatalogKey(computerId, profileId)` key. */
+  specKey: string;
+  /** Display name of the profile. */
+  name: string;
+}
+
+export interface MultiProfileLabelSourceFailure extends MultiProfileLabelSourceIssue {
+  /** Rebuilds only this failed profile from page 1 without touching healthy siblings. */
+  retry: () => void;
+}
+
+export type MultiProfileLabelCatalogResult = ReturnType<typeof useSessionCatalog> & {
+  /** Exact sum of server `page.total` across healthy profiles that returned a numeric total. */
+  healthyTotal: number | undefined;
+  /** True when at least one profile is unavailable so `healthyTotal` is partial. */
+  partialTotal: boolean;
+  /** Retryable failed per-profile sources (excludes 403 denied profiles). */
+  failedProfiles: readonly MultiProfileLabelSourceFailure[];
+  /** Denied (403) per-profile sources (no retry). */
+  deniedProfiles: readonly MultiProfileLabelSourceIssue[];
+  /** Exact `sourceCatalogKey(computerId, profileId)` keys of every unavailable profile. */
+  unavailableSpecKeys: ReadonlySet<string>;
+};
+
 export interface MultiProfileLabelCatalogInput {
   scope: DataScope | null;
   computerId: ComputerId;
@@ -76,7 +103,7 @@ export function useMultiProfileLabelCatalog({
   enabled,
   bucketIdBySource,
   skipTotal = true,
-}: MultiProfileLabelCatalogInput): ReturnType<typeof useSessionCatalog> {
+}: MultiProfileLabelCatalogInput): MultiProfileLabelCatalogResult {
   const normalizedComputer = normalizeComputerId(computerId);
   const catalogs = computerProfileCatalogs(labelSources, normalizedComputer);
   const { computerFacets, computerSortFacet, useCommonSortOrder } = resolveMultiProfileSortContext(
@@ -155,19 +182,41 @@ export function useMultiProfileLabelCatalog({
 
   const allUnits: ThreadUnit[] = [];
   const nextCursorBySource = new Map<string, string>();
+  const failedProfiles: MultiProfileLabelSourceFailure[] = [];
+  const deniedProfiles: MultiProfileLabelSourceIssue[] = [];
+  const unavailableSpecKeys = new Set<string>();
   let blockingCutoff: ThreadUnit | null = null;
   let blockingSourceKey: string | null = null;
   let totalSum = 0;
+  let healthyTotalCount = 0;
   let allHaveTotal = specs.length > 0;
 
   for (const entry of paged.entries) {
     if (entry.status !== "ok") {
       allHaveTotal = false;
+      unavailableSpecKeys.add(entry.spec.sk);
+      const issue: MultiProfileLabelSourceIssue = {
+        id: entry.spec.src.profileId,
+        specKey: entry.spec.sk,
+        name: entry.spec.src.profileName,
+      };
+      if (entry.denied) {
+        deniedProfiles.push(issue);
+      } else if (entry.retryable) {
+        failedProfiles.push({
+          ...issue,
+          retry: () => paged.retrySource(entry.spec.sk),
+        });
+      }
       continue;
     }
     const firstTotal = entry.pages[0]?.page.total;
-    if (typeof firstTotal === "number") totalSum += firstTotal;
-    else allHaveTotal = false;
+    if (typeof firstTotal === "number") {
+      totalSum += firstTotal;
+      healthyTotalCount += 1;
+    } else {
+      allHaveTotal = false;
+    }
 
     const rows = sessionCatalogPagesRows(entry.pages);
     const units = groupRowsIntoThreads(rows, entry.spec.sk, root =>
@@ -203,9 +252,19 @@ export function useMultiProfileLabelCatalog({
   const visibleSessions = visibleUnits.flatMap(unit => unit.rows);
   const hasMore = nextCursorBySource.size > 0;
 
+  const healthyTotal =
+    enabled && (healthyTotalCount > 0 || (specs.length === 0 && unavailableSpecKeys.size === 0))
+      ? totalSum
+      : undefined;
+
   return {
     sessions: enabled ? visibleSessions : [],
     total: enabled && allHaveTotal ? totalSum : undefined,
+    healthyTotal,
+    partialTotal: enabled && unavailableSpecKeys.size > 0,
+    failedProfiles: enabled ? failedProfiles : [],
+    deniedProfiles: enabled ? deniedProfiles : [],
+    unavailableSpecKeys: enabled ? unavailableSpecKeys : new Set<string>(),
     working: undefined,
     needsYou: undefined,
     facets: undefined,

@@ -1,3 +1,4 @@
+import { Ban, TriangleAlert } from "@compozy/ui/icons";
 import { use } from "react";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -22,6 +23,7 @@ import {
 } from "../../lib/session-list-together";
 import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
+import { SessionListComputerNote } from "./session-list-computer-note";
 import type { GroupRowProps } from "./session-list-group-body";
 import { SessionListGroupSection } from "./session-list-groups";
 import { SessionListRemoteFooter } from "./session-list-remote-body";
@@ -162,6 +164,7 @@ export function SessionListTogetherFlatBody({
     nextToLoad,
     handleLoadMore,
     failed,
+    denied,
   } = useSessionListTogetherFlatPages({ sources, scope, view });
 
   const mergedSessions = merged.map(row => row.session);
@@ -182,6 +185,7 @@ export function SessionListTogetherFlatBody({
   const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources) : undefined;
 
   const connecting = sources.filter(source => source.read === "connecting");
+  const uncountedNames = [...failed.map(item => item.name), ...denied.map(item => item.name)];
 
   if (initialLoading && merged.length === 0)
     return <SessionListSkeleton showLocation={Boolean(badgeOf)} />;
@@ -193,7 +197,11 @@ export function SessionListTogetherFlatBody({
           <SessionListThreadList
             collapsedThreads={rows.collapsedThreads}
             currentSessionId={rows.currentSessionId}
-            emptyMessage={connecting.length === 0 && failed.length === 0 ? emptyMessage : null}
+            emptyMessage={
+              connecting.length === 0 && failed.length === 0 && denied.length === 0
+                ? emptyMessage
+                : null
+            }
             onSelectSession={rows.onSelectSession}
             onThreadBranchChange={rows.onThreadBranchChange}
             ownerOf={view.aggregate ? view.ownerOf : undefined}
@@ -205,6 +213,24 @@ export function SessionListTogetherFlatBody({
           />
         </SessionListBadgeContext>
       </SessionListComputerContext>
+      {denied.map(item => (
+        <SessionListComputerNote
+          key={`denied:${item.specKey}`}
+          icon={Ban}
+          testId={`${rows.testIdPrefix}-together-flat-denied`}
+          tone="warning"
+        >
+          Access to sessions on {item.name} was denied. Its rows are hidden from this view.
+        </SessionListComputerNote>
+      ))}
+      {uncountedNames.length > 0 && merged.length > 0 ? (
+        <SessionListComputerNote
+          icon={TriangleAlert}
+          testId={`${rows.testIdPrefix}-together-flat-uncounted`}
+        >
+          Partial results · Not included: {uncountedNames.join(", ")}
+        </SessionListComputerNote>
+      ) : null}
       <SessionListRemoteFooter
         failedComputers={failed}
         hasMore={nextToLoad !== null}

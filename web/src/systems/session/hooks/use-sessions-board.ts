@@ -31,6 +31,7 @@ import {
   type SessionListSort,
 } from "../lib/session-list-preferences";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
+import type { SessionsBoardLabelReadContext } from "../lib/session-board-label-query";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionListFilters } from "../types";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
@@ -49,14 +50,8 @@ import { useProjectFolderGroups } from "./use-workspace-layout";
 
 export type { SessionsBoardComputerBand } from "./use-sessions-board-computers";
 
-/**
- * Which read of a page failed. `initial`: nothing loaded, so the error takes
- * the page's place. `more` (the next page) and `refresh` (a background
- * re-read): the loaded cards stay and the failure gets a local retry.
- */
 export type SessionsBoardFailure = "initial" | "more" | "refresh";
 
-/** One paged catalog read: a board column, the Archive bar or the Later bar. */
 export interface SessionsBoardPage {
   sessions: SessionBoardPayload[];
   loading: boolean;
@@ -73,10 +68,6 @@ export interface SessionsBoardPage {
   total: number | undefined;
 }
 
-/**
- * A bottom bar's read (Archive, Later). `count` is the page total, `undefined`
- * until a read succeeds, so a failed or pending read is never mistaken for zero.
- */
 export type SessionsBoardShelf = SessionsBoardPage & { count: number | undefined };
 
 export interface SessionsBoardColumnView extends SessionsBoardPage {
@@ -126,11 +117,10 @@ export interface SessionsBoardView {
   computerBySessionId?: ReadonlyMap<string, SessionRowComputerInfo>;
   /** Remote computers whose board read failed (Together mode strip only, `K6`). */
   failedComputers?: readonly ScopedComputerFailureItem[];
-  /** True when at least one remote computer is enabled for this window (`F9`, `F13`). */
   hasRemoteComputers?: boolean;
   writableComputers?: ReadonlySet<ComputerId>;
-  /** Combined multi-computer label catalogs when remote computers are linked. */
   labelSources?: SessionLabelSourcesModel;
+  labelReadContext?: SessionsBoardLabelReadContext;
 }
 
 function useSessionsBoardPage(
@@ -377,11 +367,14 @@ export function useSessionsBoard({
     // Override the List filter and use the catalog default for Kanban.
     subagents: undefined,
   };
-  const shared: SessionListFilters = {
+  const baseLabelFilters: SessionListFilters = {
     ...population,
     ...sessionListShelfFilters("active", showAutomation),
+  };
+  const shared: SessionListFilters = {
+    ...baseLabelFilters,
     ...labelFilters,
-    sort: sessionBoardSort(sort),
+    sort: labelFilters?.label_sort_group ? "label" : sessionBoardSort(sort),
   };
 
   const multi = useSessionsBoardComputers({
@@ -494,5 +487,10 @@ export function useSessionsBoard({
     hasRemoteComputers: multi.hasRemoteComputers,
     writableComputers: multi.writableComputers,
     labelSources: multi.labelSources,
+    labelReadContext: {
+      baseFilters: baseLabelFilters,
+      matchedWorkspaceIdsByComputer: multi.matchedWorkspaceIdsByComputer,
+      sort,
+    },
   };
 }

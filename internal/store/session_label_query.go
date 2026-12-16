@@ -3,6 +3,7 @@ package store
 import (
 	"slices"
 	"strings"
+	"time"
 )
 
 type LabelQuery struct {
@@ -64,6 +65,8 @@ type LabelPage struct {
 	Revision, Unit string
 	Buckets        []SessionLabelBucket
 	Members        map[string]LabelProjection
+	// Keys are the ranked units, which can be context-only owners outside the matching rows.
+	LastActivityAt map[string]*time.Time
 	Next           *SessionCatalogPosition
 	Eligible       map[string]bool
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/compozy/compozy/internal/store"
@@ -12,10 +13,12 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+var errLabelCycle = errors.New("cyclic label hierarchy")
+
 type labelEdge struct {
 	id, workspace, profile, source, kind, successor, revision string
 	parent, root                                              string
-	receipt, blocked, childOnly                               bool
+	receipt, blocked, childOnly, liveOnly                     bool
 	resolving, resolved                                       bool
 }
 type labelGraph map[string]*labelEdge
@@ -26,7 +29,11 @@ func readLabelGraph(
 	exec globalSQLExecutor,
 	q store.SessionCatalogPageQuery,
 	hidden []string,
-) (graph labelGraph, err error) {
+) (labelGraph, error) {
+	return readScopedLabelGraph(ctx, exec, q, hidden, labelEdgeFilter{})
+}
+
+func labelEdgeScope(q store.SessionCatalogPageQuery) ([]string, []any, error) {
 	where, args := store.BuildClauses(
 		store.ReadScopeClause("profile_id", q.ReadScope),
 		store.SessionWorkspaceClause(q.WorkspaceID),
@@ -38,21 +45,50 @@ func readLabelGraph(
 			WorkspaceScopeIDs: q.Facets.WorkspaceScopeIDs,
 		}
 	}
-	where, args, err = appendSessionCatalogListFacets(where, args, &scope)
+	return appendSessionCatalogListFacets(where, args, &scope)
+}
+
+func labelEdgesSQL(q store.SessionCatalogPageQuery, filter labelEdgeFilter) (string, []any, error) {
+	where, args, err := labelEdgeScope(q)
 	if err != nil {
-		return nil, err
+		return "", nil, err
+	}
+	prefix, bindings := filter.walk(where, args)
+	edgeWhere := where[:len(where):len(where)]
+	receiptWhere := append(edgeWhere, "kind='continue' AND child_deleted_at IS NOT NULL")
+	if filter.ids != "" {
+		edgeWhere = append(edgeWhere, "id IN (SELECT value FROM json_each(?))")
+		receiptWhere = append(receiptWhere, "child_session_id IN (SELECT value FROM json_each(?))")
+		args = append(args, filter.ids)
+	} else if prefix != "" {
+		edgeWhere = append(edgeWhere, "(id,workspace_id,profile_id) IN (SELECT * FROM needed)")
+		receiptWhere = append(receiptWhere, "(child_session_id,workspace_id,profile_id) IN (SELECT * FROM needed)")
 	}
 	structural := store.AppendWhere(`SELECT id,workspace_id,profile_id,COALESCE(parent_session_id,''),lineage_kind,
  COALESCE((SELECT child_session_id FROM session_replacements WHERE source_session_id=sessions.id),''),
  COALESCE((SELECT revision FROM session_label_state WHERE session_id=sessions.id),0),0,
  session_type='triage' OR NOT (`+sessionSideVisible+`) OR NOT `+sessionCatalogVisibleMove+` OR `+sessionCatalogVerdictOnlyExpression+`
- OR lower(trim(COALESCE(spawn_role,'')))='auto-title', COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, where)
+ OR lower(trim(COALESCE(spawn_role,'')))='auto-title', COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, edgeWhere)
 	receipts := store.AppendWhere(
 		`SELECT child_session_id,workspace_id,profile_id,source_session_id,kind,'',0,1,0,0 FROM session_derivations`,
-		append(where, "kind='continue' AND child_deleted_at IS NOT NULL"),
+		receiptWhere,
 	)
-	// dynamic-sql: apply the same variable project and profile restrictions to both sources.
-	rows, err := exec.QueryContext(ctx, structural+" UNION ALL "+receipts, append(args, args...)...)
+	return prefix + structural + " UNION ALL " + receipts, slices.Concat(bindings, args, args), nil
+}
+
+func readScopedLabelGraph(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	q store.SessionCatalogPageQuery,
+	hidden []string,
+	filter labelEdgeFilter,
+) (graph labelGraph, err error) {
+	statement, bindings, err := labelEdgesSQL(q, filter)
+	if err != nil {
+		return nil, err
+	}
+	// dynamic-sql: project and profile restrictions apply to sessions and receipts alike.
+	rows, err := exec.QueryContext(ctx, statement, bindings...)
 	if err != nil {
 		return nil, fmt.Errorf("label edges: %w", err)
 	}
@@ -107,14 +143,14 @@ func (g labelGraph) resolve(id string) (string, error) {
 		return e.root, nil
 	}
 	if e.resolving {
-		return "", errors.New("cyclic label hierarchy")
+		return "", errLabelCycle
 	}
 	e.resolving = true
 	defer func() { e.resolving = false; e.resolved = true }()
 	origin := e
 	for hops := 0; origin.kind == "continue"; hops++ {
 		if hops >= len(g) {
-			return "", errors.New("cyclic continuation")
+			return "", fmt.Errorf("%w: cyclic continuation", errLabelCycle)
 		}
 		origin = g.within(e, origin.source)
 		if origin == nil {
@@ -130,7 +166,7 @@ func (g labelGraph) resolve(id string) (string, error) {
 	parent := g.within(e, origin.source)
 	for hops := 0; parent != nil && parent.successor != ""; hops++ {
 		if hops >= len(g) {
-			return "", errors.New("cyclic replacement")
+			return "", fmt.Errorf("%w: cyclic replacement", errLabelCycle)
 		}
 		parent = g.within(e, parent.successor)
 	}

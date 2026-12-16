@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -39,46 +40,29 @@ func (g *SessionRepo) SessionCatalogFacets(
 		return result, err
 	}
 	now := store.FormatTimestamp(g.now())
+	var filter *labelFilter
 	if query.Labels.Enabled() {
 		f, e := buildLabelFilter(ctx, tx, &query)
 		if e != nil {
 			return result, e
 		}
 		result.Labels.Revision = query.Labels.Revision
-		result.Labels.Eligible = make(map[string]bool, len(query.LabelEligible))
-		for _, id := range query.LabelEligible {
-			result.Labels.Eligible[id] = true
+		// Facets count distinct owners without sorting sessions.
+		f.query.SortGroup = ""
+		filter = f
+	} else if query.Folder != "" && len(query.FacetOverlayIDs) > 0 {
+		members, e := readSessionCatalogFolderOverlay(ctx, tx, query)
+		if e != nil {
+			return result, e
 		}
-		if query.Labels.GroupBy != "" {
-			// The summary row contains all distinct bucket totals. No page rows
-			// need hydration, and the ordinary chips use this same snapshot.
-			summary := query
-			summary.Limit, summary.After = 0, nil
-			rows, e := f.matchingRows(ctx, tx, summary, now)
-			if e != nil {
-				return result, e
-			}
-			var page store.SessionCatalogPage
-			if _, e = f.cut(rows, summary, &page); e != nil {
-				return result, e
-			}
-			result.Labels.Buckets = page.Labels.Buckets
+		result.Labels.Eligible = make(map[string]bool, len(query.FacetOverlayIDs))
+		for _, id := range query.FacetOverlayIDs {
+			_, filed := members[id]
+			result.Labels.Eligible[id] = filed != (query.Folder == store.SessionCatalogRootFolder)
 		}
 	}
-	query.Badges = nil
-	query.Columns = nil
-	query.AttentionOnly = false
-	query.Search = ""
-	approvalQuery := query
-	approvalQuery.ExcludeIDs = approvalExclusions
-	if err := readSessionBadgeFacets(ctx, tx, query, now, &result); err != nil {
-		return result, err
-	}
-	if err := addTerminalApprovalFacets(ctx, tx, approvalQuery, now, &result); err != nil {
-		return result, err
-	}
-	if result.Later, err = sessionCatalogLaterCount(ctx, tx, query, now); err != nil {
-		return result, err
+	if err := readSessionFacetCounts(ctx, tx, query, now, approvalExclusions, filter, &result); err != nil {
+		return store.SessionCatalogFacetResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return result, fmt.Errorf("store: commit session catalog facets transaction: %w", err)
@@ -86,47 +70,162 @@ func (g *SessionRepo) SessionCatalogFacets(
 	return result, nil
 }
 
-func readSessionBadgeFacets(
-	ctx context.Context,
-	tx *sql.Tx,
-	query store.SessionCatalogPageQuery,
-	now string,
-	result *store.SessionCatalogFacetResult,
+// Read badges, approvals and Later against the same eligible relation. Only
+// aggregate counts and live overlay membership leave SQLite. The grouped
+// buckets apply the additional row search and badge filters.
+func readSessionFacetCounts(
+	ctx context.Context, tx *sql.Tx, q store.SessionCatalogPageQuery, now string,
+	approvalExclusions []string, filter *labelFilter, result *store.SessionCatalogFacetResult,
 ) (err error) {
-	where, args, err := sessionCatalogPageFilters(query, now)
-	if err != nil {
-		return err
-	}
-	// dynamic-sql: catalog scope and exclusion slices share the owning page filters.
 	var statement strings.Builder
-	source, sourceArgs, err := sessionCatalogBoardSource(query.RepositoryKeys, query.DefaultBranches)
+	var args []any
+	if filter != nil {
+		relation, bindings, err := filter.ownerRelation(q)
+		if err != nil {
+			return err
+		}
+		partition, folderArgs := labelFolderPartition(q)
+		q.Folder = ""
+		statement.WriteString("WITH RECURSIVE " + relation + `, eligible_members AS MATERIALIZED (
+ SELECT member,owner,bucket FROM (SELECT mid AS member,owner,bucket FROM membership)` + partition + ") ")
+		args = append(bindings, folderArgs...)
+		if q.Labels.GroupBy != "" {
+			buckets, params, err := labelFacetBuckets(q, now)
+			if err != nil {
+				return err
+			}
+			statement.WriteString(buckets)
+			args = append(args, params...)
+		}
+	}
+	q.Badges = nil
+	q.Columns = nil
+	q.AttentionOnly = false
+	q.Search = ""
+	filters := func(query store.SessionCatalogPageQuery) ([]string, []any, error) {
+		where, params, err := sessionCatalogPageFilters(query, now)
+		if filter != nil {
+			where = append(where, "id IN (SELECT member FROM eligible_members)")
+		}
+		return where, params, err
+	}
+	source, sourceArgs, err := sessionCatalogBoardSource(q.RepositoryKeys, q.DefaultBranches)
 	if err != nil {
 		return err
 	}
-	selection := "SELECT workspace_id, profile_id, board_badge, " +
-		sessionCatalogBoardColumnExpression + ", COUNT(1) FROM " + source
-	statement.WriteString(store.AppendWhere(selection, where))
-	statement.WriteString(" GROUP BY workspace_id, profile_id, 3, 4 ORDER BY workspace_id")
-	args = append(sourceArgs, args...)
+	where, params, err := filters(q)
+	if err != nil {
+		return err
+	}
+	selection := "SELECT 'badge' AS kind,workspace_id,profile_id,board_badge," +
+		sessionCatalogBoardColumnExpression + ",COUNT(1) FROM " + source
+	statement.WriteString(store.AppendWhere(selection, where) + " GROUP BY workspace_id,profile_id,4,5")
+	args = append(args, sourceArgs...)
+	args = append(args, params...)
 
-	rows, err := tx.QueryContext(ctx, statement.String(), args...)
+	// Pending approvals remain durable authority even for active sessions.
+	approval := q
+	approval.ExcludeIDs = approvalExclusions
+	where, params, err = filters(approval)
+	if err != nil {
+		return err
+	}
+	statement.WriteString(" UNION ALL SELECT 'approval',workspace_id,profile_id,'','',approval_count FROM (" +
+		sessionTerminalApprovalFacetStatement(where) + ")")
+	args = append(args, params...)
+
+	// The explicit Later shelf includes pinned sessions and automation.
+	q.Later = store.SessionLaterOnly
+	q.Pinned = ""
+	q.ExcludeFinishedAutomation = false
+	q.ExcludeAutomation = false
+	where, params, err = filters(q)
+	if err != nil {
+		return err
+	}
+	statement.WriteString(" UNION ALL " + store.AppendWhere("SELECT 'later','','','','',COUNT(1) FROM sessions", where))
+	args = append(args, params...)
+
+	if filter != nil {
+		statement.WriteString(" UNION ALL SELECT 'cycle','','','',''," + labelCycleSQL)
+		if q.Labels.GroupBy != "" {
+			statement.WriteString(" UNION ALL SELECT 'buckets','',''," + labelBucketSummary + ",'',0")
+		}
+		result.Labels.Eligible = make(map[string]bool, len(q.FacetOverlayIDs))
+		if len(q.FacetOverlayIDs) > 0 {
+			ids, err := json.Marshal(q.FacetOverlayIDs)
+			if err != nil {
+				return err
+			}
+			statement.WriteString(` UNION ALL SELECT 'live','','',member,'',1 FROM eligible_members
+ WHERE member IN (SELECT value FROM json_each(?))`)
+			args = append(args, string(ids))
+		}
+	}
+	// dynamic-sql: the catalog filters and optional owner partition apply to all three counts.
+	rows, err := tx.QueryContext(ctx, statement.String()+" ORDER BY 2,3", args...)
 	if err != nil {
 		return fmt.Errorf("store: query session catalog facets: %w", err)
 	}
-	defer func() {
-		err = joinRowsCloseError(rows, err, sessionCatalogFacetsOperation)
-	}()
-	return scanSessionBadgeFacets(rows, result)
+	defer func() { err = joinRowsCloseError(rows, err, sessionCatalogFacetsOperation) }()
+	return scanSessionFacetCounts(rows, filter, result)
 }
 
-func scanSessionBadgeFacets(rows *sql.Rows, result *store.SessionCatalogFacetResult) error {
+// Unlike the badge chips, buckets use actual row filters including search.
+// Active rows replace their durable versions on both sides of the join.
+func labelFacetBuckets(q store.SessionCatalogPageQuery, now string) (string, []any, error) {
+	source, args, err := sessionCatalogPageSource(q)
+	if err != nil {
+		return "", nil, err
+	}
+	where, params, err := sessionCatalogPageFilters(q, now)
+	if err != nil {
+		return "", nil, err
+	}
+	live := make([]string, 0, len(q.LabelLive))
+	for _, row := range q.LabelLive {
+		if row.Match {
+			live = append(live, row.ID)
+		}
+	}
+	raw, err := json.Marshal(live)
+	if err != nil {
+		return "", nil, err
+	}
+	hits := store.AppendWhere("SELECT id FROM "+source, where)
+	return `, buckets AS (
+ SELECT bucket,COUNT(DISTINCT owner) AS size FROM eligible_members
+ WHERE member IN (` + hits + ` UNION ALL SELECT value FROM json_each(?)) GROUP BY bucket) `, append(append(args, params...), string(raw)), nil
+}
+
+func scanSessionFacetCounts(rows *sql.Rows, filter *labelFilter, result *store.SessionCatalogFacetResult) error {
 	result.ByWorkspace = make([]store.WorkspaceSessionCatalogFacets, 0)
 	profiles := map[string]store.SessionCatalogFacets{}
 	for rows.Next() {
-		var workspaceID, profileID, badge, column string
+		var kind, workspaceID, profileID, badge, column string
 		var count int
-		if err := rows.Scan(&workspaceID, &profileID, &badge, &column, &count); err != nil {
+		if err := rows.Scan(&kind, &workspaceID, &profileID, &badge, &column, &count); err != nil {
 			return fmt.Errorf("store: scan session catalog facets: %w", err)
+		}
+		switch kind {
+		case "cycle":
+			if count != 0 {
+				return errLabelCycle
+			}
+			continue
+		case "buckets":
+			buckets, err := filter.decodeBuckets(badge)
+			if err != nil {
+				return err
+			}
+			result.Labels.Buckets = buckets
+			continue
+		case "later":
+			result.Later = count
+			continue
+		case "live":
+			result.Labels.Eligible[badge] = true
+			continue
 		}
 		if len(result.ByWorkspace) == 0 || result.ByWorkspace[len(result.ByWorkspace)-1].WorkspaceID != workspaceID {
 			result.ByWorkspace = append(
@@ -135,44 +234,27 @@ func scanSessionBadgeFacets(rows *sql.Rows, result *store.SessionCatalogFacetRes
 			)
 		}
 		workspace := &result.ByWorkspace[len(result.ByWorkspace)-1]
-		addCatalogBadgeCount(&workspace.Facets, badge, count)
-		workspace.Facets.Board.Add(column, count)
-		addCatalogBadgeCount(&result.Facets, badge, count)
-		result.Facets.Board.Add(column, count)
-		facets := profiles[profileID]
-		addCatalogBadgeCount(&facets, badge, count)
-		facets.Board.Add(column, count)
-		profiles[profileID] = facets
+		profile := profiles[profileID]
+		if kind == "approval" {
+			result.TerminalApprovals = append(result.TerminalApprovals, store.TerminalApprovalCount{
+				WorkspaceID: workspaceID, ProfileID: profileID, Count: count,
+			})
+		}
+		for _, facets := range []*store.SessionCatalogFacets{&workspace.Facets, &profile, &result.Facets} {
+			if kind == "approval" {
+				facets.TerminalApprovals += count
+			} else {
+				addCatalogBadgeCount(facets, badge, count)
+				facets.Board.Add(column, count)
+			}
+		}
+		profiles[profileID] = profile
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("store: iterate session catalog facets: %w", err)
 	}
 	result.ByProfile = sortedProfileCatalogFacets(profiles)
 	return nil
-}
-
-// sessionCatalogLaterCount counts the scope's parked sessions with every other
-// filter of the read, so the Later toggle needs no second facets request.
-func sessionCatalogLaterCount(
-	ctx context.Context, tx *sql.Tx, query store.SessionCatalogPageQuery, now string,
-) (int, error) {
-	query.Later = store.SessionLaterOnly
-	// The Later count covers the whole scope, pinned sessions included.
-	query.Pinned = ""
-	// The Later shelf is an explicit view, so it counts what the shelf read returns.
-	query.ExcludeFinishedAutomation = false
-	query.ExcludeAutomation = false
-	where, args, err := sessionCatalogPageFilters(query, now)
-	if err != nil {
-		return 0, err
-	}
-	// dynamic-sql: catalog scope and exclusion slices share the owning page filters.
-	statement := store.AppendWhere("SELECT COUNT(1) FROM sessions", where)
-	var count int
-	if err := tx.QueryRowContext(ctx, statement, args...).Scan(&count); err != nil {
-		return 0, fmt.Errorf("store: count session catalog later: %w", err)
-	}
-	return count, nil
 }
 
 // sessionCatalogNeedsYouBadges lists, as SQL literals, the catalog badges addCatalogBadgeCount

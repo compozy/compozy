@@ -30,6 +30,7 @@ import (
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -4136,6 +4137,93 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 func TestUDSTransportSessionLabels(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
+	t.Run("Should preserve settled owner activity across renames and child-only pages", func(t *testing.T) {
+		t.Parallel()
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{{
+			FixturePath:  writeTransportNavigationFixture(t),
+			FixtureAgent: "navigation-runner",
+			AgentName:    "navigation-runner",
+		}}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		create := func(name, parent string) string {
+			t.Helper()
+			v, err := h.CreateSession(ctx, compozycontract.CreateSessionRequest{
+				AgentName: "navigation-runner", WorkspacePath: h.WorkspaceRoot, Name: name, ParentSessionID: parent,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.PromptSession(ctx, v.ID, "question 000"); err != nil {
+				t.Fatal(err)
+			}
+			return v.ID
+		}
+		older := create("First project", "")
+		// Freeze the owner's durable activity before starting a later turn on the live child.
+		if err := h.StopSession(ctx, older); err != nil {
+			t.Fatal(err)
+		}
+		child := create("Needle", older)
+		newer := create("Second project", "")
+		path := "/api/sessions?workspace_id=" + url.QueryEscape(h.WorkspaceID) + "&sort=last_activity&limit=1"
+		read := func(query string, uds bool) compozycontract.SessionCatalogResponse {
+			t.Helper()
+			var page compozycontract.SessionCatalogResponse
+			get := h.HTTPJSON
+			if uds {
+				get = h.UDSJSON
+			}
+			if err := get(ctx, http.MethodGet, path+query, nil, &page); err != nil || len(page.Sessions) == 0 {
+				t.Fatalf("read %q returned %d sessions, err %v", query, len(page.Sessions), err)
+			}
+			return page
+		}
+		const threads = "&label_view=threads"
+		before := read(threads+"&q=Needle", false)
+		if len(before.Ancestors) != 1 || before.Ancestors[0].ID != older || before.Sessions[0].ID != child {
+			t.Fatalf(
+				"child-only search returned %d ancestors and first match %s",
+				len(before.Ancestors),
+				before.Sessions[0].ID,
+			)
+		}
+		var renamed compozycontract.SessionResponse
+		if err := h.UDSJSON(ctx, http.MethodPatch, transportHarnessSessionPath(t, h, older, ""),
+			compozycontract.RenameSessionRequest{Name: "Edited metadata"}, &renamed); err != nil {
+			t.Fatal(err)
+		}
+		head := read(threads, false)
+		if head.Sessions[0].ID != newer || !head.Page.HasMore || head.Page.NextCursor == "" {
+			t.Fatalf(
+				"first thread %s, has more %v, want newer activity followed by renamed owner",
+				head.Sessions[0].ID,
+				head.Page.HasMore,
+			)
+		}
+		next := read(threads+"&cursor="+url.QueryEscape(head.Page.NextCursor), true)
+		owner := next.Sessions[0]
+		recent := head.Sessions[0]
+		t.Logf("settled owner activity=%v health=%v sort=%v updated=%v, newer sort=%v updated=%v",
+			owner.Activity != nil, owner.Health != nil, owner.LabelLastActivityAt, owner.UpdatedAt,
+			recent.LabelLastActivityAt, recent.UpdatedAt)
+		if next.Page.HasMore || owner.ID != older || owner.Name != "Edited metadata" ||
+			!owner.UpdatedAt.After(recent.UpdatedAt) || owner.Activity != nil ||
+			owner.LabelLastActivityAt == nil || recent.LabelLastActivityAt == nil ||
+			!owner.LabelLastActivityAt.Before(*recent.LabelLastActivityAt) ||
+			!reflect.DeepEqual(owner.LabelLastActivityAt, before.Ancestors[0].LabelLastActivityAt) {
+			t.Fatal("last_activity did not preserve the original owner key across the page boundary and rename")
+		}
+		row := read("&label_view=rows&q=Needle", true).Sessions[0]
+		if row.ID != child || row.LabelLastActivityAt == nil ||
+			!row.LabelLastActivityAt.After(*owner.LabelLastActivityAt) {
+			t.Fatalf("row %s root %s activity %v updated %v, want child %s newer than %v",
+				row.ID, row.LabelRootID, row.LabelLastActivityAt, row.UpdatedAt, child, owner.LabelLastActivityAt)
+		}
+		if ordinary := read("", false).Sessions[0]; ordinary.LabelLastActivityAt != nil {
+			t.Fatal("ordinary page exposed label sort metadata")
+		}
+	})
 	t.Run("Should reject descendant edits and conceal the root across HTTP and UDS", func(t *testing.T) {
 		t.Parallel()
 		fixture := transportMockFixturePath(t, "native_tool_delegate_fixture.json")
@@ -4464,10 +4552,32 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 				len(page.Sessions) != 2 ||
 				page.Sessions[1].LabelRootID != created.ID ||
 				page.Sessions[0].LabelRootID != created.ID ||
+				page.Sessions[0].LabelLastActivityAt != nil ||
 				page.Sessions[0].LabelSortKey == nil ||
 				page.Sessions[0].LabelSortKey.Position == nil ||
 				*page.Sessions[0].LabelSortKey.Position != 0 {
 				t.Fatalf("%s page %+v", view, page)
+			}
+		}
+		var byActivity compozycontract.SessionCatalogResponse
+		cli(&byActivity, "session", "list", "--label-view", "threads", "--sort", "last_activity", "--label", order[0])
+		if len(byActivity.Sessions) != 2 || byActivity.Sessions[0].ID != created.ID ||
+			byActivity.Sessions[0].LabelLastActivityAt == nil || byActivity.Sessions[1].LabelLastActivityAt != nil {
+			t.Fatal("expected the thread activity key only on the owner in the CLI")
+		}
+		for _, view := range []string{"full", "compact"} {
+			var native compozycontract.SessionCatalogResponse
+			invoke(&native, "list", map[string]any{
+				"workspace": created.WorkspaceID, "label_view": "threads", "sort": "last_activity",
+				"label": []string{order[0]}, "result_view": view,
+			})
+			if len(native.Sessions) != 2 || native.Sessions[0].ID != created.ID ||
+				!reflect.DeepEqual(
+					native.Sessions[0].LabelLastActivityAt,
+					byActivity.Sessions[0].LabelLastActivityAt,
+				) ||
+				native.Sessions[1].LabelLastActivityAt != nil {
+				t.Fatalf("%s native owner key differs from the CLI", view)
 			}
 		}
 		for _, tc := range []struct {
@@ -4505,6 +4615,47 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 		)
 		if err == nil || !strings.Contains(stderr, "session_label_stale") {
 			t.Fatalf("stale CLI %q %v", stderr, err)
+		}
+
+		for _, id := range []string{first.Label.ID, second.Label.ID} {
+			var archived store.SessionLabelResult
+			cli(&archived, "session", "label", "archive", id)
+		}
+		var archive store.SessionLabelCatalog
+		invoke(&archive, "label_catalog", map[string]any{"archived": true, "limit": 1})
+		if archive.Page == nil || !archive.Page.HasMore || archive.Page.NextCursor == "" || len(archive.Labels) != 1 {
+			t.Fatalf("expected a paged archive, got %+v", archive)
+		}
+		cursor := archive.Page.NextCursor
+		input = map[string]any{"archived": true, "limit": 1, "cursor": cursor}
+		var next store.SessionLabelCatalog
+		invoke(&next, "label_catalog", input)
+		if len(next.Labels) != 1 || next.Labels[0].ID == archive.Labels[0].ID {
+			t.Fatalf("wrong archive continuation %+v", next)
+		}
+		var restored store.SessionLabelResult
+		cli(&restored, "session", "label", "restore", archive.Labels[0].ID)
+		path := "/api/session-labels?archived=true&limit=1&cursor=" + url.QueryEscape(cursor)
+		for _, request := range []func(context.Context, string, string, any, any) error{h.HTTPJSON, h.UDSJSON} {
+			err := request(ctx, http.MethodGet, path, nil, nil)
+			if err == nil || !strings.Contains(err.Error(), " status 400: ") ||
+				!strings.Contains(err.Error(), listcursor.ErrInvalid.Error()) {
+				t.Fatalf("expired archive continuation: %v", err)
+			}
+			err = request(
+				ctx,
+				http.MethodPost,
+				"/api/tools/compozy__session_label_catalog/invoke",
+				map[string]any{"input": input},
+				nil,
+			)
+			if err == nil || !strings.Contains(err.Error(), " status 400: ") ||
+				!strings.Contains(
+					err.Error(),
+					"tool_invalid_input",
+				) || !strings.Contains(err.Error(), listcursor.ErrInvalid.Error()) {
+				t.Fatalf("expired native archive continuation: %v", err)
+			}
 		}
 	})
 }

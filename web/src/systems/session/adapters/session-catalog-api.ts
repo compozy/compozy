@@ -5,9 +5,22 @@ import {
   type ComputerId,
 } from "@/lib/api-client";
 
+import {
+  isValidSessionCatalogPageLabelContract,
+  validateSessionCatalogPageLabelContract,
+  validateSessionFacetsLabelContract,
+  type LabelProjectionFailure,
+} from "../lib/session-catalog-label-contract";
 import { normalizeSessionListFilters } from "../lib/session-list-query";
 import type { SessionCatalogPageResponse, SessionsQuery, SessionsResponse } from "../types";
-import { throwSessionRequestError } from "./session-api-errors";
+import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
+
+export {
+  isValidSessionCatalogPageLabelContract,
+  validateSessionCatalogPageLabelContract,
+  validateSessionFacetsLabelContract,
+  type LabelProjectionFailure,
+};
 
 function normalizeSessionsQuery(query: SessionsQuery): SessionsQuery | undefined {
   const { cursor, ...filters } = query;
@@ -20,19 +33,27 @@ function normalizeSessionsQuery(query: SessionsQuery): SessionsQuery | undefined
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
+function throwLabelProjectionFailure(failure: LabelProjectionFailure | null): void {
+  if (!failure) return;
+  throw new SessionApiError(failure.message, failure.status, undefined, { code: failure.code });
+}
+
 export async function fetchSessionCatalogPage(
   query: SessionsQuery = {},
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionCatalogPageResponse> {
+  const normalized = normalizeSessionsQuery(query);
   const { data, error, response } = await apiClientFor(computerId).GET("/api/sessions", {
-    params: { query: normalizeSessionsQuery(query) },
+    params: { query: normalized },
     signal,
   });
   if (apiRequestFailed(response, error)) {
     throwSessionRequestError(response, error, "Failed to fetch sessions");
   }
-  return requireResponseData(data, response, "Failed to fetch sessions");
+  const page = requireResponseData(data, response, "Failed to fetch sessions");
+  throwLabelProjectionFailure(validateSessionCatalogPageLabelContract(normalized, page));
+  return page;
 }
 
 /** Exact counted catalog for consumers that present population totals. */
@@ -51,11 +72,14 @@ export async function fetchSessionFacets(
   signal?: AbortSignal,
   computerId?: ComputerId
 ) {
+  const normalized = normalizeSessionsQuery(query);
   const { data, error, response } = await apiClientFor(computerId).GET("/api/sessions/facets", {
-    params: { query: normalizeSessionsQuery(query) },
+    params: { query: normalized },
     signal,
   });
   if (apiRequestFailed(response, error))
     throwSessionRequestError(response, error, "Failed to fetch session counts");
-  return requireResponseData(data, response, "Failed to fetch session counts");
+  const facets = requireResponseData(data, response, "Failed to fetch session counts");
+  throwLabelProjectionFailure(validateSessionFacetsLabelContract(normalized, facets));
+  return facets;
 }

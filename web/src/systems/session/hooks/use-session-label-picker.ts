@@ -190,6 +190,7 @@ export function useSessionLabelPicker({
           ? await catalog.refetch()
           : initialCatalog;
       const reconciled = reconcileRetrySnapshot({
+        expectedRootId: first.id,
         root: freshRoot.data,
         rootFailed: freshRoot.isError,
         rootError: freshRoot.error,

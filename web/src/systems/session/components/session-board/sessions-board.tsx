@@ -89,12 +89,17 @@ export function SessionsBoard(props: SessionsBoardProps) {
               <SessionsBoardLabelColumns
                 actions={props.actions}
                 bandComputerId={band.source.key}
+                baseFilters={props.board.labelReadContext?.baseFilters}
+                boardSort={props.board.labelReadContext?.sort}
                 canOperate={band.source.canOperate}
                 computerId={band.source.key}
                 currentSessionId={props.currentSessionId}
                 labelSources={labelBoard.labelSources}
                 labelView={labelBoard.labelView}
                 lens={labelBoard.lens}
+                matchedWorkspaceIdsByComputer={
+                  props.board.labelReadContext?.matchedWorkspaceIdsByComputer
+                }
                 offline={band.source.read === "offline"}
                 onLabelViewChange={labelBoard.onLabelViewChange}
                 onOpen={props.onOpen}
@@ -109,11 +114,16 @@ export function SessionsBoard(props: SessionsBoardProps) {
         <SessionsBoardLabelColumns
           actions={props.actions}
           bandComputerId={props.board.scopedComputerId}
+          baseFilters={props.board.labelReadContext?.baseFilters}
+          boardSort={props.board.labelReadContext?.sort}
           computerId={props.board.scopedComputerId}
           currentSessionId={props.currentSessionId}
           labelSources={labelBoard.labelSources}
           labelView={labelBoard.labelView}
           lens={labelBoard.lens}
+          matchedWorkspaceIdsByComputer={
+            props.board.labelReadContext?.matchedWorkspaceIdsByComputer
+          }
           onLabelViewChange={labelBoard.onLabelViewChange}
           onOpen={props.onOpen}
           onToggleFold={labelBoard.onToggleFold}
