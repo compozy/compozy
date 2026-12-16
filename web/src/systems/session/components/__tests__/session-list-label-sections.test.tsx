@@ -2014,4 +2014,183 @@ describe("SessionListLabelSectionsBody", () => {
     await user.click(within(urgentSection).getByRole("button", { name: "Load more" }));
     await screen.findByTestId("session-sidebar-session-sess-503-u2");
   });
+
+  it("Should keep single-profile 403 denied across full unmount/remount, second observer, manual setQueryData, and pending authorized refetch on the same QueryClient (#313)", async () => {
+    const user = userEvent.setup();
+    const urgent1 = makeSession("sess-remount-u1", "Urgent Secret Row");
+    const urgent2 = makeSession("sess-remount-u2", "Urgent Page 2");
+    let denyUrgent = false;
+    let deferredRecover: ((value: SessionCatalogPageResponse) => void) | null = null;
+    const calls: (SessionListFilters & { cursor?: string })[] = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      calls.push(req);
+      if (!req.label_bucket) {
+        return pageResponse([urgent1], {
+          label_buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-high", total: 0 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      if (denyUrgent) {
+        throw new SessionApiError("Forbidden", 403, undefined, {
+          code: "session_label_forbidden",
+        });
+      }
+      if (req.cursor === "cur-remount-u2") {
+        return pageResponse([urgent2], {
+          page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      if (
+        deferredRecover === null &&
+        calls.filter(c => c.label_bucket === "ll-urgent").length >= 3
+      ) {
+        return await new Promise<SessionCatalogPageResponse>(resolve => {
+          deferredRecover = resolve;
+        });
+      }
+      return pageResponse([urgent1], {
+        page: {
+          has_more: true,
+          next_cursor: "cur-remount-u2",
+          limit: 1,
+          total: 2,
+          working: 0,
+          needs_you: 0,
+        },
+      });
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sources = buildLabelSources();
+    function ObserverView({ prefix }: { prefix: string }) {
+      const view = sessionListViewFixture({
+        sort: "created",
+        groupBy: "project",
+        allProjects: true,
+        groupFilters: {
+          pinned: "exclude",
+          include_labels: true,
+          label_sort_group: "lg-prio",
+          label_group_by: "lg-prio",
+          label_catalog_revision: "c3",
+          label_view: "threads",
+        },
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          sortGroup: GROUP_REF,
+          groupBy: GROUP_REF,
+        },
+        labelSources: sources,
+      });
+      return (
+        <SessionListLabelSectionsBody
+          embedded={false}
+          testIdPrefix={prefix}
+          pinnedSection={null}
+          threads={[]}
+          folders={NO_FOLDERS}
+          filtering={false}
+          normalizedFilter=""
+          collapsedThreads={EMPTY_SET}
+          subagentThreads={{ has: () => false }}
+          onThreadBranchChange={vi.fn()}
+          onSelectSession={vi.fn()}
+          onNewSession={vi.fn()}
+          onProjectFolderDialog={vi.fn()}
+          sessionActions={sessionLifecycleActionsFixture()}
+          view={view}
+        />
+      );
+    }
+
+    const first = render(
+      <QueryClientProvider client={client}>
+        <ObserverView prefix="win1" />
+      </QueryClientProvider>
+    );
+
+    await screen.findByTestId("win1-session-sess-remount-u1");
+    denyUrgent = true;
+    await user.click(
+      within(screen.getByTestId("win1-label-section-ll-urgent")).getByRole("button", {
+        name: "Load more",
+      })
+    );
+    await screen.findByTestId("win1-label-section-ll-urgent-denied");
+
+    // Verify shared QueryClient does NOT retain denied cached rows as fresh success.
+    const urgentQuery = client
+      .getQueryCache()
+      .findAll({ queryKey: sessionKeys.forComputer(LOCAL_COMPUTER_ID).lists() })
+      .find(q => (q.queryKey[6] as SessionListFilters | undefined)?.label_bucket === "ll-urgent");
+    expect(urgentQuery).toBeDefined();
+    expect(urgentQuery!.state.data).toBeUndefined();
+    expect(urgentQuery!.state.status).toBe("error");
+
+    // 1. Unmount completely, attempt a manual setQueryData while unmounted, then immediately remount.
+    first.unmount();
+    client.setQueryData(urgentQuery!.queryKey, {
+      pages: [pageResponse([urgent1])],
+      pageParams: [undefined],
+    });
+    expect(urgentQuery!.state.data).toBeUndefined();
+
+    const callsBeforeRemount = calls.filter(c => c.label_bucket === "ll-urgent").length;
+    render(
+      <QueryClientProvider client={client}>
+        <ObserverView prefix="win1" />
+        <ObserverView prefix="win2" />
+      </QueryClientProvider>
+    );
+
+    // Neither remounted win1 nor second observer win2 leaks old rows, counts, or triggers auto-refetch.
+    await screen.findByTestId("win1-label-section-ll-urgent-denied");
+    await screen.findByTestId("win2-label-section-ll-urgent-denied");
+    expect(screen.queryByTestId("win1-session-sess-remount-u1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("win2-session-sess-remount-u1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("win1-label-section-count-ll-urgent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("win2-label-section-count-ll-urgent")).not.toBeInTheDocument();
+    expect(calls.filter(c => c.label_bucket === "ll-urgent").length).toBe(callsBeforeRemount);
+
+    // 2. While an authorized page-1 refetch is pending, neither observer leaks old rows or counts.
+    denyUrgent = false;
+    const recoveryPromise = client.invalidateQueries({
+      queryKey: urgentQuery!.queryKey,
+      exact: true,
+    });
+    await waitFor(() => expect(deferredRecover).not.toBeNull());
+    expect(screen.queryByTestId("win1-session-sess-remount-u1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("win2-session-sess-remount-u1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("win1-label-section-count-ll-urgent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("win2-label-section-count-ll-urgent")).not.toBeInTheDocument();
+
+    // 3. Resolve genuine authorized page-1 response -> both observers recover cleanly.
+    deferredRecover!(
+      pageResponse([urgent1], {
+        page: {
+          has_more: true,
+          next_cursor: "cur-remount-u2",
+          limit: 1,
+          total: 2,
+          working: 0,
+          needs_you: 0,
+        },
+      })
+    );
+    await recoveryPromise;
+
+    await screen.findByTestId("win1-session-sess-remount-u1");
+    await screen.findByTestId("win2-session-sess-remount-u1");
+    expect(screen.getByTestId("win1-label-section-count-ll-urgent")).toHaveTextContent("2");
+    expect(screen.getByTestId("win2-label-section-count-ll-urgent")).toHaveTextContent("2");
+    expect(screen.queryByTestId("win1-label-section-ll-urgent-denied")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("win2-label-section-ll-urgent-denied")).not.toBeInTheDocument();
+  });
 });
