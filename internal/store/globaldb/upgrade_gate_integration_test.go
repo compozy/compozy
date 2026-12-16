@@ -621,6 +621,11 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		paths := testUpgradeHomePaths(t)
 		copyCurrentSchemaGlobalDBSeed(t, paths.DatabaseFile)
 		ctx := globalMigrationTestContext(t)
+		plan, err := store.PlanMigrationsAtPath(ctx, paths.DatabaseFile, MigrationStream())
+		if err != nil || !plan.DatabaseExists || plan.Version != plan.HeadVersion || plan.Version <= 235 {
+			t.Fatalf("seed plan = %+v, err = %v; want live database at head version > 235", plan, err)
+		}
+		targetVersion := plan.Version
 		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
 		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
 			t.Fatal(err)
@@ -630,18 +635,19 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		}
 		backupPath := filepath.Join(layout.backupsDir, "compozy-00235-20261208T120000Z.db")
 		if err := copyGlobalMigrationTemplate(
+			ctx,
 			backupPath,
 			globalMigrationPrefixBefore(t, "00236_schema.sql"),
 		); err != nil {
 			t.Fatalf("seed committed v235 backup: %v", err)
 		}
 		markerPath := backupPath + upgradeBackupMarkerSuffix
-		// Simulate crash between core rename and .ok write.
+		// Simulate crash between core rename and .ok write with liveVersion == TargetVersion.
 		if err := writeTelemetryPublishRecord(layout.telemetryPublishFile, telemetryPublishRecord{
 			Mode:           publishModeCoreOnly,
 			Phase:          publishPhaseCoreRenamed,
 			SourceVersion:  235,
-			TargetVersion:  236,
+			TargetVersion:  targetVersion,
 			LiveCorePath:   layout.livePath,
 			CoreBackupPath: backupPath,
 		}); err != nil {
@@ -653,7 +659,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			t,
 			paths.DatabaseFile,
 			WithDaemonUpgradeAuthority(paths),
-			withUpgradeTargetVersion(236),
+			withUpgradeTargetVersion(targetVersion),
 		)
 		if err != nil {
 			t.Fatalf("reopen daemon after missing .ok crash: %v", err)
@@ -701,6 +707,12 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		t.Parallel()
 		paths := testUpgradeHomePaths(t)
 		copyCurrentSchemaGlobalDBSeed(t, paths.DatabaseFile)
+		ctx := globalMigrationTestContext(t)
+		plan, err := store.PlanMigrationsAtPath(ctx, paths.DatabaseFile, MigrationStream())
+		if err != nil || !plan.DatabaseExists || plan.Version != plan.HeadVersion || plan.Version <= 235 {
+			t.Fatalf("seed plan = %+v, err = %v; want live database at head version > 235", plan, err)
+		}
+		targetVersion := plan.Version
 		layout := resolveUpgradePaths(paths.DatabaseFile, &openConfig{upgradeHomePaths: paths})
 		if err := store.PrepareSQLiteUpgradeDirectory(layout.upgradeDir); err != nil {
 			t.Fatal(err)
@@ -718,22 +730,27 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			Mode:           publishModeCoreOnly,
 			Phase:          publishPhaseCoreRenamed,
 			SourceVersion:  235,
-			TargetVersion:  236,
+			TargetVersion:  targetVersion,
 			LiveCorePath:   layout.livePath,
 			CoreBackupPath: backupPath,
 		}); err != nil {
 			t.Fatal(err)
 		}
 
-		_, err := reopenGlobalMigrationDB(
+		_, err = reopenGlobalMigrationDB(
 			t.Context(),
 			t,
 			paths.DatabaseFile,
 			WithDaemonUpgradeAuthority(paths),
-			withUpgradeTargetVersion(236),
+			withUpgradeTargetVersion(targetVersion),
 		)
-		if err == nil {
-			t.Fatal("OpenGlobalDB() succeeded with corrupt committed backup during recovery, want error")
+		upgradeErr, ok := errors.AsType[*store.SQLiteUpgradeError](err)
+		if !ok || upgradeErr.Step != upgradeStepReconcilePublish ||
+			!strings.Contains(err.Error(), "verify committed backup during recovery") {
+			t.Fatalf(
+				"OpenGlobalDB() error = %v, want SQLiteUpgradeError(step=%q) for committed backup verification",
+				err, upgradeStepReconcilePublish,
+			)
 		}
 		if _, statErr := os.Stat(layout.telemetryPublishFile); statErr != nil {
 			t.Fatalf("telemetry-publish.json deleted despite recovery error: %v", statErr)

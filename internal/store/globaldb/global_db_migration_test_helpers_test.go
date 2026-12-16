@@ -44,19 +44,20 @@ func openGlobalMigrationPrefixDatabase(
 	stream store.MigrationStream,
 ) (*sql.DB, error) {
 	t.Helper()
+	ctx := globalMigrationTestContext(t)
 	copiedTemplate := false
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		if err := copyGlobalMigrationTemplate(path, stream); err != nil {
+		if err := copyGlobalMigrationTemplate(ctx, path, stream); err != nil {
 			return nil, err
 		}
 		copiedTemplate = true
 	}
 
 	return store.OpenSQLiteDatabase(
-		globalMigrationTestContext(t),
+		ctx,
 		path,
 		func(ctx context.Context, db *sql.DB) error {
 			if copiedTemplate {
@@ -199,6 +200,7 @@ func TestGlobalMigrationUpgradeSlotHelpers(t *testing.T) {
 
 		historicalPath := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		if err := copyGlobalMigrationTemplate(
+			globalMigrationTestContext(t),
 			historicalPath,
 			globalMigrationPrefixThrough(t, "00001_baseline.sql"),
 		); err != nil {

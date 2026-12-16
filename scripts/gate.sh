@@ -31,6 +31,7 @@ JS_FILTERS=""
 JS_ALL=0
 CODEGEN_CHECK=0
 TOOLING_TEST=0
+DEVREADINESS_TEST=0
 CATALOG_CHECK=0
 BASE_UNUSABLE=0
 UNCLASSIFIED_COUNT=0
@@ -127,6 +128,7 @@ classify() {
   case "$path" in
     .air.toml | scripts/dev.sh | scripts/dev-daemon.sh | scripts/build-air.sh | scripts/devreadiness/*)
       GO_SCOPES="${GO_SCOPES}./scripts/devreadiness"$'\n'
+      DEVREADINESS_TEST=1
       ;;
   esac
   if is_no_lane "$path"; then
@@ -328,6 +330,10 @@ run_go_lanes() {
 		run_lane go-lint env "COMPOZY_GO_LINT_SCOPES=$scope_args" make go-lint
 		# shellcheck disable=SC2086
 		run_lane go-test env -u COMPOZY_HOME -u COMPOZY_CONFIG_HOME -u COMPOZY_HTTP_PORT -u COMPOZY_UDS_PATH -u COMPOZY_WEB_API_PROXY_TARGET -u COMPOZY_WEB_DIST_DIR -u TMUX_BRIDGE_SOCKET -u PROVIDER_HOME -u PROVIDER_CODEX_HOME CGO_ENABLED=1 go test -race $gcflags -p "$(go_test_p)" -parallel "$(go_test_parallel)" -timeout 45m $scope_args
+  fi
+  if [ "$DEVREADINESS_TEST" -eq 1 ]; then
+    # shellcheck disable=SC2086
+    run_lane devreadiness-integration env -u COMPOZY_HOME -u COMPOZY_CONFIG_HOME -u COMPOZY_HTTP_PORT -u COMPOZY_UDS_PATH -u COMPOZY_WEB_API_PROXY_TARGET -u COMPOZY_WEB_DIST_DIR -u TMUX_BRIDGE_SOCKET -u PROVIDER_HOME -u PROVIDER_CODEX_HOME CGO_ENABLED=1 go test -race $gcflags -p "$(go_test_p)" -parallel "$(go_test_parallel)" -timeout 15m -tags=integration ./scripts/devreadiness
   fi
   run_module_lanes
 }

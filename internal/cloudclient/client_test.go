@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -150,8 +151,9 @@ func TestCloudClientWithBaseURL(t *testing.T) {
 	})
 	t.Run("Should reject invalid explicit base URLs", func(t *testing.T) {
 		t.Parallel()
-		if _, err := newClient(false, WithBaseURL("https://cloud.test/path?q=1")); err == nil {
-			t.Fatal("expected error for base URL with path and query")
+		_, err := newClient(false, WithBaseURL("https://cloud.test/path?q=1"))
+		if err == nil || !strings.Contains(err.Error(), "COMPOZY_CLOUD_URL must be an HTTP or HTTPS origin") {
+			t.Fatalf("newClient(invalid base URL) error = %v, want HTTP/HTTPS origin validation error", err)
 		}
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +18,7 @@ type sessionStopRun struct {
 	recoveredSettlement *recoveredStopSettlement
 	outcome             StopOutcome
 	err                 error
+	childSettled        atomic.Bool
 	// guard and onCommitted belong to the claiming caller. stopCommitted records that
 	// the guard admitted the stop; joiners read it only after ready closes.
 	guard         *stopGuard
@@ -239,9 +241,11 @@ func (m *Manager) prepareSessionStopRun(ctx context.Context, run *sessionStopRun
 	}
 	close(run.ready)
 	if stopped {
-		session.drainSupervisionInspection()
-		run.outcome.FinalState, run.outcome.Verified = StateStopped, true
-		close(run.done)
+		m.startTrackedPromptTask(func() {
+			defer close(run.done)
+			session.drainSupervisionInspection()
+			run.outcome.FinalState, run.outcome.Verified = StateStopped, true
+		})
 		return
 	}
 	m.startSessionStopTermination(ctx, run, session, proc, cause, requested)

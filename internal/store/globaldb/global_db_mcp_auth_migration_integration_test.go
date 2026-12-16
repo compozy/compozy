@@ -20,7 +20,7 @@ func TestMCPAuthTokenScopeMigration(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
 			prefix := globalMigrationPrefixBefore(t, "00113_schema.sql")
-			if err := copyGlobalMigrationTemplate(path, prefix); err != nil {
+			if err := copyGlobalMigrationTemplate(globalMigrationTestContext(t), path, prefix); err != nil {
 				t.Fatalf("copy v112 migration fixture: %v", err)
 			}
 			previous, err := sql.Open(sqliteDriverName, path)
@@ -81,7 +81,7 @@ func TestMCPAuthTokenScopeMigration(t *testing.T) {
 
 		databasePath := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
 		prefixStream := globalMigrationPrefix(t, "00001_baseline.sql", "00002_schema.sql")
-		if err := copyGlobalMigrationTemplate(databasePath, prefixStream); err != nil {
+		if err := copyGlobalMigrationTemplate(globalMigrationTestContext(t), databasePath, prefixStream); err != nil {
 			t.Fatalf("copy v2 migration fixture: %v", err)
 		}
 		legacyDB, err := sql.Open(sqliteDriverName, databasePath)
@@ -223,7 +223,7 @@ func TestMCPAuthTokenScopeMigration(t *testing.T) {
 			"00004_schema.sql",
 			"00005_schema.sql",
 		)
-		if err := copyGlobalMigrationTemplate(databasePath, prefix); err != nil {
+		if err := copyGlobalMigrationTemplate(globalMigrationTestContext(t), databasePath, prefix); err != nil {
 			t.Fatalf("copy v5 migration fixture: %v", err)
 		}
 		previousDB, err := sql.Open(sqliteDriverName, databasePath)
@@ -307,7 +307,7 @@ func TestMCPAuthTokenScopeMigration(t *testing.T) {
 
 		databasePath := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
 		prefix := globalMigrationPrefixBefore(t, "00033_schema.sql")
-		if err := copyGlobalMigrationTemplate(databasePath, prefix); err != nil {
+		if err := copyGlobalMigrationTemplate(globalMigrationTestContext(t), databasePath, prefix); err != nil {
 			t.Fatalf("copy v32 migration fixture: %v", err)
 		}
 		previousDB, err := sql.Open(sqliteDriverName, databasePath)

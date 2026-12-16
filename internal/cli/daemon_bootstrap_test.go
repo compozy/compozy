@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -668,19 +667,50 @@ func TestProvisionBundledRuntime(t *testing.T) {
 
 type runningBootstrapPathProbe struct {
 	cmd    *exec.Cmd
+	cancel context.CancelFunc
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
 	stderr *bytes.Buffer
 	waited bool
 }
 
+func (p *runningBootstrapPathProbe) stopAndWait() {
+	if p.waited {
+		return
+	}
+	// Best-effort teardown so Windows TempDir cleanup and stderr reads never race a live probe.
+	_ = p.stdin.Close()
+	if p.cancel != nil {
+		p.cancel()
+	}
+	if p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+	}
+	_ = p.cmd.Wait()
+	p.waited = true
+}
+
+func findBootstrapProbeRepoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("os.Getwd() error = %v", err)
+	}
+	for {
+		if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); statErr == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("locate go.mod from working directory %q", dir)
+		}
+		dir = parent
+	}
+}
+
 func buildBootstrapProbeBinary(t *testing.T, outputPath string) {
 	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller(0) failed")
-	}
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+	repoRoot := findBootstrapProbeRepoRoot(t)
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", outputPath, "./internal/testutil/bootstrapprobe")
 	cmd.Dir = repoRoot
 	cmd.Env = os.Environ()
@@ -691,39 +721,35 @@ func buildBootstrapProbeBinary(t *testing.T, outputPath string) {
 
 func startBootstrapPathProbe(t *testing.T, installedPath string) *runningBootstrapPathProbe {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), installedPath)
+	probeCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	cmd := exec.CommandContext(probeCtx, installedPath)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		cancel()
 		t.Fatalf("bootstrap probe stdin pipe: %v", err)
 	}
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
+		cancel()
 		t.Fatalf("bootstrap probe stdout pipe: %v", err)
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
+		cancel()
 		t.Fatalf("start bootstrap probe %q: %v", installedPath, err)
 	}
 	probe := &runningBootstrapPathProbe{
 		cmd:    cmd,
+		cancel: cancel,
 		stdin:  stdin,
 		stdout: bufio.NewReader(stdoutPipe),
 		stderr: &stderr,
 	}
-	t.Cleanup(func() {
-		if probe.waited {
-			return
-		}
-		// Best-effort teardown so Windows TempDir cleanup never races a live probe binary.
-		_ = probe.stdin.Close()
-		if probe.cmd.Process != nil {
-			_ = probe.cmd.Process.Kill()
-		}
-		_ = probe.cmd.Wait()
-	})
+	t.Cleanup(probe.stopAndWait)
 	ready, err := probe.stdout.ReadString('\n')
 	if err != nil || strings.TrimSpace(ready) != "ready" {
+		probe.stopAndWait()
 		t.Fatalf("bootstrap probe ready = %q, %v (stderr=%q)", ready, err, stderr.String())
 	}
 	return probe
@@ -732,14 +758,19 @@ func startBootstrapPathProbe(t *testing.T, installedPath string) *runningBootstr
 func (p *runningBootstrapPathProbe) finishAndReadExecutable(t *testing.T) string {
 	t.Helper()
 	if _, err := p.stdin.Write([]byte("check\n")); err != nil {
+		p.stopAndWait()
 		t.Fatalf("signal bootstrap probe: %v (stderr=%q)", err, p.stderr.String())
 	}
 	if err := p.stdin.Close(); err != nil {
+		p.stopAndWait()
 		t.Fatalf("close bootstrap probe stdin: %v", err)
 	}
 	line, readErr := p.stdout.ReadString('\n')
 	waitErr := p.cmd.Wait()
 	p.waited = true
+	if p.cancel != nil {
+		p.cancel()
+	}
 	if readErr != nil || waitErr != nil {
 		t.Fatalf(
 			"bootstrap probe exit: line=%q readErr=%v waitErr=%v stderr=%q",

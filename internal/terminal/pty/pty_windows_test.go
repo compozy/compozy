@@ -36,6 +36,7 @@ const (
 	windowsPromptTestRunArg     = "-test.run=^TestWindowsPTYPromptHelper$"
 	windowsPromptModeVisible    = "visible"
 	windowsPromptModeHidden     = "hidden"
+	windowsPromptExpectedSecret = "conpty-secret"
 	windowsGrandchildHelperEnv  = "COMPOZY_WINDOWS_PTY_GRANDCHILD_HELPER"
 	windowsGrandchildTestRunArg = "-test.run=^TestWindowsPTYGrandchildHelper$"
 )
@@ -106,8 +107,8 @@ func TestWindowsPTYPromptHelper(t *testing.T) {
 			}
 			received = append(received, value)
 		}
-		if len(received) == 0 {
-			t.Fatal("received empty prompt input")
+		if string(received) != windowsPromptExpectedSecret {
+			t.Fatalf("received prompt input mismatch (len=%d)", len(received))
 		}
 		if _, err := os.Stdout.WriteString("accepted\r\n"); err != nil {
 			t.Fatalf("write accepted marker: %v", err)
@@ -124,14 +125,30 @@ func TestWindowsPTYGrandchildHelper(t *testing.T) {
 		}
 		cmd := exec.CommandContext(t.Context(), os.Args[0], windowsSleepTestRunArg)
 		cmd.Env = append(os.Environ(), windowsSleepHelperEnv+"=1", windowsGrandchildHelperEnv+"=0")
+		stdoutPipe, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatalf("grandchild sleep helper stdout pipe: %v", err)
+		}
 		if err := cmd.Start(); err != nil {
 			t.Fatalf("start grandchild sleep helper: %v", err)
+		}
+		reader := bufio.NewReader(stdoutPipe)
+		var readyBuf []byte
+		for !bytes.Contains(readyBuf, []byte(windowsSleepReadyMarker)) {
+			value, readErr := reader.ReadByte()
+			if readErr != nil {
+				t.Fatalf("grandchild sleep helper exited before ready marker: %v (output=%q)", readErr, readyBuf)
+			}
+			readyBuf = append(readyBuf, value)
 		}
 		if _, err := fmt.Fprintf(os.Stdout, "CHILD_PID=%d\r\n", cmd.Process.Pid); err != nil {
 			t.Fatalf("write child PID: %v", err)
 		}
-		// Block until the parent terminates the owning Job Object or the grandchild exits.
-		_ = cmd.Wait()
+		// Block until the parent terminates the owning Job Object; an unexpected exit before
+		// Job Object termination must fail the helper rather than silently succeeding.
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("grandchild sleep helper exited prematurely: %v", err)
+		}
 	})
 }
 
@@ -318,11 +335,12 @@ func TestWindowsPTYHardening(t *testing.T) { // IT-038
 	t.Run("Should terminate a grandchild through the owning Job Object", func(t *testing.T) {
 		proc := startWindowsGrandchildTestProc(t, ModePTY)
 		childPID := readWindowsChildPID(t, proc)
+		childHandle, closeChildHandle := openLiveWindowsProcessHandle(t, childPID)
 		if err := proc.Kill(SignalKILL); err != nil {
 			t.Fatalf("Kill(KILL) error = %v", err)
 		}
 		assertWindowsSignaledExit(t, proc, SignalKILL)
-		assertWindowsProcessExited(t, childPID)
+		assertWindowsProcessHandleExited(t, childPID, childHandle, closeChildHandle)
 		if err := proc.Close(); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
@@ -382,13 +400,14 @@ func TestWindowsPipeRuntime(t *testing.T) { // IT-038
 	t.Run("Should terminate a pipe-mode grandchild through the owning Job Object", func(t *testing.T) {
 		proc := startWindowsGrandchildTestProc(t, ModePipe)
 		childPID := readWindowsChildPID(t, proc)
+		childHandle, closeChildHandle := openLiveWindowsProcessHandle(t, childPID)
 		if err := proc.Kill(SignalKILL); err != nil {
 			t.Fatalf("Kill(KILL) error = %v", err)
 		}
 		if _, err := proc.Wait(t.Context()); err != nil {
 			t.Fatalf("Wait() error = %v", err)
 		}
-		assertWindowsProcessExited(t, childPID)
+		assertWindowsProcessHandleExited(t, childPID, childHandle, closeChildHandle)
 		if err := proc.Close(); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
@@ -567,17 +586,39 @@ func readWindowsChildPID(t *testing.T, proc Proc) int {
 	}
 }
 
-func assertWindowsProcessExited(t *testing.T, pid int) {
+func openLiveWindowsProcessHandle(t *testing.T, pid int) (windows.Handle, func() error) {
 	t.Helper()
 	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
-	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
-		return
-	}
 	if err != nil {
-		t.Fatalf("OpenProcess(%d) error = %v", pid, err)
+		t.Fatalf("OpenProcess(%d) before Kill error = %v (grandchild not alive)", pid, err)
 	}
+	var closed atomic.Bool
+	closeHandle := func() error {
+		if !closed.CompareAndSwap(false, true) {
+			return nil
+		}
+		return windows.CloseHandle(handle)
+	}
+	t.Cleanup(func() {
+		if err := closeHandle(); err != nil {
+			t.Errorf("CloseHandle(%d) cleanup error = %v", pid, err)
+		}
+	})
+	event, waitErr := windows.WaitForSingleObject(handle, 0)
+	if waitErr != nil || event != uint32(windows.WAIT_TIMEOUT) {
+		closeErr := closeHandle()
+		t.Fatalf(
+			"grandchild %d not alive before Kill: wait=%d wait_error=%v close_error=%v",
+			pid, event, waitErr, closeErr,
+		)
+	}
+	return handle, closeHandle
+}
+
+func assertWindowsProcessHandleExited(t *testing.T, pid int, handle windows.Handle, closeHandle func() error) {
+	t.Helper()
 	event, waitErr := windows.WaitForSingleObject(handle, 2_000)
-	closeErr := windows.CloseHandle(handle)
+	closeErr := closeHandle()
 	if waitErr != nil || event != windows.WAIT_OBJECT_0 || closeErr != nil {
 		t.Fatalf("grandchild %d survived: wait=%d wait_error=%v close_error=%v", pid, event, waitErr, closeErr)
 	}

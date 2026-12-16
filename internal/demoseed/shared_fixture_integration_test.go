@@ -4,6 +4,7 @@ package demoseed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,22 +41,33 @@ var (
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	cleanupSharedReplacedSeedFixture()
+	if err := cleanupSharedReplacedSeedFixture(); err != nil {
+		fmt.Fprintf(os.Stderr, "shared demoseed fixture cleanup failed: %v\n", err)
+		if code == 0 {
+			code = 1
+		}
+	}
 	os.Exit(code)
 }
 
-func cleanupSharedReplacedSeedFixture() {
+func cleanupSharedReplacedSeedFixture() error {
 	if sharedReplacedSeedVal == nil {
-		return
+		return nil
 	}
+	var errs []error
 	if sharedReplacedSeedVal.db != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
-		_ = sharedReplacedSeedVal.db.Close(closeCtx)
+		if err := sharedReplacedSeedVal.db.Close(closeCtx); err != nil {
+			errs = append(errs, fmt.Errorf("close shared demoseed db: %w", err))
+		}
 		cancel()
 	}
 	if sharedReplacedSeedVal.baseDir != "" {
-		_ = os.RemoveAll(sharedReplacedSeedVal.baseDir)
+		if err := os.RemoveAll(sharedReplacedSeedVal.baseDir); err != nil {
+			errs = append(errs, fmt.Errorf("remove shared demoseed dir: %w", err))
+		}
 	}
+	return errors.Join(errs...)
 }
 
 // getSharedReplacedSeed lazily builds one Seed -> foreign project + obsolete file ->
@@ -86,13 +98,14 @@ func buildSharedReplacedSeedFixture() (*sharedReplacedSeedFixture, error) {
 		replacedNow: now.Add(2 * time.Hour),
 	}
 	cleanupOnErr := func(retErr error) (*sharedReplacedSeedFixture, error) {
+		var closeErr error
 		if fx.db != nil {
 			closeCtx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
-			_ = fx.db.Close(closeCtx)
+			closeErr = fx.db.Close(closeCtx)
 			cancel()
 		}
-		_ = os.RemoveAll(baseDir)
-		return nil, retErr
+		removeErr := os.RemoveAll(baseDir)
+		return nil, errors.Join(retErr, closeErr, removeErr)
 	}
 
 	first, err := Seed(ctx, Options{HomeDir: fx.homeDir, Now: now})
@@ -144,26 +157,28 @@ func buildSharedReplacedSeedFixture() (*sharedReplacedSeedFixture, error) {
 }
 
 // fileForeignProjectFixture registers an operator project in the seed's folder before a replace.
-func fileForeignProjectFixture(ctx context.Context, result Result, homeDir string) (string, error) {
+func fileForeignProjectFixture(ctx context.Context, result Result, homeDir string) (_ string, err error) {
 	db, err := globaldb.OpenGlobalDB(ctx, result.DatabaseFile)
 	if err != nil {
 		return "", fmt.Errorf("OpenGlobalDB() for foreign project: %w", err)
 	}
 	defer func() {
-		_ = db.Close(context.WithoutCancel(ctx))
+		if closeErr := db.Close(context.WithoutCancel(ctx)); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close foreign project db: %w", closeErr))
+		}
 	}()
 	root := filepath.Join(homeDir, "operator-project")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", fmt.Errorf("MkdirAll(operator-project): %w", err)
 	}
-	const id = "ws_operator_project"
+	const foreignID = "ws_operator_project"
 	if err := db.InsertWorkspace(ctx, compozyworkspace.Workspace{
-		ID: id, RootDir: root, Name: "operator-project", CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		ID: foreignID, RootDir: root, Name: "operator-project", CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}); err != nil {
 		return "", fmt.Errorf("InsertWorkspace(foreign project): %w", err)
 	}
-	if err := db.MoveWorkspace(ctx, store.DefaultProfileID, id, northstarProjectFolderID); err != nil {
+	if err := db.MoveWorkspace(ctx, store.DefaultProfileID, foreignID, northstarProjectFolderID); err != nil {
 		return "", fmt.Errorf("MoveWorkspace(foreign project): %w", err)
 	}
-	return id, nil
+	return foreignID, nil
 }

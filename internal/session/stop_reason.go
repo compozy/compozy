@@ -161,8 +161,17 @@ func (m *Manager) guardedStopWithCauseReceipt(
 	if previousRun == run && outcome.Verified && outcome.FinalState == StateStopped {
 		err = nil
 	}
-	if err == nil && previousRun != run && subagentService != nil {
-		err = subagentService.OnChildSettled(ctx, id)
+	if err == nil && !run.childSettled.Load() {
+		switch {
+		case subagentService != nil:
+			if settleErr := subagentService.OnChildSettled(ctx, id); settleErr != nil {
+				err = settleErr
+			} else {
+				run.childSettled.Store(true)
+			}
+		case previousRun != run:
+			run.childSettled.Store(true)
+		}
 	}
 	if cascade && cause == CauseUserRequested {
 		sideErr = errors.Join(sideErr, m.stopSideSessions(ctx, id, true))

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -951,6 +952,7 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			"!inputs.windows_signing_check &&",
 			"needs.release-plan.result == 'success'",
 			"- *run-release-preflight",
+			"run: make codegen-check",
 		} {
 			assertContainsText(t, "release preflight custody gate", preflightJob, required)
 		}
@@ -1356,15 +1358,18 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 ]`
 
 		cases := []struct {
-			name             string
-			cliState         string
-			stageRelease     string
-			writeNPMDir      bool
-			writePackageJSON bool
-			artifactsJSON    string
-			wantErr          bool
-			wantStagedCLI    bool
-			wantArtifactsLen int
+			name               string
+			cliState           string
+			stageRelease       string
+			writeNPMDir        bool
+			writePackageJSON   bool
+			artifactsJSON      string
+			wantErr            bool
+			wantExitCode       int
+			wantNPMKeptOnErr   bool
+			wantEmptyArtifacts bool
+			wantStagedCLI      bool
+			wantArtifactsLen   int
 		}{
 			{
 				name:             "Should stage npm CLI and strip npm metadata from GitHub draft artifacts",
@@ -1393,21 +1398,25 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 				wantArtifactsLen: 2,
 			},
 			{
-				name:          "Should fail closed when CLI package manifest is missing",
-				cliState:      "missing",
-				stageRelease:  "true",
-				writeNPMDir:   true,
-				artifactsJSON: fullArtifactsJSON,
-				wantErr:       true,
-			},
-			{
-				name:             "Should fail closed when stripping npm leaves no GitHub artifacts",
+				name:             "Should fail closed when CLI package manifest is missing",
 				cliState:         "missing",
 				stageRelease:     "true",
 				writeNPMDir:      true,
-				writePackageJSON: true,
-				artifactsJSON:    npmOnlyArtifactsJSON,
+				artifactsJSON:    fullArtifactsJSON,
 				wantErr:          true,
+				wantExitCode:     1,
+				wantNPMKeptOnErr: true,
+			},
+			{
+				name:               "Should fail closed when stripping npm leaves no GitHub artifacts",
+				cliState:           "missing",
+				stageRelease:       "true",
+				writeNPMDir:        true,
+				writePackageJSON:   true,
+				artifactsJSON:      npmOnlyArtifactsJSON,
+				wantErr:            true,
+				wantExitCode:       1,
+				wantEmptyArtifacts: true,
 			},
 		}
 
@@ -1453,6 +1462,24 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 					t.Fatalf("isolation script error = %v, wantErr %t; output: %s", err, tc.wantErr, output)
 				}
 				if tc.wantErr {
+					exitErr, ok := errors.AsType[*exec.ExitError](err)
+					if !ok || exitErr.ExitCode() != tc.wantExitCode {
+						t.Fatalf("isolation script error = %T (%v), want *exec.ExitError code %d; output: %s",
+							err, err, tc.wantExitCode, output)
+					}
+					_, npmStatErr := os.Stat(filepath.Join(releaseDist, "npm"))
+					if tc.wantNPMKeptOnErr && npmStatErr != nil {
+						t.Fatalf("expected script to abort before removing release/npm: %v", npmStatErr)
+					}
+					if tc.wantEmptyArtifacts {
+						if !os.IsNotExist(npmStatErr) {
+							t.Fatalf("expected release/npm removed before empty-artifacts guard: %v", npmStatErr)
+						}
+						filtered, readErr := os.ReadFile(artifactsPath)
+						if readErr != nil || strings.TrimSpace(string(filtered)) != "[]" {
+							t.Fatalf("filtered artifacts = %q (err=%v), want empty JSON array", filtered, readErr)
+						}
+					}
 					return
 				}
 

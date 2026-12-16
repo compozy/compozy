@@ -186,10 +186,11 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 		conn := dialUDSTerminalWriteStream(t, runtime, created.WorkspaceID, string(created.ID))
 
 		writeUDSTerminalClientFrame(t, conn, terminalwire.Frame{
-			Op: terminalwire.ClientOpInput, Payload: []byte("printf 'terminal-golden-path\\n'\n"),
+			Op: terminalwire.ClientOpInput, Payload: []byte("printf 'terminal-%s-path\\n' golden\n"),
 		})
 		waitForUDSTerminalOutput(t, conn, "terminal-golden-path")
 		writeUDSTerminalClientFrame(t, conn, terminalwire.Frame{Op: terminalwire.ClientOpDetach, Payload: []byte("{}")})
+		waitForUDSTerminalClosed(t, conn)
 
 		listResp := mustUnixRequest(
 			t, runtime.client, http.MethodGet,
@@ -241,7 +242,7 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			var journal contract.TerminalJournalResponse
 			decodeHTTPJSON(t, journalResp, &journal)
 			for i := range journal.Entries {
-				if strings.Contains(journal.Entries[i].Command, "terminal-golden-path") {
+				if strings.Contains(journal.Entries[i].Command, "terminal-%s-path") {
 					matched = &journal.Entries[i]
 					break
 				}
@@ -304,17 +305,25 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 				Op: terminalwire.ClientOpInput, Payload: []byte{0x1c},
 			})
 			waitForUDSTerminalOutput(t, second, "single-sigquit-received")
+			// Synchronize with a follow-up command before reading the screen so any duplicate
+			// SIGQUIT trap delivery is flushed and visible in the count assertion.
+			writeUDSTerminalClientFrame(t, second, terminalwire.Frame{
+				Op: terminalwire.ClientOpInput, Payload: []byte("printf 'after-%s-sync\\n' sigquit\n"),
+			})
+			waitForUDSTerminalOutput(t, second, "after-sigquit-sync")
 
 			writeUDSTerminalClientFrame(
 				t,
 				second,
 				terminalwire.Frame{Op: terminalwire.ClientOpDetach, Payload: []byte("{}")},
 			)
+			waitForUDSTerminalClosed(t, second)
 			writeUDSTerminalClientFrame(
 				t,
 				first,
 				terminalwire.Frame{Op: terminalwire.ClientOpDetach, Payload: []byte("{}")},
 			)
+			waitForUDSTerminalClosed(t, first)
 
 			screenResp := mustUnixRequest(
 				t, runtime.client, http.MethodGet,
@@ -322,11 +331,18 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 					"/read?view=screen&profile=default",
 				nil, nil,
 			)
+			if screenResp.StatusCode != http.StatusOK {
+				t.Fatalf("screen read status = %d; body=%s", screenResp.StatusCode, readAndCloseHTTPBody(t, screenResp))
+			}
 			var screen contract.TerminalReadResponse
 			decodeHTTPJSON(t, screenResp, &screen)
 			if !strings.Contains(screen.Content, "first-cli-writer") ||
-				!strings.Contains(screen.Content, "second-cli-writer") {
-				t.Fatalf("shared screen = %q, want both writer outputs", screen.Content)
+				!strings.Contains(screen.Content, "second-cli-writer") ||
+				!strings.Contains(screen.Content, "after-sigquit-sync") {
+				t.Fatalf("shared screen = %q, want both writer outputs and post-sigquit sync", screen.Content)
+			}
+			if got := strings.Count(screen.Content, "single-sigquit-received"); got != 1 {
+				t.Fatalf("single-sigquit-received count = %d, want 1; screen=%q", got, screen.Content)
 			}
 
 			closeResp := mustUnixRequest(
@@ -370,6 +386,9 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			// Empty collections on a fresh workspace.
 			listResp := mustUnixRequest(t, runtime.client, http.MethodGet,
 				"http://unix/api/workspaces/"+workspaceID+"/terminals?profile=default", nil, nil)
+			if listResp.StatusCode != http.StatusOK {
+				t.Fatalf("empty list status = %d; body=%s", listResp.StatusCode, readAndCloseHTTPBody(t, listResp))
+			}
 			var emptyList contract.TerminalListResponse
 			decodeHTTPJSON(t, listResp, &emptyList)
 			if len(emptyList.Terminals) != 0 {
@@ -377,6 +396,13 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			}
 			journalResp := mustUnixRequest(t, runtime.client, http.MethodGet,
 				"http://unix/api/workspaces/"+workspaceID+"/terminals/journal?profile=default", nil, nil)
+			if journalResp.StatusCode != http.StatusOK {
+				t.Fatalf(
+					"empty journal status = %d; body=%s",
+					journalResp.StatusCode,
+					readAndCloseHTTPBody(t, journalResp),
+				)
+			}
 			var emptyJournal contract.TerminalJournalResponse
 			decodeHTTPJSON(t, journalResp, &emptyJournal)
 			if len(emptyJournal.Entries) != 0 || emptyJournal.Next != nil {
@@ -384,6 +410,13 @@ func TestUDSTerminalWebSocketLifecycle(t *testing.T) {
 			}
 			inputsResp := mustUnixRequest(t, runtime.client, http.MethodGet,
 				"http://unix/api/workspaces/"+workspaceID+"/terminals/input-requests?profile=default", nil, nil)
+			if inputsResp.StatusCode != http.StatusOK {
+				t.Fatalf(
+					"empty input-requests status = %d; body=%s",
+					inputsResp.StatusCode,
+					readAndCloseHTTPBody(t, inputsResp),
+				)
+			}
 			var emptyInputs struct {
 				Pending  []any `json:"pending"`
 				Resolved []any `json:"resolved"`
@@ -660,12 +693,28 @@ func writeUDSTerminalClientFrame(t *testing.T, conn *websocket.Conn, frame termi
 	}
 }
 
+func waitForUDSTerminalClosed(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatalf("SetReadDeadline(detach close) error = %v", err)
+	}
+	for {
+		_, _, err := conn.ReadMessage()
+		if err != nil {
+			if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+				t.Fatalf("terminal stream did not close after DETACH: %v", err)
+			}
+			return
+		}
+	}
+}
+
 func waitForUDSTerminalOutput(t *testing.T, conn *websocket.Conn, needle string) {
 	t.Helper()
 	var buf bytes.Buffer
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		frame := readUDSTerminalServerFrame(t, conn)
+		frame := readUDSTerminalServerFrameUntil(t, conn, deadline)
 		if frame.Op == terminalwire.ServerOpExit {
 			t.Fatalf("terminal exited early before %q; exit=%s output=%q", needle, string(frame.Payload), buf.String())
 		}
@@ -684,7 +733,20 @@ func waitForUDSTerminalOutput(t *testing.T, conn *websocket.Conn, needle string)
 
 func readUDSTerminalServerFrame(t *testing.T, connection *websocket.Conn) terminalwire.Frame {
 	t.Helper()
-	if err := connection.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+	return readUDSTerminalServerFrameUntil(t, connection, time.Now().Add(3*time.Second))
+}
+
+func readUDSTerminalServerFrameUntil(
+	t *testing.T,
+	connection *websocket.Conn,
+	maxDeadline time.Time,
+) terminalwire.Frame {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	if maxDeadline.Before(deadline) {
+		deadline = maxDeadline
+	}
+	if err := connection.SetReadDeadline(deadline); err != nil {
 		t.Fatalf("SetReadDeadline(terminal frame) error = %v", err)
 	}
 	messageType, encoded, err := connection.ReadMessage()

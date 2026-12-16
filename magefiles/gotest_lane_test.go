@@ -1093,9 +1093,18 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 				t.Fatalf("parseGoIntegrationProcesses(\"2\") = (%d, %v), want (2, nil)", got, err)
 			}
 			for _, bad := range []string{"0", "-1", "two"} {
-				if _, err := parseGoIntegrationProcesses(bad); err == nil {
-					t.Fatalf("parseGoIntegrationProcesses(%q) succeeded, want error", bad)
-				}
+				t.Run("Should reject invalid process count "+bad, func(t *testing.T) {
+					t.Parallel()
+					_, err := parseGoIntegrationProcesses(bad)
+					if err == nil ||
+						!strings.Contains(err.Error(), goIntegrationProcessesEnvVar) ||
+						!strings.Contains(err.Error(), bad) {
+						t.Fatalf(
+							"parseGoIntegrationProcesses(%q) error = %v, want %s and %q",
+							bad, err, goIntegrationProcessesEnvVar, bad,
+						)
+					}
+				})
 			}
 
 			specs := integrationSubShardSpecs(goTestShard{index: 1, total: 6}, 2)
@@ -1105,34 +1114,92 @@ func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
 			}
 
 			for _, tc := range []struct {
-				name       string
-				failIndex  int
-				wantSubstr string
+				name        string
+				failIndex   int
+				wantSubstrs []string
 			}{
-				{name: "first sub-shard fails", failIndex: 1, wantSubstr: "sub-shard 2/12"},
-				{name: "second sub-shard fails", failIndex: 7, wantSubstr: "sub-shard 8/12"},
-				{name: "both sub-shards fail", failIndex: -1, wantSubstr: "sub-shard 8/12"},
+				{
+					name:        "Should fail closed when first sub-shard fails",
+					failIndex:   1,
+					wantSubstrs: []string{"sub-shard 2/12", "boom"},
+				},
+				{
+					name:        "Should fail closed when second sub-shard fails",
+					failIndex:   7,
+					wantSubstrs: []string{"sub-shard 8/12", "boom"},
+				},
+				{
+					name:        "Should join errors when both sub-shards fail",
+					failIndex:   -1,
+					wantSubstrs: []string{"sub-shard 2/12", "sub-shard 8/12", "boom"},
+				},
 			} {
-				var ran atomic.Int32
-				err := runIntegrationSubShards(t.Context(), specs, func(_ context.Context, sub goTestShard) error {
-					ran.Add(1)
-					if tc.failIndex == -1 || sub.index == tc.failIndex {
-						return errors.New("boom")
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					var ran atomic.Int32
+					err := runIntegrationSubShards(t.Context(), specs, func(_ context.Context, sub goTestShard) error {
+						ran.Add(1)
+						if tc.failIndex == -1 || sub.index == tc.failIndex {
+							return errors.New("boom")
+						}
+						return nil
+					})
+					if ran.Load() != 2 {
+						t.Fatalf("ran %d sub-shards, want 2", ran.Load())
 					}
-					return nil
+					for _, substr := range tc.wantSubstrs {
+						if err == nil || !strings.Contains(err.Error(), substr) {
+							t.Fatalf("err = %v, want substring %q", err, substr)
+						}
+					}
 				})
-				if ran.Load() != 2 {
-					t.Fatalf("%s: ran %d sub-shards, want 2", tc.name, ran.Load())
-				}
-				if err == nil || !strings.Contains(err.Error(), tc.wantSubstr) {
-					t.Fatalf("%s: err = %v, want substring %q", tc.name, err, tc.wantSubstr)
-				}
 			}
-			if err := runIntegrationSubShards(t.Context(), specs, func(context.Context, goTestShard) error {
-				return nil
-			}); err != nil {
-				t.Fatalf("passing sub-shards returned unexpected error: %v", err)
-			}
+			t.Run(
+				"Should launch sub-shards concurrently and wait for all to complete before returning",
+				func(t *testing.T) {
+					t.Parallel()
+					entered := make(chan int, 2)
+					release := make(chan struct{})
+					var completed atomic.Int32
+					done := make(chan error, 1)
+					runSub := func(ctx context.Context, sub goTestShard) error {
+						entered <- sub.index
+						select {
+						case <-release:
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+						completed.Add(1)
+						return nil
+					}
+					go func() {
+						done <- runIntegrationSubShards(t.Context(), specs, runSub)
+					}()
+					for range 2 {
+						select {
+						case <-entered:
+						case <-t.Context().Done():
+							t.Fatalf("sub-shards did not start concurrently: %v", t.Context().Err())
+						}
+					}
+					select {
+					case err := <-done:
+						t.Fatalf("runIntegrationSubShards returned early before callbacks completed: %v", err)
+					default:
+					}
+					close(release)
+					select {
+					case err := <-done:
+						if err != nil {
+							t.Fatalf("passing sub-shards returned unexpected error: %v", err)
+						}
+					case <-t.Context().Done():
+						t.Fatalf("runIntegrationSubShards did not return after release: %v", t.Context().Err())
+					}
+					if got := completed.Load(); got != 2 {
+						t.Fatalf("completed sub-shards = %d, want 2", got)
+					}
+				})
 		},
 	)
 

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -394,24 +395,29 @@ func openSwarmIntegrationDB(t *testing.T, h *e2etest.RuntimeHarness) *sql.DB {
 	return db
 }
 
+const defaultSwarmSQLiteBusyTimeout = 5 * time.Second
+
 func openSwarmProfileDB(t *testing.T, h *e2etest.RuntimeHarness, profile string, readOnly bool) *sql.DB {
 	t.Helper()
 	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return openSwarmSQLite(t, filepath.Join(dir, "swarm.db"), readOnly)
+	return openSwarmSQLite(t, filepath.Join(dir, "swarm.db"), readOnly, defaultSwarmSQLiteBusyTimeout)
 }
 
-func openSwarmSQLite(t *testing.T, path string, readOnly bool) *sql.DB {
+func openSwarmSQLite(t *testing.T, path string, readOnly bool, busyTimeout time.Duration) *sql.DB {
 	t.Helper()
+	if busyTimeout <= 0 {
+		busyTimeout = defaultSwarmSQLiteBusyTimeout
+	}
 	normalized := filepath.ToSlash(path)
 	if !strings.HasPrefix(normalized, "/") {
 		normalized = "/" + normalized
 	}
 	filename := url.URL{Scheme: "file", Path: normalized}
 	query := filename.Query()
-	query.Add("_pragma", "busy_timeout(5000)")
+	query.Add("_pragma", "busy_timeout("+strconv.FormatInt(busyTimeout.Milliseconds(), 10)+")")
 	query.Add("_pragma", "foreign_keys(1)")
 	if readOnly {
 		query.Set("mode", "ro")

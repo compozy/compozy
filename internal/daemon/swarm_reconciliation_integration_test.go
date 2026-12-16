@@ -83,7 +83,7 @@ func testSwarmProfileRecovery(t *testing.T) {
 		VALUES ('sw_alt_abandoned', ?, 'sess_nonexistent', 'Repair', 'Repair', 'starting',
 		 'alt-abandoned', 8, 1, 5, '2000-01-01T00:00:00.000Z')`, h.WorkspaceID)
 	h.Restart(t)
-	db := openSwarmSQLite(t, filepath.Join(dir, "swarm.db"), true)
+	db := openSwarmSQLite(t, filepath.Join(dir, "swarm.db"), true, defaultSwarmSQLiteBusyTimeout)
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			t.Error(err)

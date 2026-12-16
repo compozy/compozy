@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -427,12 +428,17 @@ type subagentChildSettledSpy struct {
 	SubagentService
 	mu      sync.Mutex
 	settled []string
+	fail    atomic.Bool
+	failErr error
 }
 
 func (s *subagentChildSettledSpy) OnChildSettled(_ context.Context, childSessionID string) error {
 	s.mu.Lock()
 	s.settled = append(s.settled, childSessionID)
 	s.mu.Unlock()
+	if s.fail.Load() {
+		return s.failErr
+	}
 	return nil
 }
 
@@ -579,4 +585,80 @@ func TestStopSubagentSettlementFence(t *testing.T) {
 			t.Fatalf("OnChildSettled calls after reattaching subagent service = %v, want none", got)
 		}
 	})
+
+	t.Run("Should retry OnChildSettled on repeat stop after a transient settlement error", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		sess := createSession(t, h)
+		sentinel := errors.New("transient settlement store failure")
+		spy := &subagentChildSettledSpy{failErr: sentinel}
+		spy.fail.Store(true)
+		h.manager.SetSubagentService(spy)
+
+		if err := h.manager.Stop(testutil.Context(t), sess.ID); !errors.Is(err, sentinel) {
+			t.Fatalf("first Stop() error = %v, want %v", err, sentinel)
+		}
+
+		spy.fail.Store(false)
+		callsBeforeRetry := len(spy.calls())
+		if err := h.manager.Stop(testutil.Context(t), sess.ID); err != nil {
+			t.Fatalf("retry Stop() error = %v", err)
+		}
+		if got := len(spy.calls()); got != callsBeforeRetry+1 {
+			t.Fatalf("OnChildSettled calls after recovery retry = %d, want %d", got, callsBeforeRetry+1)
+		}
+		if err := h.manager.Stop(testutil.Context(t), sess.ID); err != nil {
+			t.Fatalf("third Stop() error = %v", err)
+		}
+		if got := len(spy.calls()); got != callsBeforeRetry+1 {
+			t.Fatalf("OnChildSettled calls after settled stop = %d, want unchanged %d", got, callsBeforeRetry+1)
+		}
+	})
+
+	t.Run(
+		"Should cancel Stop wait while supervision drain is blocked on an already stopped session",
+		func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			sess := createSession(t, h)
+			h.manager.SetSubagentService(nil)
+
+			sess.supervisionInspectMu.Lock()
+			unlockSupervision := sync.OnceFunc(sess.supervisionInspectMu.Unlock)
+			t.Cleanup(unlockSupervision)
+
+			cancelCtx, cancel := context.WithCancel(testutil.Context(t))
+			t.Cleanup(cancel)
+			stopDone := make(chan error, 1)
+			go func() {
+				stopDone <- h.manager.Stop(cancelCtx, sess.ID)
+			}()
+
+			testutil.Eventually(
+				t,
+				"stop finishes finalization and enters supervision drain",
+				5*time.Second,
+				func() bool {
+					h.manager.mu.RLock()
+					_, active := h.manager.sessions[sess.ID]
+					_, finalizing := h.manager.finalizing[sess.ID]
+					h.manager.mu.RUnlock()
+					return sess.Info().State == StateStopped && !active && !finalizing
+				},
+			)
+
+			cancel()
+			waitCtx := testutil.Context(t)
+			select {
+			case err := <-stopDone:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("Stop(canceled while draining) error = %v, want context.Canceled", err)
+				}
+			case <-waitCtx.Done():
+				t.Fatalf("Stop() did not honor caller context cancellation while draining: %v", waitCtx.Err())
+			}
+			unlockSupervision()
+		})
 }

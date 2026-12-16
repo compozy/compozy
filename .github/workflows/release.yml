@@ -181,10 +181,6 @@ jobs:
        startsWith(github.base_ref, 'release/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      # ci.yml Preflight verifies codegen on the same pull request head; avoid
-      # re-running //#codegen-check across dry-run SDK, web, and GoReleaser steps.
-      COMPOZY_CODEGEN_CHECKED: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -295,6 +291,13 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
+
+      - name: Validate generated artifacts
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          make codegen-check
+          echo "COMPOZY_CODEGEN_CHECKED=1" >> "$GITHUB_ENV"
 
       - name: Setup Release Tools
         uses: ./.github/actions/setup-release
@@ -703,7 +706,6 @@ jobs:
         env:
           CI: "true"
           CGO_ENABLED: 0
-          COMPOZY_CODEGEN_CHECKED: "1"
           GOTMPDIR: ${{ runner.temp }}/go-tmp
           COMPOZY_CLOUD_TEST_POSTGRES: postgresql://cloud_test@127.0.0.1:5432/cloud_test?sslmode=disable
         run: make test-e2e-nightly-only
@@ -781,7 +783,6 @@ jobs:
         env:
           CGO_ENABLED: 0
           CI: "true"
-          COMPOZY_CODEGEN_CHECKED: "1"
 
       - uses: ./.github/actions/report-flakes
         if: always()
@@ -1061,6 +1062,11 @@ jobs:
           install-playwright: "false"
 
       - *run-release-preflight
+
+      - name: Validate generated artifacts
+        env:
+          CGO_ENABLED: "0"
+        run: make codegen-check
 
       - name: Warm 5-target Go cross-compile cache
         if: steps.xcompile-cache.outputs.cache-hit != 'true'

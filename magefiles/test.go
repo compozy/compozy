@@ -250,7 +250,12 @@ func runIntegrationMultiProcess(
 	if err != nil {
 		return fmt.Errorf("create integration sub-shard root: %w", err)
 	}
-	defer os.RemoveAll(isoRoot)
+	defer func() {
+		// Best-effort cleanup of ephemeral per-sub-shard temp roots; never mask test failures.
+		if rmErr := os.RemoveAll(isoRoot); rmErr != nil {
+			fmt.Printf("Warning: remove integration sub-shard root %q: %v\n", isoRoot, rmErr)
+		}
+	}()
 	specIndex := make(map[int]int, len(specs))
 	for idx, spec := range specs {
 		specIndex[spec.index] = idx
@@ -311,7 +316,12 @@ func precompileIntegrationPackages(ctx context.Context, packages []string) error
 	if err != nil {
 		return fmt.Errorf("create integration precompile dir: %w", err)
 	}
-	defer os.RemoveAll(binDir)
+	defer func() {
+		// Best-effort cleanup of ephemeral precompile scratch directory; never mask build errors.
+		if rmErr := os.RemoveAll(binDir); rmErr != nil {
+			fmt.Printf("Warning: remove integration precompile dir %q: %v\n", binDir, rmErr)
+		}
+	}()
 	startedAt := time.Now()
 	for idx, pkg := range packages {
 		outPath := filepath.Join(binDir, fmt.Sprintf("pkg-%d.test", idx))
@@ -329,7 +339,10 @@ func precompileIntegrationPackages(ctx context.Context, packages []string) error
 		if err := runRaceEnabledGoCommand(ctx, nil, args...); err != nil {
 			return fmt.Errorf("precompile integration package %s: %w", pkg, err)
 		}
-		_ = os.Remove(outPath)
+		// Best-effort early unlink to reclaim disk space; deferred binDir removal cleans up any remainder.
+		if rmErr := os.Remove(outPath); rmErr != nil && !os.IsNotExist(rmErr) {
+			fmt.Printf("Warning: remove precompiled integration binary %q: %v\n", outPath, rmErr)
+		}
 	}
 	fmt.Printf("Precompiled %d integration test binaries in %s\n", len(packages), time.Since(startedAt))
 	return nil

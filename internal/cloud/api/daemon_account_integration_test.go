@@ -441,14 +441,18 @@ type daemonAccountBoot struct {
 }
 
 var (
-	daemonAccountGlobalSeedOnce sync.Once
-	daemonAccountGlobalSeed     *storeseed.Seed
-	daemonAccountGlobalSeedErr  error
+	daemonAccountGlobalSeedMu sync.Mutex
+	daemonAccountGlobalSeed   *storeseed.Seed
 )
 
 func closeDaemonAccountGlobalSeed() {
-	if daemonAccountGlobalSeed != nil {
-		_ = daemonAccountGlobalSeed.Close()
+	daemonAccountGlobalSeedMu.Lock()
+	seed := daemonAccountGlobalSeed
+	daemonAccountGlobalSeed = nil
+	daemonAccountGlobalSeedMu.Unlock()
+	if seed != nil {
+		// Best-effort process-exit cleanup of shared integration seed in TestMain.
+		_ = seed.Close()
 	}
 }
 
@@ -459,16 +463,38 @@ func seedFreshDaemonAccountDB(t *testing.T, databasePath string) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
-	daemonAccountGlobalSeedOnce.Do(func() {
-		daemonAccountGlobalSeed, daemonAccountGlobalSeedErr = storeseed.NewGlobal(context.Background())
-	})
-	if daemonAccountGlobalSeedErr != nil {
-		t.Fatal(daemonAccountGlobalSeedErr)
+	daemonAccountGlobalSeedMu.Lock()
+	seed := daemonAccountGlobalSeed
+	if seed == nil {
+		setupCtx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		built, buildErr := storeseed.NewGlobal(setupCtx)
+		cancel()
+		if buildErr != nil {
+			daemonAccountGlobalSeedMu.Unlock()
+			t.Fatal(buildErr)
+		}
+		daemonAccountGlobalSeed = built
+		seed = built
 	}
+	daemonAccountGlobalSeedMu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(databasePath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := daemonAccountGlobalSeed.Clone(databasePath); err != nil {
+	if err := seed.Clone(databasePath); err != nil {
+		t.Fatal(err)
+	}
+	// Assign a fresh installation_id so independent cloned homes do not collide
+	// in installation-scoped cloud queries and admin exports.
+	db, err := store.OpenSQLiteDatabase(t.Context(), databasePath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, execErr := db.ExecContext(
+		t.Context(),
+		"UPDATE installation_account SET installation_id = 'ins_' || lower(hex(randomblob(16))) WHERE id = 1",
+	)
+	closeErr := db.Close()
+	if err := errors.Join(execErr, closeErr); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -560,6 +586,7 @@ func startConfiguredDaemonAccount(
 		return (&net.Dialer{}).DialContext(ctx, "unix", paths.DaemonSocket)
 	}}
 	streamTransport := http.DefaultTransport.(*http.Transport).Clone()
+	streamTransport.ResponseHeaderTimeout = 20 * time.Second
 	t.Cleanup(transport.CloseIdleConnections)
 	t.Cleanup(streamTransport.CloseIdleConnections)
 	return daemonAccountFixture{
@@ -670,7 +697,10 @@ func (d daemonAccountFixture) stream(t *testing.T, path, after string) accountIn
 	req.Header.Set("Last-Event-ID", after)
 	streamClient := d.streamClient
 	if streamClient == nil {
-		streamClient = &http.Client{}
+		fallbackTransport := http.DefaultTransport.(*http.Transport).Clone()
+		fallbackTransport.ResponseHeaderTimeout = 20 * time.Second
+		t.Cleanup(fallbackTransport.CloseIdleConnections)
+		streamClient = &http.Client{Transport: fallbackTransport}
 	}
 	res, err := streamClient.Do(req)
 	if err != nil {

@@ -25,7 +25,7 @@ func TestMarketplaceCatalogManifestV2Migration(t *testing.T) {
 	t.Run("Should discard every cached v1 catalog projection before the v2 reader opens", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
 		previousStream := globalMigrationPrefixBefore(t, "00032_marketplace_catalog_manifest_v2.sql")
-		if err := copyGlobalMigrationTemplate(path, previousStream); err != nil {
+		if err := copyGlobalMigrationTemplate(globalMigrationTestContext(t), path, previousStream); err != nil {
 			t.Fatalf("copy v31 migration fixture: %v", err)
 		}
 		legacy, err := sql.Open(sqliteDriverName, path)

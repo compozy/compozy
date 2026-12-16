@@ -2324,9 +2324,11 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 		}
 
 		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
 		readErr := make(chan error, 1)
+		readerStarted := make(chan struct{})
+		var reads atomic.Int64
 		go func() {
+			firstRead := true
 			for {
 				select {
 				case <-ctx.Done():
@@ -2336,15 +2338,46 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 				}
 				op, err := ReadRestartOperation(homePaths, operationID)
 				if err != nil {
+					if firstRead {
+						close(readerStarted)
+					}
 					readErr <- fmt.Errorf("ReadRestartOperation() error = %w", err)
 					return
 				}
 				if op.OperationID != operationID {
+					if firstRead {
+						close(readerStarted)
+					}
 					readErr <- fmt.Errorf("ReadRestartOperation().OperationID = %q, want %q", op.OperationID, operationID)
 					return
 				}
+				reads.Add(1)
+				if firstRead {
+					firstRead = false
+					close(readerStarted)
+				}
 			}
 		}()
+		var readerJoined atomic.Bool
+		stopReader := func() error {
+			cancel()
+			if !readerJoined.CompareAndSwap(false, true) {
+				return nil
+			}
+			return <-readErr
+		}
+		defer func() {
+			if err := stopReader(); err != nil {
+				t.Errorf("concurrent restart reader failed: %v", err)
+			}
+		}()
+
+		select {
+		case <-readerStarted:
+		case <-t.Context().Done():
+			t.Fatalf("concurrent restart reader did not start: %v", t.Context().Err())
+		}
+		readsBeforeWrite := reads.Load()
 
 		const updates int64 = 40
 		for step := int64(1); step <= updates; step++ {
@@ -2357,6 +2390,9 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 				t.Fatalf("RecordProgress(%d) = %t, %v; want true, nil", step, recorded, err)
 			}
 		}
+		testutil.Eventually(t, "concurrent reader observes restart file during writes", 5*time.Second, func() bool {
+			return reads.Load() > readsBeforeWrite
+		})
 		if _, err := store.Transition(operationID, restartTransition{
 			status: RestartStatusReady,
 			newPID: 9900,
@@ -2364,8 +2400,7 @@ func TestRestartStoreConcurrentReadDuringProgressUpdates(t *testing.T) {
 			t.Fatalf("Transition(ready) error = %v", err)
 		}
 
-		cancel()
-		if err := <-readErr; err != nil {
+		if err := stopReader(); err != nil {
 			t.Fatal(err)
 		}
 

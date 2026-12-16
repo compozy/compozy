@@ -42,7 +42,7 @@ func OpenLegacyGlobalDB(ctx context.Context, filename string) (*sql.DB, error) {
 	cleanPath := strings.TrimSpace(filename)
 	if cleanPath != "" {
 		if _, err := os.Stat(cleanPath); errors.Is(err, os.ErrNotExist) {
-			template, err := legacyGlobalTemplateBytes()
+			template, err := legacyGlobalTemplateBytes(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -74,9 +74,18 @@ func OpenLegacyGlobalDB(ctx context.Context, filename string) (*sql.DB, error) {
 	})
 }
 
-func legacyGlobalTemplateBytes() ([]byte, error) {
+func legacyGlobalTemplateBytes(ctx context.Context) (_ []byte, retErr error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	legacyGlobalTemplateMu.Lock()
 	defer legacyGlobalTemplateMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if len(legacyGlobalTemplateCache) > 0 {
 		return legacyGlobalTemplateCache, nil
 	}
@@ -94,23 +103,24 @@ func legacyGlobalTemplateBytes() ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create legacy global seed dir: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("remove legacy global seed dir: %w", rmErr))
+		}
+	}()
 
 	templatePath := filepath.Join(dir, store.GlobalDatabaseName)
-	buildCtx := context.Background()
-	db, err := store.OpenSQLiteDatabase(buildCtx, templatePath, func(ctx context.Context, db *sql.DB) error {
+	db, err := store.OpenSQLiteDatabase(ctx, templatePath, func(ctx context.Context, db *sql.DB) error {
 		return store.Apply(ctx, db, stream)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.ExecContext(buildCtx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("checkpoint legacy global seed: %w", err)
+	if _, err := db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		return nil, errors.Join(fmt.Errorf("checkpoint legacy global seed: %w", err), db.Close())
 	}
-	if _, err := db.ExecContext(buildCtx, "PRAGMA journal_mode = DELETE"); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("fold legacy global seed journal: %w", err)
+	if _, err := db.ExecContext(ctx, "PRAGMA journal_mode = DELETE"); err != nil {
+		return nil, errors.Join(fmt.Errorf("fold legacy global seed journal: %w", err), db.Close())
 	}
 	if err := db.Close(); err != nil {
 		return nil, fmt.Errorf("close legacy global seed: %w", err)

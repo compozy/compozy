@@ -34,7 +34,7 @@ func (d commandDeps) withClientTimeoutDefaults() commandDeps {
 		if d.homeOverride != "" {
 			home := d.homeOverride
 			d.getenv = func(key string) string {
-				if key == "COMPOZY_HOME" {
+				if key == compozyHomeEnvKey {
 					return home
 				}
 				return os.Getenv(key)
@@ -124,7 +124,16 @@ func (d commandDeps) withMCPRunnerDefaults() commandDeps {
 
 func (d commandDeps) withDaemonRuntimeDefaults() commandDeps {
 	if d.newDaemon == nil {
+		homeOverride := d.homeOverride
+		resolveHome := d.resolveHome
 		d.newDaemon = func() (daemonRunner, error) {
+			if homeOverride != "" {
+				homePaths, err := resolveHome()
+				if err != nil {
+					return nil, err
+				}
+				return compozydaemon.New(compozydaemon.WithHomePaths(homePaths))
+			}
 			return compozydaemon.New()
 		}
 	}

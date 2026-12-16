@@ -217,12 +217,16 @@ func newDaemonRelaunchCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 
+			sandbox := os.Environ()
+			if runtime.HomePaths.HomeDir != "" {
+				sandbox = withSandboxEnvVar(sandbox, compozyHomeEnvKey, runtime.HomePaths.HomeDir)
+			}
 			return deps.runRelaunchHelper(cmd.Context(), &compozydaemon.RelaunchHelperConfig{
 				HomePaths:      runtime.HomePaths,
 				ReleaseTimeout: compozydaemon.GracefulShutdownTimeout(&runtime.Config) + 5*time.Second,
 				OperationID:    strings.TrimSpace(os.Getenv(compozydaemon.RestartOperationEnvKey)),
 				Executable:     deps.executable,
-				Sandbox:        os.Environ(),
+				Sandbox:        sandbox,
 			})
 		},
 	}
