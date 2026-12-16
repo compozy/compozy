@@ -47,7 +47,9 @@ export function resolveBoardLabelActiveSources(options: {
   together: boolean;
 }): SessionLabelSourceCatalog[] {
   const { sources, computerId, lens, together } = options;
-  const eligible = sources.filter(src => src.status === "ok" || src.status === "offline");
+  const eligible = sources.filter(
+    src => src.status === "ok" || src.status === "offline" || src.status === "loading"
+  );
   if (together) return eligible;
   const normalizedComputer = normalizeComputerId(computerId);
   const forComputer = eligible.filter(

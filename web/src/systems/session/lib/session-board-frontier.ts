@@ -28,35 +28,28 @@ import type { SessionLabelSourceCatalog } from "./session-labels-types";
 import type { TogetherFlatPageEntry } from "./session-list-together";
 import { readCachedOfflineRowsForComputer } from "./session-offline-catalog";
 import {
+  hasPendingTogetherDiscovery,
   isTogetherSourceFrontierKnown,
   validateTogetherCursorChain,
   type TogetherCursorChainPage,
 } from "./session-together-frontier";
 
 /**
- * Returns true when any participating online computer still has a `"loading"` label catalog in scope,
- * meaning its frontier for a label-constrained Together merge is not yet known (`#414`).
+ * Returns true when any in-scope online computer still has pending discovery (initial facets /
+ * `read === "connecting"`, profiles, project workspaces, or a `"loading"` label catalog),
+ * meaning its frontier for a label-constrained Together merge is not yet known (`#414`, `#462`).
  */
 export function hasLoadingBoardLabelCatalog(
-  answered: readonly ComputerSessionsSource[],
+  sources: readonly ComputerSessionsSource[],
   localLens: ProfileScopeParams,
-  labelSources?: LabelSourcesLookup
+  labelSources?: LabelSourcesLookup,
+  projectScoped = false
 ): boolean {
-  if (!labelSources) return false;
-  const concreteLocalProfile =
-    "profile" in localLens && localLens.profile ? localLens.profile : null;
-  return answered.some(src => {
-    if (src.read !== "ok") return false;
-    return labelSources.sources.some(
-      cat =>
-        cat.computerId === src.key &&
-        (!src.isLocal || concreteLocalProfile === null || cat.profileId === concreteLocalProfile) &&
-        !isTogetherSourceFrontierKnown({
-          online: true,
-          failed: false,
-          hasSettledHead: cat.status !== "loading",
-        })
-    );
+  return hasPendingTogetherDiscovery({
+    sources,
+    localLens,
+    labelCatalogs: labelSources?.sources,
+    projectScoped,
   });
 }
 
@@ -95,7 +88,7 @@ export function reconcileBoardCursorChains(options: {
     const slot = slots[index]!;
     if (!slot.active || slot.key in activeFailed) continue;
     const query = queries[index];
-    const page = query && !query.isError ? query.data : undefined;
+    const page = query && (!query.isError || !slot.labelConstrained) ? query.data : undefined;
     const valid =
       page !== undefined &&
       (!slot.labelConstrained || isValidSessionCatalogPageLabelContract(slot.filters, page));
@@ -243,6 +236,7 @@ export function buildBoardLabelColumnMergeEntries(options: {
     const frontierKnown = isTogetherSourceFrontierKnown({
       online,
       failed,
+      discoveryPending: plan.src.status === "loading",
       hasSettledHead: pagingBySource.has(sk),
     });
     if (!frontierKnown) {

@@ -145,6 +145,7 @@ function canonicalDenialSelectorHash(
   const {
     sort: _sort,
     label_sort_order: _sortOrder,
+    label_catalog_revision: _revision,
     skip_total: _skipTotal,
     limit: _limit,
     include_health: _health,

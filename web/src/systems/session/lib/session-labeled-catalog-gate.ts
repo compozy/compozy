@@ -214,12 +214,20 @@ export class LabeledCatalogGateStore {
   }
 
   get(gateHash: string): LabeledCatalogGateEntry | null {
-    return this.entries.get(gateHash) ?? null;
+    const direct = this.entries.get(gateHash) ?? null;
+    const family = this.prefixes.get(gateHash);
+    if (family && this.deniedSelectors.has(family.denialSelectorHash)) {
+      return direct?.kind === "denied"
+        ? direct
+        : { kind: "denied", retrying: false, fromHead: true };
+    }
+    return direct;
   }
 
   /**
    * Resolves the effective gate entry for `(filters, computerId)`, matching both exact query-family
-   * gates (including retryable 503s) and sort-independent 403 selector denials.
+   * gates (including retryable 503s) and sort-independent 403 selector denials. Selector denials
+   * always win over any retryable or staleRestart entry for the same source and selector (`#464`).
    */
   getForFilters(
     filters: SessionListFilters,
@@ -230,11 +238,12 @@ export class LabeledCatalogGateStore {
     const info = classifyLabeledCatalogKey(headKey);
     if (!info) return null;
     const direct = this.entries.get(info.gateHash);
-    if (direct) return direct;
     if (this.deniedSelectors.has(info.denialSelectorHash)) {
-      return { kind: "denied", retrying: false, fromHead: true };
+      return direct?.kind === "denied"
+        ? direct
+        : { kind: "denied", retrying: false, fromHead: true };
     }
-    return null;
+    return direct ?? null;
   }
 
   /**
@@ -296,8 +305,12 @@ export class LabeledCatalogGateStore {
         }
       }
     }
+    const effectiveEntry: LabeledCatalogGateEntry =
+      family && this.deniedSelectors.has(family.denialSelectorHash) && entry.kind !== "denied"
+        ? { kind: "denied", retrying: false, fromHead: true }
+        : entry;
     let selectorChanged = false;
-    if (entry.kind === "denied" && family) {
+    if (effectiveEntry.kind === "denied" && family) {
       selectorChanged = !this.deniedSelectors.has(family.denialSelectorHash);
       this.deniedSelectors.set(family.denialSelectorHash, {
         error: err ?? defaultLabeledCatalogGateError(),
@@ -309,19 +322,20 @@ export class LabeledCatalogGateStore {
     if (
       !selectorChanged &&
       prev &&
-      prev.kind === entry.kind &&
-      prev.retrying === entry.retrying &&
-      prev.fromHead === entry.fromHead
+      prev.kind === effectiveEntry.kind &&
+      prev.retrying === effectiveEntry.retrying &&
+      prev.fromHead === effectiveEntry.fromHead &&
+      Boolean(prev.staleRestart) === Boolean(effectiveEntry.staleRestart)
     ) {
       return;
     }
-    this.entries.set(gateHash, entry);
+    this.entries.set(gateHash, effectiveEntry);
     this.emit();
   }
 
   /** Transitions a retryable gate into `retrying: true`. Returns false when denied or already retrying. */
   markRetrying(gateHash: string): boolean {
-    const prev = this.entries.get(gateHash);
+    const prev = this.get(gateHash);
     if (!prev || prev.kind === "denied" || prev.retrying) return false;
     this.entries.set(gateHash, { ...prev, retrying: true });
     this.emit();
@@ -335,7 +349,8 @@ export class LabeledCatalogGateStore {
     filters?: SessionListFilters
   ): void {
     if (outcome.isError) {
-      const deniedNow = isLabeledCatalogDeniedError(outcome.error);
+      const deniedNow =
+        isLabeledCatalogDeniedError(outcome.error) || this.get(gateHash)?.kind === "denied";
       this.set(
         gateHash,
         { kind: deniedNow ? "denied" : "retryable", retrying: false, fromHead: true },
@@ -348,7 +363,7 @@ export class LabeledCatalogGateStore {
         filters &&
         !isValidSessionCatalogPageLabelContract(filters, outcome.data as SessionCatalogPageResponse)
       ) {
-        const prev = this.entries.get(gateHash);
+        const prev = this.get(gateHash);
         this.set(
           gateHash,
           {
@@ -363,7 +378,7 @@ export class LabeledCatalogGateStore {
       this.clear(gateHash);
       return;
     }
-    const prev = this.entries.get(gateHash);
+    const prev = this.get(gateHash);
     if (prev?.retrying) {
       this.entries.set(gateHash, { ...prev, retrying: false });
       this.emit();
@@ -396,6 +411,13 @@ export class LabeledCatalogGateStore {
     denialSelectorHash: string,
     preserveError?: Error
   ): void {
+    for (const [hash, meta] of this.prefixes) {
+      if (meta.denialSelectorHash !== denialSelectorHash) continue;
+      const entry = this.entries.get(hash);
+      if (entry && entry.kind !== "denied") {
+        this.entries.delete(hash);
+      }
+    }
     const queries = this.queryClient.getQueryCache().findAll({
       queryKey: ["computer", computerId, "sessions", "list"],
       predicate: q =>

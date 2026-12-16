@@ -74,6 +74,7 @@ function buildTogetherColumnView(input: {
   allSources: readonly ComputerSessionsSource[];
   answered: readonly ComputerSessionsSource[];
   localLens: ProfileScopeParams;
+  projectScoped: boolean;
   slots: readonly ColumnSlot[];
   queries: readonly MultiQuerySlotResult[];
   queryClient: QueryClient | undefined;
@@ -97,6 +98,7 @@ function buildTogetherColumnView(input: {
     allSources,
     answered,
     localLens,
+    projectScoped,
     slots,
     queries,
     queryClient,
@@ -163,8 +165,9 @@ function buildTogetherColumnView(input: {
   }
 
   const frontiersKnown =
-    summary.allFrontiersKnown &&
-    (!labelConstrained || !hasLoadingBoardLabelCatalog(answered, localLens, labelSources));
+    !labelConstrained ||
+    (summary.allFrontiersKnown &&
+      !hasLoadingBoardLabelCatalog(allSources, localLens, labelSources, projectScoped));
   recordBoardColumnProvenance(entries, computerBySessionId);
   const labelSorted =
     labelView?.sortGroup !== null &&
@@ -421,6 +424,7 @@ export function useTogetherBoardColumns(options: {
       allSources: sources,
       answered,
       localLens,
+      projectScoped: scope?.kind === "project",
       slots,
       queries,
       queryClient,

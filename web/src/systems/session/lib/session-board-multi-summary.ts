@@ -241,15 +241,21 @@ export function summarizeMultiQuerySlots(
       }
       continue;
     }
-    const page = query?.isError ? undefined : query?.data;
     const needsLabelCheck = isLabelConstrainedBoardFilters(slot.filters);
+    const denied = Boolean(query?.isError && isBoardForbiddenError(query?.error));
+    const keepUnlabeledCachedData =
+      !needsLabelCheck && !denied && Boolean(query?.isError) && query?.data !== undefined;
+    const page = query?.isError && !keepUnlabeledCachedData ? undefined : query?.data;
     const projectionInvalid =
       page !== undefined &&
       needsLabelCheck &&
       !isValidSessionCatalogPageLabelContract(slot.filters, page);
-    if (query?.isError || projectionInvalid) {
+    if (keepUnlabeledCachedData) {
+      retryableSlotSet.add(index);
+      if (isMore) anyMoreFailed = true;
+      else anyFirstFailed = true;
+    } else if (query?.isError || projectionInvalid) {
       haltedSpecs.add(specKey);
-      const denied = Boolean(query?.isError && isBoardForbiddenError(query?.error));
       if (denied || needsLabelCheck || !isMore) {
         validPagesBySpec.delete(specKey);
         sessionsBySpec.delete(specKey);
@@ -312,12 +318,15 @@ export function summarizeMultiQuerySlots(
   }
 
   const pendingHeadSpecs = new Set<string>();
-  for (const [specKey] of firstSlotBySpec) {
-    const known = isTogetherSourceFrontierKnown({
-      online: true,
-      failed: haltedSpecs.has(specKey),
-      hasSettledHead: lastPageBySpec.has(specKey),
-    });
+  for (const [specKey, headIndex] of firstSlotBySpec) {
+    const needsLabelCheck = isLabelConstrainedBoardFilters(slots[headIndex]?.filters);
+    const known =
+      !needsLabelCheck ||
+      isTogetherSourceFrontierKnown({
+        online: true,
+        failed: haltedSpecs.has(specKey),
+        hasSettledHead: lastPageBySpec.has(specKey),
+      });
     if (!known) {
       pendingHeadSpecs.add(specKey);
       initialLoading = true;
