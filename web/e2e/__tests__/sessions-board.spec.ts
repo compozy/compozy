@@ -1095,8 +1095,10 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await expect(highLane).toBeVisible();
     await expect(noneLane).toBeVisible();
     await expect(labelLanes.getByTestId(`sessions-board-label-lane-${ids.Urgent}`)).toHaveCount(0);
+    // Spec _uiux.md §F: Status label lane header shows the exact root count (1), while open
+    // Status columns render every matching session card when Hide children is off.
     await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
-      "3"
+      "1"
     );
     await expect(noneLane.getByTestId("sessions-board-label-lane-none-count")).toHaveText("3");
     await expect(highLane.getByTestId(`session-board-card-${parent}`)).toBeVisible();
@@ -1104,14 +1106,20 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await expect(highLane.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
     await expect(activeBoardFrame.getByTestId("sessions-board-collapse-all")).toBeVisible();
 
-    // Fold and reopen a Status label swimlane.
+    // Fold and reopen a Status label swimlane: the root count stays 1 in both states.
     await highLane.getByTestId(`sessions-board-label-lane-${ids.High}-header`).click();
     await expect(highLane).toHaveAttribute("data-collapsed", "true");
+    await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
+      "1"
+    );
     await highLane.getByTestId(`sessions-board-label-lane-${ids.High}-header`).click();
     await expect(highLane).not.toHaveAttribute("data-collapsed", "true");
+    await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
+      "1"
+    );
 
-    // Toggle Hide child sessions ON inside Status label swimlanes -> child/grandchild hide and
-    // High lane count updates from 3 to 1 while No Priority remains 3.
+    // Toggle Hide child sessions ON inside Status label swimlanes -> child/grandchild cards hide
+    // while High keeps exact root count 1 and No Priority remains 3.
     const hideChildrenInLanes = await openHideChildren(appPage, activeBoardFrame);
     await hideChildrenInLanes.click();
     await expect(hideChildrenInLanes).toHaveAttribute("aria-checked", "true");
@@ -1119,6 +1127,7 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await expect(highLane.getByTestId(`sessions-board-label-lane-${ids.High}-count`)).toHaveText(
       "1"
     );
+    await expect(noneLane.getByTestId("sessions-board-label-lane-none-count")).toHaveText("3");
     await expect(highLane.getByTestId(`session-board-card-${parent}`)).toBeVisible();
     await expect(highLane.getByTestId(`session-board-card-${child}`)).toHaveCount(0);
     await expect(highLane.getByTestId(`session-board-card-${grandchild}`)).toHaveCount(0);
