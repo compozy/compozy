@@ -10,8 +10,10 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { computersListOptions } from "@/systems/computers/lib/query-options";
 import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
 import type { ComputerFixture } from "@/systems/computers/mocks/remote-computers-types";
+import { computerWorkspacesOptions } from "@/systems/workspace";
 
 import {
   filterMatchesNothing,
@@ -34,12 +36,14 @@ import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-c
 import { isUnlabeledCatalogDenied } from "../../lib/session-unlabeled-catalog-denial";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionCatalogPageResponse } from "../../types";
-import type {
-  ComputerSessionsSource,
-  ComputerSessionsSourcesResult,
-  SessionCatalogFacetsPayload,
+import {
+  useComputerSessionsSources,
+  type ComputerSessionsSource,
+  type ComputerSessionsSourcesResult,
+  type SessionCatalogFacetsPayload,
 } from "../use-computer-sessions-sources";
 import { useMultiComputerLabelFacets } from "../use-multi-computer-label-facets";
+import { useSessionLabelSources } from "../use-session-label-sources";
 import {
   applyDeniedLabelFacets,
   type useSessionListComputers,
@@ -1221,5 +1225,252 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
     expect(result.current.sources[2]?.count).toBe(6);
 
     qc.clear();
+  });
+
+  it("Should never issue an all-workspaces label facets read or leak counts from other projects when a no-match peer's workspaces background refetch fails with 503 (#654)", async () => {
+    const peerId = "cmp_peer_654";
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const registry = {
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name: "Peer654",
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    };
+    qc.setQueryData(computersListOptions(true).queryKey, registry);
+
+    let peerWorkspacesStatus: 200 | 503 = 200;
+    let peerWorkspacesCalls = 0;
+    const peerFacetUrls: string[] = [];
+
+    const makeUrgentCatalogResp = (prefix: string) => ({
+      revision: "c2",
+      groups: [
+        {
+          id: `${prefix}-grp-prio`,
+          name: "Priority",
+          name_key: "priority",
+          mode: "single",
+          position: 0,
+        },
+      ],
+      labels: [
+        {
+          id: `${prefix}-lbl-urgent`,
+          group_id: `${prefix}-grp-prio`,
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      if (url.pathname === "/api/computers") {
+        return jsonResponse(registry);
+      }
+      if (url.pathname === "/api/workspaces") {
+        return jsonResponse({
+          workspaces: [{ id: "ws_focus", name: "Focus", repository_key: "repo:focus" }],
+        });
+      }
+      if (url.pathname === `/c/${peerId}/api/workspaces`) {
+        peerWorkspacesCalls += 1;
+        if (peerWorkspacesStatus === 503) {
+          return jsonResponse({ error: "workspaces unavailable" }, 503);
+        }
+        return jsonResponse({
+          workspaces: [{ id: "ws_other", name: "Other", repository_key: "repo:other" }],
+        });
+      }
+      if (url.pathname === "/api/profiles") {
+        return jsonResponse([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === `/c/${peerId}/api/profiles`) {
+        return jsonResponse([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+          {
+            id: "work",
+            name: "work",
+            is_default: false,
+            color: "#22C55E",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResponse(makeUrgentCatalogResp("loc"));
+      }
+      if (url.pathname === `/c/${peerId}/api/session-labels`) {
+        const profile = url.searchParams.get("profile") ?? "default";
+        return jsonResponse(makeUrgentCatalogResp(`peer-${profile}`));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResponse(makeFacetsPayload(2, { working: 1, profileId: "default" }));
+      }
+      if (url.pathname === `/c/${peerId}/api/sessions/facets`) {
+        peerFacetUrls.push(`${url.pathname}${url.search}`);
+        // Would leak Urgent count 9 from other projects if ever queried without workspace_ids!
+        return jsonResponse(
+          makeFacetsPayload(9, {
+            working: 4,
+            profileId: url.searchParams.get("profile") ?? "default",
+          })
+        );
+      }
+      return jsonResponse({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    const urgentView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      include: [
+        {
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          id: "loc-lbl-urgent",
+          fallbackName: "Urgent",
+          fallbackNameKey: "urgent",
+          fallbackGroupName: "Priority",
+          fallbackGroupNameKey: "priority",
+          fallbackColor: "#EF4444",
+          fallbackGroupMode: "single",
+        },
+      ],
+    };
+    const projectScope = { kind: "project", workspaceId: "ws_focus" } as const;
+
+    const { result, unmount } = renderHook(
+      () => {
+        const rawSources = useComputerSessionsSources({
+          scope: projectScope,
+          lens: { profile: "default" },
+          shelf: "active",
+          showAutomation: false,
+          includeProfiles: true,
+        });
+        const labelSources = useSessionLabelSources({
+          multiSources: rawSources.sources,
+          enabled: rawSources.hasRemoteComputers,
+          labelView: {
+            include: urgentView.include,
+            exclude: urgentView.exclude,
+            columnGroup: null,
+          },
+        });
+        return useMultiComputerLabelFacets({
+          computerSources: rawSources,
+          scope: projectScope,
+          localLens: { profile: "default" },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView: urgentView,
+          labelSources,
+        });
+      },
+      { wrapper: createWrapper(qc) }
+    );
+
+    try {
+      // 1. Initial 200 workspaces with no matching repo: confirmed count 0, zero peer facets reads.
+      await waitFor(() => {
+        const local = result.current.sources.find(s => s.isLocal);
+        const peer = result.current.sources.find(s => s.key === peerId);
+        expect(local?.count).toBe(2);
+        expect(peer?.read).toBe("ok");
+        expect(peer?.count).toBe(0);
+        expect(peer?.workspacesError).toBe(false);
+        expect(result.current.hasPartialCounts).toBe(false);
+      });
+      expect(peerFacetUrls).toEqual([]);
+
+      // 2. Background workspaces refetch fails with 503 while cached workspaces stay present:
+      //    must NEVER send /sessions/facets without workspace_ids or show count 9 from other projects.
+      peerWorkspacesStatus = 503;
+      const callsBeforeFail = peerWorkspacesCalls;
+      await act(async () => {
+        await qc.refetchQueries({
+          queryKey: computerWorkspacesOptions(peerId, true).queryKey,
+          exact: true,
+        });
+      });
+
+      await waitFor(() => {
+        const peer = result.current.sources.find(s => s.key === peerId);
+        expect(peerWorkspacesCalls).toBeGreaterThan(callsBeforeFail);
+        expect(peer?.workspacesError).toBe(true);
+        expect(peer?.count).toBeNull();
+        expect(peer?.facets).toBeUndefined();
+      });
+      expect(peerFacetUrls).toEqual([]);
+      expect(result.current.uncountedNames).toContain("Peer654");
+      expect(result.current.hasPartialCounts).toBe(true);
+
+      // 3. Workspaces refetch recovers to 200: returns cleanly to confirmed count 0, still zero reads.
+      peerWorkspacesStatus = 200;
+      await act(async () => {
+        await qc.refetchQueries({
+          queryKey: computerWorkspacesOptions(peerId, true).queryKey,
+          exact: true,
+        });
+      });
+
+      await waitFor(() => {
+        const peer = result.current.sources.find(s => s.key === peerId);
+        expect(peer?.workspacesError).toBe(false);
+        expect(peer?.count).toBe(0);
+        expect(result.current.hasPartialCounts).toBe(false);
+      });
+      expect(peerFacetUrls).toEqual([]);
+    } finally {
+      unmount();
+      fetchSpy.mockRestore();
+      qc.clear();
+    }
   });
 });

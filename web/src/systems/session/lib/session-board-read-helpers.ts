@@ -288,6 +288,22 @@ export function boardBreadth(
   };
 }
 
+export function resolveBoardLanesDenied(
+  grouped: boolean,
+  gate: BoardLabelStatusGate,
+  multi: MultiComputerBoardModel
+): { computerName: string } | undefined {
+  if (!grouped || (gate.kind !== "denied" && multi.scopedRemoteSource?.read !== "denied")) {
+    return undefined;
+  }
+  return {
+    computerName:
+      multi.scopedRemoteSource?.name ??
+      multi.labelSources.sources.find(catalog => catalog.status === "forbidden")?.computerName ??
+      multi.localBoardSource.name,
+  };
+}
+
 export function boardWorkspaceNames(
   multi: MultiComputerBoardModel,
   workspaces: readonly WorkspacePayload[],

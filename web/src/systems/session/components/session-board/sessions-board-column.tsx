@@ -296,9 +296,11 @@ function SessionsBoardColumnBody({
       >
         <CircleSlash aria-hidden="true" className="size-4 text-subtle" />
         <span>Couldn't load {column.label.toLowerCase()} sessions.</span>
-        <Button onClick={column.retry} size="sm" type="button" variant="secondary">
-          Retry
-        </Button>
+        {column.canRetry !== false ? (
+          <Button onClick={column.retry} size="sm" type="button" variant="secondary">
+            Retry
+          </Button>
+        ) : null}
       </div>
     );
   }

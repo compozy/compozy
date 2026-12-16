@@ -150,7 +150,7 @@ function SessionsBoardLanes({
         data-testid="sessions-board-lanes-denied"
         role="status"
       >
-        Access to sessions was denied.
+        Access to sessions on {board.lanesDenied.computerName} was denied.
       </p>
     );
   }

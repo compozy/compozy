@@ -80,13 +80,24 @@ interface LabelFacetSpec {
 
 const NOOP_RETRY = () => undefined;
 
-function isRemoteNoRepoMatch(source: ComputerSessionsSource, scope: DataScope | null): boolean {
+function hasEmptyRemoteProjectMatch(
+  source: ComputerSessionsSource,
+  scope: DataScope | null
+): boolean {
   return (
-    !source.isLocal &&
-    scope?.kind === "project" &&
+    !source.isLocal && scope?.kind === "project" && (source.matchedWorkspaceIds?.length ?? 0) === 0
+  );
+}
+
+function isConfirmedRemoteNoRepoMatch(
+  source: ComputerSessionsSource,
+  scope: DataScope | null
+): boolean {
+  return (
+    hasEmptyRemoteProjectMatch(source, scope) &&
     !source.workspacesLoading &&
     !source.workspacesError &&
-    source.matchedWorkspaceIds?.length === 0
+    source.matchedWorkspaceIds !== null
   );
 }
 
@@ -141,7 +152,8 @@ function buildSourceFacetSpecs(
     sortGroup: null,
   };
   const sourceBase = computerReadFilters(basePopulation, source.isLocal);
-  const noRepoMatch = isRemoteNoRepoMatch(source, scope);
+  const emptyProjectMatch = hasEmptyRemoteProjectMatch(source, scope);
+  const confirmedNoRepoMatch = isConfirmedRemoteNoRepoMatch(source, scope);
   return catalogs.map(catalog => {
     const blocked = BLOCKED_CATALOG_STATUSES.has(catalog.status);
     const translated = blocked
@@ -183,8 +195,8 @@ function buildSourceFacetSpecs(
       catalogStatus: catalog.status,
       archivedStatus: catalog.archivedLabelsStatus,
       filters: scopedFilters,
-      enabled: !blocked && translated.enabled && !noRepoMatch,
-      impossible: !blocked && (translated.impossible || noRepoMatch),
+      enabled: !blocked && translated.enabled && !emptyProjectMatch,
+      impossible: !blocked && (translated.impossible || confirmedNoRepoMatch),
     };
   });
 }
@@ -264,7 +276,7 @@ export function useMultiComputerLabelFacets(options: {
     for (const source of computerSources.sources) {
       if (source.read !== "ok") continue;
       const catalogs = catalogsByComputer.get(normalizeComputerId(source.key)) ?? [];
-      if (isRemoteNoRepoMatch(source, scope) && !isRegistryScopeDenied(source)) continue;
+      if (hasEmptyRemoteProjectMatch(source, scope)) continue;
       specs.push(...buildSourceFacetSpecs(source, catalogs, basePopulation, ctx));
     }
   }
@@ -310,7 +322,7 @@ export function useMultiComputerLabelFacets(options: {
           if (source.read === "denied" || isRegistryScopeDenied(source)) {
             return denyWholeComputer(source, catalogs);
           }
-          if (source.read === "ok" && isRemoteNoRepoMatch(source, scope)) {
+          if (source.read === "ok" && isConfirmedRemoteNoRepoMatch(source, scope)) {
             return active ? countedSource(source, emptyFacetsPayload()) : source;
           }
           if (denialStore?.isDenied(source.key)) return denyWholeComputer(source, catalogs);
