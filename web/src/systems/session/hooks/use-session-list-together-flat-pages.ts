@@ -254,10 +254,9 @@ export function useSessionListTogetherFlatPages({
       // _spec.md:225 & _uiux.md:80: access denial (403) on any page immediately purges cached data
       // and keeps that source denied without Retry across 503 polls and offline transitions until
       // a genuine post-403 authorized 200 head settles.
-      for (const spec of querySpecs) {
-        if (spec.emptyRemoteMatch) continue;
-        if (unlabeledDenialStore?.isDenied(spec.source.key)) {
-          activeFailed[spec.specKey] = { kind: "denied" };
+      for (const source of sources) {
+        if (source.read === "denied" || unlabeledDenialStore?.isDenied(source.key)) {
+          activeFailed[source.key] = { kind: "denied" };
         }
       }
       for (let index = 0; index < slots.length; index++) {

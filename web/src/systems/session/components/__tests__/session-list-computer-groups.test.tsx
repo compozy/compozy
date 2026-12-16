@@ -22,6 +22,7 @@ import { SessionListGroupSelectionContext } from "../../contexts/session-list-gr
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
+import { buildRemoteSource } from "../../lib/computer-sessions-source-helpers";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import { sessionListGroupRowsLogic } from "../../lib/session-list-group-rows";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
@@ -30,7 +31,10 @@ import { primarySessionFixture } from "../../mocks/fixtures";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
 import type { SessionCatalogPageResponse, SessionsQuery } from "../../types";
-import { SessionListTogetherFlatBody } from "../session-list/session-list-computer-groups";
+import {
+  SessionListTogetherFlatBody,
+  SessionListTogetherProjectGroups,
+} from "../session-list/session-list-computer-groups";
 
 vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
@@ -1018,6 +1022,35 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
       rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
     ).toEqual(["s-local-plain"]);
 
+    // 200 -> 403 -> facets 403 via buildRemoteSource (#546): source model maps 403 facets
+    // to read:"denied" so flat list and remote footer render a denial notice without Retry.
+    const facetsRefetch = vi.fn();
+    const peerFacetsDenied = buildRemoteSource({
+      computer: makeComputerFixture({ id: "cmp_omarchy", name: "omarchy", status: "connected" }),
+      facetsQuery: {
+        status: "error",
+        isError: true,
+        error: new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" }),
+        data: undefined,
+        refetch: facetsRefetch,
+      } as unknown as Parameters<typeof buildRemoteSource>[0]["facetsQuery"],
+      wsQuery: undefined,
+      profilesQuery: undefined,
+      includeProfiles: false,
+      scope: { kind: "all" },
+      focusedRepoKey: null,
+      queryClient: client,
+    });
+    expect(peerFacetsDenied.read).toBe("denied");
+    expect(peerFacetsDenied.count).toBeNull();
+    expect(peerFacetsDenied.detail).toBe("Access denied");
+    rendered.rerender(makeTree([localSource, peerFacetsDenied]));
+    expect(screen.queryByTestId("session-sidebar-session-s-peer-plain")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-together-flat-denied")).toHaveTextContent(
+      /Access to sessions on omarchy was denied/i
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
     // 200 -> 403 -> offline: offline cache MUST NOT resurface peer row or selection; still NO Retry.
     rendered.rerender(makeTree([localSource, peerOffline]));
     expect(screen.queryByTestId("session-sidebar-session-s-peer-plain")).not.toBeInTheDocument();
@@ -1041,5 +1074,148 @@ describe("SessionListTogetherFlatBody (UT-009)", () => {
       rowsStore.getSnapshot().context.groups["together-flat"]?.sessions.map(s => s.id)
     ).toEqual(["s-peer-recovered", "s-local-plain"]);
     rendered.unmount();
+    client.clear();
+  });
+
+  it("distinguishes facets 403 denial (no Retry) from transport 503 failure (keeps Retry) across flat and grouped Together List (#546)", async () => {
+    const user = userEvent.setup();
+    const localSession = {
+      ...primarySessionFixture,
+      id: "s-local-546",
+      name: "Local 546",
+      created_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T10:00:00Z",
+    };
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue(makePage([localSession]));
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const rowsStore = sessionListGroupRowsLogic.createStore();
+    const selection: SessionRowSelection = {
+      selectedIds: new Set<string>(),
+      mode: false,
+      toggle: vi.fn(),
+      toggleRange: vi.fn(),
+      selectOnly: vi.fn(),
+    };
+    const localSource = makeComputerSource({
+      key: LOCAL_COMPUTER_ID,
+      name: "This computer",
+      read: "ok",
+    });
+    const deniedRefetch = vi.fn();
+    const deniedSource = buildRemoteSource({
+      computer: makeComputerFixture({ id: "cmp_denied", name: "omarchy", status: "connected" }),
+      facetsQuery: {
+        status: "error",
+        isError: true,
+        error: new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" }),
+        data: undefined,
+        refetch: deniedRefetch,
+      } as unknown as Parameters<typeof buildRemoteSource>[0]["facetsQuery"],
+      wsQuery: undefined,
+      profilesQuery: undefined,
+      includeProfiles: false,
+      scope: { kind: "all" },
+      focusedRepoKey: null,
+      queryClient: client,
+    });
+    const transportRefetch = vi.fn();
+    const transportFailedSource = buildRemoteSource({
+      computer: makeComputerFixture({ id: "cmp_503", name: "hetzner", status: "connected" }),
+      facetsQuery: {
+        status: "error",
+        isError: true,
+        error: new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" }),
+        data: undefined,
+        refetch: transportRefetch,
+      } as unknown as Parameters<typeof buildRemoteSource>[0]["facetsQuery"],
+      wsQuery: undefined,
+      profilesQuery: undefined,
+      includeProfiles: false,
+      scope: { kind: "all" },
+      focusedRepoKey: null,
+      queryClient: client,
+    });
+    expect(deniedSource.read).toBe("denied");
+    expect(transportFailedSource.read).toBe("failed");
+
+    // 1. Together flat list: denied source renders denial notice without Retry,
+    //    while transport failure renders ScopedComputerError with clickable Retry.
+    const flatRendered = render(
+      <QueryClientProvider client={client}>
+        <SessionListGroupSelectionContext value={{ rows: rowsStore, selection }}>
+          <SessionListTogetherFlatBody
+            collapsedThreads={EMPTY_SET}
+            emptyMessage="No matching sessions."
+            filtering={false}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            scope={{ kind: "all" }}
+            selection={selection}
+            sessionActions={sessionLifecycleActionsFixture()}
+            sources={[localSource, deniedSource, transportFailedSource]}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+            view={sessionListViewFixture({
+              sort: "created",
+              groupBy: "none",
+              allProjects: true,
+              groupFilters: { pinned: "exclude" },
+            })}
+          />
+        </SessionListGroupSelectionContext>
+      </QueryClientProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-session-s-local-546")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("session-sidebar-together-flat-denied")).toHaveTextContent(
+      /Access to sessions on omarchy was denied/i
+    );
+    const transportRow = screen.getByTestId("computer-load-error-cmp_503");
+    expect(transportRow).toHaveAttribute("role", "alert");
+    expect(transportRow).toHaveTextContent("Couldn't load sessions from hetzner");
+    const retryButtons = screen.getAllByRole("button", { name: "Retry" });
+    expect(retryButtons).toHaveLength(1);
+    await user.click(retryButtons[0]!);
+    expect(transportRefetch).toHaveBeenCalledTimes(1);
+    expect(deniedRefetch).not.toHaveBeenCalled();
+    flatRendered.unmount();
+
+    // 2. Together grouped list (Project): SessionListRemoteFooter renders ScopedComputerError
+    //    with denied=true (role="status", no Retry) for 403 and alert+Retry for 503.
+    const groupedRendered = render(
+      <QueryClientProvider client={client}>
+        <SessionListGroupSelectionContext value={{ rows: rowsStore, selection }}>
+          <SessionListTogetherProjectGroups
+            collapsedThreads={EMPTY_SET}
+            emptyMessage="No matching sessions."
+            filtering={false}
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            sessionActions={sessionLifecycleActionsFixture()}
+            sources={[localSource, deniedSource, transportFailedSource]}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+            view={sessionListViewFixture({
+              sort: "created",
+              groupBy: "project",
+              allProjects: true,
+              groupFilters: { pinned: "exclude" },
+            })}
+          />
+        </SessionListGroupSelectionContext>
+      </QueryClientProvider>
+    );
+    const deniedFooterRow = screen.getByTestId("computer-load-denied-cmp_denied");
+    expect(deniedFooterRow).toHaveAttribute("role", "status");
+    expect(deniedFooterRow).toHaveTextContent("Access to sessions on omarchy was denied.");
+    expect(deniedFooterRow.querySelector("button")).toBeNull();
+    const transportFooterRow = screen.getByTestId("computer-load-error-cmp_503");
+    expect(transportFooterRow).toHaveAttribute("role", "alert");
+    expect(transportFooterRow.querySelector("button")).toHaveTextContent("Retry");
+    groupedRendered.unmount();
+    client.clear();
   });
 });

@@ -29,6 +29,7 @@ import {
   matchRemoteWorkspaceIds,
 } from "./session-list-computer-filter";
 import { hasCachedRowsForComputer } from "./session-offline-catalog";
+import { isUnlabeledCatalogDenied } from "./session-unlabeled-catalog-denial";
 export {
   evictDeniedProfileSessionRows,
   guardDeniedProfileSessionRows,
@@ -263,13 +264,15 @@ export function buildRemoteSource(input: {
     wsQuery?.data !== undefined &&
     matchedWorkspaceIds !== null &&
     matchedWorkspaceIds.length === 0;
-  const denied = isRemoteSessionScopeDenied(computer, facetsQuery?.error);
+  const denied =
+    isRemoteSessionScopeDenied(computer, facetsQuery?.error) ||
+    Boolean(facetsQuery?.isError && isUnlabeledCatalogDenied(queryClient, computer.id));
   const facets =
     denied || scope === null || matchedWorkspaceIds?.length === 0 ? undefined : facetsQuery?.data;
   const hasCached =
     !denied && (facets !== undefined || hasCachedRowsForComputer(queryClient, computer.id));
   const read = denied
-    ? ("failed" as const)
+    ? ("denied" as const)
     : resolveRemoteSourceRead({
         computer,
         facetsQuery,

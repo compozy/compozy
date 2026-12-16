@@ -13,6 +13,7 @@ import { ownerDataScope } from "@/systems/workspace/lib/destination";
 
 import { sessionListShelfFilters, type SessionListShelf } from "./session-list-shelf";
 import { sessionListSubagentsParam } from "./session-list-preferences";
+import { isComputerLinkDeniedError } from "./session-unlabeled-catalog-denial";
 import type { SessionListFilters, SessionPayload } from "../types";
 
 /** Population filters shared across every computer's facets and list pages (`F5`, `R5`, `R6`). */
@@ -105,6 +106,8 @@ export function isRemoteSessionScopeDenied(
     return true;
   }
   return Boolean(
-    facetsError && typeof facetsError === "object" && Reflect.get(facetsError, "status") === 403
+    facetsError &&
+    typeof facetsError === "object" &&
+    (Reflect.get(facetsError, "status") === 403 || isComputerLinkDeniedError(facetsError))
   );
 }

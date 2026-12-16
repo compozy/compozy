@@ -340,9 +340,14 @@ export function useSessionListTogetherLabelSections({
   }
 
   for (const source of sources) {
-    if (source.read !== "failed") continue;
+    if (source.read !== "failed" && source.read !== "denied") continue;
     if (!failedComputers.some(item => item.id === source.key)) {
-      failedComputers.push({ id: source.key, name: source.name, retry: source.retry });
+      failedComputers.push({
+        id: source.key,
+        name: source.name,
+        retry: source.retry,
+        ...(source.read === "denied" ? { denied: true } : {}),
+      });
     }
   }
 

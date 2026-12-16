@@ -129,7 +129,7 @@ function BandBody({
   const { source } = band;
   const testIdPrefix = `sessions-board-band-${source.key}`;
 
-  if (source.read === "connecting" || source.read === "failed") {
+  if (source.read === "connecting" || source.read === "failed" || source.read === "denied") {
     return (
       <div className="min-w-0 ps-4 @xs/band:ps-8">
         {source.read === "connecting" ? (
@@ -143,6 +143,7 @@ function BandBody({
             className="w-fit max-w-full"
             computerId={source.key}
             computerName={source.name}
+            denied={source.read === "denied"}
             onRetry={source.retry}
           />
         )}
@@ -268,7 +269,7 @@ export function SessionsBoardComputerBandView({
           <bdi
             className={cn(
               "min-w-0 text-eyebrow wrap-anywhere",
-              source.read === "incompatible"
+              source.read === "incompatible" || source.read === "denied"
                 ? "text-warning"
                 : source.read === "offline" || source.read === "offline_empty"
                   ? "text-faint"

@@ -154,6 +154,21 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
     fireEvent.click(retry);
     expect(failed.retry).toHaveBeenCalledTimes(1);
 
+    const denied = makeSource({
+      key: "cmp_denied",
+      name: "locked-box",
+      read: "denied",
+      detail: "Access denied",
+      count: null,
+      canOperate: false,
+      canCreate: false,
+    });
+    renderSection(denied);
+    const deniedRow = screen.getByTestId("computer-load-denied-cmp_denied");
+    expect(deniedRow).toHaveAttribute("role", "status");
+    expect(deniedRow).toHaveTextContent("Access to sessions on locked-box was denied.");
+    expect(deniedRow.querySelector("button")).toBeNull();
+
     const needsPro = makeSource({
       key: "cmp_pro",
       name: "mini-build",

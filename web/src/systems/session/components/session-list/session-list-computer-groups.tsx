@@ -44,7 +44,11 @@ function TogetherGroupList({
   const sourcesById = new Map(sources.map(source => [source.key, source]));
   const connecting = sources.filter(source => source.read === "connecting");
   const failed = sources.flatMap(source =>
-    source.read === "failed" ? [{ id: source.key, name: source.name, retry: source.retry }] : []
+    source.read === "denied"
+      ? [{ id: source.key, name: source.name, retry: source.retry, denied: true }]
+      : source.read === "failed"
+        ? [{ id: source.key, name: source.name, retry: source.retry }]
+        : []
   );
 
   return (

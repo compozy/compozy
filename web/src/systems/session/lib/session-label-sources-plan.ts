@@ -63,6 +63,8 @@ function resolveRemoteReadState(source: ComputerSessionsSource): LabelCatalogPla
       return "loading";
     case "failed":
       return "error";
+    case "denied":
+      return "forbidden";
     case "incompatible":
     case "needs_pro":
       return "unsupported";

@@ -5851,13 +5851,82 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     );
     const deniedRow = screen.getByTestId("computer-load-denied-cmp_peer_totals");
     expect(deniedRow).toHaveAttribute("role", "status");
-    expect(deniedRow).toHaveTextContent("Access denied for Peer");
+    expect(deniedRow).toHaveTextContent("Access to sessions on Peer was denied.");
     expect(deniedRow.querySelector("button")).toBeNull();
     const transientRow = screen.getByTestId("computer-load-error-cmp_peer_transient");
     expect(transientRow).toHaveAttribute("role", "alert");
     expect(transientRow).toHaveTextContent("Couldn't load sessions from Transient");
     expect(transientRow.querySelector("button")).toHaveTextContent("Retry");
     strip.unmount();
+
+    // 5b. #546 facets 403 via buildRemoteSource yields read:"denied" -> no Retry even without
+    //     /api/sessions deniedSpecs, while transport 503 facets stays read:"failed" with Retry.
+    const freshQc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const facetsDeniedPeer = buildRemoteSource({
+      computer: makeComputerFixture({
+        id: "cmp_peer_403",
+        name: "Locked Peer",
+        status: "connected",
+      }),
+      facetsQuery: {
+        status: "error",
+        isError: true,
+        error: new SessionApiError("forbidden", 403, "remote_scope_denied"),
+        data: undefined,
+        refetch: vi.fn(),
+      } as unknown as Parameters<typeof buildRemoteSource>[0]["facetsQuery"],
+      wsQuery: undefined,
+      profilesQuery: undefined,
+      includeProfiles: false,
+      scope: { kind: "all" },
+      focusedRepoKey: null,
+      queryClient: freshQc,
+    });
+    const facets503Peer = buildRemoteSource({
+      computer: makeComputerFixture({
+        id: "cmp_peer_503",
+        name: "Flaky Peer",
+        status: "connected",
+      }),
+      facetsQuery: {
+        status: "error",
+        isError: true,
+        error: new SessionApiError("unavailable", 503, "unavailable"),
+        data: undefined,
+        refetch: vi.fn(),
+      } as unknown as Parameters<typeof buildRemoteSource>[0]["facetsQuery"],
+      wsQuery: undefined,
+      profilesQuery: undefined,
+      includeProfiles: false,
+      scope: { kind: "all" },
+      focusedRepoKey: null,
+      queryClient: freshQc,
+    });
+    expect(facetsDeniedPeer.read).toBe("denied");
+    expect(facets503Peer.read).toBe("failed");
+    const facetsBoardFailures = resolveTogetherBoardFailures({
+      together: true,
+      sources: [localSrc, facetsDeniedPeer, facets503Peer],
+      deniedSpecSets: [],
+    });
+    expect(facetsBoardFailures.map(f => ({ id: f.id, denied: Boolean(f.denied) }))).toEqual([
+      { id: "cmp_peer_403", denied: true },
+      { id: "cmp_peer_503", denied: false },
+    ]);
+    const facetsStrip = render(
+      <UIProvider>
+        <ScopedComputerBoardFailureStrip failures={facetsBoardFailures} />
+      </UIProvider>
+    );
+    const facetsDeniedRow = screen.getByTestId("computer-load-denied-cmp_peer_403");
+    expect(facetsDeniedRow).toHaveAttribute("role", "status");
+    expect(facetsDeniedRow).toHaveTextContent("Access to sessions on Locked Peer was denied.");
+    expect(facetsDeniedRow.querySelector("button")).toBeNull();
+    const facets503Row = screen.getByTestId("computer-load-error-cmp_peer_503");
+    expect(facets503Row).toHaveAttribute("role", "alert");
+    expect(facets503Row.querySelector("button")).toHaveTextContent("Retry");
+    facetsStrip.unmount();
+    freshQc.clear();
 
     // 6. Authorized 200 restores full totals (Working = 15, Later = 7) and clears deniedSpecs.
     peerMode = "ok";
