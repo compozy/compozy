@@ -309,7 +309,10 @@ export function useSessionListTogetherFlatPages({
           previousBySource: extraCursors,
         })
       : {
-          failed: {} as Record<string, TogetherLabelSpecFailure>,
+          failed:
+            hasLabelConstraints && scope !== null && view.shelf !== "pinned"
+              ? previousFailed
+              : ({} as Record<string, TogetherLabelSpecFailure>),
           bySource: extraCursors,
           changed: false,
         };
@@ -326,7 +329,7 @@ export function useSessionListTogetherFlatPages({
   // recoveries (where TanStack Query structural sharing keeps `query.data` referentially equal)
   // still trigger a re-render and clear the failed/denied gate for the current view.
   const failedHeads: Array<{ specKey: string; hash: string; filters: SessionListFilters }> = [];
-  if (queryClient && hasLabelConstraints && enabled) {
+  if (queryClient && hasLabelConstraints) {
     for (let index = 0; index < slots.length; index++) {
       const slot = slots[index]!;
       if (slot.cursor === undefined && slot.specKey in activeFailed) {
@@ -359,14 +362,14 @@ export function useSessionListTogetherFlatPages({
     }
   );
   useEffect(() => {
-    if (!queryClient || !hasLabelConstraints || !enabled) return;
+    if (!queryClient || !hasLabelConstraints) return;
     return queryClient.getQueryCache().subscribe(event => {
       if (event.type !== "updated" || event.action.type !== "success" || event.action.manual) {
         return;
       }
       onHeadQueryCacheSuccess(event.query.queryHash, event.query.queryKey);
     });
-  }, [queryClient, hasLabelConstraints, enabled]);
+  }, [queryClient, hasLabelConstraints]);
 
   const {
     entries,

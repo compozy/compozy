@@ -177,7 +177,18 @@ export function buildTogetherFlatAvailability<
     onRetrySpec,
   } = options;
   if (!enabled) {
-    return { failed: [], denied: [], unavailableSpecKeys: new Set<string>() };
+    if (!hasLabelConstraints || scope === null) {
+      return { failed: [], denied: [], unavailableSpecKeys: new Set<string>() };
+    }
+    // Preserve recorded per-spec unavailability while a section is folded so collapsing
+    // never counts a failed or denied profile again before an authoritative page-1 recovery.
+    const unavailable = new Set<string>();
+    for (const spec of querySpecs) {
+      if (spec.source.read === "ok" && !spec.emptyRemoteMatch && spec.specKey in failedSpecs) {
+        unavailable.add(spec.specKey);
+      }
+    }
+    return { failed: [], denied: [], unavailableSpecKeys: unavailable };
   }
 
   if (!hasLabelConstraints) {

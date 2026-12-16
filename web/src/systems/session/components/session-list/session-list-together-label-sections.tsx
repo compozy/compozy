@@ -27,6 +27,7 @@ import { threadVisibleOrder } from "../../lib/session-list-threads";
 import { buildTogetherComputerMap } from "../../lib/session-list-together";
 import {
   formatTogetherBucketAriaLabel,
+  togetherBucketEffectiveTotal,
   type TogetherLabelSectionBucket,
 } from "../../lib/session-list-together-label-sections";
 import { sessionComputerOf } from "../../lib/session-row-ref";
@@ -69,123 +70,7 @@ function togetherBadgeResolver(answeredSources: readonly ComputerSessionsSource[
   };
 }
 
-function SessionListTogetherLabelSectionBody({
-  bucket,
-  sectionIndex,
-  failedSpecKeys,
-  sources,
-  scope,
-  view,
-  selection,
-  collapsedThreads,
-  subagentThreads,
-  currentSessionId,
-  onThreadBranchChange,
-  onSelectSession,
-  sessionActions,
-  testIdPrefix,
-}: SessionListTogetherLabelSectionsBodyProps & {
-  bucket: TogetherLabelSectionBucket;
-  sectionIndex: number;
-  failedSpecKeys: ReadonlySet<string>;
-}) {
-  const sectionView =
-    failedSpecKeys.size > 0 && view.labelSources
-      ? {
-          ...view,
-          labelSources: {
-            ...view.labelSources,
-            sources: view.labelSources.sources.filter(
-              item => !failedSpecKeys.has(sourceCatalogKey(item.computerId, item.profileId))
-            ),
-          },
-        }
-      : view;
-  const {
-    answeredSources,
-    entries,
-    rows: merged,
-    initialLoading,
-    loadingMore,
-    nextToLoad,
-    handleLoadMore,
-    failed,
-  } = useSessionListTogetherFlatPages({
-    sources,
-    scope,
-    view: sectionView,
-    labelBucket: {
-      key: bucket.key,
-      isMissing: bucket.isMissing,
-      labelIdBySource: bucket.labelIdBySource,
-    },
-    enabled: true,
-  });
-
-  const mergedSessions = merged.map(row => row.session);
-  const writable = new Set(sources.flatMap(source => (source.canOperate ? [source.key] : [])));
-  const selectable = merged.flatMap(row => (writable.has(row.computerId) ? [row.session] : []));
-  const contextInput = { search: view.search ?? "", shelf: view.shelf, filtering: view.filtering };
-  const { threads: selectionThreads } = useSessionListContextThreads(selectable, contextInput);
-  const { threads } = useSessionListContextThreads(mergedSessions, contextInput);
-  const groupSelection = use(SessionListGroupSelectionContext);
-  usePublishSessionListGroupRows(groupSelection?.rows, `together-label:${bucket.key}`, {
-    rank: sessionListGroupRank([sectionIndex]),
-    sessions: selectable,
-    visibleOrder: threadVisibleOrder(selectionThreads, collapsedThreads),
-    pair: null,
-  });
-
-  const computerMap = buildTogetherComputerMap(entries);
-  const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources) : undefined;
-  const sectionFooterPrefix = `${testIdPrefix}-label-section-${bucket.sectionTestId}`;
-
-  if (initialLoading && merged.length === 0) {
-    return <SessionListSkeleton showLocation={Boolean(badgeOf)} />;
-  }
-
-  if (merged.length === 0 && failed.length > 0) {
-    return (
-      <GroupLoadFailure
-        retryTestId={`${sectionFooterPrefix}-retry`}
-        onRetry={() => {
-          for (const item of failed) item.retry();
-        }}
-      />
-    );
-  }
-
-  return (
-    <>
-      <SessionListComputerContext value={computerMap}>
-        <SessionListBadgeContext value={badgeOf}>
-          <SessionListThreadList
-            collapsedThreads={collapsedThreads}
-            currentSessionId={currentSessionId}
-            emptyMessage={null}
-            onSelectSession={onSelectSession}
-            onThreadBranchChange={onThreadBranchChange}
-            ownerOf={view.aggregate ? view.ownerOf : undefined}
-            selection={selection}
-            sessionActions={sessionActions}
-            subagentThreads={subagentThreads}
-            testIdPrefix={testIdPrefix}
-            threads={threads}
-          />
-        </SessionListBadgeContext>
-      </SessionListComputerContext>
-      <SessionListRemoteFooter
-        failedComputers={failed}
-        hasMore={nextToLoad !== null}
-        loadingComputers={[]}
-        loadingMore={loadingMore}
-        loadMoreLabel={nextToLoad ? `Load more from ${nextToLoad.computerName}` : undefined}
-        onLoadMore={handleLoadMore}
-        testIdPrefix={sectionFooterPrefix}
-      />
-    </>
-  );
-}
+const EMPTY_SESSIONS: SessionPayload[] = [];
 
 function SessionListTogetherLabelSection({
   bucket,
@@ -202,10 +87,147 @@ function SessionListTogetherLabelSection({
   failedSpecKeys: ReadonlySet<string>;
   props: SessionListTogetherLabelSectionsBodyProps;
 }) {
-  const { view, testIdPrefix, sources } = props;
+  const {
+    sources,
+    scope,
+    view,
+    selection,
+    collapsedThreads,
+    subagentThreads,
+    currentSessionId,
+    onThreadBranchChange,
+    onSelectSession,
+    sessionActions,
+    testIdPrefix,
+  } = props;
   const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
   const collapsed = view.labelView?.folds[foldKey] === true;
-  const ariaLabel = formatTogetherBucketAriaLabel(bucket, facet, sources.length > 1);
+
+  const sectionView =
+    failedSpecKeys.size > 0 && view.labelSources
+      ? {
+          ...view,
+          labelSources: {
+            ...view.labelSources,
+            sources: view.labelSources.sources.filter(
+              item => !failedSpecKeys.has(sourceCatalogKey(item.computerId, item.profileId))
+            ),
+          },
+        }
+      : view;
+
+  const {
+    answeredSources,
+    entries,
+    rows: merged,
+    initialLoading,
+    loadingMore,
+    nextToLoad,
+    handleLoadMore,
+    failed,
+    denied,
+    unavailableSpecKeys,
+  } = useSessionListTogetherFlatPages({
+    sources,
+    scope,
+    view: sectionView,
+    labelBucket: {
+      key: bucket.key,
+      isMissing: bucket.isMissing,
+      labelIdBySource: bucket.labelIdBySource,
+    },
+    enabled: !collapsed,
+  });
+
+  const effectiveTotal = togetherBucketEffectiveTotal(bucket, unavailableSpecKeys);
+  const ariaLabel = formatTogetherBucketAriaLabel(
+    bucket,
+    facet,
+    sources.length > 1,
+    effectiveTotal
+  );
+
+  const mergedSessions = collapsed ? EMPTY_SESSIONS : merged.map(row => row.session);
+  const writable = new Set(sources.flatMap(source => (source.canOperate ? [source.key] : [])));
+  const selectable = collapsed
+    ? EMPTY_SESSIONS
+    : merged.flatMap(row => (writable.has(row.computerId) ? [row.session] : []));
+  const contextInput = { search: view.search ?? "", shelf: view.shelf, filtering: view.filtering };
+  const { threads: selectionThreads } = useSessionListContextThreads(selectable, contextInput);
+  const { threads } = useSessionListContextThreads(mergedSessions, contextInput);
+  const groupSelection = use(SessionListGroupSelectionContext);
+  usePublishSessionListGroupRows(groupSelection?.rows, `together-label:${bucket.key}`, {
+    rank: sessionListGroupRank([sectionIndex]),
+    sessions: selectable,
+    visibleOrder: collapsed ? [] : threadVisibleOrder(selectionThreads, collapsedThreads),
+    pair: null,
+  });
+
+  const computerMap = buildTogetherComputerMap(entries);
+  const badgeOf = view.allProjects ? togetherBadgeResolver(answeredSources) : undefined;
+  const sectionFooterPrefix = `${testIdPrefix}-label-section-${bucket.sectionTestId}`;
+  const uncountedNames = [...failed.map(item => item.name), ...denied.map(item => item.name)];
+
+  const renderBody = () => {
+    if (initialLoading && merged.length === 0) {
+      return <SessionListSkeleton showLocation={Boolean(badgeOf)} />;
+    }
+    if (merged.length === 0 && failed.length > 0 && denied.length === 0) {
+      return (
+        <GroupLoadFailure
+          retryTestId={`${sectionFooterPrefix}-retry`}
+          onRetry={() => {
+            for (const item of failed) item.retry();
+          }}
+        />
+      );
+    }
+    return (
+      <>
+        <SessionListComputerContext value={computerMap}>
+          <SessionListBadgeContext value={badgeOf}>
+            <SessionListThreadList
+              collapsedThreads={collapsedThreads}
+              currentSessionId={currentSessionId}
+              emptyMessage={null}
+              onSelectSession={onSelectSession}
+              onThreadBranchChange={onThreadBranchChange}
+              ownerOf={view.aggregate ? view.ownerOf : undefined}
+              selection={selection}
+              sessionActions={sessionActions}
+              subagentThreads={subagentThreads}
+              testIdPrefix={testIdPrefix}
+              threads={threads}
+            />
+          </SessionListBadgeContext>
+        </SessionListComputerContext>
+        {denied.map(item => (
+          <SessionListComputerNote
+            key={`denied:${item.specKey}`}
+            icon={Ban}
+            testId={`${sectionFooterPrefix}-denied`}
+            tone="warning"
+          >
+            Access to sessions on {item.name} was denied. Its rows are hidden from this section.
+          </SessionListComputerNote>
+        ))}
+        {uncountedNames.length > 0 && effectiveTotal > 0 ? (
+          <SessionListComputerNote icon={TriangleAlert} testId={`${sectionFooterPrefix}-uncounted`}>
+            Partial counts · Not counted: {uncountedNames.join(", ")}
+          </SessionListComputerNote>
+        ) : null}
+        <SessionListRemoteFooter
+          failedComputers={failed}
+          hasMore={nextToLoad !== null}
+          loadingComputers={[]}
+          loadingMore={loadingMore}
+          loadMoreLabel={nextToLoad ? `Load more from ${nextToLoad.computerName}` : undefined}
+          onLoadMore={handleLoadMore}
+          testIdPrefix={sectionFooterPrefix}
+        />
+      </>
+    );
+  };
 
   return (
     <section
@@ -239,20 +261,11 @@ function SessionListTogetherLabelSection({
           className="ml-auto shrink-0 tabular-nums text-subtle"
           data-testid={`${testIdPrefix}-label-section-count-${bucket.sectionTestId}`}
         >
-          {bucket.total}
+          {effectiveTotal}
         </span>
       </button>
 
-      {!collapsed ? (
-        <div className="flex flex-col gap-0.5 pl-1">
-          <SessionListTogetherLabelSectionBody
-            {...props}
-            bucket={bucket}
-            failedSpecKeys={failedSpecKeys}
-            sectionIndex={sectionIndex}
-          />
-        </div>
-      ) : null}
+      {!collapsed ? <div className="flex flex-col gap-0.5 pl-1">{renderBody()}</div> : null}
     </section>
   );
 }

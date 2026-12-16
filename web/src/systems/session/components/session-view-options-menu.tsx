@@ -199,7 +199,8 @@ export function SessionViewOptionsMenu({
   const showGroupBySection =
     !hasLabelColumns &&
     (groupByOptions.length > 1 ||
-      (labelOptions?.onGroupByGroupChange !== undefined && singleLabelGroups.length > 0));
+      (labelOptions?.onGroupByGroupChange !== undefined &&
+        (singleLabelGroups.length > 0 || hasLabelGroupBy)));
   const marked =
     groupBy !== defaultGroupBy ||
     showsChildren ||
