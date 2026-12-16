@@ -36,7 +36,7 @@ import {
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
-import type { SessionCatalogPageResponse, SessionListFilters } from "../../types";
+import type { SessionCatalogPageResponse, SessionListFilters, SessionsQuery } from "../../types";
 import { SessionListMultiComputerBody } from "../session-list/session-list-body";
 
 vi.mock("../../adapters/session-catalog-api", () => ({
@@ -201,6 +201,24 @@ const OMARCHY_CATALOG: SessionLabelSourceCatalog = {
   ],
 };
 
+function localBuckets(counts: { urgent?: number; high?: number; normal?: number; none?: number }) {
+  return [
+    { label_id: "ll-urgent", total: counts.urgent ?? 0 },
+    { label_id: "ll-high", total: counts.high ?? 0 },
+    { label_id: "ll-normal", total: counts.normal ?? 0 },
+    { label_id: null, total: counts.none ?? 0 },
+  ];
+}
+
+function omarchyBuckets(counts: { high?: number; urgent?: number; low?: number; none?: number }) {
+  return [
+    { label_id: "ol-high", total: counts.high ?? 0 },
+    { label_id: "ol-urgent", total: counts.urgent ?? 0 },
+    { label_id: "ol-low", total: counts.low ?? 0 },
+    { label_id: null, total: counts.none ?? 0 },
+  ];
+}
+
 function makePage(
   sessions: SessionCatalogPageResponse["sessions"],
   overrides: Partial<SessionCatalogPageResponse> = {}
@@ -357,12 +375,12 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
       if (cid === LOCAL_COMPUTER_ID) {
         return makePage([localUrgent], {
           label_catalog_revision: "c3",
-          label_buckets: [{ label_id: "ll-urgent", total: 2 }],
+          label_buckets: localBuckets({ urgent: 2, normal: 1, none: 1 }),
         });
       }
       return makePage([remoteUrgent], {
         label_catalog_revision: "c7",
-        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+        label_buckets: omarchyBuckets({ urgent: 1, low: 2, none: 1 }),
       });
     });
 
@@ -475,10 +493,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         }
         return makePage([makeSession("s-u1", "Local Urgent")], {
           label_catalog_revision: "c3",
-          label_buckets: [
-            { label_id: "ll-urgent", total: 1 },
-            { label_id: null, total: 1 },
-          ],
+          label_buckets: localBuckets({ urgent: 1, none: 1 }),
           page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
         });
       }
@@ -519,10 +534,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     vi.mocked(fetchSessionCatalogPage).mockResolvedValue(
       makePage([], {
         label_catalog_revision: "c3",
-        label_buckets: [
-          { label_id: "ll-urgent", total: 1 },
-          { label_id: "ll-normal", total: 1 },
-        ],
+        label_buckets: localBuckets({ urgent: 1, normal: 1 }),
         page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
       })
     );
@@ -669,20 +681,14 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         if (cid === LOCAL_COMPUTER_ID) {
           return makePage([localUrgent1], {
             label_catalog_revision: "c3",
-            label_buckets: [
-              { label_id: "ll-urgent", total: 2 },
-              { label_id: null, total: 1 },
-            ],
+            label_buckets: localBuckets({ urgent: 2, none: 1 }),
             page: { has_more: true, limit: 1, total: 3, working: 0, needs_you: 0 },
           });
         }
         if (cid === "cmp_omarchy") {
           return makePage([remoteUrgent1], {
             label_catalog_revision: "c7",
-            label_buckets: [
-              { label_id: "ol-urgent", total: 1 },
-              { label_id: null, total: 0 },
-            ],
+            label_buckets: omarchyBuckets({ urgent: 1 }),
             page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
           });
         }
@@ -698,7 +704,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         if (!req.cursor) {
           return makePage([localUrgent1], {
             label_catalog_revision: "c3",
-            label_buckets: [{ label_id: "ll-urgent", total: 2 }],
+            label_buckets: localBuckets({ urgent: 2, none: 1 }),
             page: {
               has_more: true,
               next_cursor: "cur-lu-2",
@@ -711,21 +717,21 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         }
         return makePage([localUrgent2], {
           label_catalog_revision: "c3",
-          label_buckets: [{ label_id: "ll-urgent", total: 2 }],
+          label_buckets: localBuckets({ urgent: 2, none: 1 }),
           page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
         });
       }
       if (cid === "cmp_omarchy" && req.label_bucket === "ol-urgent") {
         return makePage([remoteUrgent1], {
           label_catalog_revision: "c7",
-          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+          label_buckets: omarchyBuckets({ urgent: 1 }),
           page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
         });
       }
       if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "none") {
         return makePage([localNone1], {
           label_catalog_revision: "c3",
-          label_buckets: [{ label_id: null, total: 1 }],
+          label_buckets: localBuckets({ urgent: 2, none: 1 }),
           page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
         });
       }
@@ -893,14 +899,17 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         if (cid === LOCAL_COMPUTER_ID) {
           return makePage([localUrgent], {
             label_catalog_revision: "c3",
-            label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+            label_buckets: localBuckets({ urgent: 1 }),
             page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
           });
         }
         if (cid === "cmp_devbox") {
           return makePage([devboxUrgent], {
             label_catalog_revision: "c5",
-            label_buckets: [{ label_id: "db-urgent", total: 1 }],
+            label_buckets: [
+              { label_id: "db-urgent", total: 1 },
+              { label_id: null, total: 0 },
+            ],
             page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
           });
         }
@@ -921,7 +930,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         }
         return makePage([omarchyDefaultUrgent], {
           label_catalog_revision: "c7",
-          label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+          label_buckets: omarchyBuckets({ urgent: 2 }),
           page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
         });
       }
@@ -932,13 +941,16 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
       if (cid === LOCAL_COMPUTER_ID) {
         return makePage([localUrgent], {
           label_catalog_revision: "c3",
-          label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+          label_buckets: localBuckets({ urgent: 1 }),
         });
       }
       if (cid === "cmp_devbox") {
         return makePage([devboxUrgent], {
           label_catalog_revision: "c5",
-          label_buckets: [{ label_id: "db-urgent", total: 1 }],
+          label_buckets: [
+            { label_id: "db-urgent", total: 1 },
+            { label_id: null, total: 0 },
+          ],
         });
       }
       if (req.profile === "work") {
@@ -946,7 +958,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
       }
       return makePage([omarchyDefaultUrgent], {
         label_catalog_revision: "c7",
-        label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+        label_buckets: omarchyBuckets({ urgent: 2 }),
       });
     });
 
@@ -1077,10 +1089,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     vi.mocked(fetchSessionCatalogPage).mockResolvedValue(
       makePage([], {
         label_catalog_revision: "c3",
-        label_buckets: [
-          { label_id: "ll-urgent", total: 1 },
-          { label_id: null, total: 0 },
-        ],
+        label_buckets: localBuckets({ urgent: 1 }),
         page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
       })
     );
@@ -1327,13 +1336,13 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
       if (req.limit === 1 && !req.label_bucket) {
         return makePage([omarchyUrgent], {
           label_catalog_revision: "c7",
-          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+          label_buckets: omarchyBuckets({ urgent: 1 }),
           page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
         });
       }
       return makePage([omarchyUrgent], {
         label_catalog_revision: "c7",
-        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+        label_buckets: omarchyBuckets({ urgent: 1 }),
       });
     });
 
@@ -1404,5 +1413,331 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
     expect(screen.queryByText(/No matching sessions/i)).not.toBeInTheDocument();
+  });
+
+  it("Should drop unavailable profile rows and header/aria totals on Urgent page-2 503 after head success, preserve High and lazy Normal, and recover from page 1 on Retry", async () => {
+    const user = userEvent.setup();
+    const localUrgent1 = {
+      ...makeSession("s-lu-1", "Local Urgent 1"),
+      created_at: "2026-04-17T15:10:00Z",
+      updated_at: "2026-04-17T15:10:00Z",
+    };
+    const localUrgent2 = {
+      ...makeSession("s-lu-2", "Local Urgent 2"),
+      created_at: "2026-04-17T15:09:00Z",
+      updated_at: "2026-04-17T15:09:00Z",
+    };
+    const omarchyUrgent1 = {
+      ...makeSession("s-ou-1", "Omarchy Urgent 1"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-04-17T15:11:00Z",
+      updated_at: "2026-04-17T15:11:00Z",
+    };
+    const omarchyUrgent2 = {
+      ...makeSession("s-ou-2", "Omarchy Urgent 2"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-04-17T15:08:00Z",
+      updated_at: "2026-04-17T15:08:00Z",
+    };
+    const localHigh1 = {
+      ...makeSession("s-lh-1", "Local High 1"),
+      created_at: "2026-04-17T15:07:00Z",
+      updated_at: "2026-04-17T15:07:00Z",
+    };
+    const omarchyHigh1 = {
+      ...makeSession("s-oh-1", "Omarchy High 1"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-04-17T15:06:00Z",
+      updated_at: "2026-04-17T15:06:00Z",
+    };
+
+    let omarchyPage2Mode: "ok" | "error" = "error";
+    const bucketRequests: Array<{ computerId: string; filters: SessionsQuery }> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionsQuery;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+
+      if (req.limit === 1 && !req.label_bucket && req.skip_total === false) {
+        if (cid === LOCAL_COMPUTER_ID) {
+          return makePage([localUrgent1], {
+            label_catalog_revision: "c3",
+            label_buckets: localBuckets({ urgent: 2, high: 1, normal: 1 }),
+            page: { has_more: true, limit: 1, total: 4, working: 0, needs_you: 0 },
+          });
+        }
+        return makePage([omarchyUrgent1], {
+          label_catalog_revision: "c7",
+          label_buckets: omarchyBuckets({ urgent: 2, high: 1 }),
+          page: { has_more: true, limit: 1, total: 3, working: 0, needs_you: 0 },
+        });
+      }
+
+      bucketRequests.push({ computerId: cid, filters: req });
+
+      if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "ll-urgent") {
+        return makePage([localUrgent1, localUrgent2], {
+          label_catalog_revision: "c3",
+          label_buckets: localBuckets({ urgent: 2, high: 1, normal: 1 }),
+        });
+      }
+      if (cid === "cmp_omarchy" && req.label_bucket === "ol-urgent") {
+        if (!req.cursor) {
+          return makePage([omarchyUrgent1], {
+            label_catalog_revision: "c7",
+            label_buckets: omarchyBuckets({ urgent: 2, high: 1 }),
+            page: {
+              has_more: true,
+              next_cursor: "cur-ou-2",
+              limit: 1,
+              total: 2,
+              working: 0,
+              needs_you: 0,
+            },
+          });
+        }
+        if (omarchyPage2Mode === "error") {
+          throw new Error("503 transient page-2 outage");
+        }
+        return makePage([omarchyUrgent2], {
+          label_catalog_revision: "c7",
+          label_buckets: omarchyBuckets({ urgent: 2, high: 1 }),
+        });
+      }
+      if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "ll-high") {
+        return makePage([localHigh1], {
+          label_catalog_revision: "c3",
+          label_buckets: localBuckets({ urgent: 2, high: 1, normal: 1 }),
+        });
+      }
+      if (cid === "cmp_omarchy" && req.label_bucket === "ol-high") {
+        return makePage([omarchyHigh1], {
+          label_catalog_revision: "c7",
+          label_buckets: omarchyBuckets({ urgent: 2, high: 1 }),
+        });
+      }
+      return makePage([]);
+    });
+
+    const normalFoldKey = sessionLabelFoldKey(
+      "list",
+      GROUP_REF,
+      `${LOCAL_COMPUTER_ID}:default:ll-normal`
+    );
+    renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+      folds: { [normalFoldKey]: true },
+    });
+
+    // Before failure: both Urgent (4) and High (2) show full totals & accessible names; Normal stays lazy.
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    const highSection = await screen.findByTestId("session-sidebar-label-section-ll-high");
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "4"
+      );
+      expect(within(urgentSection).getByRole("button", { name: "Urgent, 4" })).toBeInTheDocument();
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-ou-1")
+      ).toBeInTheDocument();
+      expect(within(highSection).getByRole("button", { name: "High, 2" })).toBeInTheDocument();
+      expect(within(highSection).getByTestId("session-sidebar-session-s-oh-1")).toBeInTheDocument();
+    });
+    expect(bucketRequests.some(r => r.filters.label_bucket === "ll-normal")).toBe(false);
+
+    // Trigger page 2 on Urgent where omarchy returns 503:
+    // Urgent drops omarchy's count (4 -> 2), updates aria-label, removes stale s-ou-1, keeps local rows & High.
+    await user.click(
+      within(urgentSection).getByTestId("session-sidebar-label-section-ll-urgent-remote-load-more")
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "2"
+      );
+      expect(within(urgentSection).getByRole("button", { name: "Urgent, 2" })).toBeInTheDocument();
+      expect(
+        within(urgentSection).queryByTestId("session-sidebar-session-s-ou-1")
+      ).not.toBeInTheDocument();
+    });
+    expect(within(urgentSection).getByTestId("session-sidebar-session-s-lu-1")).toBeInTheDocument();
+    expect(within(urgentSection).getByTestId("session-sidebar-session-s-lu-2")).toBeInTheDocument();
+    expect(
+      within(urgentSection).getByTestId("session-sidebar-label-section-ll-urgent-uncounted")
+    ).toHaveTextContent(/Partial counts · Not counted: omarchy/i);
+    expect(screen.getByTestId("session-sidebar-label-section-count-ll-high")).toHaveTextContent(
+      "2"
+    );
+    expect(within(highSection).getByRole("button", { name: "High, 2" })).toBeInTheDocument();
+    expect(within(highSection).getByTestId("session-sidebar-session-s-oh-1")).toBeInTheDocument();
+
+    // Retry rebuilds omarchy from page 1 (cursor undefined, no failed cursor replay) and restores total=4.
+    const countBeforeRetry = bucketRequests.length;
+    omarchyPage2Mode = "ok";
+    await user.click(within(urgentSection).getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "4"
+      );
+      expect(within(urgentSection).getByRole("button", { name: "Urgent, 4" })).toBeInTheDocument();
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-ou-1")
+      ).toBeInTheDocument();
+    });
+    const retryCalls = bucketRequests
+      .slice(countBeforeRetry)
+      .filter(r => r.computerId === "cmp_omarchy" && r.filters.label_bucket === "ol-urgent");
+    expect(retryCalls.length).toBeGreaterThanOrEqual(1);
+    expect(retryCalls.every(r => !r.filters.cursor)).toBe(true);
+    expect(
+      within(urgentSection).queryByTestId("session-sidebar-label-section-ll-urgent-uncounted")
+    ).not.toBeInTheDocument();
+    expect(bucketRequests.some(r => r.filters.label_bucket === "ll-normal")).toBe(false);
+  });
+
+  it("Should drop denied profile rows and header/aria totals on Urgent 403 after success, render denial without Retry, and preserve High and lazy Normal", async () => {
+    const user = userEvent.setup();
+    const localUrgent1 = {
+      ...makeSession("s-lu-1", "Local Urgent 1"),
+      created_at: "2026-04-17T15:10:00Z",
+      updated_at: "2026-04-17T15:10:00Z",
+    };
+    const localUrgent2 = {
+      ...makeSession("s-lu-2", "Local Urgent 2"),
+      created_at: "2026-04-17T15:09:00Z",
+      updated_at: "2026-04-17T15:09:00Z",
+    };
+    const omarchyUrgent1 = {
+      ...makeSession("s-ou-1", "Omarchy Urgent 1"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      created_at: "2026-04-17T15:11:00Z",
+      updated_at: "2026-04-17T15:11:00Z",
+    };
+    const localHigh1 = makeSession("s-lh-1", "Local High 1");
+    const omarchyHigh1 = {
+      ...makeSession("s-oh-1", "Omarchy High 1"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+    };
+
+    const bucketRequests: Array<{ computerId: string; filters: SessionsQuery }> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionsQuery;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+
+      if (req.limit === 1 && !req.label_bucket && req.skip_total === false) {
+        if (cid === LOCAL_COMPUTER_ID) {
+          return makePage([localUrgent1], {
+            label_catalog_revision: "c3",
+            label_buckets: localBuckets({ urgent: 2, high: 1, normal: 1 }),
+            page: { has_more: true, limit: 1, total: 4, working: 0, needs_you: 0 },
+          });
+        }
+        return makePage([omarchyUrgent1], {
+          label_catalog_revision: "c7",
+          label_buckets: omarchyBuckets({ urgent: 2, high: 1 }),
+          page: { has_more: true, limit: 1, total: 3, working: 0, needs_you: 0 },
+        });
+      }
+
+      bucketRequests.push({ computerId: cid, filters: req });
+
+      if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "ll-urgent") {
+        return makePage([localUrgent1, localUrgent2], {
+          label_catalog_revision: "c3",
+          label_buckets: localBuckets({ urgent: 2, high: 1, normal: 1 }),
+        });
+      }
+      if (cid === "cmp_omarchy" && req.label_bucket === "ol-urgent") {
+        if (!req.cursor) {
+          return makePage([omarchyUrgent1], {
+            label_catalog_revision: "c7",
+            label_buckets: omarchyBuckets({ urgent: 2, high: 1 }),
+            page: {
+              has_more: true,
+              next_cursor: "cur-ou-2",
+              limit: 1,
+              total: 2,
+              working: 0,
+              needs_you: 0,
+            },
+          });
+        }
+        throw Object.assign(new Error("403 scope denied"), {
+          status: 403,
+          code: "remote_scope_denied",
+        });
+      }
+      if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "ll-high") {
+        return makePage([localHigh1], {
+          label_catalog_revision: "c3",
+          label_buckets: localBuckets({ urgent: 2, high: 1, normal: 1 }),
+        });
+      }
+      if (cid === "cmp_omarchy" && req.label_bucket === "ol-high") {
+        return makePage([omarchyHigh1], {
+          label_catalog_revision: "c7",
+          label_buckets: omarchyBuckets({ urgent: 2, high: 1 }),
+        });
+      }
+      return makePage([]);
+    });
+
+    const normalFoldKey = sessionLabelFoldKey(
+      "list",
+      GROUP_REF,
+      `${LOCAL_COMPUTER_ID}:default:ll-normal`
+    );
+    renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+      folds: { [normalFoldKey]: true },
+    });
+
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    const highSection = await screen.findByTestId("session-sidebar-label-section-ll-high");
+    await waitFor(() => {
+      expect(within(urgentSection).getByRole("button", { name: "Urgent, 4" })).toBeInTheDocument();
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-ou-1")
+      ).toBeInTheDocument();
+    });
+
+    // Advance Urgent page 2 -> 403 denial drops stale omarchy row and count (4 -> 2), renders denial without Retry.
+    await user.click(
+      within(urgentSection).getByTestId("session-sidebar-label-section-ll-urgent-remote-load-more")
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "2"
+      );
+      expect(within(urgentSection).getByRole("button", { name: "Urgent, 2" })).toBeInTheDocument();
+      expect(
+        within(urgentSection).queryByTestId("session-sidebar-session-s-ou-1")
+      ).not.toBeInTheDocument();
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-label-section-ll-urgent-denied")
+      ).toHaveTextContent(/Access to sessions on omarchy was denied/i);
+    });
+    expect(within(urgentSection).getByTestId("session-sidebar-session-s-lu-1")).toBeInTheDocument();
+    expect(within(urgentSection).getByTestId("session-sidebar-session-s-lu-2")).toBeInTheDocument();
+    expect(within(urgentSection).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(
+      within(urgentSection).getByTestId("session-sidebar-label-section-ll-urgent-uncounted")
+    ).toHaveTextContent(/Partial counts · Not counted: omarchy/i);
+    expect(within(highSection).getByRole("button", { name: "High, 2" })).toBeInTheDocument();
+    expect(within(highSection).getByTestId("session-sidebar-session-s-oh-1")).toBeInTheDocument();
+    expect(bucketRequests.some(r => r.filters.label_bucket === "ll-normal")).toBe(false);
   });
 });
