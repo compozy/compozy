@@ -19,6 +19,7 @@ import type {
   SessionLabelViewState,
 } from "./session-labels-types";
 import { isLabeledCatalogDeniedForOfflineFallback } from "./session-labeled-catalog-gate";
+import { isLabelFacetDeniedForOfflineFallback } from "./session-label-facet-denial";
 import { isUnlabeledCatalogDenied } from "./session-unlabeled-catalog-denial";
 import { sessionKeys } from "./query-keys";
 import { matchesOfflineSessionQuery } from "./session-list-computer-filter";
@@ -81,6 +82,7 @@ export function readCachedOfflineThreadsForComputer(
   const wanted = normalizeSessionListFilters(filters);
   if (
     isLabeledCatalogDeniedForOfflineFallback(queryClient, wanted, computerId) ||
+    isLabelFacetDeniedForOfflineFallback(queryClient, wanted, computerId) ||
     isUnlabeledCatalogDenied(queryClient, computerId)
   ) {
     return { sessions: [], ancestors: [] };

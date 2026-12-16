@@ -1,8 +1,12 @@
 import { hashKey, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 
+import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+
 import type { SessionCatalogFacetsPayload } from "../hooks/use-computer-sessions-sources";
+import type { SessionListFilters } from "../types";
 import { emptyFacetsPayload } from "./computer-sessions-source-helpers";
 import type { SessionLabelSourceCatalog } from "./session-labels-types";
+import { normalizeSessionListFilters } from "./session-list-query";
 import { isComputerLinkDeniedError } from "./session-unlabeled-catalog-denial";
 
 export type ClassifiedFacetSpec =
@@ -62,23 +66,71 @@ export function isProfileLabelFacetDeniedError(error: unknown): boolean {
   return isDeniedFacetError(error) && !isComputerLinkDeniedError(error);
 }
 
-function isFacetQueryKey(queryKey: readonly unknown[]): boolean {
-  return (
-    queryKey.length >= 7 &&
-    queryKey[0] === "computer" &&
-    typeof queryKey[1] === "string" &&
-    queryKey[2] === "sessions" &&
-    queryKey[3] === "list" &&
-    queryKey[5] === "facets"
-  );
+/**
+ * Stable revision-independent denial identity for a `(computer, profile, selector)` label facet
+ * (`#662`, `#664`). Strips `label_catalog_revision` and page/view-only params so catalog revision
+ * bumps (`c2 -> c3`) and offline fallback reads share the exact same key as the online facet query.
+ */
+export function canonicalLabelFacetDenialKey(
+  computerId: ComputerId,
+  filters: SessionListFilters
+): string {
+  const normalized = normalizeSessionListFilters(filters);
+  const {
+    q: _search,
+    badge: _badge,
+    attention: _attention,
+    limit: _limit,
+    skip_total: _skip,
+    sort: _sort,
+    include_health: _health,
+    include_ancestors: _ancestors,
+    ancestor_scope: _ancestorScope,
+    search_fields: _fields,
+    board_column: _column,
+    folder: _folder,
+    pinned: _pinned,
+    subagents: _subagents,
+    include_labels: _includeLabels,
+    label_view: _labelView,
+    label_catalog_revision: _revision,
+    label_sort_group: _labelSortGroup,
+    label_sort_order: _labelSortOrder,
+    label_group_by: _labelGroupBy,
+    label_bucket: _labelBucket,
+    ...stableScope
+  } = normalized;
+  return hashKey([
+    "label-facet-denial",
+    normalizeComputerId(computerId),
+    stableScope.workspace_id ?? "",
+    stableScope,
+  ]);
+}
+
+function facetDenialKeyFromQueryKey(queryKey: readonly unknown[]): string | null {
+  if (
+    queryKey.length < 7 ||
+    queryKey[0] !== "computer" ||
+    typeof queryKey[1] !== "string" ||
+    queryKey[2] !== "sessions" ||
+    queryKey[3] !== "list" ||
+    queryKey[5] !== "facets"
+  ) {
+    return null;
+  }
+  const filters = queryKey[6];
+  if (!filters || typeof filters !== "object") return null;
+  return canonicalLabelFacetDenialKey(queryKey[1], filters as SessionListFilters);
 }
 
 /**
- * QueryClient-scoped sticky denial store for per-profile label facet 403s (`#634`).
+ * QueryClient-scoped sticky denial store for per-profile label facet 403s (`#634`, `#662`, `#664`).
  *
- * Keeps a `(computer, profile, selector)` facet query denied across subsequent 503 or transport
- * errors until a genuine post-denial 200 settles for that exact facet query key. Plain 503s with
- * no prior 403 remain ordinary retryable failures, and independent Kanban observers are untouched.
+ * Keyed by revision-independent `(computer, profile, selector)` identity so a 403 persists across
+ * catalog revision bumps, subsequent 503/transport errors, and offline disconnect/reconnect cycles
+ * until a genuine post-denial 200 settles for that same identity at any revision. Plain 503s with
+ * no prior 403 remain ordinary retryable failures, and independent observers stay untouched.
  */
 export class LabelFacetDenialStore {
   private readonly deniedEpoch = new Map<string, number>();
@@ -93,7 +145,9 @@ export class LabelFacetDenialStore {
         this.activeFetchEpoch.delete(event.query.queryHash);
         return;
       }
-      if (event.type !== "updated" || !isFacetQueryKey(event.query.queryKey)) return;
+      if (event.type !== "updated") return;
+      const stableKey = facetDenialKeyFromQueryKey(event.query.queryKey);
+      if (!stableKey) return;
       const hash = event.query.queryHash;
 
       if (event.action.type === "fetch") {
@@ -105,7 +159,7 @@ export class LabelFacetDenialStore {
       if (event.action.type === "error") {
         if (isProfileLabelFacetDeniedError(event.action.error)) {
           this.eventEpoch += 1;
-          this.deniedEpoch.set(hash, this.eventEpoch);
+          this.deniedEpoch.set(stableKey, this.eventEpoch);
           this.emit();
         }
         return;
@@ -113,27 +167,39 @@ export class LabelFacetDenialStore {
 
       if (event.action.type === "success") {
         if (event.action.manual === true) return;
-        const deniedAt = this.deniedEpoch.get(hash);
+        const deniedAt = this.deniedEpoch.get(stableKey);
         if (deniedAt === undefined) return;
         const startedAt = this.activeFetchEpoch.get(hash) ?? 0;
         if (startedAt <= deniedAt) return;
-        this.deniedEpoch.delete(hash);
+        this.deniedEpoch.delete(stableKey);
         this.emit();
       }
     });
 
     for (const query of queryClient.getQueryCache().getAll()) {
-      if (!isFacetQueryKey(query.queryKey) || query.state.status !== "error") continue;
+      if (query.state.status !== "error") continue;
+      const stableKey = facetDenialKeyFromQueryKey(query.queryKey);
+      if (!stableKey) continue;
       if (isProfileLabelFacetDeniedError(query.state.error)) {
         this.eventEpoch += 1;
-        this.deniedEpoch.set(query.queryHash, this.eventEpoch);
+        this.deniedEpoch.set(stableKey, this.eventEpoch);
       }
     }
   }
 
   isDeniedKey(queryKey: readonly unknown[]): boolean {
     if (this.deniedEpoch.size === 0) return false;
-    return this.deniedEpoch.has(hashKey(queryKey));
+    const stableKey = facetDenialKeyFromQueryKey(queryKey);
+    return stableKey !== null && this.deniedEpoch.has(stableKey);
+  }
+
+  isDeniedFilters(computerId: ComputerId, filters: SessionListFilters): boolean {
+    if (this.deniedEpoch.size === 0) return false;
+    return this.deniedEpoch.has(canonicalLabelFacetDenialKey(computerId, filters));
+  }
+
+  getDeniedCount(): number {
+    return this.deniedEpoch.size;
   }
 
   getVersion = (): number => this.version;
@@ -163,4 +229,14 @@ export function getLabelFacetDenialStore(
     labelFacetDenialStores.set(queryClient, store);
   }
   return store;
+}
+
+export function isLabelFacetDeniedForOfflineFallback(
+  queryClient: QueryClient | undefined,
+  filters: SessionListFilters,
+  computerId: ComputerId
+): boolean {
+  if (!queryClient) return false;
+  const store = labelFacetDenialStores.get(queryClient);
+  return store ? store.isDeniedFilters(computerId, filters) : false;
 }
