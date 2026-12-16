@@ -163,31 +163,43 @@ function parseFacetDenialQueryKey(queryKey: readonly unknown[]): ParsedFacetDeni
  * untouched (`#719`, `#751`).
  */
 export class LabelFacetDenialStore {
-  private readonly queryClient: QueryClient;
   private readonly deniedEpoch = new Map<string, number>();
   private readonly deniedByProfile = new Map<string, Set<string>>();
   private readonly profileLatestDenialEpoch = new Map<string, number>();
   private readonly authorizedEpoch = new Map<string, number>();
   private readonly authorizedProfileKeys = new Map<string, string>();
+  private readonly cachedHashesByKey = new Map<string, Set<string>>();
+  private readonly hashToStableKey = new Map<string, string>();
   private readonly activeFetchEpoch = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
   private eventEpoch = 0;
   private version = 0;
 
   constructor(queryClient: QueryClient) {
-    this.queryClient = queryClient;
     queryClient.getQueryCache().subscribe(event => {
-      if (event.type === "removed") {
-        this.activeFetchEpoch.delete(event.query.queryHash);
-        const removedParsed = parseFacetDenialQueryKey(event.query.queryKey);
-        if (
-          removedParsed &&
-          this.authorizedEpoch.has(removedParsed.stableKey) &&
-          !this.hasCachedQueryForKey(removedParsed.stableKey, event.query.queryHash)
-        ) {
-          this.authorizedEpoch.delete(removedParsed.stableKey);
-          this.authorizedProfileKeys.delete(removedParsed.stableKey);
+      if (event.type === "added") {
+        const addedParsed = parseFacetDenialQueryKey(event.query.queryKey);
+        if (addedParsed) {
+          this.trackCachedQueryHash(event.query.queryHash, addedParsed.stableKey);
         }
+        return;
+      }
+      if (event.type === "removed") {
+        const hash = event.query.queryHash;
+        this.activeFetchEpoch.delete(hash);
+        const stableKey = this.hashToStableKey.get(hash);
+        if (stableKey === undefined) return;
+        this.hashToStableKey.delete(hash);
+        const hashes = this.cachedHashesByKey.get(stableKey);
+        if (hashes) {
+          hashes.delete(hash);
+          if (hashes.size > 0) return;
+          this.cachedHashesByKey.delete(stableKey);
+        }
+        // No production path removes an observed facet query, so dropping an unobserved
+        // authorization here changes no active subscriber's visible state and does not emit.
+        this.authorizedEpoch.delete(stableKey);
+        this.authorizedProfileKeys.delete(stableKey);
         return;
       }
       if (event.type !== "updated") return;
@@ -195,6 +207,9 @@ export class LabelFacetDenialStore {
       if (!parsed) return;
       const { stableKey, profileKey, requiresLabelAuth } = parsed;
       const hash = event.query.queryHash;
+      if (!this.hashToStableKey.has(hash)) {
+        this.trackCachedQueryHash(hash, stableKey);
+      }
 
       if (event.action.type === "fetch") {
         this.eventEpoch += 1;
@@ -228,9 +243,12 @@ export class LabelFacetDenialStore {
           if (latestDenial !== undefined && startedAt > latestDenial) {
             const prevAuth = this.authorizedEpoch.get(stableKey) ?? 0;
             if (startedAt > prevAuth) {
+              const wasAuthorized = prevAuth > latestDenial;
               this.authorizedEpoch.set(stableKey, startedAt);
               this.authorizedProfileKeys.set(stableKey, profileKey);
-              changed = true;
+              if (!wasAuthorized) {
+                changed = true;
+              }
             }
           }
         }
@@ -240,10 +258,10 @@ export class LabelFacetDenialStore {
     });
 
     for (const query of queryClient.getQueryCache().getAll()) {
-      if (query.state.status !== "error") continue;
       const parsed = parseFacetDenialQueryKey(query.queryKey);
       if (!parsed) continue;
-      if (isProfileLabelFacetDeniedError(query.state.error)) {
+      this.trackCachedQueryHash(query.queryHash, parsed.stableKey);
+      if (query.state.status === "error" && isProfileLabelFacetDeniedError(query.state.error)) {
         this.eventEpoch += 1;
         this.recordDenial(parsed.stableKey, parsed.profileKey, this.eventEpoch);
       }
@@ -290,13 +308,14 @@ export class LabelFacetDenialStore {
     };
   };
 
-  private hasCachedQueryForKey(stableKey: string, excludeHash: string): boolean {
-    for (const query of this.queryClient.getQueryCache().getAll()) {
-      if (query.queryHash === excludeHash) continue;
-      const parsed = parseFacetDenialQueryKey(query.queryKey);
-      if (parsed?.stableKey === stableKey) return true;
+  private trackCachedQueryHash(hash: string, stableKey: string): void {
+    this.hashToStableKey.set(hash, stableKey);
+    let hashes = this.cachedHashesByKey.get(stableKey);
+    if (!hashes) {
+      hashes = new Set<string>();
+      this.cachedHashesByKey.set(stableKey, hashes);
     }
-    return false;
+    hashes.add(hash);
   }
 
   private clearProfileAuthorizations(profileKey: string): void {
