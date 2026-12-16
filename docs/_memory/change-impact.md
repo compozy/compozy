@@ -230,10 +230,15 @@ native card with two-way-bound inputs and queue-backed actions.
   suffixes assigned in a stable key order so a rebuild does not reshuffle a data model. The durable
   event redaction keys on field names, so the action registry carries the same protection the
   component-block path gives its protocol strings: a callback decides, by the JSON path, which
-  strings are structural. The registry keeps its action names and its schema keyword values, because
-  a rewritten `type` or `required` stops compiling against the draft 2020-12 meta-schema and a
-  rewritten action name stops matching the action the renderer sends. The schema's own free text and
-  its literals keep the ordinary value redaction. Action-parameter
+  strings are structural. The protection is path-scoped, not subtree-scoped. It exempts the action
+  entry, whose key is the action name the renderer sends back, a declared property name inside a
+  schema, which the schema names rather than holds, and the schema keyword values, because a
+  rewritten `type` or `required` stops compiling against the draft 2020-12 meta-schema. The
+  registry's literal data — a `default`, a `const`, an `enum` — is model-authored and keeps the
+  ordinary redaction, so a secret a model writes into a schema does not reach storage. The registry
+  admission compiles a declared params schema with the same restricted loader the action admission
+  uses, so a schema the host cannot compile is refused where the agent can fix it rather than
+  failing on every click. Action-parameter
   schemas cannot load external `$ref` resources, tombstones drop their payload, and the admission
   budget bounds expanded template and repeated-child occurrences, not only unique component ids: a
   nested list template resolves its path inside the item it renders, so every nested occurrence
