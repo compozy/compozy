@@ -206,7 +206,13 @@ native card with two-way-bound inputs and queue-backed actions.
   The transcript projection folds a surface entry incrementally, so a surface update folds only the
   messages that arrived since the last one instead of re-folding the whole revision history.
   Surface content is redacted across all strings and object keys before display, with the collision
-  suffixes assigned in a stable key order so a rebuild does not reshuffle a data model. Action-parameter
+  suffixes assigned in a stable key order so a rebuild does not reshuffle a data model. The durable
+  event redaction keys on field names, so the action registry carries the same protection the
+  component-block path gives its protocol strings: a callback decides, by the JSON path, which
+  strings are structural. The registry keeps its action names and its schema keyword values, because
+  a rewritten `type` or `required` stops compiling against the draft 2020-12 meta-schema and a
+  rewritten action name stops matching the action the renderer sends. The schema's own free text and
+  its literals keep the ordinary value redaction. Action-parameter
   schemas cannot load external `$ref` resources, tombstones drop their payload, and the admission
   budget bounds expanded template and repeated-child occurrences, not only unique component ids: a
   nested list template resolves its path inside the item it renders, so every nested occurrence
