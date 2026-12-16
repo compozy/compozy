@@ -118,14 +118,30 @@ func (m *Manager) CallToolForInstance(
 
 func extensionToolCallError(id toolspkg.ToolID, err error) error {
 	rpcErr, ok := errors.AsType[*subprocess.RPCError](err)
-	if !ok || len(rpcErr.Data) == 0 {
+	if !ok {
+		return err
+	}
+	if len(rpcErr.Data) == 0 {
+		if mapped, ok := standardRPCErrorToolError(id, rpcErr); ok {
+			return mapped
+		}
 		return err
 	}
 	var toolErr toolspkg.ToolError
 	if decodeErr := json.Unmarshal(rpcErr.Data, &toolErr); decodeErr != nil {
+		// Data may be a valid JSON value that is not the ToolError envelope (a
+		// string/array/number). Still honor the standard protocol code rather than
+		// collapsing it to a generic backend failure.
+		if mapped, ok := standardRPCErrorToolError(id, rpcErr); ok {
+			mapped.Err = errors.Join(mapped.Err, fmt.Errorf("extension: decode tool error data: %w", decodeErr))
+			return mapped
+		}
 		return errors.Join(err, fmt.Errorf("extension: decode tool error data: %w", decodeErr))
 	}
 	if !extensionToolErrorCodeAllowed(toolErr.Code) || strings.TrimSpace(toolErr.Message) == "" {
+		if mapped, ok := standardRPCErrorToolError(id, rpcErr); ok {
+			return mapped
+		}
 		return err
 	}
 	toolErr.ToolID = id
@@ -139,6 +155,52 @@ func extensionToolCallError(id toolspkg.ToolID, err error) error {
 		}
 	}
 	return &toolErr
+}
+
+// standardRPCErrorToolError maps JSON-RPC protocol-level error codes that arrive
+// without a trusted ToolError envelope onto deterministic tool error codes.
+// -32602 invalid params and -32601 method not found are caller/contract failures,
+// so the Loop must classify them as non-retryable instead of transport errors.
+// -32603 internal errors are intentionally left generic so they stay retryable.
+func standardRPCErrorToolError(id toolspkg.ToolID, rpcErr *subprocess.RPCError) (*toolspkg.ToolError, bool) {
+	switch rpcErr.Code {
+	case -32602:
+		cause := fmt.Errorf("%w: %w", toolspkg.ErrToolInvalidInput, rpcErr)
+		return toolspkg.NewToolError(toolspkg.ErrorCodeInvalidInput, id, extensionRPCErrorMessage(rpcErr), cause), true
+	case -32601:
+		cause := fmt.Errorf("%w: %w", toolspkg.ErrToolNotFound, rpcErr)
+		return toolspkg.NewToolError(toolspkg.ErrorCodeNotFound, id, extensionRPCErrorMessage(rpcErr), cause), true
+	default:
+		return nil, false
+	}
+}
+
+// extensionRPCErrorMessage prefers the extension-supplied detail carried in the
+// JSON-RPC data payload (the SDK puts the concrete reason under "error") over the
+// generic protocol message such as "Invalid params".
+func extensionRPCErrorMessage(rpcErr *subprocess.RPCError) string {
+	if len(rpcErr.Data) > 0 {
+		var detail struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(rpcErr.Data, &detail) == nil {
+			if msg := strings.TrimSpace(detail.Error); msg != "" {
+				return msg
+			}
+			if msg := strings.TrimSpace(detail.Message); msg != "" {
+				return msg
+			}
+		}
+		// A bare JSON string is a valid data payload and often carries the reason.
+		var scalar string
+		if json.Unmarshal(rpcErr.Data, &scalar) == nil {
+			if msg := strings.TrimSpace(scalar); msg != "" {
+				return msg
+			}
+		}
+	}
+	return strings.TrimSpace(rpcErr.Message)
 }
 
 func extensionToolErrorCodeAllowed(code toolspkg.ErrorCode) bool {
