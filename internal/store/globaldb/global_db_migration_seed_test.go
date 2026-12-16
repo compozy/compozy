@@ -72,6 +72,9 @@ func newGlobalMigrationSeedStoreWithNames(
 }
 
 func (s *globalMigrationSeedStore) lock(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("wait for global migration seed lock: %w", err)
+	}
 	select {
 	case s.lockCh <- struct{}{}:
 		return nil
@@ -388,14 +391,16 @@ func buildGlobalMigrationTestSeedsWithNames(
 		err = errors.Join(err, seedStore.close())
 	}()
 
-	seedStore.mu.Lock()
+	if lockErr := seedStore.lock(ctx); lockErr != nil {
+		return "", nil, lockErr
+	}
 	if initErr := seedStore.initLocked(); initErr != nil {
-		seedStore.mu.Unlock()
+		seedStore.unlock()
 		return "", nil, initErr
 	}
 	for index := range seedStore.prefixes {
 		if stepErr := seedStore.ensurePrefixLocked(ctx, index); stepErr != nil {
-			seedStore.mu.Unlock()
+			seedStore.unlock()
 			return "", nil, stepErr
 		}
 	}
@@ -404,7 +409,7 @@ func buildGlobalMigrationTestSeedsWithNames(
 		templates[prefix.digest] = prefix.cachePath
 	}
 	lastCachePath := seedStore.prefixes[len(seedStore.prefixes)-1].cachePath
-	seedStore.mu.Unlock()
+	seedStore.unlock()
 
 	if closeErr := seedStore.close(); closeErr != nil {
 		return "", nil, fmt.Errorf("close global migration seed database: %w", closeErr)

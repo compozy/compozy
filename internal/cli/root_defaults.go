@@ -128,7 +128,15 @@ func (d commandDeps) withDaemonRuntimeDefaults() commandDeps {
 		resolveHome := d.resolveHome
 		d.newDaemon = func() (daemonRunner, error) {
 			if homeOverride != "" {
-				homePaths, err := resolveHome()
+				var (
+					homePaths compozyconfig.HomePaths
+					err       error
+				)
+				if resolveHome != nil {
+					homePaths, err = resolveHome()
+				} else {
+					homePaths, err = compozyconfig.ResolveHomePathsFrom(homeOverride)
+				}
 				if err != nil {
 					return nil, err
 				}

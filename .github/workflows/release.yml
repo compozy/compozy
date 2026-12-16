@@ -810,8 +810,6 @@ jobs:
       (startsWith(github.event.pull_request.title, 'build: release ') ||
        startsWith(github.base_ref, 'release/v'))
     uses: ./.github/workflows/go-integration.yml
-    with:
-      codegen-checked: true
 
   # Resolve the explicit release identity exactly once.
   release-plan:
