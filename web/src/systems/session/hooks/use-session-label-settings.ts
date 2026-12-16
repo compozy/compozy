@@ -30,13 +30,9 @@ function activePeerIds(
   groupId: string | null,
   excludeId?: string
 ): string[] {
-  const result: string[] = [];
-  for (const label of labels) {
-    if (!label.archived && label.group_id === groupId && label.id !== excludeId) {
-      result.push(label.id);
-    }
-  }
-  return result;
+  return labels.flatMap(l =>
+    !l.archived && l.group_id === groupId && l.id !== excludeId ? [l.id] : []
+  );
 }
 
 export interface UseSessionLabelSettingsOptions {
@@ -108,13 +104,10 @@ export function useSessionLabelSettings({
     isRemoteSelected ? selectedComputer : undefined
   );
 
-  const activeOwnerProfiles = useMemo(() => {
-    const names: string[] = [];
-    for (const profile of ownerProfilesQuery.data ?? []) {
-      if (!profile.archived_at) names.push(profile.name);
-    }
-    return names;
-  }, [ownerProfilesQuery.data]);
+  const activeOwnerProfiles = useMemo(
+    () => (ownerProfilesQuery.data ?? []).flatMap(p => (!p.archived_at ? [p.name] : [])),
+    [ownerProfilesQuery.data]
+  );
 
   const pendingOwnerProfile =
     !profileSelection.explicit &&
@@ -150,8 +143,11 @@ export function useSessionLabelSettings({
     includeArchived: archivedView,
   });
 
-  const denied = catalog.forbidden || remoteDenied;
+  const denied = catalog.forbidden || catalog.archivedForbidden || remoteDenied;
   const readonly = isRemoteOffline || denied || catalog.unsupported;
+  const isArchivedLoading = archivedView && catalog.isLoadingArchived;
+  const archivedError = archivedView && !denied && !isRemoteOffline ? catalog.archivedError : null;
+  const hasUnloadedArchivedPages = archivedView && catalog.hasMoreArchived;
   const activeCount = catalog.labels.filter(label => !label.archived).length;
   const normalizedQuery = normalizeLabelDraftKey(query);
 
@@ -161,8 +157,12 @@ export function useSessionLabelSettings({
     return source.filter(label => normalizeLabelDraftKey(label.name).includes(normalizedQuery));
   }, [archivedView, catalog.archivedLabels, catalog.labels, normalizedQuery]);
 
-  const isEmpty =
-    archivedView || Boolean(normalizedQuery)
+  const isEmpty = archivedView
+    ? !isArchivedLoading &&
+      !archivedError &&
+      displayedLabels.length === 0 &&
+      !hasUnloadedArchivedPages
+    : normalizedQuery
       ? displayedLabels.length === 0
       : activeCount === 0 && catalog.groups.length === 0;
 
@@ -189,6 +189,11 @@ export function useSessionLabelSettings({
     setError("");
     setConflict(null);
     await catalog.refetch();
+  }, [catalog]);
+
+  const handleRetryArchived = useCallback(async () => {
+    setError("");
+    await catalog.refetchArchived();
   }, [catalog]);
 
   const selectOwnerComputer = useCallback((computer: string) => {
@@ -449,6 +454,9 @@ export function useSessionLabelSettings({
     computerName,
     denied,
     isRemoteOffline,
+    isArchivedLoading,
+    archivedError,
+    hasUnloadedArchivedPages,
     pendingOwnerProfile,
     profileChoices,
     catalog,
@@ -463,7 +471,7 @@ export function useSessionLabelSettings({
     isEmpty,
     foldedSet,
     toggleFold,
-    draft,
+    draft: denied ? null : draft,
     setDraft,
     stale,
     error,
@@ -477,6 +485,7 @@ export function useSessionLabelSettings({
     selectOwnerComputer,
     selectOwnerProfile,
     handleReload,
+    handleRetryArchived,
     openCreateLabel,
     handleSubmitDraft,
     handleArchiveOrRestore,

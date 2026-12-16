@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { SessionPayload } from "../../types";
 import {
+  evaluateBoardLabelHeadQueries,
   isHeadConfirmedZeroBucket,
   isValidBoardLabelProjectionPage,
   mergeBoardOrderedEntries,
   reconcileRemoteCreateRetry,
   scopeLabelBoardFilters,
 } from "../session-board-label-query";
-import { buildSharedLabelFacets } from "../session-labels-model";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../session-labels-model";
 import { compileLabelReadForSource } from "../session-labels-query-model";
 import type { SessionLabelSourceCatalog } from "../session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../session-labels-view-state";
@@ -101,7 +104,10 @@ describe("session-board-label-query", () => {
       ancestors: [validContextualRoot],
       page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
       label_catalog_revision: "c2",
-      label_buckets: [{ label_id: "l-web", total: 1 }],
+      label_buckets: [
+        { label_id: "l-web", total: 1 },
+        { label_id: null, total: 0 },
+      ],
     };
 
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResp(validPayload));
@@ -362,6 +368,22 @@ describe("session-board-label-query", () => {
         false
       )
     ).toBe(false);
+    // Absent bucket ID or absent null entry is NEVER a confirmed zero; only explicit total: 0 or confirmedEmpty suppresses reads.
+    expect(
+      isHeadConfirmedZeroBucket(
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "l-urgent", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+        },
+        "l-empty",
+        false
+      )
+    ).toBe(false);
     expect(
       isHeadConfirmedZeroBucket(
         {
@@ -369,6 +391,50 @@ describe("session-board-label-query", () => {
           error: false,
           missingAxis: false,
           buckets: [{ label_id: "l-urgent", total: 1 }],
+        },
+        null,
+        true
+      )
+    ).toBe(false);
+    expect(
+      isHeadConfirmedZeroBucket(
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "l-urgent", total: 1 },
+            { label_id: "l-empty", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+        },
+        "l-empty",
+        false
+      )
+    ).toBe(true);
+    expect(
+      isHeadConfirmedZeroBucket(
+        {
+          settled: true,
+          error: false,
+          missingAxis: false,
+          buckets: [
+            { label_id: "l-urgent", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+        },
+        null,
+        true
+      )
+    ).toBe(true);
+    expect(
+      isHeadConfirmedZeroBucket(
+        {
+          settled: true,
+          error: false,
+          confirmedEmpty: true,
+          missingAxis: false,
+          buckets: [],
         },
         "l-empty",
         false
@@ -387,6 +453,199 @@ describe("session-board-label-query", () => {
         null,
         true
       )
+    ).toBe(true);
+  });
+
+  it("Should reject incomplete board head label_buckets (omitted active ID, missing null, duplicates, unsafe totals) while keeping explicit-zero optimization and archived/missing-axis support", () => {
+    const prioCatalog: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "Default",
+      revision: "c5",
+      status: "ok",
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-high",
+          group_id: "lg-prio",
+          name: "High",
+          name_key: "high",
+          color: "#EF4444",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-low",
+          group_id: "lg-prio",
+          name: "Low",
+          name_key: "low",
+          color: "#3B82F6",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+    const sk = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const headSpec = {
+      src: prioCatalog,
+      sk,
+      compiled: {
+        impossible: false,
+        blockedByCatalog: false,
+        params: {
+          include_labels: true,
+          label_catalog_revision: "c5",
+          label_view: "threads" as const,
+          label_group_by: "lg-prio",
+        },
+        sourceGroupId: "lg-prio",
+        missingGroupingAxis: false,
+        sourceSortGroupId: null,
+      },
+      emptyRemoteMatch: false,
+      enabled: true,
+    };
+
+    // 1. Omitted active ID (Priority has High + Low, peer returns only Low=1 + null=0) -> unavailable!
+    const omittedActive = evaluateBoardLabelHeadQueries(
+      [headSpec],
+      [
+        {
+          isLoading: false,
+          isError: false,
+          data: {
+            sessions: [],
+            label_catalog_revision: "c5",
+            label_buckets: [
+              { label_id: "ll-low", total: 1 },
+              { label_id: null, total: 0 },
+            ],
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
+          },
+        },
+      ]
+    );
+    expect(omittedActive.headFailedSources).toEqual([prioCatalog]);
+    expect(omittedActive.sourceBuckets.has(sk)).toBe(false);
+    expect(
+      isHeadConfirmedZeroBucket(omittedActive.headStatusBySource.get(sk), "ll-high", false)
+    ).toBe(false);
+
+    // 2. Missing explicit null bucket -> unavailable!
+    const missingNull = evaluateBoardLabelHeadQueries(
+      [headSpec],
+      [
+        {
+          isLoading: false,
+          isError: false,
+          data: {
+            sessions: [],
+            label_catalog_revision: "c5",
+            label_buckets: [
+              { label_id: "ll-high", total: 0 },
+              { label_id: "ll-low", total: 1 },
+            ],
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
+          },
+        },
+      ]
+    );
+    expect(missingNull.headFailedSources).toEqual([prioCatalog]);
+    expect(isHeadConfirmedZeroBucket(missingNull.headStatusBySource.get(sk), null, true)).toBe(
+      false
+    );
+
+    // 3. Complete buckets with explicit total: 0 + legitimate archived bucket + explicit null -> valid!
+    const complete = evaluateBoardLabelHeadQueries(
+      [headSpec],
+      [
+        {
+          isLoading: false,
+          isError: false,
+          data: {
+            sessions: [],
+            label_catalog_revision: "c5",
+            label_buckets: [
+              { label_id: "ll-high", total: 0 },
+              { label_id: "ll-low", total: 1 },
+              {
+                label_id: "ll-arch",
+                total: 2,
+                archived_label: {
+                  id: "ll-arch",
+                  group_id: "lg-prio",
+                  name: "Legacy",
+                  name_key: "legacy",
+                  color: "#6B7280",
+                  position: 2,
+                  archived: true,
+                },
+              },
+              { label_id: null, total: 0 },
+            ],
+            page: { has_more: false, next_cursor: "", limit: 1, unit: "thread" },
+          },
+        },
+      ]
+    );
+    expect(complete.headFailedSources).toEqual([]);
+    expect(complete.sourceBuckets.get(sk)).toHaveLength(4);
+    expect(isHeadConfirmedZeroBucket(complete.headStatusBySource.get(sk), "ll-high", false)).toBe(
+      true
+    );
+    expect(isHeadConfirmedZeroBucket(complete.headStatusBySource.get(sk), "ll-low", false)).toBe(
+      false
+    );
+    expect(isHeadConfirmedZeroBucket(complete.headStatusBySource.get(sk), null, true)).toBe(true);
+
+    // 4. Missing-axis source preserves page.total semantics without requiring label_buckets.
+    const missingAxisCatalog: SessionLabelSourceCatalog = {
+      ...prioCatalog,
+      computerId: "cmp_plain",
+      groups: [],
+      labels: [],
+    };
+    const skPlain = sourceCatalogKey("cmp_plain", "default");
+    const missingAxisResult = evaluateBoardLabelHeadQueries(
+      [
+        {
+          src: missingAxisCatalog,
+          sk: skPlain,
+          compiled: {
+            impossible: false,
+            blockedByCatalog: false,
+            params: {
+              include_labels: true,
+              label_catalog_revision: "c5",
+              label_view: "threads",
+            },
+            sourceGroupId: null,
+            missingGroupingAxis: true,
+            sourceSortGroupId: null,
+          },
+          emptyRemoteMatch: false,
+          enabled: true,
+        },
+      ],
+      [
+        {
+          isLoading: false,
+          isError: false,
+          data: {
+            sessions: [],
+            label_catalog_revision: "c5",
+            page: { has_more: false, next_cursor: "", limit: 1, total: 0, unit: "thread" },
+          },
+        },
+      ]
+    );
+    expect(missingAxisResult.headFailedSources).toEqual([]);
+    expect(missingAxisResult.missingAxisTotals.get(skPlain)).toBe(0);
+    expect(
+      isHeadConfirmedZeroBucket(missingAxisResult.headStatusBySource.get(skPlain), null, true)
     ).toBe(true);
   });
 
@@ -640,5 +899,346 @@ describe("session-board-label-query", () => {
       useCommonSortOrder: false,
     });
     expect(excLocalVerified.params.exclude_label).toEqual(["sl-release-old"]);
+  });
+
+  it("Should merge board label-column cards by shared comparator across reversed Name vs update, Attention, label_last_activity_at, exact ties, single source, and Together limit=1 pagination", () => {
+    const skLocal = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const skPeer = sourceCatalogKey("cmp_peer", "default");
+
+    // 1. Single source: reversed Name vs updated_at (old Alpha vs newly updated Zulu) sorts by Name ASC.
+    const alphaOld = makeSession({
+      id: "s-alpha",
+      name: "Alpha",
+      created_at: "2026-12-01T08:00:00.000000000Z",
+      updated_at: "2026-12-01T09:00:00.000000000Z",
+      label_root_id: "s-alpha",
+    });
+    const zuluRecent = makeSession({
+      id: "s-zulu",
+      name: "Zulu",
+      created_at: "2026-12-10T08:00:00.000000000Z",
+      updated_at: "2026-12-10T15:00:00.000000000Z",
+      label_root_id: "s-zulu",
+    });
+    const singleByName = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [zuluRecent, alphaOld],
+          hasMore: true,
+          nextCursor: "cur-single-2",
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "name",
+    });
+    expect(singleByName.sessions.map(s => s.id)).toEqual(["s-alpha", "s-zulu"]);
+    expect(singleByName.nextTarget?.cursor).toBe("cur-single-2");
+
+    // 2. Single source with sortGroup active preserves server stored label order untouched.
+    const singleLabelSort = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [zuluRecent, alphaOld],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+      facets: [],
+      boardSort: "name",
+    });
+    expect(singleLabelSort.sessions.map(s => s.id)).toEqual(["s-zulu", "s-alpha"]);
+
+    // 3. Together multi-source: Attention 3-band order + exact nanosecond ties + ownerId DESC.
+    const equalTs = "2026-12-10T10:00:00.123456789Z";
+    const localDone = makeSession({
+      id: "l-done",
+      name: "Beta",
+      badge: "done",
+      created_at: equalTs,
+      updated_at: "2026-12-10T09:00:00.000000000Z",
+      label_root_id: "l-done",
+    });
+    const localRunning = makeSession({
+      id: "l-run",
+      name: "Alpha",
+      badge: "running",
+      created_at: "2026-12-10T12:00:00.000000000Z",
+      updated_at: "2026-12-10T12:00:00.000000000Z",
+      label_root_id: "l-run",
+    });
+    const peerNeeds = makeSession({
+      id: "p-needs",
+      computerId: "cmp_peer",
+      name: "Gamma",
+      badge: "waiting-for-input",
+      attention_changed_at: equalTs,
+      created_at: "2026-12-10T08:00:00.000000000Z",
+      updated_at: "2026-12-10T08:00:00.000000000Z",
+      label_root_id: "p-needs",
+    });
+    const attnPage1 = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localDone],
+          hasMore: true,
+          nextCursor: "cur-l-2",
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerNeeds],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "attention",
+    });
+    expect(attnPage1.sessions.map(s => s.id)).toEqual(["p-needs", "l-done"]);
+    expect(attnPage1.nextTarget).toEqual({
+      specKey: skLocal,
+      computerId: LOCAL_COMPUTER_ID,
+      cursor: "cur-l-2",
+    });
+
+    const attnFull = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localDone, localRunning],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerNeeds],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "attention",
+    });
+    expect(attnFull.sessions.map(s => s.id)).toEqual(["p-needs", "l-done", "l-run"]);
+
+    // 4. Together Name paged (limit=1) vs full equivalence + settled label_last_activity_at + manual fallback.
+    const localAlpha = makeSession({
+      id: "l-alpha",
+      name: "Alpha",
+      created_at: equalTs,
+      updated_at: "2026-12-10T08:00:00.000000000Z",
+      label_last_activity_at: "2026-12-10T10:00:00.000000001Z",
+      label_root_id: "l-alpha",
+    });
+    const localZulu = makeSession({
+      id: "l-zulu",
+      name: "Zulu",
+      created_at: equalTs,
+      updated_at: "2026-12-10T15:00:00.000000000Z",
+      label_last_activity_at: "2026-12-10T09:00:00.000000000Z",
+      label_root_id: "l-zulu",
+    });
+    const peerMiddle = makeSession({
+      id: "p-middle",
+      computerId: "cmp_peer",
+      name: "Middle",
+      created_at: equalTs,
+      updated_at: "2026-12-10T11:00:00.000000000Z",
+      label_last_activity_at: "2026-12-10T11:00:00.000000000Z",
+      label_root_id: "p-middle",
+    });
+    const namePage1 = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localAlpha],
+          hasMore: true,
+          nextCursor: "cur-l-name-2",
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerMiddle],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "name",
+    });
+    // local's boundary is "Alpha" < "Middle", so peer's "Middle" is held until local advances!
+    expect(namePage1.sessions.map(s => s.id)).toEqual(["l-alpha"]);
+    expect(namePage1.nextTarget?.cursor).toBe("cur-l-name-2");
+
+    const nameFull = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localAlpha, localZulu],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerMiddle],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "name",
+    });
+    expect(nameFull.sessions.map(s => s.id)).toEqual(["l-alpha", "p-middle", "l-zulu"]);
+
+    // Manual fallback uses last_activity (ranking by label_last_activity_at over newer metadata updated_at).
+    const manualFallback = mergeBoardOrderedEntries({
+      entries: [
+        {
+          specKey: skLocal,
+          computerId: LOCAL_COMPUTER_ID,
+          profileId: "default",
+          sessions: [localAlpha, localZulu],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          specKey: skPeer,
+          computerId: "cmp_peer",
+          profileId: "default",
+          sessions: [peerMiddle],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      sortGroup: null,
+      facets: [],
+      boardSort: "manual",
+    });
+    expect(manualFallback.sessions.map(s => s.id)).toEqual(["p-middle", "l-alpha", "l-zulu"]);
+  });
+
+  it("Should validate label_view=rows label-sorted pages omitting page.unit (empty, root, and child row with contextual root)", () => {
+    const rowsSortedQuery = {
+      include_labels: true,
+      label_view: "rows" as const,
+      sort: "label" as const,
+      label_sort_group: "g-prio",
+      label_catalog_revision: "c4",
+    };
+    const rootSession = makeSession({
+      id: "root-1",
+      label_root_id: "root-1",
+      label_sort_key: {
+        value_id: "l-high",
+        archived: false,
+        position: 0,
+        created_at: "2026-04-01T12:00:00Z",
+        root_id: "root-1",
+      },
+    });
+    const childSession = makeSession({
+      id: "child-1",
+      tree_parent_session_id: "root-1",
+      label_root_id: "root-1",
+      label_sort_key: {
+        value_id: "l-high",
+        archived: false,
+        position: 0,
+        created_at: "2026-04-01T12:00:00Z",
+        root_id: "root-1",
+      },
+    });
+
+    // Empty rows page omitting page.unit is valid.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        },
+        rowsSortedQuery
+      )
+    ).toBe(true);
+
+    // Populated root row omitting page.unit is valid.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [rootSession],
+          ancestors: [],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        },
+        rowsSortedQuery
+      )
+    ).toBe(true);
+
+    // Individual child row omitting page.unit is valid when contextual root owner + sort key are present in ancestors.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [childSession],
+          ancestors: [rootSession],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        },
+        rowsSortedQuery
+      )
+    ).toBe(true);
+
+    // Individual child row missing its contextual root owner is rejected under label sort.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [childSession],
+          ancestors: [],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        },
+        rowsSortedQuery
+      )
+    ).toBe(false);
+
+    // Thread mode still rejects omitted page.unit.
+    expect(
+      isValidBoardLabelProjectionPage(
+        {
+          sessions: [rootSession],
+          ancestors: [],
+          label_catalog_revision: "c4",
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        },
+        { ...rowsSortedQuery, label_view: "threads" }
+      )
+    ).toBe(false);
   });
 });

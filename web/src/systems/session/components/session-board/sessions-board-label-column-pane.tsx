@@ -180,16 +180,23 @@ export function BoardLabelColumnPane({
               {column.label}
             </h3>
             {column.archived ? <span className="text-micro text-subtle">Archived</span> : null}
-            <span
-              className={cn(SESSIONS_BOARD_COLUMN_COUNT, "ml-auto shrink-0")}
-              data-testid={`board-label-column-count-${column.bucketId ?? "none"}`}
-            >
-              {totalCount}
-            </span>
+            {totalCount !== undefined ? (
+              <span
+                className={cn(SESSIONS_BOARD_COLUMN_COUNT, "ml-auto shrink-0")}
+                data-testid={`board-label-column-count-${column.bucketId ?? "none"}`}
+              >
+                {totalCount}
+              </span>
+            ) : null}
           </>
-        ) : (
-          <span className="text-micro tabular-nums text-subtle">{totalCount}</span>
-        )}
+        ) : totalCount !== undefined ? (
+          <span
+            className="text-micro tabular-nums text-subtle"
+            data-testid={`board-label-column-count-${column.bucketId ?? "none"}`}
+          >
+            {totalCount}
+          </span>
+        ) : null}
       </header>
 
       {!collapsed && hoverPlan && hoverPlan.kind !== "noop" ? (

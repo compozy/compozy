@@ -1461,7 +1461,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c3",
-            label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+            label_buckets: [
+              { label_id: "ll-urgent", total: 1 },
+              { label_id: null, total: 0 },
+            ],
             page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
           };
         }
@@ -1477,7 +1480,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
                 }),
               ],
               label_catalog_revision: "c7",
-              label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+              label_buckets: [
+                { label_id: "ol-urgent", total: 2 },
+                { label_id: null, total: 0 },
+              ],
               page: { has_more: true, next_cursor: "cur-ru-2", limit: 1, total: 2, unit: "thread" },
             };
           }
@@ -1491,7 +1497,10 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
               }),
             ],
             label_catalog_revision: "c7",
-            label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+            label_buckets: [
+              { label_id: "ol-urgent", total: 2 },
+              { label_id: null, total: 0 },
+            ],
             page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
           };
         }

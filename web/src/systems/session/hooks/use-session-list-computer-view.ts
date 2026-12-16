@@ -4,8 +4,12 @@ import { useContext } from "react";
 import { useProfileReadScope } from "@/systems/profiles";
 import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { profileSessionGroups, projectSessionGroups } from "../lib/session-list-groups";
-import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
+import {
+  readCachedOfflineLabelMatchesForComputer,
+  readCachedOfflineRowsForComputer,
+} from "../lib/session-offline-catalog";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { scopedCatalogFilters } from "./use-session-catalog";
 import { useSessionLabelSources, useSessionLabelViewState } from "./use-session-label-sources";
@@ -75,18 +79,28 @@ function computerListRows(
 ) {
   if (source.read !== "offline") return view.catalog?.sessions ?? [];
   if (scope === null) return [];
-  const computerCatalogs =
-    view.labelSources?.sources.filter(item => item.computerId === source.key) ?? [];
-  const offlineLens =
-    computerCatalogs.length === 1 &&
-    computerCatalogs[0]?.profileId &&
-    view.groupFilters.label_catalog_revision
-      ? { profile: computerCatalogs[0].profileId }
-      : { all_profiles: true as const };
+  const hasLabelConstraints =
+    view.labelView !== undefined &&
+    (hasActiveLabelFilters(view.labelView) ||
+      view.labelView.sortGroup !== null ||
+      view.labelView.groupBy !== null);
+  if (hasLabelConstraints) {
+    const matched = readCachedOfflineLabelMatchesForComputer({
+      queryClient,
+      computerId: source.key,
+      scope,
+      matchedWorkspaceIds: source.matchedWorkspaceIds,
+      baseFilters: view.groupFilters,
+      labelView: view.labelView,
+      labelSources: view.labelSources,
+      mode: "list",
+    });
+    return [...matched.sessions, ...matched.ancestors];
+  }
   const filters = scopedCatalogFilters(
     scope,
     view.groupFilters,
-    offlineLens,
+    { all_profiles: true },
     source.key,
     source.matchedWorkspaceIds
   );

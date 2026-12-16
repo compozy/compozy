@@ -1,9 +1,15 @@
+import type { SessionLabelSourceCatalog } from "./session-labels-types";
 import type { SessionCatalogPageResponse, SessionPayload, SessionsQuery } from "../types";
 
 export interface LabelProjectionFailure {
   status: 409 | 503;
   code: "session_label_revision_mismatch" | "session_labels_unsupported";
   message: string;
+}
+
+export interface LabelBucketsValidationOptions {
+  /** Known active label IDs for the compiled `label_group_by` on this source (never sent on wire). */
+  expectedActiveLabelIds?: Iterable<string>;
 }
 
 function hasScopedLabelQuery(query: SessionsQuery | undefined): boolean {
@@ -48,6 +54,146 @@ function validateLabelRevision(
   return null;
 }
 
+/** Collects every active label ID belonging to `groupId` in a source's known label catalog. */
+export function expectedActiveGroupLabelIds(
+  source: Pick<SessionLabelSourceCatalog, "labels">,
+  groupId: string
+): string[] {
+  const trimmedGroupId = groupId.trim();
+  if (!trimmedGroupId) return [];
+  const ids: string[] = [];
+  for (const label of source.labels) {
+    if (!label.archived && label.group_id === trimmedGroupId) {
+      ids.push(label.id);
+    }
+  }
+  return ids;
+}
+
+function isValidArchivedBucketLabel(archivedLabel: unknown, expectedLabelId: string): boolean {
+  if (!archivedLabel || typeof archivedLabel !== "object") return false;
+  const id = Reflect.get(archivedLabel, "id");
+  const name = Reflect.get(archivedLabel, "name");
+  const archived = Reflect.get(archivedLabel, "archived");
+  return (
+    typeof id === "string" &&
+    id === expectedLabelId &&
+    typeof name === "string" &&
+    name.trim().length > 0 &&
+    archived === true
+  );
+}
+
+/**
+ * Validates `label_buckets` against the daemon contract (`internal/store/globaldb/session_label_filter.go`):
+ * - Non-empty array of valid `{ label_id, total, archived_label? }` entries.
+ * - Distinct `label_id`s (at most one `null` entry).
+ * - Safe non-negative integer totals.
+ * - Explicit `label_id: null` missing-label bucket entry.
+ * - When `expectedActiveLabelIds` is provided at an owning source boundary, every active label ID
+ *   in the compiled group must be present (while preserving legitimate archived buckets).
+ */
+export function validateLabelBucketsContract(
+  buckets: unknown,
+  options?: LabelBucketsValidationOptions
+): LabelProjectionFailure | null {
+  if (!Array.isArray(buckets) || buckets.length === 0) {
+    return unsupportedLabelProjection("This computer did not return session label group counts.");
+  }
+
+  const seenIds = new Set<string>();
+  let hasNullBucket = false;
+
+  for (const entry of buckets) {
+    if (!entry || typeof entry !== "object") {
+      return unsupportedLabelProjection("This computer returned a malformed label bucket entry.");
+    }
+    const labelId: unknown = Reflect.get(entry, "label_id");
+    const total: unknown = Reflect.get(entry, "total");
+    const archivedLabel: unknown = Reflect.get(entry, "archived_label");
+
+    if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
+      return unsupportedLabelProjection("This computer returned an invalid label bucket count.");
+    }
+
+    if (labelId === null) {
+      if (hasNullBucket) {
+        return unsupportedLabelProjection(
+          "This computer returned duplicate missing-label buckets."
+        );
+      }
+      if (archivedLabel !== undefined) {
+        return unsupportedLabelProjection(
+          "This computer returned an invalid missing-label bucket."
+        );
+      }
+      hasNullBucket = true;
+      continue;
+    }
+
+    if (typeof labelId !== "string" || labelId.trim().length === 0 || labelId !== labelId.trim()) {
+      return unsupportedLabelProjection("This computer returned an invalid label bucket ID.");
+    }
+    if (seenIds.has(labelId)) {
+      return unsupportedLabelProjection("This computer returned duplicate label bucket IDs.");
+    }
+    if (archivedLabel !== undefined && !isValidArchivedBucketLabel(archivedLabel, labelId)) {
+      return unsupportedLabelProjection(
+        "This computer returned an invalid archived label bucket metadata entry."
+      );
+    }
+    seenIds.add(labelId);
+  }
+
+  if (!hasNullBucket) {
+    return unsupportedLabelProjection(
+      "This computer omitted the missing-label bucket from session label group counts."
+    );
+  }
+
+  if (options?.expectedActiveLabelIds) {
+    for (const expectedId of options.expectedActiveLabelIds) {
+      if (!seenIds.has(expectedId)) {
+        return unsupportedLabelProjection(
+          "This computer returned an incomplete session label bucket list."
+        );
+      }
+    }
+  }
+
+  return null;
+}
+
+export function isValidLabelBucketsContract(
+  buckets: unknown,
+  options?: LabelBucketsValidationOptions
+): boolean {
+  return validateLabelBucketsContract(buckets, options) === null;
+}
+
+/**
+ * Validates `label_buckets` for a known `(source, groupId)` boundary.
+ * Sources lacking the grouping axis (`groupId === null`) do not return `label_buckets` and pass.
+ */
+export function validateSourceGroupedBuckets(
+  buckets: unknown,
+  source: Pick<SessionLabelSourceCatalog, "labels">,
+  groupId: string | null
+): LabelProjectionFailure | null {
+  if (groupId === null) return null;
+  return validateLabelBucketsContract(buckets, {
+    expectedActiveLabelIds: expectedActiveGroupLabelIds(source, groupId),
+  });
+}
+
+export function isValidSourceGroupedBuckets(
+  buckets: unknown,
+  source: Pick<SessionLabelSourceCatalog, "labels">,
+  groupId: string | null
+): boolean {
+  return validateSourceGroupedBuckets(buckets, source, groupId) === null;
+}
+
 function isValidLabelSortKey(
   sortKey: SessionPayload["label_sort_key"],
   expectedRootId: string
@@ -82,7 +228,8 @@ function isValidLabelSortKey(
  */
 export function validateSessionCatalogPageLabelContract(
   query: SessionsQuery | undefined,
-  page: SessionCatalogPageResponse
+  page: SessionCatalogPageResponse,
+  options?: LabelBucketsValidationOptions
 ): LabelProjectionFailure | null {
   if (!hasScopedLabelQuery(query)) return null;
   const revisionFailure = validateLabelRevision(
@@ -98,11 +245,9 @@ export function validateSessionCatalogPageLabelContract(
       "This computer did not return thread-grouped session label results."
     );
   }
-  if (
-    query?.label_group_by &&
-    (!Array.isArray(page.label_buckets) || page.label_buckets.length === 0)
-  ) {
-    return unsupportedLabelProjection("This computer did not return session label group counts.");
+  if (query?.label_group_by) {
+    const bucketsFailure = validateLabelBucketsContract(page.label_buckets, options);
+    if (bucketsFailure) return bucketsFailure;
   }
 
   const requiresSortKey = query?.sort === "label" || Boolean(query?.label_sort_group);
@@ -159,14 +304,16 @@ export function validateSessionCatalogPageLabelContract(
 
 export function isValidSessionCatalogPageLabelContract(
   query: SessionsQuery | undefined,
-  page: SessionCatalogPageResponse
+  page: SessionCatalogPageResponse,
+  options?: LabelBucketsValidationOptions
 ): boolean {
-  return validateSessionCatalogPageLabelContract(query, page) === null;
+  return validateSessionCatalogPageLabelContract(query, page, options) === null;
 }
 
 export function validateSessionFacetsLabelContract(
   query: SessionsQuery | undefined,
-  facets: { label_catalog_revision?: string; label_buckets?: unknown }
+  facets: { label_catalog_revision?: string; label_buckets?: unknown },
+  options?: LabelBucketsValidationOptions
 ): LabelProjectionFailure | null {
   if (!hasScopedLabelQuery(query)) return null;
   const revisionFailure = validateLabelRevision(
@@ -174,11 +321,9 @@ export function validateSessionFacetsLabelContract(
     facets.label_catalog_revision
   );
   if (revisionFailure) return revisionFailure;
-  if (
-    query?.label_group_by &&
-    (!Array.isArray(facets.label_buckets) || facets.label_buckets.length === 0)
-  ) {
-    return unsupportedLabelProjection("This computer did not return session label group counts.");
+  if (query?.label_group_by) {
+    const bucketsFailure = validateLabelBucketsContract(facets.label_buckets, options);
+    if (bucketsFailure) return bucketsFailure;
   }
   return null;
 }

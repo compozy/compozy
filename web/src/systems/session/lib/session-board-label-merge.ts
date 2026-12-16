@@ -2,16 +2,12 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
-import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import type { SessionBoardPayload } from "./session-board-contract";
-import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
-import type { TogetherFlatPageEntry } from "./session-list-together";
 import type {
   BoardLabelDropPlan,
   SessionBoardLabelColumnIdentity,
 } from "./session-board-label-columns";
 import {
-  buildSharedLabelFacets,
   findFacetByGroupRef,
   isSessionLabelOwner,
   sourceCatalogKey,
@@ -27,6 +23,11 @@ import type { SessionLabelRef, SessionLabelSourceCatalog } from "./session-label
 import type { SessionListSort } from "./session-list-preferences";
 import { readCachedOfflineRowsForComputer } from "./session-offline-catalog";
 import { sessionComputerOf, sessionRowKey } from "./session-row-ref";
+import {
+  compareSessionThreadSortKeys,
+  sessionThreadSortKey,
+  type SessionThreadSortKey,
+} from "./session-thread-sort";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 
 export interface BoardMergeSourceEntry {
@@ -73,20 +74,19 @@ export function groupBoardColumnThreadRows(
   return { roots, childrenByRoot };
 }
 
-function defaultCardTimestamp(session: SessionPayload, sort: SessionListSort): number {
-  const iso = sort === "created" ? session.created_at : session.updated_at || session.created_at;
-  const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? 0 : ms;
-}
-
-function compareDefaultBoardRoots(
-  left: SessionPayload,
-  right: SessionPayload,
+function boardRootSortKey(
+  entry: Pick<BoardMergeSourceEntry, "computerId" | "profileId">,
+  session: SessionPayload,
   sort: SessionListSort
-): number {
-  return (
-    defaultCardTimestamp(right, sort) - defaultCardTimestamp(left, sort) ||
-    right.id.localeCompare(left.id)
+): SessionThreadSortKey {
+  return sessionThreadSortKey(
+    {
+      owner: session,
+      ownerId: session.label_root_id || session.id,
+      computerId: entry.computerId,
+      profileId: entry.profileId,
+    },
+    sort
   );
 }
 
@@ -107,8 +107,17 @@ export function mergeBoardOrderedEntries(options: {
   const { entries, sortGroup, facets, boardSort } = options;
   if (entries.length === 1) {
     const only = entries[0]!;
+    const sessions = sortGroup
+      ? (only.sessions as SessionBoardPayload[])
+      : only.sessions
+          .map(session => ({
+            session,
+            key: boardRootSortKey(only, session, boardSort),
+          }))
+          .sort((left, right) => compareSessionThreadSortKeys(left.key, right.key))
+          .map(item => item.session as SessionBoardPayload);
     return {
-      sessions: only.sessions as SessionBoardPayload[],
+      sessions,
       nextTarget:
         only.hasMore && only.nextCursor
           ? { specKey: only.specKey, computerId: only.computerId, cursor: only.nextCursor }
@@ -123,6 +132,7 @@ export function mergeBoardOrderedEntries(options: {
     entry: BoardMergeSourceEntry;
     session: SessionPayload;
     tuple: CommonLabelSortTuple | null;
+    threadKey: SessionThreadSortKey | null;
   }
 
   const keyedByEntry = entries.map((entry, sourceIndex) => ({
@@ -140,15 +150,13 @@ export function mergeBoardOrderedEntries(options: {
             sourceIndex,
           })
         : null,
+      threadKey: sortGroup ? null : boardRootSortKey(entry, session, boardSort),
     })),
   }));
 
   const compareRows = (a: KeyedRow, b: KeyedRow): number => {
     if (a.tuple && b.tuple) return compareCommonLabelSortTuples(a.tuple, b.tuple);
-    return (
-      compareDefaultBoardRoots(a.session, b.session, boardSort) ||
-      a.entry.specKey.localeCompare(b.entry.specKey)
-    );
+    return compareSessionThreadSortKeys(a.threadKey!, b.threadKey!);
   };
 
   let boundary: KeyedRow | null = null;
@@ -156,8 +164,11 @@ export function mergeBoardOrderedEntries(options: {
 
   for (const item of keyedByEntry) {
     if (!item.entry.hasMore || !item.entry.nextCursor) continue;
-    const last = item.rows.at(-1);
-    if (!last) {
+    let tail: KeyedRow | null = null;
+    for (const row of item.rows) {
+      if (!tail || compareRows(row, tail) > 0) tail = row;
+    }
+    if (!tail) {
       limiting = {
         specKey: item.entry.specKey,
         computerId: item.entry.computerId,
@@ -166,8 +177,8 @@ export function mergeBoardOrderedEntries(options: {
       boundary = null;
       break;
     }
-    if (!boundary || compareRows(last, boundary) < 0) {
-      boundary = last;
+    if (!boundary || compareRows(tail, boundary) < 0) {
+      boundary = tail;
       limiting = {
         specKey: item.entry.specKey,
         computerId: item.entry.computerId,
@@ -369,26 +380,13 @@ export function resolveBoardTargetBucketId(options: {
   );
 }
 
-export function resolveBoardLabelFacet(options: {
-  groupRef: SessionLabelRef | null;
-  facets: readonly SharedLabelFacet[];
-  together: boolean;
-  bandComputerId: ComputerId | undefined;
-  sourceCatalog: SessionLabelSourceCatalog | undefined;
-  sk: string;
-}): SharedLabelFacet | undefined {
-  const { groupRef, facets, together, bandComputerId, sourceCatalog, sk } = options;
-  if (!groupRef) return undefined;
-  const sharedFacet = findFacetByGroupRef(facets, groupRef);
-  if (together || bandComputerId === undefined || !sourceCatalog) return sharedFacet;
-  const ownGroupId = sharedFacet?.bySource.get(sk)?.group?.id ?? null;
-  const ownFacets = buildSharedLabelFacets([sourceCatalog]);
-  return (
-    (ownGroupId ? ownFacets.find(candidate => candidate.group?.id === ownGroupId) : undefined) ??
-    findFacetByGroupRef(ownFacets, groupRef) ??
-    sharedFacet
-  );
-}
+export {
+  isRemoteCreateOwnerAccessible,
+  resolveBoardCardOwnerProfile,
+  resolveBoardLabelActiveSources,
+  resolveBoardLabelFacet,
+  resolveBoardLabelOwnerKey,
+} from "./session-board-label-owners";
 
 export function focusMovedBoardLabelTarget(input: {
   bandComputerId?: ComputerId;
@@ -425,58 +423,4 @@ export function isLocalOnlySource(computerId: ComputerId): boolean {
   return normalizeComputerId(computerId) === LOCAL_COMPUTER_ID;
 }
 
-export function collectBoardShelfEntries(options: {
-  answered: readonly ComputerSessionsSource[];
-  slots: readonly {
-    source: ComputerSessionsSource;
-    filters: SessionListFilters;
-    emptyRemoteMatch: boolean;
-  }[];
-  summary: {
-    firstPageTotal: number;
-    hasFirstPageTotal: boolean;
-    sessionsBySource: Map<ComputerId, SessionBoardPayload[]>;
-    lastPageBySource: Map<ComputerId, SessionCatalogPageResponse>;
-  };
-  queryClient: QueryClient | undefined;
-  shelf: "archive" | "later";
-}) {
-  const { answered, slots, summary, queryClient, shelf } = options;
-  const firstSlotsByComputer = new Map<ComputerId, (typeof slots)[number]>();
-  for (const slot of slots) {
-    if (!firstSlotsByComputer.has(slot.source.key)) firstSlotsByComputer.set(slot.source.key, slot);
-  }
-  const entries: TogetherFlatPageEntry[] = [];
-  let total = summary.firstPageTotal;
-  let hasTotal = summary.hasFirstPageTotal;
-  for (const source of answered) {
-    const slot = firstSlotsByComputer.get(source.key);
-    if (!slot || slot.emptyRemoteMatch) continue;
-    if (source.read === "offline") {
-      const cached = readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters);
-      const first = queryClient?.getQueryData(
-        sessionCatalogPageQueryOptions(slot.filters, undefined, source.key).queryKey
-      );
-      const cachedTotal = first?.page.total ?? (shelf === "later" ? source.laterCount : undefined);
-      if (cachedTotal !== undefined) {
-        hasTotal = true;
-        total += cachedTotal;
-      }
-      entries.push({ source, sessions: cached, hasMore: false, nextCursor: null });
-      continue;
-    }
-    const bucket = summary.sessionsBySource.get(source.key) ?? [];
-    const last = summary.lastPageBySource.get(source.key);
-    if (shelf === "later" && !last) {
-      hasTotal = true;
-      total += source.laterCount;
-    }
-    entries.push({
-      source,
-      sessions: bucket,
-      hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
-      nextCursor: last?.page.next_cursor ?? null,
-    });
-  }
-  return { entries, total, hasTotal };
-}
+export { collectBoardShelfEntries } from "./session-board-multi-summary";

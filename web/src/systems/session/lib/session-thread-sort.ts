@@ -20,7 +20,7 @@ export interface SessionThreadSortInput {
  * - `attention`: attention band ASC (`0=needs-you`, `1=finished`, `2=none`),
  *   `COALESCE(attention_changed_at, updated_at)` DESC, `updated_at` DESC, `created_at` DESC,
  *   `ownerId` DESC, then `(computerId, profileId)` ASC.
- * - `last_activity` (and `manual` fallback): `COALESCE(activity/health last_activity_at, updated_at)`
+ * - `last_activity` (and `manual` fallback): `COALESCE(label_last_activity_at, activity/health last_activity_at, updated_at)`
  *   DESC, `updated_at` DESC, `created_at` DESC, `ownerId` DESC, then `(computerId, profileId)` ASC.
  * - `name`: Unicode-lowercased catalog display title ASC, `created_at` DESC, `ownerId` DESC,
  *   then `(computerId, profileId)` ASC.
@@ -166,6 +166,7 @@ export function sessionThreadSortKey(
     band: 0,
     title: "",
     primaryAt: firstTimestampNanos(
+      owner.label_last_activity_at,
       owner.activity?.last_activity_at,
       owner.health?.last_activity_at,
       owner.updated_at
