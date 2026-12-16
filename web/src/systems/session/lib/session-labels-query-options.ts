@@ -4,11 +4,132 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import {
   fetchSessionLabelCatalog,
   fetchSessionRootLabels,
+  SessionLabelApiError,
   type SessionRootLabelsScope,
 } from "../adapters/session-labels-api";
 import { sessionKeys } from "./query-keys";
 import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
+import type { SessionLabelPayload } from "./session-labels-types";
 import { invalidateWorkspaceSessionCatalog } from "./session-query-invalidation";
+
+const MAX_VERIFIED_ARCHIVE_PAGES = 500;
+const DEFAULT_VERIFIED_ARCHIVE_PAGE_LIMIT = 100;
+
+export interface VerifiedArchivedLabelsSnapshot {
+  revision: string;
+  labels: SessionLabelPayload[];
+}
+
+export interface FetchVerifiedArchivedLabelsOptions {
+  profile?: string;
+  computerId?: ComputerId;
+  /** When supplied, every archived page must match this exact active catalog revision. */
+  expectedRevision?: string;
+  limit?: number;
+}
+
+/**
+ * Walks every archived-label page for one `(computer, profile)` owner and confirms that all pages
+ * satisfy the archived pagination contract (`_dx.md:26`) at one consistent catalog revision
+ * (`_spec.md` §Combined reads #7). Fails closed on missing `page.has_more`, non-archived entries,
+ * revision drift, missing cursors, or repeated cursors.
+ */
+export async function fetchVerifiedArchivedLabels(
+  options: FetchVerifiedArchivedLabelsOptions = {},
+  signal?: AbortSignal
+): Promise<VerifiedArchivedLabelsSnapshot> {
+  const normalizedProfile = options.profile?.trim() || undefined;
+  const computerId = options.computerId ?? LOCAL_COMPUTER_ID;
+  const expectedRevision = options.expectedRevision?.trim() || undefined;
+  const limit = Math.min(
+    100,
+    Math.max(1, Math.trunc(options.limit ?? DEFAULT_VERIFIED_ARCHIVE_PAGE_LIMIT))
+  );
+
+  const labels: SessionLabelPayload[] = [];
+  const seenIds = new Set<string>();
+  const seenCursors = new Set<string>();
+  let confirmedRevision: string | null = expectedRevision ?? null;
+  let cursor: string | undefined;
+
+  for (let pageIndex = 0; pageIndex < MAX_VERIFIED_ARCHIVE_PAGES; pageIndex += 1) {
+    const page = await fetchSessionLabelCatalog(
+      {
+        ...(normalizedProfile ? { profile: normalizedProfile } : {}),
+        archived: true,
+        limit,
+        ...(cursor ? { cursor } : {}),
+      },
+      signal,
+      computerId
+    );
+    const pageRevision = page.revision?.trim() ?? "";
+    if (!pageRevision) {
+      throw new SessionLabelApiError(
+        "Archived label catalog response omitted revision.",
+        502,
+        undefined,
+        { code: "session_labels_unavailable" }
+      );
+    }
+    if (!page.page || typeof page.page.has_more !== "boolean" || !Array.isArray(page.labels)) {
+      throw new SessionLabelApiError(
+        "Archived label catalog response omitted paging metadata.",
+        502,
+        undefined,
+        { code: "session_labels_unavailable" }
+      );
+    }
+    if (confirmedRevision === null) {
+      confirmedRevision = pageRevision;
+    } else if (pageRevision !== confirmedRevision) {
+      throw new SessionLabelApiError(
+        "Label catalog changed while verifying archived labels.",
+        409,
+        undefined,
+        { code: "session_label_stale", currentRevision: pageRevision }
+      );
+    }
+
+    for (const label of page.labels) {
+      if (label.archived !== true) {
+        throw new SessionLabelApiError(
+          "Archived label catalog response contained non-archived entries.",
+          502,
+          undefined,
+          { code: "session_labels_unavailable" }
+        );
+      }
+      if (!seenIds.has(label.id)) {
+        seenIds.add(label.id);
+        labels.push(label);
+      }
+    }
+
+    if (!page.page.has_more) {
+      return { revision: confirmedRevision, labels };
+    }
+
+    const nextCursor = page.page.next_cursor?.trim() ?? "";
+    if (!nextCursor || seenCursors.has(nextCursor)) {
+      throw new SessionLabelApiError(
+        "Archived label catalog pagination did not advance.",
+        502,
+        undefined,
+        { code: "session_labels_unavailable" }
+      );
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+
+  throw new SessionLabelApiError(
+    "Archived label catalog exceeded verification page limit.",
+    502,
+    undefined,
+    { code: "session_labels_unavailable" }
+  );
+}
 
 /** Active catalog definitions for one computer and profile. */
 export function sessionLabelCatalogOptions(
@@ -65,6 +186,44 @@ export function sessionArchivedLabelsOptions(
   });
 }
 
+/**
+ * Complete paginated archived-label verification query bound to a specific active catalog revision.
+ * Because the query key includes `catalogRevision`, a verified snapshot stays fresh for that
+ * revision without periodic polling and automatically re-runs when the revision advances or is
+ * explicitly invalidated.
+ */
+export function sessionVerifiedArchivedLabelsOptions(
+  profile: string | undefined,
+  computerId: ComputerId = LOCAL_COMPUTER_ID,
+  catalogRevision = "",
+  limit = DEFAULT_VERIFIED_ARCHIVE_PAGE_LIMIT
+) {
+  const normalizedProfile = profile?.trim() ?? "";
+  const normalizedRevision = catalogRevision.trim();
+  const keys = sessionKeys.forComputer(computerId);
+  return queryOptions({
+    queryKey: [
+      ...keys.labelCatalog(normalizedProfile, true),
+      "verified",
+      normalizedRevision,
+      limit,
+    ] as const,
+    queryFn: ({ signal }) =>
+      fetchVerifiedArchivedLabels(
+        {
+          profile: normalizedProfile || undefined,
+          computerId,
+          expectedRevision: normalizedRevision || undefined,
+          limit,
+        },
+        signal
+      ),
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
 /** Authoritative root label state and revisions for one top-level session. */
 export function sessionRootLabelsOptions(
   scope: SessionRootLabelsScope,
@@ -89,12 +248,22 @@ export async function invalidateSessionLabelCatalog(
 ): Promise<void> {
   const keys = sessionKeys.forComputer(computerId);
   const normalizedProfile = profile?.trim() ?? "";
+  const catalogPrefix = normalizedProfile
+    ? keys.labelCatalogForProfile(normalizedProfile)
+    : keys.labelCatalogs();
   await Promise.all([
     queryClient.invalidateQueries(
       {
-        queryKey: normalizedProfile
-          ? keys.labelCatalogForProfile(normalizedProfile)
-          : keys.labelCatalogs(),
+        queryKey: catalogPrefix,
+        predicate: query => !query.queryKey.includes("verified"),
+      },
+      { cancelRefetch: false }
+    ),
+    queryClient.invalidateQueries(
+      {
+        queryKey: catalogPrefix,
+        predicate: query => query.queryKey.includes("verified"),
+        refetchType: "none",
       },
       { cancelRefetch: false }
     ),

@@ -113,20 +113,30 @@ export function compileLabelReadForSource(options: {
     positiveByFacet.set(facetKey, list);
   }
 
+  const isSameSourceRef = (ref: SessionLabelRef) =>
+    normalizeComputerId(ref.computerId) === normalizeComputerId(source.computerId) &&
+    ref.profileId === source.profileId;
+
   const includeIds = new Set<string>();
   for (const refs of positiveByFacet.values()) {
     let matchedInGroup = 0;
     for (const ref of refs) {
       const resolved = findChoiceByLabelRef(facets, ref);
+      if (resolved?.choice.archived) {
+        // Archived references stay source- and ID-specific without cross-computer name equivalence.
+        if (isSameSourceRef(ref)) {
+          includeIds.add(ref.id);
+          matchedInGroup++;
+        }
+        continue;
+      }
       const localMatch = resolved?.choice.bySource.get(sk);
       if (localMatch) {
         includeIds.add(localMatch.label.id);
         matchedInGroup++;
-      } else if (
-        normalizeComputerId(ref.computerId) === normalizeComputerId(source.computerId) &&
-        ref.profileId === source.profileId &&
-        source.labels.some(label => label.id === ref.id)
-      ) {
+      } else if (isSameSourceRef(ref)) {
+        // Preserve historical same-source ID even while archived catalogs are pending/failed or
+        // after a new active label reuses the same name.
         includeIds.add(ref.id);
         matchedInGroup++;
       }
@@ -146,18 +156,18 @@ export function compileLabelReadForSource(options: {
     params.label = [...includeIds].sort();
   }
 
-  // Missing exclusions remove nothing on this source.
+  // Missing exclusions remove nothing on this source; historical same-source archived IDs stay excluded.
   const excludeIds = new Set<string>();
   for (const ref of view.exclude) {
     const resolved = findChoiceByLabelRef(facets, ref);
+    if (resolved?.choice.archived) {
+      if (isSameSourceRef(ref)) excludeIds.add(ref.id);
+      continue;
+    }
     const localMatch = resolved?.choice.bySource.get(sk);
     if (localMatch) {
       excludeIds.add(localMatch.label.id);
-    } else if (
-      normalizeComputerId(ref.computerId) === normalizeComputerId(source.computerId) &&
-      ref.profileId === source.profileId &&
-      source.labels.some(label => label.id === ref.id)
-    ) {
+    } else if (isSameSourceRef(ref)) {
       excludeIds.add(ref.id);
     }
   }

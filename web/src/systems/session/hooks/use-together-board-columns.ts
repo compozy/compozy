@@ -12,6 +12,10 @@ import {
   type SessionBoardPayload,
 } from "../lib/session-board-contract";
 import {
+  collectLabelSortedBoardEntries,
+  mergeBoardOrderedEntries,
+} from "../lib/session-board-label-query";
+import {
   SESSION_BOARD_PAGE_SIZE,
   SESSION_BOARD_REFETCH_MS,
   sessionCatalogPageQueryOptions,
@@ -28,6 +32,7 @@ import type { SessionsBoardColumnView } from "./use-sessions-board";
 import {
   appendMultiCursor,
   boardFilterSpecsForSource,
+  pruneMultiBoardCursors,
   resolveMultiBoardFailure,
   summarizeMultiQuerySlots,
   type MultiPageSlot,
@@ -67,19 +72,36 @@ function buildTogetherColumnView(input: {
   queries: readonly MultiQuerySlotResult[];
   queryClient: QueryClient | undefined;
   sort: SessionListSort;
-  onLoadMore: (columnId: SessionBoardColumnId, computerId: ComputerId, cursor: string) => void;
+  labelView?: SessionLabelViewState;
+  labelSources?: LabelSourcesLookup;
+  onLoadMore: (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => void;
+  onResetCursors: (columnId: SessionBoardColumnId, specKeys: ReadonlySet<string>) => void;
   computerBySessionId: Map<string, SessionRowComputerInfo>;
 }): SessionsBoardColumnView {
-  const { column, answered, slots, queries, queryClient, sort, onLoadMore, computerBySessionId } =
-    input;
+  const {
+    column,
+    answered,
+    slots,
+    queries,
+    queryClient,
+    sort,
+    labelView,
+    labelSources,
+    onLoadMore,
+    onResetCursors,
+    computerBySessionId,
+  } = input;
   const colSlots: ColumnSlot[] = [];
   const colQueries: MultiQuerySlotResult[] = [];
   const firstSlotsByComputer = new Map<ComputerId, ColumnSlot>();
+  const firstSlotsBySpec = new Map<string, ColumnSlot>();
   for (let index = 0; index < slots.length; index++) {
     const slot = slots[index]!;
     if (slot.columnId !== column.id || slot.emptyRemoteMatch) continue;
     colSlots.push(slot);
     if (!firstSlotsByComputer.has(slot.source.key)) firstSlotsByComputer.set(slot.source.key, slot);
+    const specKey = slot.specKey ?? slot.source.key;
+    if (!slot.cursor && !firstSlotsBySpec.has(specKey)) firstSlotsBySpec.set(specKey, slot);
     if (queries[index]) colQueries.push(queries[index]!);
   }
   const summary = summarizeMultiQuerySlots(colSlots, colQueries);
@@ -96,7 +118,10 @@ function buildTogetherColumnView(input: {
       count += facetCount;
     }
     if (source.read === "offline") {
-      const cached = readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters);
+      const cached =
+        slot.catalogRevision !== ""
+          ? readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters)
+          : [];
       entries.push({ source, sessions: cached, hasMore: false, nextCursor: null });
       continue;
     }
@@ -111,8 +136,34 @@ function buildTogetherColumnView(input: {
   }
 
   recordColumnProvenance(entries, computerBySessionId);
-  const { rows, next } = mergeTogetherFlatRows(entries, sort);
-  const sessions = rows.map(row => row.session as SessionBoardPayload);
+  const labelSorted =
+    labelView?.sortGroup !== null &&
+    labelView?.sortGroup !== undefined &&
+    labelSources !== undefined;
+  let sessions: SessionBoardPayload[];
+  let nextKey: string | null;
+  let nextCursor: string | null;
+  if (labelSorted) {
+    const merged = mergeBoardOrderedEntries({
+      entries: collectLabelSortedBoardEntries({
+        slots: colSlots,
+        sessionsBySpec: summary.sessionsBySpec,
+        lastPageBySpec: summary.lastPageBySpec,
+        queryClient,
+      }),
+      sortGroup: labelView.sortGroup,
+      facets: labelSources.facets,
+      boardSort: sort,
+    });
+    sessions = merged.sessions;
+    nextKey = merged.nextTarget?.specKey ?? null;
+    nextCursor = merged.nextTarget?.cursor ?? null;
+  } else {
+    const { rows, next } = mergeTogetherFlatRows(entries, sort);
+    sessions = rows.map(row => row.session as SessionBoardPayload);
+    nextKey = next?.computerId ?? null;
+    nextCursor = next?.nextCursor ?? null;
+  }
   const failure = resolveMultiBoardFailure(summary, sessions.length);
 
   return {
@@ -123,17 +174,20 @@ function buildTogetherColumnView(input: {
     failure,
     retrying: failure !== null && summary.fetching,
     fetching: summary.fetching,
-    hasMore: next !== null && next.nextCursor !== null,
+    hasMore: nextKey !== null && nextCursor !== null,
     loadingMore: summary.loadingMore,
     loadMore: () => {
-      if (!next?.nextCursor || summary.loadingMore) return;
-      onLoadMore(column.id, next.computerId, next.nextCursor);
+      if (!nextKey || !nextCursor || summary.loadingMore) return;
+      onLoadMore(column.id, nextKey, nextCursor);
     },
     retry: () => {
-      const online = colQueries.filter((_, index) => colSlots[index]?.source.read === "ok");
-      const failed = online.filter(query => query.isError);
-      const targets = failed.length > 0 ? failed : online;
-      for (const query of targets) void query.refetch();
+      if (summary.resetSpecsOnRetry.size > 0) {
+        onResetCursors(column.id, summary.resetSpecsOnRetry);
+      }
+      for (const idx of summary.retryableSlotIndices) {
+        const slot = colSlots[idx];
+        if (slot?.source.read === "ok" && !slot.emptyRemoteMatch) void colQueries[idx]?.refetch();
+      }
     },
     total: hasCount ? count : undefined,
     count: hasCount ? count : undefined,
@@ -163,7 +217,15 @@ export function useTogetherBoardColumns(options: {
     enabled && scope !== null
       ? sources.filter(source => source.read === "ok" || source.read === "offline")
       : [];
-  const resetKey = JSON.stringify([scope, shared, localLens, labelView]);
+  const resetKey = JSON.stringify([
+    scope,
+    shared,
+    localLens,
+    labelView,
+    labelSources?.sources.map(
+      src => `${src.computerId}:${src.profileId}:${src.revision}:${src.status}`
+    ),
+  ]);
   const [cursorState, setCursorState] = useState<{
     resetKey: string;
     cursors: Record<string, string[]>;
@@ -180,7 +242,8 @@ export function useTogetherBoardColumns(options: {
         shared,
         localLens,
         labelView,
-        labelSources
+        labelSources,
+        answered.length > 1
       );
       for (const spec of specs) {
         const filters: SessionListFilters = {
@@ -193,6 +256,8 @@ export function useTogetherBoardColumns(options: {
         slots.push({
           columnId: column.id,
           specKey: cursorKey,
+          profileId: spec.profileId,
+          catalogRevision: spec.catalogRevision,
           source,
           sourceIndex: index,
           filters,
@@ -206,6 +271,8 @@ export function useTogetherBoardColumns(options: {
           slots.push({
             columnId: column.id,
             specKey: cursorKey,
+            profileId: spec.profileId,
+            catalogRevision: spec.catalogRevision,
             source,
             sourceIndex: index,
             filters,
@@ -228,8 +295,12 @@ export function useTogetherBoardColumns(options: {
   const computerBySessionId = new Map<string, SessionRowComputerInfo>();
   if (!enabled) return { columns: null, computerBySessionId };
 
-  const onLoadMore = (columnId: SessionBoardColumnId, computerId: ComputerId, cursor: string) => {
-    setCursorState(prev => appendMultiCursor(prev, resetKey, `${columnId}:${computerId}`, cursor));
+  const onLoadMore = (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => {
+    setCursorState(prev => appendMultiCursor(prev, resetKey, `${columnId}:${targetKey}`, cursor));
+  };
+  const onResetCursors = (columnId: SessionBoardColumnId, specKeys: ReadonlySet<string>) => {
+    const keys = [...specKeys].map(sk => `${columnId}:${sk}`);
+    setCursorState(prev => pruneMultiBoardCursors(prev, resetKey, keys));
   };
   const columns = SESSION_BOARD_COLUMNS.map(column =>
     buildTogetherColumnView({
@@ -239,7 +310,10 @@ export function useTogetherBoardColumns(options: {
       queries,
       queryClient,
       sort,
+      labelView,
+      labelSources,
       onLoadMore,
+      onResetCursors,
       computerBySessionId,
     })
   );

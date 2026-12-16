@@ -53,7 +53,7 @@ export function useSessionBoardWindow(
   const order = useSessionWindowOrder();
   const sidebar = useSessionSidebarState();
   const labelState = useSessionLabelViewState(order.computerScope, profile.key);
-  const labelSources = useSessionLabelSources();
+  const labelSources = useSessionLabelSources({ labelView: labelState.view });
   const singleSource =
     order.computerScope !== "all" && "profile" in profile.params && profile.params.profile
       ? labelSources.bySourceKey.get(sourceCatalogKey(order.computerScope, profile.params.profile))
