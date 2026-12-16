@@ -194,6 +194,48 @@ export function isValidSourceGroupedBuckets(
   return validateSourceGroupedBuckets(buckets, source, groupId) === null;
 }
 
+/**
+ * Validates a List grouped-head catalog response against its owning source catalog:
+ * - When `missingGroupingAxis` is false, validates the catalog page label contract and checks
+ *   `label_buckets` against every active label ID in `(source, sourceGroupId)` plus `label_id: null`
+ *   (preserving valid archived buckets and explicit zeros without transmitting expected IDs).
+ * - When `missingGroupingAxis` is true, validates the base catalog page label contract and requires
+ *   `page.total` to be a real non-negative safe integer (`>= 0`, including explicit `0`) rather than
+ *   coercing an unknown total to `0`.
+ */
+export function validateSourceGroupedHeadPage(options: {
+  query: SessionsQuery | undefined;
+  page: SessionCatalogPageResponse;
+  source: Pick<SessionLabelSourceCatalog, "labels">;
+  sourceGroupId: string | null;
+  missingGroupingAxis: boolean;
+}): LabelProjectionFailure | null {
+  const { query, page, source, sourceGroupId, missingGroupingAxis } = options;
+  if (missingGroupingAxis) {
+    const baseFailure = validateSessionCatalogPageLabelContract(query, page);
+    if (baseFailure) return baseFailure;
+    const total = page.page.total;
+    if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0) {
+      return unsupportedLabelProjection(
+        "This computer did not return a valid session total for this label group."
+      );
+    }
+    return null;
+  }
+  const expectedActiveLabelIds =
+    sourceGroupId !== null ? expectedActiveGroupLabelIds(source, sourceGroupId) : undefined;
+  const pageFailure = validateSessionCatalogPageLabelContract(
+    query,
+    page,
+    expectedActiveLabelIds !== undefined ? { expectedActiveLabelIds } : undefined
+  );
+  if (pageFailure) return pageFailure;
+  if (sourceGroupId !== null) {
+    return validateSourceGroupedBuckets(page.label_buckets, source, sourceGroupId);
+  }
+  return null;
+}
+
 function isValidLabelSortKey(
   sortKey: SessionPayload["label_sort_key"],
   expectedRootId: string
