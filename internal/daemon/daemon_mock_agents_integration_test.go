@@ -2166,6 +2166,37 @@ func startHostedMCPClient(
 		&sdkmcp.Implementation{Name: "compozy-hosted-e2e", Version: "1.0.0"},
 		opts,
 	)
+	if opts.ToolListChangedHandler != nil {
+		// go-sdk v1.8.0 caches ListTools results unconditionally after handleSend;
+		// drop TTL only when tools/list_changed arrived while tools/list was in flight.
+		var changed atomic.Uint64
+		client.AddReceivingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+			return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+				if method == "notifications/tools/list_changed" {
+					changed.Add(1)
+				}
+				return next(ctx, method, req)
+			}
+		})
+		client.AddSendingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+			return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+				if method != "tools/list" {
+					return next(ctx, method, req)
+				}
+				before := changed.Load()
+				result, err := next(ctx, method, req)
+				if err != nil {
+					return result, err
+				}
+				if list, ok := result.(*sdkmcp.ListToolsResult); ok && list != nil && changed.Load() != before {
+					uncached := *list
+					uncached.TTLMs = 0
+					return &uncached, nil
+				}
+				return result, nil
+			}
+		})
+	}
 	session, err := client.Connect(ctx, &sdkmcp.CommandTransport{Command: command}, nil)
 	if err != nil {
 		t.Fatalf("Connect(hosted MCP %q) error = %v", stdio.Command, err)
@@ -3030,19 +3061,16 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		marker := filepath.Join(t.TempDir(), "mcp-starts")
+		helperBinary := mcpfixture.RequireStdioBinary(t.Context(), t)
 		server := compozyconfig.MCPServer{
 			Name:    "sentry",
-			Command: os.Args[0],
-			Args:    []string{"-test.run=^TestMCPConsentStdioHelperProcess$"},
-			Env: map[string]string{
-				"COMPOZY_TEST_DAEMON_EXTENSION_HELPER": "1",
-				"COMPOZY_TEST_CONSENT_STARTS":          marker,
-			},
+			Command: helperBinary,
+			Args:    []string{"--start-marker", marker},
 		}
 		data, err := json.Marshal(
 			map[string]any{
 				"mcpServers": map[string]any{
-					"sentry": map[string]any{"command": server.Command, "args": server.Args, "env": server.Env},
+					"sentry": map[string]any{"command": server.Command, "args": server.Args},
 				},
 			},
 		)
@@ -3139,12 +3167,15 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		}()
 		assertListed := func(want bool) {
 			t.Helper()
-			probeCtx, cancelProbe := context.WithTimeout(ctx, 15*time.Second)
-			defer cancelProbe()
+			var lastErr string
 			waitForRuntimeCondition(t, "consented MCP listing", 15*time.Second, func() bool {
 				found := false
-				for tool, err := range client.Tools(probeCtx, nil) {
+				for tool, err := range client.Tools(ctx, nil) {
 					if err != nil {
+						if msg := err.Error(); msg != lastErr {
+							lastErr = msg
+							t.Logf("consented MCP list error: %v", err)
+						}
 						return false
 					}
 					if tool.Name == "mcp__sentry__echo" {
@@ -3217,25 +3248,6 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		assertListed(true)
 		assertSessionMCPConsentReadParity(t, ctx, harness, client, allowedSession.ID, "ready")
 	})
-}
-
-func TestMCPConsentStdioHelperProcess(t *testing.T) {
-	path := os.Getenv("COMPOZY_TEST_CONSENT_STARTS")
-	if os.Getenv("COMPOZY_TEST_DAEMON_EXTENSION_HELPER") != "1" || path == "" {
-		return
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err == nil {
-		_, err = file.WriteString("start\n")
-		err = errors.Join(err, file.Close())
-	}
-	if err == nil {
-		err = mcpfixture.MustNew(mcpfixture.ProfileModern2026).RunStdio(context.Background(), os.Stdin, os.Stdout)
-	}
-	if err != nil {
-		os.Exit(2)
-	}
-	os.Exit(0)
 }
 
 // Invariant (IT-013): failed approval persistence leaves the authored definition

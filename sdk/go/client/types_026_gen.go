@@ -4,6 +4,16 @@ package client
 
 import "time"
 
+// SessionToolGrant is a daemon API value.
+type SessionToolGrant struct {
+	ID        string     `json:"id"`
+	Publisher string     `json:"publisher"`
+	Pattern   string     `json:"pattern"`
+	Source    string     `json:"source"`
+	CreatedAt time.Time  `json:"created_at"`
+	RevokedAt *time.Time `json:"revoked_at"`
+}
+
 // SessionToolGrantListResponse is a daemon API value.
 type SessionToolGrantListResponse struct {
 	Grants []SessionToolGrant `json:"grants"`
@@ -437,9 +447,3 @@ type SettingsGlobalShortcutPayload struct {
 
 // SettingsGlobalShortcutStatus is a daemon API value.
 type SettingsGlobalShortcutStatus string
-
-// SettingsHTTPPayload is a daemon API value.
-type SettingsHTTPPayload struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
-}

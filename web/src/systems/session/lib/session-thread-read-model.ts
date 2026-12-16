@@ -4,8 +4,18 @@ import { isAgentEventPayload } from "./message-parts";
 import { isProviderFailureRecord } from "./provider-error";
 import type { AgentEventPayload } from "../types";
 
-function transcriptMessageIDs(transcriptMessages: readonly ThreadMessage[]): ReadonlySet<string> {
-  return new Set(transcriptMessages.map(message => message.id));
+const EMPTY_MESSAGE_IDS: ReadonlySet<string> = new Set();
+const messageIdsByTranscript = new WeakMap<readonly ThreadMessage[], ReadonlySet<string>>();
+
+export function transcriptMessageIDs(
+  transcriptMessages: readonly ThreadMessage[]
+): ReadonlySet<string> {
+  if (transcriptMessages.length === 0) return EMPTY_MESSAGE_IDS;
+  const cached = messageIdsByTranscript.get(transcriptMessages);
+  if (cached) return cached;
+  const ids = new Set(transcriptMessages.map(message => message.id));
+  messageIdsByTranscript.set(transcriptMessages, ids);
+  return ids;
 }
 
 export function hasUnreconciledRuntimeMessages({
@@ -15,6 +25,7 @@ export function hasUnreconciledRuntimeMessages({
   transcriptMessages: readonly ThreadMessage[];
   runtimeMessages: readonly ThreadMessage[];
 }): boolean {
+  if (runtimeMessages.length === 0) return false;
   const transcriptIDs = transcriptMessageIDs(transcriptMessages);
   return runtimeMessages.some(message => !transcriptIDs.has(message.id));
 }

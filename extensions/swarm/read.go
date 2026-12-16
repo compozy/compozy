@@ -278,23 +278,20 @@ func scanFeedMessage(rows *sql.Rows) (feedMessage, error) {
 }
 
 func applyRead(ctx context.Context, q feedQuery, a actor, in readInput, page *readResult) error {
-	var lastReturned int
-	if n := len(page.Messages); n > 0 {
-		lastReturned = page.Messages[n-1].Seq
-		if err := consumeReadWake(ctx, q, a, lastReturned); err != nil {
-			return err
-		}
-	}
 	filtered := in.Author != "" || in.Kind != "" || in.MentionsMe
 	advance := !filtered
 	if in.Advance != nil {
 		advance = *in.Advance
 	}
-	if in.Seq != nil || !advance {
+	if in.Seq != nil || !advance || len(page.Messages) == 0 {
 		return nil
 	}
+	lastReturned := page.Messages[len(page.Messages)-1].Seq
 	if lastReturned <= *page.ReadSeq {
 		return nil
+	}
+	if err := consumeReadWake(ctx, q, a, lastReturned); err != nil {
+		return err
 	}
 	_, err := q.ExecContext(ctx, "UPDATE members SET read_seq = ? WHERE swarm_id = ? AND name = ?",
 		lastReturned, a.swarmID, a.name)

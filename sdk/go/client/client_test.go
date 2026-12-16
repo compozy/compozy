@@ -311,6 +311,26 @@ func TestClientRequests(t *testing.T) {
 }
 
 func TestClientGeneratedOperations(t *testing.T) {
+	t.Run("Should retain the public ClarifyAnswer type and decode a first-choice response", func(t *testing.T) {
+		t.Parallel()
+		c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeResponse(t, w, `{"choice":0,"text":"Fast","fallback":false,"request_id":"r"}`)
+		})
+		params := AnswerSessionClarificationParams{WorkspaceID: "ws", SessionID: "s", RequestID: "r"}
+		first := 0
+		var answer *ClarifyAnswer
+		answer, err := c.AnswerSessionClarification(
+			t.Context(),
+			params,
+			ClarificationAnswerRequest{ChoiceIndex: &first},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answer.Choice == nil || *answer.Choice != 0 || answer.Text != "Fast" || answer.RequestID != "r" {
+			t.Fatalf("unexpected clarification answer: %+v", answer)
+		}
+	})
 	t.Run("Should preserve palette source status fields alongside heartbeat status", func(t *testing.T) {
 		t.Parallel()
 		status := SourceStatus{Source: "palette", Reason: "unavailable"}

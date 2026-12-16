@@ -146,44 +146,23 @@ func (m *Manager) resolveRecorderOpenTarget(
 	}
 
 	if session, ok := m.Get(target); ok {
-		recorder := session.recorderHandle()
-		if recorder == nil && session.Info().State == StateStarting {
-			if err := waitForSessionStartRecorder(ctx, m.sessionStartRun(target)); err != nil {
-				return recorderOpenTarget{}, fmt.Errorf(
-					"session: wait for recorder for %q: %w",
-					target,
-					err,
-				)
-			}
-			recorder = session.recorderHandle()
-		}
-		if recorder != nil {
-			return recorderOpenTarget{active: recorder}, nil
-		}
-		if !waited {
-			recorder := session.recorderHandle()
-			if recorder != nil {
-				return recorderOpenTarget{active: recorder}, nil
-			}
-			if allowReadOnlyFallback {
-				m.logger.DebugContext(
-					ctx,
-					"session: active recorder unavailable; falling back to stored events",
-					"session_id",
-					target,
-				)
-			} else {
-				return recorderOpenTarget{}, fmt.Errorf("session: recorder is not available for %q", target)
-			}
+		activeTarget, useStored, activeErr := m.resolveActiveRecorderTarget(
+			ctx, target, session, waited, allowReadOnlyFallback,
+		)
+		if activeErr != nil || !useStored {
+			return activeTarget, activeErr
 		}
 	}
 
-	meta, err := m.readMetaWithContext(ctx, target)
+	meta, err := m.readInventoryMetadata(target)
 	if err != nil {
-		return recorderOpenTarget{}, err
+		if errors.Is(err, ErrSessionNotFound) {
+			return recorderOpenTarget{}, err
+		}
+		return recorderOpenTarget{}, fmt.Errorf("session: read metadata for %q: %w", target, err)
 	}
 
-	dbPath := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))
+	dbPath := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, meta.ID))
 	owner, err := m.resolveStoredSessionOwner(ctx, &meta)
 	if err != nil {
 		return recorderOpenTarget{}, fmt.Errorf("session: resolve catalog owner for %q: %w", target, err)
@@ -203,6 +182,46 @@ func (m *Manager) resolveRecorderOpenTarget(
 			dbPath: dbPath,
 		},
 	}, nil
+}
+
+func (m *Manager) resolveActiveRecorderTarget(
+	ctx context.Context,
+	target string,
+	session *Session,
+	waited bool,
+	allowReadOnlyFallback bool,
+) (recorderOpenTarget, bool, error) {
+	recorder := session.recorderHandle()
+	if recorder == nil {
+		session.mu.RLock()
+		starting := session.State == StateStarting
+		session.mu.RUnlock()
+		if starting {
+			if err := waitForSessionStartRecorder(ctx, m.sessionStartRun(target)); err != nil {
+				return recorderOpenTarget{}, false, fmt.Errorf("session: wait for recorder for %q: %w", target, err)
+			}
+			recorder = session.recorderHandle()
+		}
+	}
+	if recorder != nil {
+		return recorderOpenTarget{active: recorder}, false, nil
+	}
+	if waited {
+		return recorderOpenTarget{}, true, nil
+	}
+	if recorder := session.recorderHandle(); recorder != nil {
+		return recorderOpenTarget{active: recorder}, false, nil
+	}
+	if !allowReadOnlyFallback {
+		return recorderOpenTarget{}, false, fmt.Errorf("session: recorder is not available for %q", target)
+	}
+	m.logger.DebugContext(
+		ctx,
+		"session: active recorder unavailable; falling back to stored events",
+		"session_id",
+		target,
+	)
+	return recorderOpenTarget{}, true, nil
 }
 
 func normalizeRecorderOpenError(sessionID string, err error) error {

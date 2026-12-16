@@ -61,6 +61,7 @@ status, created_at, expires_at, resolution, resolved_by
 			exec,
 			normalized.SessionID,
 			normalized.Kind,
+			normalized.Payload.Mode,
 			1,
 			normalized.CreatedAt,
 		); updateErr != nil {
@@ -101,6 +102,7 @@ func (g *SessionRepo) TransitionPendingInteraction(
 			at := g.now().UTC()
 			if interaction.ExpiresAt != nil && !at.Before(*interaction.ExpiresAt) {
 				normalized.Status, normalized.Resolution = store.PendingInteractionStatusTimedOut, ""
+				normalized.Answer = nil
 				if interaction.Kind == store.PendingInteractionKindPermission {
 					normalized.Resolution = "expired"
 				}
@@ -143,7 +145,7 @@ func transitionPendingInteraction(
 	if err := appendPendingInteractionReport(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
-	if err := updatePendingInteraction(ctx, exec, normalized); err != nil {
+	if err := updatePendingInteraction(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
@@ -166,6 +168,7 @@ func transitionPendingInteraction(
 		exec,
 		interaction.SessionID,
 		interaction.Kind,
+		interaction.Payload.Mode,
 		delta,
 		normalized.At,
 	); err != nil {
@@ -211,16 +214,35 @@ func enqueueInteractionContinuation(
 func updatePendingInteraction(
 	ctx context.Context,
 	exec globalSQLExecutor,
+	interaction store.PendingInteraction,
 	transition store.PendingInteractionTransition,
 ) error {
+	var payloadJSON any
+	if transition.Answer != nil {
+		if interaction.Kind != store.PendingInteractionKindClarify ||
+			transition.Status != store.PendingInteractionStatusResolved {
+			return errors.New("store: answers require a resolved clarification")
+		}
+		interaction.Payload.Answer = transition.Answer
+		encoded, err := json.Marshal(interaction.Payload)
+		if err != nil {
+			return fmt.Errorf("store: encode answered clarification: %w", err)
+		}
+		if len(encoded) > store.ResolvedClarifyPayloadMaxBytes {
+			return errors.New("store: clarification exceeds payload limit")
+		}
+		payloadJSON = string(encoded)
+	}
 	resolvedAt := any(nil)
 	if transition.Status != store.PendingInteractionStatusOrphaned {
 		resolvedAt = store.FormatTimestamp(transition.At)
 	}
 	// dynamic-sql: lifecycle status and resolution are mutated inside the canonical transaction.
 	result, err := exec.ExecContext(ctx, `UPDATE session_pending_interactions
-SET status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
+SET payload_json = COALESCE(?, payload_json),
+status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
 WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
+		payloadJSON,
 		transition.Status,
 		resolvedAt,
 		transition.Resolution,
@@ -318,6 +340,7 @@ func bumpPendingInteractionProjection(
 	exec globalSQLExecutor,
 	sessionID string,
 	kind string,
+	mode string,
 	delta int,
 	at time.Time,
 ) error {
@@ -326,7 +349,9 @@ func bumpPendingInteractionProjection(
 	case store.PendingInteractionKindPermission:
 		permissionDelta = delta
 	case store.PendingInteractionKindClarify:
-		clarifyDelta = delta
+		if mode != "nonblocking" {
+			clarifyDelta = delta
+		}
 	default:
 		return fmt.Errorf("store: invalid pending interaction kind %q", kind)
 	}

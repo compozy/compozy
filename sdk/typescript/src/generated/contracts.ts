@@ -1145,15 +1145,38 @@ export interface AutonomyObservationPatch {
   labels?: Record<string, string>;
 }
 
+export interface ClarifyItemAnswer {
+  choice?: number;
+  text: string;
+}
+
 export interface ClarifyAnswer {
   choice?: number;
   text: string;
   fallback: boolean;
+  answers?: ClarifyItemAnswer[];
+  canceled?: boolean;
+  pending?: boolean;
+  pending_request_id?: string;
+}
+
+export interface ClarifyItem {
+  question: string;
+  description?: string;
+  choices?: string[];
+  choices_only?: boolean;
+  recommended?: number;
+  choice_descriptions?: string[];
 }
 
 export interface ClarifyAskParams {
+  description?: string;
+  recommended?: number;
+  choice_descriptions?: string[];
+  questions?: ClarifyItem[];
+  choices_only?: boolean;
   invocation_id: string;
-  question: string;
+  question?: string;
   choices?: string[];
 }
 
@@ -5121,6 +5144,12 @@ export type Badge =
   | "waiting";
 
 export interface PendingInteractionPayload {
+  mode?: string;
+  choices_only?: boolean;
+  description?: string;
+  recommended?: number;
+  choice_descriptions?: string[];
+  questions?: ClarifyItem[];
   expires_at?: ISODateTime;
   session_id: string;
   interaction_id: string;

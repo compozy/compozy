@@ -166,12 +166,19 @@ export function useSessionWindowController(input: {
   const review = useSessionReviewPanelState(sessionId);
   useSessionPanelToggleShortcut({ windowId, sessionId, activePanelIds });
   const usageEnabled = liveDataEnabled || inspector.open;
-  const sessionContext = useSessionContext(sessionId, workspaceId, session.state, {
-    enabled: usageEnabled,
-  });
-  const sessionUsageTurns = useSessionUsageTurns(sessionId, workspaceId, session.state, {
-    enabled: usageEnabled,
-  });
+  // A background tab with the inspector open still reads usage on demand, but
+  // should not keep polling live usage/turns every 5s while unfocused or hidden.
+  const usageOptions =
+    usageEnabled && !liveDataEnabled && session.state !== "stopped"
+      ? { enabled: true, poll: false }
+      : { enabled: usageEnabled };
+  const sessionContext = useSessionContext(sessionId, workspaceId, session.state, usageOptions);
+  const sessionUsageTurns = useSessionUsageTurns(
+    sessionId,
+    workspaceId,
+    session.state,
+    usageOptions
+  );
   const sessionCommands = useSessionCommands(workspaceId, sessionId, { enabled: liveDataEnabled });
   // Same query key as the menu projection: one read feeds both the composer and the inspector.
   const sessionCommandCatalog = useSessionCommandCatalog(workspaceId, sessionId, {

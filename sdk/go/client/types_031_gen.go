@@ -7,13 +7,6 @@ import (
 	"time"
 )
 
-// TerminalApprovalCountPayload is a daemon API value.
-type TerminalApprovalCountPayload struct {
-	WorkspaceID string `json:"workspace_id"`
-	ProfileID   string `json:"profile_id"`
-	Count       int    `json:"count"`
-}
-
 // TerminalAttachMode is a daemon API value.
 type TerminalAttachMode string
 
@@ -447,4 +440,9 @@ type ToolApprovalRequest struct {
 	AgentName   string          `json:"agent_name,omitempty"`
 	Input       json.RawMessage `json:"input,omitempty"`
 	InputDigest string          `json:"input_digest,omitempty"`
+}
+
+// ToolApprovalResponse is a daemon API value.
+type ToolApprovalResponse struct {
+	Approval ToolApprovalPayload `json:"approval"`
 }

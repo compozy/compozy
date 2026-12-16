@@ -12,11 +12,6 @@ import (
 
 var errInventoryHydration = errors.New("session: hydrate inventory")
 
-type cachedSessionMetadata struct {
-	file os.FileInfo
-	meta store.SessionMeta
-}
-
 // sessionInventory owns row snapshots while hydration borrows them without copying.
 type sessionInventory map[string]*store.SessionInfo
 
@@ -44,7 +39,7 @@ func (m *Manager) readInventoryMetadata(id string) (store.SessionMeta, error) {
 		return store.SessionMeta{}, err
 	}
 	path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
-	info, err := os.Stat(path)
+	observed, err := statMetaFileIdentity(path)
 	if err != nil {
 		m.forgetInventoryMetadata(target)
 		if errors.Is(err, os.ErrNotExist) {
@@ -53,15 +48,15 @@ func (m *Manager) readInventoryMetadata(id string) (store.SessionMeta, error) {
 		return store.SessionMeta{}, err
 	}
 	m.metadataCacheMu.Lock()
-	cached, found := m.metadataCache[target]
-	if found && os.SameFile(cached.file, info) && cached.file.Size() == info.Size() &&
-		cached.file.ModTime().Equal(info.ModTime()) {
+	if cached, found := m.lookupInventoryMetadataLocked(target, observed); found {
 		m.metadataCacheMu.Unlock()
-		return cached.meta, nil
+		return cached, nil
 	}
-	delete(m.metadataCache, target)
 	generation := m.metadataCacheGeneration
 	m.metadataCacheMu.Unlock()
+	m.statusMetaCacheMu.RLock()
+	statusGeneration := m.statusMetaCacheGen
+	m.statusMetaCacheMu.RUnlock()
 	reader := m.readSessionMeta
 	if reader == nil {
 		reader = store.ReadSessionMeta
@@ -70,29 +65,36 @@ func (m *Manager) readInventoryMetadata(id string) (store.SessionMeta, error) {
 	if err != nil {
 		return meta, err
 	}
-	if meta.ID != target {
-		return store.SessionMeta{}, fmt.Errorf("%w: metadata identity does not match %q", ErrSessionNotFound, target)
+	metaID, idErr := normalizeStoredSessionID(meta.ID)
+	if idErr != nil || metaID != target {
+		return store.SessionMeta{}, fmt.Errorf(
+			"%w: %w: %q does not match directory %q",
+			ErrSessionNotFound,
+			errSessionMetaIdentityMismatch,
+			meta.ID,
+			target,
+		)
 	}
+	statusEntry := extractStatusMeta(observed, &meta)
+	compacted := compactInventoryMetadata(&meta)
 	// Cache only stable files; atomic replacements must never inherit the previous identity.
-	after, err := os.Stat(path)
+	after, err := statMetaFileIdentity(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return store.SessionMeta{}, fmt.Errorf("%w: %s", ErrSessionNotFound, target)
 		}
 		return store.SessionMeta{}, err
 	}
-	if os.SameFile(info, after) && info.Size() == after.Size() && info.ModTime().Equal(after.ModTime()) {
+	if observed.equal(after) {
 		m.metadataCacheMu.Lock()
 		// An invalidation must also fence readers that already checked the file.
 		if m.metadataCacheGeneration == generation {
-			if m.metadataCache == nil {
-				m.metadataCache = make(map[string]cachedSessionMetadata)
-			}
-			m.metadataCache[target] = cachedSessionMetadata{file: info, meta: meta}
+			m.storeInventoryMetadataLocked(target, observed, &compacted)
 		}
 		m.metadataCacheMu.Unlock()
+		m.storeStatusMeta(target, statusGeneration, statusEntry)
 	}
-	return meta, nil
+	return compacted, nil
 }
 
 func (m *Manager) inventorySessionInfo(
@@ -210,11 +212,33 @@ func (m *Manager) listTriageInventory(ctx context.Context) ([]*Info, error) {
 func (m *Manager) forgetInventoryMetadata(id string) {
 	m.metadataCacheMu.Lock()
 	m.metadataCacheGeneration++
-	delete(m.metadataCache, id)
+	m.deleteInventoryMetadataLocked(id)
 	m.metadataCacheMu.Unlock()
+	m.statusMetaCacheMu.Lock()
+	m.statusMetaCacheGen++
+	delete(m.statusMetaCache, id)
+	m.statusMetaCacheMu.Unlock()
+	m.statusSummaryGen.Add(1)
+	m.forgetExtensionTurn(id)
+	m.settledStatus.forget(id)
 }
 
 func (m *Manager) pruneMetadataCache(ids []string) {
+	m.metadataCacheMu.Lock()
+	if len(m.metadataCache) == 0 {
+		m.metadataCacheMu.Unlock()
+		return
+	}
+	if len(ids) == 0 {
+		clear(m.metadataCache)
+		if m.metadataCacheOrder != nil {
+			m.metadataCacheOrder.Init()
+		}
+		m.metadataCacheMu.Unlock()
+		return
+	}
+	m.metadataCacheMu.Unlock()
+
 	present := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		present[id] = struct{}{}
@@ -223,7 +247,7 @@ func (m *Manager) pruneMetadataCache(ids []string) {
 	defer m.metadataCacheMu.Unlock()
 	for id := range m.metadataCache {
 		if _, exists := present[id]; !exists {
-			delete(m.metadataCache, id)
+			m.deleteInventoryMetadataLocked(id)
 		}
 	}
 }

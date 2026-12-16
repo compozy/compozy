@@ -15,6 +15,7 @@ export function sessionSignal(session: SessionPayload | undefined): TabSignal | 
       return { state: "running", label: "Session running" };
     case "failed":
       return { state: "failed", label: "Session failed" };
+    case "waiting-for-input":
     case "waiting-for-auth":
       return { state: "attention", label: "Session needs input" };
     case "hung":

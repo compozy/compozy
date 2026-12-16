@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// Snapshot is a daemon API value.
+type Snapshot struct {
+	Runtime     string      `json:"runtime"`
+	DisplayName string      `json:"display_name"`
+	Installed   bool        `json:"installed"`
+	RuntimeMCP  RuntimeMode `json:"runtime_mcp"`
+	ReadState   string      `json:"read_state"`
+	ReadError   string      `json:"read_error,omitempty"`
+	ConfigFiles []string    `json:"config_files"`
+	Notes       []string    `json:"notes,omitempty"`
+	Servers     []Server    `json:"servers"`
+}
+
+// SourceErrorCode is a daemon API value.
+type SourceErrorCode string
+
+// SourceHealth is a daemon API value.
+type SourceHealth string
+
 // SourceKind is a daemon API value.
 type SourceKind string
 
@@ -409,27 +428,6 @@ type SupportBundleOperationResponse struct {
 	Operation SupportBundleOperationPayload `json:"operation"`
 }
 
-// SurfaceActionRequest is a daemon API value.
-type SurfaceActionRequest struct {
-	Action           json.RawMessage `json:"action"`
-	ExpectedRevision int             `json:"expected_revision"`
-	IdempotencyKey   string          `json:"idempotency_key"`
-}
-
-// SurfaceInspectionPayload is a daemon API value.
-type SurfaceInspectionPayload struct {
-	SurfaceID      string `json:"surface_id"`
-	CatalogID      string `json:"catalog_id"`
-	Origin         string `json:"origin"`
-	Revision       int    `json:"revision"`
-	ComponentCount int    `json:"component_count"`
-}
-
-// SurfaceInventoryResponse is a daemon API value.
-type SurfaceInventoryResponse struct {
-	Surfaces []SurfaceInspectionPayload `json:"surfaces"`
-}
-
 // TabID is a daemon API value.
 type TabID string
 
@@ -442,4 +440,11 @@ type TerminalActorKind string
 // TerminalAnswerInputRequest is a daemon API value.
 type TerminalAnswerInputRequest struct {
 	Input string `json:"input"`
+}
+
+// TerminalApprovalCountPayload is a daemon API value.
+type TerminalApprovalCountPayload struct {
+	WorkspaceID string `json:"workspace_id"`
+	ProfileID   string `json:"profile_id"`
+	Count       int    `json:"count"`
 }

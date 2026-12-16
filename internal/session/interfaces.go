@@ -160,6 +160,7 @@ type AgentProcess struct {
 	exitStatusFn        func() (subprocess.ExitStatus, bool)
 	healthStateFn       func() subprocess.HealthState
 	capsSnapshotFn      func() acp.Caps
+	capsSnapshotOwned   bool
 	commandsSnapshotFn  func() ([]store.SessionAdvertisedCommand, bool)
 	pendingPermissionFn func() bool
 	approvePermissionFn func(context.Context, acp.ApproveRequest) error
@@ -284,7 +285,11 @@ func (p *AgentProcess) CapsSnapshot() acp.Caps {
 		return acp.Caps{}
 	}
 	if p.capsSnapshotFn != nil {
-		return acp.CloneCaps(p.capsSnapshotFn())
+		caps := p.capsSnapshotFn()
+		if p.capsSnapshotOwned {
+			return caps
+		}
+		return acp.CloneCaps(caps)
 	}
 	p.capsMu.RLock()
 	defer p.capsMu.RUnlock()
@@ -366,6 +371,7 @@ func wrapACPProcess(proc *acp.AgentProcess) *AgentProcess {
 		exitStatusFn:        proc.ExitStatus,
 		healthStateFn:       proc.HealthState,
 		capsSnapshotFn:      proc.CapsSnapshot,
+		capsSnapshotOwned:   true,
 		commandsSnapshotFn:  proc.LatestAdvertisedCommands,
 		pendingPermissionFn: proc.HasPendingPermission,
 		approvePermissionFn: func(ctx context.Context, req acp.ApproveRequest) error {

@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+// MoveRuntime is a daemon API value.
+type MoveRuntime struct {
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	Speed           Speed  `json:"speed,omitempty"`
+	Fallback        bool   `json:"fallback,omitempty"`
+	RequestedModel  string `json:"requested_model,omitempty"`
+}
+
+// MoveSessionRequest is a daemon API value.
+type MoveSessionRequest struct {
+	FolderID string `json:"folder_id,omitempty"`
+}
+
+// MoveSessionSummary is a daemon API value.
+type MoveSessionSummary struct {
+	PermissionMode   PermissionMode          `json:"permission_mode,omitempty"`
+	Title            string                  `json:"title"`
+	AgentName        string                  `json:"agent_name"`
+	Folder           string                  `json:"folder,omitempty"`
+	PermissionPolicy SessionPermissionPolicy `json:"permission_policy"`
+	Runtime          MoveRuntime             `json:"runtime"`
+}
+
+// MoveSessionToLaterRequest is a daemon API value.
+type MoveSessionToLaterRequest struct {
+	Reason   string     `json:"reason,omitempty"`
+	ReturnAt *time.Time `json:"return_at,omitempty"`
+}
+
 // MoveSessionToProfileRequest is a daemon API value.
 type MoveSessionToProfileRequest struct {
 	TargetProfile string `json:"target_profile"`
@@ -414,37 +445,4 @@ type OverviewOutcomesPayload struct {
 	Failed     int                         `json:"failed"`
 	Canceled   int                         `json:"canceled"`
 	SuccessPct float64                     `json:"success_pct"`
-}
-
-// OverviewProfileUsagePayload is a daemon API value.
-type OverviewProfileUsagePayload struct {
-	ProfileID   string `json:"profile_id"`
-	ProfileName string `json:"profile_name"`
-	Color       string `json:"profile_color"`
-	Icon        string `json:"profile_icon,omitempty"`
-	Emoji       string `json:"profile_emoji,omitempty"`
-	Archived    bool   `json:"profile_archived"`
-	Tokens      int64  `json:"tokens"`
-}
-
-// OverviewPulseBucketPayload is a daemon API value.
-type OverviewPulseBucketPayload struct {
-	Weekday int `json:"weekday"`
-	Hour    int `json:"hour"`
-	Events  int `json:"events"`
-}
-
-// OverviewPulsePayload is a daemon API value.
-type OverviewPulsePayload struct {
-	WindowDays     int                            `json:"window_days"`
-	Buckets        []OverviewPulseBucketPayload   `json:"buckets"`
-	Busiest        *OverviewPulseBucketPayload    `json:"busiest,omitzero"`
-	LongestSession *OverviewLongestSessionPayload `json:"longest_session,omitzero"`
-}
-
-// OverviewSystemPayload is a daemon API value.
-type OverviewSystemPayload struct {
-	HookRunsToday     int `json:"hook_runs_today"`
-	HookFailuresToday int `json:"hook_failures_today"`
-	RetentionDays     int `json:"retention_days"`
 }

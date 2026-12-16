@@ -39,7 +39,7 @@ var (
 	ErrElicitationUnsupported = errors.New("acp: elicitation form is not representable")
 )
 
-// ElicitationAsker delivers one provider question to the operator. It blocks
+// ElicitationAsker delivers a provider form to the operator. It blocks
 // until the operator answers, the context ends, or the session cannot answer.
 type ElicitationAsker func(ctx context.Context, question toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error)
 
@@ -122,8 +122,7 @@ func elicitationIsAsync(meta map[string]any) bool {
 	return strings.EqualFold(elicitationStringField(codexMeta, "delivery"), "async")
 }
 
-// askElicitationQuestions asks each rendered question in order. It returns a
-// non-empty outcome when the operator could not answer the whole form.
+// askElicitationQuestions submits the entire provider form atomically.
 func (p *AgentProcess) askElicitationQuestions(
 	ctx context.Context,
 	questions []elicitationQuestion,
@@ -136,36 +135,79 @@ func (p *AgentProcess) askElicitationQuestions(
 	}
 	askCtx, cancel := p.elicitationContext(ctx, async)
 	defer cancel()
-	answers := make([]toolspkg.ClarifyAnswer, 0, len(questions))
-	for _, question := range questions {
-		answer, err := asker(askCtx, question.question)
+	if len(questions) == 0 || len(questions) > toolspkg.MaxClarifyQuestions {
+		p.logElicitationDeclined(ctx, "unsupported_form_size", "question_count", len(questions))
+		return nil, elicitationOutcomeDecline
+	}
+	question := elicitationForm(questions, async)
+	ask := func(q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, string) {
+		answer, err := asker(askCtx, q)
 		if err == nil && answer.Fallback {
 			err = context.DeadlineExceeded
 		}
 		if err != nil {
 			outcome := p.elicitationErrorOutcome(ctx, askCtx, err)
 			p.logElicitationDeclined(ctx, outcome, "error", err)
+			return toolspkg.ClarifyAnswer{}, outcome
+		}
+		if answer.Canceled || askCtx.Err() != nil {
+			return toolspkg.ClarifyAnswer{}, elicitationOutcomeCancel
+		}
+		if answer.Pending {
+			return toolspkg.ClarifyAnswer{}, elicitationOutcomeDecline
+		}
+		return answer, ""
+	}
+	answer, outcome := ask(question)
+	if outcome != "" {
+		return nil, outcome
+	}
+	answers := []toolspkg.ClarifyAnswer{answer}
+	if len(questions) > 1 {
+		if len(answer.Answers) != len(questions) {
+			return nil, elicitationOutcomeDecline
+		}
+		answers = make([]toolspkg.ClarifyAnswer, 0, len(answer.Answers))
+		for _, item := range answer.Answers {
+			answers = append(answers, toolspkg.ClarifyAnswer{Choice: item.Choice, Text: item.Text})
+		}
+	}
+	for index, item := range questions {
+		answer := &answers[index]
+		if !item.needsNote(*answer) {
+			continue
+		}
+		note, outcome := ask(toolspkg.ClarifyQuestion{Question: item.notePrompt, Mode: question.Mode})
+		if outcome != "" {
 			return nil, outcome
 		}
-		// When the operator picks the catch-all option (e.g., "None of the above")
-		// without inline text, prompt once for the paired optional note field.
-		if question.notePrompt != "" && question.noneOptionIndex >= 0 &&
-			answer.Choice != nil && *answer.Choice == question.noneOptionIndex &&
-			strings.TrimSpace(answer.Text) == "" {
-			noteAnswer, noteErr := asker(askCtx, toolspkg.ClarifyQuestion{Question: question.notePrompt})
-			if noteErr == nil && noteAnswer.Fallback {
-				noteErr = context.DeadlineExceeded
-			}
-			if noteErr != nil {
-				outcome := p.elicitationErrorOutcome(ctx, askCtx, noteErr)
-				p.logElicitationDeclined(ctx, outcome, "error", noteErr)
-				return nil, outcome
-			}
-			answer.Text = strings.TrimSpace(noteAnswer.Text)
-		}
-		answers = append(answers, answer)
+		answer.Text = strings.TrimSpace(note.Text)
 	}
 	return answers, ""
+}
+
+func (q elicitationQuestion) needsNote(answer toolspkg.ClarifyAnswer) bool {
+	return q.notePrompt != "" && q.noneOptionIndex >= 0 && answer.Choice != nil &&
+		*answer.Choice == q.noneOptionIndex && strings.TrimSpace(answer.Text) == ""
+}
+
+func elicitationForm(questions []elicitationQuestion, async bool) toolspkg.ClarifyQuestion {
+	question := questions[0].question
+	if len(questions) > 1 {
+		question = toolspkg.ClarifyQuestion{}
+		for _, item := range questions {
+			q := item.question
+			question.Questions = append(question.Questions, toolspkg.ClarifyItem{
+				Question: q.Question, Description: q.Description, Choices: q.Choices,
+				ChoicesOnly: q.ChoicesOnly, Recommended: q.Recommended, ChoiceDescriptions: q.ChoiceDescriptions,
+			})
+		}
+	}
+	question.Mode = toolspkg.ClarifyModeBlocking
+	if async {
+		question.Mode = toolspkg.ClarifyModeNonblocking
+	}
+	return question
 }
 
 func (p *AgentProcess) elicitationContext(ctx context.Context, async bool) (context.Context, context.CancelFunc) {

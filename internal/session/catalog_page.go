@@ -239,7 +239,7 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		page.Working = new(durable.Working + working)
 		page.NeedsYou = new(durable.NeedsYou + needsYou)
 	}
-	page.Sessions, err = m.projectSessionMoves(ctx, projectSessionCatalogPage(candidates, activeByID), false)
+	page.Sessions, err = m.projectSessionMoves(ctx, m.projectSessionCatalogPage(candidates, activeByID), false)
 	if err != nil {
 		return ListPage{}, err
 	}
@@ -432,7 +432,7 @@ func sessionListFingerprintForQuery(query ListQuery) (string, error) {
 	return fingerprint, nil
 }
 
-func projectSessionCatalogPage(
+func (m *Manager) projectSessionCatalogPage(
 	sessions []store.SessionInfo,
 	activeByID map[string]*Info,
 ) []*Info {
@@ -440,6 +440,7 @@ func projectSessionCatalogPage(
 	for index := range sessions {
 		stored := &sessions[index]
 		if active := activeByID[stored.ID]; active != nil {
+			m.hydrateCatalogLiveDetails(active)
 			active.InstanceID = stored.InstanceID
 			infos = append(infos, active)
 			continue

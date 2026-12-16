@@ -459,24 +459,40 @@ has no management surface at all.
 
 ## Clarification questions are not approvals
 
-`compozy__clarify` lets an active managed session ask one question and wait for an operator
-(unbounded unless `[tools.clarify] timeout` is finite). It is a read-only, non-destructive tool with its own live broker; it does not reuse permission
-requests, approval decisions, or remembered native-tool grants. One session can have at most one
-pending clarification.
+`compozy__clarify` asks for a decision in the active session. A session can have one open
+request with up to 20 questions. Answers never grant permissions or change remembered grants.
 
-Questions from an ACP provider, including Antigravity interaction questions, follow the same
-clarification timeout. Canceling the active turn clears its pending provider question.
+- **Waiting for you** means the agent needs your decision. The default `blocking` mode
+  waits until you answer, cancel, or the configured timeout expires.
+- **Optional** means the agent can work independently. In `nonblocking` mode a live native
+  call returns `pending: true` and a `pending_request_id`. Your answer goes to the same
+  session, behind the active turn if it is still running.
 
-The question may offer up to four unique choices and, when the provider permits it, accept free
-text. In the Web dock, select “Something else…” to enter a custom answer. A choices-only question
-accepts only a listed choice; the pending response reports this as `choices_only`. The HTTP/UDS
-wire uses a zero-based `choice_index`; the CLI presents one-based choice numbers:
+The agent can send a single `question` or an ordered `questions` array. Each item can include a
+`description` explaining what the decision affects, up to four unique `choices`, matching
+`choice_descriptions`, and a zero-based `recommended` index. A recommendation leaves the
+decision to you. A `choices_only` question requires a listed choice. Other questions allow
+a custom answer.
+
+In the Web app, use **Next** to move through the questions or **View all** to edit them in
+the right panel. Switching views keeps your draft answers. Send the completed questionnaire
+once. **Cancel** dismisses the whole request without sending partial answers. Closing the
+panel returns to the conversation and keeps your work.
+
+Use one-based numbers with `--choice`. The HTTP and UDS APIs and the JSON array in
+`--answers` use zero-based `choice_index`. Include one answer per question in the original
+order. To cancel, send only `{"cancel":true}` or use `--cancel`.
 
 ```bash
 compozy session clarify pending <session-id> -o json
 compozy session clarify answer <session-id> <request-id> --choice 1 -o json
 compozy session clarify answer <session-id> <request-id> --text "Use staging" -o json
+compozy session clarify answer <session-id> <request-id> --answers '[{"choice_index":0},{"text":"Use staging"}]' -o json
+compozy session clarify answer <session-id> <request-id> --cancel -o json
 ```
+
+Questions from an ACP provider, including Antigravity interaction questions, follow the same
+clarification timeout. Canceling the active turn clears its pending provider question.
 
 HTTP and UDS use the same workspace-scoped routes:
 

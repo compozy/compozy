@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -164,39 +166,30 @@ func (r *Registry) cachedWorkspaceSkillsIfFresh(
 		return nil, false
 	}
 	cfg := r.registryConfigSnapshot(ctx)
-	roots := rootsNotOwnedByHigherLayer(workspaceResolvedSkillRoots(resolved), cfg.GlobalSkillRoots)
-	rootPaths := make([]string, 0, len(roots))
-	for _, root := range roots {
-		rootPaths = append(rootPaths, canonicalRootIdentity(root.Dir))
-	}
+	_, rootPaths := rootsNotOwnedByHigherLayerWithIDs(workspaceResolvedSkillRoots(resolved), cfg.GlobalSkillRoots)
 	now := r.now()
 
 	r.mu.RLock()
 	cached := r.wsCache[cacheKey]
+	globalVersion := r.globalVersion.Load()
 	if cached == nil || cached.lastAccess.Before(now.Add(-workspaceCacheTTL)) ||
-		cached.globalVersion != r.globalVersion.Load() || !slices.Equal(cached.rootPaths, rootPaths) {
+		cached.globalVersion != globalVersion || !slices.Equal(cached.rootPaths, rootPaths) {
 		r.mu.RUnlock()
 		return nil, false
 	}
-	snapshots := filesnap.Clone(cached.snapshots)
+	snapshots := cached.snapshots
 	r.mu.RUnlock()
 
-	current := make(map[string]filesnap.Snapshot, len(snapshots))
-	for path := range snapshots {
-		snapshot, err := filesnap.FromPath(path)
-		if err != nil {
+	for path, expected := range snapshots {
+		current, err := filesnap.FromPath(path)
+		if err != nil || !expected.Equal(current) {
 			return nil, false
 		}
-		current[path] = snapshot
-	}
-	if !filesnap.Equal(snapshots, current) {
-		return nil, false
 	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	cached = r.wsCache[cacheKey]
-	if cached == nil || cached.globalVersion != r.globalVersion.Load() || !filesnap.Equal(cached.snapshots, snapshots) {
+	if r.wsCache[cacheKey] != cached || cached.globalVersion != r.globalVersion.Load() {
 		return nil, false
 	}
 	cached.lastAccess = now
@@ -207,11 +200,20 @@ func rootsNotOwnedByHigherLayer(
 	roots []compozyconfig.SkillRootSpec,
 	higher []compozyconfig.SkillRootSpec,
 ) []compozyconfig.SkillRootSpec {
+	filtered, _ := rootsNotOwnedByHigherLayerWithIDs(roots, higher)
+	return filtered
+}
+
+func rootsNotOwnedByHigherLayerWithIDs(
+	roots []compozyconfig.SkillRootSpec,
+	higher []compozyconfig.SkillRootSpec,
+) ([]compozyconfig.SkillRootSpec, []string) {
 	owned := make(map[string]struct{}, len(higher))
 	for _, root := range higher {
 		owned[canonicalRootIdentity(root.Dir)] = struct{}{}
 	}
 	filtered := make([]compozyconfig.SkillRootSpec, 0, len(roots))
+	identities := make([]string, 0, len(roots))
 	for _, root := range roots {
 		identity := canonicalRootIdentity(root.Dir)
 		if _, exists := owned[identity]; exists {
@@ -219,16 +221,21 @@ func rootsNotOwnedByHigherLayer(
 		}
 		owned[identity] = struct{}{}
 		filtered = append(filtered, root)
+		identities = append(identities, identity)
 	}
-	return filtered
+	return filtered, identities
 }
 
 func canonicalRootIdentity(path string) string {
-	canonical, err := filepath.EvalSymlinks(filepath.Clean(path))
+	clean := filepath.Clean(path)
+	if _, err := os.Lstat(clean); errors.Is(err, os.ErrNotExist) {
+		return clean
+	}
+	canonical, err := filepath.EvalSymlinks(clean)
 	if err == nil {
 		return canonical
 	}
-	return filepath.Clean(path)
+	return clean
 }
 
 func workspaceResolvedSkillRoots(resolved *workspacepkg.ResolvedWorkspace) []compozyconfig.SkillRootSpec {

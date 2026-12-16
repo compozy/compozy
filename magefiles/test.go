@@ -17,6 +17,15 @@ import (
 // Test runs unit tests only (no integration tag).
 func Test() error {
 	ctx := context.Background()
+	testArgs, err := goUnitTestArgs(
+		os.Getenv(goTestFullCheckptrEnvVar) == "1",
+		os.Getenv(goTestUncachedEnvVar) == "1",
+		goUnitTestPackageLimit(),
+		os.Getenv(goCheckptrTimeoutEnvVar),
+	)
+	if err != nil {
+		return err
+	}
 	invocations, err := goUnitTestInvocations(ctx)
 	if err != nil {
 		return err
@@ -25,14 +34,6 @@ func Test() error {
 	if err != nil {
 		return err
 	}
-	testArgs := goTestSafetyArgs(
-		os.Getenv(goTestFullCheckptrEnvVar) == "1",
-		os.Getenv(goTestUncachedEnvVar) == "1",
-	)
-	testArgs = append(testArgs,
-		"-p", goUnitTestPackageLimit(),
-		"-timeout", goUnitTestTimeout,
-	)
 	for index, invocation := range invocations {
 		args := gotestsumInvocationArgs(jsonFileDir, index, invocation.packages...)
 		args = append(args, testArgs...)
@@ -151,13 +152,7 @@ func TestIntegration() error {
 		packageLimit = goUnitTestPackageLimit()
 	}
 	for index, invocation := range invocations {
-		args := gotestsumInvocationArgs(jsonFileDir, index, invocation.packages...)
-		args = append(args, goIntegrationTestSafetyArgs()...)
-		args = append(args, "-p", packageLimit,
-			"-timeout", goIntegrationTestTimeout, "-tags", "integration")
-		if len(invocation.tests) > 0 {
-			args = append(args, "-run", exactGoTestRunPattern(invocation.tests))
-		}
+		args := goIntegrationInvocationArgs(jsonFileDir, index, invocation, packageLimit)
 		startedAt := time.Now()
 		err := runGotestsum(ctx, nil, args...)
 		fmt.Printf(
@@ -171,6 +166,29 @@ func TestIntegration() error {
 		}
 	}
 	return nil
+}
+
+func goIntegrationInvocationArgs(
+	jsonFileDir string,
+	invocationIndex int,
+	invocation goUnitTestInvocation,
+	packageLimit string,
+) []string {
+	args := gotestsumInvocationArgs(jsonFileDir, invocationIndex, invocation.packages...)
+	args = append(args, goIntegrationTestSafetyArgs()...)
+	// TestIntegration runs invocations sequentially, so a single-package
+	// invocation already executes at most one test binary at a time. Passing -p
+	// (including CI's COMPOZY_GO_TEST_P=1) to a single-package `go test` only
+	// throttles dependency compilation to one core; reserve -p for multi-package
+	// invocations (use GOMAXPROCS when capping compiler parallelism).
+	if len(invocation.packages) > 1 {
+		args = append(args, "-p", packageLimit)
+	}
+	args = append(args, "-timeout", goIntegrationTestTimeout, "-tags", "integration")
+	if len(invocation.tests) > 0 {
+		args = append(args, "-run", exactGoTestRunPattern(invocation.tests))
+	}
+	return args
 }
 
 func runIntegrationSuite(ctx context.Context, suite e2elane.GoSuite, env map[string]string) error {

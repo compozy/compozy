@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+type EffectResult struct {
+	EffectID string          `json:"effect_id"`
+	Payload  json.RawMessage `json:"payload,omitempty"`
+}
+
+type Effort string
+
 type EmptyResult struct{}
 
 type EmptyState struct {
@@ -206,12 +213,3 @@ type ExtensionValidationComponent struct {
 	Name      string `json:"name"`
 	Transport string `json:"transport,omitempty"`
 }
-
-type FailureHealth struct {
-	Status string                 `json:"status"`
-	Total  int                    `json:"total"`
-	ByKind map[FailureKind]int    `json:"by_kind,omitempty"`
-	Recent []SessionFailureHealth `json:"recent,omitempty"`
-}
-
-type FailureKind string

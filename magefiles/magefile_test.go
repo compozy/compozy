@@ -40,6 +40,22 @@ func TestShouldEnsureWebBundle(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "Should require the bundle for the nightly-only lane",
+			plan: e2elane.Plan{
+				GoSuites: []e2elane.GoSuite{{
+					Packages: []string{"./internal/daemon"},
+					Run:      e2elane.NightlyRuntimeE2EPattern,
+				}},
+				ScriptSuites: []e2elane.ScriptSuite{{
+					Dir:    e2elane.WebDir,
+					Script: e2elane.NightlyWebScript,
+				}},
+				RequiresDaemonServedBrowser: true,
+				IncludesCredentialedNightly: true,
+			},
+			want: true,
+		},
+		{
 			name: "Should skip the bundle for non-browser script suites alone",
 			plan: e2elane.Plan{
 				ScriptSuites: []e2elane.ScriptSuite{{Dir: "scripts", Script: "echo"}},
@@ -85,6 +101,56 @@ func TestEnsureE2EAssetsAlwaysBuildsCurrentSources(t *testing.T) {
 		}
 		if got, want := strings.Join(calls, ","), "codegen-check,extension-sdk-build,web-build"; got != want {
 			t.Fatalf("ensureE2EAssetsWith() calls = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestIntegrationE2ENightlyOnlyLanePlan(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should require the web bundle for the nightly-only lane plan", func(t *testing.T) {
+		t.Parallel()
+
+		nightlyOnly, err := e2elane.PlanForLane(e2elane.LaneNightlyOnly)
+		if err != nil {
+			t.Fatalf("PlanForLane(%q) error = %v", e2elane.LaneNightlyOnly, err)
+		}
+		if !shouldEnsureWebBundle(nightlyOnly) {
+			t.Fatal("shouldEnsureWebBundle(LaneNightlyOnly) = false, want true")
+		}
+	})
+}
+
+// not parallel: t.Setenv mutates process-wide state.
+func TestIntegrationAddLaneBinaryPropagatesContext(t *testing.T) {
+	t.Run("Should pass the caller context to the lane binary builder", func(t *testing.T) {
+		const envVar = "COMPOZY_TEST_E2E_LANE_CTX_BIN"
+		t.Setenv(envVar, "")
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		values := map[string]string{}
+		var receivedCtx context.Context
+		_, err := addLaneBinary(
+			ctx,
+			values,
+			nil,
+			envVar,
+			"fixture",
+			func(buildCtx context.Context, _ string) error {
+				receivedCtx = buildCtx
+				return buildCtx.Err()
+			},
+		)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("addLaneBinary() error = %v, want context.Canceled", err)
+		}
+		if receivedCtx != ctx {
+			t.Fatal("addLaneBinary() did not propagate the caller context")
+		}
+		if _, exists := values[envVar]; exists {
+			t.Fatalf("addLaneBinary() exported %s on build failure", envVar)
 		}
 	})
 }

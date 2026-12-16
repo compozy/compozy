@@ -32,29 +32,24 @@ CREATE TABLE event_summaries (
 			timestamp              TEXT NOT NULL
 		, provider TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL DEFAULT 'info');
 
-CREATE INDEX idx_summaries_actor ON event_summaries(actor_kind, actor_id);
+CREATE INDEX idx_summaries_actor ON event_summaries(actor_kind, actor_id) WHERE actor_kind <> '';
 
 
 CREATE INDEX idx_summaries_failures_timestamp ON event_summaries(timestamp DESC, seq DESC) WHERE outcome IN ('failure', 'warning');
 
 
-CREATE INDEX idx_summaries_provider_timestamp ON event_summaries(provider, timestamp DESC);
+CREATE INDEX idx_summaries_run ON event_summaries(run_id) WHERE run_id <> '';
 
-
-CREATE INDEX idx_summaries_run ON event_summaries(run_id);
-
-CREATE INDEX idx_summaries_session ON event_summaries(session_id);
-
-CREATE INDEX idx_summaries_task ON event_summaries(task_id);
+CREATE INDEX idx_summaries_session ON event_summaries(session_id) WHERE session_id <> '';
 
 CREATE INDEX idx_summaries_timestamp ON event_summaries(timestamp);
 
 CREATE INDEX idx_summaries_type ON event_summaries(type);
 
 
-CREATE INDEX idx_summaries_workspace ON event_summaries(workspace_id);
+CREATE INDEX idx_summaries_workspace ON event_summaries(workspace_id) WHERE workspace_id <> '';
 
-CREATE INDEX idx_summaries_worktree ON event_summaries(worktree_id);
+CREATE INDEX idx_summaries_worktree ON event_summaries(worktree_id) WHERE worktree_id <> '';
 
 CREATE INDEX idx_summaries_profile_timestamp ON event_summaries(profile_id, timestamp DESC, seq DESC);
 CREATE INDEX idx_summaries_profile_sequence ON event_summaries(profile_id, seq);

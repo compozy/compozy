@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -32,6 +31,7 @@ func WithProjectionValidationCacheCapacity(capacity int) RegistryOption {
 type ProjectionListings struct {
 	mu                   sync.Mutex
 	entries              map[projectionListingKey]*projectionListing
+	mcpEntries           map[projectionListingKey]*projectionMCPSlicesListing
 	policies             projectionMemo[projectionPolicyKey, []ToolView]
 	authorities          projectionMemo[hostedSessionPolicyKey, SessionToolPolicy]
 	nativeObservations   projectionMemo[*RuntimeRegistry, string]
@@ -57,21 +57,13 @@ func CachedHostedSessionPolicy(
 		ctx.Value(pinnedProjectionInputsKey{}) != nil || ctx.Value(nativeProjectionBuildKey{}) != nil {
 		return materialize()
 	}
-	data, err := json.Marshal(projectionPolicy(inputs))
-	if err != nil {
-		return SessionToolPolicy{}, fmt.Errorf("tools: encode hosted authority inputs: %w", err)
-	}
-	key := hostedSessionPolicyKey{scope, sha256.Sum256(data), ceiling, redact.SecretFingerprint()}
+	key := hostedSessionPolicyKey{scope, hashPolicyInputs(inputs), ceiling, redact.SecretFingerprint()}
 	return listings.authorities.load(ctx, key, func() (SessionToolPolicy, bool, error) {
 		policy, err := materialize()
 		if err != nil || key.redaction != redact.SecretFingerprint() {
 			return policy, false, err
 		}
-		encoded, err := json.Marshal(policy)
-		if err != nil {
-			return SessionToolPolicy{}, false, fmt.Errorf("tools: encode hosted authority: %w", err)
-		}
-		policy.projectionDigest = sha256.Sum256(encoded)
+		policy.projectionDigest = hashSessionToolPolicy(policy)
 		return policy, true, nil
 	})
 }
@@ -86,11 +78,7 @@ type projectionPolicyKey struct {
 func (l *ProjectionListings) loadPolicy(
 	ctx context.Context, r *RuntimeRegistry, scope Scope, inputs PolicyInputs,
 ) ([]ToolView, error) {
-	data, err := json.Marshal(projectionPolicy(inputs))
-	if err != nil {
-		return nil, fmt.Errorf("tools: encode projection policy: %w", err)
-	}
-	key := projectionPolicyKey{r, scope, sha256.Sum256(data), r.ProjectionRedactionRevision()}
+	key := projectionPolicyKey{r, scope, hashPolicyInputs(inputs), r.ProjectionRedactionRevision()}
 	return l.policies.load(ctx, key, func() ([]ToolView, bool, error) {
 		views, degraded, err := r.policyProjectionWithHealth(ctx, scope, inputs)
 		return views, !degraded && key.redaction == r.ProjectionRedactionRevision(), err
@@ -168,6 +156,83 @@ type projectionListing struct {
 	descriptors []Descriptor
 	err         error
 	complete    bool
+}
+
+type projectionMCPSlicesListing struct {
+	done      chan struct{}
+	redaction [sha256.Size]byte
+	slices    mcpProjectionSlices
+	err       error
+}
+
+func (r *RuntimeRegistry) listMCPProviderSlices(
+	ctx context.Context,
+	provider *MCPProvider,
+	providerIndex int,
+	scope Scope,
+) (mcpProjectionSlices, error) {
+	if _, pinned := provider.pinnedProjectionInputs(ctx, scope); pinned {
+		return provider.listProjectionSlices(ctx, scope)
+	}
+	listings, shared := ctx.Value(projectionListingsKey{}).(*ProjectionListings)
+	descriptors, descriptorShare := ctx.Value(projectionDescriptorListingsKey{}).(*ProjectionListings)
+	if !shared && !descriptorShare {
+		return provider.listProjectionSlices(ctx, scope)
+	}
+	key := projectionListingKey{registry: r, providerIndex: providerIndex, scope: provider.ProjectionScope(scope)}
+	var redaction [sha256.Size]byte
+	if descriptorShare {
+		listings = descriptors
+		redaction = r.ProjectionRedactionRevision()
+	} else {
+		redaction = redact.SecretFingerprint()
+	}
+	return listings.loadMCPSlices(ctx, key, redaction, func() (mcpProjectionSlices, error) {
+		return provider.listProjectionSlices(ctx, scope)
+	})
+}
+
+func (l *ProjectionListings) loadMCPSlices(
+	ctx context.Context,
+	key projectionListingKey,
+	redaction [sha256.Size]byte,
+	list func() (mcpProjectionSlices, error),
+) (mcpProjectionSlices, error) {
+	l.mu.Lock()
+	if l.mcpEntries == nil {
+		l.mcpEntries = make(map[projectionListingKey]*projectionMCPSlicesListing)
+	}
+	entry, joined := l.mcpEntries[key]
+	if !joined || entry.redaction != redaction {
+		joined = false
+		entry = &projectionMCPSlicesListing{done: make(chan struct{}), redaction: redaction}
+		l.mcpEntries[key] = entry
+	}
+	l.mu.Unlock()
+	if !joined {
+		entry.err = errProjectionListingAbandoned
+		defer func() {
+			if entry.err != nil || !entry.slices.complete {
+				l.mu.Lock()
+				if l.mcpEntries[key] == entry {
+					delete(l.mcpEntries, key)
+				}
+				l.mu.Unlock()
+			}
+			close(entry.done)
+		}()
+		entry.slices, entry.err = list()
+		return entry.slices, entry.err
+	}
+	select {
+	case <-ctx.Done():
+		return mcpProjectionSlices{}, contextErr(ctx, "")
+	case <-entry.done:
+	}
+	if entry.err != nil || !entry.slices.complete {
+		return list()
+	}
+	return entry.slices, nil
 }
 
 // NewProjectionListings creates an empty listing share.

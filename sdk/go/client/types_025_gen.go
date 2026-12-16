@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// SessionOwner is a daemon API value.
+type SessionOwner struct {
+	SessionID     string `json:"session_id"`
+	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceName string `json:"workspace_name"`
+}
+
 // SessionPayload is a daemon API value.
 type SessionPayload struct {
 	ComputerMove              *ComputerMovePayload             `json:"computer_move,omitempty"`
@@ -436,14 +443,4 @@ type SessionStopPayload struct {
 	Phase        StopPhase    `json:"phase,omitempty"`
 	StoppedAfter string       `json:"stopped_after,omitempty"`
 	Attention    string       `json:"attention,omitempty"`
-}
-
-// SessionToolGrant is a daemon API value.
-type SessionToolGrant struct {
-	ID        string     `json:"id"`
-	Publisher string     `json:"publisher"`
-	Pattern   string     `json:"pattern"`
-	Source    string     `json:"source"`
-	CreatedAt time.Time  `json:"created_at"`
-	RevokedAt *time.Time `json:"revoked_at"`
 }

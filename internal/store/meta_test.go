@@ -447,3 +447,68 @@ func TestUpgradeSessionLineageKind(t *testing.T) {
 		}
 	})
 }
+
+func BenchmarkReadSessionMeta(b *testing.B) {
+	profile := NormalizeSessionCreationProfile(SessionCreationProfile{
+		Version:       SessionCreationProfileVersion,
+		AgentName:     "coder",
+		Provider:      "claude",
+		Model:         "claude-opus-4-6",
+		ProfileID:     DefaultProfileID,
+		WorkspaceID:   "ws-bench",
+		CWD:           "/tmp/bench",
+		Permissions:   "default",
+		AllowedTools:  []string{"compozy__session_list", "compozy__terminal_exec", "compozy__tool_search"},
+		AgentTools:    []string{"compozy__skill_list", "compozy__skill_view"},
+		AgentToolsets: []string{"core", "workspace"},
+		DeniedTools:   []string{"compozy__secret_delete"},
+	})
+	opts := SessionCreationOptions{
+		SessionID:   "sess-bench-meta",
+		Name:        "Bench Session",
+		SessionType: "user",
+	}
+	profileRef, err := profile.Ref()
+	if err != nil {
+		b.Fatal(err)
+	}
+	policyDigest, err := profile.PolicySpecDigest()
+	if err != nil {
+		b.Fatal(err)
+	}
+	creationDigest, err := profile.CreationDigest(opts)
+	if err != nil {
+		b.Fatal(err)
+	}
+	now := time.Date(2026, 4, 3, 17, 0, 0, 0, time.UTC)
+	meta := &SessionMeta{
+		ID:                 "sess-bench-meta",
+		ProfileID:          DefaultProfileID,
+		Name:               "Bench Session",
+		AgentName:          "coder",
+		Provider:           "claude",
+		Model:              "claude-opus-4-6",
+		WorkspaceID:        "ws-bench",
+		SessionType:        "user",
+		Lineage:            NormalizeSessionLineage("sess-bench-meta", nil),
+		State:              "active",
+		RuntimeStatus:      SessionRuntimeUnbound,
+		CreationProfileRef: profileRef,
+		PolicySpecDigest:   policyDigest,
+		CreationDigest:     creationDigest,
+		CreationProfile:    &profile,
+		CreationOptions:    &opts,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	path := filepath.Join(b.TempDir(), SessionMetaName)
+	if err := WriteSessionMeta(path, meta); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := ReadSessionMeta(path); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

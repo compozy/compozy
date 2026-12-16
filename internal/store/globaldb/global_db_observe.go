@@ -1,8 +1,10 @@
 package globaldb
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,9 +12,16 @@ import (
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 const eventSummaryContentPayloadKey = "payload"
+
+var eventSummaryRedactFields = redact.NewJSONFieldSet([]string{
+	"body", "command", "content", "description", "detail", watchEventsContentErrorKey,
+	"message", "output", eventSummaryContentPayloadKey, loopRunEventPayloadKeyReason, "result", "stderr", "stdout",
+	loopRunEventPayloadKeySummary, loopRunEventPayloadKeyText, loopRunEventPayloadKeyTitle,
+})
 
 const queryLimitClause = " LIMIT ?"
 
@@ -87,12 +96,16 @@ func redactEventSummary(summary *store.EventSummary) {
 	if len(content) == 0 {
 		return
 	}
-	engine := redact.New(redact.Options{Disabled: !redact.Enabled()})
-	summary.SetContent(engine.RedactJSON(content, []string{
-		"body", "command", "content", "description", "detail", watchEventsContentErrorKey,
-		"message", "output", eventSummaryContentPayloadKey, loopRunEventPayloadKeyReason, "result", "stderr", "stdout",
-		loopRunEventPayloadKeySummary, loopRunEventPayloadKeyText, loopRunEventPayloadKeyTitle,
-	}))
+	if redacted, ok := redact.ProcessEngine().RedactJSONStringWithFieldSet(
+		string(content),
+		eventSummaryRedactFields,
+		nil,
+		nil,
+	); ok {
+		summary.SetContent(json.RawMessage(redacted))
+		return
+	}
+	summary.SetContent(bytes.Clone(content))
 }
 
 // ListEventSummaries returns global event summaries filtered by the supplied options.
@@ -124,14 +137,14 @@ func (g *ObserveRepo) ListEventSummaries(
 		JOIN profiles AS event_profile ON event_profile.id = event_summaries.profile_id`
 	eventWhere, args := store.BuildClauses(
 		store.ReadScopeClause("profile_id", query.ReadScope),
-		store.SessionWorkspaceClause(query.WorkspaceID),
-		store.StringClause("worktree_id", query.WorktreeID),
-		store.StringClause("session_id", query.SessionID),
+		eventSummaryWorkspaceClause(query.WorkspaceID),
+		eventSummaryNonEmptyClause("worktree_id", query.WorktreeID),
+		eventSummaryNonEmptyClause("session_id", query.SessionID),
 		store.StringClause("agent_name", query.AgentName),
 		store.StringClause("type", query.Type),
 		store.StringClause("task_id", query.TaskID),
-		store.StringClause("run_id", query.RunID),
-		store.StringClause("actor_kind", query.ActorKind),
+		eventSummaryNonEmptyClause("run_id", query.RunID),
+		eventSummaryNonEmptyClause("actor_kind", query.ActorKind),
 		store.StringClause("actor_id", query.ActorID),
 		store.StringClause("provider", query.Provider),
 		store.StringClause("outcome", query.Outcome),
@@ -328,6 +341,18 @@ func (g *ObserveRepo) validateEventSummaryQuery(
 		return err
 	}
 	return query.Validate()
+}
+
+func eventSummaryNonEmptyClause(column, value string) store.Clause {
+	return store.NonEmptyStringClause(column, value)
+}
+
+func eventSummaryWorkspaceClause(value string) store.Clause {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || trimmed == workspaceaccess.UserSelector {
+		return store.SessionWorkspaceClause(value)
+	}
+	return store.NonEmptyStringClause("workspace_id", trimmed)
 }
 
 // SweepObservability removes global observability rows older than cutoff.

@@ -4,15 +4,48 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
+
+const (
+	defaultSSEBufferCap = 512
+	maxPooledSSEBufCap  = 64 * 1024
+)
+
+var sseBufferPool = sync.Pool{
+	New: func() any {
+		buf := make([]byte, 0, defaultSSEBufferCap)
+		return &buf
+	},
+}
+
+func acquireSSEBuffer(minCap int) *[]byte {
+	bufPtr, ok := sseBufferPool.Get().(*[]byte)
+	if !ok || bufPtr == nil {
+		buf := make([]byte, 0, max(defaultSSEBufferCap, minCap))
+		return &buf
+	}
+	buf := (*bufPtr)[:0]
+	if cap(buf) < minCap {
+		buf = make([]byte, 0, minCap)
+	}
+	*bufPtr = buf
+	return bufPtr
+}
+
+func releaseSSEBuffer(bufPtr *[]byte) {
+	if cap(*bufPtr) <= maxPooledSSEBufCap {
+		*bufPtr = (*bufPtr)[:0]
+		sseBufferPool.Put(bufPtr)
+	}
+}
 
 // PrepareSSE configures a Gin response for SSE streaming.
 func PrepareSSE(c *gin.Context) (FlushWriter, error) {
@@ -62,14 +95,15 @@ func WriteSSEComment(writer FlushWriter, comment string) error {
 	if strings.ContainsAny(trimmed, "\r\n") {
 		return errors.New("sse comment must be a single line")
 	}
-	if err := writeSSEString(writer, "write sse comment prefix", ": "); err != nil {
-		return err
-	}
-	if err := writeSSEString(writer, "write sse comment", trimmed); err != nil {
-		return err
-	}
-	if err := writeSSEString(writer, "write sse comment terminator", "\n\n"); err != nil {
-		return err
+	bufPtr := acquireSSEBuffer(len(trimmed) + 4)
+	defer releaseSSEBuffer(bufPtr)
+	buf := *bufPtr
+	buf = append(buf, ": "...)
+	buf = append(buf, trimmed...)
+	buf = append(buf, "\n\n"...)
+	*bufPtr = buf
+	if _, err := writer.Write(buf); err != nil {
+		return fmt.Errorf("write sse comment: %w", err)
 	}
 	return flushSSE(writer)
 }
@@ -88,7 +122,23 @@ func (h *BaseHandlers) logSSEWriteFailure(eventName string, err error) {
 
 // WriteSSERaw writes one SSE message using a pre-encoded payload.
 func WriteSSERaw(writer FlushWriter, id string, raw string, names ...string) error {
-	return writeSSERaw(writer, id, []byte(raw), names...)
+	if writer == nil {
+		return errors.New("sse writer is required")
+	}
+	if raw == "" {
+		raw = "null"
+	}
+	eventName := sseEventName(names)
+	bufPtr := acquireSSEBuffer(sseFrameSize(id, eventName, len(raw)))
+	defer releaseSSEBuffer(bufPtr)
+	buf := appendSSEHeader(*bufPtr, id, eventName)
+	buf = append(buf, raw...)
+	buf = append(buf, "\n\n"...)
+	*bufPtr = buf
+	if _, err := writer.Write(buf); err != nil {
+		return fmt.Errorf("write sse message: %w", err)
+	}
+	return flushSSE(writer)
 }
 
 func writeSSERaw(writer FlushWriter, id string, raw []byte, names ...string) error {
@@ -96,41 +146,53 @@ func writeSSERaw(writer FlushWriter, id string, raw []byte, names ...string) err
 		return errors.New("sse writer is required")
 	}
 	if len(raw) == 0 {
-		raw = []byte("null")
+		raw = sseNullPayload
 	}
-
-	if id != "" {
-		if err := writeSSEString(writer, "write sse id prefix", "id: "); err != nil {
-			return err
-		}
-		if err := writeSSEString(writer, "write sse id", id); err != nil {
-			return err
-		}
-		if err := writeSSEString(writer, "write sse id terminator", "\n"); err != nil {
-			return err
-		}
-	}
-	if len(names) > 0 && strings.TrimSpace(names[0]) != "" {
-		if err := writeSSEString(writer, "write sse event prefix", "event: "); err != nil {
-			return err
-		}
-		if err := writeSSEString(writer, "write sse event", names[0]); err != nil {
-			return err
-		}
-		if err := writeSSEString(writer, "write sse event terminator", "\n"); err != nil {
-			return err
-		}
-	}
-	if err := writeSSEString(writer, "write sse data prefix", "data: "); err != nil {
-		return err
-	}
-	if _, err := writer.Write(raw); err != nil {
-		return fmt.Errorf("write sse data payload: %w", err)
-	}
-	if err := writeSSEString(writer, "write sse message terminator", "\n\n"); err != nil {
-		return err
+	eventName := sseEventName(names)
+	bufPtr := acquireSSEBuffer(sseFrameSize(id, eventName, len(raw)))
+	defer releaseSSEBuffer(bufPtr)
+	buf := appendSSEHeader(*bufPtr, id, eventName)
+	buf = append(buf, raw...)
+	buf = append(buf, "\n\n"...)
+	*bufPtr = buf
+	if _, err := writer.Write(buf); err != nil {
+		return fmt.Errorf("write sse message: %w", err)
 	}
 	return flushSSE(writer)
+}
+
+var sseNullPayload = []byte("null")
+
+func sseEventName(names []string) string {
+	if len(names) > 0 && strings.TrimSpace(names[0]) != "" {
+		return names[0]
+	}
+	return ""
+}
+
+func sseFrameSize(id, eventName string, payloadLen int) int {
+	size := len("data: ") + payloadLen + len("\n\n")
+	if id != "" {
+		size += len("id: ") + len(id) + 1
+	}
+	if eventName != "" {
+		size += len("event: ") + len(eventName) + 1
+	}
+	return size
+}
+
+func appendSSEHeader(buf []byte, id, eventName string) []byte {
+	if id != "" {
+		buf = append(buf, "id: "...)
+		buf = append(buf, id...)
+		buf = append(buf, '\n')
+	}
+	if eventName != "" {
+		buf = append(buf, "event: "...)
+		buf = append(buf, eventName...)
+		buf = append(buf, '\n')
+	}
+	return append(buf, "data: "...)
 }
 
 func flushSSE(writer FlushWriter) error {
@@ -138,13 +200,6 @@ func flushSSE(writer FlushWriter) error {
 		return flusher.FlushError()
 	}
 	writer.Flush()
-	return nil
-}
-
-func writeSSEString(writer FlushWriter, operation string, value string) error {
-	if _, err := io.WriteString(writer, value); err != nil {
-		return fmt.Errorf("%s: %w", operation, err)
-	}
 	return nil
 }
 

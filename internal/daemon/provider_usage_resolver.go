@@ -48,9 +48,6 @@ func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) (
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("provider usage: resolve targets: %w", err)
 	}
-	r.mu.RLock()
-	cfg := config.CloneConfig(&r.cfg)
-	r.mu.RUnlock()
 	profileName := "default"
 	if r.profiles != nil {
 		name, err := r.profiles.ProfileName(ctx, profileID)
@@ -66,6 +63,22 @@ func (r *providerUsageResolver) Targets(ctx context.Context, profileID string) (
 	} else if profileID != store.DefaultProfileID {
 		return nil, providerusage.NewUsageError(providerusage.ErrorCodeProfileNotFound, profileID)
 	}
+	hasOverlay, err := config.HasProviderUsageProfileOverlay(r.home, profileName)
+	if err != nil {
+		return nil, fmt.Errorf("provider usage: load profile layer: %w", err)
+	}
+	if !hasOverlay {
+		r.mu.RLock()
+		view := config.Config{
+			Providers:     r.cfg.Providers,
+			ProviderUsage: r.cfg.ProviderUsage,
+		}
+		r.mu.RUnlock()
+		return r.targetsForProfile(ctx, profileID, profileName, &view)
+	}
+	r.mu.RLock()
+	cfg := config.CloneConfig(&r.cfg)
+	r.mu.RUnlock()
 	if err := config.ApplyProviderUsageProfile(r.home, profileName, &cfg); err != nil {
 		return nil, fmt.Errorf("provider usage: load profile layer: %w", err)
 	}

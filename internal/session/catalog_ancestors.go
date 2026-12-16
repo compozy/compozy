@@ -91,7 +91,7 @@ func (m *Manager) addCatalogAncestors(
 				rows = append(rows, *row)
 			}
 		}
-		frontier := projectSessionCatalogPage(rows, activeByID)
+		frontier := m.projectSessionCatalogPage(rows, activeByID)
 		m.decorateMCPAuthorities(ctx, frontier, nil)
 		if err := m.populateCatalogRelations(
 			ctx, filter, frontier, activeByID, query.RepositoryKeys, query.DefaultBranches, true,

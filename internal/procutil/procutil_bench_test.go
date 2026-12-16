@@ -28,3 +28,15 @@ func BenchmarkSignalCurrentProcessZero(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkStartedAtCurrentProcess(b *testing.B) {
+	pid := os.Getpid()
+	b.ReportAllocs()
+
+	for b.Loop() {
+		startedAt, err := StartedAt(pid)
+		if err != nil || startedAt.IsZero() {
+			b.Fatalf("StartedAt(%d) = %v, %v", pid, startedAt, err)
+		}
+	}
+}

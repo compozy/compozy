@@ -8,14 +8,28 @@ import (
 )
 
 func applyWorkspaceConfigOverlayFile(path string, dst *Config) error {
+	return applyWorkspaceConfigOverlayFileTracked(path, dst, nil)
+}
+
+func applyWorkspaceConfigOverlayFileTracked(path string, dst *Config, cacheable *bool) error {
 	if dst == nil {
 		return errors.New("config: destination config is required")
 	}
-	overlay, err := loadPersistedConfigOverlay(path, loadWorkspaceConfigOverlayBytes)
+	warned := false
+	overlay, migrated, err := loadPersistedConfigOverlayTracked(
+		path,
+		func(contents []byte, source string) (configOverlay, error) {
+			return loadWorkspaceConfigOverlayBytesTracked(contents, source, &warned)
+		},
+		false,
+	)
 	if err != nil {
 		return err
 	}
-	if err := applyConfigOverlay(dst, &overlay, RoleFieldSourceWorkspace); err != nil {
+	if (migrated || warned) && cacheable != nil {
+		*cacheable = false
+	}
+	if err := applyConfigOverlayTracked(dst, &overlay, RoleFieldSourceWorkspace, cacheable); err != nil {
 		return err
 	}
 	return nil
@@ -33,6 +47,14 @@ func loadWorkspaceOverlayForWrite(
 }
 
 func loadWorkspaceConfigOverlayBytes(contents []byte, source string) (configOverlay, error) {
+	return loadWorkspaceConfigOverlayBytesTracked(contents, source, nil)
+}
+
+func loadWorkspaceConfigOverlayBytesTracked(
+	contents []byte,
+	source string,
+	warned *bool,
+) (configOverlay, error) {
 	overlay, err := loadConfigOverlayBytes(contents, source)
 	if err != nil {
 		if _, ok := errors.AsType[*UnknownKeysError](err); ok {
@@ -45,13 +67,17 @@ func loadWorkspaceConfigOverlayBytes(contents []byte, source string) (configOver
 		}
 		return configOverlay{}, err
 	}
-	if err := validateWorkspaceConfigOverlay(source, &overlay); err != nil {
+	if err := validateWorkspaceConfigOverlayTracked(source, &overlay, warned); err != nil {
 		return configOverlay{}, err
 	}
 	return overlay, nil
 }
 
 func validateWorkspaceConfigOverlay(path string, overlay *configOverlay) error {
+	return validateWorkspaceConfigOverlayTracked(path, overlay, nil)
+}
+
+func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, warned *bool) error {
 	if overlay == nil {
 		return nil
 	}
@@ -64,6 +90,9 @@ func validateWorkspaceConfigOverlay(path string, overlay *configOverlay) error {
 				"path",
 				path,
 			)
+			if warned != nil {
+				*warned = true
+			}
 			provider.ReviewerMode = nil
 			overlay.Providers[name] = provider
 		}

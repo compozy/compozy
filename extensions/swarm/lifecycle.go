@@ -50,6 +50,7 @@ func requireMutableSwarm(ctx context.Context, q rowQuery, id string) error {
 type pauseResult struct {
 	State     string `json:"state"`
 	HeldWakes int    `json:"held_wakes"`
+	Next      string `json:"next,omitempty"`
 }
 
 func pause(ctx context.Context, c call, in controlInput) (pauseResult, error) {
@@ -162,10 +163,19 @@ func resume(ctx context.Context, c call, in controlInput) (pauseResult, error) {
 	if err := reopenSwarm(ctx, c, a.swarmID); err != nil {
 		return pauseResult{}, err
 	}
+	var next string
+	if a.role == roleLead {
+		next, err = resumeLeadNotice(ctx, c.db, a.swarmID)
+		if err != nil {
+			return pauseResult{}, err
+		}
+	}
 	if err := deliverHeldWakes(ctx, c, a.swarmID); err != nil {
 		return pauseResult{}, err
 	}
-	return wakeCount(ctx, c.db, a.swarmID, stateOpen)
+	result, err := wakeCount(ctx, c.db, a.swarmID, stateOpen)
+	result.Next = next
+	return result, err
 }
 
 func reopenSwarm(ctx context.Context, c call, id string) error {
@@ -184,12 +194,14 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 	if (state != statePaused && state != stateOpen) || summary != nil {
 		return invalidState(state)
 	}
+	var leadStopSeq int64
 	if state == statePaused {
 		catalog, err := annotatedSessions(ctx, c, id)
 		if err != nil {
 			return err
 		}
 		lead := catalog[leadSession]
+		leadStopSeq = lead.StopSeq
 		if lead.Archived {
 			return invalidState(leadArchivedCause)
 		}
@@ -211,6 +223,11 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 		)
 		if err != nil {
 			return err
+		}
+		// Resume acknowledges this lead stop. The host still guards a stopped or stopping session.
+		if _, err := tx.ExecContext(ctx, `UPDATE members SET operator_stopped = 0, last_stop_seq = ?
+			WHERE swarm_id = ? AND kind = 'lead' AND last_stop_seq <= ?`, leadStopSeq, id, leadStopSeq); err != nil {
+			return fmt.Errorf("swarm %s: acknowledge lead stop %d on resume: %w", id, leadStopSeq, err)
 		}
 		return appendSystemMessage(ctx, tx, id, "Swarm resumed.")
 	})
@@ -416,7 +433,7 @@ func finishSwarm(ctx context.Context, c call, id, summary string) (finishResult,
 	if err != nil {
 		return finishResult{}, err
 	}
-	fenceErr := takeBackQueuedWakes(ctx, c, id)
+	fenceErr := errors.Join(takeBackQueuedWakes(ctx, c, id), cancelFinishedNotices(ctx, c, id))
 	members, err := lifecycleMembers(ctx, c.db, id, "", stateRetiring, stateRetiring)
 	if err != nil {
 		return finishResult{}, err

@@ -98,11 +98,11 @@ func (r *Registry) ForAgentDefSession(
 	if err != nil {
 		return nil, err
 	}
-	skillsByName := cloneSkillMapFromList(baseSkills)
+	skillsByName := ownedSkillMapFromList(baseSkills)
 	if strings.TrimSpace(agent.SourcePath) == "" {
 		protectBundledRuntimeSkillMap(skillsByName, r.bundledRuntimeSkillsSnapshot())
 		applyForcedDisabledSkills(skillsByName, agent.Skills.Disabled)
-		return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, mergedSkillList(nil, skillsByName))
+		return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, sortedOwnedSkillList(skillsByName))
 	}
 
 	agentSkillsDir := filepath.Join(filepath.Dir(agent.SourcePath), compozyconfig.SkillsDirName)
@@ -136,7 +136,7 @@ func (r *Registry) ForAgentDefSession(
 	protectBundledRuntimeSkillMap(skillsByName, r.bundledRuntimeSkillsSnapshot())
 	applyForcedDisabledSkills(skillsByName, agent.Skills.Disabled)
 
-	return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, mergedSkillList(nil, skillsByName))
+	return r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, sortedOwnedSkillList(skillsByName))
 }
 
 func (r *Registry) projectAgentSkillActivation(
@@ -387,18 +387,4 @@ func applyForcedDisabledSkills(skillsByName map[string]*Skill, disabledSkills []
 		}
 		skill.Enabled = false
 	}
-}
-
-func cloneSkillMapFromList(skills []*Skill) map[string]*Skill {
-	if len(skills) == 0 {
-		return map[string]*Skill{}
-	}
-	cloned := make(map[string]*Skill, len(skills))
-	for _, skill := range skills {
-		if skill == nil {
-			continue
-		}
-		cloned[strings.TrimSpace(skill.Meta.Name)] = cloneSkill(skill)
-	}
-	return cloned
 }

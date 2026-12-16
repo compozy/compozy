@@ -22,9 +22,13 @@ func (r *Registry) ForWorkspace(ctx context.Context, resolved *workspacepkg.Reso
 	if err != nil {
 		return nil, err
 	}
-	skillsByName := cloneSkillMapFromList(skills)
-	protectBundledRuntimeSkillMap(skillsByName, r.bundledRuntimeSkillsSnapshot())
-	return r.projectSkillActivation(ctx, mergedSkillList(nil, skillsByName), ActivationTarget{
+	protected := r.bundledRuntimeSkillsSnapshot()
+	if len(protected) > 0 {
+		skillsByName := ownedSkillMapFromList(skills)
+		protectBundledRuntimeSkillMap(skillsByName, protected)
+		skills = sortedOwnedSkillList(skillsByName)
+	}
+	return r.projectSkillActivation(ctx, skills, ActivationTarget{
 		ProfileID:   resolvedSkillProfileID(resolved),
 		WorkspaceID: resourceWorkspaceKey(resolved),
 	})

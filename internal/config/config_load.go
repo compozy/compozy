@@ -89,10 +89,22 @@ func Load(opts ...LoadOption) (Config, error) {
 	}
 
 	lookup := processEnvLookup
+	var preloadedDotEnv preloadedDotEnvState
 	if !options.skipDotEnv {
+		if strings.TrimSpace(workspaceRoot) != "" {
+			state, ok := captureRegularFileState(WorkspaceDotEnvFile(workspaceRoot))
+			preloadedDotEnv = preloadedDotEnvState{
+				present:   true,
+				cacheable: ok,
+				state:     state,
+			}
+		}
 		dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
 		if err != nil {
 			return Config{}, err
+		}
+		if preloadedDotEnv.present && preloadedDotEnv.cacheable && !preloadedDotEnv.state.matches() {
+			preloadedDotEnv.cacheable = false
 		}
 		lookup = layeredEnvLookup(processEnvLookup, dotenvLookup)
 	}
@@ -102,14 +114,13 @@ func Load(opts ...LoadOption) (Config, error) {
 		return Config{}, err
 	}
 
-	return loadWithHome(
+	return loadWithHomeCached(
 		homePaths,
 		workspaceRoot,
-		options.profileName,
-		options.skipWorkspaceOverlayFiles,
-		options.skipValidate,
+		options,
 		lookup,
-		options.windowManagerWarning,
+		true,
+		preloadedDotEnv,
 	)
 }
 
@@ -128,24 +139,120 @@ func LoadForHome(homePaths HomePaths, opts ...LoadOption) (Config, error) {
 		return Config{}, err
 	}
 
-	lookup := processEnvLookup
-	if !options.skipDotEnv {
-		dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
-		if err != nil {
-			return Config{}, err
+	return loadWithHomeCached(homePaths, workspaceRoot, options, nil, false, preloadedDotEnvState{})
+}
+
+type preloadedDotEnvState struct {
+	present   bool
+	cacheable bool
+	state     cachedFileState
+}
+
+func loadWithHomeCached(
+	homePaths HomePaths,
+	workspaceRoot string,
+	options loadOptions,
+	preloadedLookup envLookup,
+	hasPreloadedLookup bool,
+	preloadedDotEnv preloadedDotEnvState,
+) (Config, error) {
+	trimmedProfile := strings.TrimSpace(options.profileName)
+	canCache := options.windowManagerWarning == nil
+	cacheKey := configLoadCacheKey{
+		homePaths:                 homePaths,
+		workspaceRoot:             workspaceRoot,
+		profileName:               trimmedProfile,
+		skipWorkspaceOverlayFiles: options.skipWorkspaceOverlayFiles,
+		skipValidate:              options.skipValidate,
+		skipDotEnv:                options.skipDotEnv,
+	}
+	if canCache {
+		if cached, ok := defaultConfigLoadCache.get(cacheKey); ok {
+			return cached, nil
 		}
-		lookup = layeredEnvLookup(processEnvLookup, dotenvLookup)
 	}
 
-	return loadWithHome(
+	var (
+		files     []cachedFileState
+		recorder  *envRecorder
+		cacheable bool
+	)
+	if canCache {
+		files, cacheable = captureConfigLoadFiles(
+			homePaths,
+			workspaceRoot,
+			trimmedProfile,
+			options.skipWorkspaceOverlayFiles,
+			options.skipDotEnv,
+			preloadedDotEnv,
+		)
+	}
+	procLookup := processEnvLookup
+	if cacheable {
+		recorder = newEnvRecorder()
+		procLookup = recorder.lookup
+	}
+
+	lookup, err := resolveCachedEnvLookup(
+		workspaceRoot,
+		options.skipDotEnv,
+		preloadedLookup,
+		hasPreloadedLookup,
+		cacheable,
+		procLookup,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg, err := loadWithHomeTracked(
 		homePaths,
 		workspaceRoot,
-		options.profileName,
+		trimmedProfile,
 		options.skipWorkspaceOverlayFiles,
 		options.skipValidate,
+		procLookup,
 		lookup,
 		options.windowManagerWarning,
+		&cacheable,
 	)
+	if err != nil {
+		return Config{}, err
+	}
+	if cacheable && recorder != nil && allCachedFilesMatch(files) {
+		defaultConfigLoadCache.put(cacheKey, files, recorder.snapshot(), &cfg)
+	}
+	return cfg, nil
+}
+
+func resolveCachedEnvLookup(
+	workspaceRoot string,
+	skipDotEnv bool,
+	preloadedLookup envLookup,
+	hasPreloadedLookup bool,
+	cacheable bool,
+	procLookup envLookup,
+) (envLookup, error) {
+	if !hasPreloadedLookup {
+		if skipDotEnv {
+			return procLookup, nil
+		}
+		dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
+		if err != nil {
+			return nil, err
+		}
+		return layeredEnvLookup(procLookup, dotenvLookup), nil
+	}
+	if !cacheable {
+		return preloadedLookup, nil
+	}
+	// Record process env lookups performed through preloadedLookup (from Load).
+	return func(key string) (string, bool) {
+		if value, ok := procLookup(key); ok {
+			return value, true
+		}
+		return preloadedLookup(key)
+	}, nil
 }
 
 func loadWithHome(
@@ -157,15 +264,39 @@ func loadWithHome(
 	lookup envLookup,
 	warning func(string, bool),
 ) (Config, error) {
+	return loadWithHomeTracked(
+		homePaths,
+		workspaceRoot,
+		profileName,
+		skipWorkspaceOverlayFiles,
+		skipValidate,
+		processEnvLookup,
+		lookup,
+		warning,
+		nil,
+	)
+}
+
+func loadWithHomeTracked(
+	homePaths HomePaths,
+	workspaceRoot string,
+	profileName string,
+	skipWorkspaceOverlayFiles bool,
+	skipValidate bool,
+	procLookup envLookup,
+	lookup envLookup,
+	warning func(string, bool),
+	cacheable *bool,
+) (Config, error) {
 	cfg := DefaultWithHome(homePaths)
 	cfg.WindowManager.retiredKeyWarning = windowManagerWarningOnce(warning)
 	// The daemon applies the same layer at boot, so config inspection reports what it exports with. Process
 	// environment only: OTel export is operator policy, never set from a workspace .env file.
 	ApplyOTelEnvironment(&cfg, func(key string) string {
-		value, _ := processEnvLookup(key)
+		value, _ := procLookup(key)
 		return value
 	})
-	if err := ApplyConfigOverlayFile(homePaths.ConfigFile, &cfg); err != nil {
+	if err := applyGlobalConfigOverlayFileTracked(homePaths.ConfigFile, &cfg, cacheable); err != nil {
 		return Config{}, fmt.Errorf("load global config: %w", err)
 	}
 	if err := ApplyConfigMCPSidecarFile(globalMCPJSONFile(homePaths), &cfg); err != nil {
@@ -176,10 +307,11 @@ func loadWithHome(
 		if err := ValidateResourceProfileName(profileName); err != nil {
 			return Config{}, fmt.Errorf("load profile config: %w", err)
 		}
-		if err := applyProfileConfigOverlayFile(
+		if err := applyProfileConfigOverlayFileTracked(
 			profileConfigFile(homePaths, profileName),
 			&cfg,
 			RoleFieldSourceProfile,
+			cacheable,
 		); err != nil {
 			return Config{}, fmt.Errorf("load profile config: %w", err)
 		}
@@ -188,26 +320,8 @@ func loadWithHome(
 		}
 	}
 	if !skipWorkspaceOverlayFiles && hasDistinctWorkspaceOverlay(homePaths, workspaceRoot) {
-		if err := applyWorkspaceConfigOverlayFile(workspaceConfigFile(workspaceRoot), &cfg); err != nil {
-			return Config{}, fmt.Errorf("load workspace config: %w", err)
-		}
-		if err := ApplyConfigMCPSidecarFile(workspaceMCPJSONFile(workspaceRoot), &cfg); err != nil {
-			return Config{}, fmt.Errorf("load workspace MCP JSON: %w", err)
-		}
-		if profileName != "" {
-			if err := applyProfileConfigOverlayFile(
-				workspaceProfileConfigFile(workspaceRoot, profileName),
-				&cfg,
-				RoleFieldSourceWorkspaceProfile,
-			); err != nil {
-				return Config{}, fmt.Errorf("load workspace profile config: %w", err)
-			}
-			if err := ApplyConfigMCPSidecarFile(
-				workspaceProfileMCPJSONFile(workspaceRoot, profileName),
-				&cfg,
-			); err != nil {
-				return Config{}, fmt.Errorf("load workspace profile MCP JSON: %w", err)
-			}
+		if err := applyWorkspaceOverlayLayersTracked(workspaceRoot, profileName, &cfg, cacheable); err != nil {
+			return Config{}, err
 		}
 	}
 	if err := normalizeConfigPaths(&cfg); err != nil {
@@ -225,6 +339,35 @@ func loadWithHome(
 	}
 
 	return cfg, nil
+}
+
+func applyWorkspaceOverlayLayersTracked(
+	workspaceRoot string,
+	profileName string,
+	cfg *Config,
+	cacheable *bool,
+) error {
+	if err := applyWorkspaceConfigOverlayFileTracked(workspaceConfigFile(workspaceRoot), cfg, cacheable); err != nil {
+		return fmt.Errorf("load workspace config: %w", err)
+	}
+	if err := ApplyConfigMCPSidecarFile(workspaceMCPJSONFile(workspaceRoot), cfg); err != nil {
+		return fmt.Errorf("load workspace MCP JSON: %w", err)
+	}
+	if profileName == "" {
+		return nil
+	}
+	if err := applyProfileConfigOverlayFileTracked(
+		workspaceProfileConfigFile(workspaceRoot, profileName),
+		cfg,
+		RoleFieldSourceWorkspaceProfile,
+		cacheable,
+	); err != nil {
+		return fmt.Errorf("load workspace profile config: %w", err)
+	}
+	if err := ApplyConfigMCPSidecarFile(workspaceProfileMCPJSONFile(workspaceRoot, profileName), cfg); err != nil {
+		return fmt.Errorf("load workspace profile MCP JSON: %w", err)
+	}
+	return nil
 }
 
 func windowManagerWarningOnce(warning func(string, bool)) func(string, bool) {

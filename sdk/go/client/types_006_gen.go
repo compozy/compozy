@@ -4,6 +4,37 @@ package client
 
 import "time"
 
+// ComputerChange is a daemon API value.
+type ComputerChange struct {
+	ComputerID ComputerID           `json:"computer_id,omitempty"`
+	Computer   *Computer            `json:"computer,omitempty"`
+	Removed    bool                 `json:"removed,omitzero"`
+	SetupID    string               `json:"setup_id,omitempty"`
+	Step       string               `json:"step,omitempty"`
+	State      string               `json:"state,omitempty"`
+	Prompt     *ComputerSetupPrompt `json:"prompt,omitempty"`
+	Error      *ErrorPayload        `json:"error,omitempty"`
+	Answered   bool                 `json:"answered,omitzero"`
+}
+
+// ComputerDiagnosis is a daemon API value.
+type ComputerDiagnosis struct {
+	Step    string    `json:"step"`
+	Code    string    `json:"code"`
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
+}
+
+// ComputerEvent is a daemon API value.
+type ComputerEvent struct {
+	ID    string         `json:"id"`
+	Event string         `json:"event"`
+	Data  ComputerChange `json:"data"`
+}
+
+// ComputerID is a daemon API value.
+type ComputerID string
+
 // ComputerListResponse is a daemon API value.
 type ComputerListResponse struct {
 	Computers []Computer    `json:"computers"`
@@ -415,28 +446,4 @@ type ConfigRuntimeStatusPayload struct {
 type ConfirmComputerMoveRequest struct {
 	WritersRevision  int64    `json:"writers_revision"`
 	ConfirmedWriters []string `json:"confirmed_writers"`
-}
-
-// Confirmation is a daemon API value.
-type Confirmation struct {
-	Title   string `json:"title"`
-	Body    string `json:"body,omitempty"`
-	Confirm string `json:"confirm"`
-}
-
-// ContextKey is a daemon API value.
-type ContextKey string
-
-// ContinueSessionRequest is a daemon API value.
-type ContinueSessionRequest struct {
-	AgentName           string                         `json:"agent_name"`
-	Runtime             *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
-	Route               int                            `json:"route,omitzero"`
-	Name                string                         `json:"name,omitempty"`
-	Message             string                         `json:"message,omitempty"`
-	IdempotencyKey      string                         `json:"idempotency_key"`
-	ReplaceSource       bool                           `json:"replace_source,omitempty"`
-	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
-	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
-	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`
 }

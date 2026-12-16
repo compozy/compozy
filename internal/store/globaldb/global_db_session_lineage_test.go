@@ -252,7 +252,7 @@ func TestGlobalDBSessionLineagePersistsAfterReopenAndFilters(t *testing.T) {
 			t.Fatalf("close upgraded database error = %v", err)
 		}
 
-		reopened, err := openGlobalMigrationUpgrade(t, path)
+		reopened, err := reopenGlobalMigrationDB(t.Context(), t, path)
 		if err != nil {
 			t.Fatalf("reopen migrated database error = %v", err)
 		}

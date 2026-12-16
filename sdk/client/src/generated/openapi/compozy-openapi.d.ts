@@ -6945,7 +6945,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Answer a live session clarification */
+    /** Answer or cancel a live session questionnaire */
     post: operations["answerSessionClarification"];
     delete?: never;
     options?: never;
@@ -7942,57 +7942,6 @@ export interface paths {
     get: operations["listSessionSubagents"];
     put?: never;
     post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List live session surfaces */
-    get: operations["listSessionSurfaces"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Queue an authenticated A2UI surface action as the next session prompt */
-    post: operations["postSessionSurfaceAction"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/clear": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Clear a live session surface */
-    post: operations["clearSessionSurface"];
     delete?: never;
     options?: never;
     head?: never;
@@ -10768,6 +10717,8 @@ export interface components {
       };
     };
     ClarificationAnswerRequest: {
+      answers?: components["schemas"]["ClarifyItemAnswerRequest"][];
+      cancel?: boolean;
       choice_index?: number | null;
       text?: string;
     };
@@ -10775,11 +10726,16 @@ export interface components {
       agent_name: string;
       /** Format: date-time */
       asked_at: string;
+      choice_descriptions?: string[];
       choices?: string[];
       choices_only: boolean;
       /** Format: date-time */
       deadline: string | null;
+      description?: string;
+      mode?: string;
       question: string;
+      questions?: components["schemas"]["ClarifyItem"][];
+      recommended?: number | null;
       request_id: string;
       session_id: string;
     };
@@ -10787,12 +10743,31 @@ export interface components {
       clarifications: components["schemas"]["ClarificationPendingPayload"][];
     };
     ClarifyAnswer: {
+      answers?: components["schemas"]["ClarifyItemAnswer"][];
+      canceled?: boolean;
       choice: number | null;
       fallback: boolean;
+      interaction_id?: string;
+      outcome?: string;
+      request_id?: string;
+      resolved_answer?: string;
       text: string;
     };
-    ClearSurfaceRequest: {
-      expected_revision: number;
+    ClarifyItem: {
+      choice_descriptions?: string[];
+      choices?: string[];
+      choices_only?: boolean;
+      description?: string;
+      question: string;
+      recommended?: number | null;
+    };
+    ClarifyItemAnswer: {
+      choice: number | null;
+      text: string;
+    };
+    ClarifyItemAnswerRequest: {
+      choice_index?: number | null;
+      text?: string;
     };
     CloseSessionComponentLiveResponse: {
       closed: boolean;
@@ -16735,15 +16710,21 @@ export interface components {
       value?: unknown;
     };
     PendingInteractionPayload: {
+      choice_descriptions?: string[];
       choices?: string[];
+      choices_only?: boolean;
       /** Format: date-time */
       created_at: string;
       decisions?: string[];
+      description?: string;
       /** Format: date-time */
       expires_at?: string | null;
       interaction_id: string;
       kind: string;
+      mode?: string;
       provider_request_id: string;
+      questions?: components["schemas"]["ClarifyItem"][];
+      recommended?: number | null;
       resolution?: string;
       /** Format: date-time */
       resolved_at?: string | null;
@@ -22016,21 +21997,6 @@ export interface components {
     };
     SupportBundleOperationResponse: {
       operation: components["schemas"]["SupportBundleOperationPayload"];
-    };
-    SurfaceActionRequest: {
-      action: unknown;
-      expected_revision: number;
-      idempotency_key: string;
-    };
-    SurfaceInspectionPayload: {
-      catalog_id: string;
-      component_count: number;
-      origin: string;
-      revision: number;
-      surface_id: string;
-    };
-    SurfaceInventoryResponse: {
-      surfaces: components["schemas"]["SurfaceInspectionPayload"][];
     };
     TerminalAnswerInputRequest: {
       input: string;
@@ -67689,230 +67655,6 @@ export interface operations {
       };
       /** @description Subagents unavailable */
       503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  listSessionSurfaces: {
-    parameters: {
-      query?: {
-        /** @description Read one profile's rows by name */
-        profile?: string;
-        /** @description Read the owner-labeled all-profiles aggregate */
-        all_profiles?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Workspace id */
-        workspace_id: string;
-        /** @description Session id */
-        session_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Live session surfaces */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["SurfaceInventoryResponse"];
-        };
-      };
-      /** @description Session not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  postSessionSurfaceAction: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Workspace id */
-        workspace_id: string;
-        /** @description Session id */
-        session_id: string;
-        /** @description Surface id */
-        surface_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SurfaceActionRequest"];
-      };
-    };
-    responses: {
-      /** @description Surface action accepted by the idle session */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["SendPromptResultResponse"];
-        };
-      };
-      /** @description Surface action queued */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["SendPromptResultResponse"];
-        };
-      };
-      /** @description Invalid surface action */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Action requires an authenticated operator */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Session not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Stale revision or an undeclared action */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Session input queue is full */
-      413: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Unsupported A2UI feature */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Internal server error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-    };
-  };
-  clearSessionSurface: {
-    parameters: {
-      query?: {
-        /** @description Act as this profile by name */
-        profile?: string;
-      };
-      header?: never;
-      path: {
-        /** @description Workspace id */
-        workspace_id: string;
-        /** @description Session id */
-        session_id: string;
-        /** @description Surface id */
-        surface_id: string;
-      };
-      cookie?: never;
-    };
-    /** @description JSON request body */
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ClearSurfaceRequest"];
-      };
-    };
-    responses: {
-      /** @description No Content */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Invalid revision */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Operator access required */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Session not found */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorPayload"];
-        };
-      };
-      /** @description Surface revision changed */
-      409: {
         headers: {
           [name: string]: unknown;
         };

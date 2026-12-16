@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { ThreadMessage } from "@assistant-ui/react";
 
 import {
@@ -41,7 +41,10 @@ export function SessionTranscriptThreadProvider({
   /** Absent for surfaces with no live stream (read-only, stories): the transport reads live. */
   transport?: SessionTransportState;
 }) {
-  const decisionMessages = liveMessages ? [...liveMessages, ...messages] : messages;
+  const decisionMessages = useMemo(
+    () => (liveMessages && liveMessages.length > 0 ? [...liveMessages, ...messages] : messages),
+    [liveMessages, messages]
+  );
 
   return (
     <SessionTransportContext.Provider value={transport}>

@@ -103,6 +103,14 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 			at,
 			notice,
 		)
+		if err == nil && notice {
+			_, err = tx.ExecContext(ctx, `UPDATE provider_notice_batches SET queue_entry_id = NULL
+				WHERE swarm_id = ? AND queue_entry_id IS NOT NULL
+				AND 'swarm:' || swarm_id || ':wake-notice:' || first_id = ?`, id, messageID)
+			if err != nil {
+				return fmt.Errorf("swarm %s: clear notice receipt for turn %s: %w", id, event.TurnID, err)
+			}
+		}
 		if err == nil && !notice {
 			_, err = tx.ExecContext(ctx, `UPDATE swarms SET quiet_since_ms = NULL,
 				last_stall_notice_at = NULL WHERE id = ? AND quiet_since_ms <= ?`, id, event.Timestamp.UnixMilli())

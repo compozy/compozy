@@ -10934,7 +10934,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Answer a live session clarification
+   * Answer or cancel a live session questionnaire
    */
   public answerSessionClarification<ThrowOnError extends boolean = true>(
     options: Options<AnswerSessionClarificationData, ThrowOnError>

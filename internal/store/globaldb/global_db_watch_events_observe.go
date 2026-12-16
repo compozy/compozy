@@ -2,6 +2,8 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -22,21 +24,32 @@ func (g *WatchEventsRepo) readObserveWatchEventsCursor(
 	// dynamic-sql: caller-selected observability event kinds require a variable-width IN list.
 	placeholders, kindArgs := sqlInPlaceholders(query.kinds)
 	scopeSQL, scopeArgs := watchEventsScopeClause("profile_id", query.readScope)
+	workspaceClause := "workspace_id = ?"
+	if query.workspaceID != "" {
+		workspaceClause = "workspace_id <> '' AND workspace_id = ?"
+	}
 	args := append([]any{query.workspaceID}, scopeArgs...)
 	args = append(args, kindArgs...)
 	// #nosec G202 -- IN placeholders are generated from normalized kind count; values are parameterized.
-	return scanWatchEventCursor(
-		g.readDB.QueryRowContext(
-			ctx,
-			`SELECT COALESCE(MAX(rowid), 0)
-			   FROM event_summaries
-			  WHERE workspace_id = ?
-			    AND `+scopeSQL+`
-			    AND type IN (`+placeholders+`)`,
-			args...,
-		),
-		looppkg.WatchEventsObserveStream,
-	)
+	var seq int64
+	err := g.readDB.QueryRowContext(
+		ctx,
+		`SELECT rowid
+		   FROM event_summaries
+		  WHERE `+workspaceClause+`
+		    AND `+scopeSQL+`
+		    AND type IN (`+placeholders+`)
+		  ORDER BY rowid DESC
+		  LIMIT 1`,
+		args...,
+	).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("store: read %s watch-events cursor: %w", looppkg.WatchEventsObserveStream, err)
+	}
+	return seq, nil
 }
 
 func (g *WatchEventsRepo) readObserveWatchEvents(
@@ -52,6 +65,10 @@ func (g *WatchEventsRepo) readObserveWatchEvents(
 	// dynamic-sql: caller-selected observability event kinds require a variable-width IN list.
 	placeholders, kindArgs := sqlInPlaceholders(query.kinds)
 	scopeSQL, scopeArgs := watchEventsScopeClause("profile_id", query.readScope)
+	workspaceClause := "workspace_id = ?"
+	if query.workspaceID != "" {
+		workspaceClause = "workspace_id <> '' AND workspace_id = ?"
+	}
 	args := append([]any{query.workspaceID}, scopeArgs...)
 	args = append(args, query.streams[looppkg.WatchEventsObserveStream])
 	args = append(args, kindArgs...)
@@ -71,7 +88,7 @@ func (g *WatchEventsRepo) readObserveWatchEvents(
 			content_json,
 			timestamp
 		   FROM event_summaries
-		  WHERE workspace_id = ?
+		  WHERE `+workspaceClause+`
 		    AND `+scopeSQL+`
 		    AND rowid > ?
 		    AND type IN (`+placeholders+`)

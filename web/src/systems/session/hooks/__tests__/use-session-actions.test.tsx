@@ -328,9 +328,13 @@ describe("session actions", () => {
     expect(invalidateSpy).toHaveBeenNthCalledWith(1, {
       queryKey: sessionKeys.detail(WORKSPACE_ID, createdSession.id),
     });
-    expect(invalidateSpy).toHaveBeenNthCalledWith(2, {
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenNthCalledWith(
+      2,
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
   });
 
   it("Should announce the project and profile after aggregate session creation", async () => {
@@ -1042,9 +1046,12 @@ describe("session actions", () => {
     expect(queryClient.getQueryState(sessionKeys.attentionSummary())?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherWorkspaceKey)?.isInvalidated).toBe(false);
 
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
     expect(onDeleteSuccess.mock.invocationCallOrder[0]).toBeLessThan(
       invalidateSpy.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
     );
@@ -2370,9 +2377,12 @@ describe("session actions", () => {
       expect(setSessionParent).toHaveBeenCalledWith(WORKSPACE_ID, owned.id, "work", "sess-parent")
     );
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
     const options = vi.mocked(toast.success).mock.calls.at(-1)?.[1] as {
       action: { label: string; onClick: () => void };
     };

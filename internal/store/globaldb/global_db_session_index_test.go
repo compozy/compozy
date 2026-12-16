@@ -3217,6 +3217,47 @@ func TestSessionAttentionLifecycleUpdateBumpsOrderingFenceAtomically(t *testing.
 }
 
 func TestPendingInteractionCanonicalTransactionRedactsAndRollsBackTogether(t *testing.T) {
+	t.Run("Should store a full questionnaire with twenty maximally escaped answers", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		sid := registerAttentionSession(t, db, store.SessionAttention{})
+		now := time.Now().UTC()
+		detail := strings.Repeat("d", 1024)
+		text := strings.Repeat("<", 4000)
+		var payload store.PendingInteractionPayload
+		var answer store.PendingClarifyAnswer
+		for range 20 {
+			payload.Questions = append(payload.Questions, store.PendingClarifyItem{
+				Question: "What should we export?", Description: detail,
+				Choices:            []string{"One", "Two", "Three", "Four"},
+				ChoiceDescriptions: []string{detail, detail, detail, detail},
+			})
+			answer.Answers = append(answer.Answers, store.PendingClarifyItemAnswer{Text: text})
+		}
+		if _, err := db.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+			InteractionID: "form", SessionID: sid, ProviderRequestID: "full",
+			Kind: store.PendingInteractionKindClarify, Payload: payload, CreatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		commit, err := db.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+			InteractionID: "form", Status: store.PendingInteractionStatusResolved, Resolution: "Answered",
+			Answer: &answer, ResolvedBy: "operator", At: now.Add(time.Second),
+		})
+		if err != nil || commit.Interaction == nil || commit.Interaction.Payload.Answer == nil {
+			t.Fatalf("missing stored answers: %v", err)
+		}
+		got := commit.Interaction.Payload.Answer.Answers
+		if len(got) != 20 {
+			t.Fatalf("got %d stored answers, want 20", len(got))
+		}
+		for i, item := range got {
+			if item.Text != text {
+				t.Fatalf("answer %d lost text after JSON encoding", i)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name, kind, status, answer string
 	}{
@@ -4682,7 +4723,7 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 			explainQueryPlan(t, db.readDB, annotated, annotationArgs...),
 		} {
 			t.Log(plan)
-			if !strings.Contains(plan, "SEARCH child USING INDEX idx_sessions_parent (parent_session_id=?)") ||
+			if !strings.Contains(plan, "SEARCH child USING COVERING INDEX idx_sessions_parent (parent_session_id=?") ||
 				!strings.Contains(plan, "SEARCH sessions USING INDEX sqlite_autoindex_sessions_1 (id=?)") ||
 				strings.Contains(plan, "SCAN sessions USING INDEX sqlite_autoindex_sessions_1") {
 				t.Fatalf("expected parent and member seeks, got %s", plan)
@@ -5432,8 +5473,11 @@ func TestSessionLinkedWorkCatalogReview(t *testing.T) {
 		}
 		plan := explainQueryPlan(t, db.readDB, recorder.query, ids)
 		t.Log(plan)
-		if !strings.Contains(plan, "SEARCH s USING INDEX idx_sessions_parent (parent_session_id=?)") {
-			t.Fatalf("family recursion does not seek the parent index: %s", plan)
+		if !strings.Contains(
+			plan,
+			"SEARCH s USING COVERING INDEX idx_sessions_parent (parent_session_id=? AND workspace_id=? AND profile_id=?)",
+		) {
+			t.Fatalf("family recursion does not seek the covering parent index: %s", plan)
 		}
 	})
 	t.Run("Should fence stale facts and use the session index", func(t *testing.T) {

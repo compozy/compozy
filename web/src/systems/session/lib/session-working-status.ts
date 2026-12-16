@@ -10,6 +10,10 @@
 import { isSubagentLive } from "../components/subagents/subagent-format";
 import type { SubagentView } from "../components/subagents/types";
 import type { SessionPayload } from "../types";
+import {
+  blockingQuestionPending,
+  interactionBlocksAgent,
+} from "@/systems/session/lib/session-pending-interactions";
 import { formatQuietDuration, formatQuietDurationWords } from "./session-quiet-warning";
 
 /** Live "Working for Xs" ladder: seconds under a minute, then `Xm Ys`, then `Xh Ym`. */
@@ -122,6 +126,11 @@ export type SessionWorkingStatus =
     }
   | { kind: "failed"; duration: string; cause: string | null };
 
+/** A blocking question hides the row while the same turn still counts toward total work. */
+export function runningTurnStart(session: Pick<SessionPayload, "activity">, running: boolean) {
+  return running ? parseInstant(session.activity?.turn_started_at) : null;
+}
+
 function parseInstant(value: string | null | undefined): number | null {
   if (!value) return null;
   const parsed = Date.parse(value);
@@ -159,7 +168,9 @@ export function runningAgentCount(
 // running tool (or the parallel count) is owned by the live row in the
 // transcript, one line above; repeating it here said the same fact twice.
 function currentActivity(session: SessionWorkingStatusInput["session"]): string | null {
-  return session.pending_interactions.length > 0 ? "Waiting for your decision" : null;
+  return session.pending_interactions.some(interactionBlocksAgent)
+    ? "Waiting for your decision"
+    : null;
 }
 
 export function agentCountLabel(count: number): string {
@@ -168,12 +179,13 @@ export function agentCountLabel(count: number): string {
 
 export function deriveWorkingStatus(input: SessionWorkingStatusInput): SessionWorkingStatus {
   const { session, running, thinking, lastTurn, nowMs, subagents } = input;
+  if (running && blockingQuestionPending(session)) return { kind: "hidden" };
   if (running) {
     // A reported quiet episode outranks "Thinking": a turn hung before its first
     // token must still say how long it has been quiet.
     const quietSinceMs = parseInstant(session.supervision?.quiet_warning?.quiet_since);
     if (thinking && quietSinceMs === null) return { kind: "thinking" };
-    const startedAtMs = parseInstant(session.activity?.turn_started_at);
+    const startedAtMs = runningTurnStart(session, running);
     return {
       kind: "working",
       startedAtMs,

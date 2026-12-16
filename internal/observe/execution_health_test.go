@@ -276,4 +276,48 @@ func TestLoopExecutionHealth(t *testing.T) {
 			t.Fatalf("Health(pauseErr) error = %v, want wrapped pause boom", err)
 		}
 	})
+
+	t.Run("Should list sessions at most once during Health when sessionSource is nil", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		ctx := testutil.Context(t)
+		now := h.now
+
+		seedObserveLoopRun(t, h.registry, "run-single-list", store.DefaultProfileID, h.workspaceID, "health", now)
+		seedObserveLoopExecution(t, h.registry, &execution.Execution{
+			ID: "exec-running-1", WorkspaceID: h.workspaceID, LoopRunID: "run-single-list",
+			Kind: execution.KindWorker, Status: execution.StatusRunning,
+			SessionID: "sess-missing", QueuedAt: now.Add(-time.Minute),
+			ClaimedAt: now.Add(-time.Minute), StartedAt: now.Add(-time.Minute),
+		}, now)
+
+		counting := &countingSessionListRegistry{GlobalDB: h.registry}
+		h.observer.sessionSource = nil
+		h.observer.registry = counting
+
+		health, err := h.observer.Health(ctx)
+		if err != nil {
+			t.Fatalf("Health() error = %v", err)
+		}
+		if health.LoopExecutions.ActiveOrphanExecutions != 1 {
+			t.Fatalf("ActiveOrphanExecutions = %d, want 1", health.LoopExecutions.ActiveOrphanExecutions)
+		}
+		if counting.listSessionsCalls != 1 {
+			t.Fatalf("ListSessions calls = %d, want 1 (reused between activeSnapshot and orphan check)",
+				counting.listSessionsCalls)
+		}
+	})
+}
+
+type countingSessionListRegistry struct {
+	*globaldb.GlobalDB
+	listSessionsCalls int
+}
+
+func (r *countingSessionListRegistry) ListSessions(
+	ctx context.Context,
+	query store.SessionListQuery,
+) ([]store.SessionInfo, error) {
+	r.listSessionsCalls++
+	return r.GlobalDB.ListSessions(ctx, query)
 }

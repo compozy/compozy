@@ -6,7 +6,6 @@ import { normalizeTranscriptEntries } from "../lib/message-schemas";
 import { sessionKeys } from "../lib/query-keys";
 import {
   createSessionLiveQueryInvalidator,
-  invalidateSessionByIdReads,
   invalidateSessionUsageQueries,
 } from "../lib/session-query-invalidation";
 import {
@@ -267,19 +266,23 @@ export function createSessionLiveTailRuntime({
 
   const applyTerminal = (payload: SessionEventPayload | null, sequence: number) => {
     if (!payload) return;
-    queryClient.setQueryData<SessionPayload>(keys.detail(workspaceId, sessionId), existing =>
+    const patchTerminal = (existing: SessionPayload | undefined) =>
       existing
         ? {
             ...existing,
             failure: payload.failure ?? existing.failure,
-            state: "stopped",
+            state: "stopped" as const,
             stop_detail: payload.stop_detail ?? existing.stop_detail,
             stop_reason: payload.stop_reason ?? existing.stop_reason,
             updated_at: payload.timestamp || existing.updated_at,
           }
-        : existing
+        : existing;
+    queryClient.setQueryData<SessionPayload>(keys.detail(workspaceId, sessionId), patchTerminal);
+    const byIdRoot = keys.byIdRoot(sessionId);
+    queryClient.setQueriesData<SessionPayload>(
+      { queryKey: byIdRoot, predicate: query => query.queryKey.length === byIdRoot.length + 1 },
+      patchTerminal
     );
-    void invalidateSessionByIdReads(queryClient, sessionId, { computerId });
     const failureMessage = terminalFailureMessage(payload, sessionId);
     if (failureMessage) {
       queryClient.setQueryData<SessionTranscriptData>(transcriptQueryKey, existing =>

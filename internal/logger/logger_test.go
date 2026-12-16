@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/compozy/compozy/internal/redact"
@@ -886,4 +887,72 @@ func TestRedactingHandler(t *testing.T) {
 			t.Fatalf("wide record = %s, want ordered attributes %s", output.String(), want)
 		}
 	})
+
+	t.Run("Should check Enabled directly on child loggers without rebinding attributes", func(t *testing.T) {
+		t.Parallel()
+
+		var withAttrsCalls atomic.Int64
+		var withGroupCalls atomic.Int64
+		var output bytes.Buffer
+		inner := &countingSlogHandler{
+			Handler:        slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelInfo}),
+			withAttrsCalls: &withAttrsCalls,
+			withGroupCalls: &withGroupCalls,
+		}
+		const secretValue = "disabled-enabled-check-secret"
+		child := WithRedaction(slog.New(inner)).
+			With("component", "session", "path", secretValue).
+			WithGroup("scope").
+			With("detail", secretValue)
+
+		attrsBefore := withAttrsCalls.Load()
+		groupsBefore := withGroupCalls.Load()
+
+		unregister := redact.RegisterDynamicSecret(secretValue)
+		t.Cleanup(unregister)
+
+		// Disabled Debug logs on child loggers must not rebind attributes or groups.
+		for range 10 {
+			child.Debug("ignored debug event", "k", "v")
+		}
+		if got := withAttrsCalls.Load(); got != attrsBefore {
+			t.Fatalf("disabled Debug triggered %d WithAttrs rebinds, want 0", got-attrsBefore)
+		}
+		if got := withGroupCalls.Load(); got != groupsBefore {
+			t.Fatalf("disabled Debug triggered %d WithGroup rebinds, want 0", got-groupsBefore)
+		}
+
+		// Enabled Warn log must still rebind and redact the newly registered secret.
+		child.Warn("visible warning")
+		if strings.Contains(output.String(), secretValue) {
+			t.Fatalf("enabled Warn leaked registered secret: %s", output.String())
+		}
+		if !strings.Contains(output.String(), redact.Marker) {
+			t.Fatalf("enabled Warn missing redaction marker: %s", output.String())
+		}
+	})
+}
+
+type countingSlogHandler struct {
+	slog.Handler
+	withAttrsCalls *atomic.Int64
+	withGroupCalls *atomic.Int64
+}
+
+func (h *countingSlogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	h.withAttrsCalls.Add(1)
+	return &countingSlogHandler{
+		Handler:        h.Handler.WithAttrs(attrs),
+		withAttrsCalls: h.withAttrsCalls,
+		withGroupCalls: h.withGroupCalls,
+	}
+}
+
+func (h *countingSlogHandler) WithGroup(name string) slog.Handler {
+	h.withGroupCalls.Add(1)
+	return &countingSlogHandler{
+		Handler:        h.Handler.WithGroup(name),
+		withAttrsCalls: h.withAttrsCalls,
+		withGroupCalls: h.withGroupCalls,
+	}
 }

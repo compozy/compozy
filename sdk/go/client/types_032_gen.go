@@ -7,11 +7,6 @@ import (
 	"time"
 )
 
-// ToolApprovalResponse is a daemon API value.
-type ToolApprovalResponse struct {
-	Approval ToolApprovalPayload `json:"approval"`
-}
-
 // ToolApprovalStatusResponse is a daemon API value.
 type ToolApprovalStatusResponse struct {
 	ApprovalStatus  ApprovalOutcome         `json:"approval_status"`
@@ -443,4 +438,9 @@ type UpdateJobRequest struct {
 	Enabled          *bool            `json:"enabled,omitempty"`
 	Retry            *RetryConfig     `json:"retry,omitempty"`
 	FireLimit        *FireLimitConfig `json:"fire_limit,omitempty"`
+}
+
+// UpdateMarketplaceSourceRequest is a daemon API value.
+type UpdateMarketplaceSourceRequest struct {
+	Enabled *bool `json:"enabled"`
 }

@@ -45,14 +45,15 @@ type CallExecutor struct {
 	runtimeHealth  *RuntimeHealthRegistry
 	httpClient     *http.Client
 	// secureClient serves OAuth requests with the default response cap.
-	secureClient   *securehttp.Client
-	authGeneration *mcpauth.MutationGeneration
-	redirectURI    string
-	timeout        time.Duration
-	toolListFloor  time.Duration
-	toolCache      mcpToolListCache
-	stdioPool      *StdioSessionPool
-	catalogHTTP    *mcpCatalogHTTP
+	secureClient              *securehttp.Client
+	authGeneration            *mcpauth.MutationGeneration
+	redirectURI               string
+	timeout                   time.Duration
+	toolListFloor             time.Duration
+	initialCatalogPollBackoff time.Duration
+	toolCache                 mcpToolListCache
+	stdioPool                 *StdioSessionPool
+	catalogHTTP               *mcpCatalogHTTP
 }
 
 var _ toolspkg.MCPCallExecutor = (*CallExecutor)(nil)
@@ -152,6 +153,15 @@ func withToolListFloor(interval time.Duration) CallExecutorOption {
 	}
 }
 
+// WithInitialCatalogPollBackoff configures the initial failure retry delay for never-listed MCP servers.
+func WithInitialCatalogPollBackoff(delay time.Duration) CallExecutorOption {
+	return func(executor *CallExecutor) {
+		if delay > 0 {
+			executor.initialCatalogPollBackoff = delay
+		}
+	}
+}
+
 // WithToolListNormalizationCapacity sets a positive limit in place of the default of 128 entries.
 func WithToolListNormalizationCapacity(capacity int) CallExecutorOption {
 	return func(executor *CallExecutor) {
@@ -187,8 +197,9 @@ func NewMCPCallExecutor(
 		)
 	}
 	executor := &CallExecutor{
-		servers: servers,
-		timeout: defaultCallTimeout,
+		servers:                   servers,
+		timeout:                   defaultCallTimeout,
+		initialCatalogPollBackoff: defaultInitialCatalogPollFailureBackoff,
 		toolCache: mcpToolListCache{
 			normalizationCapacity: defaultToolNormalizationCacheCapacity,
 			entries:               make(map[string]mcpToolListCacheEntry),

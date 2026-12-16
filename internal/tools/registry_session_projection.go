@@ -49,7 +49,7 @@ func (r *RuntimeRegistry) bootstrapRequiresDeferredDiscovery(
 	if !r.usePolicyInput {
 		return false, nil
 	}
-	inputs, err := r.policyInputsFor(ctx, scope)
+	inputs, err := r.policyInputsReadOnly(ctx, scope)
 	if err != nil {
 		return false, err
 	}
@@ -103,11 +103,16 @@ func (r *RuntimeRegistry) sessionProjection(
 			}
 		}
 	}
-	ids := make([]ToolID, 0, len(entries))
-	for _, entry := range entries {
-		ids = append(ids, entry.descriptor.ID)
+	var evaluator PolicyEvaluator
+	if includeEntry == nil {
+		evaluator, err = r.evaluatorForIndex(ctx, scope, index)
+	} else {
+		ids := make([]ToolID, 0, len(entries))
+		for _, entry := range entries {
+			ids = append(ids, entry.descriptor.ID)
+		}
+		evaluator, err = r.evaluatorFor(ctx, scope, ids)
 	}
-	evaluator, err := r.evaluatorFor(ctx, scope, ids)
 	if err != nil {
 		return nil, err
 	}

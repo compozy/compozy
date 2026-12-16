@@ -32,7 +32,7 @@ func newMetaFileIdentity(info os.FileInfo) metaFileIdentity {
 }
 
 func (i metaFileIdentity) equal(other metaFileIdentity) bool {
-	return i.size == other.size && i.modTime.Equal(other.modTime) && i.file == other.file
+	return i.size == other.size && i.modTime.Equal(other.modTime) && i.file.equal(other.file)
 }
 
 func (s *settledStoredStatus) matches(id string, current metaFileIdentity) bool {
@@ -42,11 +42,19 @@ func (s *settledStoredStatus) matches(id string, current metaFileIdentity) bool 
 	return ok && proven.equal(current)
 }
 
+const maxSettledStoredStatusEntries = 4096
+
 func (s *settledStoredStatus) remember(id string, observed metaFileIdentity) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.entries == nil {
 		s.entries = make(map[string]metaFileIdentity)
+	}
+	if _, exists := s.entries[id]; !exists && len(s.entries) >= maxSettledStoredStatusEntries {
+		for victim := range s.entries {
+			delete(s.entries, victim)
+			break
+		}
 	}
 	s.entries[id] = observed
 }
@@ -77,11 +85,7 @@ func (m *Manager) StoredStatusUnlessSettled(ctx context.Context, id string) (*In
 		return info, false, err
 	}
 	// Observe identity before reading so a concurrent replacement can only cause a re-read.
-	var observed metaFileIdentity
-	stat, statErr := os.Stat(store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target)))
-	if statErr == nil {
-		observed = newMetaFileIdentity(stat)
-	}
+	observed, statErr := statMetaFileIdentity(store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target)))
 	if statErr == nil && m.settledStatus.matches(target, observed) {
 		return nil, true, nil
 	}

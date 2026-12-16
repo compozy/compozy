@@ -21,15 +21,22 @@ type ToolsetView struct {
 	ReasonCodes   []ReasonCode `json:"reason_codes,omitempty"`
 }
 
+type compiledToolset struct {
+	patterns []ToolPattern
+	nested   []ToolsetID
+}
+
 // ToolsetCatalog expands named toolsets into concrete ToolID atoms.
 type ToolsetCatalog struct {
-	sets map[ToolsetID]Toolset
-	ids  []ToolsetID
+	sets     map[ToolsetID]Toolset
+	compiled map[ToolsetID]compiledToolset
+	ids      []ToolsetID
 }
 
 // NewToolsetCatalog validates and indexes toolsets by ID.
 func NewToolsetCatalog(toolsets ...Toolset) (ToolsetCatalog, error) {
 	sets := make(map[ToolsetID]Toolset, len(toolsets))
+	compiled := make(map[ToolsetID]compiledToolset, len(toolsets))
 	ids := make([]ToolsetID, 0, len(toolsets))
 	for i, toolset := range toolsets {
 		if err := toolset.Validate(); err != nil {
@@ -42,11 +49,23 @@ func NewToolsetCatalog(toolsets ...Toolset) (ToolsetCatalog, error) {
 				fmt.Sprintf("duplicate toolset %q", toolset.ID),
 			)
 		}
-		sets[toolset.ID] = cloneToolset(toolset)
+		cloned := cloneToolset(toolset)
+		sets[toolset.ID] = cloned
+		patterns := make([]ToolPattern, len(cloned.Tools))
+		for j, raw := range cloned.Tools {
+			pattern, err := ParseToolPattern(raw)
+			if err != nil {
+				return ToolsetCatalog{}, wrapField(err, fmt.Sprintf("toolsets[%d].tools[%d]", i, j))
+			}
+			patterns[j] = pattern
+		}
+		nested := append([]ToolsetID(nil), cloned.Toolsets...)
+		slices.Sort(nested)
+		compiled[toolset.ID] = compiledToolset{patterns: patterns, nested: nested}
 		ids = append(ids, toolset.ID)
 	}
 	slices.Sort(ids)
-	return ToolsetCatalog{sets: sets, ids: ids}, nil
+	return ToolsetCatalog{sets: sets, compiled: compiled, ids: ids}, nil
 }
 
 // Validate ensures the toolset is syntactically expandable.
@@ -114,12 +133,49 @@ func (c ToolsetCatalog) Expand(id ToolsetID, universe []ToolID) ([]ToolID, error
 	if err := id.Validate(); err != nil {
 		return nil, err
 	}
-	known := normalizeToolUniverse(universe)
+	return c.expandNormalized(id, normalizeToolUniverse(universe))
+}
+
+func (c ToolsetCatalog) expandNormalized(id ToolsetID, known []ToolID) ([]ToolID, error) {
+	if precompiled, ok := c.compiled[id]; ok && len(precompiled.nested) == 0 && len(precompiled.patterns) == 1 {
+		return matchSinglePatternSlice(precompiled.patterns[0], known)
+	}
 	collector := make(map[ToolID]struct{})
 	if err := c.expand(id, known, collector, nil, make(map[ToolsetID]struct{})); err != nil {
 		return nil, err
 	}
 	return sortedToolIDsFromSet(collector), nil
+}
+
+func matchSinglePatternSlice(pattern ToolPattern, universe []ToolID) ([]ToolID, error) {
+	if id, exact := pattern.exactID(); exact {
+		if _, found := slices.BinarySearch(universe, id); found {
+			return []ToolID{id}, nil
+		}
+		if isRetiredPolicyTool(id) {
+			return []ToolID{}, nil
+		}
+		return nil, NewValidationError("tool", ReasonToolUnknown, fmt.Sprintf("unknown tool %q", id))
+	}
+	start, _ := slices.BinarySearch(universe, ToolID(pattern.prefix))
+	end := start
+	for end < len(universe) && strings.HasPrefix(string(universe[end]), pattern.prefix) {
+		end++
+	}
+	out := make([]ToolID, 0, end-start)
+	for _, id := range universe[start:end] {
+		if pattern.matchValidated(id) {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return nil, NewValidationError(
+			"tool_pattern",
+			ReasonToolUnknown,
+			fmt.Sprintf("pattern %q matched no tools", pattern),
+		)
+	}
+	return out, nil
 }
 
 // ExpandPatterns resolves patterns and toolsets into concrete ToolID atoms.
@@ -128,7 +184,14 @@ func (c ToolsetCatalog) ExpandPatterns(
 	toolsetIDs []ToolsetID,
 	universe []ToolID,
 ) ([]ToolID, error) {
-	known := normalizeToolUniverse(universe)
+	return c.expandPatternsNormalized(patterns, toolsetIDs, normalizeToolUniverse(universe))
+}
+
+func (c ToolsetCatalog) expandPatternsNormalized(
+	patterns []ToolPattern,
+	toolsetIDs []ToolsetID,
+	known []ToolID,
+) ([]ToolID, error) {
 	collector := make(map[ToolID]struct{})
 	for _, pattern := range patterns {
 		if err := collectPatternMatches(pattern, known, collector); err != nil {
@@ -164,6 +227,23 @@ func (c ToolsetCatalog) expand(
 
 	visiting[id] = struct{}{}
 	defer delete(visiting, id)
+
+	if precompiled, ok := c.compiled[id]; ok {
+		for _, pattern := range precompiled.patterns {
+			if err := collectPatternMatches(pattern, universe, collector); err != nil {
+				return err
+			}
+		}
+		if len(precompiled.nested) > 0 {
+			nextPath := append(append([]ToolsetID(nil), path...), id)
+			for _, nestedID := range precompiled.nested {
+				if err := c.expand(nestedID, universe, collector, nextPath, visiting); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
 
 	for _, raw := range toolset.Tools {
 		pattern, err := ParseToolPattern(raw)
@@ -235,22 +315,44 @@ func (c ToolsetCatalog) contains(
 	return matched, nil
 }
 
+func collectOptionalWildcardMatches(pattern ToolPattern, universe []ToolID, collector map[ToolID]struct{}) {
+	start, _ := slices.BinarySearch(universe, ToolID(pattern.prefix))
+	for i := start; i < len(universe); i++ {
+		id := universe[i]
+		if !strings.HasPrefix(string(id), pattern.prefix) {
+			break
+		}
+		if pattern.matchValidated(id) {
+			collector[id] = struct{}{}
+		}
+	}
+}
+
 func collectPatternMatches(pattern ToolPattern, universe []ToolID, collector map[ToolID]struct{}) error {
+	if id, exact := pattern.exactID(); exact {
+		if _, found := slices.BinarySearch(universe, id); found {
+			collector[id] = struct{}{}
+			return nil
+		}
+		if isRetiredPolicyTool(id) {
+			return nil
+		}
+		return NewValidationError("tool", ReasonToolUnknown, fmt.Sprintf("unknown tool %q", id))
+	}
 	matched := false
-	for _, id := range universe {
-		if pattern.Match(id) {
+	start, _ := slices.BinarySearch(universe, ToolID(pattern.prefix))
+	for i := start; i < len(universe); i++ {
+		id := universe[i]
+		if !strings.HasPrefix(string(id), pattern.prefix) {
+			break
+		}
+		if pattern.matchValidated(id) {
 			collector[id] = struct{}{}
 			matched = true
 		}
 	}
 	if matched {
 		return nil
-	}
-	if id, ok := pattern.exactID(); ok {
-		if isRetiredPolicyTool(id) {
-			return nil
-		}
-		return NewValidationError("tool", ReasonToolUnknown, fmt.Sprintf("unknown tool %q", id))
 	}
 	return NewValidationError("tool_pattern", ReasonToolUnknown, fmt.Sprintf("pattern %q matched no tools", pattern))
 }

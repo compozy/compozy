@@ -31,20 +31,23 @@ export function useComponentLiveBlock(part: ComponentLiveBlockSource): Component
   const render = useSessionRuntimeRenderContext();
   const computerId = useCurrentComputerId();
   const live = part.live && part.block !== null && render !== null;
+  const resolved = render?.sessionResolved === true;
   const profile = useQuery({
     ...sessionDetailOptions(render?.workspaceId ?? "", render?.sessionId ?? "", computerId),
     select: selectProfileName,
-    enabled: live && Boolean(render?.workspaceId) && Boolean(render?.sessionId),
+    enabled: live && !resolved && Boolean(render?.workspaceId) && Boolean(render?.sessionId),
+    refetchInterval: false,
   });
   // A User-scope session has no workspace read; its card opens without a profile.
-  const settled = !profile.isPending || profile.fetchStatus === "idle";
+  const settled = resolved || !profile.isPending || profile.fetchStatus === "idle";
+  const resolvedProfile = resolved ? render?.sessionProfileName : profile.data;
   const target =
     live && settled && render
       ? {
           sessionId: render.sessionId,
           blockId: part.blockId,
           computerId,
-          ...(profile.data ? { profile: profile.data } : {}),
+          ...(resolvedProfile ? { profile: resolvedProfile } : {}),
         }
       : null;
   return useComponentLiveSession(target, part.block);

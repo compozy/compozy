@@ -27,7 +27,16 @@ const (
 	maxFailureHealthBytes              = 2048
 	observeHealthStatusOK              = "ok"
 	observeHealthStatusDegraded        = "degraded"
+	sessionDBSizeCacheTTL              = 10 * time.Second
 )
+
+type sessionDBSizeCacheEntry struct {
+	valid     bool
+	dir       string
+	dirMod    time.Time
+	cachedAt  time.Time
+	sizeBytes int64
+}
 
 // Health is the daemon-local observability health snapshot.
 type Health struct {
@@ -100,7 +109,7 @@ type SessionActivityHealth struct {
 
 // Health returns the current daemon-local observability health snapshot.
 func (o *Observer) Health(ctx context.Context) (Health, error) {
-	activeSessions, activeAgents, activities, err := o.activeSnapshot(ctx)
+	activeSessions, activeAgents, activities, liveIDs, err := o.activeSnapshot(ctx)
 	if err != nil {
 		return Health{}, err
 	}
@@ -110,12 +119,12 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		return Health{}, fmt.Errorf("observe: measure global database size: %w", err)
 	}
 
-	sessionDBSize, err := totalSessionDBSize(o.homePaths.SessionsDir)
+	sessionDBSize, err := o.cachedSessionDBSize(o.homePaths.SessionsDir)
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: measure session database size: %w", err)
 	}
 
-	executionHealth, err := o.collectLoopExecutionHealth(ctx)
+	executionHealth, err := o.collectLoopExecutionHealthWithLiveSessions(ctx, liveIDs)
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: collect loop execution health: %w", err)
 	}
@@ -237,17 +246,22 @@ func failureDegradesHealth(kind store.FailureKind) bool {
 	return kind != store.FailureCanceled
 }
 
-func (o *Observer) activeSnapshot(ctx context.Context) (int, int, []SessionActivityHealth, error) {
+func (o *Observer) activeSnapshot(ctx context.Context) (int, int, []SessionActivityHealth, map[string]struct{}, error) {
 	now := o.now()
 	if o.sessionSource != nil {
+		list := o.sessionSource.List()
 		count := 0
 		agents := make(map[string]struct{})
-		activities := make([]SessionActivityHealth, 0)
-		for _, info := range o.sessionSource.List() {
+		liveIDs := make(map[string]struct{}, len(list))
+		var activities []SessionActivityHealth
+		for _, info := range list {
 			if info == nil || info.State == session.StateStopped {
 				continue
 			}
 			count++
+			if id := strings.TrimSpace(info.ID); id != "" && isLiveSessionState(string(info.State)) {
+				liveIDs[id] = struct{}{}
+			}
 			if agentName := strings.TrimSpace(info.AgentName); agentName != "" {
 				agents[agentName] = struct{}{}
 			}
@@ -255,26 +269,29 @@ func (o *Observer) activeSnapshot(ctx context.Context) (int, int, []SessionActiv
 				activities = append(activities, activity)
 			}
 		}
-		return count, len(agents), activities, nil
+		return count, len(agents), activities, liveIDs, nil
 	}
 
 	sessions, err := o.registry.ListSessions(ctx, store.SessionListQuery{
 		ReadScope: store.ReadScope{AllProfiles: true},
 	})
 	if err != nil {
-		return 0, 0, nil, fmt.Errorf("observe: list sessions for health: %w", err)
+		return 0, 0, nil, nil, fmt.Errorf("observe: list sessions for health: %w", err)
 	}
 
 	count := 0
 	agents := make(map[string]struct{})
-	activities := make([]SessionActivityHealth, 0)
+	liveIDs := make(map[string]struct{})
+	var activities []SessionActivityHealth
 	for i := range sessions {
 		info := &sessions[i]
-		state := strings.TrimSpace(info.State)
-		if state == "" || state == string(session.StateStopped) || state == sessionStateOrphaned {
+		if !isLiveSessionState(info.State) {
 			continue
 		}
 		count++
+		if id := strings.TrimSpace(info.ID); id != "" {
+			liveIDs[id] = struct{}{}
+		}
 		if agentName := strings.TrimSpace(info.AgentName); agentName != "" {
 			agents[agentName] = struct{}{}
 		}
@@ -283,7 +300,7 @@ func (o *Observer) activeSnapshot(ctx context.Context) (int, int, []SessionActiv
 		}
 	}
 
-	return count, len(agents), activities, nil
+	return count, len(agents), activities, liveIDs, nil
 }
 
 func sessionActivityHealthFromLiveness(
@@ -348,18 +365,77 @@ func cloneHealthTime(value *time.Time) *time.Time {
 	return &cloned
 }
 
+func (o *Observer) invalidateSessionDBSizeCache() {
+	if o == nil {
+		return
+	}
+	o.sessionDBSizeMu.Lock()
+	o.sessionDBSizeCache.valid = false
+	o.sessionDBSizeMu.Unlock()
+}
+
+func (o *Observer) cachedSessionDBSize(sessionsDir string) (int64, error) {
+	cleanDir := strings.TrimSpace(sessionsDir)
+	if cleanDir == "" {
+		return 0, nil
+	}
+	dirInfo, err := os.Stat(cleanDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	dirMod := dirInfo.ModTime()
+	now := o.now()
+
+	o.sessionDBSizeMu.Lock()
+	entry := o.sessionDBSizeCache
+	o.sessionDBSizeMu.Unlock()
+	if entry.valid && entry.dir == cleanDir && entry.dirMod.Equal(dirMod) {
+		age := now.Sub(entry.cachedAt)
+		if age >= 0 && age < sessionDBSizeCacheTTL {
+			return entry.sizeBytes, nil
+		}
+	}
+
+	total, err := totalSessionDBSize(cleanDir)
+	if err != nil {
+		return 0, err
+	}
+	o.sessionDBSizeMu.Lock()
+	o.sessionDBSizeCache = sessionDBSizeCacheEntry{
+		valid:     true,
+		dir:       cleanDir,
+		dirMod:    dirMod,
+		cachedAt:  now,
+		sizeBytes: total,
+	}
+	o.sessionDBSizeMu.Unlock()
+	return total, nil
+}
+
 func totalSessionDBSize(sessionsDir string) (int64, error) {
 	cleanDir := strings.TrimSpace(sessionsDir)
 	if cleanDir == "" {
 		return 0, nil
 	}
 
-	entries, err := os.ReadDir(cleanDir)
+	dir, err := os.Open(cleanDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return 0, nil
 		}
 		return 0, err
+	}
+	// Unsorted ReadDir avoids O(N log N) sorting and reuses d_type from getdirentries.
+	entries, readErr := dir.ReadDir(-1)
+	closeErr := dir.Close()
+	if readErr != nil {
+		return 0, readErr
+	}
+	if closeErr != nil {
+		return 0, closeErr
 	}
 
 	var total int64
@@ -385,7 +461,8 @@ func databaseSize(path string) (int64, error) {
 	}
 
 	var total int64
-	for _, candidate := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
+	candidates := [3]string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"}
+	for _, candidate := range candidates {
 		info, err := os.Stat(candidate)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {

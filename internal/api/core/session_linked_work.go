@@ -73,6 +73,14 @@ func DecorateSessionLinkedWork(
 	if err != nil {
 		return err
 	}
+	applyLinkedWorkProjections(payloads, views)
+	return nil
+}
+
+func applyLinkedWorkProjections(
+	payloads []contract.SessionPayload,
+	views map[string]session.LinkedWorkProjection,
+) {
 	for i := range payloads {
 		p := &payloads[i]
 		view := views[p.ID]
@@ -92,7 +100,6 @@ func DecorateSessionLinkedWork(
 		}
 		p.BoardColumn = session.BoardColumnWithLinkedWork(p.Badge, state, view.DirectOpen, view.Pending)
 	}
-	return nil
 }
 
 func (h *BaseHandlers) ListSessionLinkedWork(c *gin.Context) { h.sessionLinkedWork(c, linkedWorkList) }

@@ -3,12 +3,10 @@ package skillscan
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/filesnap"
-	"github.com/compozy/compozy/internal/fileutil"
 )
 
 const (
@@ -62,15 +60,4 @@ func isTraversalLimit(err error) bool {
 
 func shouldSkipDirectory(name string) bool {
 	return name == ".git" || name == "node_modules" || (name != compozyconfig.DirName && strings.HasPrefix(name, "."))
-}
-
-func pathWithinRoot(resolvedRoot string, candidate string) error {
-	rootPath, definitionPath, err := fileutil.ResolveExistingPathWithinRoot(resolvedRoot, candidate)
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, fileutil.ErrPathOutsideRoot) {
-		return fmt.Errorf("definition %q escapes root %q: %w", definitionPath, rootPath, err)
-	}
-	return fmt.Errorf("validate definition %q within root %q: %w", candidate, resolvedRoot, err)
 }

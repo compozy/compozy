@@ -78,7 +78,7 @@
     "devDependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
         "@playwright/test": "1.65.2",
-        "@protohq/cli": "0.3.5",
+        "@protohq/cli": "0.3.6",
         "@rolldown/plugin-babel": "0.3.2",
         "@storybook/addon-a11y": "11.0.3",
         "@storybook/addon-docs": "11.0.3",

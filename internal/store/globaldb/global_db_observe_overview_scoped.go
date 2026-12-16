@@ -260,7 +260,7 @@ func (g *ObserveRepo) queryEventHourWeekdays(
 		FROM event_summaries WHERE timestamp >= ? AND session_id <> ''`,
 		` GROUP BY 1, 2 ORDER BY 1, 2`,
 		store.ReadScopeClause("profile_id", query.ReadScope),
-		store.StringClause("workspace_id", strings.TrimSpace(query.WorkspaceID)),
+		eventSummaryNonEmptyClause("workspace_id", query.WorkspaceID),
 		store.ActiveWorkspaceClause("workspace_id", query.WorkspaceID),
 	)
 	args = append([]any{store.FormatTimestamp(query.Since)}, args...)
@@ -283,15 +283,21 @@ func (g *ObserveRepo) queryLatestEventSummaryAt(
 	ctx context.Context,
 	query store.OverviewWorkspaceQuery,
 ) (time.Time, error) {
+	// Use ORDER BY + LIMIT 1 instead of MAX(timestamp): event_summaries is a TEMP VIEW
+	// with a deleted-scope anti-join, which blocks SQLite's min/max index optimization
+	// and otherwise forces a full index scan across every retained summary row.
 	statement, args := store.BuildWhereQuery(
-		"SELECT CAST(COALESCE(MAX(timestamp), '') AS TEXT) FROM event_summaries",
-		"",
+		"SELECT timestamp FROM event_summaries",
+		" ORDER BY timestamp DESC, seq DESC LIMIT 1",
 		store.ReadScopeClause("profile_id", query.ReadScope),
-		store.StringClause("workspace_id", strings.TrimSpace(query.WorkspaceID)),
+		eventSummaryNonEmptyClause("workspace_id", query.WorkspaceID),
 		store.ActiveWorkspaceClause("workspace_id", query.WorkspaceID),
 	)
 	var latest string
 	if err := g.readDB.QueryRowContext(ctx, statement, args...).Scan(&latest); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return time.Time{}, nil
+		}
 		return time.Time{}, fmt.Errorf("store: query latest event summary timestamp: %w", err)
 	}
 	if strings.TrimSpace(latest) == "" {
@@ -313,7 +319,7 @@ func (g *ObserveRepo) queryHookDispatchCounts(
 		FROM event_summaries WHERE type = 'hook.dispatch.complete' AND timestamp >= ?`,
 		"",
 		store.ReadScopeClause("profile_id", query.ReadScope),
-		store.StringClause("workspace_id", strings.TrimSpace(query.WorkspaceID)),
+		eventSummaryNonEmptyClause("workspace_id", query.WorkspaceID),
 		store.ActiveWorkspaceClause("workspace_id", query.WorkspaceID),
 	)
 	args = append([]any{store.FormatTimestamp(query.Since)}, args...)

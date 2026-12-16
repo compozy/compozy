@@ -546,6 +546,7 @@ func TestGlobalDBMemoryTriggerRetirementMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			t.Cleanup(func() {
 				if err := upgraded.Close(testutil.Context(t)); err != nil {
 					t.Error(err)

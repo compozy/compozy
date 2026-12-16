@@ -38,7 +38,7 @@ func ReadSessionMeta(path string) (SessionMeta, error) {
 	UpgradeSessionLineageKind(meta.SessionType, meta.Lineage)
 	meta.Lineage = NormalizeSessionLineage(meta.ID, meta.Lineage)
 	meta.Lineage.PermissionPolicy = DecodeIntent(meta.Lineage.PermissionPolicy, meta.Lineage.Kind, meta.SessionType)
-	if err := meta.Validate(); err != nil {
+	if err := meta.validate(true); err != nil {
 		return SessionMeta{}, err
 	}
 

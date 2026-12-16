@@ -911,7 +911,10 @@ describe("UT-065: a session.moved event seals the open copy", () => {
     const move = queryClient.getQueryData<SessionPayload>(detailKey)?.computer_move;
     expect(sessionMoveStatusPhase(move)).toBe("review");
     expect(move?.writers).toEqual({ revision: 3, current, confirmed: [] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.detail("ws_alpha", live.id) });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: keys.detail("ws_alpha", live.id) },
+      { cancelRefetch: false }
+    );
   });
 
   it("Should ignore events that are not about a move", () => {

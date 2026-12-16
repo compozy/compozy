@@ -91,6 +91,11 @@ func TestMain(m *testing.M) {
 }
 
 func runGlobalDBTests(m *testing.M) (code int) {
+	// Crash helpers reopen the parent's database and exit without running
+	// defers. They never use the migration fixtures or the current schema seed.
+	if os.Getenv(pendingInteractionCrashDBEnv) != "" {
+		return m.Run()
+	}
 	dir, err := os.MkdirTemp("", "compozy-globaldb-current-schema-*")
 	if err != nil {
 		reportTestMainError("MkdirTemp(globaldb seed) error = %v", err)
@@ -182,6 +187,7 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 		}
 
 		db := openGlobalDBForTest(t, path)
+		ctx = globalMigrationTestContext(t)
 		for _, id := range []string{"operator", "autonomous"} {
 			wantHuman := id == "operator"
 			queued, err := db.GetSessionInputQueueEntry(ctx, sessionID, id)
@@ -273,6 +279,7 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			t.Cleanup(func() {
 				if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
 					t.Error(err)
@@ -679,7 +686,9 @@ func isRepositoryField(field reflect.StructField) bool {
 		strings.HasSuffix(field.Type.Elem().Name(), "Repo")
 }
 
-func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
+func TestGlobalDBExtensionProfileFenceMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve the extension profile fence and disabled exceptions on upgrade", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -713,6 +722,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)
@@ -737,6 +747,10 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 		assertCompleteMigrationStream(t, status, MigrationStream())
 	})
+}
+
+func TestGlobalDBRemoteHostLatestConnectionMigration(t *testing.T) {
+	t.Parallel()
 
 	t.Run(
 		"Should preserve each device's latest connection when upgrading the remote host database",
@@ -775,6 +789,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			t.Cleanup(func() {
 				if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
 					t.Error(err)
@@ -800,6 +815,10 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			assertCompleteMigrationStream(t, status, MigrationStream())
 		},
 	)
+}
+
+func TestGlobalDBLinkedIdentityCustomNameMigration(t *testing.T) {
+	t.Parallel()
 
 	t.Run("Should preserve the linked identity and store a custom computer name after the upgrade", func(t *testing.T) {
 		t.Parallel()
@@ -828,6 +847,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)
@@ -854,6 +874,10 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 		assertCompleteMigrationStream(t, status, MigrationStream())
 	})
+}
+
+func TestGlobalDBInstallationIdentityMigration(t *testing.T) {
+	t.Parallel()
 
 	t.Run("Should assign a stable installation identity and preserve pre-account data", func(t *testing.T) {
 		t.Parallel()
@@ -888,6 +912,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			installation, readErr := db.ReadInstallationAccount(ctx)
 			var name string
 			workspaceErr := db.DB().
@@ -906,119 +931,139 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			installationID = installation.InstallationID
 		}
 	})
+}
 
-	preserveNativeSubagent := func(t *testing.T, migration string) {
-		t.Helper()
-		ctx := globalMigrationTestContext(t)
-		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, migration))
-		if err != nil {
-			t.Fatal(err)
+func assertPreserveNativeSubagentMigration(parentCtx context.Context, t *testing.T, migration string) {
+	t.Helper()
+	ctx := globalMigrationTestContextFrom(parentCtx, t)
+	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+	prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, migration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := prior.Close(); err != nil {
+			t.Error(err)
 		}
-		t.Cleanup(func() {
-			if err := prior.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		const at = "2026-11-21T00:00:00Z"
-		for _, statement := range []string{
-			`INSERT INTO workspaces(id,root_dir,name,created_at,updated_at) VALUES ('usage-ws','/usage-ws','Usage',:at,:at)`,
-			`INSERT INTO sessions(id,profile_id,agent_name,workspace_id,state,created_at,updated_at)
+	})
+	const at = "2026-11-21T00:00:00Z"
+	for _, statement := range []string{
+		`INSERT INTO workspaces(id,root_dir,name,created_at,updated_at) VALUES ('usage-ws','/usage-ws','Usage',:at,:at)`,
+		`INSERT INTO sessions(id,profile_id,agent_name,workspace_id,state,created_at,updated_at)
 			 VALUES ('usage-parent','00000000000000000000000000','coder','usage-ws','active',:at,:at)`,
-			`INSERT INTO session_subagents(id,workspace_id,parent_session_id,parent_turn_id,origin,provider_tool_call_id,
+		`INSERT INTO session_subagents(id,workspace_id,parent_session_id,parent_turn_id,origin,provider_tool_call_id,
 			 idempotency_key,request_fingerprint,title,task_chars,depth,status,work_state,wake_policy,usage_total_tokens,
 			 usage_tool_uses,result,settled_at,created_at,updated_at)
 			 VALUES ('usage-row','usage-ws','usage-parent','turn','provider_native','call','call','native:call',
 			 'Task',0,1,'completed','result_available','settled_only',1200,5,'prior answer',:at,:at,:at)`,
-		} {
-			if _, err := prior.ExecContext(ctx, statement, sql.Named("at", at)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		target, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
-		if err != nil {
+	} {
+		if _, err := prior.ExecContext(ctx, statement, sql.Named("at", at)); err != nil {
 			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := target.Close(context.WithoutCancel(ctx)); err != nil {
-				t.Error(err)
-			}
-		})
-		if err := bindTelemetryDestination(ctx, prior, target.DB()); err != nil {
-			t.Fatal(err)
-		}
-		if err := target.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if err := prior.Close(); err != nil {
-			t.Fatal(err)
-		}
-		upgraded, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
-				t.Error(err)
-			}
-		})
-		row, err := upgraded.GetSubagent(ctx, "usage-ws", "usage-row")
-		want := store.SubagentUsage{TotalTokens: 1200, ToolUses: 5}
-		if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted ||
-			row.NativeResumeSeq != 0 || row.Result == nil || *row.Result != "prior answer" {
-			t.Fatalf("upgraded subagent = %#v, error = %v, want usage %#v", row, err, want)
-		}
-		observedAt := row.UpdatedAt.Add(time.Second)
-		bound, changed, err := upgraded.UpdateSubagentUsage(
-			ctx, row.ID, "0002", store.SubagentUsage{TotalTokens: 300, ToolUses: 2}, observedAt,
-		)
-		if err != nil || !changed || bound.Usage == nil || *bound.Usage != want {
-			t.Fatalf("first identified observation = %#v, changed = %t, error = %v, want usage %#v",
-				bound, changed, err, want)
-		}
-		resumed, changed, err := upgraded.ResumeNativeSubagent(
-			ctx, row.ID, row.ParentTurnID, "0003", 23, observedAt.Add(time.Second),
-		)
-		if err != nil || !changed || resumed.Usage != nil || resumed.Status != store.SubagentStatusRunning ||
-			resumed.NativeResumeSeq != 23 {
-			t.Fatalf(
-				"resumed subagent = %#v, changed = %t, error = %v, want running without usage",
-				resumed,
-				changed,
-				err,
-			)
-		}
-		status, err := store.Status(ctx, upgraded.db, MigrationStream())
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertCompleteMigrationStream(t, status, MigrationStream())
-		if err := upgraded.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
-		reopened, err := openGlobalMigrationUpgrade(t, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := reopened.Close(context.WithoutCancel(ctx)); err != nil {
-				t.Error(err)
-			}
-		})
-		listed, err := reopened.ListUnfinalizedNative(ctx)
-		if err != nil || len(listed) != 1 || listed[0].ID != row.ID || listed[0].NativeResumeSeq != 23 ||
-			listed[0].NativeRunID() != "0003" || listed[0].Usage != nil {
-			t.Fatalf("reopened native rows = %#v, error = %v", listed, err)
 		}
 	}
+	target, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := target.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := bindTelemetryDestination(ctx, prior, target.DB()); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := prior.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := openGlobalMigrationUpgradeWithSlot(
+		parentCtx,
+		t,
+		path,
+		needsGlobalMigrationUpgradeSlot(parentCtx, t, path),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = globalMigrationTestContextFrom(parentCtx, t)
+	t.Cleanup(func() {
+		if err := upgraded.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	row, err := upgraded.GetSubagent(ctx, "usage-ws", "usage-row")
+	want := store.SubagentUsage{TotalTokens: 1200, ToolUses: 5}
+	if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted ||
+		row.NativeResumeSeq != 0 || row.Result == nil || *row.Result != "prior answer" {
+		t.Fatalf("upgraded subagent = %#v, error = %v, want usage %#v", row, err, want)
+	}
+	observedAt := row.UpdatedAt.Add(time.Second)
+	bound, changed, err := upgraded.UpdateSubagentUsage(
+		ctx, row.ID, "0002", store.SubagentUsage{TotalTokens: 300, ToolUses: 2}, observedAt,
+	)
+	if err != nil || !changed || bound.Usage == nil || *bound.Usage != want {
+		t.Fatalf("first identified observation = %#v, changed = %t, error = %v, want usage %#v",
+			bound, changed, err, want)
+	}
+	resumed, changed, err := upgraded.ResumeNativeSubagent(
+		ctx, row.ID, row.ParentTurnID, "0003", 23, observedAt.Add(time.Second),
+	)
+	if err != nil || !changed || resumed.Usage != nil || resumed.Status != store.SubagentStatusRunning ||
+		resumed.NativeResumeSeq != 23 {
+		t.Fatalf(
+			"resumed subagent = %#v, changed = %t, error = %v, want running without usage",
+			resumed,
+			changed,
+			err,
+		)
+	}
+	status, err := store.Status(ctx, upgraded.db, MigrationStream())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCompleteMigrationStream(t, status, MigrationStream())
+	if err := upgraded.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := reopenGlobalMigrationDB(parentCtx, t, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reopened.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	listed, err := reopened.ListUnfinalizedNative(ctx)
+	if err != nil || len(listed) != 1 || listed[0].ID != row.ID || listed[0].NativeResumeSeq != 23 ||
+		listed[0].NativeRunID() != "0003" || listed[0].Usage != nil {
+		t.Fatalf("reopened native rows = %#v, error = %v", listed, err)
+	}
+}
+
+func TestGlobalDBNativeSubagentRunIdentityMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve native subagent usage through the run identity migration", func(t *testing.T) {
 		t.Parallel()
-		preserveNativeSubagent(t, "00218_schema.sql")
+		assertPreserveNativeSubagentMigration(t.Context(), t, "00218_schema.sql")
 	})
+}
+
+func TestGlobalDBNativeSubagentResumeMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve native answers and persist the next resume across upgrade and reopen", func(t *testing.T) {
 		t.Parallel()
-		preserveNativeSubagent(t, "00251_schema.sql")
+		assertPreserveNativeSubagentMigration(t.Context(), t, "00251_schema.sql")
 	})
+}
+
+func TestGlobalDBBoundaryDeliveryMigration(t *testing.T) {
+	t.Parallel()
 
 	t.Run("Should preserve queued guidance through the boundary delivery migration", func(t *testing.T) {
 		t.Parallel()
@@ -1074,6 +1119,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 		for range 2 {
 			db := openGlobalDBForTest(t, path)
+			ctx = globalMigrationTestContext(t)
 			var afterRows string
 			if err := db.DB().QueryRowContext(ctx, retainedRows).Scan(&afterRows); err != nil {
 				t.Fatal(err)
@@ -1096,9 +1142,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
+}
 
-	// IT-024: v0.4.8 ends at migration 163. Preserve its heartbeat wake state,
-	// permission history and automation trigger through the real upgrade and reopen.
+func TestGlobalDBScriptApprovalsCascadeMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve script approvals through cascade migration and reopen", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1118,6 +1166,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 		for range 2 {
 			db := openGlobalDBForTest(t, path)
+			ctx = globalMigrationTestContext(t)
 			var hash string
 			if err := db.DB().
 				QueryRowContext(ctx, `SELECT sha256 FROM heartbeat_source_script_approvals WHERE script_name='poll'`).
@@ -1131,6 +1180,13 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
+}
+
+// IT-024: v0.4.8 ends at migration 163. Preserve its heartbeat wake state,
+// permission history and automation trigger through the real upgrade and reopen.
+func TestGlobalDBV048HardeningMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve v0.4.8 wake permission and trigger data through hardening", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1156,6 +1212,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 		for pass := range 2 {
 			upgraded := openGlobalDBForTest(t, path)
+			ctx = globalMigrationTestContext(t)
 			var next, resource, scope string
 			var count int64
 			if err := upgraded.DB().
@@ -1184,6 +1241,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestGlobalDBExhaustionRotationStateMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve instance wakes and reports while adding exhaustion rotation state", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1213,6 +1275,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		upgraded := openGlobalDBForTest(t, path)
+		ctx = globalMigrationTestContext(t)
 		state, err := upgraded.Instances().WakeState(ctx, "retained-instance")
 		if err != nil || state.RotationDueSession != "" || state.NextWakeAt != "2026-11-04T00:00:00Z" ||
 			state.LastDigest != "retained-digest" || state.QuietStreak != 3 {
@@ -1224,62 +1287,12 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatalf("upgraded reports = %+v, %v", reports, err)
 		}
 	})
+}
 
-	// Invariant: closing preserves committed rows without waiting for an external reader's snapshot.
-	t.Run("Should close with a retained reader and preserve committed metadata across reopen", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		globalDB := openTestGlobalDB(t)
-		const key = "close.snapshot"
-		if err := globalDB.SetAppMetadata(ctx, key, "before"); err != nil {
-			t.Fatal(err)
-		}
-		externalDB, err := sql.Open(sqliteDriverName, sqliteDSN(globalDB.Path()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := externalDB.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		reader, err := externalDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := reader.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-				t.Error(err)
-			}
-		})
-		var snapshot string
-		if err := reader.QueryRowContext(ctx, "SELECT value FROM app_metadata WHERE key = ?", key).
-			Scan(&snapshot); err != nil || snapshot != "before" {
-			t.Fatalf("initial reader snapshot = %q, error = %v, want before", snapshot, err)
-		}
-		if err := globalDB.SetAppMetadata(ctx, key, "after"); err != nil {
-			t.Fatal(err)
-		}
-		closeCtx, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		if err := globalDB.Close(closeCtx); err != nil {
-			t.Fatalf("Close with retained reader error = %v", err)
-		}
-		if err := reader.QueryRowContext(ctx, "SELECT value FROM app_metadata WHERE key = ?", key).
-			Scan(&snapshot); err != nil || snapshot != "before" {
-			t.Fatalf("retained reader snapshot = %q, error = %v, want before", snapshot, err)
-		}
-		if err := reader.Rollback(); err != nil {
-			t.Fatal(err)
-		}
-		reopened := openGlobalDBForTest(t, globalDB.Path())
-		value, found, err := reopened.GetAppMetadata(ctx, key)
-		if err != nil || !found || value != "after" {
-			t.Fatalf("metadata after reopen = %q, found = %t, error = %v, want after", value, found, err)
-		}
-	})
+// Invariant: adding the Goal batch boundary preserves authored queue state across upgrade and reopen.
+func TestGlobalDBGoalBatchBoundaryMigration(t *testing.T) {
+	t.Parallel()
 
-	// Invariant: adding the Goal batch boundary preserves authored queue state across upgrade and reopen.
 	t.Run("Should preserve queued inputs while adding Goal batch boundaries", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1319,6 +1332,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			var after string
 			var boundary sql.NullInt64
 			if err := upgraded.db.QueryRowContext(ctx, retained).Scan(&after); err != nil {
@@ -1337,7 +1351,12 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
-	// Invariant: classifying queue origins and widening reply-watch outcomes keeps every row across upgrade.
+}
+
+// Invariant: classifying queue origins and widening reply-watch outcomes keeps every row across upgrade.
+func TestGlobalDBQueueOriginAndReplyWatchMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should keep rowids, Goal cutoffs and reply watches across 00138", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1397,6 +1416,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			var afterQueue, afterWatches, classes string
 			if err := upgraded.db.QueryRowContext(ctx, retainedQueue).Scan(&afterQueue); err != nil {
 				t.Fatal(err)
@@ -1429,8 +1449,13 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
-	// Invariant: adding mentions_json and human_ingress keeps every admission and queue row and defaults
-	// them to no mentions and unknown (not human) authorship.
+}
+
+// Invariant: adding mentions_json and human_ingress keeps every admission and queue row and defaults
+// them to no mentions and unknown (not human) authorship.
+func TestGlobalDBMentionsAndHumanIngressMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should keep admissions and queue rows with empty mentions across 00142 and 00143", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1480,6 +1505,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		var afterAdmissions, afterQueue, admissionMentions, queueMentions string
 		if err := upgraded.db.QueryRowContext(ctx, retainedAdmissions).Scan(&afterAdmissions); err != nil {
 			t.Fatal(err)
@@ -1523,7 +1549,12 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	// Invariant: contention indexes preserve session, task, and observability history across upgrades.
+}
+
+// Invariant: contention indexes preserve session, task, and observability history across upgrades.
+func TestGlobalDBContentionIndexesMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve history while adding contention indexes", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1598,6 +1629,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			var after string
 			if err := upgraded.db.QueryRowContext(ctx, afterHistoryQuery).Scan(&after); err != nil {
 				t.Fatal(err)
@@ -1615,7 +1647,12 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
-	// Invariant: palette retirement merges counts and pins per workspace/profile exactly once; the reopen suite owns upgrades.
+}
+
+// Invariant: palette retirement merges counts and pins per workspace/profile exactly once; the reopen suite owns upgrades.
+func TestGlobalDBPalettePersonalizationRetirementMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve palette personalization across app retirement [IT-012]", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1703,6 +1740,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			for _, workspace := range []string{"", "workspace-other"} {
 				for _, profile := range []string{store.DefaultProfileID, otherProfile} {
 					var total int
@@ -1763,6 +1801,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestGlobalDBAutomationCatalogTargetBackfillMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should backfill automation catalog targets and preserve run history across reopen", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1833,10 +1876,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			closed := false
 			t.Cleanup(func() {
 				if !closed {
-					if err := upgraded.Close(ctx); err != nil {
+					if err := upgraded.Close(testutil.Context(t)); err != nil {
 						t.Errorf("close upgraded: %v", err)
 					}
 				}
@@ -1880,8 +1924,12 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			closed = true
 		}
 	})
+}
 
-	// Invariant: reconciliation indexes upgrade existing task history losslessly; the reopen suite owns it.
+// Invariant: reconciliation indexes upgrade existing task history losslessly; the reopen suite owns it.
+func TestGlobalDBReconciliationIndexesMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve settled task history while adding reconciliation indexes", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -1916,6 +1964,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			var metadata, result string
 			if err := upgraded.db.QueryRowContext(ctx, `SELECT t.metadata_json, r.result_json FROM archived_tasks t
     JOIN archived_task_runs r ON r.task_id = t.id WHERE r.id = 'history-run'`).Scan(&metadata, &result); err != nil {
@@ -1934,6 +1983,10 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestGlobalDBLegacyProfileMarkersMigration(t *testing.T) {
+	t.Parallel()
 
 	t.Run("Should preserve legacy profile markers without inventing creation provenance", func(t *testing.T) {
 		t.Parallel()
@@ -1974,6 +2027,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			closed := false
 			t.Cleanup(func() {
 				if !closed {
@@ -2007,9 +2061,13 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			closed = true
 		}
 	})
+}
 
-	// Invariant: feature retirement preserves retained runtime state and authored context across upgrades.
-	// Owner: global persistence; canonical suite: reopen and migration preservation.
+// Invariant: feature retirement preserves retained runtime state and authored context across upgrades.
+// Owner: global persistence; canonical suite: reopen and migration preservation.
+func TestGlobalDBRemoteFeatureRetirementMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should retire remote features while preserving local runtime and authored context", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -2079,6 +2137,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			for _, retained := range []struct{ query, want string }{
 				{`SELECT soul_snapshot_id || ':' || soul_digest || ':' || attention_revision || ':' || last_seen_revision FROM sessions WHERE id='retained-session'`, "retained-soul:soul-digest:7:4"},
 				{`SELECT encrypted_value FROM vault_secrets WHERE ref='vault:providers/retained/token'`, "retained-ciphertext"},
@@ -2179,9 +2238,13 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		}
 	})
+}
 
-	// Invariant: attachment migration preserves every installed package and its global/all-profile reach.
-	// Owner: global database upgrade. Canonical suite: reopen/preservation tests.
+// Invariant: attachment migration preserves every installed package and its global/all-profile reach.
+// Owner: global database upgrade. Canonical suite: reopen/preservation tests.
+func TestGlobalDBExtensionInstallationBackfillMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run(
 		"Should backfill global extension installations without changing package or enablement state",
 		func(t *testing.T) {
@@ -2246,6 +2309,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestGlobalDBHistoricalTokenTotalsMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should migrate historical token totals without inventing cache reports", func(t *testing.T) {
 		t.Parallel()
 		ctx := globalMigrationTestContext(t)
@@ -2270,6 +2338,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(testutil.Context(t)); err != nil {
 				t.Error(err)
@@ -2301,84 +2370,112 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatal("daily rollup unexpectedly changed")
 		}
 	})
+}
 
-	for _, migration := range []string{"00102_schema.sql", "00103_schema.sql", "00104_schema.sql", "00105_schema.sql"} {
-		t.Run("Should preserve sessions and queued inputs through "+migration, func(t *testing.T) {
-			t.Parallel()
-			ctx := globalMigrationTestContext(t)
-			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-			prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, migration))
-			if err != nil {
+func assertStopEscalationMigration(t *testing.T, migration string) {
+	t.Helper()
+
+	t.Run("Should preserve sessions and queued inputs through "+migration, func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, migration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, statement := range []string{
+			`INSERT INTO workspaces(id, root_dir, name, created_at, updated_at) VALUES ('ws-escalation', '/escalation', 'escalation', '2026-09-05T00:00:00Z', '2026-09-05T00:00:00Z')`,
+			`INSERT INTO sessions(id, profile_id, agent_name, workspace_id, state, created_at, updated_at) SELECT 'sess-escalation', id, 'coder', 'ws-escalation', 'stopped', '2026-09-05T00:00:00Z', '2026-09-05T00:00:00Z' FROM profiles LIMIT 1`,
+			`INSERT INTO session_input_queue(id, session_id, status, mode, text, enqueued_at, updated_at) VALUES ('queued-escalation', 'sess-escalation', 'queued', 'queue', 'preserved input', '2026-09-05T00:00:00Z', '2026-09-05T00:00:00Z')`,
+		} {
+			if _, err := prior.ExecContext(ctx, statement); err != nil {
 				t.Fatal(err)
 			}
-			for _, statement := range []string{
-				`INSERT INTO workspaces(id, root_dir, name, created_at, updated_at) VALUES ('ws-escalation', '/escalation', 'escalation', '2026-09-05T00:00:00Z', '2026-09-05T00:00:00Z')`,
-				`INSERT INTO sessions(id, profile_id, agent_name, workspace_id, state, created_at, updated_at) SELECT 'sess-escalation', id, 'coder', 'ws-escalation', 'stopped', '2026-09-05T00:00:00Z', '2026-09-05T00:00:00Z' FROM profiles LIMIT 1`,
-				`INSERT INTO session_input_queue(id, session_id, status, mode, text, enqueued_at, updated_at) VALUES ('queued-escalation', 'sess-escalation', 'queued', 'queue', 'preserved input', '2026-09-05T00:00:00Z', '2026-09-05T00:00:00Z')`,
-			} {
-				if _, err := prior.ExecContext(ctx, statement); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if migration == "00103_schema.sql" {
-				if _, err := prior.ExecContext(ctx, "UPDATE sessions SET stop_escalated = 1"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := prior.Close(); err != nil {
+		}
+		if migration == "00103_schema.sql" {
+			if _, err := prior.ExecContext(ctx, "UPDATE sessions SET stop_escalated = 1"); err != nil {
 				t.Fatal(err)
 			}
-			upgraded, err := openGlobalMigrationUpgrade(t, path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() {
-				if err := upgraded.Close(testutil.Context(t)); err != nil {
-					t.Error(err)
-				}
-			})
-			var escalated, verificationFailed bool
-			if err := upgraded.db.QueryRowContext(ctx, "SELECT stop_escalated, stop_verification_failed FROM sessions WHERE id = 'sess-escalation'").
-				Scan(&escalated, &verificationFailed); err != nil {
-				t.Fatal(err)
-			}
-			if escalated != (migration == "00103_schema.sql") || verificationFailed {
-				t.Fatal("historical stop flags changed during upgrade")
-			}
-			var queuedText string
-			if err := upgraded.db.QueryRowContext(ctx, "SELECT text FROM session_input_queue WHERE id = 'queued-escalation'").
-				Scan(&queuedText); err != nil {
-				t.Fatal(err)
-			}
-			if queuedText != "preserved input" {
-				t.Fatalf("queued text = %q", queuedText)
-			}
-			if err := upgraded.UpdateSessionState(ctx, SessionStateUpdate{
-				ID:                     "sess-escalation",
-				State:                  "stopped",
-				StopReasonSet:          true,
-				StopEscalated:          true,
-				StopVerificationFailed: true,
-				UpdatedAt:              time.Now().UTC(),
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if err := upgraded.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
-			upgraded, err = OpenGlobalDB(ctx, path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := upgraded.db.QueryRowContext(ctx, "SELECT stop_escalated, stop_verification_failed FROM sessions WHERE id = 'sess-escalation'").
-				Scan(&escalated, &verificationFailed); err != nil {
-				t.Fatal(err)
-			}
-			if !escalated || !verificationFailed {
-				t.Fatal("stop flags lost across reopen")
+		}
+		if err := prior.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx = globalMigrationTestContext(t)
+		t.Cleanup(func() {
+			if err := upgraded.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
 			}
 		})
-	}
+		var escalated, verificationFailed bool
+		if err := upgraded.db.QueryRowContext(ctx, "SELECT stop_escalated, stop_verification_failed FROM sessions WHERE id = 'sess-escalation'").
+			Scan(&escalated, &verificationFailed); err != nil {
+			t.Fatal(err)
+		}
+		if escalated != (migration == "00103_schema.sql") || verificationFailed {
+			t.Fatal("historical stop flags changed during upgrade")
+		}
+		var queuedText string
+		if err := upgraded.db.QueryRowContext(ctx, "SELECT text FROM session_input_queue WHERE id = 'queued-escalation'").
+			Scan(&queuedText); err != nil {
+			t.Fatal(err)
+		}
+		if queuedText != "preserved input" {
+			t.Fatalf("queued text = %q", queuedText)
+		}
+		if err := upgraded.UpdateSessionState(ctx, SessionStateUpdate{
+			ID:                     "sess-escalation",
+			State:                  "stopped",
+			StopReasonSet:          true,
+			StopEscalated:          true,
+			StopVerificationFailed: true,
+			UpdatedAt:              time.Now().UTC(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := upgraded.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err = OpenGlobalDB(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := upgraded.db.QueryRowContext(ctx, "SELECT stop_escalated, stop_verification_failed FROM sessions WHERE id = 'sess-escalation'").
+			Scan(&escalated, &verificationFailed); err != nil {
+			t.Fatal(err)
+		}
+		if !escalated || !verificationFailed {
+			t.Fatal("stop flags lost across reopen")
+		}
+	})
+}
+
+func TestGlobalDBStopEscalation00102Migration(t *testing.T) {
+	t.Parallel()
+	assertStopEscalationMigration(t, "00102_schema.sql")
+}
+
+func TestGlobalDBStopEscalation00103Migration(t *testing.T) {
+	t.Parallel()
+	assertStopEscalationMigration(t, "00103_schema.sql")
+}
+
+func TestGlobalDBStopEscalation00104Migration(t *testing.T) {
+	t.Parallel()
+	assertStopEscalationMigration(t, "00104_schema.sql")
+}
+
+func TestGlobalDBStopEscalation00105Migration(t *testing.T) {
+	t.Parallel()
+	assertStopEscalationMigration(t, "00105_schema.sql")
+}
+
+func TestGlobalDBLoopConfigEnvironmentMigration(t *testing.T) {
+	t.Parallel()
+
 	t.Run("Should preserve loop config rows while adding environment storage", func(t *testing.T) {
 		t.Parallel()
 
@@ -2422,6 +2519,7 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OpenGlobalDB(upgrade) error = %v", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		upgradedClosed := false
 		t.Cleanup(func() {
 			if !upgradedClosed {
@@ -2471,6 +2569,64 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatalf("Status(reopened) error = %v", err)
 		}
 		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+}
+
+func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
+	t.Parallel()
+
+	// Invariant: closing preserves committed rows without waiting for an external reader's snapshot.
+	t.Run("Should close with a retained reader and preserve committed metadata across reopen", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		globalDB := openTestGlobalDB(t)
+		const key = "close.snapshot"
+		if err := globalDB.SetAppMetadata(ctx, key, "before"); err != nil {
+			t.Fatal(err)
+		}
+		externalDB, err := sql.Open(sqliteDriverName, sqliteDSN(globalDB.Path()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := externalDB.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		reader, err := externalDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reader.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
+				t.Error(err)
+			}
+		})
+		var snapshot string
+		if err := reader.QueryRowContext(ctx, "SELECT value FROM app_metadata WHERE key = ?", key).
+			Scan(&snapshot); err != nil || snapshot != "before" {
+			t.Fatalf("initial reader snapshot = %q, error = %v, want before", snapshot, err)
+		}
+		if err := globalDB.SetAppMetadata(ctx, key, "after"); err != nil {
+			t.Fatal(err)
+		}
+		closeCtx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if err := globalDB.Close(closeCtx); err != nil {
+			t.Fatalf("Close with retained reader error = %v", err)
+		}
+		if err := reader.QueryRowContext(ctx, "SELECT value FROM app_metadata WHERE key = ?", key).
+			Scan(&snapshot); err != nil || snapshot != "before" {
+			t.Fatalf("retained reader snapshot = %q, error = %v, want before", snapshot, err)
+		}
+		if err := reader.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		reopened := openGlobalDBForTest(t, globalDB.Path())
+		value, found, err := reopened.GetAppMetadata(ctx, key)
+		if err != nil || !found || value != "after" {
+			t.Fatalf("metadata after reopen = %q, found = %t, error = %v, want after", value, found, err)
+		}
 	})
 
 	t.Run("Should preserve rows and migration status across reopen", func(t *testing.T) {
@@ -2546,11 +2702,15 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatalf("Worktrees.Get(after reopen) = %#v, want %#v", loadedWorktree, worktree)
 		}
 	})
+}
+
+func TestGlobalDBDestructiveCutHistoricalReplay(t *testing.T) {
+	t.Parallel()
 
 	t.Run("Should apply destructive cuts once and remove pre-lineage loop history", func(t *testing.T) {
+		t.Parallel()
 		// This case owns the full historical replay, not just reopen behavior.
-		// Run it before the parallel migration subtests: competing full upgrades
-		// can exhaust its five-minute operation budget under race instrumentation.
+		// Each phase takes a fresh five-minute operation budget after slot acquisition.
 
 		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
@@ -2718,6 +2878,7 @@ func TestGlobalDBPhase0HomeWorkspaceMigration(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "worktrees") {
 			t.Fatalf("OpenGlobalDB(worktree fixture) error = %v, want worktrees assertion", err)
 		}
+		ctx = globalMigrationTestContext(t)
 
 		inspection, err := sql.Open(sqliteDriverName, path)
 		if err != nil {
@@ -3351,7 +3512,7 @@ func TestGlobalDBTerminalRunCommandMigrationPreservesRowsAcrossReopen(t *testing
 			t.Fatalf("Close(first migration upgrade) error = %v", err)
 		}
 
-		second, err := openGlobalMigrationUpgrade(t, path)
+		second, err := reopenGlobalMigrationDB(t.Context(), t, path)
 		if err != nil {
 			t.Fatalf("OpenGlobalDB(reopen migration upgrade) error = %v", err)
 		}
@@ -4227,6 +4388,7 @@ func TestGlobalDBBuiltinTombstoneMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		assertTableColumns(t, upgraded.db, "extension_builtin_tombstones", []string{"name", "removed_at", "removed_by"})
 		status, err := store.Status(ctx, upgraded.db, MigrationStream())
 		if err != nil {
@@ -7096,23 +7258,48 @@ func openTestGlobalDB(t *testing.T) *GlobalDB {
 
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	copyCurrentSchemaGlobalDBSeed(t, path)
-	return openGlobalDBForTest(t, path)
+	return openCurrentSchemaGlobalDBForTest(testutil.Context(t), t, path)
 }
 
 func openFreshTestGlobalDB(t *testing.T) *GlobalDB {
 	t.Helper()
 
-	return openGlobalDBForTest(t, filepath.Join(t.TempDir(), GlobalDatabaseName))
+	return openCurrentSchemaGlobalDBForTest(testutil.Context(t), t, filepath.Join(t.TempDir(), GlobalDatabaseName))
+}
+
+func openCurrentSchemaGlobalDBForTest(ctx context.Context, t *testing.T, path string) *GlobalDB {
+	t.Helper()
+
+	sessionsDir := filepath.Join(filepath.Dir(path), "sessions")
+	globalDB, err := OpenGlobalDB(
+		ctx,
+		path,
+		defaultTestDaemonUpgradeAuthority(path),
+		WithSessionEventMetadataOpener(sessiondb.NewEventMetadataOpener(sessionsDir)),
+	)
+	if err != nil {
+		t.Fatalf("OpenGlobalDB() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := globalDB.Close(testutil.Context(t)); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	return globalDB
 }
 
 func openGlobalDBForTest(t *testing.T, path string) *GlobalDB {
 	t.Helper()
 
+	if !needsGlobalMigrationUpgradeSlot(t.Context(), t, path) {
+		return openCurrentSchemaGlobalDBForTest(testutil.Context(t), t, path)
+	}
 	sessionsDir := filepath.Join(filepath.Dir(path), "sessions")
-	globalDB, err := OpenGlobalDB(
-		testutil.Context(t),
+	globalDB, err := openGlobalMigrationUpgradeWithSlot(
+		t.Context(),
+		t,
 		path,
-		defaultTestDaemonUpgradeAuthority(path),
+		true,
 		WithSessionEventMetadataOpener(sessiondb.NewEventMetadataOpener(sessionsDir)),
 	)
 	if err != nil {
@@ -8234,6 +8421,7 @@ func TestReleasedSpecCycleReferenceUpgrade(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(testutil.Context(t)); err != nil {
 				t.Error(err)
@@ -8354,8 +8542,6 @@ func TestGlobalAgentSnapshotProfileMigrationConvergesUniqueKeyShapes(t *testing.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-			defer cancel()
 			db, err := openGlobalMigrationPrefixDatabase(t, filepath.Join(t.TempDir(), GlobalDatabaseName),
 				globalMigrationPrefixBefore(t, "00172_schema.sql"))
 			if err != nil {
@@ -8366,6 +8552,8 @@ func TestGlobalAgentSnapshotProfileMigrationConvergesUniqueKeyShapes(t *testing.
 					t.Error(err)
 				}
 			})
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+			defer cancel()
 			stream := MigrationStream()
 			if tc.autoindexed {
 				for _, name := range []string{
@@ -8485,6 +8673,7 @@ func TestGlobalDBGoalWaitMigration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				ctx = globalMigrationTestContext(t)
 				var after string
 				var started sql.NullTime
 				var pending bool
@@ -8559,6 +8748,7 @@ func TestCheckInMigrationPreservesReports(t *testing.T) {
 			t.Fatal(err)
 		}
 		upgraded := openGlobalDBForTest(t, path)
+		ctx = globalMigrationTestContext(t)
 		var after string
 		if err := upgraded.DB().QueryRowContext(ctx, query).Scan(&after); err != nil {
 			t.Fatal(err)

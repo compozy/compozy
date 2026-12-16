@@ -7,11 +7,6 @@ import (
 	"time"
 )
 
-// UpdateMarketplaceSourceRequest is a daemon API value.
-type UpdateMarketplaceSourceRequest struct {
-	Enabled *bool `json:"enabled"`
-}
-
 // UpdateProfileRequest is a daemon API value.
 type UpdateProfileRequest struct {
 	Color *string `json:"color,omitzero"`

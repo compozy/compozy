@@ -35,6 +35,22 @@ func RecoveryMetadataSkipReason(meta *store.SessionMeta) string {
 	return ""
 }
 
+func recoveryCatalogMatches(row *store.SessionInfo, meta *store.SessionMeta) bool {
+	if row == nil || meta == nil {
+		return false
+	}
+	return State(strings.TrimSpace(row.State)) == State(meta.State) &&
+		row.StopReason == sessionMetaStopReason(meta) &&
+		row.StopActor == meta.StopActor &&
+		row.StopSeq == meta.StopSeq &&
+		strings.TrimSpace(row.StopDetail) == meta.StopDetail &&
+		row.StopEscalated == meta.StopEscalated &&
+		row.StopVerificationFailed == meta.StopVerificationFailed &&
+		stringValue(row.ACPSessionID) == stringValue(meta.ACPSessionID) &&
+		sessionFailureEqual(row.Failure, meta.Failure) &&
+		sessionLivenessEqual(row.Liveness, meta.Liveness)
+}
+
 func (m *Manager) persistRecoveryCatalog(ctx context.Context, meta *store.SessionMeta) error {
 	if m.sessionCatalog == nil {
 		return nil
@@ -61,6 +77,7 @@ func (m *Manager) persistRecoveryCatalog(ctx context.Context, meta *store.Sessio
 	if err := m.sessionCatalog.UpdateSessionState(ctx, update); err != nil {
 		return fmt.Errorf("session: project recovered state for %q: %w", meta.ID, err)
 	}
+	m.statusSummaryGen.Add(1)
 	if err := m.hydrateSessionInfoAttention(ctx, after); err != nil {
 		return err
 	}
