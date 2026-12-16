@@ -1020,14 +1020,136 @@ describe("useSessionCatalogStreams", () => {
         session_id: "",
       });
     });
-    expect(invalidate).toHaveBeenCalledWith(
-      { queryKey: sessionKeys.labelCatalogForProfile("work") },
-      { cancelRefetch: false }
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: sessionKeys.labelCatalogForProfile("work"),
+    });
+    expect(invalidate).not.toHaveBeenCalledWith({
+      queryKey: sessionKeys.labelCatalogForProfile("default"),
+    });
+  });
+
+  it("Should replace an in-flight label catalog read when a newer label_catalog revision wakes and settle on the newest revision", async () => {
+    const queryClient = createQueryClient();
+    const sources: FakeCatalogEventSource[] = [];
+    const factory = (url: string) => {
+      const source = new FakeCatalogEventSource(url);
+      sources.push(source);
+      return source;
+    };
+
+    const priorityGroup = {
+      id: "g-prio",
+      name: "Priority",
+      name_key: "priority",
+      mode: "single" as const,
+      position: 0,
+    };
+    const highLabel = {
+      id: "l-high",
+      name: "High",
+      name_key: "high",
+      color: "#F97316",
+      group_id: "g-prio",
+      position: 0,
+      archived: false,
+    };
+    type CatalogSnapshot = {
+      revision: string;
+      groups: (typeof priorityGroup)[];
+      labels: (typeof highLabel)[];
+    };
+    const c0: CatalogSnapshot = { revision: "c0", groups: [], labels: [] };
+    const c1: CatalogSnapshot = { revision: "c1", groups: [priorityGroup], labels: [] };
+    const c2: CatalogSnapshot = {
+      revision: "c2",
+      groups: [priorityGroup],
+      labels: [highLabel],
+    };
+
+    const requests: Array<{
+      signal: AbortSignal;
+      resolve: (value: CatalogSnapshot) => void;
+    }> = [];
+    const defaultCatalogKey = sessionKeys.labelCatalog("default", false);
+    const workCatalogKey = sessionKeys.labelCatalog("work", false);
+    queryClient.setQueryData(defaultCatalogKey, c0);
+    queryClient.setQueryData(workCatalogKey, c0);
+
+    let workFetches = 0;
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        const defaultCatalog = useQuery({
+          queryKey: defaultCatalogKey,
+          queryFn: ({ signal }) =>
+            new Promise<CatalogSnapshot>(resolve => {
+              requests.push({ signal, resolve });
+            }),
+          staleTime: 60_000,
+        });
+        const workCatalog = useQuery({
+          queryKey: workCatalogKey,
+          queryFn: async () => {
+            workFetches += 1;
+            return c0;
+          },
+          staleTime: 60_000,
+        });
+        return { defaultCatalog, workCatalog };
+      },
+      { wrapper: wrapper(queryClient) }
     );
-    expect(invalidate).not.toHaveBeenCalledWith(
-      { queryKey: sessionKeys.labelCatalogForProfile("default") },
-      expect.anything()
-    );
+
+    const stream = sources[0]!;
+    act(() => stream.emit("open"));
+    // Initial reconnect invalidation starts a fetch; settle it at c0 first.
+    await waitFor(() => expect(requests).toHaveLength(1));
+    await act(async () => {
+      requests[0]!.resolve(c0);
+    });
+    await waitFor(() => expect(result.current.defaultCatalog.data?.revision).toBe("c0"));
+    const workFetchesBefore = workFetches;
+
+    // Wake 1 (c1: group Priority added, no labels yet) starts read #2.
+    act(() => {
+      stream.emit("session_catalog_changed", {
+        kind: "label_catalog",
+        profile_name: "default",
+      });
+    });
+    await waitFor(() => expect(requests).toHaveLength(2));
+    const rev1Req = requests[1]!;
+    expect(rev1Req.signal.aborted).toBe(false);
+
+    // Wake 2 (c2: label High added) arrives while read #2 is still in flight:
+    // read #2 is cancelled and read #3 starts immediately.
+    act(() => {
+      stream.emit("session_catalog_changed", {
+        kind: "label_catalog",
+        profile_name: "default",
+      });
+    });
+    await waitFor(() => expect(requests).toHaveLength(3));
+    const rev2Req = requests[2]!;
+    expect(rev1Req.signal.aborted).toBe(true);
+    expect(rev2Req.signal.aborted).toBe(false);
+
+    // Even if read #3 resolves with c2 first and superseded read #2 later resolves with stale c1,
+    // the cache settles permanently on newest revision c2 (Priority + High) without waking "work".
+    await act(async () => {
+      rev2Req.resolve(c2);
+    });
+    await waitFor(() => expect(result.current.defaultCatalog.data?.revision).toBe("c2"));
+
+    await act(async () => {
+      rev1Req.resolve(c1);
+      await Promise.resolve();
+    });
+    expect(result.current.defaultCatalog.data).toEqual(c2);
+    expect(workFetches).toBe(workFetchesBefore);
+
+    unmount();
+    queryClient.clear();
   });
 
   // #1717: a history cleanup's progress names only its profile; the run rereads, the lists wait
