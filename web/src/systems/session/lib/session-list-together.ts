@@ -26,6 +26,10 @@ import {
   type SessionThreadSortKey,
 } from "./session-thread-sort";
 import type { SessionListFilters, SessionPayload } from "../types";
+import {
+  resolveTogetherWorkspaceMatchState,
+  type TogetherWorkspaceMatchState,
+} from "./session-together-frontier";
 
 export {
   compareSessionThreadSortKeys,
@@ -438,8 +442,12 @@ export function buildTogetherComputerFilters(
   if (!source.isLocal) {
     const remoteFilters = computerReadFilters(baseFilters, false);
     if (scope?.kind === "project") {
+      const matchState: TogetherWorkspaceMatchState = resolveTogetherWorkspaceMatchState(
+        source,
+        true
+      );
       const matched = source.matchedWorkspaceIds ?? [];
-      if (matched.length === 0) {
+      if (matchState !== "matched" || matched.length === 0) {
         return {
           filters: { ...remoteFilters, all_workspaces: true, all_profiles: true },
           emptyRemoteMatch: true,
