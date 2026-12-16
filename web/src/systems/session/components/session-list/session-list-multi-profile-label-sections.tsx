@@ -10,6 +10,7 @@ import {
   computerProfileCatalogs,
   useMultiProfileLabelCatalog,
 } from "../../hooks/use-session-list-multi-profile-labels";
+import { validateSourceGroupedHeadPage } from "../../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import {
   buildSharedLabelFacets,
@@ -150,6 +151,8 @@ export function MultiProfileLabelSectionsBody({
     return [
       {
         sk: sourceCatalogKey(computerId, src.profileId),
+        source: src,
+        sourceGroupId: compiled.sourceGroupId,
         missingGroupingAxis: compiled.missingGroupingAxis,
         filters: scoped,
       },
@@ -164,6 +167,7 @@ export function MultiProfileLabelSectionsBody({
   });
 
   const healthyEntries: MultiProfileHeadEntry[] = [];
+  const retryableHeadIndices: number[] = [];
   let anyLoading = false;
   let anyRetryableFailed = false;
   let anyDenied = false;
@@ -172,16 +176,30 @@ export function MultiProfileLabelSectionsBody({
     if (q.isLoading) anyLoading = true;
     if (q.isError) {
       if (isDeniedLabelQueryError(q.error)) anyDenied = true;
-      else anyRetryableFailed = true;
+      else {
+        anyRetryableFailed = true;
+        retryableHeadIndices.push(index);
+      }
       return;
     }
-    if (q.data) {
-      healthyEntries.push({
-        sourceKey: spec.sk,
-        missingGroupingAxis: spec.missingGroupingAxis,
-        response: q.data,
-      });
+    if (!q.data) return;
+    const contractFailure = validateSourceGroupedHeadPage({
+      query: spec.filters,
+      page: q.data,
+      source: spec.source,
+      sourceGroupId: spec.sourceGroupId,
+      missingGroupingAxis: spec.missingGroupingAxis,
+    });
+    if (contractFailure) {
+      anyRetryableFailed = true;
+      retryableHeadIndices.push(index);
+      return;
     }
+    healthyEntries.push({
+      sourceKey: spec.sk,
+      missingGroupingAxis: spec.missingGroupingAxis,
+      response: q.data,
+    });
   });
 
   const hasLoadingCatalog = catalogs.some(src => src.status === "loading");
@@ -198,8 +216,8 @@ export function MultiProfileLabelSectionsBody({
   }
 
   const retryFailed = () => {
-    for (const q of queries) {
-      if (q.isError && !isDeniedLabelQueryError(q.error)) void q.refetch();
+    for (const index of retryableHeadIndices) {
+      void queries[index]?.refetch();
     }
   };
 

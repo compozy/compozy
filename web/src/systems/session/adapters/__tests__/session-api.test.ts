@@ -93,6 +93,7 @@ import {
   fetchSessionFacets,
   validateSourceGroupedBuckets,
 } from "../session-catalog-api";
+import { validateSourceGroupedHeadPage } from "../../lib/session-catalog-label-contract";
 import { fetchSessionCommands, invokeSessionCommand } from "../session-command-api";
 import { cancelSessionMonitor, fetchSessionMonitors } from "../session-monitor-api";
 import {
@@ -703,6 +704,51 @@ describe("fetchSessions", () => {
       )
     ).toBeNull();
     expect(validateSourceGroupedBuckets(undefined, catalog, null)).toBeNull();
+
+    // Grouped head page validation enforces active IDs when axis exists and real nonnegative page.total when missing.
+    expect(
+      validateSourceGroupedHeadPage({
+        query: { label_group_by: "lg-prio", label_catalog_revision: "c2", label_view: "threads" },
+        page: {
+          sessions: [],
+          label_catalog_revision: "c2",
+          label_buckets: [
+            { label_id: "ll-low", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, unit: "thread" },
+        },
+        source: catalog,
+        sourceGroupId: "lg-prio",
+        missingGroupingAxis: false,
+      })
+    ).toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    expect(
+      validateSourceGroupedHeadPage({
+        query: { label_catalog_revision: "c2", label_view: "threads", skip_total: false },
+        page: {
+          sessions: [],
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 1, unit: "thread" },
+        },
+        source: { labels: [] },
+        sourceGroupId: null,
+        missingGroupingAxis: true,
+      })
+    ).toMatchObject({ status: 503, code: "session_labels_unsupported" });
+    expect(
+      validateSourceGroupedHeadPage({
+        query: { label_catalog_revision: "c2", label_view: "threads", skip_total: false },
+        page: {
+          sessions: [],
+          label_catalog_revision: "c2",
+          page: { has_more: false, limit: 1, total: 0, unit: "thread" },
+        },
+        source: { labels: [] },
+        sourceGroupId: null,
+        missingGroupingAxis: true,
+      })
+    ).toBeNull();
   });
 });
 
