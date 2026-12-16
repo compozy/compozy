@@ -8,7 +8,7 @@ import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sou
 import { useSessionsBoardLabelColumns } from "../../hooks/use-sessions-board-label-columns";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
-import { formatSharedGroupTitle } from "../../lib/session-labels-model";
+import { formatSharedGroupTitle, sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import type { SessionListSort } from "../../lib/session-list-preferences";
@@ -115,7 +115,18 @@ export function SessionsBoardLabelColumns({
   const unsupportedNames = [
     ...new Set(model.sourceStatus.unsupportedSources.map(src => src.computerName)),
   ];
-  const offlineNames = [...new Set(model.sourceStatus.offlineSources.map(src => src.computerName))];
+  const headDeniedKeys = new Set(
+    model.headDeniedSources.map(src => sourceCatalogKey(src.computerId, src.profileId))
+  );
+  const offlineNames = [
+    ...new Set(
+      model.sourceStatus.offlineSources.flatMap(src =>
+        headDeniedKeys.has(sourceCatalogKey(src.computerId, src.profileId))
+          ? []
+          : [src.computerName]
+      )
+    ),
+  ];
 
   if (!model.facet || !model.facet.group) {
     if ((failedNames.length > 0 || deniedNames.length > 0) && !labelSources.isLoading) {

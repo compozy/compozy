@@ -6,6 +6,7 @@ import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import {
   resolveBoardLabelActiveSources,
@@ -118,6 +119,9 @@ export function useSessionsBoardStatusLabelLanes({
 }: UseSessionsBoardStatusLabelLanesInput): SessionsBoardStatusLabelLanesModel {
   const queryClient = useContext(QueryClientContext);
   const groupRef = labelView.groupBy;
+  const gateStore = useLabeledCatalogGateStore(queryClient, Boolean(groupRef));
+  const isHeadDenied = (cid: ComputerId, profileId: string) =>
+    Boolean(gateStore?.isHeadDenied(cid, profileId));
   const normalizedComputer = normalizeComputerId(computerId);
   const ownerSources = resolveBoardStatusLaneOwnerSources({
     sources: labelSources.sources,
@@ -157,6 +161,15 @@ export function useSessionsBoardStatusLabelLanes({
   const offlineActiveSources = isOffline
     ? activeSources
     : activeSources.filter(src => src.status === "offline");
+  const deniedOfflineSources = offlineActiveSources.filter(src =>
+    isHeadDenied(src.computerId, src.profileId)
+  );
+  const deniedOfflineKeys = new Set(
+    deniedOfflineSources.map(src => sourceCatalogKey(src.computerId, src.profileId))
+  );
+  const eligibleOfflineSources = offlineActiveSources.filter(
+    src => !deniedOfflineKeys.has(sourceCatalogKey(src.computerId, src.profileId))
+  );
 
   const headView: SessionLabelViewState = {
     ...labelView,
@@ -210,7 +223,7 @@ export function useSessionsBoardStatusLabelLanes({
   const missingAxisTotals = new Map<string, number>();
   const healthySourceKeys = new Set<string>();
   const headFailedSources: SessionLabelSourceCatalog[] = [];
-  const headDeniedSources: SessionLabelSourceCatalog[] = [];
+  const headDeniedSources: SessionLabelSourceCatalog[] = [...deniedOfflineSources];
   const retryableHeadIndices: number[] = [];
   let anyHeadLoading = false;
   let settledHealthyHeads = 0;
@@ -230,7 +243,10 @@ export function useSessionsBoardStatusLabelLanes({
       return;
     }
     if (query.isError) {
-      if (isBoardForbiddenError(query.error)) {
+      if (
+        isBoardForbiddenError(query.error) ||
+        isHeadDenied(spec.src.computerId, spec.src.profileId)
+      ) {
         headDeniedSources.push(spec.src);
       } else {
         headFailedSources.push(spec.src);
@@ -277,13 +293,13 @@ export function useSessionsBoardStatusLabelLanes({
   });
 
   const offlineBuckets =
-    groupRef && offlineActiveSources.length > 0
+    groupRef && eligibleOfflineSources.length > 0
       ? buildOfflineGroupedLabelBuckets({
           computerFacet: facet,
           fallbackFacet: sharedFacet,
           groupRef,
           byProfile: [
-            ...new Set(offlineActiveSources.map(s => normalizeComputerId(s.computerId))),
+            ...new Set(eligibleOfflineSources.map(s => normalizeComputerId(s.computerId))),
           ].flatMap(cid => {
             const filterVariants: SessionListFilters[] = [
               baseFilters,
@@ -292,40 +308,40 @@ export function useSessionsBoardStatusLabelLanes({
                 board_column: [col.id],
               })),
             ];
-            return filterVariants.flatMap(
-              variantFilters =>
-                readCachedOfflineLabelMatchesForComputer({
-                  queryClient,
-                  computerId: cid,
-                  scope,
-                  matchedWorkspaceIds: matchedWorkspaceIdsByComputer?.get(cid),
-                  baseFilters: variantFilters,
-                  labelView: headView,
-                  labelSources,
-                  mode: "list",
-                }).byProfile
+            return filterVariants.flatMap(variantFilters =>
+              readCachedOfflineLabelMatchesForComputer({
+                queryClient,
+                computerId: cid,
+                scope,
+                matchedWorkspaceIds: matchedWorkspaceIdsByComputer?.get(cid),
+                baseFilters: variantFilters,
+                labelView: headView,
+                labelSources,
+                mode: "list",
+              }).byProfile.filter(entry => !isHeadDenied(cid, entry.profileId))
             );
           }),
         })
       : undefined;
 
   const eligibleActiveSources = isOffline
-    ? activeSources
+    ? eligibleOfflineSources
     : activeSources.filter(src => {
-        if (src.status === "offline") return true;
         const sourceKey = sourceCatalogKey(src.computerId, src.profileId);
+        if (src.status === "offline") return !deniedOfflineKeys.has(sourceKey);
         return src.status === "ok" && healthySourceKeys.has(sourceKey);
       });
 
-  const laneLabelSources: SessionLabelSourcesModel = isOffline
-    ? labelSources
-    : {
-        ...labelSources,
-        sources: eligibleActiveSources,
-        bySourceKey: new Map(
-          eligibleActiveSources.map(src => [sourceCatalogKey(src.computerId, src.profileId), src])
-        ),
-      };
+  const laneLabelSources: SessionLabelSourcesModel =
+    isOffline && deniedOfflineKeys.size === 0
+      ? labelSources
+      : {
+          ...labelSources,
+          sources: eligibleActiveSources,
+          bySourceKey: new Map(
+            eligibleActiveSources.map(src => [sourceCatalogKey(src.computerId, src.profileId), src])
+          ),
+        };
 
   const lanes = groupRef
     ? buildBoardStatusLabelLanes({
@@ -400,7 +416,15 @@ export function useSessionsBoardStatusLabelLanes({
   const catalogDeniedNames = [...new Set(sourceStatus.forbiddenSources.map(formatName))];
   const headDeniedNames = [...new Set(headDeniedSources.map(formatName))];
   const catalogUnsupportedNames = [...new Set(sourceStatus.unsupportedSources.map(formatName))];
-  const offlineNames = [...new Set(sourceStatus.offlineSources.map(formatName))];
+  const offlineNames = [
+    ...new Set(
+      sourceStatus.offlineSources.flatMap(src =>
+        deniedOfflineKeys.has(sourceCatalogKey(src.computerId, src.profileId))
+          ? []
+          : [formatName(src)]
+      )
+    ),
+  ];
   const deniedNames = [...new Set([...catalogDeniedNames, ...headDeniedNames])];
   const uncountedNames = [
     ...new Set([
