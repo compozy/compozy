@@ -6493,6 +6493,56 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should resume from the original activity after the boundary advances or is archived", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		for _, id := range []string{"A", "B", "C", "D"} {
+			f.seed(id)
+		}
+		q := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: f.scope.ProfileID},
+			WorkspaceID: f.scope.WorkspaceID,
+			Sort:        "last_activity",
+			Archive:     store.SessionArchiveExclude,
+			Labels:      store.LabelQuery{View: "threads"},
+			Limit:       2,
+		}
+		head, err := f.db.PageSessions(ctx, q)
+		if err != nil || head.Labels.Next == nil ||
+			!slices.Equal(sessionIDsFromInfos(head.Sessions), []string{"D", "C"}) {
+			t.Fatalf("activity head %v, err %v", sessionIDsFromInfos(head.Sessions), err)
+		}
+		q.After = head.Labels.Next
+		tampered := *q.After
+		tampered.LabelTuple = strings.Replace(tampered.LabelTuple, `"C"`, `"A"`, 1)
+		bad := q
+		bad.After = &tampered
+		if _, err := f.db.PageSessions(ctx, bad); !errors.Is(err, listcursor.ErrInvalid) {
+			t.Fatalf("tampered activity tuple: %v, want invalid cursor", err)
+		}
+		check := func(total int) {
+			t.Helper()
+			tail, err := f.db.PageSessions(ctx, q)
+			if got := sessionIDsFromInfos(tail.Sessions); err != nil || !slices.Equal(got, []string{"B", "A"}) ||
+				tail.Total != total || tail.Labels.Next != nil {
+				t.Errorf("activity tail %v, total %d, err %v, want B A and total %d", got, tail.Total, err, total)
+			}
+		}
+		boundary := head.Sessions[1]
+		q.ExcludeIDs = []string{boundary.ID}
+		q.LabelLive = []store.LabelLiveRow{{
+			ID: boundary.ID, Profile: boundary.ProfileID, Workspace: boundary.WorkspaceID, Match: true,
+			Created: store.FormatTimestamp(boundary.CreatedAt), Secondary: store.FormatTimestamp(boundary.UpdatedAt),
+			Primary: store.FormatTimestamp(boundary.UpdatedAt.Add(time.Nanosecond)),
+		}}
+		check(4)
+		q.LabelLive, q.ExcludeIDs = nil, nil
+		if _, err := f.db.SetSessionArchived(ctx, q.WorkspaceID, boundary.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		check(3)
+	})
 	t.Run("Should seek past a removed bucket winner but reject a stale catalog", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -6664,8 +6714,19 @@ func TestSessionLabelBucketsAndOrder(t *testing.T) {
 		query.Labels = l
 		query.Sort = "label"
 		query.After = page.Labels.Next
-		if _, err := f.db.PageSessions(ctx, query); err == nil {
-			t.Fatal("moved anchor accepted")
+		for i, id := range []string{"B", "D", "C"} {
+			tail, err := f.db.PageSessions(ctx, query)
+			if err != nil || len(tail.Sessions) != 1 || tail.Sessions[0].ID != id || tail.Total != 4 ||
+				(tail.Labels.Next != nil) != (i < 2) {
+				t.Fatalf(
+					"after relabel: %v total %d, err %v, want %s",
+					sessionIDsFromInfos(tail.Sessions),
+					tail.Total,
+					err,
+					id,
+				)
+			}
+			query.After = tail.Labels.Next
 		}
 		page = read(l, "R", "B", "D", "C")
 		if b := page.Labels.Buckets; b[0].Total != 2 || b[1].Total != 0 {

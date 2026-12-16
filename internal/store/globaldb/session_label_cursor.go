@@ -53,14 +53,12 @@ func (order labelOrder) tuple() string {
 
 func (order labelOrder) boundary(after *store.SessionCatalogPosition) (string, []any, error) {
 	if after == nil {
-		return "SELECT 0 AS start, '' AS previous", nil, nil
+		return "SELECT 0 AS start, 0 AS seen, '' AS previous", nil, nil
 	}
 	if after.LabelTuple == "" {
 		// Digest-only cursors can still resume from an unchanged unit.
-		return "SELECT COALESCE(MAX(ordinal),0) AS start,COALESCE(MAX(anchor),'') AS previous FROM numbered WHERE unit=?",
-			[]any{
-				after.ID,
-			}, nil
+		return `SELECT COALESCE(MAX(ordinal),0) AS start, 0 AS seen,
+ COALESCE(MAX(anchor),'') AS previous FROM numbered WHERE unit=?`, []any{after.ID}, nil
 	}
 	var values []json.RawMessage
 	var id string
@@ -69,15 +67,14 @@ func (order labelOrder) boundary(after *store.SessionCatalogPosition) (string, [
 		json.Unmarshal(values[len(values)-1], &id) != nil || id != after.ID {
 		return "", nil, listcursor.ErrInvalid
 	}
-	// Only seek by value when the unit left the set. A surviving unit must retain its original rank key.
-	return `SELECT COALESCE(MAX(ordinal),
- (SELECT MAX(ordinal) FROM numbered CROSS JOIN (SELECT ? AS saved) WHERE ` + order.before() + `),0) AS start,
- COALESCE(MAX(anchor),?) AS previous FROM numbered WHERE unit=?`,
-		[]any{after.LabelTuple, after.LabelTuple, after.ID}, nil
+	// Seek from the saved key even if activity or a label edit has moved the unit.
+	return `SELECT COALESCE(MAX(ordinal) FILTER (WHERE ` + order.through() + `),0) AS start,
+ COALESCE(MAX(ordinal) FILTER (WHERE unit=?),0) AS seen, ? AS previous
+ FROM numbered CROSS JOIN (SELECT ? AS saved)`, []any{after.ID, after.LabelTuple, after.LabelTuple}, nil
 }
 
-func (order labelOrder) before() string {
-	predicate := "0"
+func (order labelOrder) through() string {
+	predicate := "1"
 	for i, term := range slices.Backward(order) {
 		key, descending := strings.CutSuffix(term, " DESC")
 		op := "<"

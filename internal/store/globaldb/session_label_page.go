@@ -167,6 +167,7 @@ func (f *labelFilter) matchingRows(
 	return tx.QueryContext(ctx, statement, slices.Concat(bindings, []any{string(live)}, args)...)
 }
 
+// If the previous unit moved behind its saved key, skip it without consuming another page slot.
 func labelPageCut(boundary, cycle string) string {
 	return `, boundary AS (
  ` + boundary + `
@@ -182,9 +183,10 @@ func labelPageCut(boundary, cycle string) string {
  SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,
  row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,
  primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
- FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
+ FROM numbered,boundary WHERE ordinal>start AND ordinal<>seen
+ AND ordinal-(seen>start AND ordinal>seen)<=start+?
  )
- SELECT '', '', '', '', '', 0, previous,start,total,working,needs,
+ SELECT '', '', '', '', '', 0, previous,start+(seen>start),total,working,needs,
  ` + labelBucketSummary + `,` + cycle + ` AS cyclic,0 AS member_order
  FROM boundary,counts
  UNION ALL SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,0,0,0,'',0,member_order FROM selected
