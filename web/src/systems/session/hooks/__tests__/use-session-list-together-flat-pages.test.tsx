@@ -3114,4 +3114,79 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-high-1"]);
     });
   });
+
+  it("Should keep ordinary unlabeled Together reads unchanged: show settled local rows while peer first page is pending and preserve cached rows on a failed head refetch", async () => {
+    const localOnline = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const remoteOnline = makeSource({ key: "cmp_peer", name: "Studio", read: "ok" });
+
+    const localRow = makeSession({
+      id: "local-plain",
+      created_at: "2026-12-10T10:00:00.000Z",
+      updated_at: "2026-12-10T10:00:00.000Z",
+    });
+    const remoteRow = makeSession({
+      id: "remote-plain",
+      computerId: "cmp_peer",
+      created_at: "2026-12-10T12:00:00.000Z",
+      updated_at: "2026-12-10T12:00:00.000Z",
+    });
+
+    let resolveRemoteFirstPage: ((page: SessionCatalogPageResponse) => void) | null = null;
+    let remoteShouldFailRefetch = false;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (_filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        if (cid === LOCAL_COMPUTER_ID) {
+          return makeCatalogPage([localRow]);
+        }
+        if (remoteShouldFailRefetch) {
+          throw new Error("503 transient poll error");
+        }
+        return await new Promise<SessionCatalogPageResponse>(resolve => {
+          resolveRemoteFirstPage = resolve;
+        });
+      }
+    );
+
+    const client = createTestClient();
+    const { result } = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [localOnline, remoteOnline],
+          scope: { kind: "all" },
+          view: {
+            sort: "created",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    // (a) Peer first page is still pending -> ordinary unlabeled read MUST show settled local rows at once.
+    await waitFor(() => {
+      expect(resolveRemoteFirstPage).not.toBeNull();
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
+    });
+
+    // Resolve peer first page -> both rows appear in created-desc order.
+    await act(async () => {
+      resolveRemoteFirstPage?.(makeCatalogPage([remoteRow]));
+      resolveRemoteFirstPage = null;
+    });
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-plain", "local-plain"]);
+    });
+
+    // (b) Subsequent peer head refetch fails while cached data exists -> cached peer rows MUST stay visible.
+    remoteShouldFailRefetch = true;
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.failed.map(item => item.id)).toContain("cmp_peer");
+    });
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-plain", "local-plain"]);
+  });
 });
