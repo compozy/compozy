@@ -52,6 +52,7 @@ import { SessionsBoardLabelColumns } from "../session-board/sessions-board-label
 
 import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import { useSessionLabelSources } from "../../hooks/use-session-label-sources";
 import type { SessionsBoardColumnView, SessionsBoardView } from "../../hooks/use-sessions-board";
 import type { SessionBoardColumnId } from "../../lib/session-board-contract";
 import { SESSION_LINK_SETS } from "../../mocks/session-links-fixtures";
@@ -1435,6 +1436,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       },
     ],
     archivedLabels: [],
+    archivedLabelsStatus: "verified",
+    archivedLabelsRevision: "c1",
   };
 
   const omarchyCatalog: SessionLabelSourceCatalog = {
@@ -1469,6 +1472,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       },
     ],
     archivedLabels: [],
+    archivedLabelsStatus: "verified",
+    archivedLabelsRevision: "c7",
   };
 
   it("Should distinguish label column identities from status columns and enforce drop/remote-create boundaries (UT-007)", () => {
@@ -1756,11 +1761,13 @@ describe("SessionsBoard label columns (UT-007)", () => {
     let catalogFetches = 0;
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
       catalogFetches += 1;
+      const rev = filters?.label_catalog_revision ?? "c1";
       if (filters?.label_bucket === "ll-urgent") {
         return {
           sessions: [localRoot],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
           label_buckets: [
             { label_id: "ll-urgent", total: 1 },
             { label_id: "ll-high", total: 0 },
@@ -1770,7 +1777,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       return {
         sessions: [],
         ancestors: [],
-        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_catalog_revision: rev,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
         label_buckets: [
           { label_id: "ll-urgent", total: 1 },
           { label_id: "ll-high", total: 0 },
@@ -1913,22 +1921,34 @@ describe("SessionsBoard label columns (UT-007)", () => {
       });
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const rev = filters?.label_catalog_revision ?? "c7";
       if (filters?.label_bucket === "ol-urgent") {
         return {
           sessions: [omarchyRoot],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
           label_buckets: [{ label_id: "ol-urgent", total: 1 }],
         };
       }
       return {
         sessions: [],
         ancestors: [],
-        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_catalog_revision: rev,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
         label_buckets: [{ label_id: "ol-urgent", total: 1 }],
       };
     });
 
+    const createdOlNormal = {
+      id: "ol-normal",
+      name: "Normal",
+      name_key: "normal",
+      color: "#3B82F6",
+      group_id: "og-prio",
+      position: 2,
+      archived: false,
+    };
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url =
         typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
@@ -1939,27 +1959,23 @@ describe("SessionsBoard label columns (UT-007)", () => {
         return jsonResp({
           revision: "c8",
           groups: omarchyCatalog.groups,
-          labels: [
-            ...omarchyCatalog.labels,
-            {
-              id: "ol-normal",
-              name: "Normal",
-              name_key: "normal",
-              color: "#3B82F6",
-              group_id: "og-prio",
-              position: 2,
-              archived: false,
-            },
-          ],
-          label: {
-            id: "ol-normal",
-            name: "Normal",
-            name_key: "normal",
-            color: "#3B82F6",
-            group_id: "og-prio",
-            position: 2,
-            archived: false,
-          },
+          labels: [...omarchyCatalog.labels, createdOlNormal],
+          label: createdOlNormal,
+        });
+      }
+      if (url.includes("/sessions/root-omarchy/labels") && method === "GET") {
+        return jsonResp({
+          root_id: "root-omarchy",
+          revision: "r4",
+          catalog_revision: "c8",
+          label_ids: ["ol-urgent"],
+        });
+      }
+      if (url.includes("/session-labels") && method === "GET") {
+        return jsonResp({
+          revision: "c8",
+          groups: omarchyCatalog.groups,
+          labels: [...omarchyCatalog.labels, createdOlNormal],
         });
       }
       if (url.includes("/labels") && method === "PATCH") {
@@ -1968,13 +1984,10 @@ describe("SessionsBoard label columns (UT-007)", () => {
           return jsonResp({ code: "session_label_stale", error: "Temporary conflict" }, 409);
         }
         return jsonResp({
-          session_id: "root-omarchy",
-          workspace_id: "ws-remote",
-          profile_id: "default",
+          root_id: "root-omarchy",
           revision: "r5",
           catalog_revision: "c8",
           label_ids: ["ol-normal"],
-          labels: [],
         });
       }
       if (url.includes("/profiles")) {
@@ -2083,12 +2096,14 @@ describe("SessionsBoard label columns (UT-007)", () => {
     });
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const rev = filters?.label_catalog_revision ?? "c1";
       const bucket = filters?.label_bucket;
       if (bucket && bucket === cardBucket) {
         return {
           sessions: [currentRoot()],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
           label_buckets: [
             { label_id: "ll-urgent", total: cardBucket === "ll-urgent" ? 1 : 0 },
             { label_id: "ll-high", total: cardBucket === "ll-high" ? 1 : 0 },
@@ -2098,7 +2113,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       return {
         sessions: [],
         ancestors: [],
-        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_catalog_revision: rev,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
         label_buckets: [
           { label_id: "ll-urgent", total: cardBucket === "ll-urgent" ? 1 : 0 },
           { label_id: "ll-high", total: cardBucket === "ll-high" ? 1 : 0 },
@@ -2235,11 +2251,13 @@ describe("SessionsBoard label columns (UT-007)", () => {
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
       seenCalls.push({ computerId: cid, filters: filters as Record<string, unknown> });
+      const rev = filters?.label_catalog_revision ?? (cid === "cmp_omarchy" ? "c7" : "c1");
       if (cid === "cmp_omarchy") {
         return {
           sessions: [],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
           label_buckets: [],
         };
       }
@@ -2257,7 +2275,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
               ]
             : [],
         ancestors: [],
-        page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        label_catalog_revision: rev,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
         label_buckets: [{ label_id: "ll-urgent", total: 1 }],
       };
     });
@@ -2411,12 +2430,14 @@ describe("SessionsBoard label columns (UT-007)", () => {
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
       requests.push({ cid, filters: filters as Record<string, unknown> });
+      const rev = filters?.label_catalog_revision ?? (cid === "cmp_omarchy" ? "c7" : "c1");
       const isHead = filters?.limit === 1;
       if (isHead) {
         return {
           sessions: [],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "threads" },
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
           label_buckets: [
             { label_id: cid === "cmp_omarchy" ? "ol-urgent" : "ll-urgent", total: 2 },
           ],
@@ -2442,7 +2463,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
               },
             ],
             ancestors: [],
-            page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "threads" },
+            label_catalog_revision: rev,
+            page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
           };
         }
         return {
@@ -2463,12 +2485,13 @@ describe("SessionsBoard label columns (UT-007)", () => {
             },
           ],
           ancestors: [],
+          label_catalog_revision: rev,
           page: {
             has_more: true,
             next_cursor: "cur-remote-2",
             limit: 1,
             total: 2,
-            unit: "threads",
+            unit: "thread",
           },
         };
       }
@@ -2489,7 +2512,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
           },
         ],
         ancestors: [],
-        page: { has_more: true, next_cursor: "cur-local-2", limit: 1, total: 2, unit: "threads" },
+        label_catalog_revision: rev,
+        page: { has_more: true, next_cursor: "cur-local-2", limit: 1, total: 2, unit: "thread" },
       };
     });
 
@@ -2565,12 +2589,13 @@ describe("SessionsBoard label columns (UT-007)", () => {
     const unknownOfflinePeer = { ...omarchyCatalog, revision: "", status: "offline" as const };
     const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
 
-    vi.mocked(fetchSessionCatalogPage).mockResolvedValue({
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => ({
       sessions: [],
       ancestors: [],
-      page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+      label_catalog_revision: filters?.label_catalog_revision ?? "c1",
+      page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
       label_buckets: [{ label_id: "ll-urgent", total: 0 }],
-    });
+    }));
 
     const cachedRemoteUrgent = {
       ...card("offline-remote-1"),
@@ -2728,18 +2753,21 @@ describe("SessionsBoard label columns (UT-007)", () => {
     };
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const rev = filters?.label_catalog_revision ?? "c7";
       if (filters?.label_bucket === "ol-urgent") {
         return {
           sessions: [omarchyRoot],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
           label_buckets: [{ label_id: "ol-urgent", total: 1 }],
         };
       }
       return {
         sessions: [],
         ancestors: [],
-        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_catalog_revision: rev,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
         label_buckets: [{ label_id: "ol-urgent", total: 1 }],
       };
     });
@@ -2789,8 +2817,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
       // Fresh GET reads triggered by Retry after concurrent edit r1 -> r2 and catalog c8 -> c9.
       if (url.includes("/sessions/root-retry-fresh/labels") && method === "GET") {
         return jsonResp({
-          session_id: "root-retry-fresh",
-          label_root_id: "root-retry-fresh",
+          root_id: "root-retry-fresh",
           revision: "r2",
           catalog_revision: "c9",
           label_ids: ["ol-urgent", "ol-other-cat"],
@@ -2809,8 +2836,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
               name_key: "normal",
               color: "#3B82F6",
               position: 2,
-              created_at: "2026-04-01T00:00:00Z",
-              updated_at: "2026-04-01T00:00:00Z",
+              archived: false,
             },
           ],
         });
@@ -2901,6 +2927,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
       pageCalls.push({ cid, limit: filters?.limit, bucket: filters?.label_bucket });
+      const rev = filters?.label_catalog_revision ?? (cid === "cmp_omarchy" ? "c7" : "c1");
       if (cid === "cmp_omarchy") {
         return {
           sessions:
@@ -2911,13 +2938,27 @@ describe("SessionsBoard label columns (UT-007)", () => {
                   { ...card("peer-u2"), computerId: "cmp_omarchy", label_root_id: "peer-u2" },
                 ],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: filters?.limit ?? 50, total: 2 },
+          label_catalog_revision: rev,
+          page: {
+            has_more: false,
+            next_cursor: "",
+            limit: filters?.limit ?? 50,
+            total: 2,
+            unit: "thread",
+          },
         };
       }
       return {
         sessions: [],
         ancestors: [],
-        page: { has_more: false, next_cursor: "", limit: filters?.limit ?? 50, total: 0 },
+        label_catalog_revision: rev,
+        page: {
+          has_more: false,
+          next_cursor: "",
+          limit: filters?.limit ?? 50,
+          total: 0,
+          unit: "thread",
+        },
         label_buckets: [],
       };
     });
@@ -2980,11 +3021,13 @@ describe("SessionsBoard label columns (UT-007)", () => {
     const retrySource = vi.fn();
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const rev = filters?.label_catalog_revision ?? "c1";
       if (filters?.limit === 1) {
         return {
           sessions: [],
           ancestors: [],
-          page: { has_more: false, next_cursor: "", limit: 1, total: 1 },
+          label_catalog_revision: rev,
+          page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
           label_buckets: [{ label_id: "ll-urgent", total: 1 }],
         };
       }
@@ -2992,7 +3035,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       return {
         sessions: [{ ...card("legacy-child-without-root"), name: "Should not become card" }],
         ancestors: [],
-        page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+        label_catalog_revision: rev,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
       };
     });
 
@@ -3042,5 +3086,516 @@ describe("SessionsBoard label columns (UT-007)", () => {
     );
     expect(await screen.findByText(/Couldn’t load Urgent/i)).toBeInTheDocument();
     qc.clear();
+  });
+
+  it("Should send zero writes on Create and move retry when fresh snapshot fails or created label moved out of group", async () => {
+    const user = userEvent.setup();
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const omarchyRoot = {
+      ...card("root-retry-refuse"),
+      name: "Remote refused retry root",
+      computerId: "cmp_omarchy",
+      workspace_id: "ws-remote",
+      profile_name: "default",
+      label_root_id: "root-retry-refuse",
+      label_revision: "r1",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => ({
+      sessions: filters?.label_bucket === "ol-urgent" ? [omarchyRoot] : [],
+      ancestors: [],
+      label_catalog_revision: filters?.label_catalog_revision ?? "c7",
+      page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
+      label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+    }));
+
+    const requests: Array<{ method: string; url: string }> = [];
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      requests.push({ method, url });
+      if (url.includes("/session-labels/edits") && method === "POST") {
+        return jsonResp({
+          revision: "c8",
+          label: {
+            id: "ol-normal",
+            group_id: "og-prio",
+            name: "Normal",
+            name_key: "normal",
+            color: "#3B82F6",
+            position: 2,
+            archived: false,
+          },
+        });
+      }
+      if (url.includes("/sessions/root-retry-refuse/labels") && method === "PATCH") {
+        return jsonResp({ code: "session_label_stale", error: "Temporary conflict" }, 409);
+      }
+      if (url.includes("/sessions/root-retry-refuse/labels") && method === "GET") {
+        return jsonResp({
+          root_id: "root-retry-refuse",
+          revision: "r2",
+          catalog_revision: "c9",
+          label_ids: ["ol-urgent"],
+        });
+      }
+      if (url.includes("/session-labels") && method === "GET") {
+        return jsonResp({
+          revision: "c9",
+          groups: omarchyCatalog.groups,
+          labels: [
+            ...omarchyCatalog.labels,
+            {
+              id: "ol-normal",
+              group_id: "og-other",
+              name: "Normal",
+              name_key: "normal",
+              color: "#3B82F6",
+              position: 0,
+              archived: false,
+            },
+          ],
+        });
+      }
+      if (url.includes("/profiles")) return jsonResp([]);
+      if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
+      return jsonResp({});
+    });
+    onTestFinished(() => fetchMock.mockRestore());
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId="cmp_omarchy"
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={{
+              sources: [localCatalog, omarchyCatalog],
+              facets,
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localCatalog],
+                [sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const moveBtn = await screen.findByTestId("board-label-card-move-root-retry-refuse");
+    moveBtn.focus();
+    await user.keyboard("{Enter}");
+    await user.click(
+      await screen.findByTestId("board-label-card-move-root-retry-refuse-to-ll-normal")
+    );
+    await user.click(await screen.findByRole("button", { name: /Create and move/i }));
+    await screen.findByText(/Normal was created on omarchy, but assigning it failed/i);
+
+    const postsBeforeRetry = requests.filter(r => r.method === "POST").length;
+    const patchesBeforeRetry = requests.filter(r => r.method === "PATCH").length;
+    await user.click(screen.getByRole("button", { name: /Retry assignment/i }));
+    await screen.findByText(/moved out of Priority on omarchy/i);
+    expect(requests.filter(r => r.method === "POST")).toHaveLength(postsBeforeRetry);
+    expect(requests.filter(r => r.method === "PATCH")).toHaveLength(patchesBeforeRetry);
+    qc.clear();
+  });
+
+  it("Should drop failed label profile from merge and counts on page-2 failure, rebuild from page 1 on Retry, and purge stale rows on 403", async () => {
+    const user = userEvent.setup();
+    const unmatchedPeer: SessionLabelSourceCatalog = {
+      ...omarchyCatalog,
+      computerId: "cmp_unmatched",
+      computerName: "unmatched-box",
+      revision: "c5",
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c5",
+    };
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog, unmatchedPeer]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+
+    const calls: Array<{ cid?: string; cursor?: string; limit?: number }> = [];
+    let remotePage1Mode: "ok" | "deny403" = "ok";
+    let remotePage2Mode: "fail503" | "ok" = "fail503";
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      calls.push({ cid, cursor: filters?.cursor, limit: filters?.limit });
+      const rev = filters?.label_catalog_revision ?? (cid === "cmp_omarchy" ? "c7" : "c1");
+      if (filters?.limit === 1) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: rev,
+          page: {
+            has_more: false,
+            next_cursor: "",
+            limit: 1,
+            total: cid === "cmp_omarchy" ? 2 : 1,
+            unit: "thread",
+          },
+          label_buckets: [
+            {
+              label_id: cid === "cmp_omarchy" ? "ol-urgent" : "ll-urgent",
+              total: cid === "cmp_omarchy" ? 2 : 1,
+            },
+          ],
+        };
+      }
+      if (cid === "cmp_omarchy") {
+        if (filters?.cursor === "cur-omarchy-2") {
+          if (remotePage2Mode === "fail503") {
+            throw Object.assign(new Error("Temporary 503"), { status: 503 });
+          }
+          return {
+            sessions: [
+              {
+                ...card("remote-u2"),
+                name: "Remote urgent 2",
+                updated_at: "2026-04-17T14:00:00Z",
+                computerId: "cmp_omarchy",
+                label_root_id: "remote-u2",
+                session_labels: [omarchyCatalog.labels[0]!],
+              },
+            ],
+            ancestors: [],
+            label_catalog_revision: rev,
+            page: { has_more: false, next_cursor: "", limit: 50, total: 2, unit: "thread" },
+          };
+        }
+        if (remotePage1Mode === "deny403") {
+          throw Object.assign(new Error("Forbidden"), {
+            status: 403,
+            code: "session_label_forbidden",
+          });
+        }
+        return {
+          sessions: [
+            {
+              ...card("remote-u1"),
+              name: "Remote urgent 1",
+              updated_at: "2026-04-17T15:00:00Z",
+              computerId: "cmp_omarchy",
+              label_root_id: "remote-u1",
+              session_labels: [omarchyCatalog.labels[0]!],
+            },
+          ],
+          ancestors: [],
+          label_catalog_revision: rev,
+          page: {
+            has_more: true,
+            next_cursor: "cur-omarchy-2",
+            limit: 50,
+            total: 2,
+            unit: "thread",
+          },
+        };
+      }
+      return {
+        sessions: [
+          {
+            ...card("local-u1"),
+            name: "Local urgent 1",
+            updated_at: "2026-04-18T16:00:00Z",
+            label_root_id: "local-u1",
+            session_labels: [localCatalog.labels[0]!],
+          },
+        ],
+        ancestors: [],
+        label_catalog_revision: rev,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "project", workspaceId: "ws-local" }}
+            lens={{ profile: "default" }}
+            together
+            matchedWorkspaceIdsByComputer={
+              new Map([
+                ["cmp_omarchy", ["ws-remote"]],
+                ["cmp_unmatched", []],
+              ])
+            }
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={{
+              sources: [localCatalog, omarchyCatalog, unmatchedPeer],
+              facets,
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localCatalog],
+                [sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog],
+                [sourceCatalogKey("cmp_unmatched", "default"), unmatchedPeer],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const urgentCol = await screen.findByTestId("board-label-column-ll-urgent");
+    await within(urgentCol).findByTestId("board-label-card-local-u1");
+    await within(urgentCol).findByTestId("board-label-card-remote-u1");
+    expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+      "3"
+    );
+
+    // 1. Page 2 fails with 503: failed profile is removed from live merge AND live count (3 -> 1), healthy sibling stays.
+    await user.click(within(urgentCol).getByRole("button", { name: "Load more" }));
+    const partialErr = await within(urgentCol).findByTestId(
+      "board-label-column-partial-error-ll-urgent"
+    );
+    expect(partialErr).toHaveTextContent(/omarchy/i);
+    expect(within(urgentCol).getByTestId("board-label-card-local-u1")).toBeInTheDocument();
+    expect(within(urgentCol).queryByTestId("board-label-card-remote-u1")).not.toBeInTheDocument();
+    expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+      "1"
+    );
+
+    // 2. Retry rebuilds ONLY the failed remote profile from page 1 (cursor: undefined) — zero calls to healthy local or excluded peer, no stale cursor replay!
+    calls.length = 0;
+    remotePage2Mode = "ok";
+    await user.click(within(partialErr).getByRole("button", { name: "Retry" }));
+    await within(urgentCol).findByTestId("board-label-card-remote-u1");
+    expect(calls).toEqual([{ cid: "cmp_omarchy", cursor: undefined, limit: 50 }]);
+    expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+      "3"
+    );
+
+    // 3. Access revoked (403) on refresh: stale remote rows purged, count drops 3 -> 1, denied notice has NO Retry button, healthy local stays!
+    remotePage1Mode = "deny403";
+    await act(async () => {
+      await qc.refetchQueries({
+        queryKey: sessionKeys.forComputer("cmp_omarchy").lists(),
+      });
+    });
+    const deniedNotice = await within(urgentCol).findByTestId(
+      "board-label-column-denied-ll-urgent"
+    );
+    expect(deniedNotice).toHaveTextContent(/omarchy/i);
+    expect(within(urgentCol).queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(within(urgentCol).queryByTestId("board-label-card-remote-u1")).not.toBeInTheDocument();
+    expect(within(urgentCol).getByTestId("board-label-card-local-u1")).toBeInTheDocument();
+    expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+      "1"
+    );
+    qc.clear();
+  });
+
+  it("Should gate Create and move preflight via real useSessionLabelSources archive verification", async () => {
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const omarchyRoot = {
+      ...card("root-preflight"),
+      name: "Remote preflight session",
+      computerId: "cmp_omarchy",
+      workspace_id: "ws-remote",
+      profile_name: "default",
+      label_root_id: "root-preflight",
+      label_revision: "r1",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+    const multiSources = [
+      {
+        key: "local" as const,
+        name: "This computer",
+        isLocal: true,
+        read: "ok" as const,
+        canOperate: true,
+        profiles: [{ name: "default", display_name: "Default" }],
+        computer: {
+          id: "local",
+          name: "This computer",
+          platform: "darwin",
+          status: "connected",
+        },
+      },
+      {
+        key: "cmp_omarchy" as const,
+        name: "omarchy",
+        isLocal: false,
+        read: "ok" as const,
+        canOperate: true,
+        profiles: [{ name: "default", display_name: "Default" }],
+        computer: {
+          id: "cmp_omarchy",
+          name: "omarchy",
+          platform: "linux",
+          status: "connected",
+        },
+      },
+    ];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => ({
+      sessions: cid === "cmp_omarchy" && filters?.label_bucket === "ol-urgent" ? [omarchyRoot] : [],
+      ancestors: [],
+      label_catalog_revision:
+        filters?.label_catalog_revision ?? (cid === "cmp_omarchy" ? "c7" : "c1"),
+      page: {
+        has_more: false,
+        next_cursor: "",
+        limit: 50,
+        total: cid === "cmp_omarchy" ? 1 : 0,
+        unit: "thread",
+      },
+      label_buckets:
+        cid === "cmp_omarchy"
+          ? [{ label_id: "ol-urgent", total: 1 }]
+          : [{ label_id: "ll-urgent", total: 0 }],
+    }));
+
+    const runPreflight = async (
+      archivedResponse: () => Response
+    ): Promise<ReturnType<typeof planBoardLabelDrop>> => {
+      let capturedPlan: ReturnType<typeof planBoardLabelDrop> | null = null;
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url =
+          typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        const isRemote = url.includes("/c/cmp_omarchy/");
+        if (url.includes("/profiles"))
+          return jsonResp([{ name: "default", display_name: "Default" }]);
+        if (url.includes("/session-labels") && url.includes("archived=true")) {
+          return isRemote
+            ? archivedResponse()
+            : jsonResp({
+                revision: "c1",
+                groups: localCatalog.groups,
+                labels: [],
+                page: { has_more: false, limit: 100 },
+              });
+        }
+        if (url.includes("/session-labels")) {
+          return isRemote
+            ? jsonResp({
+                revision: "c7",
+                groups: omarchyCatalog.groups,
+                labels: omarchyCatalog.labels,
+              })
+            : jsonResp({
+                revision: "c1",
+                groups: localCatalog.groups,
+                labels: localCatalog.labels,
+              });
+        }
+        return jsonResp({});
+      });
+
+      const Probe = () => {
+        const labelView = { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef };
+        const sources = useSessionLabelSources({
+          multiSources: multiSources as never,
+          labelView,
+        });
+        const facet = sources.facets.find(f => f.group?.name_key === "priority");
+        const remoteSrc = sources.bySourceKey.get(sourceCatalogKey("cmp_omarchy", "default"));
+        if (facet && remoteSrc && remoteSrc.status === "ok") {
+          const cols = buildBoardLabelColumns({ facet, groupRef });
+          const normalCol = cols.find(col => col.label === "Normal");
+          if (normalCol) {
+            capturedPlan = planBoardLabelDrop({
+              card: omarchyRoot,
+              cardComputerId: "cmp_omarchy",
+              cardProfileId: "default",
+              sourceCatalog: remoteSrc,
+              destinationGroupFacet: facet,
+              targetColumn: normalCol,
+              offline: false,
+              canOperate: true,
+            });
+          }
+        }
+        return <div data-testid="preflight-kind">{capturedPlan?.kind ?? "pending"}</div>;
+      };
+
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = render(
+        <QueryClientProvider client={qc}>
+          <Probe />
+        </QueryClientProvider>
+      );
+      try {
+        await waitFor(() => expect(capturedPlan).not.toBeNull());
+        // Let archived verification settle when enabled.
+        await waitFor(() => expect(qc.isFetching()).toBe(0));
+        return capturedPlan!;
+      } finally {
+        view.unmount();
+        qc.clear();
+        fetchMock.mockRestore();
+      }
+    };
+
+    // 1. Active-only response on archived=true (missing page.has_more) NEVER enables Create and move.
+    const activeOnlyPlan = await runPreflight(() =>
+      jsonResp({ revision: "c7", groups: omarchyCatalog.groups, labels: omarchyCatalog.labels })
+    );
+    expect(activeOnlyPlan.kind).toBe("refuse");
+
+    // 2. Verified archived catalog matching owner revision c7 enables Create and move.
+    const verifiedPlan = await runPreflight(() =>
+      jsonResp({
+        revision: "c7",
+        groups: omarchyCatalog.groups,
+        labels: [],
+        page: { has_more: false, limit: 100 },
+      })
+    );
+    expect(verifiedPlan.kind).toBe("remote_create");
+
+    // 3. Verified archived catalog with archived duplicate "Normal" in og-prio blocks Create and move.
+    const archivedDupPlan = await runPreflight(() =>
+      jsonResp({
+        revision: "c7",
+        groups: omarchyCatalog.groups,
+        labels: [
+          {
+            id: "ol-normal-arch",
+            group_id: "og-prio",
+            name: "Normal",
+            name_key: "normal",
+            color: "#3B82F6",
+            position: 2,
+            archived: true,
+          },
+        ],
+        page: { has_more: false, limit: 100 },
+      })
+    );
+    expect(archivedDupPlan.kind).toBe("refuse");
   });
 });

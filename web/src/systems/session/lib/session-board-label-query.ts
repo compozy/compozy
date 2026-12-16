@@ -1,38 +1,41 @@
-import { fetchSessionLabelCatalog, fetchSessionRootLabels } from "../adapters/session-labels-api";
-import {
-  isRemoteComputerId,
-  LOCAL_COMPUTER_ID,
-  normalizeComputerId,
-  type ComputerId,
-} from "@/lib/computer-scope";
+import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
+import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model";
 import {
-  buildSharedLabelFacets,
-  findFacetByGroupRef,
-  normalizeLabelDraftKey,
-  sourceCatalogKey,
-  type SharedLabelFacet,
-} from "./session-labels-model";
-import type { CompiledSourceLabelRead } from "./session-labels-query-model";
+  compileLabelReadForSource,
+  type CompiledSourceLabelRead,
+} from "./session-labels-query-model";
 import type {
   SessionLabelBucket,
   SessionLabelRef,
   SessionLabelSourceCatalog,
+  SessionLabelViewState,
 } from "./session-labels-types";
-import type {
-  BoardLabelDropPlan,
-  SessionBoardLabelColumnIdentity,
-} from "./session-board-label-columns";
+import { isBoardForbiddenError } from "./session-board-label-retry";
 import type { SessionListSort } from "./session-list-preferences";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 
 export {
+  isBoardForbiddenError,
+  pruneMultiBoardCursors,
+  reconcileRemoteCreateRetry,
+} from "./session-board-label-retry";
+export {
+  boardSourceStatusSummary,
   collectLabelSortedBoardEntries,
+  emptyBoardOwnerUiState,
+  focusMovedBoardLabelTarget,
   groupBoardColumnThreadRows,
+  isLocalOnlySource,
   mergeBoardOrderedEntries,
+  resolveBoardLabelFacet,
+  resolveBoardSourceBucketId,
+  resolveBoardTargetBucketId,
   type BoardMergeSourceEntry,
+  type BoardOwnerUiState,
+  type RemoteCreatePendingState,
 } from "./session-board-label-merge";
 
 export interface ScopedLabelBoardQuery {
@@ -98,35 +101,80 @@ export function scopeLabelBoardFilters(options: {
   };
 }
 
+function isValidSessionLabelSortKey(
+  key: SessionPayload["label_sort_key"],
+  expectedRootId?: string
+): boolean {
+  if (!key || typeof key !== "object") return false;
+  if (typeof key.root_id !== "string" || key.root_id.trim() === "") return false;
+  if (expectedRootId && key.root_id !== expectedRootId) return false;
+  if (typeof key.created_at !== "string" || key.created_at.trim() === "") return false;
+  if (key.value_id !== null && typeof key.value_id !== "string") return false;
+  if (typeof key.archived !== "boolean") return false;
+  if (
+    key.position !== null &&
+    (typeof key.position !== "number" || !Number.isFinite(key.position))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /**
- * Validates that a label-projection page response honors the thread contract.
- * A legacy 200 response that drops `label_root_id` or returns a non-thread unit when threads
- * were requested is rejected so child sessions never become synthetic root cards.
+ * Validates that a label-projection page response honors the daemon wire contract:
+ * singular `page.unit === "thread"` for `label_view=threads`, exact requested
+ * `label_catalog_revision`, `label_buckets` when grouped, `label_root_id` with contextual roots
+ * on `sessions` and `ancestors`, and valid `label_sort_key` when `sort="label"`.
  */
 export function isValidBoardLabelProjectionPage(
   page: SessionCatalogPageResponse,
   options: {
     requestedThreads: boolean;
     requestedLabelSort?: boolean;
+    requestedGroupBy?: boolean;
     expectedCatalogRevision?: string;
   }
 ): boolean {
-  if (
-    options.expectedCatalogRevision &&
-    page.label_catalog_revision !== undefined &&
-    page.label_catalog_revision !== options.expectedCatalogRevision
-  ) {
+  if (options.expectedCatalogRevision) {
+    if (
+      typeof page.label_catalog_revision !== "string" ||
+      page.label_catalog_revision !== options.expectedCatalogRevision
+    ) {
+      return false;
+    }
+  }
+  if (options.requestedGroupBy && !Array.isArray(page.label_buckets)) {
     return false;
   }
   if (options.requestedThreads) {
-    if (page.page.unit !== undefined && page.page.unit !== "threads") return false;
+    if (page.page?.unit !== "thread") return false;
+    const byId = new Map<string, SessionPayload>();
+    for (const row of page.sessions) byId.set(row.id, row);
+    for (const ancestor of page.ancestors ?? []) byId.set(ancestor.id, ancestor);
     for (const row of page.sessions) {
-      if (!row.label_root_id) return false;
+      if (typeof row.label_root_id !== "string" || row.label_root_id.trim() === "") return false;
+      if (row.label_root_id !== row.id) {
+        const root = byId.get(row.label_root_id);
+        if (!root || root.label_root_id !== root.id) return false;
+      }
+    }
+    for (const ancestor of page.ancestors ?? []) {
+      if (typeof ancestor.label_root_id !== "string" || ancestor.label_root_id.trim() === "") {
+        return false;
+      }
     }
   }
   if (options.requestedLabelSort) {
     for (const row of page.sessions) {
-      if (row.label_root_id === row.id && row.label_sort_key === undefined) {
+      if (!isValidSessionLabelSortKey(row.label_sort_key, row.label_root_id || undefined)) {
+        return false;
+      }
+    }
+    for (const ancestor of page.ancestors ?? []) {
+      if (
+        ancestor.label_root_id === ancestor.id &&
+        !isValidSessionLabelSortKey(ancestor.label_sort_key, ancestor.id)
+      ) {
         return false;
       }
     }
@@ -137,6 +185,7 @@ export function isValidBoardLabelProjectionPage(
 export interface HeadBucketStatus {
   settled: boolean;
   error: boolean;
+  denied?: boolean;
   missingAxis: boolean;
   buckets?: readonly SessionLabelBucket[];
   missingAxisTotal?: number;
@@ -166,62 +215,6 @@ export function isHeadConfirmedZeroBucket(
   return (entry?.total ?? 0) === 0;
 }
 
-export function focusMovedBoardLabelTarget(input: {
-  bandComputerId?: ComputerId;
-  cardId: string;
-  targetBucketId: string | null;
-  sourceBucketId: string | null;
-}): void {
-  const root = input.bandComputerId
-    ? (document.querySelector(
-        `[data-testid="sessions-board-label-band-${input.bandComputerId}"]`
-      ) ?? document)
-    : document;
-  const destCol = root.querySelector(
-    `[data-testid="board-label-column-${input.targetBucketId ?? "none"}"]`
-  );
-  const movedTarget =
-    destCol?.querySelector<HTMLElement>(`[data-testid="board-label-card-move-${input.cardId}"]`) ??
-    destCol?.querySelector<HTMLElement>(`[data-testid="session-board-card-${input.cardId}"]`);
-  if (movedTarget) {
-    movedTarget.focus();
-    return;
-  }
-  const sourceHeading =
-    root.querySelector<HTMLElement>(
-      `[data-testid="board-label-column-heading-${input.sourceBucketId ?? "none"}"]`
-    ) ??
-    root.querySelector<HTMLElement>(
-      `[data-testid="board-label-column-${input.sourceBucketId ?? "none"}"] header button`
-    );
-  sourceHeading?.focus();
-}
-
-export function boardSourceStatusSummary(
-  sources: readonly SessionLabelSourceCatalog[],
-  computerFilter?: ComputerId
-): {
-  errorSources: SessionLabelSourceCatalog[];
-  unsupportedSources: SessionLabelSourceCatalog[];
-  offlineSources: SessionLabelSourceCatalog[];
-} {
-  const scoped =
-    computerFilter !== undefined
-      ? sources.filter(
-          src => normalizeComputerId(src.computerId) === normalizeComputerId(computerFilter)
-        )
-      : sources;
-  return {
-    errorSources: scoped.filter(src => src.status === "error"),
-    unsupportedSources: scoped.filter(src => src.status === "unsupported"),
-    offlineSources: scoped.filter(src => src.status === "offline"),
-  };
-}
-
-export function isLocalOnlySource(computerId: ComputerId): boolean {
-  return normalizeComputerId(computerId) === LOCAL_COMPUTER_ID;
-}
-
 export interface HeadSpecInput {
   src: SessionLabelSourceCatalog;
   sk: string;
@@ -233,6 +226,7 @@ export interface HeadSpecInput {
 export interface HeadQueryResultLike {
   isLoading: boolean;
   isError: boolean;
+  error?: unknown;
   data?: SessionCatalogPageResponse;
 }
 
@@ -245,6 +239,7 @@ export function evaluateBoardLabelHeadQueries(
   const missingAxisTotals = new Map<string, number>();
   const headStatusBySource = new Map<string, HeadBucketStatus>();
   const headFailedSources: SessionLabelSourceCatalog[] = [];
+  const headDeniedSources: SessionLabelSourceCatalog[] = [];
 
   headSpecs.forEach((spec, index) => {
     if (spec.emptyRemoteMatch || spec.compiled.impossible) {
@@ -275,15 +270,19 @@ export function evaluateBoardLabelHeadQueries(
       !isValidBoardLabelProjectionPage(query.data, {
         requestedThreads: true,
         requestedLabelSort: Boolean(spec.compiled.params.label_sort_group),
-        expectedCatalogRevision: spec.src.revision,
+        requestedGroupBy: !spec.compiled.missingGroupingAxis,
+        expectedCatalogRevision: spec.compiled.params.label_catalog_revision ?? spec.src.revision,
       })
     ) {
+      const denied = query.isError && isBoardForbiddenError(query.error);
       headStatusBySource.set(spec.sk, {
         settled: true,
         error: true,
+        denied,
         missingAxis: spec.compiled.missingGroupingAxis,
       });
-      headFailedSources.push(spec.src);
+      if (denied) headDeniedSources.push(spec.src);
+      else headFailedSources.push(spec.src);
       return;
     }
     if (spec.compiled.missingGroupingAxis) {
@@ -311,170 +310,70 @@ export function evaluateBoardLabelHeadQueries(
   if (sourceBuckets.size === 0 && missingAxisTotals.size > 0) {
     for (const sk of missingAxisTotals.keys()) sourceBuckets.set(sk, []);
   }
-  return { sourceBuckets, missingAxisTotals, headStatusBySource, headFailedSources };
-}
-
-/**
- * Refreshes current root & catalog revisions before retrying a partially failed `Create and move`
- * assignment, ensuring concurrent edits in other categories are preserved and zero second
- * create requests are issued.
- */
-export async function reconcileRemoteCreateRetry(input: {
-  workspaceId: string;
-  sessionId: string;
-  computerId: ComputerId;
-  computerName: string;
-  profileId: string;
-  groupId: string;
-  proposedName: string;
-  createdLabelId: string;
-  fallbackRootRevision: string;
-  fallbackCatalogRevision: string;
-}): Promise<
-  | {
-      ok: true;
-      labelId: string;
-      expectedRootRevision: string;
-      expectedCatalogRevision: string;
-    }
-  | { ok: false; error: string }
-> {
-  const rootScope = {
-    workspaceId: input.workspaceId,
-    sessionId: input.sessionId,
-    profile: input.profileId,
-  };
-  const [freshRoot, freshCatalog] = await Promise.all([
-    fetchSessionRootLabels(rootScope, undefined, input.computerId).catch(() => null),
-    fetchSessionLabelCatalog(
-      { profile: input.profileId, archived: false },
-      undefined,
-      input.computerId
-    ).catch(() => null),
-  ]);
-  const freshLabels = Array.isArray(freshCatalog?.labels) ? freshCatalog.labels : null;
-  const resolvedLabelId =
-    freshLabels === null
-      ? input.createdLabelId
-      : (freshLabels.find(item => item.id === input.createdLabelId)?.id ??
-        freshLabels.find(
-          item =>
-            item.group_id === input.groupId &&
-            normalizeLabelDraftKey(item.name) === normalizeLabelDraftKey(input.proposedName)
-        )?.id);
-  if (!resolvedLabelId) {
-    return {
-      ok: false,
-      error: `${input.proposedName} is no longer active on ${input.computerName}. Refresh and try again.`,
-    };
-  }
   return {
-    ok: true,
-    labelId: resolvedLabelId,
-    expectedRootRevision:
-      typeof freshRoot?.revision === "string" && freshRoot.revision.trim()
-        ? freshRoot.revision
-        : input.fallbackRootRevision,
-    expectedCatalogRevision:
-      typeof freshCatalog?.revision === "string" && freshCatalog.revision.trim()
-        ? freshCatalog.revision
-        : input.fallbackCatalogRevision,
+    sourceBuckets,
+    missingAxisTotals,
+    headStatusBySource,
+    headFailedSources,
+    headDeniedSources,
   };
 }
 
-export interface RemoteCreatePendingState {
-  card: SessionPayload;
-  plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
-  createdLabelId?: string;
-  createdCatalogRevision?: string;
-  error?: string;
-}
-
-export interface BoardOwnerUiState {
-  ownerKey: string;
-  draggingCard: SessionPayload | null;
-  hoverColumnKey: string | null;
-  pendingCardId: string | null;
-  focusMoveCard: { seq: number; cardId: string } | null;
-  successFocus: {
-    seq: number;
-    cardId: string;
-    cardComputer: ComputerId;
-    targetBucketId: string | null;
-    sourceBucketId: string | null;
-  } | null;
-  boardNotice: { tone: "error" | "status"; text: string } | null;
-  remoteCreate: RemoteCreatePendingState | null;
-}
-
-export function emptyBoardOwnerUiState(ownerKey: string): BoardOwnerUiState {
-  return {
-    ownerKey,
-    draggingCard: null,
-    hoverColumnKey: null,
-    pendingCardId: null,
-    focusMoveCard: null,
-    successFocus: null,
-    boardNotice: null,
-    remoteCreate: null,
-  };
-}
-
-export function resolveBoardSourceBucketId(options: {
-  card: SessionPayload;
-  cardComputer: ComputerId;
-  fallbackProfileId: string;
-  facet: SharedLabelFacet | undefined;
-  columns: readonly SessionBoardLabelColumnIdentity[];
-}): string | null {
-  const { card, cardComputer, fallbackProfileId, facet, columns } = options;
-  const cardSk = sourceCatalogKey(cardComputer, card.profile_name || fallbackProfileId);
-  const localGroupId = facet?.bySource.get(cardSk)?.group?.id ?? null;
-  const currentInGroup = localGroupId
-    ? (card.session_labels ?? []).find(label => label.group_id === localGroupId)
-    : undefined;
-  if (!currentInGroup) return null;
-  const matchedCol = columns.find(
-    col => col.bucketId !== null && col.sourceLabelId.get(cardSk) === currentInGroup.id
-  );
-  return matchedCol?.bucketId ?? currentInGroup.id;
-}
-
-export function resolveBoardTargetBucketId(options: {
-  card: SessionPayload;
-  cardComputer: ComputerId;
-  fallbackProfileId: string;
-  plan: Exclude<BoardLabelDropPlan, { kind: "noop" | "refuse" | "remote_create" }>;
-  columns: readonly SessionBoardLabelColumnIdentity[];
-  targetColumn?: SessionBoardLabelColumnIdentity;
-}): string | null {
-  const { card, cardComputer, fallbackProfileId, plan, columns, targetColumn } = options;
-  if (targetColumn !== undefined) return targetColumn.bucketId;
-  if (plan.kind === "clear") return null;
-  const cardSk = sourceCatalogKey(cardComputer, card.profile_name || fallbackProfileId);
-  return (
-    columns.find(col => col.bucketId !== null && col.sourceLabelId.get(cardSk) === plan.labelId)
-      ?.bucketId ?? plan.labelId
-  );
-}
-
-export function resolveBoardLabelFacet(options: {
-  groupRef: SessionLabelRef | null;
+export function buildBoardLabelHeadSpecs(options: {
+  activeSources: readonly SessionLabelSourceCatalog[];
+  labelView: SessionLabelViewState;
   facets: readonly SharedLabelFacet[];
-  together: boolean;
-  bandComputerId: ComputerId | undefined;
-  sourceCatalog: SessionLabelSourceCatalog | undefined;
-  sk: string;
-}): SharedLabelFacet | undefined {
-  const { groupRef, facets, together, bandComputerId, sourceCatalog, sk } = options;
-  if (!groupRef) return undefined;
-  const sharedFacet = findFacetByGroupRef(facets, groupRef);
-  if (together || bandComputerId === undefined || !sourceCatalog) return sharedFacet;
-  const ownGroupId = sharedFacet?.bySource.get(sk)?.group?.id ?? null;
-  const ownFacets = buildSharedLabelFacets([sourceCatalog]);
-  return (
-    (ownGroupId ? ownFacets.find(candidate => candidate.group?.id === ownGroupId) : undefined) ??
-    findFacetByGroupRef(ownFacets, groupRef) ??
-    sharedFacet
-  );
+  useCommonSort: boolean;
+  scope: DataScope | null;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+  baseFilters: SessionListFilters;
+  groupRef: SessionLabelRef | null;
+  facet: SharedLabelFacet | undefined;
+}) {
+  const {
+    activeSources,
+    labelView,
+    facets,
+    useCommonSort,
+    scope,
+    matchedWorkspaceIdsByComputer,
+    baseFilters,
+    groupRef,
+    facet,
+  } = options;
+  return activeSources.map(src => {
+    const compiled = compileLabelReadForSource({
+      view: labelView,
+      facets,
+      source: src,
+      mode: "board",
+      useCommonSortOrder: useCommonSort,
+    });
+    const scoped = scopeLabelBoardFilters({
+      source: src,
+      scope,
+      matchedWorkspaceIdsByComputer,
+      baseFilters,
+      compiled,
+      extra: {
+        limit: 1,
+        label_view: "threads",
+        ...(compiled.missingGroupingAxis ? { skip_total: false } : {}),
+      },
+    });
+    return {
+      src,
+      sk: sourceCatalogKey(src.computerId, src.profileId),
+      compiled,
+      emptyRemoteMatch: scoped.emptyRemoteMatch,
+      filters: scoped.filters,
+      enabled:
+        Boolean(groupRef && facet) &&
+        src.status === "ok" &&
+        !compiled.blockedByCatalog &&
+        !compiled.impossible &&
+        !scoped.emptyRemoteMatch &&
+        scope !== null,
+    };
+  });
 }

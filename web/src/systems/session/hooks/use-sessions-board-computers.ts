@@ -160,6 +160,7 @@ export function useSessionsBoardComputers(options: {
   const multiLabelSources = useSessionLabelSources({
     multiSources: sourcesResult.sources,
     enabled: enabled && sourcesResult.hasRemoteComputers,
+    labelView,
   });
   const scopeState = useSessionComputerScope();
   const hasRemote = sourcesResult.hasRemoteComputers;

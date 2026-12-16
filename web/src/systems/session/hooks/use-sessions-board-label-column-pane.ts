@@ -8,6 +8,7 @@ import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionBoardLabelColumnIdentity } from "../lib/session-board-label-columns";
 import {
   groupBoardColumnThreadRows,
+  isBoardForbiddenError,
   isHeadConfirmedZeroBucket,
   isValidBoardLabelProjectionPage,
   mergeBoardOrderedEntries,
@@ -175,13 +176,25 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
   const rowsBySource = new Map<string, SessionPayload[]>();
   const offlineSourcesSeen = new Set<string>();
   const pagingBySource = new Map<string, { hasMore: boolean; nextCursor: string | null }>();
+  const firstSlotIndexBySource = new Map<string, number>();
+  const localBucketBySource = new Map<string, string | null>();
+  const haltedSources = new Set<string>();
+  const unavailableSources = new Set<string>();
+  const deniedSources: Array<{ sk: string; name: string }> = [];
+  const failedFirstSources: Array<{ sk: string; name: string }> = [];
+  const failedMoreSources: Array<{ sk: string; name: string }> = [];
+  const retryableQuerySet = new Set<number>();
+  const resetOnRetrySourceKeys = new Set<string>();
   let summedTotal = 0;
   let hasTotal = false;
   let isLoading = false;
-  let isError = false;
   let isFetchingNextPage = false;
 
   slots.forEach((slot, index) => {
+    if (!slot.cursor && !firstSlotIndexBySource.has(slot.sk)) {
+      firstSlotIndexBySource.set(slot.sk, index);
+      localBucketBySource.set(slot.sk, slot.localBucketId);
+    }
     const offlineEligible =
       slot.src.status === "offline" &&
       slot.src.revision !== "" &&
@@ -208,22 +221,41 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       return;
     }
     const q = queries[index];
-    if (!q || !slot.enabled) return;
+    if (!q || !slot.enabled || haltedSources.has(slot.sk)) return;
     if (q.isLoading && !slot.cursor) isLoading = true;
     if (q.isFetching && slot.cursor) isFetchingNextPage = true;
-    if (q.isError && !slot.cursor) isError = true;
-    const page = q.data;
-    if (!page) return;
-    if (
-      !isValidBoardLabelProjectionPage(page, {
+
+    const projectionValid =
+      !q.isError &&
+      q.data !== undefined &&
+      isValidBoardLabelProjectionPage(q.data, {
         requestedThreads: true,
         requestedLabelSort: Boolean(slot.compiled.params.label_sort_group),
-        expectedCatalogRevision: slot.src.revision,
-      })
-    ) {
-      isError = true;
+        expectedCatalogRevision: slot.compiled.params.label_catalog_revision ?? slot.src.revision,
+      });
+
+    if (q.isError || (q.data !== undefined && !projectionValid)) {
+      haltedSources.add(slot.sk);
+      unavailableSources.add(slot.sk);
+      rowsBySource.delete(slot.sk);
+      pagingBySource.delete(slot.sk);
+      const denied = q.isError && isBoardForbiddenError(q.error);
+      if (denied) {
+        deniedSources.push({ sk: slot.sk, name: slot.src.computerName });
+        return;
+      }
+      if (!slot.cursor) {
+        failedFirstSources.push({ sk: slot.sk, name: slot.src.computerName });
+      } else {
+        failedMoreSources.push({ sk: slot.sk, name: slot.src.computerName });
+      }
+      retryableQuerySet.add(firstSlotIndexBySource.get(slot.sk) ?? index);
+      resetOnRetrySourceKeys.add(slot.sk);
       return;
     }
+
+    const page = q.data;
+    if (!page) return;
     if (!slot.cursor && page.page.total != null) {
       hasTotal = true;
       summedTotal += page.page.total;
@@ -272,9 +304,45 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     facets: labelSources.facets,
     boardSort,
   });
-  const totalCount = column.count ?? (hasTotal ? summedTotal : roots.length);
-  const refetchAll = () => {
-    for (const q of queries) void q.refetch();
+  let unavailableHeadCount = 0;
+  for (const sk of unavailableSources) {
+    const head = headStatusBySource?.get(sk);
+    if (!head || head.error) continue;
+    if (head.missingAxis) {
+      if (column.bucketId === null) unavailableHeadCount += head.missingAxisTotal ?? 0;
+    } else if (head.buckets) {
+      const targetId = column.bucketId === null ? null : (localBucketBySource.get(sk) ?? null);
+      const entry = head.buckets.find(bucket => bucket.label_id === targetId);
+      unavailableHeadCount += entry?.total ?? 0;
+    }
+  }
+  const adjustedColumnCount =
+    column.count !== undefined ? Math.max(0, column.count - unavailableHeadCount) : undefined;
+  const totalCount = adjustedColumnCount ?? (hasTotal ? summedTotal : roots.length);
+  const retryableQueryIndices = [...retryableQuerySet];
+  const isError =
+    deniedSources.length > 0 || failedFirstSources.length > 0 || failedMoreSources.length > 0;
+  const canRetry = retryableQueryIndices.length > 0;
+  const retryFailed = () => {
+    if (retryableQueryIndices.length === 0) return;
+    if (resetOnRetrySourceKeys.size > 0) {
+      setCursorState(prev => {
+        if (prev.resetKey !== resetKey) return prev;
+        const nextBySource = { ...prev.bySource };
+        let changed = false;
+        for (const sk of resetOnRetrySourceKeys) {
+          if (sk in nextBySource) {
+            delete nextBySource[sk];
+            changed = true;
+          }
+        }
+        return changed ? { resetKey, bySource: nextBySource } : prev;
+      });
+    }
+    for (const idx of retryableQueryIndices) {
+      const slot = slots[idx];
+      if (slot?.enabled) void queries[idx]?.refetch();
+    }
   };
   const fetchNextPage = () => {
     if (!nextTarget) return;
@@ -297,9 +365,13 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
     totalCount,
     isLoading,
     isError,
+    canRetry,
+    deniedSources,
+    failedFirstSources,
+    failedMoreSources,
     isFetchingNextPage,
     nextTarget,
-    refetchAll,
+    retryFailed,
     fetchNextPage,
   };
 }

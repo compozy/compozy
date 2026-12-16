@@ -106,23 +106,36 @@ export function SessionsBoardLabelColumns({
       ...model.headFailedSources.map(src => src.computerName),
     ]),
   ];
+  const deniedNames = [
+    ...new Set([
+      ...model.sourceStatus.forbiddenSources.map(src => src.computerName),
+      ...model.headDeniedSources.map(src => src.computerName),
+    ]),
+  ];
   const unsupportedNames = [
     ...new Set(model.sourceStatus.unsupportedSources.map(src => src.computerName)),
   ];
   const offlineNames = [...new Set(model.sourceStatus.offlineSources.map(src => src.computerName))];
 
   if (!model.facet || !model.facet.group) {
-    if (failedNames.length > 0 && !labelSources.isLoading) {
+    if ((failedNames.length > 0 || deniedNames.length > 0) && !labelSources.isLoading) {
       return (
-        <div className="p-4">
-          <Alert role="alert" variant="destructive" data-testid="board-label-source-error">
-            <AlertDescription>
-              Couldn’t load session labels from {failedNames.join(", ")}.
-            </AlertDescription>
-            <Button size="xs" variant="secondary" onClick={model.retryFailedSources}>
-              Retry
-            </Button>
-          </Alert>
+        <div className="flex flex-col gap-2 p-4">
+          {failedNames.length > 0 ? (
+            <Alert role="alert" variant="destructive" data-testid="board-label-source-error">
+              <AlertDescription>
+                Couldn’t load session labels from {failedNames.join(", ")}.
+              </AlertDescription>
+              <Button size="xs" variant="secondary" onClick={model.retryFailedSources}>
+                Retry
+              </Button>
+            </Alert>
+          ) : null}
+          {deniedNames.length > 0 ? (
+            <Alert role="status" data-testid="board-label-source-denied">
+              <AlertDescription>Access denied for {deniedNames.join(", ")}.</AlertDescription>
+            </Alert>
+          ) : null}
         </div>
       );
     }
@@ -153,6 +166,16 @@ export function SessionsBoardLabelColumns({
           <Button size="xs" variant="secondary" onClick={model.retryFailedSources}>
             Retry
           </Button>
+        </div>
+      ) : null}
+
+      {deniedNames.length > 0 ? (
+        <div
+          role="status"
+          data-testid="board-label-source-denied"
+          className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-fg-2"
+        >
+          Access denied — not counted: {deniedNames.join(", ")}.
         </div>
       ) : null}
 

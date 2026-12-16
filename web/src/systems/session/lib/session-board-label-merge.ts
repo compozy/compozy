@@ -1,11 +1,20 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { ComputerId } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
+import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
 import type { SessionBoardPayload } from "./session-board-contract";
+import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
+import type { TogetherFlatPageEntry } from "./session-list-together";
+import type {
+  BoardLabelDropPlan,
+  SessionBoardLabelColumnIdentity,
+} from "./session-board-label-columns";
 import {
+  buildSharedLabelFacets,
   findFacetByGroupRef,
   isSessionLabelOwner,
+  sourceCatalogKey,
   type SharedLabelFacet,
 } from "./session-labels-model";
 import {
@@ -14,7 +23,7 @@ import {
   compareCommonLabelSortTuples,
   type CommonLabelSortTuple,
 } from "./session-labels-query-model";
-import type { SessionLabelRef } from "./session-labels-types";
+import type { SessionLabelRef, SessionLabelSourceCatalog } from "./session-labels-types";
 import type { SessionListSort } from "./session-list-preferences";
 import { readCachedOfflineRowsForComputer } from "./session-offline-catalog";
 import { sessionComputerOf, sessionRowKey } from "./session-row-ref";
@@ -257,4 +266,217 @@ export function appendMultiBoardCursor(
   const existing = base[bucketKey] ?? [];
   if (existing.includes(cursor)) return prev;
   return { resetKey, cursors: { ...base, [bucketKey]: [...existing, cursor] } };
+}
+
+export function boardSourceStatusSummary(
+  sources: readonly SessionLabelSourceCatalog[],
+  computerFilter?: ComputerId
+): {
+  errorSources: SessionLabelSourceCatalog[];
+  forbiddenSources: SessionLabelSourceCatalog[];
+  unsupportedSources: SessionLabelSourceCatalog[];
+  offlineSources: SessionLabelSourceCatalog[];
+} {
+  const scoped =
+    computerFilter !== undefined
+      ? sources.filter(
+          src => normalizeComputerId(src.computerId) === normalizeComputerId(computerFilter)
+        )
+      : sources;
+  return {
+    errorSources: scoped.filter(src => src.status === "error"),
+    forbiddenSources: scoped.filter(src => src.status === "forbidden"),
+    unsupportedSources: scoped.filter(src => src.status === "unsupported"),
+    offlineSources: scoped.filter(src => src.status === "offline"),
+  };
+}
+
+export interface RemoteCreatePendingState {
+  card: SessionPayload;
+  rootId: string;
+  workspaceId: string;
+  plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
+  createdLabelId?: string;
+  createdCatalogRevision?: string;
+  error?: string;
+}
+
+export interface BoardOwnerUiState {
+  ownerKey: string;
+  draggingCard: SessionPayload | null;
+  hoverColumnKey: string | null;
+  pendingCardId: string | null;
+  focusMoveCard: { seq: number; cardId: string } | null;
+  successFocus: {
+    seq: number;
+    cardId: string;
+    cardComputer: ComputerId;
+    targetBucketId: string | null;
+    sourceBucketId: string | null;
+  } | null;
+  boardNotice: { tone: "error" | "status"; text: string } | null;
+  remoteCreate: RemoteCreatePendingState | null;
+}
+
+export function emptyBoardOwnerUiState(ownerKey: string): BoardOwnerUiState {
+  return {
+    ownerKey,
+    draggingCard: null,
+    hoverColumnKey: null,
+    pendingCardId: null,
+    focusMoveCard: null,
+    successFocus: null,
+    boardNotice: null,
+    remoteCreate: null,
+  };
+}
+
+export function resolveBoardSourceBucketId(options: {
+  card: SessionPayload;
+  cardComputer: ComputerId;
+  fallbackProfileId: string;
+  facet: SharedLabelFacet | undefined;
+  columns: readonly SessionBoardLabelColumnIdentity[];
+}): string | null {
+  const { card, cardComputer, fallbackProfileId, facet, columns } = options;
+  const cardSk = sourceCatalogKey(cardComputer, card.profile_name || fallbackProfileId);
+  const localGroupId = facet?.bySource.get(cardSk)?.group?.id ?? null;
+  const currentInGroup = localGroupId
+    ? (card.session_labels ?? []).find(label => label.group_id === localGroupId)
+    : undefined;
+  if (!currentInGroup) return null;
+  const matchedCol = columns.find(
+    col => col.bucketId !== null && col.sourceLabelId.get(cardSk) === currentInGroup.id
+  );
+  return matchedCol?.bucketId ?? currentInGroup.id;
+}
+
+export function resolveBoardTargetBucketId(options: {
+  card: SessionPayload;
+  cardComputer: ComputerId;
+  fallbackProfileId: string;
+  plan: Exclude<BoardLabelDropPlan, { kind: "noop" | "refuse" | "remote_create" }>;
+  columns: readonly SessionBoardLabelColumnIdentity[];
+  targetColumn?: SessionBoardLabelColumnIdentity;
+}): string | null {
+  const { card, cardComputer, fallbackProfileId, plan, columns, targetColumn } = options;
+  if (targetColumn !== undefined) return targetColumn.bucketId;
+  if (plan.kind === "clear") return null;
+  const cardSk = sourceCatalogKey(cardComputer, card.profile_name || fallbackProfileId);
+  return (
+    columns.find(col => col.bucketId !== null && col.sourceLabelId.get(cardSk) === plan.labelId)
+      ?.bucketId ?? plan.labelId
+  );
+}
+
+export function resolveBoardLabelFacet(options: {
+  groupRef: SessionLabelRef | null;
+  facets: readonly SharedLabelFacet[];
+  together: boolean;
+  bandComputerId: ComputerId | undefined;
+  sourceCatalog: SessionLabelSourceCatalog | undefined;
+  sk: string;
+}): SharedLabelFacet | undefined {
+  const { groupRef, facets, together, bandComputerId, sourceCatalog, sk } = options;
+  if (!groupRef) return undefined;
+  const sharedFacet = findFacetByGroupRef(facets, groupRef);
+  if (together || bandComputerId === undefined || !sourceCatalog) return sharedFacet;
+  const ownGroupId = sharedFacet?.bySource.get(sk)?.group?.id ?? null;
+  const ownFacets = buildSharedLabelFacets([sourceCatalog]);
+  return (
+    (ownGroupId ? ownFacets.find(candidate => candidate.group?.id === ownGroupId) : undefined) ??
+    findFacetByGroupRef(ownFacets, groupRef) ??
+    sharedFacet
+  );
+}
+
+export function focusMovedBoardLabelTarget(input: {
+  bandComputerId?: ComputerId;
+  cardId: string;
+  targetBucketId: string | null;
+  sourceBucketId: string | null;
+}): void {
+  const root = input.bandComputerId
+    ? (document.querySelector(
+        `[data-testid="sessions-board-label-band-${input.bandComputerId}"]`
+      ) ?? document)
+    : document;
+  const destCol = root.querySelector(
+    `[data-testid="board-label-column-${input.targetBucketId ?? "none"}"]`
+  );
+  const movedTarget =
+    destCol?.querySelector<HTMLElement>(`[data-testid="board-label-card-move-${input.cardId}"]`) ??
+    destCol?.querySelector<HTMLElement>(`[data-testid="session-board-card-${input.cardId}"]`);
+  if (movedTarget) {
+    movedTarget.focus();
+    return;
+  }
+  const sourceHeading =
+    root.querySelector<HTMLElement>(
+      `[data-testid="board-label-column-heading-${input.sourceBucketId ?? "none"}"]`
+    ) ??
+    root.querySelector<HTMLElement>(
+      `[data-testid="board-label-column-${input.sourceBucketId ?? "none"}"] header button`
+    );
+  sourceHeading?.focus();
+}
+
+export function isLocalOnlySource(computerId: ComputerId): boolean {
+  return normalizeComputerId(computerId) === LOCAL_COMPUTER_ID;
+}
+
+export function collectBoardShelfEntries(options: {
+  answered: readonly ComputerSessionsSource[];
+  slots: readonly {
+    source: ComputerSessionsSource;
+    filters: SessionListFilters;
+    emptyRemoteMatch: boolean;
+  }[];
+  summary: {
+    firstPageTotal: number;
+    hasFirstPageTotal: boolean;
+    sessionsBySource: Map<ComputerId, SessionBoardPayload[]>;
+    lastPageBySource: Map<ComputerId, SessionCatalogPageResponse>;
+  };
+  queryClient: QueryClient | undefined;
+  shelf: "archive" | "later";
+}) {
+  const { answered, slots, summary, queryClient, shelf } = options;
+  const firstSlotsByComputer = new Map<ComputerId, (typeof slots)[number]>();
+  for (const slot of slots) {
+    if (!firstSlotsByComputer.has(slot.source.key)) firstSlotsByComputer.set(slot.source.key, slot);
+  }
+  const entries: TogetherFlatPageEntry[] = [];
+  let total = summary.firstPageTotal;
+  let hasTotal = summary.hasFirstPageTotal;
+  for (const source of answered) {
+    const slot = firstSlotsByComputer.get(source.key);
+    if (!slot || slot.emptyRemoteMatch) continue;
+    if (source.read === "offline") {
+      const cached = readCachedOfflineRowsForComputer(queryClient, source.key, slot.filters);
+      const first = queryClient?.getQueryData(
+        sessionCatalogPageQueryOptions(slot.filters, undefined, source.key).queryKey
+      );
+      const cachedTotal = first?.page.total ?? (shelf === "later" ? source.laterCount : undefined);
+      if (cachedTotal !== undefined) {
+        hasTotal = true;
+        total += cachedTotal;
+      }
+      entries.push({ source, sessions: cached, hasMore: false, nextCursor: null });
+      continue;
+    }
+    const bucket = summary.sessionsBySource.get(source.key) ?? [];
+    const last = summary.lastPageBySource.get(source.key);
+    if (shelf === "later" && !last) {
+      hasTotal = true;
+      total += source.laterCount;
+    }
+    entries.push({
+      source,
+      sessions: bucket,
+      hasMore: Boolean(last?.page.has_more && last.page.next_cursor),
+      nextCursor: last?.page.next_cursor ?? null,
+    });
+  }
+  return { entries, total, hasTotal };
 }

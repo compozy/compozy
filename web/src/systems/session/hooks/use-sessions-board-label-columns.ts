@@ -15,6 +15,7 @@ import {
 } from "../lib/session-board-label-columns";
 import {
   boardSourceStatusSummary,
+  buildBoardLabelHeadSpecs,
   emptyBoardOwnerUiState,
   evaluateBoardLabelHeadQueries,
   focusMovedBoardLabelTarget,
@@ -22,14 +23,12 @@ import {
   resolveBoardLabelFacet,
   resolveBoardSourceBucketId,
   resolveBoardTargetBucketId,
-  scopeLabelBoardFilters,
   type BoardOwnerUiState,
   type RemoteCreatePendingState,
 } from "../lib/session-board-label-query";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sourceCatalogKey } from "../lib/session-labels-model";
-import { compileLabelReadForSource } from "../lib/session-labels-query-model";
 import type { SessionLabelSourceCatalog, SessionLabelViewState } from "../lib/session-labels-types";
 import { sessionComputerOf } from "../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../types";
@@ -164,41 +163,16 @@ export function useSessionsBoardLabelColumns({
     sk,
   });
 
-  const useCommonSort = together && activeSources.length > 1;
-  const headSpecs = activeSources.map(src => {
-    const compiled = compileLabelReadForSource({
-      view: labelView,
-      facets: labelSources.facets,
-      source: src,
-      mode: "board",
-      useCommonSortOrder: useCommonSort,
-    });
-    const scoped = scopeLabelBoardFilters({
-      source: src,
-      scope,
-      matchedWorkspaceIdsByComputer,
-      baseFilters,
-      compiled,
-      extra: {
-        limit: 1,
-        label_view: "threads",
-        ...(compiled.missingGroupingAxis ? { skip_total: false } : {}),
-      },
-    });
-    return {
-      src,
-      sk: sourceCatalogKey(src.computerId, src.profileId),
-      compiled,
-      emptyRemoteMatch: scoped.emptyRemoteMatch,
-      filters: scoped.filters,
-      enabled:
-        Boolean(groupRef && facet) &&
-        src.status === "ok" &&
-        !compiled.blockedByCatalog &&
-        !compiled.impossible &&
-        !scoped.emptyRemoteMatch &&
-        scope !== null,
-    };
+  const headSpecs = buildBoardLabelHeadSpecs({
+    activeSources,
+    labelView,
+    facets: labelSources.facets,
+    useCommonSort: together && activeSources.length > 1,
+    scope,
+    matchedWorkspaceIdsByComputer,
+    baseFilters,
+    groupRef,
+    facet,
   });
   const headQueries = useQueries({
     queries: headSpecs.map(spec => ({
@@ -207,8 +181,13 @@ export function useSessionsBoardLabelColumns({
     })),
   });
 
-  const { sourceBuckets, missingAxisTotals, headStatusBySource, headFailedSources } =
-    evaluateBoardLabelHeadQueries(headSpecs, headQueries);
+  const {
+    sourceBuckets,
+    missingAxisTotals,
+    headStatusBySource,
+    headFailedSources,
+    headDeniedSources,
+  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries);
   const columns =
     groupRef && facet
       ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets, missingAxisTotals })
@@ -231,7 +210,7 @@ export function useSessionsBoardLabelColumns({
     }
     headSpecs.forEach((spec, index) => {
       const status = headStatusBySource.get(spec.sk);
-      if (status?.error) void headQueries[index]?.refetch();
+      if (spec.enabled && status?.error && !status.denied) void headQueries[index]?.refetch();
     });
   };
 
@@ -275,7 +254,12 @@ export function useSessionsBoardLabelColumns({
       return;
     }
     if (plan.kind === "remote_create") {
-      setRemoteCreate({ card, plan });
+      setRemoteCreate({
+        card,
+        rootId: card.id,
+        workspaceId: card.workspace_id ?? "",
+        plan,
+      });
       return;
     }
     const capturedEpoch = ownerEpochRef.current;
@@ -346,7 +330,14 @@ export function useSessionsBoardLabelColumns({
   const handleConfirmRemoteCreate = async () => {
     if (!ui.remoteCreate) return;
     const capturedEpoch = ownerEpochRef.current;
-    const { card, plan, createdLabelId, createdCatalogRevision } = ui.remoteCreate;
+    const { card, rootId, workspaceId, plan, createdLabelId, createdCatalogRevision } =
+      ui.remoteCreate;
+    if (card.id !== rootId || (card.workspace_id ?? "") !== workspaceId) {
+      setRemoteCreate(prev =>
+        prev ? { ...prev, error: "Target session changed. Cancel and try again." } : null
+      );
+      return;
+    }
     const sourceBucketId = resolveBoardSourceBucketId({
       card,
       cardComputer: plan.computerId,
@@ -362,16 +353,14 @@ export function useSessionsBoardLabelColumns({
     if (createdLabelId && createdCatalogRevision) {
       try {
         const reconciled = await reconcileRemoteCreateRetry({
-          workspaceId: card.workspace_id ?? "",
-          sessionId: card.id,
+          workspaceId,
+          sessionId: rootId,
           computerId: plan.computerId,
           computerName: plan.computerName,
           profileId: plan.profileId,
           groupId: plan.groupId,
           proposedName: plan.proposedName,
           createdLabelId,
-          fallbackRootRevision: card.label_revision ?? "r0",
-          fallbackCatalogRevision: createdCatalogRevision,
         });
         if (ownerEpochRef.current !== capturedEpoch) return;
         if (!reconciled.ok) {
@@ -379,11 +368,7 @@ export function useSessionsBoardLabelColumns({
           return;
         }
         await mutations.patchRoot(
-          {
-            workspaceId: card.workspace_id ?? "",
-            sessionId: card.id,
-            profile: plan.profileId,
-          },
+          { workspaceId, sessionId: rootId, profile: plan.profileId },
           {
             expected_revision: reconciled.expectedRootRevision,
             catalog_revision: reconciled.expectedCatalogRevision,
@@ -480,6 +465,7 @@ export function useSessionsBoardLabelColumns({
     columns,
     headStatusBySource,
     headFailedSources,
+    headDeniedSources,
     sourceStatus,
     retryFailedSources,
     draggingCard: ui.draggingCard,

@@ -32,6 +32,7 @@ import type { SessionsBoardColumnView } from "./use-sessions-board";
 import {
   appendMultiCursor,
   boardFilterSpecsForSource,
+  pruneMultiBoardCursors,
   resolveMultiBoardFailure,
   summarizeMultiQuerySlots,
   type MultiPageSlot,
@@ -74,6 +75,7 @@ function buildTogetherColumnView(input: {
   labelView?: SessionLabelViewState;
   labelSources?: LabelSourcesLookup;
   onLoadMore: (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => void;
+  onResetCursors: (columnId: SessionBoardColumnId, specKeys: ReadonlySet<string>) => void;
   computerBySessionId: Map<string, SessionRowComputerInfo>;
 }): SessionsBoardColumnView {
   const {
@@ -86,6 +88,7 @@ function buildTogetherColumnView(input: {
     labelView,
     labelSources,
     onLoadMore,
+    onResetCursors,
     computerBySessionId,
   } = input;
   const colSlots: ColumnSlot[] = [];
@@ -178,10 +181,13 @@ function buildTogetherColumnView(input: {
       onLoadMore(column.id, nextKey, nextCursor);
     },
     retry: () => {
-      const online = colQueries.filter((_, index) => colSlots[index]?.source.read === "ok");
-      const failed = online.filter(query => query.isError);
-      const targets = failed.length > 0 ? failed : online;
-      for (const query of targets) void query.refetch();
+      if (summary.resetSpecsOnRetry.size > 0) {
+        onResetCursors(column.id, summary.resetSpecsOnRetry);
+      }
+      for (const idx of summary.retryableSlotIndices) {
+        const slot = colSlots[idx];
+        if (slot?.source.read === "ok" && !slot.emptyRemoteMatch) void colQueries[idx]?.refetch();
+      }
     },
     total: hasCount ? count : undefined,
     count: hasCount ? count : undefined,
@@ -292,6 +298,10 @@ export function useTogetherBoardColumns(options: {
   const onLoadMore = (columnId: SessionBoardColumnId, targetKey: string, cursor: string) => {
     setCursorState(prev => appendMultiCursor(prev, resetKey, `${columnId}:${targetKey}`, cursor));
   };
+  const onResetCursors = (columnId: SessionBoardColumnId, specKeys: ReadonlySet<string>) => {
+    const keys = [...specKeys].map(sk => `${columnId}:${sk}`);
+    setCursorState(prev => pruneMultiBoardCursors(prev, resetKey, keys));
+  };
   const columns = SESSION_BOARD_COLUMNS.map(column =>
     buildTogetherColumnView({
       column,
@@ -303,6 +313,7 @@ export function useTogetherBoardColumns(options: {
       labelView,
       labelSources,
       onLoadMore,
+      onResetCursors,
       computerBySessionId,
     })
   );

@@ -104,9 +104,13 @@ export function BoardLabelColumnPane({
     totalCount,
     isLoading,
     isError,
+    canRetry,
+    deniedSources,
+    failedFirstSources,
+    failedMoreSources,
     isFetchingNextPage,
     nextTarget,
-    refetchAll,
+    retryFailed,
     fetchNextPage,
   } = useBoardLabelColumnPaneData({
     column,
@@ -211,11 +215,24 @@ export function BoardLabelColumnPane({
               Loading…
             </div>
           ) : isError && roots.length === 0 ? (
-            <div className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle">
-              <span>Couldn’t load {column.label}.</span>
-              <Button size="xs" variant="secondary" onClick={refetchAll}>
-                Retry
-              </Button>
+            <div
+              role="alert"
+              data-testid={`board-label-column-error-${column.bucketId ?? "none"}`}
+              className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle"
+            >
+              {deniedSources.length > 0 ? (
+                <span data-testid={`board-label-column-denied-${column.bucketId ?? "none"}`}>
+                  Access denied for {[...new Set(deniedSources.map(s => s.name))].join(", ")}.
+                </span>
+              ) : null}
+              {failedFirstSources.length > 0 || failedMoreSources.length > 0 ? (
+                <span>Couldn’t load {column.label}.</span>
+              ) : null}
+              {canRetry ? (
+                <Button size="xs" variant="secondary" onClick={retryFailed}>
+                  Retry
+                </Button>
+              ) : null}
             </div>
           ) : roots.length === 0 ? (
             <p className="px-2 py-6 text-center text-eyebrow text-subtle">
@@ -251,6 +268,40 @@ export function BoardLabelColumnPane({
               );
             })
           )}
+
+          {roots.length > 0 && deniedSources.length > 0 ? (
+            <div
+              role="status"
+              data-testid={`board-label-column-denied-${column.bucketId ?? "none"}`}
+              className="rounded-md border border-line bg-canvas px-2.5 py-2 text-eyebrow text-subtle"
+            >
+              Access denied for {[...new Set(deniedSources.map(s => s.name))].join(", ")}.
+            </div>
+          ) : null}
+
+          {roots.length > 0 && (failedFirstSources.length > 0 || failedMoreSources.length > 0) ? (
+            <div
+              role="alert"
+              data-testid={`board-label-column-partial-error-${column.bucketId ?? "none"}`}
+              className="flex flex-col items-start gap-1.5 rounded-md border border-line bg-canvas p-2.5 text-eyebrow text-subtle"
+            >
+              <span>
+                {failedMoreSources.length > 0 && failedFirstSources.length === 0
+                  ? `Couldn’t load more from ${[...new Set(failedMoreSources.map(s => s.name))].join(", ")}.`
+                  : `Couldn’t load ${[
+                      ...new Set([
+                        ...failedFirstSources.map(s => s.name),
+                        ...failedMoreSources.map(s => s.name),
+                      ]),
+                    ].join(", ")}.`}
+              </span>
+              {canRetry ? (
+                <Button size="xs" variant="secondary" onClick={retryFailed}>
+                  Retry
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {nextTarget !== null ? (
             <Button
