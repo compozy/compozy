@@ -40,8 +40,10 @@ import {
 } from "../lib/session-catalog-options";
 import type { LabelSourcesLookup } from "../lib/session-labels-query-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
+import type { SessionListSort } from "../lib/session-list-preferences";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
 import { mergeTogetherFlatRows } from "../lib/session-list-together";
+import { mergeTogetherLabelRows } from "../lib/session-list-together-labels";
 import type { SessionListFilters } from "../types";
 import {
   buildGatedBoardHeads,
@@ -245,8 +247,10 @@ export function useMultiComputerBoardShelf(
     : { total: collected.total, hasTotal: collected.hasTotal };
   const { entries } = collected;
   const { total, hasTotal } = scopedTotals;
-  const sort =
-    shared.sort === "created" || shared.sort === "attention" ? shared.sort : "last_activity";
+  const sort: SessionListSort =
+    shared.sort === "created" || shared.sort === "attention" || shared.sort === "name"
+      ? shared.sort
+      : "last_activity";
   const labelMerge =
     labelView?.sortGroup && labelSources
       ? mergeBoardOrderedEntries({
@@ -261,7 +265,11 @@ export function useMultiComputerBoardShelf(
           boardSort: sort,
         })
       : null;
-  const flatMerge = labelMerge ? null : mergeTogetherFlatRows(entries, sort);
+  const flatMerge = labelMerge
+    ? null
+    : labelConstrained
+      ? mergeTogetherLabelRows(entries, sort)
+      : mergeTogetherFlatRows(entries, sort);
   const allSessions = labelMerge
     ? labelMerge.sessions
     : flatMerge!.rows.map(row => row.session as SessionBoardPayload);

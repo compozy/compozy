@@ -40,6 +40,7 @@ import {
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import type { SessionListSort } from "../lib/session-list-preferences";
 import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
+import { mergeTogetherLabelRows } from "../lib/session-list-together-labels";
 import type { LabelSourcesLookup } from "../lib/session-labels-query-model";
 import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionListFilters } from "../types";
@@ -210,7 +211,9 @@ function buildTogetherColumnView(input: {
     nextKey = merged.nextTarget?.specKey ?? null;
     nextCursor = merged.nextTarget?.cursor ?? null;
   } else {
-    const { rows, next } = mergeTogetherFlatRows(entries, sort);
+    const { rows, next } = labelConstrained
+      ? mergeTogetherLabelRows(entries, sort)
+      : mergeTogetherFlatRows(entries, sort);
     sessions = rows.map(row => row.session as SessionBoardPayload);
     nextKey = next?.sourceKey ?? next?.computerId ?? null;
     nextCursor = next?.nextCursor ?? null;

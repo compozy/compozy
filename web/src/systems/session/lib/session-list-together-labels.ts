@@ -12,11 +12,15 @@ import {
 } from "./session-labels-query-model";
 import { normalizeSessionListFilters } from "./session-list-query";
 import {
+  compareSessionThreadSortKeys,
+  sessionThreadSortKey,
   togetherPageTarget,
   type NextTogetherComputer,
+  type SessionThreadSortKey,
   type TogetherFlatPageEntry,
   type TogetherMergedRow,
 } from "./session-list-together";
+import type { SessionListSort } from "./session-list-preferences";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 
 /** Re-exports the single shared catalog page label contract check for wire and cached reads. */
@@ -258,6 +262,77 @@ export function mergeTogetherLabelThreads(
     units: emittedUnits,
     next,
   };
+}
+
+/**
+ * Merges individual label-page rows (`label_view: "rows"`, e.g. Kanban Status columns,
+ * Status label swimlanes, and Archive/Later shelves) across sources using the exact Go
+ * `session_label_page.go` non-label row ordering (key, direction, and descending row ID tie-break),
+ * without grouping child sessions under their root.
+ */
+export function mergeTogetherLabelRows(
+  entries: readonly TogetherFlatPageEntry[],
+  sort: SessionListSort
+): { rows: TogetherMergedRow[]; next: NextTogetherComputer | null } {
+  const keyed: Array<{ row: TogetherMergedRow; key: SessionThreadSortKey }> = [];
+  let next: NextTogetherComputer | null = null;
+  let tailKey: SessionThreadSortKey | null = null;
+
+  for (const entry of entries) {
+    const computerId = normalizeComputerId(entry.source.key);
+    const target = togetherPageTarget(entry);
+    const trackTail = entries.length > 1 && target !== null;
+    let tail: SessionThreadSortKey | null = null;
+    const offline = entry.source.read === "offline";
+
+    for (const session of entry.sessions) {
+      const profileId =
+        entry.profileId ?? (session.profile_id || session.profile_name || "default");
+      const row: TogetherMergedRow = {
+        session,
+        computerId: entry.source.key,
+        computerName: entry.source.name,
+        offline,
+      };
+      const key = sessionThreadSortKey(
+        {
+          owner: session,
+          ownerId: session.id,
+          computerId,
+          profileId,
+        },
+        sort
+      );
+      keyed.push({ row, key });
+      if (trackTail && (!tail || compareSessionThreadSortKeys(key, tail) > 0)) {
+        tail = key;
+      }
+    }
+
+    if (
+      target &&
+      (!next || (tailKey && (!tail || compareSessionThreadSortKeys(tail, tailKey) < 0)))
+    ) {
+      next = target;
+      tailKey = tail;
+    }
+  }
+
+  keyed.sort((left, right) => compareSessionThreadSortKeys(left.key, right.key));
+
+  let end = keyed.length;
+  if (tailKey) {
+    let start = 0;
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      if (compareSessionThreadSortKeys(keyed[mid]!.key, tailKey) > 0) end = mid;
+      else start = mid + 1;
+    }
+  }
+
+  const visible: TogetherMergedRow[] = [];
+  for (let i = 0; i < end; i++) visible.push(keyed[i]!.row);
+  return { rows: visible, next };
 }
 
 export interface TogetherLabelBucketSummary {
