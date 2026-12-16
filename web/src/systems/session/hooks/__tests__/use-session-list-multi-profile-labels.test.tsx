@@ -1479,4 +1479,438 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
       dateSpy.mockRestore();
     }
   });
+
+  it("Should retain unavailableSpecKeys across fold with zero reads, reset on signature change, keep never-opened sections lazy, and recover 403 denials only via genuine same-revision network head success", async () => {
+    const profA: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-a",
+      profileName: "Prof A",
+      revision: "r-a1",
+      status: "ok",
+      groups: [{ id: "g-a", name: "Priority", name_key: "priority", mode: "single", position: 0 }],
+      labels: [
+        {
+          id: "la-hi",
+          group_id: "g-a",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const profB: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-b",
+      profileName: "Prof B",
+      revision: "r-b1",
+      status: "ok",
+      groups: [{ id: "g-b", name: "Priority", name_key: "priority", mode: "single", position: 0 }],
+      labels: [
+        {
+          id: "lb-hi",
+          group_id: "g-b",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const profB2: SessionLabelSourceCatalog = {
+      ...profB,
+      revision: "r-b2",
+    };
+
+    const skA = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-a");
+    const skB = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const bPage1Payload = makePage(
+      [makeSession("b-1", "B Root 1", { updated_at: "2026-12-15T11:00:00Z" })],
+      {
+        label_catalog_revision: "r-b1",
+        page: {
+          has_more: true,
+          next_cursor: "cur-b2",
+          limit: 1,
+          total: 3,
+          working: 0,
+          needs_you: 0,
+        },
+      }
+    );
+    const bPage1Json = JSON.stringify(bPage1Payload);
+
+    let totalRequests = 0;
+    let bPage2Calls = 0;
+    let bPage1Mode: "ok" | "deny403" | "fail503" = "ok";
+    let bPage2Mode: "deny403" | "fail503" | "ok" = "deny403";
+    let deferBHead = false;
+    let releaseBHead: (() => void) | null = null;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      totalRequests += 1;
+      const req = filters ?? {};
+      if (req.profile === "prof-a") {
+        return makePage([makeSession("a-1", "A Root 1", { updated_at: "2026-12-15T12:00:00Z" })], {
+          label_catalog_revision: "r-a1",
+          page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.profile === "prof-b") {
+        if (req.cursor === "cur-b2") {
+          bPage2Calls += 1;
+          if (bPage2Mode === "deny403") {
+            throw new SessionApiError("Forbidden", 403, undefined, {
+              code: "session_label_forbidden",
+            });
+          }
+          if (bPage2Mode === "fail503") {
+            throw new Error("503 page 2 failure");
+          }
+          return makePage(
+            [makeSession("b-2", "B Root 2", { updated_at: "2026-12-15T10:00:00Z" })],
+            {
+              label_catalog_revision: "r-b1",
+              page: { has_more: false, limit: 1, total: 3, working: 0, needs_you: 0 },
+            }
+          );
+        }
+        if (deferBHead) {
+          await new Promise<void>(resolve => {
+            releaseBHead = resolve;
+          });
+        }
+        if (bPage1Mode === "deny403") {
+          throw new SessionApiError("Still forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
+        if (bPage1Mode === "fail503") {
+          throw new Error("503 temporary outage");
+        }
+        return JSON.parse(bPage1Json);
+      }
+      return makePage([]);
+    });
+
+    // 1. Lazy never-opened section issues zero reads and reports empty unavailableSpecKeys.
+    const lazyHook = renderHook(
+      () =>
+        useMultiProfileLabelCatalog({
+          scope: { kind: "all" },
+          computerId: LOCAL_COMPUTER_ID,
+          baseFilters: { pinned: "exclude" },
+          sort: "last_activity",
+          shelf: "active",
+          labelView,
+          labelSources: makeSources([profA, profB]),
+          enabled: false,
+          skipTotal: false,
+        }),
+      { wrapper }
+    );
+    expect(totalRequests).toBe(0);
+    expect(lazyHook.result.current.unavailableSpecKeys.size).toBe(0);
+    expect(lazyHook.result.current.partialTotal).toBe(false);
+    lazyHook.unmount();
+
+    // 2. Open section -> prof-a (2) + prof-b (3, hasMore) healthy -> page-2 403 on prof-b.
+    const { result, rerender, unmount } = renderHook(
+      ({ enabled, sources }: { enabled: boolean; sources: SessionLabelSourceCatalog[] }) =>
+        useMultiProfileLabelCatalog({
+          scope: { kind: "all" },
+          computerId: LOCAL_COMPUTER_ID,
+          baseFilters: { pinned: "exclude" },
+          sort: "last_activity",
+          shelf: "active",
+          labelView,
+          labelSources: makeSources(sources),
+          enabled,
+          skipTotal: false,
+        }),
+      { initialProps: { enabled: true, sources: [profA, profB] }, wrapper }
+    );
+
+    await waitFor(() => expect(result.current.sessions.map(s => s.id)).toEqual(["a-1", "b-1"]));
+    expect(result.current.healthyTotal).toBe(5);
+    expect(result.current.hasMore).toBe(true);
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]));
+    expect(bPage2Calls).toBe(1);
+    expect(result.current.failed).toBe(false);
+    expect(result.current.failedProfiles).toHaveLength(0);
+    expect(result.current.sessions.map(s => s.id)).toEqual(["a-1"]);
+    expect(result.current.healthyTotal).toBe(2);
+    expect(result.current.unavailableSpecKeys.has(skB)).toBe(true);
+    expect(result.current.unavailableSpecKeys.has(skA)).toBe(false);
+
+    // Failed cursor is unmounted immediately (0 observers) and Retry skips denied profiles.
+    const curB2Query = client
+      .getQueryCache()
+      .findAll({ predicate: q => JSON.stringify(q.queryKey).includes("cursor:cur-b2") })[0];
+    expect(curB2Query?.getObserversCount()).toBe(0);
+    const reqsBeforeDeniedRetry = totalRequests;
+    act(() => result.current.retry());
+    expect(totalRequests).toBe(reqsBeforeDeniedRetry);
+
+    // 3. Folding on the same signature retains unavailableSpecKeys & partialTotal with ZERO new reads!
+    const reqsBeforeFold = totalRequests;
+    rerender({ enabled: false, sources: [profA, profB] });
+    expect(totalRequests).toBe(reqsBeforeFold);
+    expect(result.current.unavailableSpecKeys.has(skB)).toBe(true);
+    expect(result.current.partialTotal).toBe(true);
+    expect(result.current.sessions).toEqual([]);
+    expect(result.current.healthyTotal).toBeUndefined();
+
+    // 4. Manual setQueryData (while folded and after reopen) MUST NEVER clear the 403 gate.
+    const profBHeadQuery = client
+      .getQueryCache()
+      .getAll()
+      .find(
+        q =>
+          JSON.stringify(q.queryKey).includes('"profile":"prof-b"') &&
+          !JSON.stringify(q.queryKey).includes("cursor:cur-b2")
+      );
+    expect(profBHeadQuery).toBeDefined();
+    act(() => {
+      client.setQueryData(profBHeadQuery!.queryKey, JSON.parse(bPage1Json));
+    });
+    expect(result.current.unavailableSpecKeys.has(skB)).toBe(true);
+
+    rerender({ enabled: true, sources: [profA, profB] });
+    expect(result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+    expect(result.current.sessions.map(s => s.id)).toEqual(["a-1"]);
+    expect(result.current.healthyTotal).toBe(2);
+    expect(bPage2Calls).toBe(1);
+
+    act(() => {
+      client.setQueryData(profBHeadQuery!.queryKey, JSON.parse(bPage1Json));
+    });
+    expect(result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+    expect(result.current.sessions.map(s => s.id)).toEqual(["a-1"]);
+
+    // 5. Pending network head refetch + repeated 403 & 503 failures stay denied with NO Retry and 0 page-2 calls.
+    deferBHead = true;
+    bPage1Mode = "deny403";
+    let pendingInvalidate: Promise<void> | undefined;
+    act(() => {
+      pendingInvalidate = client.invalidateQueries({ queryKey: profBHeadQuery!.queryKey });
+    });
+    await waitFor(() => expect(releaseBHead).not.toBeNull());
+    expect(result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+    expect(result.current.sessions.map(s => s.id)).toEqual(["a-1"]);
+    await act(async () => {
+      releaseBHead?.();
+      await pendingInvalidate;
+    });
+    expect(result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+    expect(result.current.failed).toBe(false);
+    expect(bPage2Calls).toBe(1);
+
+    deferBHead = false;
+    bPage1Mode = "fail503";
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: profBHeadQuery!.queryKey });
+    });
+    expect(result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
+    expect(result.current.failed).toBe(false);
+    expect(bPage2Calls).toBe(1);
+
+    // 6. Same-revision reauthorization + genuine network head refetch with byte-identical payload
+    // restores ONLY page 1 (0 automatic page-2 replay) and re-enables continuation!
+    bPage1Mode = "ok";
+    bPage2Mode = "ok";
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: profBHeadQuery!.queryKey });
+    });
+    await waitFor(() => expect(result.current.sessions.map(s => s.id)).toEqual(["a-1", "b-1"]));
+    expect(result.current.deniedProfiles).toHaveLength(0);
+    expect(result.current.unavailableSpecKeys.size).toBe(0);
+    expect(result.current.healthyTotal).toBe(5);
+    expect(result.current.hasMore).toBe(true);
+    expect(bPage2Calls).toBe(1);
+
+    // Continuation works again on demand and loads b-2.
+    act(() => result.current.loadMore());
+    await waitFor(() =>
+      expect(result.current.sessions.map(s => s.id)).toEqual(["a-1", "b-1", "b-2"])
+    );
+    expect(bPage2Calls).toBe(2);
+    unmount();
+
+    // 7. Page-2 503 retains unavailableSpecKeys on fold (zero reads) and clears on signature change while folded.
+    const client2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper2 = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client2}>{children}</QueryClientProvider>
+    );
+    bPage1Mode = "ok";
+    bPage2Mode = "fail503";
+    const { result: sigResult, rerender: rerenderSig } = renderHook(
+      ({ enabled, sources }: { enabled: boolean; sources: SessionLabelSourceCatalog[] }) =>
+        useMultiProfileLabelCatalog({
+          scope: { kind: "all" },
+          computerId: LOCAL_COMPUTER_ID,
+          baseFilters: { pinned: "exclude" },
+          sort: "last_activity",
+          shelf: "active",
+          labelView,
+          labelSources: makeSources(sources),
+          enabled,
+          skipTotal: false,
+        }),
+      { initialProps: { enabled: true, sources: [profA, profB] }, wrapper: wrapper2 }
+    );
+    await waitFor(() => expect(sigResult.current.hasMore).toBe(true));
+    act(() => sigResult.current.loadMore());
+    await waitFor(() => expect(sigResult.current.unavailableSpecKeys.has(skB)).toBe(true));
+    expect(sigResult.current.failed).toBe(true);
+
+    const reqsBeforeSigFold = totalRequests;
+    rerenderSig({ enabled: false, sources: [profA, profB] });
+    expect(sigResult.current.unavailableSpecKeys.has(skB)).toBe(true);
+    expect(sigResult.current.partialTotal).toBe(true);
+    expect(totalRequests).toBe(reqsBeforeSigFold);
+
+    rerenderSig({ enabled: false, sources: [profA, profB2] });
+    expect(sigResult.current.unavailableSpecKeys.size).toBe(0);
+    expect(sigResult.current.partialTotal).toBe(false);
+    expect(totalRequests).toBe(reqsBeforeSigFold);
+
+    // 8. Page-1 403 -> fold retains unavailableSpecKeys -> invalidate while folded does 0 reads -> reopen recovers on same revision.
+    const client3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper3 = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client3}>{children}</QueryClientProvider>
+    );
+    bPage1Mode = "deny403";
+    bPage2Mode = "ok";
+    const { result: p1Result, rerender: rerenderP1 } = renderHook(
+      ({ enabled }: { enabled: boolean }) =>
+        useMultiProfileLabelCatalog({
+          scope: { kind: "all" },
+          computerId: LOCAL_COMPUTER_ID,
+          baseFilters: { pinned: "exclude" },
+          sort: "last_activity",
+          shelf: "active",
+          labelView,
+          labelSources: makeSources([profA, profB]),
+          enabled,
+          skipTotal: false,
+        }),
+      { initialProps: { enabled: true }, wrapper: wrapper3 }
+    );
+    await waitFor(() => expect(p1Result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]));
+    expect(p1Result.current.unavailableSpecKeys.has(skB)).toBe(true);
+
+    const reqsBeforeP1Fold = totalRequests;
+    rerenderP1({ enabled: false });
+    expect(p1Result.current.unavailableSpecKeys.has(skB)).toBe(true);
+    expect(totalRequests).toBe(reqsBeforeP1Fold);
+
+    // Reauthorize while folded + invalidate: still 0 reads while folded, unavailableSpecKeys preserved.
+    bPage1Mode = "ok";
+    await act(async () => {
+      await client3.invalidateQueries();
+    });
+    expect(totalRequests).toBe(reqsBeforeP1Fold);
+    expect(p1Result.current.unavailableSpecKeys.has(skB)).toBe(true);
+
+    // Reopen triggers stale head refetch and recovers page 1 cleanly on the same revision!
+    rerenderP1({ enabled: true });
+    await waitFor(() => expect(p1Result.current.sessions.map(s => s.id)).toEqual(["a-1", "b-1"]));
+    expect(p1Result.current.deniedProfiles).toHaveLength(0);
+    expect(p1Result.current.unavailableSpecKeys.size).toBe(0);
+    expect(p1Result.current.healthyTotal).toBe(5);
+  });
+
+  it("Should preserve unavailableSpecKeys and partialTotal when disabled (folded) without fetching, and clear on signature change", async () => {
+    const profA: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-a",
+      profileName: "Profile A",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const profB: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-b",
+      profileName: "Profile B",
+      revision: "c2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    let fetchCount = 0;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      fetchCount += 1;
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      if (req.profile === "prof-a") {
+        return makePage([makeSession("a-1", "A Root 1")], {
+          page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
+    });
+
+    const profBKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const wrapper = createWrapper();
+    const { result, rerender } = renderHook(
+      ({ enabled, sort }: { enabled: boolean; sort: "last_activity" | "created" }) =>
+        useMultiProfileLabelCatalog({
+          scope: { kind: "all" },
+          computerId: LOCAL_COMPUTER_ID,
+          baseFilters: { pinned: "exclude" },
+          sort,
+          shelf: "active",
+          labelView,
+          labelSources: makeSources([profA, profB]),
+          enabled,
+          skipTotal: false,
+        }),
+      {
+        initialProps: { enabled: true, sort: "last_activity" as "last_activity" | "created" },
+        wrapper,
+      }
+    );
+
+    await waitFor(() => expect(result.current.unavailableSpecKeys.has(profBKey)).toBe(true));
+    expect(result.current.partialTotal).toBe(true);
+
+    // Collapsing (`enabled: false`) preserves unavailableSpecKeys & partialTotal with zero fetches.
+    const callsBeforeFold = fetchCount;
+    rerender({ enabled: false, sort: "last_activity" });
+    expect(result.current.unavailableSpecKeys.has(profBKey)).toBe(true);
+    expect(result.current.partialTotal).toBe(true);
+    expect(result.current.sessions).toEqual([]);
+    expect(fetchCount).toBe(callsBeforeFold);
+
+    // Signature change while folded clears stale unavailability with zero fetches.
+    rerender({ enabled: false, sort: "created" });
+    expect(result.current.unavailableSpecKeys.size).toBe(0);
+    expect(result.current.partialTotal).toBe(false);
+    expect(fetchCount).toBe(callsBeforeFold);
+  });
 });

@@ -211,7 +211,7 @@ export function useMultiProfileLabelCatalog({
       continue;
     }
     const firstTotal = entry.pages[0]?.page.total;
-    if (typeof firstTotal === "number") {
+    if (typeof firstTotal === "number" && Number.isSafeInteger(firstTotal) && firstTotal >= 0) {
       totalSum += firstTotal;
       healthyTotalCount += 1;
     } else {
@@ -261,10 +261,10 @@ export function useMultiProfileLabelCatalog({
     sessions: enabled ? visibleSessions : [],
     total: enabled && allHaveTotal ? totalSum : undefined,
     healthyTotal,
-    partialTotal: enabled && unavailableSpecKeys.size > 0,
+    partialTotal: unavailableSpecKeys.size > 0,
     failedProfiles: enabled ? failedProfiles : [],
     deniedProfiles: enabled ? deniedProfiles : [],
-    unavailableSpecKeys: enabled ? unavailableSpecKeys : new Set<string>(),
+    unavailableSpecKeys,
     working: undefined,
     needsYou: undefined,
     facets: undefined,

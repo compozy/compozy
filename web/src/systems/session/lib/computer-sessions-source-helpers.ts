@@ -21,7 +21,6 @@ import {
 } from "@/systems/profiles";
 import { workspacesListOptions, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
-import { sessionKeys } from "./query-keys";
 import { sessionFacetsOptions } from "./session-catalog-options";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import { computerReadFilters } from "./session-list-filter";
@@ -30,6 +29,10 @@ import {
   matchRemoteWorkspaceIds,
 } from "./session-list-computer-filter";
 import { hasCachedRowsForComputer } from "./session-offline-catalog";
+export {
+  evictDeniedProfileSessionRows,
+  guardDeniedProfileSessionRows,
+} from "./session-denied-list-row-cache";
 import type { SessionListFilters } from "../types";
 import type {
   ComputerSessionsSource,
@@ -354,36 +357,6 @@ export function enabledComputerViews(registry: ReturnType<typeof useComputers>):
   if (!registry.canRead) return [];
   const ids = new Set(registry.enabledComputers.map(computer => computer.id));
   return registry.computerViews.filter(computer => ids.has(computer.id));
-}
-
-/**
- * Evicts cached non-facet session row/page queries belonging to profiles denied by the API (403),
- * leaving healthy sibling profiles and the settled 403 facet query untouched.
- */
-export function evictDeniedProfileSessionRows(
-  queryClient: QueryClient,
-  deniedRowTargets: string
-): void {
-  for (const line of deniedRowTargets.split("\n")) {
-    const [cid, profileId] = line.split("\u0000");
-    if (!cid) continue;
-    const prefix = sessionKeys.forComputer(cid).all;
-    queryClient.removeQueries({
-      queryKey: prefix,
-      predicate: query => {
-        const key = query.queryKey;
-        if (key.includes("facets") || key.includes("labels")) return false;
-        if (!profileId) return true;
-        return key.some(
-          part =>
-            part !== null &&
-            typeof part === "object" &&
-            (Reflect.get(part, "profile") === profileId ||
-              Reflect.get(part, "all_profiles") === true)
-        );
-      },
-    });
-  }
 }
 
 export function sourceWorkspaces(

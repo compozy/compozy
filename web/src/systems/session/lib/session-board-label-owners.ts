@@ -5,13 +5,16 @@ import {
   type ComputerId,
 } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
+import { USER_SCOPE_SELECTOR, type DataScope } from "@/systems/workspace";
 
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { useSessionRootLabelsMutation } from "../hooks/use-session-label-catalog";
-import type {
-  BoardLabelDropPlan,
-  SessionBoardLabelColumnIdentity,
+import {
+  planBoardLabelDrop,
+  type BoardLabelDropPlan,
+  type SessionBoardLabelColumnIdentity,
 } from "./session-board-label-columns";
+import { sessionComputerOf } from "./session-row-ref";
 import {
   reconcileRemoteCreateRetry,
   resolveBoardSourceBucketId,
@@ -171,19 +174,70 @@ export function resolveBoardLabelFacet(options: {
 }
 
 /**
- * Verifies live authorization and online availability for the owner targeted by a Kanban
- * `Create and move` confirmation dialog (initial confirmation, retry, and async transitions).
+ * True while the target card's workspace remains inside the active Kanban scope (including
+ * remote project `matchedWorkspaceIdsByComputer` so `emptyRemoteMatch` / project switches
+ * invalidate pending or in-flight `Create and move` transitions immediately).
+ */
+export function isRemoteCreateWorkspaceInScope(options: {
+  computerId: ComputerId;
+  workspaceId: string;
+  scope: DataScope | null;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+}): boolean {
+  const { computerId, workspaceId, scope, matchedWorkspaceIdsByComputer } = options;
+  if (!scope) return false;
+  if (scope.kind === "all") return true;
+  const targetWorkspace = workspaceId.trim();
+  if (scope.kind === "user") {
+    return targetWorkspace === "" || targetWorkspace === USER_SCOPE_SELECTOR;
+  }
+  if (!targetWorkspace) return false;
+  const normalized = normalizeComputerId(computerId);
+  if (isRemoteComputerId(normalized)) {
+    const matched = matchedWorkspaceIdsByComputer?.get(normalized);
+    if (matched !== undefined) return matched.includes(targetWorkspace);
+    if (matchedWorkspaceIdsByComputer !== undefined) return false;
+  }
+  return targetWorkspace === scope.workspaceId;
+}
+
+/**
+ * Verifies live authorization, workspace scope membership, and online availability for the owner
+ * targeted by a Kanban `Create and move` confirmation dialog (initial, retry, and async steps).
  */
 export function isRemoteCreateOwnerAccessible(options: {
   plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
+  workspaceId: string;
+  scope: DataScope | null;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
   labelSources: SessionLabelSourcesModel;
   activeSources: readonly SessionLabelSourceCatalog[];
   headStatusBySource: ReadonlyMap<string, HeadBucketStatus>;
   offline: boolean;
   canOperate: boolean;
 }): boolean {
-  const { plan, labelSources, activeSources, headStatusBySource, offline, canOperate } = options;
+  const {
+    plan,
+    workspaceId,
+    scope,
+    matchedWorkspaceIdsByComputer,
+    labelSources,
+    activeSources,
+    headStatusBySource,
+    offline,
+    canOperate,
+  } = options;
   if (offline || !canOperate) return false;
+  if (
+    !isRemoteCreateWorkspaceInScope({
+      computerId: plan.computerId,
+      workspaceId,
+      scope,
+      matchedWorkspaceIdsByComputer,
+    })
+  ) {
+    return false;
+  }
   const ownerSk = sourceCatalogKey(plan.computerId, plan.profileId);
   const catalog = labelSources.bySourceKey.get(ownerSk);
   if (!catalog || catalog.status !== "ok" || catalog.canManage === false) return false;
@@ -205,7 +259,10 @@ export async function runRemoteCreateConfirmation(options: {
   columns: readonly SessionBoardLabelColumnIdentity[];
   mutations: ReturnType<typeof useSessionRootLabelsMutation>;
   isStillCurrent: () => boolean;
-  isOwnerStillAccessible: (plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>) => boolean;
+  isOwnerStillAccessible: (
+    plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>,
+    workspaceId: string
+  ) => boolean;
   refetchComputer: (computerId: ComputerId, includeCatalogs?: boolean) => Promise<void>;
   updateUi: (patch: Partial<BoardOwnerUiState>) => void;
   setRemoteCreate: (
@@ -239,8 +296,9 @@ export async function runRemoteCreateConfirmation(options: {
   } = options;
   const { card, rootId, workspaceId, plan, createdLabelId, createdCatalogRevision } =
     activeRemoteCreate;
-  if (!isOwnerStillAccessible(plan)) {
-    setRemoteCreate(null);
+  const canContinue = () => isStillCurrent() && isOwnerStillAccessible(plan, workspaceId);
+  if (!canContinue()) {
+    if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
     return;
   }
   if (card.id !== rootId || (card.workspace_id ?? "") !== workspaceId) {
@@ -272,12 +330,16 @@ export async function runRemoteCreateConfirmation(options: {
         proposedName: plan.proposedName,
         createdLabelId,
       });
-      if (!isStillCurrent() || !isOwnerStillAccessible(plan)) {
-        if (isStillCurrent()) setRemoteCreate(null);
+      if (!canContinue()) {
+        if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
         return;
       }
       if (!reconciled.ok) {
         setRemoteCreate(prev => (prev ? { ...prev, error: reconciled.error } : null));
+        return;
+      }
+      if (!canContinue()) {
+        if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
         return;
       }
       await mutations.patchRoot(
@@ -289,16 +351,16 @@ export async function runRemoteCreateConfirmation(options: {
         },
         plan.computerId
       );
-      if (!isStillCurrent() || !isOwnerStillAccessible(plan)) return;
+      if (!canContinue()) return;
       await refetchComputer(plan.computerId, true);
-      if (!isStillCurrent() || !isOwnerStillAccessible(plan)) return;
+      if (!canContinue()) return;
       completeMoveSuccess(
         `Moved to ${plan.proposedName} on ${plan.computerName}.`,
         { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
         true
       );
     } catch (err) {
-      if (!isStillCurrent() || !isOwnerStillAccessible(plan)) return;
+      if (!canContinue()) return;
       const msg = err instanceof Error ? err.message : "Assignment failed. Try again.";
       setRemoteCreate(prev => (prev ? { ...prev, error: msg } : null));
     } finally {
@@ -307,45 +369,96 @@ export async function runRemoteCreateConfirmation(options: {
     return;
   }
 
-  const result = await mutations.createAndApply({
-    scope: { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile: plan.profileId },
-    computerId: plan.computerId,
-    expectedCatalogRevision: plan.catalogRevision,
-    expectedRootRevision: card.label_revision ?? "r0",
-    name: plan.proposedName,
-    color: plan.proposedColor,
-    groupId: plan.groupId,
-  });
-  if (!isStillCurrent() || !isOwnerStillAccessible(plan)) {
-    if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
-    return;
-  }
-  if (!result.createError && !result.applyError) {
-    await refetchComputer(plan.computerId, true);
-  }
-  if (!isStillCurrent() || !isOwnerStillAccessible(plan)) return;
-  updateUi({ pendingCardId: null });
+  try {
+    const result = await mutations.createAndApply({
+      scope: { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile: plan.profileId },
+      computerId: plan.computerId,
+      expectedCatalogRevision: plan.catalogRevision,
+      expectedRootRevision: card.label_revision ?? "r0",
+      name: plan.proposedName,
+      color: plan.proposedColor,
+      groupId: plan.groupId,
+      shouldContinue: canContinue,
+    });
+    if (result.aborted || !canContinue()) {
+      if (isStillCurrent()) updateUi({ pendingCardId: null, remoteCreate: null });
+      return;
+    }
+    if (!result.createError && !result.applyError) {
+      await refetchComputer(plan.computerId, true);
+    }
+    if (!canContinue()) return;
 
-  if (result.createError) {
-    setRemoteCreate(prev => (prev ? { ...prev, error: result.createError!.message } : null));
-    return;
-  }
-  if (result.applyError && result.createdLabel && result.newCatalogRevision) {
-    setRemoteCreate(prev =>
-      prev
-        ? {
-            ...prev,
-            createdLabelId: result.createdLabel!.id,
-            createdCatalogRevision: result.newCatalogRevision!,
-            error: `${result.createdLabel!.name} was created on ${plan.computerName}, but assigning it failed: ${result.applyError!.message}`,
-          }
-        : null
+    if (result.createError) {
+      setRemoteCreate(prev => (prev ? { ...prev, error: result.createError!.message } : null));
+      return;
+    }
+    if (result.applyError && result.createdLabel && result.newCatalogRevision) {
+      setRemoteCreate(prev =>
+        prev
+          ? {
+              ...prev,
+              createdLabelId: result.createdLabel!.id,
+              createdCatalogRevision: result.newCatalogRevision!,
+              error: `${result.createdLabel!.name} was created on ${plan.computerName}, but assigning it failed: ${result.applyError!.message}`,
+            }
+          : null
+      );
+      return;
+    }
+    completeMoveSuccess(
+      `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
+      { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
+      true
     );
-    return;
+  } finally {
+    if (isStillCurrent()) updateUi({ pendingCardId: null });
   }
-  completeMoveSuccess(
-    `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
-    { cardId: card.id, cardComputer: plan.computerId, targetBucketId, sourceBucketId },
-    true
+}
+
+/** Plans a Kanban label-column drop for one card using its live resolved owner catalog. */
+export function planBoardLabelDropForCard(options: {
+  card: SessionPayload;
+  column: SessionBoardLabelColumnIdentity;
+  normalizedComputer: ComputerId;
+  bandComputerId?: ComputerId;
+  facet: SharedLabelFacet | undefined;
+  activeSources: readonly SessionLabelSourceCatalog[];
+  labelSources: SessionLabelSourcesModel;
+  offline: boolean;
+  canOperate: boolean;
+}): BoardLabelDropPlan {
+  const {
+    card,
+    column,
+    normalizedComputer,
+    bandComputerId,
+    facet,
+    activeSources,
+    labelSources,
+    offline,
+    canOperate,
+  } = options;
+  if (!facet) return { kind: "noop" };
+  const cardComputer = sessionComputerOf(card, normalizedComputer);
+  const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
+  if (!cardProfile) {
+    return { kind: "refuse", reason: "Session profile owner is unavailable." };
+  }
+  const cardSk = sourceCatalogKey(cardComputer, cardProfile);
+  const cardCatalog = labelSources.bySourceKey.get(cardSk);
+  const inScope = activeSources.some(
+    src => sourceCatalogKey(src.computerId, src.profileId) === cardSk
   );
+  return planBoardLabelDrop({
+    card,
+    cardComputerId: cardComputer,
+    cardProfileId: cardProfile,
+    sourceCatalog: inScope ? cardCatalog : undefined,
+    destinationGroupFacet: facet,
+    targetColumn: column,
+    targetBandComputerId: bandComputerId,
+    offline: offline || cardCatalog?.status === "offline",
+    canOperate: canOperate && cardCatalog?.canManage !== false,
+  });
 }

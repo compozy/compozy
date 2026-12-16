@@ -17,6 +17,13 @@ import {
   filterMatchesNothing,
   listComputerCounts,
 } from "../../components/session-list/session-list-computer-counts";
+import { evictDeniedProfileSessionRows } from "../../lib/computer-sessions-source-helpers";
+import { sessionKeys } from "../../lib/query-keys";
+import {
+  sessionBoardPageOptions,
+  sessionCatalogPageQueryOptions,
+  sessionFacetsOptions,
+} from "../../lib/session-catalog-options";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type {
   SessionLabelSourceCatalog,
@@ -777,6 +784,213 @@ describe("useMultiComputerLabelFacets (UT-008)", () => {
     });
     expect(revokedRetry).not.toHaveBeenCalled();
     expect(fetchedPaths.some(p => p.includes("cmp_off") || p.includes("cmp_revoked"))).toBe(false);
+
+    qc.clear();
+  });
+
+  it("Should scope denied-profile cache cleanup strictly to List row queries, guard late writes while denied, survive unrelated caches, and distinguish 503", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const keys = sessionKeys.forComputer("cmp_studio");
+
+    // Seed List row queries for denied work, all_profiles, and healthy default.
+    const workInfiniteKey = keys.catalogPage({ workspace_id: "ws-1", profile: "work" });
+    const workFirstPageKey = sessionCatalogPageQueryOptions(
+      { workspace_id: "ws-1", profile: "work" },
+      undefined,
+      "cmp_studio"
+    ).queryKey;
+    const workCursorKey = sessionCatalogPageQueryOptions(
+      { workspace_id: "ws-1", profile: "work" },
+      "cur-2",
+      "cmp_studio"
+    ).queryKey;
+    const workPlainListKey = keys.list({ workspace_id: "ws-1", profile: "work" });
+    const allProfilesPageKey = sessionCatalogPageQueryOptions(
+      { workspace_id: "ws-1", all_profiles: true },
+      undefined,
+      "cmp_studio"
+    ).queryKey;
+    const defaultPageKey = sessionCatalogPageQueryOptions(
+      { workspace_id: "ws-1", profile: "default" },
+      undefined,
+      "cmp_studio"
+    ).queryKey;
+
+    // Seed genuine production Kanban queries (both `"board"` and `"page"` with `board_column` / `label_view: "rows"`)
+    // plus unrelated non-List-row queries for the SAME computer and profile: ALL MUST SURVIVE List-specific 403!
+    const launchPreviewKey = keys.launchPreview({ profile: "work" });
+    const detailKey = keys.detail("ws-1", "sess-work-1");
+    const byIdKey = keys.byId("sess-work-1", "work");
+    const labelCatalogKey = keys.labelCatalog("work", false);
+    const foldersKey = keys.folders("ws-1", "work");
+    const boardInfiniteKey = sessionBoardPageOptions(
+      { workspace_id: "ws-1", profile: "work", board_column: ["needs_you"] },
+      "cmp_studio"
+    ).queryKey;
+    const kanbanStatusPageKey = sessionCatalogPageQueryOptions(
+      {
+        workspace_id: "ws-1",
+        profile: "work",
+        board_column: ["needs_you"],
+        label_view: "rows",
+        limit: 50,
+      },
+      undefined,
+      "cmp_studio"
+    ).queryKey;
+    const kanbanStatusLaneHeadKey = sessionCatalogPageQueryOptions(
+      {
+        workspace_id: "ws-1",
+        profile: "work",
+        label_group_by: "wg-prio",
+        label_view: "rows",
+        limit: 1,
+      },
+      undefined,
+      "cmp_studio"
+    ).queryKey;
+    const workFacetsKey = sessionFacetsOptions({ profile: "work" }, "cmp_studio").queryKey;
+
+    const seedAll = () => {
+      qc.setQueryData<unknown>(workInfiniteKey, {
+        pages: [{ sessions: [{ id: "w-inf" }] }],
+        pageParams: [undefined],
+      });
+      qc.setQueryData<unknown>(workFirstPageKey, { sessions: [{ id: "w-1" }] });
+      qc.setQueryData<unknown>(workCursorKey, { sessions: [{ id: "w-2" }] });
+      qc.setQueryData<unknown>(workPlainListKey, [{ id: "w-list" }]);
+      qc.setQueryData<unknown>(allProfilesPageKey, { sessions: [{ id: "mixed" }] });
+      qc.setQueryData<unknown>(defaultPageKey, { sessions: [{ id: "d-1" }] });
+      qc.setQueryData<unknown>(launchPreviewKey, { sessions: [{ id: "launch-1" }] });
+      qc.setQueryData<unknown>(detailKey, { id: "sess-work-1" });
+      qc.setQueryData<unknown>(byIdKey, { id: "sess-work-1" });
+      qc.setQueryData<unknown>(labelCatalogKey, { revision: "c1", groups: [], labels: [] });
+      qc.setQueryData<unknown>(foldersKey, [{ id: "f-1" }]);
+      qc.setQueryData<unknown>(boardInfiniteKey, {
+        pages: [{ sessions: [{ id: "b-1" }] }],
+        pageParams: [undefined],
+      });
+      qc.setQueryData<unknown>(kanbanStatusPageKey, { sessions: [{ id: "kb-status-1" }] });
+      qc.setQueryData<unknown>(kanbanStatusLaneHeadKey, { sessions: [{ id: "kb-lane-head" }] });
+      qc.setQueryData<unknown>(workFacetsKey, makeFacetsPayload(1, { profileId: "work" }));
+    };
+
+    // 1. Computer-wide loss of access (`cmp_studio\u0000` / `computerWide`) evicts catalog page/list
+    //    caches on that revoked computer (including `board_column` pages), while unrelated caches survive.
+    seedAll();
+    evictDeniedProfileSessionRows(qc, "cmp_studio\u0000");
+    expect(qc.getQueryData(workInfiniteKey)).toBeUndefined();
+    expect(qc.getQueryData(workFirstPageKey)).toBeUndefined();
+    expect(qc.getQueryData(workCursorKey)).toBeUndefined();
+    expect(qc.getQueryData(workPlainListKey)).toBeUndefined();
+    expect(qc.getQueryData(allProfilesPageKey)).toBeUndefined();
+    expect(qc.getQueryData(defaultPageKey)).toBeUndefined();
+    expect(qc.getQueryData(kanbanStatusPageKey)).toBeUndefined();
+    expect(qc.getQueryData(kanbanStatusLaneHeadKey)).toBeUndefined();
+    expect(qc.getQueryData(launchPreviewKey)).toEqual({ sessions: [{ id: "launch-1" }] });
+    expect(qc.getQueryData(detailKey)).toEqual({ id: "sess-work-1" });
+    expect(qc.getQueryData(byIdKey)).toEqual({ id: "sess-work-1" });
+    expect(qc.getQueryData(labelCatalogKey)).toEqual({ revision: "c1", groups: [], labels: [] });
+    expect(qc.getQueryData(foldersKey)).toEqual([{ id: "f-1" }]);
+    expect(qc.getQueryData(boardInfiniteKey)).toBeDefined();
+    expect(qc.getQueryData(workFacetsKey)).toBeDefined();
+
+    // 2. Live hook: List-specific 403 on work facets evicts ONLY unobserved work + all_profiles List rows,
+    //    never evicts Kanban Status (`board_column` / `label_view: "rows"`) or `boardInfiniteKey`,
+    //    preserves healthy default + all unrelated caches, guards late List writes, and releases on reauth.
+    seedAll();
+    let workMode: "403" | "503" | "ok" = "403";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+        "http://localhost"
+      );
+      if (url.pathname.startsWith("/c/cmp_studio/") && url.searchParams.get("profile") === "work") {
+        if (workMode === "403") {
+          return jsonResponse({ code: "session_label_forbidden", error: "forbidden" }, 403);
+        }
+        if (workMode === "503") {
+          return jsonResponse({ error: "transient outage" }, 503);
+        }
+        return jsonResponse(makeFacetsPayload(3, { working: 1, profileId: "work" }));
+      }
+      return jsonResponse(makeFacetsPayload(2, { working: 1, profileId: "default" }));
+    });
+
+    const local = makeSource(LOCAL_COMPUTER_ID, "This computer", 10);
+    const studio = makeSource("cmp_studio", "Studio", 15);
+    const catalogs = [
+      makeCatalog(LOCAL_COMPUTER_ID, "This computer", "default"),
+      makeCatalog("cmp_studio", "Studio", "default"),
+      makeCatalog("cmp_studio", "Studio", "work"),
+    ];
+    const lookup = makeLookup(catalogs);
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    const { result } = renderHook(
+      () =>
+        useMultiComputerLabelFacets({
+          computerSources: makeComputerSourcesResult([local, studio]),
+          scope: { kind: "all" },
+          localLens: { profile: "default" },
+          shelf: "active",
+          showAutomation: false,
+          filterParams: {},
+          labelView,
+          labelSources: lookup,
+        }),
+      { wrapper: createWrapper(qc) }
+    );
+
+    await waitFor(() => expect(result.current.deniedLabelFacets).toHaveLength(1));
+    expect(qc.getQueryData(workInfiniteKey)).toBeUndefined();
+    expect(qc.getQueryData(workFirstPageKey)).toBeUndefined();
+    expect(qc.getQueryData(workCursorKey)).toBeUndefined();
+    expect(qc.getQueryData(workPlainListKey)).toBeUndefined();
+    expect(qc.getQueryData(allProfilesPageKey)).toBeUndefined();
+    // Healthy sibling, genuine Kanban queries under "page" & "board", and unrelated caches survive untouched.
+    expect(qc.getQueryData(defaultPageKey)).toEqual({ sessions: [{ id: "d-1" }] });
+    expect(qc.getQueryData(kanbanStatusPageKey)).toEqual({ sessions: [{ id: "kb-status-1" }] });
+    expect(qc.getQueryData(kanbanStatusLaneHeadKey)).toEqual({
+      sessions: [{ id: "kb-lane-head" }],
+    });
+    expect(qc.getQueryData(boardInfiniteKey)).toBeDefined();
+    expect(qc.getQueryData(launchPreviewKey)).toEqual({ sessions: [{ id: "launch-1" }] });
+    expect(qc.getQueryData(detailKey)).toEqual({ id: "sess-work-1" });
+    expect(qc.getQueryData(byIdKey)).toEqual({ id: "sess-work-1" });
+    expect(qc.getQueryData(labelCatalogKey)).toEqual({ revision: "c1", groups: [], labels: [] });
+    expect(qc.getQueryData(foldersKey)).toEqual([{ id: "f-1" }]);
+
+    // Late write to denied profile List rows while still denied is immediately evicted!
+    act(() => {
+      qc.setQueryData<unknown>(workFirstPageKey, { sessions: [{ id: "late-resurrection" }] });
+    });
+    expect(qc.getQueryData(workFirstPageKey)).toBeUndefined();
+    expect(qc.getQueryData(defaultPageKey)).toEqual({ sessions: [{ id: "d-1" }] });
+
+    // Reauthorize work (200): guard unsubscribes and List rows can populate normally again.
+    workMode = "ok";
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => expect(result.current.deniedLabelFacets).toEqual([]));
+    expect(result.current.sources[1]?.count).toBe(5);
+    act(() => {
+      qc.setQueryData<unknown>(workFirstPageKey, { sessions: [{ id: "w-restored" }] });
+    });
+    expect(qc.getQueryData(workFirstPageKey)).toEqual({ sessions: [{ id: "w-restored" }] });
+
+    // 503 on work facets is distinct from 403: exposes failedLabelFacets with Retry and does NOT evict work rows.
+    workMode = "503";
+    await act(async () => {
+      await qc.invalidateQueries();
+    });
+    await waitFor(() => expect(result.current.failedLabelFacets).toHaveLength(1));
+    expect(result.current.deniedLabelFacets).toEqual([]);
+    expect(qc.getQueryData(workFirstPageKey)).toEqual({ sessions: [{ id: "w-restored" }] });
 
     qc.clear();
   });

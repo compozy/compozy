@@ -1,15 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight } from "@compozy/ui/icons";
-import { Button, Pill, cn } from "@compozy/ui";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
+import { Ban } from "@compozy/ui/icons";
+import { useContext } from "react";
+import { Button } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
 import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
+import { isDeniedLabelQueryError } from "../../hooks/use-multi-profile-cursor-pages";
 import { scopedCatalogFilters, useSessionCatalog } from "../../hooks/use-session-catalog";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import { computerProfileCatalogs } from "../../hooks/use-session-list-multi-profile-labels";
-import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
+import { isValidSourceGroupedBuckets } from "../../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import {
   findFacetByGroupRef,
@@ -20,20 +22,26 @@ import {
 import type { SessionLabelRef } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import {
+  buildOfflineGroupedLabelBuckets,
   missingGroupDisplayName,
   resolveSingleProfileLabelBuckets,
   type LabelBucketSpec,
 } from "../../lib/session-list-label-buckets";
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
 import { sessionListSortParam } from "../../lib/session-list-preferences";
-import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
+import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
 import type { SessionListFilters } from "../../types";
-import { SessionListCatalogNavigation } from "./session-list-controls";
+import type { SessionListSingleBodyProps } from "./session-list-body";
+import { SessionListComputerNote } from "./session-list-computer-note";
 import { GroupLoadFailure } from "./session-list-group-note";
+import {
+  OfflineLabelSectionList,
+  SessionListLabelSectionFrame,
+} from "./session-list-label-section-frame";
 import { MultiProfileLabelSectionsBody } from "./session-list-multi-profile-label-sections";
 import { SessionListSkeleton } from "./session-list-skeleton";
-import { SessionListThreadList } from "./session-list-thread-list";
-import type { SessionListSingleBodyProps } from "./session-list-body";
+
+export { SessionListLabelSectionFrame };
 
 function labelSectionSort(view: SessionListSingleBodyProps["view"]): SessionListFilters["sort"] {
   if (view.groupFilters.label_sort_group) return "label";
@@ -41,96 +49,6 @@ function labelSectionSort(view: SessionListSingleBodyProps["view"]): SessionList
     singlePair: Boolean(view.pair),
     shelved: view.shelf !== "active",
   });
-}
-
-export function SessionListLabelSectionFrame({
-  bucket,
-  foldKey,
-  collapsed,
-  catalog,
-  props,
-}: {
-  bucket: LabelBucketSpec;
-  foldKey: string;
-  collapsed: boolean;
-  catalog: ReturnType<typeof useSessionCatalog>;
-  props: SessionListSingleBodyProps;
-}) {
-  const { view, testIdPrefix, readOnly = false } = props;
-  const { threads } = useSessionListContextThreads(catalog.sessions, {
-    search: view.search ?? "",
-    shelf: view.shelf,
-    filtering: view.filtering,
-  });
-
-  const ownerOf = view.aggregate ? view.ownerOf : undefined;
-  const rowSelection = props.selection ?? props.bulk?.rowSelection;
-  const displayCount =
-    !collapsed && !catalog.loading && !catalog.failed && catalog.total !== undefined
-      ? catalog.total
-      : bucket.count;
-
-  return (
-    <section
-      className="flex flex-col gap-0.5"
-      data-testid={`${testIdPrefix}-label-section-${bucket.testIdSuffix}`}
-    >
-      <button
-        type="button"
-        aria-expanded={!collapsed}
-        onClick={() => view.toggleLabelFold?.(foldKey, false)}
-        className={cn(
-          "flex min-h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-eyebrow font-medium text-fg-2",
-          "hover:bg-hover focus-visible:shadow-focus-ring focus-visible:outline-none"
-        )}
-      >
-        {collapsed ? (
-          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        ) : (
-          <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        )}
-        {bucket.color ? <Pill.Dot color={bucket.color} /> : null}
-        <span className="min-w-0 truncate">{bucket.name}</span>
-        {bucket.archived ? <span className="text-micro text-subtle">Archived</span> : null}
-        <span className="ml-auto shrink-0 tabular-nums text-subtle">{displayCount}</span>
-      </button>
-
-      {!collapsed ? (
-        <div className="flex flex-col gap-0.5 pl-1">
-          {catalog.loading ? (
-            <SessionListSkeleton />
-          ) : catalog.failed && catalog.sessions.length === 0 ? (
-            <GroupLoadFailure
-              retryTestId={`${testIdPrefix}-label-section-retry-${bucket.testIdSuffix}`}
-              onRetry={catalog.retry}
-            />
-          ) : (
-            <>
-              <SessionListBadgeContext value={view.badgeOf}>
-                <SessionListThreadList
-                  threads={threads}
-                  collapsedThreads={props.collapsedThreads}
-                  subagentThreads={props.subagentThreads}
-                  currentSessionId={props.currentSessionId}
-                  ownerOf={ownerOf}
-                  onThreadBranchChange={props.onThreadBranchChange}
-                  onSelectSession={session => {
-                    if (!catalog.placeholder) props.onSelectSession(session);
-                  }}
-                  selection={readOnly ? undefined : rowSelection}
-                  readOnly={readOnly}
-                  sessionActions={props.sessionActions}
-                  testIdPrefix={testIdPrefix}
-                  emptyMessage={null}
-                />
-              </SessionListBadgeContext>
-              <SessionListCatalogNavigation catalog={catalog} />
-            </>
-          )}
-        </div>
-      ) : null}
-    </section>
-  );
 }
 
 function SingleProfileLabelSection({
@@ -206,8 +124,10 @@ function SingleProfileLabelSectionsBody({
   containerClass: string;
 }) {
   const { view, pinnedSection, embedded = false, testIdPrefix } = props;
+  const queryClient = useContext(QueryClientContext);
   const sk = sourceCatalogKey(computerId, profileId);
   const sourceCatalog = labelSources.bySourceKey.get(sk);
+  const isOffline = sourceCatalog?.status === "offline";
   const sourceGroupId = facet?.bySource.get(sk)?.group?.id ?? null;
   const missingAxis = sourceGroupId === null;
   const effectiveLens: ProfileScopeParams = { profile: profileId };
@@ -229,6 +149,7 @@ function SingleProfileLabelSectionsBody({
   );
   const sourceHealthy = sourceCatalog?.status === "ok";
   const needsBucketHead =
+    !isOffline &&
     view.catalog === undefined &&
     sourceHealthy &&
     !view.labelCompiled?.blockedByCatalog &&
@@ -259,6 +180,38 @@ function SingleProfileLabelSectionsBody({
       </div>
     );
   }
+  const groupTitle = facet
+    ? formatSharedGroupTitle(facet, labelSources.facets)
+    : missingGroupDisplayName(facet, groupRef);
+
+  if (isOffline) {
+    const matched = readCachedOfflineLabelMatchesForComputer({
+      queryClient,
+      computerId,
+      scope: dataScope,
+      matchedWorkspaceIds: view.matchedWorkspaceIds,
+      baseFilters: view.groupFilters,
+      labelView: view.labelView,
+      labelSources,
+      mode: "list",
+    });
+    const offlineBuckets = buildOfflineGroupedLabelBuckets({
+      computerFacet: facet,
+      fallbackFacet: facet,
+      groupRef,
+      byProfile: matched.byProfile.filter(entry => entry.sourceKey === sk),
+    });
+    return (
+      <OfflineLabelSectionList
+        offlineBuckets={offlineBuckets}
+        groupRef={groupRef}
+        groupTitle={groupTitle}
+        containerClass={containerClass}
+        facet={facet}
+        props={props}
+      />
+    );
+  }
   if (sourceCatalog.status !== "ok") {
     return <div className={containerClass}>{pinnedSection}</div>;
   }
@@ -277,13 +230,20 @@ function SingleProfileLabelSectionsBody({
     );
   }
 
-  const headFailed = view.catalog ? view.catalog.failed : needsBucketHead && bucketHead.isError;
-  if (headFailed) {
-    const retryHead = view.catalog ? view.catalog.retry : () => void bucketHead.refetch();
+  const headDenied = view.catalog
+    ? Boolean(view.catalog.denied)
+    : needsBucketHead && bucketHead.isError && isDeniedLabelQueryError(bucketHead.error);
+  if (headDenied) {
     return (
       <div className={containerClass}>
         {pinnedSection}
-        <GroupLoadFailure retryTestId={`${testIdPrefix}-label-groups-retry`} onRetry={retryHead} />
+        <SessionListComputerNote
+          icon={Ban}
+          testId={`${testIdPrefix}-label-groups-denied`}
+          tone="warning"
+        >
+          Access to sessions in {sourceCatalog.profileName} was denied.
+        </SessionListComputerNote>
       </div>
     );
   }
@@ -294,6 +254,33 @@ function SingleProfileLabelSectionsBody({
   const missingAxisTotal = view.labelCompiled?.impossible
     ? 0
     : (view.catalog?.total ?? bucketHead.data?.page.total ?? undefined);
+  const headActive = view.catalog !== undefined || needsBucketHead;
+  const headInvalidBuckets =
+    !view.labelCompiled?.impossible &&
+    headActive &&
+    !missingAxis &&
+    !isValidSourceGroupedBuckets(serverBuckets, sourceCatalog, sourceGroupId);
+  const headInvalidMissingTotal =
+    !view.labelCompiled?.impossible &&
+    headActive &&
+    missingAxis &&
+    (typeof missingAxisTotal !== "number" ||
+      !Number.isSafeInteger(missingAxisTotal) ||
+      missingAxisTotal < 0);
+  const headFailed =
+    (view.catalog ? view.catalog.failed : needsBucketHead && bucketHead.isError) ||
+    headInvalidBuckets ||
+    headInvalidMissingTotal;
+  if (headFailed) {
+    const retryHead = view.catalog ? view.catalog.retry : () => void bucketHead.refetch();
+    return (
+      <div className={containerClass}>
+        {pinnedSection}
+        <GroupLoadFailure retryTestId={`${testIdPrefix}-label-groups-retry`} onRetry={retryHead} />
+      </div>
+    );
+  }
+
   const buckets = resolveSingleProfileLabelBuckets({
     facet,
     groupRef,
@@ -302,9 +289,6 @@ function SingleProfileLabelSectionsBody({
     serverBuckets,
     missingAxisTotal,
   });
-  const groupTitle = facet
-    ? formatSharedGroupTitle(facet, labelSources.facets)
-    : missingGroupDisplayName(facet, groupRef);
 
   return (
     <div

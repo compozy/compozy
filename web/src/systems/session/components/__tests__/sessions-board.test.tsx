@@ -1772,6 +1772,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
           label_buckets: [
             { label_id: "ll-urgent", total: 1 },
             { label_id: "ll-high", total: 0 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 0 },
           ],
         };
       }
@@ -1783,6 +1785,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
         label_buckets: [
           { label_id: "ll-urgent", total: 1 },
           { label_id: "ll-high", total: 0 },
+          { label_id: "ll-normal", total: 0 },
+          { label_id: null, total: 0 },
         ],
       };
     });
@@ -1929,7 +1933,11 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ancestors: [],
           label_catalog_revision: rev,
           page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
-          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+          label_buckets: [
+            { label_id: "ol-urgent", total: 1 },
+            { label_id: "ol-high", total: 0 },
+            { label_id: null, total: 0 },
+          ],
         };
       }
       return {
@@ -1937,7 +1945,11 @@ describe("SessionsBoard label columns (UT-007)", () => {
         ancestors: [],
         label_catalog_revision: rev,
         page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
-        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+        label_buckets: [
+          { label_id: "ol-urgent", total: 1 },
+          { label_id: "ol-high", total: 0 },
+          { label_id: null, total: 0 },
+        ],
       };
     });
 
@@ -2108,6 +2120,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
           label_buckets: [
             { label_id: "ll-urgent", total: cardBucket === "ll-urgent" ? 1 : 0 },
             { label_id: "ll-high", total: cardBucket === "ll-high" ? 1 : 0 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 0 },
           ],
         };
       }
@@ -2119,6 +2133,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
         label_buckets: [
           { label_id: "ll-urgent", total: cardBucket === "ll-urgent" ? 1 : 0 },
           { label_id: "ll-high", total: cardBucket === "ll-high" ? 1 : 0 },
+          { label_id: "ll-normal", total: 0 },
+          { label_id: null, total: 0 },
         ],
       };
     });
@@ -2259,7 +2275,11 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ancestors: [],
           label_catalog_revision: rev,
           page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
-          label_buckets: [{ label_id: null, total: 0 }],
+          label_buckets: [
+            { label_id: "ol-urgent", total: 0 },
+            { label_id: "ol-high", total: 0 },
+            { label_id: null, total: 0 },
+          ],
         };
       }
       return {
@@ -2278,7 +2298,12 @@ describe("SessionsBoard label columns (UT-007)", () => {
         ancestors: [],
         label_catalog_revision: rev,
         page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
-        label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+        label_buckets: [
+          { label_id: "ll-urgent", total: 1 },
+          { label_id: "ll-high", total: 0 },
+          { label_id: "ll-normal", total: 0 },
+          { label_id: null, total: 0 },
+        ],
       };
     });
 
@@ -2439,12 +2464,27 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ancestors: [],
           label_catalog_revision: rev,
           page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
-          label_buckets: [
-            { label_id: cid === "cmp_omarchy" ? "ol-urgent" : "ll-urgent", total: 2 },
-          ],
+          label_buckets:
+            cid === "cmp_omarchy"
+              ? [
+                  { label_id: "ol-urgent", total: 2 },
+                  { label_id: "ol-high", total: 0 },
+                  { label_id: null, total: 0 },
+                ]
+              : [
+                  { label_id: "ll-urgent", total: 2 },
+                  { label_id: "ll-high", total: 0 },
+                  { label_id: "ll-normal", total: 0 },
+                  { label_id: null, total: 0 },
+                ],
         };
       }
       if (cid === "cmp_omarchy") {
+        const remoteBuckets = [
+          { label_id: "ol-urgent", total: 2 },
+          { label_id: "ol-high", total: 0 },
+          { label_id: null, total: 0 },
+        ];
         if (filters?.cursor === "cur-remote-2") {
           return {
             sessions: [
@@ -2465,7 +2505,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
             ],
             ancestors: [],
             label_catalog_revision: rev,
-            label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+            label_buckets: remoteBuckets,
             page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
           };
         }
@@ -2488,7 +2528,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ],
           ancestors: [],
           label_catalog_revision: rev,
-          label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+          label_buckets: remoteBuckets,
           page: {
             has_more: true,
             next_cursor: "cur-remote-2",
@@ -2516,7 +2556,12 @@ describe("SessionsBoard label columns (UT-007)", () => {
         ],
         ancestors: [],
         label_catalog_revision: rev,
-        label_buckets: [{ label_id: "ll-urgent", total: 2 }],
+        label_buckets: [
+          { label_id: "ll-urgent", total: 2 },
+          { label_id: "ll-high", total: 0 },
+          { label_id: "ll-normal", total: 0 },
+          { label_id: null, total: 0 },
+        ],
         page: { has_more: true, next_cursor: "cur-local-2", limit: 1, total: 2, unit: "thread" },
       };
     });
@@ -2598,7 +2643,12 @@ describe("SessionsBoard label columns (UT-007)", () => {
       ancestors: [],
       label_catalog_revision: filters?.label_catalog_revision ?? "c1",
       page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
-      label_buckets: [{ label_id: "ll-urgent", total: 0 }],
+      label_buckets: [
+        { label_id: "ll-urgent", total: 0 },
+        { label_id: "ll-high", total: 0 },
+        { label_id: "ll-normal", total: 0 },
+        { label_id: null, total: 0 },
+      ],
     }));
 
     const cachedRemoteUrgent = {
@@ -2764,7 +2814,11 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ancestors: [],
           label_catalog_revision: rev,
           page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
-          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+          label_buckets: [
+            { label_id: "ol-urgent", total: 1 },
+            { label_id: "ol-high", total: 0 },
+            { label_id: null, total: 0 },
+          ],
         };
       }
       return {
@@ -2772,7 +2826,11 @@ describe("SessionsBoard label columns (UT-007)", () => {
         ancestors: [],
         label_catalog_revision: rev,
         page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
-        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+        label_buckets: [
+          { label_id: "ol-urgent", total: 1 },
+          { label_id: "ol-high", total: 0 },
+          { label_id: null, total: 0 },
+        ],
       };
     });
 
@@ -2963,7 +3021,10 @@ describe("SessionsBoard label columns (UT-007)", () => {
           total: 0,
           unit: "thread",
         },
-        label_buckets: [{ label_id: null, total: 0 }],
+        label_buckets: [
+          ...manyLabels.map(label => ({ label_id: label.id, total: 0 })),
+          { label_id: null, total: 0 },
+        ],
       };
     });
 
@@ -3032,7 +3093,12 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ancestors: [],
           label_catalog_revision: rev,
           page: { has_more: false, next_cursor: "", limit: 1, total: 1, unit: "thread" },
-          label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+          label_buckets: [
+            { label_id: "ll-urgent", total: 1 },
+            { label_id: "ll-high", total: 0 },
+            { label_id: "ll-normal", total: 0 },
+            { label_id: null, total: 0 },
+          ],
         };
       }
       // Malformed legacy 200 response missing label_root_id on a child row!
@@ -3112,7 +3178,11 @@ describe("SessionsBoard label columns (UT-007)", () => {
       ancestors: [],
       label_catalog_revision: filters?.label_catalog_revision ?? "c7",
       page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
-      label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+      label_buckets: [
+        { label_id: "ol-urgent", total: 1 },
+        { label_id: "ol-high", total: 0 },
+        { label_id: null, total: 0 },
+      ],
     }));
 
     const requests: Array<{ method: string; url: string }> = [];
@@ -3258,12 +3328,19 @@ describe("SessionsBoard label columns (UT-007)", () => {
             total: cid === "cmp_omarchy" ? 2 : 1,
             unit: "thread",
           },
-          label_buckets: [
-            {
-              label_id: cid === "cmp_omarchy" ? "ol-urgent" : "ll-urgent",
-              total: cid === "cmp_omarchy" ? 2 : 1,
-            },
-          ],
+          label_buckets:
+            cid === "cmp_omarchy"
+              ? [
+                  { label_id: "ol-urgent", total: 2 },
+                  { label_id: "ol-high", total: 0 },
+                  { label_id: null, total: 0 },
+                ]
+              : [
+                  { label_id: "ll-urgent", total: 1 },
+                  { label_id: "ll-high", total: 0 },
+                  { label_id: "ll-normal", total: 0 },
+                  { label_id: null, total: 0 },
+                ],
         };
       }
       if (cid === "cmp_omarchy") {
@@ -3306,7 +3383,11 @@ describe("SessionsBoard label columns (UT-007)", () => {
           ],
           ancestors: [],
           label_catalog_revision: rev,
-          label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+          label_buckets: [
+            { label_id: "ol-urgent", total: 2 },
+            { label_id: "ol-high", total: 0 },
+            { label_id: null, total: 0 },
+          ],
           page: {
             has_more: true,
             next_cursor: "cur-omarchy-2",
@@ -3328,7 +3409,12 @@ describe("SessionsBoard label columns (UT-007)", () => {
         ],
         ancestors: [],
         label_catalog_revision: rev,
-        label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+        label_buckets: [
+          { label_id: "ll-urgent", total: 1 },
+          { label_id: "ll-high", total: 0 },
+          { label_id: "ll-normal", total: 0 },
+          { label_id: null, total: 0 },
+        ],
         page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
       };
     });
@@ -3481,8 +3567,17 @@ describe("SessionsBoard label columns (UT-007)", () => {
       },
       label_buckets:
         cid === "cmp_omarchy"
-          ? [{ label_id: "ol-urgent", total: 1 }]
-          : [{ label_id: "ll-urgent", total: 0 }],
+          ? [
+              { label_id: "ol-urgent", total: 1 },
+              { label_id: "ol-high", total: 0 },
+              { label_id: null, total: 0 },
+            ]
+          : [
+              { label_id: "ll-urgent", total: 0 },
+              { label_id: "ll-high", total: 0 },
+              { label_id: "ll-normal", total: 0 },
+              { label_id: null, total: 0 },
+            ],
     }));
 
     const runPreflight = async (
@@ -3641,12 +3736,14 @@ describe("SessionsBoard label columns (UT-007)", () => {
       label_catalog_revision: "c7",
       label_buckets: [
         { label_id: "ol-urgent", total: 2 },
+        { label_id: "ol-high", total: 0 },
         { label_id: null, total: 0 },
       ],
       page: { has_more: true, next_cursor: "cur-peer-2", limit: 50, total: 2, unit: "thread" },
     });
 
     let peerPage2Requests = 0;
+    let failPeerPage1 = false;
     let failPeerPage2 = true;
     let releaseRetry: (() => void) | null = null;
     let failRetry = false;
@@ -3657,10 +3754,13 @@ describe("SessionsBoard label columns (UT-007)", () => {
       const rev = isRemote ? omarchyCatalog.revision : localCatalog.revision;
       const remoteBuckets = [
         { label_id: "ol-urgent", total: 2 },
+        { label_id: "ol-high", total: 0 },
         { label_id: null, total: 0 },
       ];
       const localBuckets = [
         { label_id: "ll-urgent", total: 1 },
+        { label_id: "ll-high", total: 0 },
+        { label_id: "ll-normal", total: 0 },
         { label_id: null, total: 0 },
       ];
       if (filters?.limit === 1) {
@@ -3713,6 +3813,9 @@ describe("SessionsBoard label columns (UT-007)", () => {
         if (failRetry) {
           throw Object.assign(new Error("Peer retry failed"), { status: 503 });
         }
+      }
+      if (failPeerPage1 && filters?.label_bucket === "ol-urgent") {
+        throw Object.assign(new Error("Peer still unavailable"), { status: 503 });
       }
       return filters?.label_bucket === "ol-urgent"
         ? JSON.parse(peerPage1Json)
@@ -3787,10 +3890,28 @@ describe("SessionsBoard label columns (UT-007)", () => {
     });
     const requestsAfterFail = peerPage2Requests;
 
-    // Background invalidateQueries (active mounted observers) must NEVER replay failed cur-peer-2 or leak peer-urgent-1 back.
+    // Manual setQueryData with stale page-1 payload must NEVER clear the gated failure.
+    const peerHeadQuery = qc
+      .getQueryCache()
+      .getAll()
+      .find(
+        q =>
+          JSON.stringify(q.queryKey).includes("cmp_omarchy") &&
+          JSON.stringify(q.queryKey).includes("ol-urgent") &&
+          !JSON.stringify(q.queryKey).includes("cur-peer-2")
+      );
+    expect(peerHeadQuery).toBeDefined();
+    act(() => {
+      qc.setQueryData(peerHeadQuery!.queryKey, JSON.parse(peerPage1Json));
+    });
+    expect(within(urgentCol).queryByText("Peer Urgent Page 1")).not.toBeInTheDocument();
+
+    // Background invalidateQueries while peer is still failing must NEVER replay failed cur-peer-2 or leak peer-urgent-1 back.
+    failPeerPage1 = true;
     await act(async () => {
       await qc.invalidateQueries();
     });
+    failPeerPage1 = false;
     expect(peerPage2Requests).toBe(requestsAfterFail);
     const failedCursorQueries = qc
       .getQueryCache()
@@ -3871,6 +3992,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       requests.push({ sort: filters?.sort, cursor: filters?.cursor, limit: filters?.limit });
       const buckets = [
         { label_id: "ll-urgent", total: 2 },
+        { label_id: "ll-high", total: 0 },
+        { label_id: "ll-normal", total: 0 },
         { label_id: null, total: 0 },
       ];
       if (filters?.limit === 1) {
@@ -4088,5 +4211,383 @@ describe("SessionsBoard label columns (UT-007)", () => {
 
     const foldedHighCol = await screen.findByTestId("board-label-column-ol-high");
     expect(within(foldedHighCol).queryByTestId("board-label-column-count-ol-high")).toBeNull();
+  });
+
+  it("Should keep page-2-only 403 gated across manual setQueryData, pending, and repeated failures, then recover page 1 only on same-revision network head refetch in label columns", async () => {
+    const user = userEvent.setup();
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const localRoot = {
+      ...card("local-urgent-1"),
+      name: "Local Urgent",
+      updated_at: "2026-04-18T16:00:00Z",
+      label_root_id: "local-urgent-1",
+      label_revision: "r1",
+      session_labels: [localCatalog.labels[0]!],
+    };
+    const peerRoot1 = {
+      ...card("peer-urgent-1"),
+      name: "Peer Urgent Page 1",
+      updated_at: "2026-04-17T15:00:00Z",
+      computerId: "cmp_omarchy",
+      label_root_id: "peer-urgent-1",
+      label_revision: "r2",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+    const peerRoot2 = {
+      ...card("peer-urgent-2"),
+      name: "Peer Urgent Page 2",
+      updated_at: "2026-04-16T14:00:00Z",
+      computerId: "cmp_omarchy",
+      label_root_id: "peer-urgent-2",
+      label_revision: "r3",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+    const remoteBuckets = [
+      { label_id: "ol-urgent", total: 2 },
+      { label_id: "ol-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const localBuckets = [
+      { label_id: "ll-urgent", total: 1 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: "ll-normal", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const peerPage1Json = JSON.stringify({
+      sessions: [peerRoot1],
+      ancestors: [],
+      label_catalog_revision: "c7",
+      label_buckets: remoteBuckets,
+      page: { has_more: true, next_cursor: "cur-peer-2", limit: 50, total: 2, unit: "thread" },
+    });
+
+    let peerHeadMode: "ok" | "deny403" | "fail503" = "ok";
+    let peerPage2Mode: "deny403" | "ok" = "deny403";
+    let deferPeerHead = false;
+    let releasePeerHead: (() => void) | null = null;
+    let peerPage2Requests = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, cid) => {
+      const isRemote = cid === "cmp_omarchy";
+      const rev = isRemote ? omarchyCatalog.revision : localCatalog.revision;
+      if (filters?.limit === 1) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: rev,
+          label_buckets: isRemote ? remoteBuckets : localBuckets,
+          page: {
+            has_more: false,
+            next_cursor: "",
+            limit: 1,
+            total: isRemote ? 2 : 1,
+            unit: "thread",
+          },
+        };
+      }
+      if (!isRemote) {
+        return {
+          sessions: filters?.label_bucket === "ll-urgent" ? [localRoot] : [],
+          ancestors: [],
+          label_catalog_revision: localCatalog.revision,
+          label_buckets: localBuckets,
+          page: {
+            has_more: false,
+            next_cursor: "",
+            limit: 50,
+            total: filters?.label_bucket === "ll-urgent" ? 1 : 0,
+            unit: "thread",
+          },
+        };
+      }
+      if (filters?.cursor === "cur-peer-2") {
+        peerPage2Requests += 1;
+        if (peerPage2Mode === "deny403") {
+          throw Object.assign(new Error("Forbidden"), {
+            status: 403,
+            code: "session_label_forbidden",
+          });
+        }
+        return {
+          sessions: [peerRoot2],
+          ancestors: [],
+          label_catalog_revision: "c7",
+          label_buckets: remoteBuckets,
+          page: { has_more: false, next_cursor: "", limit: 50, total: 2, unit: "thread" },
+        };
+      }
+      if (filters?.label_bucket === "ol-urgent") {
+        if (deferPeerHead) {
+          await new Promise<void>(resolve => {
+            releasePeerHead = resolve;
+          });
+        }
+        if (peerHeadMode === "deny403") {
+          throw Object.assign(new Error("Still forbidden"), {
+            status: 403,
+            code: "session_label_forbidden",
+          });
+        }
+        if (peerHeadMode === "fail503") {
+          throw Object.assign(new Error("Temporary outage"), { status: 503 });
+        }
+        return JSON.parse(peerPage1Json);
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        label_catalog_revision: "c7",
+        label_buckets: remoteBuckets,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
+      };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            together
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={{
+              sources: [localCatalog, omarchyCatalog],
+              facets: buildSharedLabelFacets([localCatalog, omarchyCatalog]),
+              bySourceKey: new Map([
+                [sourceCatalogKey("local", "default"), localCatalog],
+                [sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog],
+              ]),
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const urgentCol = await screen.findByTestId("board-label-column-ll-urgent");
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Local Urgent")).toBeInTheDocument();
+      expect(within(urgentCol).getByText("Peer Urgent Page 1")).toBeInTheDocument();
+      expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+        "3"
+      );
+    });
+
+    // 1. Page-2-only 403 removes peer rows & count (3 -> 1), shows denied notice with NO Retry, keeps healthy local.
+    await user.click(within(urgentCol).getByRole("button", { name: /Load more/i }));
+    await waitFor(() => {
+      expect(
+        within(urgentCol).getByTestId("board-label-column-denied-ll-urgent")
+      ).toBeInTheDocument();
+      expect(within(urgentCol).queryByRole("button", { name: /^Retry$/i })).toBeNull();
+      expect(within(urgentCol).queryByText("Peer Urgent Page 1")).toBeNull();
+      expect(within(urgentCol).getByText("Local Urgent")).toBeInTheDocument();
+      expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+        "1"
+      );
+    });
+    const page2CallsAfterDeny = peerPage2Requests;
+    const cursorQueries = qc
+      .getQueryCache()
+      .getAll()
+      .filter(q => JSON.stringify(q.queryKey).includes("cur-peer-2"));
+    expect(cursorQueries.every(q => q.getObserversCount() === 0)).toBe(true);
+
+    // 2. Manual setQueryData with byte-identical page 1 MUST NOT recover the denied peer.
+    const peerHeadQuery = qc
+      .getQueryCache()
+      .getAll()
+      .find(
+        q =>
+          JSON.stringify(q.queryKey).includes("cmp_omarchy") &&
+          JSON.stringify(q.queryKey).includes("ol-urgent") &&
+          !JSON.stringify(q.queryKey).includes("cur-peer-2")
+      );
+    expect(peerHeadQuery).toBeDefined();
+    act(() => {
+      qc.setQueryData(peerHeadQuery!.queryKey, JSON.parse(peerPage1Json));
+    });
+    expect(within(urgentCol).queryByText("Peer Urgent Page 1")).toBeNull();
+    expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+      "1"
+    );
+
+    // 3. Pending refetch + repeated 403 failure keep peer excluded and never replay page 2.
+    deferPeerHead = true;
+    peerHeadMode = "deny403";
+    let invalidatePromise: Promise<void> | undefined;
+    act(() => {
+      invalidatePromise = qc.invalidateQueries({ queryKey: peerHeadQuery!.queryKey });
+    });
+    await waitFor(() => expect(releasePeerHead).not.toBeNull());
+    expect(within(urgentCol).queryByText("Peer Urgent Page 1")).toBeNull();
+    expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+      "1"
+    );
+    await act(async () => {
+      releasePeerHead?.();
+      await invalidatePromise;
+    });
+    expect(within(urgentCol).queryByText("Peer Urgent Page 1")).toBeNull();
+    expect(peerPage2Requests).toBe(page2CallsAfterDeny);
+
+    // 4. Same-revision reauthorization + genuine network head refetch with byte-identical JSON
+    // restores ONLY page 1, restores count 3, and re-enables Load more.
+    deferPeerHead = false;
+    peerHeadMode = "ok";
+    peerPage2Mode = "ok";
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: peerHeadQuery!.queryKey });
+    });
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Peer Urgent Page 1")).toBeInTheDocument();
+      expect(within(urgentCol).queryByText("Peer Urgent Page 2")).toBeNull();
+      expect(within(urgentCol).getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent(
+        "3"
+      );
+      expect(within(urgentCol).queryByTestId("board-label-column-denied-ll-urgent")).toBeNull();
+    });
+    expect(peerPage2Requests).toBe(page2CallsAfterDeny);
+
+    // 5. Load more works again and fetches page 2 cleanly.
+    await user.click(within(urgentCol).getByRole("button", { name: /Load more/i }));
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Peer Urgent Page 2")).toBeInTheDocument();
+    });
+    expect(peerPage2Requests).toBe(page2CallsAfterDeny + 1);
+    qc.clear();
+  });
+
+  it("Should omit column count instead of inventing 0 when zero healthy sources remain in open and folded headers, while preserving real 0", async () => {
+    const user = userEvent.setup();
+    const groupRef = { computerId: "cmp_omarchy" as const, profileId: "default", id: "og-prio" };
+    const peerRoot1 = {
+      ...card("peer-only-1"),
+      name: "Peer Only Urgent",
+      updated_at: "2026-04-17T15:00:00Z",
+      computerId: "cmp_omarchy",
+      label_root_id: "peer-only-1",
+      label_revision: "r1",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+    const remoteBuckets = [
+      { label_id: "ol-urgent", total: 2 },
+      { label_id: "ol-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (filters?.limit === 1) {
+        return {
+          sessions: [],
+          ancestors: [],
+          label_catalog_revision: "c7",
+          label_buckets: remoteBuckets,
+          page: { has_more: false, next_cursor: "", limit: 1, total: 2, unit: "thread" },
+        };
+      }
+      if (filters?.cursor === "cur-only-2") {
+        throw Object.assign(new Error("Forbidden"), {
+          status: 403,
+          code: "session_label_forbidden",
+        });
+      }
+      if (filters?.label_bucket === "ol-urgent") {
+        return {
+          sessions: [peerRoot1],
+          ancestors: [],
+          label_catalog_revision: "c7",
+          label_buckets: remoteBuckets,
+          page: { has_more: true, next_cursor: "cur-only-2", limit: 50, total: 2, unit: "thread" },
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        label_catalog_revision: "c7",
+        label_buckets: remoteBuckets,
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0, unit: "thread" },
+      };
+    });
+
+    const labelSources = {
+      sources: [omarchyCatalog],
+      facets: buildSharedLabelFacets([omarchyCatalog]),
+      bySourceKey: new Map([[sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog]]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderBoard = (folds: Record<string, boolean>) => (
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId="cmp_omarchy"
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef, folds }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderBoard({}));
+
+    const urgentCol = await screen.findByTestId("board-label-column-ol-urgent");
+    const highCol = await screen.findByTestId("board-label-column-ol-high");
+    await waitFor(() => {
+      expect(within(urgentCol).getByText("Peer Only Urgent")).toBeInTheDocument();
+      expect(within(urgentCol).getByTestId("board-label-column-count-ol-urgent")).toHaveTextContent(
+        "2"
+      );
+      // Real zero on healthy empty High column renders "0".
+      expect(within(highCol).getByTestId("board-label-column-count-ol-high")).toHaveTextContent(
+        "0"
+      );
+    });
+
+    // Page-2 403 on sole source leaves zero healthy sources -> Urgent count MUST be omitted (never "0"),
+    // while healthy empty High STILL renders "0".
+    await user.click(within(urgentCol).getByRole("button", { name: /Load more/i }));
+    await waitFor(() => {
+      expect(
+        within(urgentCol).getByTestId("board-label-column-denied-ol-urgent")
+      ).toBeInTheDocument();
+      expect(within(urgentCol).queryByTestId("board-label-column-count-ol-urgent")).toBeNull();
+      expect(within(highCol).getByTestId("board-label-column-count-ol-high")).toHaveTextContent(
+        "0"
+      );
+    });
+
+    // Fold both Urgent (unavailable) and High (real zero): folded Urgent STILL omits count, folded High STILL renders "0".
+    rerender(
+      renderBoard({
+        [sessionLabelFoldKey("board-column", groupRef, "ol-urgent")]: true,
+        [sessionLabelFoldKey("board-column", groupRef, "ol-high")]: true,
+      })
+    );
+    await waitFor(() => {
+      expect(within(urgentCol).queryByTestId("board-label-column-count-ol-urgent")).toBeNull();
+      expect(within(highCol).getByTestId("board-label-column-count-ol-high")).toHaveTextContent(
+        "0"
+      );
+    });
+    qc.clear();
   });
 });

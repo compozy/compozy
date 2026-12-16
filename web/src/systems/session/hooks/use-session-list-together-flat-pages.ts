@@ -300,18 +300,19 @@ export function useSessionListTogetherFlatPages({
             filters: slot.filters,
             active: slot.source.read === "ok" && !slot.emptyRemoteMatch,
           })),
-          queries: queries.map((query, index) => ({
+          queries: queries.map(query => ({
             data: query.data,
             isError: query.isError,
             error: query.error,
-            dataUpdateCount:
-              queryClient?.getQueryState(slotQueryOptions[index]!.queryKey)?.dataUpdateCount ?? 0,
           })),
           previousFailed,
           previousBySource: extraCursors,
         })
       : {
-          failed: {} as Record<string, TogetherLabelSpecFailure>,
+          failed:
+            hasLabelConstraints && scope !== null && view.shelf !== "pinned"
+              ? previousFailed
+              : ({} as Record<string, TogetherLabelSpecFailure>),
           bySource: extraCursors,
           changed: false,
         };
@@ -328,7 +329,7 @@ export function useSessionListTogetherFlatPages({
   // recoveries (where TanStack Query structural sharing keeps `query.data` referentially equal)
   // still trigger a re-render and clear the failed/denied gate for the current view.
   const failedHeads: Array<{ specKey: string; hash: string; filters: SessionListFilters }> = [];
-  if (queryClient && hasLabelConstraints && enabled) {
+  if (queryClient && hasLabelConstraints) {
     for (let index = 0; index < slots.length; index++) {
       const slot = slots[index]!;
       if (slot.cursor === undefined && slot.specKey in activeFailed) {
@@ -341,7 +342,6 @@ export function useSessionListTogetherFlatPages({
     }
   }
   const failedHeadMap = new Map(failedHeads.map(item => [item.hash, item]));
-  const hasGatedHeads = failedHeadMap.size > 0;
   const onHeadQueryCacheSuccess = useEffectEvent(
     (queryHash: string, queryKey: readonly unknown[]) => {
       const match = failedHeadMap.get(queryHash);
@@ -362,12 +362,14 @@ export function useSessionListTogetherFlatPages({
     }
   );
   useEffect(() => {
-    if (!queryClient || !hasGatedHeads) return;
+    if (!queryClient || !hasLabelConstraints) return;
     return queryClient.getQueryCache().subscribe(event => {
-      if (event.type !== "updated" || event.action.type !== "success") return;
+      if (event.type !== "updated" || event.action.type !== "success" || event.action.manual) {
+        return;
+      }
       onHeadQueryCacheSuccess(event.query.queryHash, event.query.queryKey);
     });
-  }, [queryClient, hasGatedHeads]);
+  }, [queryClient, hasLabelConstraints]);
 
   const {
     entries,

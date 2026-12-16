@@ -14,7 +14,6 @@ export function isDeniedLabelReadError(error: unknown): boolean {
 
 export interface TogetherLabelSpecFailure {
   kind: "error" | "denied";
-  sinceDataUpdateCount: number;
 }
 
 export interface TogetherLabelQuerySlotState {
@@ -28,7 +27,6 @@ export interface TogetherLabelQueryResultState {
   data?: SessionCatalogPageResponse;
   isError: boolean;
   error?: unknown;
-  dataUpdateCount: number;
 }
 
 export interface TogetherRetryableFailure {
@@ -59,8 +57,9 @@ export function isFailedTogetherLabelSlot(
  *   merge/counts and drops its saved continuation cursors so stale rows never leak and failed
  *   cursors never replay.
  * - Healthy sibling profiles on the same computer keep both their rows and continuation cursors.
- * - A failed/denied profile recovers only when its page-1 (`cursor: undefined`) query delivers a
- *   newer valid response (`dataUpdateCount > sinceDataUpdateCount`).
+ * - A failed/denied profile stays gated across stale or manual cache writes (`setQueryData`) and
+ *   recovers only when an explicit retry or non-manual network query fetch delivers a valid
+ *   page-1 (`cursor: undefined`) response.
  */
 export function reconcileTogetherLabelFailures(options: {
   slots: readonly TogetherLabelQuerySlotState[];
@@ -73,17 +72,14 @@ export function reconcileTogetherLabelFailures(options: {
   changed: boolean;
 } {
   const { slots, queries, previousFailed, previousBySource } = options;
-  const headBySpec = new Map<
-    string,
-    { slot: TogetherLabelQuerySlotState; query: TogetherLabelQueryResultState | undefined }
-  >();
+  const activeHeadSpecs = new Set<string>();
   const detectedBySpec = new Map<string, "error" | "denied">();
 
   for (let index = 0; index < slots.length; index++) {
     const slot = slots[index]!;
     const query = queries[index];
-    if (slot.cursor === undefined) {
-      headBySpec.set(slot.specKey, { slot, query });
+    if (slot.cursor === undefined && slot.active) {
+      activeHeadSpecs.add(slot.specKey);
     }
     if (!slot.active || !isFailedTogetherLabelSlot(slot.filters, query)) continue;
     const kind = isDeniedLabelReadError(query?.error) ? "denied" : "error";
@@ -97,53 +93,25 @@ export function reconcileTogetherLabelFailures(options: {
   let changed = false;
 
   for (const [specKey, entry] of Object.entries(previousFailed)) {
-    const head = headBySpec.get(specKey);
-    if (!head || !head.slot.active) {
+    if (!activeHeadSpecs.has(specKey)) {
       changed = true;
       continue;
     }
     const detected = detectedBySpec.get(specKey);
-    if (detected) {
-      const sinceDataUpdateCount = head.query?.dataUpdateCount ?? entry.sinceDataUpdateCount;
-      nextFailed[specKey] = { kind: detected, sinceDataUpdateCount };
-      if (entry.kind !== detected || entry.sinceDataUpdateCount !== sinceDataUpdateCount) {
-        changed = true;
-      }
-      if (specKey in nextBySource) {
-        delete nextBySource[specKey];
-        changed = true;
-      }
-      continue;
-    }
-    const headQuery = head.query;
-    const headRecovered =
-      Boolean(headQuery) &&
-      !headQuery!.isError &&
-      Boolean(headQuery!.data) &&
-      isValidSessionCatalogPageLabelContract(head.slot.filters, headQuery!.data!) &&
-      headQuery!.dataUpdateCount > entry.sinceDataUpdateCount;
-    if (headRecovered) {
+    const nextKind = detected ?? entry.kind;
+    nextFailed[specKey] = entry.kind === nextKind ? entry : { kind: nextKind };
+    if (entry.kind !== nextKind) {
       changed = true;
-      if (specKey in nextBySource) {
-        delete nextBySource[specKey];
-        changed = true;
-      }
-    } else {
-      nextFailed[specKey] = entry;
-      if (specKey in nextBySource) {
-        delete nextBySource[specKey];
-        changed = true;
-      }
+    }
+    if (specKey in nextBySource) {
+      delete nextBySource[specKey];
+      changed = true;
     }
   }
 
   for (const [specKey, kind] of detectedBySpec) {
     if (specKey in nextFailed) continue;
-    const head = headBySpec.get(specKey);
-    nextFailed[specKey] = {
-      kind,
-      sinceDataUpdateCount: head?.query?.dataUpdateCount ?? 0,
-    };
+    nextFailed[specKey] = { kind };
     changed = true;
     if (specKey in nextBySource) {
       delete nextBySource[specKey];
@@ -209,7 +177,18 @@ export function buildTogetherFlatAvailability<
     onRetrySpec,
   } = options;
   if (!enabled) {
-    return { failed: [], denied: [], unavailableSpecKeys: new Set<string>() };
+    if (!hasLabelConstraints || scope === null) {
+      return { failed: [], denied: [], unavailableSpecKeys: new Set<string>() };
+    }
+    // Preserve recorded per-spec unavailability while a section is folded so collapsing
+    // never counts a failed or denied profile again before an authoritative page-1 recovery.
+    const unavailable = new Set<string>();
+    for (const spec of querySpecs) {
+      if (spec.source.read === "ok" && !spec.emptyRemoteMatch && spec.specKey in failedSpecs) {
+        unavailable.add(spec.specKey);
+      }
+    }
+    return { failed: [], denied: [], unavailableSpecKeys: unavailable };
   }
 
   if (!hasLabelConstraints) {

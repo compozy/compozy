@@ -9,12 +9,12 @@ import { useSessionRootLabelsMutation } from "./use-session-label-catalog";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import {
   buildBoardLabelColumns,
-  planBoardLabelDrop,
   type BoardLabelDropPlan,
   type SessionBoardLabelColumnIdentity,
 } from "../lib/session-board-label-columns";
 import {
   isRemoteCreateOwnerAccessible,
+  planBoardLabelDropForCard,
   resolveBoardCardOwnerProfile,
   resolveBoardLabelActiveSources,
   resolveBoardLabelFacet,
@@ -114,16 +114,34 @@ export function useSessionsBoardLabelColumns({
     }));
   const setBoardNotice = (boardNotice: { tone: "error" | "status"; text: string } | null) =>
     updateUi({ boardNotice });
+  const ownerEpochRef = useRef(0);
+  const remoteCreateOpIdRef = useRef(0);
+  const activeRemoteCreateOpRef = useRef<{
+    id: number;
+    plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>;
+    workspaceId: string;
+    ownerKey: string;
+  } | null>(null);
   const setRemoteCreate = (
     next:
       | RemoteCreatePendingState
       | null
       | ((prev: RemoteCreatePendingState | null) => RemoteCreatePendingState | null)
-  ) =>
-    updateUi(prev => ({
-      ...prev,
-      remoteCreate: typeof next === "function" ? next(prev.remoteCreate) : next,
-    }));
+  ) => {
+    if (next === null) {
+      remoteCreateOpIdRef.current += 1;
+      activeRemoteCreateOpRef.current = null;
+    }
+    updateUi(prev => {
+      const resolved = typeof next === "function" ? next(prev.remoteCreate) : next;
+      const clearingId = resolved === null ? prev.remoteCreate?.card.id : undefined;
+      return {
+        ...prev,
+        remoteCreate: resolved,
+        ...(clearingId && prev.pendingCardId === clearingId ? { pendingCardId: null } : {}),
+      };
+    });
+  };
 
   const pendingFocusFetches = useIsFetching({
     queryKey: ui.successFocus
@@ -131,13 +149,18 @@ export function useSessionsBoardLabelColumns({
       : ["__board-focus-idle__"],
   });
 
-  const ownerEpochRef = useRef(0);
   const focusSeqRef = useRef(0);
   const handledMoveFocusRef = useRef(0);
   const handledSuccessFocusRef = useRef(0);
 
   useLayoutEffect(() => {
-    ownerEpochRef.current += 1;
+    const invalidate = () => {
+      ownerEpochRef.current += 1;
+      remoteCreateOpIdRef.current += 1;
+      activeRemoteCreateOpRef.current = null;
+    };
+    invalidate();
+    return invalidate;
   }, [ownerKey]);
 
   useEffect(() => {
@@ -209,9 +232,15 @@ export function useSessionsBoardLabelColumns({
     headFailedSources,
     headDeniedSources,
   } = evaluateBoardLabelHeadQueries(headSpecs, headQueries);
-  const canConfirmRemoteCreate = (plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>) =>
+  const canConfirmRemoteCreate = (
+    plan: Extract<BoardLabelDropPlan, { kind: "remote_create" }>,
+    workspaceId: string
+  ) =>
     isRemoteCreateOwnerAccessible({
       plan,
+      workspaceId,
+      scope,
+      matchedWorkspaceIdsByComputer,
       labelSources,
       activeSources,
       headStatusBySource,
@@ -221,14 +250,27 @@ export function useSessionsBoardLabelColumns({
   const latestAccessRef = useRef(canConfirmRemoteCreate);
   useLayoutEffect(() => {
     latestAccessRef.current = canConfirmRemoteCreate;
+    const op = activeRemoteCreateOpRef.current;
+    if (op && (op.ownerKey !== ownerKey || !canConfirmRemoteCreate(op.plan, op.workspaceId))) {
+      remoteCreateOpIdRef.current += 1;
+      activeRemoteCreateOpRef.current = null;
+    }
   });
   const activeRemoteCreate =
-    ui.remoteCreate && canConfirmRemoteCreate(ui.remoteCreate.plan) ? ui.remoteCreate : null;
-  // Permanently clear an invalidated confirmation so reconnect or re-grant cannot resurrect it.
+    ui.remoteCreate && canConfirmRemoteCreate(ui.remoteCreate.plan, ui.remoteCreate.workspaceId)
+      ? ui.remoteCreate
+      : null;
+  // Permanently clear an invalidated confirmation and its pending card state so reconnect or
+  // re-grant cannot resurrect the dialog or leave busy state stuck.
   if (ui.remoteCreate !== null && activeRemoteCreate === null) {
+    const invalidatedCardId = ui.remoteCreate.card.id;
     setRawUi(prev =>
       prev.ownerKey === ownerKey && prev.remoteCreate !== null
-        ? { ...prev, remoteCreate: null }
+        ? {
+            ...prev,
+            remoteCreate: null,
+            pendingCardId: prev.pendingCardId === invalidatedCardId ? null : prev.pendingCardId,
+          }
         : prev
     );
   }
@@ -385,49 +427,48 @@ export function useSessionsBoardLabelColumns({
   };
 
   const handleConfirmRemoteCreate = async () => {
-    if (!activeRemoteCreate) return;
+    if (!activeRemoteCreate || activeRemoteCreateOpRef.current !== null) return;
     const capturedEpoch = ownerEpochRef.current;
-    await runRemoteCreateConfirmation({
-      activeRemoteCreate,
-      facet,
-      columns,
-      mutations,
-      isStillCurrent: () => ownerEpochRef.current === capturedEpoch,
-      isOwnerStillAccessible: plan => latestAccessRef.current(plan),
-      refetchComputer,
-      updateUi,
-      setRemoteCreate,
-      completeMoveSuccess,
-    });
+    const opId = ++remoteCreateOpIdRef.current;
+    activeRemoteCreateOpRef.current = {
+      id: opId,
+      plan: activeRemoteCreate.plan,
+      workspaceId: activeRemoteCreate.workspaceId,
+      ownerKey,
+    };
+    try {
+      await runRemoteCreateConfirmation({
+        activeRemoteCreate,
+        facet,
+        columns,
+        mutations,
+        isStillCurrent: () =>
+          ownerEpochRef.current === capturedEpoch && remoteCreateOpIdRef.current === opId,
+        isOwnerStillAccessible: (plan, workspaceId) => latestAccessRef.current(plan, workspaceId),
+        refetchComputer,
+        updateUi,
+        setRemoteCreate,
+        completeMoveSuccess,
+      });
+    } finally {
+      if (activeRemoteCreateOpRef.current?.id === opId) {
+        activeRemoteCreateOpRef.current = null;
+      }
+    }
   };
 
-  const planFor = (
-    card: SessionPayload,
-    column: SessionBoardLabelColumnIdentity
-  ): BoardLabelDropPlan => {
-    if (!facet) return { kind: "noop" };
-    const cardComputer = sessionComputerOf(card, normalizedComputer);
-    const cardProfile = resolveBoardCardOwnerProfile(card, cardComputer, activeSources);
-    if (!cardProfile) {
-      return { kind: "refuse", reason: "Session profile owner is unavailable." };
-    }
-    const cardSk = sourceCatalogKey(cardComputer, cardProfile);
-    const cardCatalog = labelSources.bySourceKey.get(cardSk);
-    const inScope = activeSources.some(
-      src => sourceCatalogKey(src.computerId, src.profileId) === cardSk
-    );
-    return planBoardLabelDrop({
+  const planFor = (card: SessionPayload, column: SessionBoardLabelColumnIdentity) =>
+    planBoardLabelDropForCard({
       card,
-      cardComputerId: cardComputer,
-      cardProfileId: cardProfile,
-      sourceCatalog: inScope ? cardCatalog : undefined,
-      destinationGroupFacet: facet,
-      targetColumn: column,
-      targetBandComputerId: bandComputerId,
-      offline: offline || cardCatalog?.status === "offline",
-      canOperate: canOperate && cardCatalog?.canManage !== false,
+      column,
+      normalizedComputer,
+      bandComputerId,
+      facet,
+      activeSources,
+      labelSources,
+      offline,
+      canOperate,
     });
-  };
 
   return {
     groupRef,

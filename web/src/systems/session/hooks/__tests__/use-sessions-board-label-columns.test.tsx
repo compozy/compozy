@@ -10,13 +10,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import {
   LOCAL_COMPUTER,
   makeComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
+import type { DataScope } from "@/systems/workspace";
 import { primaryWorkspaceFixture } from "@/systems/workspace/mocks/fixtures";
 
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
@@ -30,28 +31,22 @@ import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionCatalogPageResponse, SessionsQuery } from "../../types";
 
-const mockPatchRoot = vi.fn();
-const mockCreateAndApply = vi.fn();
-const mockReconcileRemoteCreateRetry = vi.fn();
-
 vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
 }));
 
-vi.mock("../use-session-label-catalog", () => ({
-  useSessionRootLabelsMutation: () => ({
-    patchRoot: mockPatchRoot,
-    createAndApply: mockCreateAndApply,
-  }),
-}));
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
 
-vi.mock("../../lib/session-board-label-query", async importOriginal => {
-  const actual = await importOriginal<typeof import("../../lib/session-board-label-query")>();
-  return {
-    ...actual,
-    reconcileRemoteCreateRetry: (...args: unknown[]) => mockReconcileRemoteCreateRetry(...args),
-  };
-});
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
 
 function makePage(
   sessions: SessionCatalogPageResponse["sessions"],
@@ -212,6 +207,10 @@ function wrap(client: QueryClient) {
 describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("Should render a Separate peer band with its own distinct work profile order without applying local default lens", async () => {
@@ -404,18 +403,34 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
     };
     const workPlan = result.current.planFor(workCard, urgentCol);
     expect(workPlan.kind).toBe("set");
-    mockPatchRoot.mockResolvedValue({});
+    const patchCalls: Array<{ url: string; method: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "PATCH" && url.includes("/labels")) {
+          patchCalls.push({ url, method });
+          return jsonResponse({
+            root_id: "sess-pw",
+            revision: "r2",
+            catalog_revision: "c1",
+            label_ids: [],
+          });
+        }
+        return jsonResponse({});
+      })
+    );
     await act(async () => {
       await result.current.executeTransition(workCard, workPlan, urgentCol);
     });
-    expect(mockPatchRoot).toHaveBeenCalledTimes(1);
-    expect(mockPatchRoot.mock.calls[0]?.[0]).toMatchObject({
-      sessionId: "sess-pw",
-      profile: "work",
-    });
+    expect(patchCalls).toHaveLength(1);
+    expect(patchCalls[0]?.url).toContain("/c/cmp_peer/api/workspaces/");
+    expect(patchCalls[0]?.url).toContain("/sessions/sess-pw/labels");
+    expect(patchCalls[0]?.url).toContain("profile=work");
 
     // Card with missing profile_name on multi-profile computer is refused (never synthesizes "default").
-    mockPatchRoot.mockClear();
+    patchCalls.length = 0;
     const unknownOwnerCard = {
       ...primarySessionFixture,
       id: "sess-unknown",
@@ -429,7 +444,7 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
     await act(async () => {
       await result.current.executeTransition(unknownOwnerCard, workPlan, urgentCol);
     });
-    expect(mockPatchRoot).not.toHaveBeenCalled();
+    expect(patchCalls).toHaveLength(0);
 
     // Card owned by peer/ops (no Priority group) is refused (0 PATCH).
     const opsCard = {
@@ -542,7 +557,7 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
     expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
   });
 
-  it("Should permanently invalidate Create and move on owner denial or offline disconnect, block resurrection on reconnect, and preserve legitimate partial-create retry", async () => {
+  it("Should permanently invalidate in-flight Create and move on revoke or offline->online reconnect with zero PATCH through the real mutation hook, reconcile pending state, and preserve healthy partial retry", async () => {
     const peerNormalOnly: SessionLabelSourceCatalog = {
       computerId: "cmp_peer",
       computerName: "peer-box",
@@ -635,12 +650,66 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
     const plan = result.current.planFor(peerCard, highCol);
     expect(plan.kind).toBe("remote_create");
 
-    // 1. Open confirmation dialog, then revoke peer access (403 forbidden):
-    // dialog must clear immediately, zero writes, and re-granting must NOT resurrect it.
+    const createCalls: string[] = [];
+    const patchCalls: string[] = [];
+    let handleCreate: () => Promise<Response> = async () => jsonResponse({}, 500);
+    let handlePatch: () => Promise<Response> = async () => jsonResponse({}, 500);
+    let handleCatalogGet: () => Promise<Response> = async () =>
+      jsonResponse({
+        revision: "c5",
+        groups: [...peerNormalOnly.groups],
+        labels: [...peerNormalOnly.labels],
+      });
+    let handleRootGet: () => Promise<Response> = async () =>
+      jsonResponse({
+        root_id: "sess-peer-1",
+        revision: "r2",
+        catalog_revision: "c5",
+        label_ids: ["pw-normal"],
+      });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "POST" && url.includes("/api/session-labels/edits")) {
+          createCalls.push(url);
+          return handleCreate();
+        }
+        if (method === "PATCH" && url.includes("/sessions/sess-peer-1/labels")) {
+          patchCalls.push(url);
+          return handlePatch();
+        }
+        if (method === "GET" && url.includes("/sessions/sess-peer-1/labels")) {
+          return handleRootGet();
+        }
+        if (method === "GET" && url.includes("/api/session-labels")) {
+          return handleCatalogGet();
+        }
+        return jsonResponse({});
+      })
+    );
+
+    // 1. Revoke access AFTER create starts, then re-grant BEFORE it resolves:
+    // busy state and dialog clear immediately on revocation, stay cleared on re-grant,
+    // and resolving create triggers ZERO PATCH requests.
     await act(async () => {
       await result.current.executeTransition(peerCard, plan, highCol);
     });
     expect(result.current.remoteCreate?.card.name).toBe("Secret Peer Session");
+
+    let resolveCreateRevoked!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveCreateRevoked = resolve;
+      });
+    let confirmPromise!: Promise<void>;
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(result.current.pendingCardId).toBe("sess-peer-1");
 
     currentSources = makeLabelSources([
       LOCAL_DEFAULT_PRIO,
@@ -648,97 +717,478 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
     ]);
     rerender({ sources: currentSources });
     expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
 
-    // Re-granting access must NOT resurrect the stale confirmation.
+    // Re-grant before the deferred create settles: neither dialog nor pending state resurrects.
     currentSources = makeLabelSources([LOCAL_DEFAULT_PRIO, peerNormalOnly]);
     rerender({ sources: currentSources });
     expect(result.current.remoteCreate).toBeNull();
-    await act(async () => {
-      await result.current.handleConfirmRemoteCreate();
-    });
-    expect(mockCreateAndApply).not.toHaveBeenCalled();
-    expect(mockPatchRoot).not.toHaveBeenCalled();
+    expect(result.current.pendingCardId).toBeNull();
 
-    // 2. Open confirmation dialog, then take peer offline:
-    // dialog invalidates immediately, cannot submit offline, and reconnect does NOT resurrect it.
+    resolveCreateRevoked(
+      jsonResponse({
+        revision: "c6",
+        label: {
+          id: "pw-high-revoked",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
+    );
+    await act(async () => {
+      await confirmPromise;
+    });
+    expect(patchCalls).toHaveLength(0);
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    // 2. Disconnect (ok -> offline) AFTER create starts, then reconnect (offline -> ok)
+    // BEFORE it resolves (ownerKey stays unchanged because offline profiles remain active):
+    // pendingCardId + remoteCreate reconcile cleanly and zero PATCH is issued.
+    createCalls.length = 0;
+    patchCalls.length = 0;
     await act(async () => {
       await result.current.executeTransition(peerCard, plan, highCol);
     });
-    expect(result.current.remoteCreate).not.toBeNull();
+    let resolveCreateOffline!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveCreateOffline = resolve;
+      });
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(result.current.pendingCardId).toBe("sess-peer-1");
+
     currentSources = makeLabelSources([
       LOCAL_DEFAULT_PRIO,
       { ...peerNormalOnly, status: "offline", canManage: false },
     ]);
     rerender({ sources: currentSources });
     expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
     currentSources = makeLabelSources([LOCAL_DEFAULT_PRIO, peerNormalOnly]);
     rerender({ sources: currentSources });
     expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
 
-    // 3. Legitimate partial-create retry while owner stays ok:
-    // createAndApply succeeds in creating label but fails apply -> retry uses patchRoot ONLY (no duplicate create).
-    await act(async () => {
-      await result.current.executeTransition(peerCard, plan, highCol);
-    });
-    mockCreateAndApply.mockResolvedValueOnce({
-      createdLabel: { id: "pw-high-new", name: "High" },
-      newCatalogRevision: "c6",
-      applyError: new Error("transient apply timeout"),
-    });
-    await act(async () => {
-      await result.current.handleConfirmRemoteCreate();
-    });
-    expect(mockCreateAndApply).toHaveBeenCalledTimes(1);
-    expect(result.current.remoteCreate?.createdLabelId).toBe("pw-high-new");
-
-    mockReconcileRemoteCreateRetry.mockResolvedValueOnce({
-      ok: true,
-      labelId: "pw-high-new",
-      expectedRootRevision: "r2",
-      expectedCatalogRevision: "c6",
-    });
-    mockPatchRoot.mockResolvedValueOnce({});
-    await act(async () => {
-      await result.current.handleConfirmRemoteCreate();
-    });
-    expect(mockCreateAndApply).toHaveBeenCalledTimes(1);
-    expect(mockPatchRoot).toHaveBeenCalledTimes(1);
-    expect(result.current.remoteCreate).toBeNull();
-
-    // 4. Async revocation during partial-create retry reconciliation -> 0 patchRoot calls!
-    mockCreateAndApply.mockClear();
-    mockPatchRoot.mockClear();
-    await act(async () => {
-      await result.current.executeTransition(peerCard, plan, highCol);
-    });
-    mockCreateAndApply.mockResolvedValueOnce({
-      createdLabel: { id: "pw-high-2", name: "High" },
-      newCatalogRevision: "c7",
-      applyError: new Error("transient apply timeout"),
-    });
-    await act(async () => {
-      await result.current.handleConfirmRemoteCreate();
-    });
-    let resolveReconcile!: (val: unknown) => void;
-    mockReconcileRemoteCreateRetry.mockImplementationOnce(
-      () => new Promise(resolve => (resolveReconcile = resolve))
+    resolveCreateOffline(
+      jsonResponse({
+        revision: "c7",
+        label: {
+          id: "pw-high-offline",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
     );
-    const retryPromise = result.current.handleConfirmRemoteCreate();
+    await act(async () => {
+      await confirmPromise;
+    });
+    expect(patchCalls).toHaveLength(0);
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    // 3. Healthy partial-create retry while owner stays accessible:
+    // create succeeds, apply fails -> retry reconciles and issues ONLY PATCH (no second create).
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    const createdHighLabel = {
+      id: "pw-high-healthy",
+      name: "High",
+      name_key: "high",
+      color: "#F97316",
+      group_id: "pw-prio",
+      position: 1,
+      archived: false,
+    };
+    handleCreate = async () => jsonResponse({ revision: "c8", label: createdHighLabel });
+    handlePatch = async () => jsonResponse({ error: "transient apply timeout" }, 503);
+    await act(async () => {
+      await result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(patchCalls).toHaveLength(1);
+    expect(result.current.remoteCreate?.createdLabelId).toBe("pw-high-healthy");
+    expect(result.current.pendingCardId).toBeNull();
+
+    handleCatalogGet = async () =>
+      jsonResponse({
+        revision: "c8",
+        groups: [...peerNormalOnly.groups],
+        labels: [...peerNormalOnly.labels, createdHighLabel],
+      });
+    handleRootGet = async () =>
+      jsonResponse({
+        root_id: "sess-peer-1",
+        revision: "r2",
+        catalog_revision: "c8",
+        label_ids: ["pw-normal"],
+      });
+    handlePatch = async () =>
+      jsonResponse({
+        root_id: "sess-peer-1",
+        revision: "r3",
+        catalog_revision: "c8",
+        label_ids: [createdHighLabel.id],
+      });
+    await act(async () => {
+      await result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(patchCalls).toHaveLength(2);
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    // 4. Offline -> online during partial-create retry reconciliation:
+    // permanent invalidation prevents PATCH even when peer reconnects before reconciliation finishes.
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    const createdRetryLabel = {
+      ...createdHighLabel,
+      id: "pw-high-retry-race",
+    };
+    handleCreate = async () => jsonResponse({ revision: "c9", label: createdRetryLabel });
+    handlePatch = async () => jsonResponse({ error: "transient apply timeout" }, 503);
+    await act(async () => {
+      await result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(patchCalls).toHaveLength(1);
+    patchCalls.length = 0;
+
+    handleCatalogGet = async () =>
+      jsonResponse({
+        revision: "c9",
+        groups: [...peerNormalOnly.groups],
+        labels: [...peerNormalOnly.labels, createdRetryLabel],
+      });
+    let resolveRootRead!: (resp: Response) => void;
+    handleRootGet = () =>
+      new Promise<Response>(resolve => {
+        resolveRootRead = resolve;
+      });
+    let retryPromise!: Promise<void>;
+    act(() => {
+      retryPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(result.current.pendingCardId).toBe("sess-peer-1");
+
     currentSources = makeLabelSources([
       LOCAL_DEFAULT_PRIO,
-      { ...peerNormalOnly, status: "forbidden", canManage: false },
+      { ...peerNormalOnly, status: "offline", canManage: false },
     ]);
     rerender({ sources: currentSources });
-    resolveReconcile({
-      ok: true,
-      labelId: "pw-high-2",
-      expectedRootRevision: "r2",
-      expectedCatalogRevision: "c7",
-    });
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    currentSources = makeLabelSources([LOCAL_DEFAULT_PRIO, peerNormalOnly]);
+    rerender({ sources: currentSources });
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    resolveRootRead(
+      jsonResponse({
+        root_id: "sess-peer-1",
+        revision: "r2",
+        catalog_revision: "c9",
+        label_ids: ["pw-normal"],
+      })
+    );
     await act(async () => {
       await retryPromise;
     });
-    expect(mockPatchRoot).not.toHaveBeenCalled();
+    expect(createCalls).toHaveLength(1);
+    expect(patchCalls).toHaveLength(0);
     expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+  });
+
+  it("Should permanently invalidate Create and move when target leaves effective workspace scope or unmounts while tolerating equivalent scope rerenders", async () => {
+    const peerNormalOnly: SessionLabelSourceCatalog = {
+      computerId: "cmp_peer",
+      computerName: "peer-box",
+      profileId: "work",
+      profileName: "work",
+      revision: "c5",
+      status: "ok",
+      canManage: true,
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c5",
+      groups: [
+        { id: "pw-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "pw-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "pw-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (_filters, _signal, computerId) => {
+      if (computerId === "cmp_peer") {
+        return makePage([], {
+          label_catalog_revision: "c5",
+          label_buckets: [
+            { label_id: "pw-normal", total: 1 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([], {
+        label_catalog_revision: "c3",
+        label_buckets: [
+          { label_id: "ll-urgent", total: 0 },
+          { label_id: "ll-high", total: 1 },
+          { label_id: null, total: 0 },
+        ],
+        page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+      });
+    });
+
+    const peerCard = {
+      ...primarySessionFixture,
+      id: "sess-peer-scope",
+      name: "Scoped Peer Session",
+      workspace_id: "ws-peer-a",
+      computerId: "cmp_peer",
+      profile_name: "work",
+      label_root_id: "sess-peer-scope",
+      label_revision: "r2",
+      session_labels: [peerNormalOnly.labels[0]!],
+    };
+
+    const createCalls: string[] = [];
+    const patchCalls: string[] = [];
+    let handleCreate: () => Promise<Response> = async () => jsonResponse({}, 500);
+    let handlePatch: () => Promise<Response> = async () =>
+      jsonResponse({
+        root_id: "sess-peer-scope",
+        revision: "r3",
+        catalog_revision: "c6",
+        label_ids: ["pw-high-scope"],
+      });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "POST" && url.includes("/api/session-labels/edits")) {
+          createCalls.push(url);
+          return handleCreate();
+        }
+        if (method === "PATCH" && url.includes("/sessions/sess-peer-scope/labels")) {
+          patchCalls.push(url);
+          return handlePatch();
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const sources = makeLabelSources([LOCAL_DEFAULT_PRIO, peerNormalOnly]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const initialProps: {
+      scope: DataScope;
+      matched: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+    } = {
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    };
+
+    const { result, rerender, unmount } = renderHook(
+      ({ scope, matched }) =>
+        useSessionsBoardLabelColumns({
+          scope,
+          lens: { profile: "default" },
+          computerId: LOCAL_COMPUTER_ID,
+          together: true,
+          labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: LOCAL_GROUP_REF },
+          labelSources: sources,
+          baseFilters: {},
+          matchedWorkspaceIdsByComputer: matched,
+          offline: false,
+          canOperate: true,
+        }),
+      { wrapper: wrap(client), initialProps }
+    );
+
+    const highCol = result.current.columns.find(c => c.label === "High")!;
+    const plan = result.current.planFor(peerCard, highCol);
+    expect(plan.kind).toBe("remote_create");
+
+    // 1. Equivalent scope rerenders (fresh object + Map containing same workspace) must NOT cancel
+    // a pending dialog OR an in-flight create+PATCH.
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    expect(result.current.remoteCreate?.workspaceId).toBe("ws-peer-a");
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    });
+    expect(result.current.remoteCreate?.workspaceId).toBe("ws-peer-a");
+
+    let resolveEquivalentCreate!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveEquivalentCreate = resolve;
+      });
+    let confirmPromise!: Promise<void>;
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    });
+    resolveEquivalentCreate(
+      jsonResponse({
+        revision: "c6",
+        label: {
+          id: "pw-high-scope",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
+    );
+    await act(async () => {
+      await confirmPromise;
+    });
+    expect(patchCalls).toHaveLength(1);
+    expect(result.current.remoteCreate).toBeNull();
+
+    // 2. Pending dialog clears immediately when switching to another project (same 2 profiles in Together)
+    // and never resurrects when switching back.
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    expect(result.current.remoteCreate).not.toBeNull();
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-b" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-b"]]]),
+    });
+    expect(result.current.remoteCreate).toBeNull();
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    });
+    expect(result.current.remoteCreate).toBeNull();
+
+    // 3. In-flight create: peer matchedWorkspaceIds drops to [] (emptyRemoteMatch), then restores
+    // before create settles -> permanently invalidated, zero PATCH.
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    let resolveEmptyMatchCreate!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveEmptyMatchCreate = resolve;
+      });
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+    expect(result.current.pendingCardId).toBe("sess-peer-scope");
+
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", []]]),
+    });
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    // Restore matched workspace before create resolves: must NOT resurrect or issue PATCH.
+    rerender({
+      scope: { kind: "project", workspaceId: "ws-local-a" },
+      matched: new Map<ComputerId, readonly string[] | undefined>([["cmp_peer", ["ws-peer-a"]]]),
+    });
+    expect(result.current.remoteCreate).toBeNull();
+    expect(result.current.pendingCardId).toBeNull();
+
+    resolveEmptyMatchCreate(
+      jsonResponse({
+        revision: "c7",
+        label: {
+          id: "pw-high-empty-match",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
+    );
+    await act(async () => {
+      await confirmPromise;
+    });
+    expect(patchCalls).toHaveLength(0);
+
+    // 4. Owner unmount while create is in flight -> layout cleanup invalidates permanently -> zero PATCH.
+    createCalls.length = 0;
+    patchCalls.length = 0;
+    await act(async () => {
+      await result.current.executeTransition(peerCard, plan, highCol);
+    });
+    let resolveUnmountCreate!: (resp: Response) => void;
+    handleCreate = () =>
+      new Promise<Response>(resolve => {
+        resolveUnmountCreate = resolve;
+      });
+    act(() => {
+      confirmPromise = result.current.handleConfirmRemoteCreate();
+    });
+    expect(createCalls).toHaveLength(1);
+
+    unmount();
+
+    resolveUnmountCreate(
+      jsonResponse({
+        revision: "c8",
+        label: {
+          id: "pw-high-unmount",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "pw-prio",
+          position: 1,
+          archived: false,
+        },
+      })
+    );
+    await confirmPromise;
+    expect(patchCalls).toHaveLength(0);
   });
 });

@@ -86,6 +86,7 @@ export function SessionBoardWindow({
   } = useSessionBoardWindow(windowId, sessionId, drawerOpen);
 
   const labelColumnsActive = labelState.view.columnGroup !== null;
+  const labelSwimlanesActive = !labelColumnsActive && labelState.view.groupBy !== null;
   const boardLabelFilter = !labelSources.allUnsupported
     ? {
         view: labelState.view,
@@ -101,10 +102,17 @@ export function SessionBoardWindow({
         facets: labelSources.facets,
         sortGroup: labelState.view.sortGroup,
         onSortGroupChange: (sortGroup: typeof labelState.view.sortGroup) =>
-          labelState.setView({ ...labelState.view, sortGroup }),
+          labelState.updateView(current => ({ ...current, sortGroup })),
+        groupByGroup: labelState.view.groupBy,
+        onGroupByGroupChange: (groupBy: typeof labelState.view.groupBy) => {
+          labelState.updateView(current => ({ ...current, groupBy }));
+          if (groupBy !== null && order.groupBy !== "none") {
+            order.setGroupBy("none");
+          }
+        },
         columnGroup: labelState.view.columnGroup,
         onColumnGroupChange: (columnGroup: typeof labelState.view.columnGroup) =>
-          labelState.setView({ ...labelState.view, columnGroup }),
+          labelState.updateView(current => ({ ...current, columnGroup })),
       }
     : undefined;
 
@@ -121,7 +129,7 @@ export function SessionBoardWindow({
     ),
     actions: (
       <>
-        {labelBoardButtonOrFold(board, sidebar, labelColumnsActive)}
+        {labelBoardButtonOrFold(board, sidebar, labelColumnsActive, labelSwimlanesActive)}
         {boardLabelFilter ? (
           <SessionListFilterButton
             agents={[]}
@@ -138,11 +146,16 @@ export function SessionBoardWindow({
               ? { value: order.computers, onValueChange: order.setComputers }
               : undefined
           }
-          groupBy={board.groupBy}
+          groupBy={labelSwimlanesActive ? "none" : board.groupBy}
           groupByOptions={board.groupByOptions}
           hideChildren={view.hideChildren}
           labelOptions={labelViewOptions}
-          onGroupByChange={order.setGroupBy}
+          onGroupByChange={next => {
+            if (labelState.view.groupBy !== null) {
+              labelState.updateView(current => ({ ...current, groupBy: null }));
+            }
+            order.setGroupBy(next);
+          }}
           onHideChildrenChange={labelColumnsActive ? undefined : view.setHideChildren}
           onShowAutomationChange={sidebar.setShowAutomation}
           onShowEmptyProjectsChange={sidebar.setShowEmptyProjects}
@@ -283,10 +296,13 @@ export function SessionBoardWindow({
 function labelBoardButtonOrFold(
   board: ReturnType<typeof useSessionBoardWindow>["board"],
   sidebar: ReturnType<typeof useSessionBoardWindow>["sidebar"],
-  labelColumnsActive: boolean
+  labelColumnsActive: boolean,
+  labelSwimlanesActive: boolean
 ) {
   if (labelColumnsActive) return null;
-  if (board.lanes === null && (board.computerBands ?? null) === null) return null;
+  if (board.lanes === null && (board.computerBands ?? null) === null && !labelSwimlanesActive) {
+    return null;
+  }
   return (
     <SessionFoldAllButton
       allCollapsed={sidebar.foldAll === "collapsed"}

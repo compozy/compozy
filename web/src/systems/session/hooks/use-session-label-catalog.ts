@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -147,11 +147,23 @@ export interface QuickCreateAndApplyResult {
   applied: SessionRootLabelsResponse | null;
   createError: Error | null;
   applyError: Error | null;
+  aborted?: boolean;
 }
 
 export function useSessionRootLabelsMutation() {
   const queryClient = useQueryClient();
   const [isPending, setIsPending] = useState(false);
+  const pendingCountRef = useRef(0);
+
+  const beginPending = useCallback(() => {
+    pendingCountRef.current += 1;
+    setIsPending(true);
+  }, []);
+
+  const endPending = useCallback(() => {
+    pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
+    if (pendingCountRef.current === 0) setIsPending(false);
+  }, []);
 
   const patchRoot = useCallback(
     async (
@@ -159,16 +171,16 @@ export function useSessionRootLabelsMutation() {
       body: SessionRootLabelsPatchRequest,
       computerId: ComputerId = LOCAL_COMPUTER_ID
     ): Promise<SessionRootLabelsResponse> => {
-      setIsPending(true);
+      beginPending();
       try {
         const result = await patchSessionRootLabels(scope, body, computerId);
         await invalidateSessionRootLabels(queryClient, scope, computerId);
         return result;
       } finally {
-        setIsPending(false);
+        endPending();
       }
     },
-    [queryClient]
+    [beginPending, endPending, queryClient]
   );
 
   /**
@@ -185,76 +197,110 @@ export function useSessionRootLabelsMutation() {
       name: string;
       color: string;
       groupId: string | null;
+      shouldContinue?: () => boolean;
     }): Promise<QuickCreateAndApplyResult> => {
-      setIsPending(true);
+      beginPending();
       let created: SessionLabelCatalogEditResponse | null = null;
       try {
-        created = await editSessionLabelCatalog(
-          {
-            op: "create_label",
-            expected_revision: input.expectedCatalogRevision,
-            name: input.name,
-            color: input.color,
-            group_id: input.groupId,
-          },
-          { profile: input.scope.profile },
-          input.computerId
-        );
-        await invalidateSessionLabelCatalog(queryClient, input.scope.profile, input.computerId);
-      } catch (err) {
-        setIsPending(false);
-        return {
-          createdLabel: null,
-          newCatalogRevision: null,
-          applied: null,
-          createError: err instanceof Error ? err : new Error("Failed to create label"),
-          applyError: null,
-        };
-      }
+        try {
+          created = await editSessionLabelCatalog(
+            {
+              op: "create_label",
+              expected_revision: input.expectedCatalogRevision,
+              name: input.name,
+              color: input.color,
+              group_id: input.groupId,
+            },
+            { profile: input.scope.profile },
+            input.computerId
+          );
+        } catch (err) {
+          return {
+            createdLabel: null,
+            newCatalogRevision: null,
+            applied: null,
+            createError: err instanceof Error ? err : new Error("Failed to create label"),
+            applyError: null,
+          };
+        }
 
-      const createdLabel = created.label ?? null;
-      if (!createdLabel) {
-        setIsPending(false);
-        return {
-          createdLabel: null,
-          newCatalogRevision: created.revision,
-          applied: null,
-          createError: new Error("Label creation did not return a label."),
-          applyError: null,
-        };
-      }
+        const createdLabel = created.label ?? null;
+        if (input.shouldContinue && !input.shouldContinue()) {
+          return {
+            createdLabel,
+            newCatalogRevision: created.revision,
+            applied: null,
+            createError: null,
+            applyError: null,
+            aborted: true,
+          };
+        }
 
-      try {
-        const applied = await patchSessionRootLabels(
-          input.scope,
-          {
-            expected_revision: input.expectedRootRevision,
-            catalog_revision: created.revision,
-            add: [createdLabel.id],
-          },
-          input.computerId
-        );
-        await invalidateSessionRootLabels(queryClient, input.scope, input.computerId);
-        return {
-          createdLabel,
-          newCatalogRevision: created.revision,
-          applied,
-          createError: null,
-          applyError: null,
-        };
-      } catch (err) {
-        return {
-          createdLabel,
-          newCatalogRevision: created.revision,
-          applied: null,
-          createError: null,
-          applyError: err instanceof Error ? err : new Error("Failed to apply label"),
-        };
+        try {
+          await invalidateSessionLabelCatalog(queryClient, input.scope.profile, input.computerId);
+        } catch (err) {
+          return {
+            createdLabel,
+            newCatalogRevision: created.revision,
+            applied: null,
+            createError: err instanceof Error ? err : new Error("Failed to refresh label catalog"),
+            applyError: null,
+          };
+        }
+
+        if (!createdLabel) {
+          return {
+            createdLabel: null,
+            newCatalogRevision: created.revision,
+            applied: null,
+            createError: new Error("Label creation did not return a label."),
+            applyError: null,
+          };
+        }
+
+        if (input.shouldContinue && !input.shouldContinue()) {
+          return {
+            createdLabel,
+            newCatalogRevision: created.revision,
+            applied: null,
+            createError: null,
+            applyError: null,
+            aborted: true,
+          };
+        }
+
+        try {
+          const applied = await patchSessionRootLabels(
+            input.scope,
+            {
+              expected_revision: input.expectedRootRevision,
+              catalog_revision: created.revision,
+              add: [createdLabel.id],
+            },
+            input.computerId
+          );
+          await invalidateSessionRootLabels(queryClient, input.scope, input.computerId);
+          return {
+            createdLabel,
+            newCatalogRevision: created.revision,
+            applied,
+            createError: null,
+            applyError: null,
+          };
+        } catch (err) {
+          return {
+            createdLabel,
+            newCatalogRevision: created.revision,
+            applied: null,
+            createError: null,
+            applyError: err instanceof Error ? err : new Error("Failed to apply label"),
+          };
+        }
       } finally {
-        setIsPending(false);
+        endPending();
       }
     },
-    [queryClient]
+    [beginPending, endPending, queryClient]
   );
 
   /**
@@ -270,7 +316,7 @@ export function useSessionRootLabelsMutation() {
       }[],
       computerId: ComputerId = LOCAL_COMPUTER_ID
     ): Promise<BulkRootLabelOutcome> => {
-      setIsPending(true);
+      beginPending();
       const succeededIds: string[] = [];
       const failures: BulkRootLabelFailure[] = [];
       const invalidatedWorkspaces = new Set<string>();
@@ -317,10 +363,10 @@ export function useSessionRootLabelsMutation() {
         ]);
         return { succeededIds, failures };
       } finally {
-        setIsPending(false);
+        endPending();
       }
     },
-    [queryClient]
+    [beginPending, endPending, queryClient]
   );
 
   return {
