@@ -12,6 +12,7 @@ import {
   useBoardLabelUiEffects,
 } from "./use-board-label-ui-effects";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
+import { useAcceptValidatedLabeledHeads } from "./use-labeled-head-acceptance";
 import { useSessionRootLabelsMutation } from "./use-session-label-catalog";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import {
@@ -210,26 +211,27 @@ export function useSessionsBoardLabelColumns({
     queries: headSpecs.map(spec => ({
       ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.src.computerId),
       ...labeledHeadRecoveryQueryOptions(
-        spec.src,
-        spec.compiled,
-        Boolean(gateStore?.isHeadDenied(spec.src.computerId, spec.src.profileId))
+        Boolean(gateStore?.isHeadQueryDenied(spec.filters, spec.src.computerId, spec.src.profileId))
       ),
       enabled: spec.enabled,
     })),
   });
 
-  const {
-    sourceBuckets,
-    missingAxisTotals,
-    headStatusBySource,
-    headFailedSources,
-    headDeniedSources,
-  } = evaluateBoardLabelHeadQueries(headSpecs, headQueries, (cid, pid, filters) =>
-    Boolean(gateStore?.isHeadQueryDenied(filters, cid, pid))
+  const headEval = evaluateBoardLabelHeadQueries(
+    headSpecs,
+    headQueries,
+    (cid, pid, filters) => gateStore?.evaluateHeadRead(filters, cid, pid) ?? "ok"
   );
+  useAcceptValidatedLabeledHeads(gateStore, headEval.acceptedHeads);
+  const { headStatusBySource } = headEval;
   const columns =
     groupRef && facet
-      ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets, missingAxisTotals })
+      ? buildBoardLabelColumns({
+          facet,
+          groupRef,
+          sourceBuckets: headEval.sourceBuckets,
+          missingAxisTotals: headEval.missingAxisTotals,
+        })
       : [];
   const ownerAccessContext = {
     scope,
@@ -477,8 +479,8 @@ export function useSessionsBoardLabelColumns({
     facet,
     columns,
     headStatusBySource,
-    headFailedSources,
-    headDeniedSources,
+    headFailedSources: headEval.headFailedSources,
+    headDeniedSources: headEval.headDeniedSources,
     sourceStatus,
     retryFailedSources,
     draggingCard: activeDraggingCard,

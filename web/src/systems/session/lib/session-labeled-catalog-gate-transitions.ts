@@ -19,11 +19,6 @@ import {
   type LabeledCatalogPrefixMeta,
 } from "./session-labeled-catalog-gate-keys";
 import {
-  isLabeledHeadReadInfo,
-  resolveLabeledHeadValidationMeta,
-  type LabeledHeadDenialTracker,
-} from "./session-labeled-head-denial";
-import {
   isComputerLinkDeniedError,
   type UnlabeledCatalogDenialStore,
 } from "./session-unlabeled-catalog-denial";
@@ -35,6 +30,8 @@ export interface LabeledGateState {
   deniedSelectors: Map<string, LabeledCatalogDeniedSelectorMeta>;
   lastDenialEpoch: Map<string, number>;
   activeFetchEpoch: Map<string, number>;
+  settledSuccessFetchEpoch: Map<string, number>;
+  verifiedFetchEpoch: Map<string, number>;
   lastHeadFetchEpoch: Map<string, number>;
 }
 
@@ -46,8 +43,40 @@ export function createLabeledGateState(): LabeledGateState {
     deniedSelectors: new Map(),
     lastDenialEpoch: new Map(),
     activeFetchEpoch: new Map(),
+    settledSuccessFetchEpoch: new Map(),
+    verifiedFetchEpoch: new Map(),
     lastHeadFetchEpoch: new Map(),
   };
+}
+
+export function recordLabeledGatePrefix(
+  state: LabeledGateState,
+  gateHash: string,
+  info: LabeledCatalogKeyInfo
+): LabeledCatalogPrefixMeta {
+  const family: LabeledCatalogPrefixMeta = {
+    prefix: info.prefix,
+    isMultiPage: info.isMultiPage,
+    denialSelectorHash: info.denialSelectorHash,
+    computerId: info.computerId,
+  };
+  state.prefixes.set(gateHash, family);
+  return family;
+}
+
+export function recordLabeledGateSelectorDenial(
+  queryClient: QueryClient,
+  state: LabeledGateState,
+  cid: string,
+  selectorHash: string,
+  error: Error,
+  epoch: number
+): boolean {
+  const selectorChanged = !state.deniedSelectors.has(selectorHash);
+  state.lastDenialEpoch.set(selectorHash, epoch);
+  state.deniedSelectors.set(selectorHash, { error, computerId: cid, epoch });
+  purgeLabeledDeniedSelector(queryClient, state, cid, selectorHash, error);
+  return selectorChanged;
 }
 
 export function deleteLabeledGateState(state: LabeledGateState, gateHash: string): boolean {
@@ -168,8 +197,7 @@ export function resolveLabeledCatalogSetDecision(
   error: unknown,
   queryKey: readonly unknown[] | undefined,
   state: LabeledGateState,
-  computerDenials: UnlabeledCatalogDenialStore,
-  headDenials: LabeledHeadDenialTracker
+  computerDenials: UnlabeledCatalogDenialStore
 ): LabeledCatalogSetDecision {
   const existingFamily = state.prefixes.get(gateHash);
   const existingError = state.errors.get(gateHash);
@@ -198,14 +226,10 @@ export function resolveLabeledCatalogSetDecision(
     targetSelector !== undefined && state.deniedSelectors.has(targetSelector);
   const effectiveEntry =
     alreadyDeniedSelector && entry.kind !== "denied" ? DENIED_HEAD_GATE_ENTRY : entry;
-  const alreadyDeniedHead =
-    !keyInfo ||
-    !isLabeledHeadReadInfo(keyInfo) ||
-    !isLabeledCatalogDeniedError(error) ||
-    headDenials.isDeniedForInfo(keyInfo);
+  // `set()` never records profile head denials (`#807-(1)`), so a no-change call always skips.
   const skipNoChange =
     isEqualGateEntry(prevEntry, effectiveEntry) &&
-    (effectiveEntry.kind !== "denied" || (alreadyDeniedSelector && alreadyDeniedHead));
+    (effectiveEntry.kind !== "denied" || alreadyDeniedSelector);
   return {
     kind: "apply",
     keyInfo,
@@ -223,53 +247,35 @@ export type MultiPageSuccessAction =
   | { kind: "ignore_continuation" }
   | { kind: "head_ok" };
 
-/** Classifies a multi-page labeled catalog query `success` event for gate enforcement. */
+/** Classifies a multi-page labeled catalog query `success` event for generic contract enforcement. */
 export function classifyMultiPageSuccess(input: {
-  queryClient: QueryClient;
   info: LabeledCatalogKeyInfo;
   data: unknown;
-  queryMeta: Record<string, unknown> | undefined;
   existing: LabeledCatalogGateEntry | undefined;
   selectorDenied: LabeledCatalogDeniedSelectorMeta | undefined;
-  headDeniedEpoch: number;
 }): MultiPageSuccessAction {
-  const { queryClient, info, data, queryMeta, existing, selectorDenied, headDeniedEpoch } = input;
+  const { info, data, existing, selectorDenied } = input;
   if (!info.isHead && (existing || selectorDenied)) {
     return { kind: "purge_continuation" };
   }
   const pageData = data as SessionCatalogPageResponse | undefined;
-  const headMeta = info.isHead
-    ? resolveLabeledHeadValidationMeta(queryClient, info, queryMeta)
-    : {};
-  const hasInvalidBaseContract =
-    pageData !== undefined &&
-    !isValidSessionCatalogPageLabelContract(
-      info.filters,
-      pageData,
-      headMeta.expectedActiveLabelIds
-        ? { expectedActiveLabelIds: headMeta.expectedActiveLabelIds }
-        : undefined
-    );
-  const missingSafeTotal =
-    pageData !== undefined &&
-    headMeta.requireSafeTotal === true &&
-    !(
-      typeof pageData.page?.total === "number" &&
-      Number.isSafeInteger(pageData.page.total) &&
-      pageData.page.total >= 0
-    );
-  if (hasInvalidBaseContract || missingSafeTotal) {
+  if (pageData !== undefined && !isValidSessionCatalogPageLabelContract(info.filters, pageData)) {
     const { err, nextEntry } = resolveInvalidLabeledPageGate(existing, selectorDenied, info.isHead);
-    const effectiveEntry: LabeledCatalogGateEntry =
-      info.isHead && headDeniedEpoch > 0 && nextEntry.kind !== "denied"
-        ? { ...nextEntry, kind: "denied" }
-        : nextEntry;
-    return { kind: "invalid_contract", err, nextEntry: effectiveEntry };
+    return { kind: "invalid_contract", err, nextEntry };
   }
   return info.isHead ? { kind: "head_ok" } : { kind: "ignore_continuation" };
 }
 
-/** Cleans up epoch and prefix bookkeeping when a labeled catalog query is removed from cache. */
+function hasRemainingGateQuery(queryClient: QueryClient, gateHash: string): boolean {
+  return (
+    queryClient.getQueryCache().findAll({
+      predicate: q =>
+        q.queryHash === gateHash || classifyLabeledCatalogKey(q.queryKey)?.gateHash === gateHash,
+    }).length > 0
+  );
+}
+
+/** Cleans up epoch, prefix, and transient retryable bookkeeping when a labeled query leaves cache (`#789`). */
 export function pruneRemovedLabeledQueryState(
   queryClient: QueryClient,
   query: {
@@ -280,14 +286,19 @@ export function pruneRemovedLabeledQueryState(
   state: LabeledGateState
 ): void {
   state.activeFetchEpoch.delete(query.queryHash);
+  state.settledSuccessFetchEpoch.delete(query.queryHash);
+  state.verifiedFetchEpoch.delete(query.queryHash);
   const removed = classifyLabeledCatalogKey(query.queryKey);
   if (removed?.isHead) state.lastHeadFetchEpoch.delete(removed.gateHash);
-  if (
-    removed &&
-    !state.deniedSelectors.has(removed.denialSelectorHash) &&
-    query.state.fetchStatus !== "fetching" &&
-    !hasRemainingDeniedSelectorQuery(queryClient, removed)
-  ) {
+  if (!removed || query.state.fetchStatus === "fetching") return;
+  if (state.deniedSelectors.has(removed.denialSelectorHash)) return;
+  const entry = state.entries.get(removed.gateHash);
+  if (entry?.kind !== "denied" && !hasRemainingGateQuery(queryClient, removed.gateHash)) {
+    state.entries.delete(removed.gateHash);
+    state.errors.delete(removed.gateHash);
+    state.prefixes.delete(removed.gateHash);
+  }
+  if (!hasRemainingDeniedSelectorQuery(queryClient, removed)) {
     state.lastDenialEpoch.delete(removed.denialSelectorHash);
     if (!state.entries.has(removed.gateHash)) state.prefixes.delete(removed.gateHash);
   }

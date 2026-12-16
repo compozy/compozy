@@ -8,6 +8,7 @@ import {
   labeledCatalogPageHeadHash,
   type LabeledCatalogGateStore,
 } from "./session-labeled-catalog-gate";
+import { LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS } from "./session-labeled-head-denial";
 import type {
   SessionLabelCatalogResponse,
   SessionRootLabelsResponse,
@@ -221,20 +222,32 @@ export function filterGatedBoardContinuationSlots<
   if (!gateStore) return [...slots];
   return slots.filter(slot => {
     if (slot.cursor === undefined) return true;
-    return gateStore.getForFilters(slot.filters, computerIdOf(slot)) === null;
+    const cid = computerIdOf(slot);
+    return (
+      gateStore.getForFilters(slot.filters, cid) === null &&
+      !gateStore.isPageBlockedByHeadBarrier(slot.filters, undefined, cid)
+    );
   });
 }
 
-/** Returns gated TanStack Query options for a head slot currently gated in `LabeledCatalogGateStore`. */
+/** Returns gated or head-barrier recovery TanStack Query options for a board page slot (`#776`). */
 export function boardHeadGateQueryOptions(
   gateStore: LabeledCatalogGateStore | null,
   filters: SessionListFilters,
   cursor: string | undefined,
   computerId: ComputerId
-): typeof LABELED_CATALOG_GATED_QUERY_OPTIONS | undefined {
-  if (cursor !== undefined || !gateStore) return undefined;
-  if (gateStore.getForFilters(filters, computerId) === null) return undefined;
-  return LABELED_CATALOG_GATED_QUERY_OPTIONS;
+):
+  | typeof LABELED_CATALOG_GATED_QUERY_OPTIONS
+  | typeof LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS
+  | undefined {
+  if (!gateStore) return undefined;
+  if (cursor === undefined && gateStore.getForFilters(filters, computerId) !== null) {
+    return LABELED_CATALOG_GATED_QUERY_OPTIONS;
+  }
+  if (gateStore.isPageBlockedByHeadBarrier(filters, cursor, computerId)) {
+    return LABELED_HEAD_BARRIER_RECOVERY_QUERY_OPTIONS;
+  }
+  return undefined;
 }
 
 /**
@@ -272,7 +285,13 @@ export function mergeBoardGateStoreFailures(options: {
     }
     if (!head.active && !head.paused) continue;
     const gate = gateStore.getForFilters(head.filters, head.computerId);
-    if (!gate) continue;
+    if (!gate) {
+      if (gateStore.isPageBlockedByHeadBarrier(head.filters, undefined, head.computerId)) {
+        gatedKeys.add(head.key);
+        merged[head.key] = { kind: "denied", page1WasFailed: true };
+      }
+      continue;
+    }
     gatedKeys.add(head.key);
     if (gate.staleRestart) {
       restartingKeys.add(head.key);

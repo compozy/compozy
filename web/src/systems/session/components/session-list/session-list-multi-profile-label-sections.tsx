@@ -5,6 +5,8 @@ import { useContext } from "react";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
+import { useLabeledCatalogGateStore } from "../../hooks/use-labeled-catalog-gate";
+import { useAcceptValidatedLabeledHeads } from "../../hooks/use-labeled-head-acceptance";
 import { isDeniedLabelQueryError } from "../../hooks/use-multi-profile-cursor-pages";
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
@@ -16,6 +18,10 @@ import {
 import { validateSourceGroupedHeadPage } from "../../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import {
+  labeledHeadRecoveryQueryOptions,
+  type LabeledHeadAcceptanceTarget,
+} from "../../lib/session-labeled-head-denial";
+import {
   buildSharedLabelFacets,
   findFacetByGroupRef,
   formatSharedGroupTitle,
@@ -24,7 +30,7 @@ import {
 } from "../../lib/session-labels-model";
 import { compileLabelReadForSource } from "../../lib/session-labels-query-model";
 import { stripLabelQueryParams } from "../../lib/session-labels-target-query";
-import type { SessionLabelRef } from "../../lib/session-labels-types";
+import type { SessionLabelRef, SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import {
   aggregateMultiProfileLabelBuckets,
@@ -36,6 +42,7 @@ import {
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
 import { sessionListSortParam } from "../../lib/session-list-preferences";
 import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
+import type { SessionCatalogPageResponse, SessionListFilters } from "../../types";
 import type { SessionListSingleBodyProps } from "./session-list-body";
 import { SessionListComputerNote } from "./session-list-computer-note";
 import { GroupLoadFailure } from "./session-list-group-note";
@@ -94,6 +101,95 @@ function MultiProfileLabelSection({
   );
 }
 
+interface MultiProfileHeadSpec {
+  sk: string;
+  src: SessionLabelSourceCatalog;
+  sourceGroupId: string | null;
+  missingGroupingAxis: boolean;
+  filters: SessionListFilters;
+}
+
+function evaluateMultiProfileHeadQueries(input: {
+  isOffline: boolean;
+  computerId: ComputerId;
+  headSpecs: readonly MultiProfileHeadSpec[];
+  queries: readonly {
+    isLoading: boolean;
+    isError: boolean;
+    error: unknown;
+    data: SessionCatalogPageResponse | undefined;
+  }[];
+  gateStore: ReturnType<typeof useLabeledCatalogGateStore>;
+}) {
+  const { isOffline, computerId, headSpecs, queries, gateStore } = input;
+  const healthyEntries: MultiProfileHeadEntry[] = [];
+  const failedHeadProfiles: MultiProfileLabelSourceIssue[] = [];
+  const deniedHeadProfiles: MultiProfileLabelSourceIssue[] = [];
+  const acceptedHeads: LabeledHeadAcceptanceTarget[] = [];
+  const retryableQueryIndices: number[] = [];
+  let anyLoading = false;
+  if (!isOffline) {
+    headSpecs.forEach((spec, index) => {
+      const q = queries[index]!;
+      const issue: MultiProfileLabelSourceIssue = {
+        id: spec.src.profileId,
+        specKey: spec.sk,
+        name: spec.src.profileName,
+      };
+      const decision =
+        gateStore?.evaluateHeadRead(spec.filters, computerId, spec.src.profileId) ?? "ok";
+      if (decision === "denied") {
+        deniedHeadProfiles.push(issue);
+        return;
+      }
+      if (q.isLoading) anyLoading = true;
+      if (q.isError) {
+        if (decision !== "ok" || isDeniedLabelQueryError(q.error)) {
+          deniedHeadProfiles.push(issue);
+        } else {
+          failedHeadProfiles.push(issue);
+          retryableQueryIndices.push(index);
+        }
+        return;
+      }
+      if (q.data) {
+        const contractFailure = validateSourceGroupedHeadPage({
+          query: spec.filters,
+          page: q.data,
+          source: spec.src,
+          sourceGroupId: spec.sourceGroupId,
+          missingGroupingAxis: spec.missingGroupingAxis,
+        });
+        if (contractFailure) {
+          if (decision !== "ok") {
+            deniedHeadProfiles.push(issue);
+          } else {
+            failedHeadProfiles.push(issue);
+            retryableQueryIndices.push(index);
+          }
+          return;
+        }
+        if (decision === "validate_candidate") {
+          acceptedHeads.push({ computerId, profileId: spec.src.profileId, filters: spec.filters });
+        }
+        healthyEntries.push({
+          sourceKey: spec.sk,
+          missingGroupingAxis: spec.missingGroupingAxis,
+          response: q.data,
+        });
+      }
+    });
+  }
+  return {
+    healthyEntries,
+    failedHeadProfiles,
+    deniedHeadProfiles,
+    acceptedHeads,
+    retryableQueryIndices,
+    anyLoading,
+  };
+}
+
 /**
  * Multi-profile label sections for one computer (`All profiles` or scoped remote with >= 2
  * profiles): runs one `limit=1` head query per eligible `{ profile }`, aggregates exact bucket
@@ -137,58 +233,95 @@ export function MultiProfileLabelSectionsBody({
     singlePair: false,
     shelved: view.shelf !== "active",
   });
+  const gateStore = useLabeledCatalogGateStore(queryClient, true);
+
+  const buildHeadSpec = (src: (typeof catalogs)[number]) => {
+    if (!view.labelView) return null;
+    const compiled = compileLabelReadForSource({
+      view: { ...view.labelView, columnGroup: null },
+      facets: labelSources.facets,
+      source: src,
+      mode: "list",
+      useCommonSortOrder: false,
+      isPinnedQuery: false,
+    });
+    if (compiled.impossible || compiled.blockedByCatalog) return null;
+    const { scoped, emptyRemoteMatch } = scopedCatalogFilters(
+      dataScope,
+      {
+        ...stripped,
+        ...compiled.params,
+        sort: compiled.params.label_sort_group ? "label" : fallbackSort,
+        label_view: "threads",
+        limit: 1,
+        skip_total: false,
+      },
+      { profile: src.profileId },
+      computerId,
+      view.matchedWorkspaceIds
+    );
+    if (emptyRemoteMatch || dataScope === null) return null;
+    return {
+      sk: sourceCatalogKey(computerId, src.profileId),
+      src,
+      sourceGroupId: compiled.sourceGroupId,
+      missingGroupingAxis: compiled.missingGroupingAxis,
+      filters: scoped,
+    };
+  };
 
   const headSpecs = isOffline
     ? []
     : catalogs.flatMap(src => {
-        if (!view.labelView || src.status !== "ok") return [];
-        const compiled = compileLabelReadForSource({
-          view: { ...view.labelView, columnGroup: null },
-          facets: labelSources.facets,
-          source: src,
-          mode: "list",
-          useCommonSortOrder: false,
-          isPinnedQuery: false,
-        });
-        if (compiled.impossible || compiled.blockedByCatalog) return [];
-        const { scoped, emptyRemoteMatch } = scopedCatalogFilters(
-          dataScope,
-          {
-            ...stripped,
-            ...compiled.params,
-            sort: compiled.params.label_sort_group ? "label" : fallbackSort,
-            label_view: "threads",
-            limit: 1,
-            skip_total: false,
-          },
-          { profile: src.profileId },
-          computerId,
-          view.matchedWorkspaceIds
-        );
-        if (emptyRemoteMatch || dataScope === null) return [];
-        return [
-          {
-            sk: sourceCatalogKey(computerId, src.profileId),
-            src,
-            sourceGroupId: compiled.sourceGroupId,
-            missingGroupingAxis: compiled.missingGroupingAxis,
-            filters: scoped,
-          },
-        ];
+        if (src.status !== "ok") return [];
+        const spec = buildHeadSpec(src);
+        return spec ? [spec] : [];
       });
 
   const queries = useQueries({
     queries: headSpecs.map(spec => ({
       ...sessionCatalogPageQueryOptions(spec.filters, undefined, computerId),
+      ...labeledHeadRecoveryQueryOptions(
+        Boolean(gateStore?.isHeadQueryDenied(spec.filters, computerId, spec.src.profileId))
+      ),
       enabled: !isOffline && dataScope !== null,
     })),
   });
+
+  const {
+    healthyEntries,
+    failedHeadProfiles,
+    deniedHeadProfiles,
+    acceptedHeads,
+    retryableQueryIndices,
+    anyLoading,
+  } = evaluateMultiProfileHeadQueries({
+    isOffline,
+    computerId,
+    headSpecs,
+    queries,
+    gateStore,
+  });
+  useAcceptValidatedLabeledHeads(gateStore, acceptedHeads);
 
   const groupTitle = facet
     ? formatSharedGroupTitle(facet, labelSources.facets)
     : missingGroupDisplayName(facet, groupRef);
 
   if (isOffline) {
+    const offlineDeniedProfiles: MultiProfileLabelSourceIssue[] = [];
+    const offlineDeniedKeys = new Set<string>();
+    for (const src of catalogs) {
+      const spec = buildHeadSpec(src);
+      const denied = spec
+        ? Boolean(gateStore?.isHeadQueryDenied(spec.filters, computerId, src.profileId))
+        : Boolean(gateStore?.isHeadDenied(computerId, src.profileId));
+      if (denied) {
+        const sk = sourceCatalogKey(computerId, src.profileId);
+        offlineDeniedKeys.add(sk);
+        offlineDeniedProfiles.push({ id: src.profileId, specKey: sk, name: src.profileName });
+      }
+    }
     const matched = readCachedOfflineLabelMatchesForComputer({
       queryClient,
       computerId,
@@ -203,63 +336,31 @@ export function MultiProfileLabelSectionsBody({
       computerFacet,
       fallbackFacet: facet,
       groupRef,
-      byProfile: matched.byProfile,
+      byProfile: matched.byProfile.filter(entry => !offlineDeniedKeys.has(entry.sourceKey)),
     });
     return (
-      <OfflineLabelSectionList
-        offlineBuckets={offlineBuckets}
-        groupRef={groupRef}
-        groupTitle={groupTitle}
-        containerClass={containerClass}
-        facet={facet}
-        props={props}
-      />
+      <>
+        {offlineDeniedProfiles.length > 0 ? (
+          <SessionListComputerNote
+            icon={Ban}
+            testId={`${testIdPrefix}-label-groups-denied`}
+            tone="warning"
+          >
+            Access to sessions in {offlineDeniedProfiles.map(item => item.name).join(", ")} was
+            denied.
+          </SessionListComputerNote>
+        ) : null}
+        <OfflineLabelSectionList
+          offlineBuckets={offlineBuckets}
+          groupRef={groupRef}
+          groupTitle={groupTitle}
+          containerClass={containerClass}
+          facet={facet}
+          props={props}
+        />
+      </>
     );
   }
-
-  const healthyEntries: MultiProfileHeadEntry[] = [];
-  const failedHeadProfiles: MultiProfileLabelSourceIssue[] = [];
-  const deniedHeadProfiles: MultiProfileLabelSourceIssue[] = [];
-  const retryableQueryIndices: number[] = [];
-  let anyLoading = false;
-
-  headSpecs.forEach((spec, index) => {
-    const q = queries[index]!;
-    if (q.isLoading) anyLoading = true;
-    const issue: MultiProfileLabelSourceIssue = {
-      id: spec.src.profileId,
-      specKey: spec.sk,
-      name: spec.src.profileName,
-    };
-    if (q.isError) {
-      if (isDeniedLabelQueryError(q.error)) {
-        deniedHeadProfiles.push(issue);
-      } else {
-        failedHeadProfiles.push(issue);
-        retryableQueryIndices.push(index);
-      }
-      return;
-    }
-    if (q.data) {
-      const contractFailure = validateSourceGroupedHeadPage({
-        query: spec.filters,
-        page: q.data,
-        source: spec.src,
-        sourceGroupId: spec.sourceGroupId,
-        missingGroupingAxis: spec.missingGroupingAxis,
-      });
-      if (contractFailure) {
-        failedHeadProfiles.push(issue);
-        retryableQueryIndices.push(index);
-        return;
-      }
-      healthyEntries.push({
-        sourceKey: spec.sk,
-        missingGroupingAxis: spec.missingGroupingAxis,
-        response: q.data,
-      });
-    }
-  });
 
   const hasLoadingCatalog = catalogs.some(src => src.status === "loading");
   if (

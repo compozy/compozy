@@ -6,7 +6,10 @@ import type { DataScope } from "@/systems/workspace";
 
 import { validateSourceGroupedHeadPage } from "../lib/session-catalog-label-contract";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
-import { labeledHeadRecoveryQueryOptions } from "../lib/session-labeled-head-denial";
+import {
+  labeledHeadRecoveryQueryOptions,
+  type LabeledHeadAcceptanceTarget,
+} from "../lib/session-labeled-head-denial";
 import {
   findFacetByGroupRef,
   formatSharedGroupTitle,
@@ -29,6 +32,7 @@ import {
 } from "../lib/session-list-together-label-sections";
 import type { SessionListFilters, SessionPayload } from "../types";
 import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
+import { useAcceptValidatedLabeledHeads } from "./use-labeled-head-acceptance";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import type { SessionListViewModel } from "./session-list-view-types";
 
@@ -226,9 +230,7 @@ export function useSessionListTogetherLabelSections({
     queries: headSpecs.map(spec => ({
       ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.source.key),
       ...labeledHeadRecoveryQueryOptions(
-        spec.catalog,
-        spec.compiled,
-        Boolean(gateStore?.isHeadDenied(spec.source.key, spec.catalog.profileId))
+        isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)
       ),
       enabled: spec.enabled,
     })),
@@ -247,6 +249,7 @@ export function useSessionListTogetherLabelSections({
   const failedComputers: TogetherLabelHeadFailure[] = [];
   const failedHeadNames: string[] = [];
   const deniedHeadNames: string[] = [];
+  const acceptedHeads: LabeledHeadAcceptanceTarget[] = [];
   let enabledCount = 0;
   let succeededCount = 0;
   let loadingCount = 0;
@@ -308,15 +311,22 @@ export function useSessionListTogetherLabelSections({
     }
     if (!spec.enabled) continue;
     enabledCount += 1;
-    // A denied profile or selector MUST NOT reuse pre-denial cached head data online (#759),
-    // while keeping the head query enabled so a fresh post-denial valid 200 releases it.
-    if (isHeadDenied(spec.source.key, spec.catalog.profileId, spec.filters)) {
+    // A denied profile, selector, or head-403 barrier MUST NOT reuse pre-denial cached head data
+    // online (#759, #776, #783), and only consumer-validated post-barrier 200 responses release it.
+    const decision =
+      gateStore?.evaluateHeadRead(spec.filters, spec.source.key, spec.catalog.profileId) ?? "ok";
+    if (decision === "denied") {
       recordHeadUnavailable(index, spec, query?.refetch ?? (() => Promise.resolve()), true);
       continue;
     }
     // A failed, denied, or contract-invalid head MUST NOT reuse stale data, infer zero, or query sections.
     if (query?.isError) {
-      recordHeadUnavailable(index, spec, query.refetch, isHeadDenialError(query.error));
+      recordHeadUnavailable(
+        index,
+        spec,
+        query.refetch,
+        decision !== "ok" || isHeadDenialError(query.error)
+      );
       continue;
     }
     if (query?.isLoading && !query.data) {
@@ -332,8 +342,15 @@ export function useSessionListTogetherLabelSections({
       missingGroupingAxis: spec.compiled.missingGroupingAxis,
     });
     if (contractFailure) {
-      recordHeadUnavailable(index, spec, query.refetch, false);
+      recordHeadUnavailable(index, spec, query.refetch, decision !== "ok");
       continue;
+    }
+    if (decision === "validate_candidate") {
+      acceptedHeads.push({
+        computerId: spec.source.key,
+        profileId: spec.catalog.profileId,
+        filters: spec.filters,
+      });
     }
     succeededCount += 1;
     eligibleSourceKeys.add(spec.specKey);
@@ -357,6 +374,8 @@ export function useSessionListTogetherLabelSections({
       });
     }
   }
+
+  useAcceptValidatedLabeledHeads(gateStore, acceptedHeads);
 
   for (const source of sources) {
     if (source.read !== "failed" && source.read !== "denied") continue;
@@ -414,6 +433,8 @@ export function useSessionListTogetherLabelSections({
       : (groupRef?.fallbackGroupName ?? "Labels");
 
   const connectingComputers: Array<{ id: ComputerId; name: string }> = [];
+  useAcceptValidatedLabeledHeads(gateStore, acceptedHeads);
+
   for (const source of sources) {
     if (source.read === "connecting") {
       connectingComputers.push({ id: source.key, name: source.name });

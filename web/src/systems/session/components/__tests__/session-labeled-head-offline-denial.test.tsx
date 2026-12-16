@@ -2085,7 +2085,8 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
     expect(gateStore.trackedDeniedHeadCount).toBe(0);
 
     const setSpy = vi.spyOn(gateStore, "set");
-    const findAllSpy = vi.spyOn(queryClient.getQueryCache(), "findAll");
+    const purgesBefore = gateStore.purgeCount;
+    const epochBefore = gateStore.currentEventEpoch;
 
     for (const tick of [1, 2, 3]) {
       rerender(
@@ -2100,11 +2101,688 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
 
     // useSessionsBoardPage's effect invoked store.set() on each of the 3 no-change re-renders.
     expect(setSpy).toHaveBeenCalledTimes(3);
-    // Each no-change set() must return early at skipNoChange (only 1 findAll per set() for key
-    // lookup in resolveLabeledCatalogKeyForSet, 0 extra purgeFamily scans).
-    expect(findAllSpy).toHaveBeenCalledTimes(3);
+    // Each no-change set() must return early at skipNoChange with zero purgeFamily runs or eventEpoch bumps (#770-1, #808-3).
+    expect(gateStore.purgeCount).toBe(purgesBefore);
+    expect(gateStore.currentEventEpoch).toBe(epochBefore);
     expect(screen.getByTestId("s770-board-page-denied")).toBeTruthy();
     expect(screen.getByTestId("s770-board-page-count").textContent).toBe("0");
+  });
+
+  const makeThreeGroupCatalog = (options: {
+    computerId: ComputerId;
+    computerName: string;
+    profileId: string;
+    revision: string;
+    prefix: string;
+  }): SessionLabelSourceCatalog => {
+    const base = makePriorityCatalog({ ...options, status: "ok" });
+    const scopeGroupId = `${options.prefix}-scope`;
+    const teamGroupId = `${options.prefix}-team`;
+    return {
+      ...base,
+      groups: [
+        ...base.groups,
+        { id: scopeGroupId, name: "Scope", name_key: "scope", mode: "single", position: 1 },
+        { id: teamGroupId, name: "Team", name_key: "team", mode: "single", position: 2 },
+      ],
+      labels: [
+        ...base.labels,
+        {
+          id: `${options.prefix}-backend`,
+          name: "Backend",
+          name_key: "backend",
+          color: "#3B82F6",
+          group_id: scopeGroupId,
+          position: 0,
+          archived: false,
+        },
+        {
+          id: `${options.prefix}-alpha`,
+          name: "Alpha",
+          name_key: "alpha",
+          color: "#22C55E",
+          group_id: teamGroupId,
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+  };
+
+  it("Should keep pre-barrier Priority head and pane hidden after Scope 403 and Team 200 release, across held fetch, 503, and offline until Priority gets its own post-barrier 200 (#776)", async () => {
+    const scopeGroupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-scope",
+      fallbackGroupNameKey: "scope",
+      fallbackGroupMode: "single",
+    };
+    const teamGroupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-team",
+      fallbackGroupNameKey: "team",
+      fallbackGroupMode: "single",
+    };
+
+    const localUrgentCard = makeLabeledSession({
+      id: "card-776-loc-urgent",
+      name: "Local Urgent 776",
+      profileName: "default",
+      groupId: "lg-prio",
+      labelId: "ll-urgent",
+      labelName: "Urgent",
+    });
+    const peerWorkUrgentCard = makeLabeledSession({
+      id: "card-776-work-urgent",
+      name: "Peer Work Urgent 776",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-urgent",
+      labelName: "Urgent",
+    });
+    const localBackendCard = makeLabeledSession({
+      id: "card-776-loc-backend",
+      name: "Local Backend 776",
+      profileName: "default",
+      groupId: "lg-scope",
+      labelId: "ll-backend",
+      labelName: "Backend",
+    });
+    const localAlphaCard = makeLabeledSession({
+      id: "card-776-loc-alpha",
+      name: "Local Alpha 776",
+      profileName: "default",
+      groupId: "lg-team",
+      labelId: "ll-alpha",
+      labelName: "Alpha",
+    });
+    const peerWorkAlphaCard = makeLabeledSession({
+      id: "card-776-work-alpha",
+      name: "Peer Work Alpha 776",
+      profileName: "work",
+      groupId: "pw-team",
+      labelId: "pw-alpha",
+      labelName: "Alpha",
+    });
+
+    const localPrioBuckets = [
+      { label_id: "ll-urgent", total: 1 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const workPrioBuckets = [
+      { label_id: "pw-urgent", total: 1 },
+      { label_id: "pw-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const localScopeBuckets = [
+      { label_id: "ll-backend", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const localTeamBuckets = [
+      { label_id: "ll-alpha", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const workTeamBuckets = [
+      { label_id: "pw-alpha", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+
+    let workPrioHeadMode: "ok" | "held-then-503" | "ok-recovered" = "ok";
+    let heldPrioStarted = false;
+    let rejectHeldPrio: ((err: Error) => void) | null = null;
+    let workPrioPaneFetches = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, computerId) => {
+      const filters = query as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        if (filters.label_group_by === "lg-scope") {
+          return makePageResponse([localBackendCard], "c3", {
+            label_buckets: localScopeBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          });
+        }
+        if (filters.label_group_by === "lg-team") {
+          return makePageResponse([localAlphaCard], "c3", {
+            label_buckets: localTeamBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          });
+        }
+        return makePageResponse(
+          filters.limit === 1 || filters.label_bucket === "ll-urgent" ? [localUrgentCard] : [],
+          "c3",
+          {
+            label_buckets: localPrioBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          }
+        );
+      }
+      if (filters.label_group_by === "pw-scope" && filters.limit === 1) {
+        throw new SessionApiError("Forbidden", 403, undefined, {
+          code: "session_label_forbidden",
+        });
+      }
+      if (filters.label_group_by === "pw-team") {
+        return makePageResponse(
+          filters.limit === 1 || filters.label_bucket === "pw-alpha" ? [peerWorkAlphaCard] : [],
+          "c5",
+          {
+            label_buckets: workTeamBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          }
+        );
+      }
+      if (filters.label_group_by === "pw-prio" && filters.limit === 1) {
+        if (workPrioHeadMode === "held-then-503") {
+          heldPrioStarted = true;
+          return await new Promise<SessionCatalogPageResponse>((_resolve, reject) => {
+            rejectHeldPrio = reject;
+          });
+        }
+        return makePageResponse([peerWorkUrgentCard], "c5", {
+          label_buckets: workPrioBuckets,
+          page: { has_more: false, limit: 1, total: 1, working: 1, needs_you: 0, unit: "thread" },
+        });
+      }
+      if (filters.label_bucket === "pw-urgent") {
+        workPrioPaneFetches += 1;
+        return makePageResponse([peerWorkUrgentCard], "c5", { label_buckets: workPrioBuckets });
+      }
+      return makePageResponse([], "c5", { label_buckets: workPrioBuckets });
+    });
+
+    const queryClient = makeQueryClient();
+    const localCatalog = makeThreeGroupCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      revision: "c3",
+      prefix: "lg",
+    });
+    localCatalog.labels[0]!.id = "ll-urgent";
+    localCatalog.labels[1]!.id = "ll-high";
+    localCatalog.labels[2]!.id = "ll-backend";
+    localCatalog.labels[3]!.id = "ll-alpha";
+
+    const peerWorkCatalog = makeThreeGroupCatalog({
+      computerId: PEER_ID,
+      computerName: "peer-box",
+      profileId: "work",
+      revision: "c5",
+      prefix: "pw",
+    });
+
+    const labelSources = makeLabelSources([localCatalog, peerWorkCatalog]);
+
+    const buildBoard = (columnGroup: SessionLabelRef) => (
+      <QueryClientProvider client={queryClient}>
+        <SessionsBoardLabelColumns
+          baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
+          labelSources={labelSources}
+          labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup }}
+          lens={{ profile: "default" }}
+          onLabelViewChange={vi.fn()}
+          onOpen={vi.fn()}
+          onToggleFold={vi.fn()}
+          scope={{ kind: "all" }}
+          together
+          workspaceNameOf={() => null}
+        />
+      </QueryClientProvider>
+    );
+
+    // 1. Load Priority (A): peer/work head & pane succeed (fresh for 5s).
+    const { rerender } = render(buildBoard(GROUP_REF));
+    await waitFor(() => {
+      expect(screen.getByText("Local Urgent 776")).toBeTruthy();
+      expect(screen.getByText("Peer Work Urgent 776")).toBeTruthy();
+      expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("2");
+    });
+    expect(workPrioPaneFetches).toBe(1);
+
+    // 2. Switch to Scope (B): peer/work Scope head returns 403 session_label_forbidden.
+    rerender(buildBoard(scopeGroupRef));
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+    });
+    const gateStore = getLabeledCatalogGateStore(queryClient)!;
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+
+    // 3. Switch to Team (C): valid 200 clears active head denial, but MUST keep the barrier.
+    rerender(buildBoard(teamGroupRef));
+    await waitFor(() => {
+      expect(screen.getByText("Local Alpha 776")).toBeTruthy();
+      expect(screen.getByText("Peer Work Alpha 776")).toBeTruthy();
+      expect(screen.getByTestId("board-label-column-count-ll-alpha").textContent).toBe("2");
+      expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
+    });
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+
+    // 4. Switch back to Priority (A) within 5s with A held: pre-barrier cached head & pane
+    //    MUST NOT show work card or count, and zero Retry shows.
+    workPrioHeadMode = "held-then-503";
+    rerender(buildBoard(GROUP_REF));
+    await waitFor(() => {
+      expect(heldPrioStarted).toBe(true);
+      expect(rejectHeldPrio).not.toBeNull();
+    });
+    expect(screen.queryByText("Peer Work Urgent 776")).toBeNull();
+    expect(screen.getByText("Local Urgent 776")).toBeTruthy();
+    expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("1");
+    expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+    expect(screen.queryByTestId("board-label-source-error")).toBeNull();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+
+    // 5. Held Priority fetch fails with transient 503: still hidden, zero Retry, no recreated denial.
+    await act(async () => {
+      rejectHeldPrio!(new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" }));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+    });
+    expect(screen.queryByText("Peer Work Urgent 776")).toBeNull();
+    expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("1");
+    expect(screen.queryByTestId("board-label-source-error")).toBeNull();
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+
+    // Offline check before Priority recovers: Priority (A) is blocked by barrier, Team (C) is allowed.
+    expect(
+      isLabeledCatalogDeniedForOfflineFallback(
+        queryClient,
+        {
+          profile: "work",
+          limit: 1,
+          label_group_by: "pw-prio",
+          label_catalog_revision: "c5",
+          label_view: "threads",
+        },
+        PEER_ID
+      )
+    ).toBe(true);
+    expect(
+      isLabeledCatalogDeniedForOfflineFallback(
+        queryClient,
+        {
+          profile: "work",
+          limit: 1,
+          label_group_by: "pw-team",
+          label_catalog_revision: "c5",
+          label_view: "threads",
+        },
+        PEER_ID
+      )
+    ).toBe(false);
+
+    // 6. Fresh post-barrier Priority head & pane 200: card and count restore via fresh pane fetch.
+    workPrioHeadMode = "ok-recovered";
+    await act(async () => {
+      await queryClient.refetchQueries({
+        predicate: q => {
+          const f = q.queryKey[6] as SessionListFilters | undefined;
+          return (
+            q.queryKey[1] === PEER_ID &&
+            f?.profile === "work" &&
+            f.label_group_by === "pw-prio" &&
+            f.limit === 1
+          );
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByText("Peer Work Urgent 776")).toBeTruthy();
+      expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("2");
+      expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
+    });
+    expect(workPrioPaneFetches).toBeGreaterThanOrEqual(2);
+  });
+
+  it("Should discard an in-flight pre-barrier Priority 200 that resolves after Scope 403 and Team 200 release, staying hidden with no Retry until a fresh post-barrier 200 (#776 in-flight)", async () => {
+    const scopeGroupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-scope",
+      fallbackGroupNameKey: "scope",
+      fallbackGroupMode: "single",
+    };
+    const teamGroupRef: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-team",
+      fallbackGroupNameKey: "team",
+      fallbackGroupMode: "single",
+    };
+
+    const localUrgentCard = makeLabeledSession({
+      id: "card-776f-loc-urgent",
+      name: "Local Urgent 776F",
+      profileName: "default",
+      groupId: "lg-prio",
+      labelId: "ll-urgent",
+      labelName: "Urgent",
+    });
+    const peerWorkUrgentCard = makeLabeledSession({
+      id: "card-776f-work-urgent",
+      name: "Peer Work Urgent 776F",
+      profileName: "work",
+      groupId: "pw-prio",
+      labelId: "pw-urgent",
+      labelName: "Urgent",
+    });
+    const localBackendCard = makeLabeledSession({
+      id: "card-776f-loc-backend",
+      name: "Local Backend 776F",
+      profileName: "default",
+      groupId: "lg-scope",
+      labelId: "ll-backend",
+      labelName: "Backend",
+    });
+    const localAlphaCard = makeLabeledSession({
+      id: "card-776f-loc-alpha",
+      name: "Local Alpha 776F",
+      profileName: "default",
+      groupId: "lg-team",
+      labelId: "ll-alpha",
+      labelName: "Alpha",
+    });
+    const peerWorkAlphaCard = makeLabeledSession({
+      id: "card-776f-work-alpha",
+      name: "Peer Work Alpha 776F",
+      profileName: "work",
+      groupId: "pw-team",
+      labelId: "pw-alpha",
+      labelName: "Alpha",
+    });
+
+    const localPrioBuckets = [
+      { label_id: "ll-urgent", total: 1 },
+      { label_id: "ll-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const workPrioBuckets = [
+      { label_id: "pw-urgent", total: 1 },
+      { label_id: "pw-high", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    const localScopeBuckets = [
+      { label_id: "ll-backend", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const localTeamBuckets = [
+      { label_id: "ll-alpha", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+    const workTeamBuckets = [
+      { label_id: "pw-alpha", total: 1 },
+      { label_id: null, total: 0 },
+    ];
+
+    let resolvePreBarrierPrio: ((res: SessionCatalogPageResponse) => void) | null = null;
+    let resolvePostBarrierPrio: ((res: SessionCatalogPageResponse) => void) | null = null;
+    let prioHeadCalls = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, computerId) => {
+      const filters = query as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        if (filters.label_group_by === "lg-scope") {
+          return makePageResponse([localBackendCard], "c3", {
+            label_buckets: localScopeBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          });
+        }
+        if (filters.label_group_by === "lg-team") {
+          return makePageResponse([localAlphaCard], "c3", {
+            label_buckets: localTeamBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          });
+        }
+        return makePageResponse(
+          filters.limit === 1 || filters.label_bucket === "ll-urgent" ? [localUrgentCard] : [],
+          "c3",
+          {
+            label_buckets: localPrioBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          }
+        );
+      }
+      if (filters.label_group_by === "pw-scope" && filters.limit === 1) {
+        throw new SessionApiError("Forbidden", 403, undefined, {
+          code: "session_label_forbidden",
+        });
+      }
+      if (filters.label_group_by === "pw-team") {
+        return makePageResponse(
+          filters.limit === 1 || filters.label_bucket === "pw-alpha" ? [peerWorkAlphaCard] : [],
+          "c5",
+          {
+            label_buckets: workTeamBuckets,
+            page: {
+              has_more: false,
+              limit: filters.limit ?? 50,
+              total: 1,
+              working: 1,
+              needs_you: 0,
+              unit: "thread",
+            },
+          }
+        );
+      }
+      if (filters.label_group_by === "pw-prio" && filters.limit === 1) {
+        prioHeadCalls += 1;
+        if (prioHeadCalls === 1) {
+          return await new Promise<SessionCatalogPageResponse>(resolve => {
+            resolvePreBarrierPrio = resolve;
+          });
+        }
+        return await new Promise<SessionCatalogPageResponse>(resolve => {
+          resolvePostBarrierPrio = resolve;
+        });
+      }
+      return makePageResponse(
+        filters.label_bucket === "pw-urgent" ? [peerWorkUrgentCard] : [],
+        "c5",
+        { label_buckets: workPrioBuckets }
+      );
+    });
+
+    const queryClient = makeQueryClient();
+    const localCatalog = makeThreeGroupCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      revision: "c3",
+      prefix: "lg",
+    });
+    localCatalog.labels[0]!.id = "ll-urgent";
+    localCatalog.labels[1]!.id = "ll-high";
+    localCatalog.labels[2]!.id = "ll-backend";
+    localCatalog.labels[3]!.id = "ll-alpha";
+
+    const peerWorkCatalog = makeThreeGroupCatalog({
+      computerId: PEER_ID,
+      computerName: "peer-box",
+      profileId: "work",
+      revision: "c5",
+      prefix: "pw",
+    });
+
+    const labelSources = makeLabelSources([localCatalog, peerWorkCatalog]);
+
+    const buildTwoWindows = (secondWindowGroup: SessionLabelRef | null) => (
+      <QueryClientProvider client={queryClient}>
+        <div data-testid="win-776f-a">
+          <SessionsBoardLabelColumns
+            baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
+            labelSources={labelSources}
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: GROUP_REF }}
+            lens={{ profile: "default" }}
+            onLabelViewChange={vi.fn()}
+            onOpen={vi.fn()}
+            onToggleFold={vi.fn()}
+            scope={{ kind: "all" }}
+            together
+            workspaceNameOf={() => null}
+          />
+        </div>
+        {secondWindowGroup ? (
+          <div data-testid="win-776f-b">
+            <SessionsBoardLabelColumns
+              baseFilters={{ exclude_instance_main: true, subagents: "exclude" }}
+              labelSources={labelSources}
+              labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: secondWindowGroup }}
+              lens={{ profile: "default" }}
+              onLabelViewChange={vi.fn()}
+              onOpen={vi.fn()}
+              onToggleFold={vi.fn()}
+              scope={{ kind: "all" }}
+              together
+              workspaceNameOf={() => null}
+            />
+          </div>
+        ) : null}
+      </QueryClientProvider>
+    );
+
+    // 1. Window A mounts Priority: its head fetch starts and stays in-flight (observer mounted).
+    const { rerender } = render(buildTwoWindows(null));
+    await waitFor(() => {
+      expect(resolvePreBarrierPrio).not.toBeNull();
+      expect(screen.getByTestId("board-label-column-heading-ll-urgent")).toBeTruthy();
+    });
+
+    // 2. Window B mounts Scope while Window A's fetch is still in-flight: Scope gets 403 (denial + barrier).
+    rerender(buildTwoWindows(scopeGroupRef));
+    const winB = () => screen.getByTestId("win-776f-b");
+    const winA = () => screen.getByTestId("win-776f-a");
+    await waitFor(() => {
+      expect(within(winB()).getByTestId("board-label-source-denied")).toBeTruthy();
+    });
+    const gateStore = getLabeledCatalogGateStore(queryClient)!;
+    expect(gateStore.trackedDeniedHeadCount).toBe(1);
+
+    // 3. Window B switches to Team (C): valid 200 clears active denial, MUST keep the barrier.
+    rerender(buildTwoWindows(teamGroupRef));
+    await waitFor(() => {
+      expect(within(winB()).getByText("Peer Work Alpha 776F")).toBeTruthy();
+      expect(within(winB()).queryByTestId("board-label-source-denied")).toBeNull();
+    });
+    expect(gateStore.trackedDeniedHeadCount).toBe(0);
+
+    // 4. Window A's pre-barrier in-flight fetch (started before B's 403) now resolves with 200 AFTER
+    //    C's release: barrier MUST discard it (no cached data, no work card, count 1, 0 Retry).
+    expect(prioHeadCalls).toBe(1);
+    await act(async () => {
+      resolvePreBarrierPrio!(
+        makePageResponse([peerWorkUrgentCard], "c5", {
+          label_buckets: workPrioBuckets,
+          page: { has_more: false, limit: 1, total: 1, working: 1, needs_you: 0, unit: "thread" },
+        })
+      );
+    });
+    await waitFor(() => {
+      expect(within(winA()).getByTestId("board-label-source-denied")).toBeTruthy();
+      expect(within(winA()).getByText("Local Urgent 776F")).toBeTruthy();
+    });
+    const prioHeadQuery = queryClient.getQueryCache().findAll({
+      predicate: q => {
+        const f = q.queryKey[6] as SessionListFilters | undefined;
+        return (
+          q.queryKey[1] === PEER_ID &&
+          f?.profile === "work" &&
+          f.label_group_by === "pw-prio" &&
+          f.limit === 1
+        );
+      },
+    })[0];
+    expect(prioHeadQuery?.state.data).toBeUndefined();
+    expect(within(winA()).queryByText("Peer Work Urgent 776F")).toBeNull();
+    expect(within(winA()).getByTestId("board-label-column-count-ll-urgent").textContent).toBe("1");
+    expect(within(winA()).queryByTestId("board-label-source-error")).toBeNull();
+    expect(within(winA()).queryByRole("button", { name: /retry/i })).toBeNull();
+
+    // 5. Fresh post-barrier fetch for Window A starts after the barrier and resolves 200: restores.
+    const refetchPromise = queryClient.refetchQueries({
+      predicate: q => {
+        const f = q.queryKey[6] as SessionListFilters | undefined;
+        return (
+          q.queryKey[1] === PEER_ID &&
+          f?.profile === "work" &&
+          f.label_group_by === "pw-prio" &&
+          f.limit === 1
+        );
+      },
+    });
+    await waitFor(() => {
+      expect(prioHeadCalls).toBe(2);
+      expect(resolvePostBarrierPrio).not.toBeNull();
+    });
+    await act(async () => {
+      resolvePostBarrierPrio!(
+        makePageResponse([peerWorkUrgentCard], "c5", {
+          label_buckets: workPrioBuckets,
+          page: { has_more: false, limit: 1, total: 1, working: 1, needs_you: 0, unit: "thread" },
+        })
+      );
+      await refetchPromise;
+    });
+    await waitFor(() => {
+      expect(within(winA()).getByText("Peer Work Urgent 776F")).toBeTruthy();
+      expect(within(winA()).getByTestId("board-label-column-count-ll-urgent").textContent).toBe(
+        "2"
+      );
+      expect(within(winA()).queryByTestId("board-label-source-denied")).toBeNull();
+    });
   });
 });

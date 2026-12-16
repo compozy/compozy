@@ -298,7 +298,6 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
 
   const seenPageIndexBySource = new Map<string, number>();
   const validatedCursorsBySource = new Map<string, Set<string>>();
-
   slots.forEach((slot, index) => {
     if (!slot.cursor && !firstSlotBySource.has(slot.sk)) {
       firstSlotBySource.set(slot.sk, { index, filters: slot.filters });
@@ -313,6 +312,7 @@ export function useBoardLabelColumnPaneData(props: UseBoardLabelColumnPaneInput)
       !collapsed &&
       scope !== null &&
       !(slot.sk in activeFailed) &&
+      !headStatusBySource?.get(slot.sk)?.error &&
       !isLabeledCatalogDeniedForOfflineFallback(queryClient, slot.filters, slot.src.computerId) &&
       (column.bucketId === null || slot.localBucketId !== null);
     if (offlineEligible) {
