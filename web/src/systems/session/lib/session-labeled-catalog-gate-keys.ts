@@ -1,0 +1,197 @@
+import { hashKey } from "@tanstack/react-query";
+
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+
+import { SessionApiError } from "../adapters/session-api-errors";
+import { SessionLabelApiError } from "../adapters/session-labels-api";
+import type { SessionListFilters } from "../types";
+import { sessionCatalogPageQueryOptions } from "./session-catalog-options";
+
+export interface LabeledCatalogGateEntry {
+  kind: "denied" | "retryable";
+  retrying: boolean;
+  /** True when page 1 / head itself errored or failed validation; false for continuation-only failures. */
+  fromHead: boolean;
+}
+
+/**
+ * Query options applied while a labeled catalog query is gated so remounts, second windows,
+ * filter toggles, focus/reconnect, and poll intervals never auto-refetch or resurrect stale rows.
+ * Explicit `invalidateQueries` and manual page-1 `refetch()` still execute cleanly.
+ */
+export const LABELED_CATALOG_GATED_QUERY_OPTIONS = {
+  staleTime: Infinity,
+  retryOnMount: false,
+  refetchOnMount: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+  refetchInterval: false,
+} as const;
+
+export function isLabeledCatalogDeniedError(error: unknown): boolean {
+  if (error instanceof SessionApiError) {
+    return error.status === 403 || error.code === "session_label_forbidden";
+  }
+  if (error instanceof SessionLabelApiError) {
+    return error.status === 403 || error.labelCode === "session_label_forbidden";
+  }
+  if (typeof error === "object" && error !== null) {
+    const status = Reflect.get(error, "status");
+    if (status === 403) return true;
+    const code = Reflect.get(error, "code");
+    if (code === "session_label_forbidden" || code === "forbidden") return true;
+    const labelCode = Reflect.get(error, "labelCode");
+    return labelCode === "session_label_forbidden";
+  }
+  return false;
+}
+
+export function isLabeledCatalogQuery(filters: SessionListFilters | undefined): boolean {
+  if (!filters) return false;
+  return Boolean(
+    filters.label_catalog_revision ||
+    filters.label_sort_group ||
+    filters.label_group_by ||
+    filters.label_bucket ||
+    filters.unlabeled ||
+    filters.label?.length ||
+    filters.exclude_label?.length ||
+    filters.without_label_group?.length ||
+    filters.label_sort_order?.length ||
+    filters.label_view === "threads" ||
+    filters.label_view === "rows" ||
+    filters.sort === "label"
+  );
+}
+
+export interface LabeledCatalogKeyInfo {
+  gateHash: string;
+  denialSelectorHash: string;
+  computerId: string;
+  prefix: readonly unknown[];
+  filters: SessionListFilters;
+  isHead: boolean;
+  isMultiPage: boolean;
+}
+
+function hasExplicitLabelSelector(filters: SessionListFilters): boolean {
+  return Boolean(
+    filters.unlabeled ||
+    filters.label?.length ||
+    filters.exclude_label?.length ||
+    filters.without_label_group?.length ||
+    filters.label_group_by ||
+    filters.label_bucket !== undefined
+  );
+}
+
+function canonicalDenialSelectorHash(
+  computerId: string,
+  workspaceSegment: unknown,
+  filters: SessionListFilters
+): string {
+  const {
+    sort: _sort,
+    label_sort_order: _sortOrder,
+    skip_total: _skipTotal,
+    limit: _limit,
+    include_health: _health,
+    include_ancestors: _ancestors,
+    ancestor_scope: _ancestorScope,
+    include_labels: _includeLabels,
+    label_view: _labelView,
+    ...rest
+  } = filters;
+  if (hasExplicitLabelSelector(filters)) {
+    delete rest.label_sort_group;
+  }
+  return hashKey(["denial-selector", computerId, workspaceSegment, rest]);
+}
+
+export function classifyLabeledCatalogKey(
+  queryKey: readonly unknown[]
+): LabeledCatalogKeyInfo | null {
+  if (
+    queryKey.length < 7 ||
+    queryKey[0] !== "computer" ||
+    typeof queryKey[1] !== "string" ||
+    queryKey[2] !== "sessions" ||
+    queryKey[3] !== "list"
+  ) {
+    return null;
+  }
+  const filters = queryKey[6];
+  if (!filters || typeof filters !== "object") return null;
+  const typedFilters = filters as SessionListFilters;
+  if (!isLabeledCatalogQuery(typedFilters)) return null;
+  const computerId = queryKey[1];
+  const denialSelectorHash = canonicalDenialSelectorHash(computerId, queryKey[4], typedFilters);
+
+  if (queryKey.length === 7 && (queryKey[5] === "page" || queryKey[5] === "board")) {
+    return {
+      gateHash: hashKey(queryKey),
+      denialSelectorHash,
+      computerId,
+      prefix: queryKey,
+      filters: typedFilters,
+      isHead: true,
+      isMultiPage: false,
+    };
+  }
+
+  if (queryKey.length === 8 && queryKey[5] === "page" && typeof queryKey[7] === "string") {
+    const pageTag = queryKey[7];
+    const isHead = pageTag === "first-page";
+    if (!isHead && !pageTag.startsWith("cursor:")) return null;
+    const { skip_total: _skipTotal, ...canonicalFilters } = typedFilters;
+    const scopePrefix = queryKey.slice(0, 6);
+    const headKey = [...scopePrefix, canonicalFilters, "first-page"] as const;
+    return {
+      gateHash: hashKey(headKey),
+      denialSelectorHash,
+      computerId,
+      prefix: scopePrefix,
+      filters: typedFilters,
+      isHead,
+      isMultiPage: true,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Returns the canonical `QueryClient` gate hash for any labeled catalog query key:
+ * - 7-item infinite `"page"` or `"board"` key -> `hashKey(queryKey)`
+ * - 8-item cursor-addressed `"page"` key (`"first-page"` or `"cursor:*"`) -> `hashKey([...prefix, "first-page"])`
+ * Returns `null` for non-labeled or non-catalog keys.
+ */
+export function labeledCatalogHeadQueryHash(queryKey: readonly unknown[]): string | null {
+  return classifyLabeledCatalogKey(queryKey)?.gateHash ?? null;
+}
+
+/**
+ * Convenience helper for 8-item multi-source readers (`sessionCatalogPageQueryOptions`):
+ * returns the canonical `"first-page"` gate hash, or `null` when `filters` has no label constraints.
+ */
+export function labeledCatalogPageHeadHash(
+  filters: SessionListFilters,
+  computerId: ComputerId = LOCAL_COMPUTER_ID
+): string | null {
+  if (!isLabeledCatalogQuery(filters)) return null;
+  const headKey = sessionCatalogPageQueryOptions(filters, undefined, computerId).queryKey;
+  return labeledCatalogHeadQueryHash(headKey);
+}
+
+/**
+ * Returns the sort-independent denial selector hash for `(computerId, scope, label selector)`,
+ * or `null` when `filters` has no label constraints.
+ */
+export function labeledCatalogDenialSelectorHash(
+  filters: SessionListFilters,
+  computerId: ComputerId = LOCAL_COMPUTER_ID
+): string | null {
+  if (!isLabeledCatalogQuery(filters)) return null;
+  const headKey = sessionCatalogPageQueryOptions(filters, undefined, computerId).queryKey;
+  return classifyLabeledCatalogKey(headKey)?.denialSelectorHash ?? null;
+}
