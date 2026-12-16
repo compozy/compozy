@@ -809,7 +809,7 @@ func TestGoTestMultiPackageUnitShardCompleteness(t *testing.T) {
 	t.Parallel()
 
 	t.Run(
-		"Should partition regular packages and all three unit split packages exactly once across four shards",
+		"Should partition regular packages and all three unit split packages exactly once across five shards",
 		func(t *testing.T) {
 			t.Parallel()
 			packages := []string{
@@ -820,9 +820,9 @@ func TestGoTestMultiPackageUnitShardCompleteness(t *testing.T) {
 				goSplitTestPackage,
 			}
 			splitTests := map[string][]string{
-				goUnitSplitDaemonPkg:  {"TestDaemonA", "TestDaemonB", "TestDaemonC", "TestDaemonD"},
-				goUnitSplitSessionPkg: {"TestSessionA", "TestSessionB", "TestSessionC", "TestSessionD"},
-				goSplitTestPackage:    {"TestGlobalA", "TestGlobalB", "TestGlobalC", "TestGlobalD"},
+				goUnitSplitDaemonPkg:  {"TestDaemonA", "TestDaemonB", "TestDaemonC", "TestDaemonD", "TestDaemonE"},
+				goUnitSplitSessionPkg: {"TestSessionA", "TestSessionB", "TestSessionC", "TestSessionD", "TestSessionE"},
+				goSplitTestPackage:    {"TestGlobalA", "TestGlobalB", "TestGlobalC", "TestGlobalD", "TestGlobalE"},
 			}
 			census := &goTestCensus{
 				DefaultPackageSeconds:   5,
@@ -840,15 +840,15 @@ func TestGoTestMultiPackageUnitShardCompleteness(t *testing.T) {
 
 			seenPackages := map[string]int{}
 			seenTests := map[string]int{}
-			for shardIndex := range 4 {
+			for shardIndex := range 5 {
 				invocations, err := shardGoMultiPackageUnitTestInvocations(
 					packages,
 					splitTests,
 					census,
-					goTestShard{index: shardIndex, total: 4},
+					goTestShard{index: shardIndex, total: 5},
 				)
 				if err != nil {
-					t.Fatalf("shard %d/4 error = %v", shardIndex+1, err)
+					t.Fatalf("shard %d/5 error = %v", shardIndex+1, err)
 				}
 				for _, inv := range invocations {
 					if len(inv.tests) == 0 {
@@ -874,14 +874,14 @@ func TestGoTestMultiPackageUnitShardCompleteness(t *testing.T) {
 				"github.com/compozy/compozy/internal/cli",
 			} {
 				if seenPackages[pkg] != 1 {
-					t.Fatalf("regular package %s assigned %d times across 4 shards, want 1", pkg, seenPackages[pkg])
+					t.Fatalf("regular package %s assigned %d times across 5 shards, want 1", pkg, seenPackages[pkg])
 				}
 			}
 			for pkg, tests := range splitTests {
 				for _, testName := range tests {
 					key := pkg + "#" + testName
 					if seenTests[key] != 1 {
-						t.Fatalf("split test %s assigned %d times across 4 shards, want 1", key, seenTests[key])
+						t.Fatalf("split test %s assigned %d times across 5 shards, want 1", key, seenTests[key])
 					}
 				}
 			}
