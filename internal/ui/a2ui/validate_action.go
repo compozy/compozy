@@ -3,6 +3,7 @@ package a2ui
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -107,12 +108,36 @@ func actionRegistryFromMetadata(metadata *SurfaceMetadata) (ActionRegistry, erro
 			return nil, Errorf(ReasonInvalidValue, path, "action name %q must follow UAX #31", name)
 		}
 		if len(spec.Params) > 0 {
-			if _, err := jsonschema.UnmarshalJSON(bytes.NewReader(spec.Params)); err != nil {
-				return nil, Errorf(ReasonInvalidValue, path+"/params", "params must be a JSON Schema")
+			if err := validateParamsSchema(spec.Params); err != nil {
+				return nil, Errorf(ReasonInvalidValue, path+"/params", "%s", err.Error())
 			}
 		}
 	}
 	return registry, nil
+}
+
+// validateParamsSchema compiles a declared params schema the way the action
+// admission compiles it.
+//
+// A schema that only parses is not a schema the host can use: the compiler
+// rejects a `type` outside the seven simple type names, so a button whose
+// params declare one would fail on every click instead of at publication. The
+// agent can fix a compilation failure, so the refusal belongs here.
+func validateParamsSchema(params json.RawMessage) error {
+	compiler := jsonschema.NewCompiler()
+	compiler.DefaultDraft(jsonschema.Draft2020)
+	compiler.UseLoader(embeddedSchemaLoader{})
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(params))
+	if err != nil {
+		return errors.New("params must be a JSON Schema")
+	}
+	if err := compiler.AddResource("action_params.json", doc); err != nil {
+		return fmt.Errorf("params must be a valid JSON Schema: %w", err)
+	}
+	if _, err := compiler.Compile("action_params.json"); err != nil {
+		return fmt.Errorf("params must be a valid JSON Schema: %w", err)
+	}
+	return nil
 }
 
 // ValidateAction checks a renderer action against the live surface and revision.
