@@ -2095,12 +2095,13 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
     });
     expect(workingCalls).toEqual([null, "work-c2", null]);
 
-    // 6. Archive page 2 returns 403 -> drops cards/total, Retry is a no-op, persists across remount on same QueryClient!
+    // 6. Archive page 2 returns 403 -> drops cards/total, marks denied without Retry, persists across remount on same QueryClient!
     act(() => {
       result.current.archive.loadMore();
     });
     await waitFor(() => {
-      expect(result.current.archive.failure).toBe("initial");
+      expect(result.current.archive.denied).toBe(true);
+      expect(result.current.archive.failure).toBeNull();
       expect(result.current.archive.sessions).toEqual([]);
       expect(result.current.archive.count).toBeUndefined();
     });
@@ -2122,7 +2123,8 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
         }),
       { wrapper: wrap(qc) }
     );
-    expect(remounted.result.current.archive.failure).toBe("initial");
+    expect(remounted.result.current.archive.denied).toBe(true);
+    expect(remounted.result.current.archive.failure).toBeNull();
     expect(remounted.result.current.archive.sessions).toEqual([]);
     expect(remounted.result.current.archive.count).toBeUndefined();
     expect(archiveCalls.length).toBe(archiveCallsAtDenial);
