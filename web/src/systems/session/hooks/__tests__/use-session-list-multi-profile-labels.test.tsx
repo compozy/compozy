@@ -1836,4 +1836,81 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     expect(p1Result.current.unavailableSpecKeys.size).toBe(0);
     expect(p1Result.current.healthyTotal).toBe(5);
   });
+
+  it("Should preserve unavailableSpecKeys and partialTotal when disabled (folded) without fetching, and clear on signature change", async () => {
+    const profA: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-a",
+      profileName: "Profile A",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const profB: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "prof-b",
+      profileName: "Profile B",
+      revision: "c2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    let fetchCount = 0;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      fetchCount += 1;
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      if (req.profile === "prof-a") {
+        return makePage([makeSession("a-1", "A Root 1")], {
+          page: { has_more: false, limit: 50, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
+    });
+
+    const profBKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const wrapper = createWrapper();
+    const { result, rerender } = renderHook(
+      ({ enabled, sort }: { enabled: boolean; sort: "last_activity" | "created" }) =>
+        useMultiProfileLabelCatalog({
+          scope: { kind: "all" },
+          computerId: LOCAL_COMPUTER_ID,
+          baseFilters: { pinned: "exclude" },
+          sort,
+          shelf: "active",
+          labelView,
+          labelSources: makeSources([profA, profB]),
+          enabled,
+          skipTotal: false,
+        }),
+      {
+        initialProps: { enabled: true, sort: "last_activity" as "last_activity" | "created" },
+        wrapper,
+      }
+    );
+
+    await waitFor(() => expect(result.current.unavailableSpecKeys.has(profBKey)).toBe(true));
+    expect(result.current.partialTotal).toBe(true);
+
+    // Collapsing (`enabled: false`) preserves unavailableSpecKeys & partialTotal with zero fetches.
+    const callsBeforeFold = fetchCount;
+    rerender({ enabled: false, sort: "last_activity" });
+    expect(result.current.unavailableSpecKeys.has(profBKey)).toBe(true);
+    expect(result.current.partialTotal).toBe(true);
+    expect(result.current.sessions).toEqual([]);
+    expect(fetchCount).toBe(callsBeforeFold);
+
+    // Signature change while folded clears stale unavailability with zero fetches.
+    rerender({ enabled: false, sort: "created" });
+    expect(result.current.unavailableSpecKeys.size).toBe(0);
+    expect(result.current.partialTotal).toBe(false);
+    expect(fetchCount).toBe(callsBeforeFold);
+  });
 });
