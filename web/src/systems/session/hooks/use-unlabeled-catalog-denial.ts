@@ -40,15 +40,27 @@ export function useUnlabeledCatalogDenialStore(
 export function useDeniedComputerSource(
   rawSource: ComputerSessionsSource,
   probeFilters: SessionListFilters,
-  probeAllowed = true
+  options: boolean | { probeAllowed?: boolean; emptyRemoteMatch?: boolean } = true
 ): ComputerSessionsSource {
+  const probeAllowed = typeof options === "boolean" ? options : (options.probeAllowed ?? true);
+  const emptyRemoteMatch = typeof options === "boolean" ? false : Boolean(options.emptyRemoteMatch);
   const queryClient = useContext(QueryClientContext);
-  useUnlabeledCatalogDenialStore(queryClient, !rawSource.isLocal);
-  const storeDenied = !rawSource.isLocal && isUnlabeledCatalogDenied(queryClient, rawSource.key);
+  const store = useUnlabeledCatalogDenialStore(queryClient, !rawSource.isLocal);
+  const storeDenied =
+    !rawSource.isLocal && !emptyRemoteMatch && isUnlabeledCatalogDenied(queryClient, rawSource.key);
+  const probeReady = store ? store.canProbeRecovery(rawSource.key) : true;
+  const isConnected = "status" in rawSource.computer && rawSource.computer.status === "connected";
+  const canProbe =
+    queryClient !== undefined &&
+    storeDenied &&
+    probeAllowed &&
+    probeReady &&
+    isConnected &&
+    rawSource.read !== "offline";
   useQuery(
     {
       ...sessionCatalogPageQueryOptions(probeFilters, undefined, rawSource.key),
-      enabled: queryClient !== undefined && storeDenied && probeAllowed,
+      enabled: canProbe,
       retry: false,
     },
     queryClient ?? NOOP_QUERY_CLIENT

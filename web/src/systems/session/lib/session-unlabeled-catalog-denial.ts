@@ -11,6 +11,12 @@ import { isDeniedLabelReadError } from "./session-list-together-availability";
 const DEFAULT_UNLABELED_DENIED_ERROR = new Error("Session catalog access denied");
 
 /**
+ * Per-computer cooldown applied when a probe/sibling 200 releases a computer denial only for the
+ * failing query to re-deny immediately (`#599`), bounding recovery to the 15s remote poll cadence.
+ */
+export const REMOTE_DENIAL_PROBE_COOLDOWN_MS = 15_000;
+
+/**
  * Link-wide remote authorization error codes (`internal/remotehost/*`) that revoke the entire
  * computer's catalog scope (both labeled and unlabeled queries), distinct from label-selector-only
  * `session_label_forbidden`.
@@ -142,6 +148,13 @@ export class UnlabeledCatalogDenialStore {
   private readonly lastDeniedEpoch = new Map<string, number>();
   private readonly activeFetchEpoch = new Map<string, number>();
   private readonly purgedSiblingFacets = new Map<string, Set<string>>();
+  private readonly deniedSourceHashes = new Map<string, Set<string>>();
+  private readonly pendingRecovery = new Map<
+    string,
+    { failedQueryHashes: ReadonlySet<string>; releasedAt: number }
+  >();
+  private readonly probeCooldownUntil = new Map<string, number>();
+  private readonly probeCooldownTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly listeners = new Set<() => void>();
   private readonly queryClient: QueryClient;
   private eventEpoch = 0;
@@ -155,6 +168,10 @@ export class UnlabeledCatalogDenialStore {
         for (const [cid, hashes] of this.purgedSiblingFacets) {
           hashes.delete(event.query.queryHash);
           if (hashes.size === 0) this.purgedSiblingFacets.delete(cid);
+        }
+        for (const [cid, hashes] of this.deniedSourceHashes) {
+          hashes.delete(event.query.queryHash);
+          if (hashes.size === 0) this.deniedSourceHashes.delete(cid);
         }
         return;
       }
@@ -196,7 +213,14 @@ export class UnlabeledCatalogDenialStore {
           purgeUnlabeledQuery(event.query, deniedError ?? DEFAULT_UNLABELED_DENIED_ERROR);
           return;
         }
-        if (!deniedError) return;
+        if (!deniedError) {
+          const pending = this.pendingRecovery.get(info.computerId);
+          if (pending && pending.failedQueryHashes.has(event.query.queryHash)) {
+            this.pendingRecovery.delete(info.computerId);
+            this.clearProbeCooldown(info.computerId);
+          }
+          return;
+        }
         if (!info.isHead) {
           purgeUnlabeledQuery(event.query, deniedError);
           return;
@@ -211,8 +235,19 @@ export class UnlabeledCatalogDenialStore {
             return;
           }
         }
+        const failedHashes = this.deniedSourceHashes.get(info.computerId);
+        this.deniedSourceHashes.delete(info.computerId);
+        if (failedHashes && failedHashes.size > 0 && !failedHashes.has(event.query.queryHash)) {
+          this.pendingRecovery.set(info.computerId, {
+            failedQueryHashes: new Set(failedHashes),
+            releasedAt: Date.now(),
+          });
+        } else {
+          this.pendingRecovery.delete(info.computerId);
+          this.clearProbeCooldown(info.computerId);
+        }
         this.deniedComputers.delete(info.computerId);
-        this.releasePurgedSiblingQueries(info.computerId, event.query, deniedError);
+        this.releasePurgedSiblingQueries(info.computerId, event.query, deniedError, failedHashes);
         this.emit();
       }
     });
@@ -233,14 +268,35 @@ export class UnlabeledCatalogDenialStore {
     this.eventEpoch += 1;
     this.lastDeniedEpoch.set(cid, this.eventEpoch);
     const err = error instanceof Error ? error : DEFAULT_UNLABELED_DENIED_ERROR;
-    const changed = !this.deniedComputers.has(cid);
+    const pending = this.pendingRecovery.get(cid);
+    const reDeniedBeforeConfirmation =
+      pending !== undefined && Date.now() - pending.releasedAt < REMOTE_DENIAL_PROBE_COOLDOWN_MS;
+    if (reDeniedBeforeConfirmation) {
+      this.pendingRecovery.delete(cid);
+      this.scheduleProbeCooldown(cid);
+    }
+    const deniedHashes = this.deniedSourceHashes.get(cid) ?? new Set<string>();
+    if (sourceQueryHash) {
+      deniedHashes.add(sourceQueryHash);
+      this.deniedSourceHashes.set(cid, deniedHashes);
+    }
+    const changed = !this.deniedComputers.has(cid) || reDeniedBeforeConfirmation;
     this.deniedComputers.set(cid, err);
-    this.purgeComputerListQueries(cid, err, sourceQueryHash);
+    this.purgeComputerListQueries(cid, err, deniedHashes, sourceQueryHash);
     if (changed) this.emit();
   }
 
   isDenied(computerId: ComputerId): boolean {
     return this.deniedComputers.has(normalizeComputerId(computerId));
+  }
+
+  getLastDeniedEpoch(computerId: ComputerId): number {
+    return this.lastDeniedEpoch.get(normalizeComputerId(computerId)) ?? 0;
+  }
+
+  canProbeRecovery(computerId: ComputerId): boolean {
+    const until = this.probeCooldownUntil.get(normalizeComputerId(computerId));
+    return until === undefined || Date.now() >= until;
   }
 
   hasAnyDenied(): boolean {
@@ -262,20 +318,61 @@ export class UnlabeledCatalogDenialStore {
     };
   };
 
+  private scheduleProbeCooldown(computerId: string): void {
+    this.clearProbeCooldown(computerId);
+    this.probeCooldownUntil.set(computerId, Date.now() + REMOTE_DENIAL_PROBE_COOLDOWN_MS);
+    const timer = setTimeout(() => {
+      this.probeCooldownTimers.delete(computerId);
+      this.probeCooldownUntil.delete(computerId);
+      if (this.deniedComputers.has(computerId)) this.emit();
+    }, REMOTE_DENIAL_PROBE_COOLDOWN_MS);
+    if (typeof timer === "object" && timer !== null && "unref" in timer) {
+      (timer as { unref?: () => void }).unref?.();
+    }
+    this.probeCooldownTimers.set(computerId, timer);
+  }
+
+  private clearProbeCooldown(computerId: string): void {
+    const existing = this.probeCooldownTimers.get(computerId);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      this.probeCooldownTimers.delete(computerId);
+    }
+    this.probeCooldownUntil.delete(computerId);
+  }
+
   private emit(): void {
     this.version += 1;
     for (const listener of this.listeners) listener();
   }
 
-  private purgeComputerListQueries(computerId: string, err: Error, sourceQueryHash?: string): void {
+  private purgeComputerListQueries(
+    computerId: string,
+    err: Error,
+    deniedHashes: ReadonlySet<string>,
+    sourceQueryHash?: string
+  ): void {
     const listPrefix = sessionKeys.forComputer(computerId).lists();
     const siblingFacets = this.purgedSiblingFacets.get(computerId) ?? new Set<string>();
-    if (sourceQueryHash) siblingFacets.delete(sourceQueryHash);
+    for (const hash of deniedHashes) siblingFacets.delete(hash);
     for (const query of this.queryClient.getQueryCache().findAll({ queryKey: listPrefix })) {
       const kind = query.queryKey[5];
       const isListObject = isSessionsListQueryKey(query.queryKey);
       if (kind !== "page" && kind !== "board" && kind !== "facets" && !isListObject) continue;
-      if (kind === "facets" && query.queryHash !== sourceQueryHash) {
+      if (deniedHashes.has(query.queryHash)) {
+        // Keep an earlier denied query's own real error intact (#610); only clear stale data if any.
+        if (
+          query.queryHash !== sourceQueryHash &&
+          query.state.status === "error" &&
+          query.state.data === undefined &&
+          query.state.dataUpdatedAt === 0
+        ) {
+          continue;
+        }
+        purgeUnlabeledQuery(query, err);
+        continue;
+      }
+      if (kind === "facets") {
         siblingFacets.add(query.queryHash);
       }
       purgeUnlabeledQuery(query, err);
@@ -287,7 +384,8 @@ export class UnlabeledCatalogDenialStore {
   private releasePurgedSiblingQueries(
     computerId: string,
     recoveredQuery: Query<unknown, Error, unknown, readonly unknown[]>,
-    deniedError: Error
+    deniedError: Error,
+    deniedHashes?: ReadonlySet<string>
   ): void {
     const siblingFacets = this.purgedSiblingFacets.get(computerId);
     this.purgedSiblingFacets.delete(computerId);
@@ -296,6 +394,7 @@ export class UnlabeledCatalogDenialStore {
     const releasedHashes = new Set<string>();
     for (const query of this.queryClient.getQueryCache().findAll({ queryKey: listPrefix })) {
       if (query === recoveredQuery || query.queryKey[5] !== "facets") continue;
+      if (deniedHashes?.has(query.queryHash)) continue;
       if (!siblingFacets.has(query.queryHash)) continue;
       if (query.state.status !== "error" || query.state.error !== deniedError) continue;
       query.setState({
@@ -335,4 +434,12 @@ export function isUnlabeledCatalogDenied(
 ): boolean {
   const store = queryClient ? unlabeledDenialStores.get(queryClient) : undefined;
   return store ? store.isDenied(computerId) : false;
+}
+
+export function canProbeUnlabeledCatalogRecovery(
+  queryClient: QueryClient | undefined,
+  computerId: ComputerId
+): boolean {
+  const store = queryClient ? unlabeledDenialStores.get(queryClient) : undefined;
+  return store ? store.canProbeRecovery(computerId) : true;
 }

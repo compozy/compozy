@@ -232,7 +232,10 @@ export function SessionsBoardComputerBandView({
   const source = useDeniedComputerSource(
     band.source,
     { ...band.baseFilters, limit: 1 },
-    !band.emptyRemoteMatch
+    {
+      probeAllowed: !band.emptyRemoteMatch,
+      emptyRemoteMatch: band.emptyRemoteMatch === true,
+    }
   );
   const effectiveBand = source === band.source ? band : { ...band, source, boardCounts: undefined };
   const { collapsed, onToggle } = effectiveBand;

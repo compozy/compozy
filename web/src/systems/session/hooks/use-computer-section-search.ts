@@ -85,15 +85,23 @@ export function useComputerSectionSearch(input: {
   filterParams?: SessionListFilters;
   worktreeId?: string;
 }): { hidden: boolean; headerCount: number | null; source: ComputerSessionsSource } {
-  const source = useDeniedComputerSource(input.source, { limit: 1, all_profiles: true });
   const contextClient = useContext(QueryClientContext);
   const denialStore = useUnlabeledCatalogDenialStore(contextClient);
   const filtering = input.search.trim() !== "";
   const probe = searchProbeFilters({
     ...input,
-    source,
     localLens: input.localLens ?? DEFAULT_LOCAL_LENS,
   });
+  const emptyRemoteMatch = !input.source.isLocal && probe.skip;
+  const { q: _q, skip_total: _skipTotal, ...scopedProbeFilters } = probe.filters;
+  const source = useDeniedComputerSource(
+    input.source,
+    { ...scopedProbeFilters, limit: 1 },
+    {
+      probeAllowed: input.scope !== null && !emptyRemoteMatch,
+      emptyRemoteMatch,
+    }
+  );
   const onlineSearchEnabled =
     filtering &&
     input.shelf !== "pinned" &&
@@ -110,9 +118,10 @@ export function useComputerSectionSearch(input: {
   );
 
   const denied =
-    source.read === "denied" ||
-    Boolean(denialStore?.isDenied(source.key)) ||
-    (onlineSearchEnabled && searchQuery.isError && isDeniedLabelReadError(searchQuery.error));
+    !emptyRemoteMatch &&
+    (source.read === "denied" ||
+      Boolean(denialStore?.isDenied(source.key)) ||
+      (onlineSearchEnabled && searchQuery.isError && isDeniedLabelReadError(searchQuery.error)));
   if (denied) return { hidden: false, headerCount: null, source };
 
   return {
