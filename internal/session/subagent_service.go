@@ -164,6 +164,9 @@ func NewSubagentService(db store.SubagentStore, manager *Manager, opts ...Subage
 
 func (m *Manager) SetSubagentService(s SubagentService) { m.mu.Lock(); m.subagents = s; m.mu.Unlock() }
 func (m *Manager) subagentService() SubagentService {
+	if m == nil {
+		return nil
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.subagents

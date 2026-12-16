@@ -668,7 +668,11 @@ func (d daemonAccountFixture) stream(t *testing.T, path, after string) accountIn
 		t.Fatal(err)
 	}
 	req.Header.Set("Last-Event-ID", after)
-	res, err := d.streamClient.Do(req)
+	streamClient := d.streamClient
+	if streamClient == nil {
+		streamClient = &http.Client{}
+	}
+	res, err := streamClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

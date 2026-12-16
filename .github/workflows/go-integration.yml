@@ -93,6 +93,16 @@ jobs:
           build-cache-job: go-race
           save-cache: "false"
 
+      - name: Build ACP mock fixture driver
+        if: matrix.group != 'globaldb'
+        timeout-minutes: 5
+        env:
+          CGO_ENABLED: "0"
+          COMPOZY_TEST_ACPMOCK_DRIVER_BIN: ${{ runner.temp }}/acpmock-driver
+        run: |
+          go build -o "$COMPOZY_TEST_ACPMOCK_DRIVER_BIN" ./internal/testutil/acpmock/cmd/acpmock-driver
+          printf 'COMPOZY_TEST_ACPMOCK_DRIVER_BIN=%s\n' "$COMPOZY_TEST_ACPMOCK_DRIVER_BIN" >> "$GITHUB_ENV"
+
       # daemon needs only the bun binary (TestStartupComponentCatalog runs bun build);
       # globaldb needs no Bun/Playwright; other needs full workspace deps and Playwright.
       - uses: ./.github/actions/setup-bun
