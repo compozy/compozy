@@ -2165,7 +2165,7 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
         }
       );
 
-    let bHeadCalls = 0;
+    let bHeadDenied = false;
     let bPage2Calls = 0;
     let bPage2Mode: "403" | "ok" = "403";
     let deferBHead = false;
@@ -2205,6 +2205,7 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
         if (req.cursor === "cur-b2") {
           bPage2Calls += 1;
           if (bPage2Mode === "403") {
+            bHeadDenied = true;
             throw new SessionApiError("Forbidden", 403, undefined, {
               code: "session_label_forbidden",
             });
@@ -2222,7 +2223,11 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
             }
           );
         }
-        bHeadCalls += 1;
+        if (bHeadDenied) {
+          throw new SessionApiError("Forbidden", 403, undefined, {
+            code: "session_label_forbidden",
+          });
+        }
         if (deferBHead) {
           await new Promise<void>(resolve => {
             releaseBHead = resolve;
@@ -2279,10 +2284,10 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
       expect(first.result.current.healthyTotal).toBe(1);
       expect(first.result.current.unavailableSpecKeys.has(profBKey)).toBe(true);
     });
-    const headCallsAfterDeny = bHeadCalls;
     const page2CallsAfterDeny = bPage2Calls;
 
-    // 2. Toggle A -> B -> A within <5s: returning to A stays denied with 0 stale rows & 0 auto fetches.
+    // 2. Toggle A -> B -> A within <5s: returning to A stays denied with 0 stale rows (under `#846`
+    //    denied readers re-check the server on mount while keeping stale rows hidden).
     first.rerender({ labelView: filterB });
     await waitFor(() => {
       expect(first.result.current.sessions.map(s => s.id)).toContain("b-filter-b");
@@ -2291,7 +2296,6 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     expect(first.result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
     expect(first.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
     expect(first.result.current.healthyTotal).toBe(1);
-    expect(bHeadCalls).toBe(headCallsAfterDeny);
 
     // 3. Unmount -> manual setQueryData while unmounted -> immediate remount (<5s) on SAME QueryClient.
     first.unmount();
@@ -2302,15 +2306,15 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
     expect(remounted.result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
     expect(remounted.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
     expect(remounted.result.current.healthyTotal).toBe(1);
-    expect(bHeadCalls).toBe(headCallsAfterDeny);
 
     // 4. Second window on SAME QueryClient + pending authorized head refetch: 0 leaks while pending,
     //    then genuine network head settlement restores page 1 in BOTH windows!
     const secondWindow = renderHook(() => useMultiHook(filterA), { wrapper });
     expect(secondWindow.result.current.deniedProfiles.map(d => d.id)).toEqual(["prof-b"]);
     expect(secondWindow.result.current.sessions.map(s => s.id)).toEqual(["a-healthy"]);
-    expect(bHeadCalls).toBe(headCallsAfterDeny);
+    await waitFor(() => expect(client.isFetching({ queryKey: profBHeadKey! })).toBe(0));
 
+    bHeadDenied = false;
     deferBHead = true;
     bPage2Mode = "ok";
     let pendingInvalidate: Promise<void> | undefined;

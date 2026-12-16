@@ -226,7 +226,7 @@ export function filterGatedBoardContinuationSlots<
   );
 }
 
-/** Returns gated TanStack Query options for a board page-1 slot. */
+/** Returns gated TanStack Query options for a board page-1 slot (`#846`: retryable only; denied keeps main triggers). */
 export function boardHeadGateQueryOptions(
   gateStore: LabeledCatalogGateStore | null,
   filters: SessionListFilters,
@@ -234,7 +234,7 @@ export function boardHeadGateQueryOptions(
   computerId: ComputerId
 ): typeof LABELED_CATALOG_GATED_QUERY_OPTIONS | undefined {
   if (cursor !== undefined || !gateStore) return undefined;
-  return gateStore.getForFilters(filters, computerId) !== null
+  return gateStore.getForFilters(filters, computerId)?.kind === "retryable"
     ? LABELED_CATALOG_GATED_QUERY_OPTIONS
     : undefined;
 }

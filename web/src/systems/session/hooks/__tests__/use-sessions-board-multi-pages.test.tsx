@@ -3748,37 +3748,28 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
       });
       const peerHeadsAtDenial = peerNoLabelsHeadCalls;
 
-      // Toggle filter A -> B -> A (No labels -> Bug -> No labels) before any new response.
+      // Toggle filter A -> B -> A (`#846`: denied keeps main recovery triggers; while the recovery
+      // head is pending, both windows stay blocked with zero old rows and recover on 200).
       win1.rerender({ activeView: viewBug });
       await waitFor(() => {
         expect(readSlice(win1.result.current).sessions).toEqual(["local-1", "peer-bug-1"]);
       });
+      peerHeadDeferred = true;
       win1.rerender({ activeView: viewNoLabels });
       expect(readSlice(win1.result.current).sessions).toEqual(["local-1"]);
       expect(readSlice(win1.result.current).total).toBe(1);
       if (mode === "columns") expect(readSlice(win1.result.current).denied).toBe(true);
-      expect(peerNoLabelsHeadCalls).toBe(peerHeadsAtDenial);
 
-      // Unmount + remount AND open a second window on the same QueryClient.
+      // Unmount + remount AND open a second window on the same QueryClient while head is pending.
       win1.unmount();
       const remounted = renderSurface(viewNoLabels);
       const win2 = renderSurface(viewNoLabels);
-      expect(readSlice(remounted.result.current).sessions).toEqual(["local-1"]);
-      expect(readSlice(remounted.result.current).total).toBe(1);
-      expect(readSlice(win2.result.current).sessions).toEqual(["local-1"]);
-      expect(readSlice(win2.result.current).total).toBe(1);
-      expect(peerNoLabelsHeadCalls).toBe(peerHeadsAtDenial);
-
-      // Start a pending authorized head refetch -> both windows stay blocked while pending!
-      peerHeadDeferred = true;
-      act(() => {
-        void qc.invalidateQueries({ queryKey: ["computer", "cmp_peer", "sessions", "list"] });
-      });
       await waitFor(() => expect(releasePeerHeads.length).toBeGreaterThan(0));
       expect(readSlice(remounted.result.current).sessions).toEqual(["local-1"]);
       expect(readSlice(remounted.result.current).total).toBe(1);
       expect(readSlice(win2.result.current).sessions).toEqual(["local-1"]);
       expect(readSlice(win2.result.current).total).toBe(1);
+      expect(peerNoLabelsHeadCalls).toBeGreaterThan(peerHeadsAtDenial);
 
       // Release genuine authorized 200 head -> both windows recover cleanly!
       await act(async () => {
@@ -3863,34 +3854,28 @@ describe("Kanban label columns multi-page isolation, stale revision guard and am
     });
     const colCallsAtDenial = peerBugColumnHeadCalls;
 
-    // Filter toggle A -> B -> A stays denied with 0 peer auto-refetches.
+    // Filter toggle A -> B -> A (`#846`: denied keeps main recovery triggers; while recovery head is
+    // pending, remount + second window stay blocked with zero old rows and recover on 200).
     colWin1.rerender({ activeView: colViewB });
     await waitFor(() => {
       expect(colWin1.result.current.roots.map(s => s.id)).toEqual(["local-1", "peer-1"]);
     });
+    peerHeadDeferred = true;
     colWin1.rerender({ activeView: colViewA });
     expect(colWin1.result.current.roots.map(s => s.id)).toEqual(["local-1"]);
     expect(colWin1.result.current.totalCount).toBe(1);
     expect(colWin1.result.current.deniedSources.map(s => s.sk)).toEqual([
       sourceCatalogKey("cmp_peer", "default"),
     ]);
-    expect(peerBugColumnHeadCalls).toBe(colCallsAtDenial);
 
-    // Remount + second window + pending authorized head refetch.
+    // Remount + second window while authorized head refetch is pending.
     colWin1.unmount();
     const colRemount = renderColumnPane(colViewA);
     const colWin2 = renderColumnPane(colViewA);
-    expect(colRemount.result.current.roots.map(s => s.id)).toEqual(["local-1"]);
-    expect(colWin2.result.current.roots.map(s => s.id)).toEqual(["local-1"]);
-    expect(peerBugColumnHeadCalls).toBe(colCallsAtDenial);
-
-    peerHeadDeferred = true;
-    act(() => {
-      void qc.invalidateQueries({ queryKey: ["computer", "cmp_peer", "sessions", "list"] });
-    });
     await waitFor(() => expect(releasePeerHeads.length).toBeGreaterThan(0));
     expect(colRemount.result.current.roots.map(s => s.id)).toEqual(["local-1"]);
     expect(colWin2.result.current.roots.map(s => s.id)).toEqual(["local-1"]);
+    expect(peerBugColumnHeadCalls).toBeGreaterThan(colCallsAtDenial);
 
     await act(async () => {
       const pending = releasePeerHeads;

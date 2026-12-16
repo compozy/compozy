@@ -2633,55 +2633,45 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect(first.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
       expect([...first.result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
     });
-    const headCallsAfterDeny = profBHeadCalls;
     const page2CallsAfterDeny = profBPage2Calls;
 
-    // 2. Filter toggle A -> B -> A within <5s staleTime: returning to A MUST stay denied (0 stale rows, 0 auto fetches).
+    // 2. Filter toggle A -> B -> A while server still denies (`#846`: denied keeps main recovery
+    //    triggers instead of freezing fetches; repeated 403 keeps prof-b denied with 0 stale rows).
+    profBHeadMode = "403";
     first.rerender({ labelView: filterB });
     await waitFor(() => {
       expect(first.result.current.rows.map(r => r.session.id)).toContain("sess-b-filter-b");
     });
     first.rerender({ labelView: filterA });
-    expect(first.result.current.denied).toHaveLength(1);
-    expect(first.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
-    expect([...first.result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
-    expect(profBHeadCalls).toBe(headCallsAfterDeny);
+    await waitFor(() => {
+      expect(first.result.current.denied).toHaveLength(1);
+      expect(first.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+      expect([...first.result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    });
 
-    // 3. Complete unmount -> manual setQueryData while unmounted -> immediate remount on SAME QueryClient (<5s):
-    //    prof-b MUST stay denied with 0 old rows and 0 automatic fetches, while prof-a stays healthy.
+    // 3. Complete unmount -> manual setQueryData while unmounted -> immediate remount on SAME QueryClient:
+    //    manual write is purged while denied; pending recovery fetch stays blocked in BOTH windows
+    //    until the genuine authorized 200 head settles (`#846`).
     first.unmount();
     act(() => {
       client.setQueryData(profBHeadKey!, profBPage1());
     });
-    const remounted = renderHook(() => useTogetherHook(filterA), { wrapper: wrap(client) });
-    expect(remounted.result.current.denied).toHaveLength(1);
-    expect(remounted.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
-    expect([...remounted.result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
-    expect(profBHeadCalls).toBe(headCallsAfterDeny);
-
-    // 4. Second window mounted concurrently on the SAME QueryClient + pending authorized head refetch:
-    //    neither window leaks old rows while the head refetch is in flight; both recover cleanly on settlement.
-    const secondWindow = renderHook(() => useTogetherHook(filterA), { wrapper: wrap(client) });
-    expect(secondWindow.result.current.denied).toHaveLength(1);
-    expect(secondWindow.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
-    expect(profBHeadCalls).toBe(headCallsAfterDeny);
-
     deferProfBHead = true;
     profBHeadMode = "ok";
     profBPage2Mode = "ok";
-    let pendingInvalidate: Promise<void> | undefined;
-    act(() => {
-      pendingInvalidate = client.invalidateQueries({ queryKey: profBHeadKey! });
-    });
+    const remounted = renderHook(() => useTogetherHook(filterA), { wrapper: wrap(client) });
+    const secondWindow = renderHook(() => useTogetherHook(filterA), { wrapper: wrap(client) });
     await waitFor(() => expect(releaseProfBHead).not.toBeNull());
     // Still blocked in BOTH windows while head refetch is pending!
+    expect(remounted.result.current.denied).toHaveLength(1);
     expect(remounted.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
+    expect([...remounted.result.current.unavailableSpecKeys]).toEqual([profBSpecKey]);
+    expect(secondWindow.result.current.denied).toHaveLength(1);
     expect(secondWindow.result.current.rows.map(r => r.session.id)).toEqual(["sess-a-healthy"]);
 
     await act(async () => {
       releaseProfBHead?.();
       releaseProfBHead = null;
-      await pendingInvalidate;
     });
     await waitFor(() => {
       expect(remounted.result.current.denied).toEqual([]);

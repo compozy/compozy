@@ -51,10 +51,23 @@ export const LABELED_CATALOG_GATED_QUERY_OPTIONS = {
 
 const DEFAULT_GATED_ERROR = new Error("Labeled session catalog unavailable");
 
+/**
+ * `#849/#857`: cancels any in-flight fetch on a label-constrained query with `revert: false` so a
+ * subsequent unmount, slot drop, or `cancelQueries` can never restore TanStack's `#revertState`.
+ */
+export function cancelLabeledCatalogQueryWithoutRevert(
+  query: Query<unknown, Error, unknown, readonly unknown[]>
+): void {
+  if (query.state.fetchStatus === "fetching" || query.state.fetchStatus === "paused") {
+    void query.cancel({ revert: false, silent: true });
+  }
+}
+
 export function purgeLabeledCatalogQueryData(
   query: Query<unknown, Error, unknown, readonly unknown[]>,
   preserveError?: Error
 ): void {
+  cancelLabeledCatalogQueryWithoutRevert(query);
   const effectiveError =
     preserveError ?? (query.state.error instanceof Error ? query.state.error : DEFAULT_GATED_ERROR);
   const needsPurge =

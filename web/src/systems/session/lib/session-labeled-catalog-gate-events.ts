@@ -153,7 +153,14 @@ export function applyLabeledCatalogSuccessEvent(input: {
     recordAndPurgeFamily,
   } = input;
   if (action.manual === true) {
-    if (!existing && !selectorDenied && headDeniedEpoch === 0 && headBarrierEpoch === 0) {
+    // `#853-(5)`: never drop optimistic `setQueryData` writes (e.g. pinned reorder) after recovery;
+    // only block manual writes while the query/profile/computer is actively gated or denied.
+    if (
+      !existing &&
+      !selectorDenied &&
+      headDeniedEpoch === 0 &&
+      !computerDenials.isDenied(info.computerId)
+    ) {
       return false;
     }
     purgeLabeledCatalogQueryData(query, state.errors.get(info.gateHash) ?? selectorDenied?.error);
@@ -340,7 +347,29 @@ export function dispatchLabeledCatalogCacheEvent(input: {
   }
   if (event.type !== "updated") return false;
   const info = classifyLabeledCatalogKey(event.query.queryKey);
-  if (!info) return false;
+  if (!info) {
+    // `#842`: track fetch-start epochs for unlabeled catalog `page`/`board` queries too (without
+    // resetting or emitting, preserving `#823`) so offline labeled aggregation excludes pre-denial
+    // unlabeled `include_labels=true` copies deterministically.
+    const key = event.query.queryKey;
+    const isUnlabeledCatalogPage =
+      key.length >= 7 &&
+      key[0] === "computer" &&
+      key[2] === "sessions" &&
+      key[3] === "list" &&
+      (key[5] === "page" || key[5] === "board");
+    if (isUnlabeledCatalogPage) {
+      if (event.action.type === "fetch") {
+        state.activeFetchEpoch.set(event.query.queryHash, nextEventEpoch());
+      } else if (event.action.type === "success" && event.action.manual !== true) {
+        const started = state.activeFetchEpoch.get(event.query.queryHash) ?? 0;
+        if (started > (state.settledSuccessFetchEpoch.get(event.query.queryHash) ?? 0)) {
+          state.settledSuccessFetchEpoch.set(event.query.queryHash, started);
+        }
+      }
+    }
+    return false;
+  }
   trackLabeledQueryHash(state, event.query.queryHash, info);
   if (event.action.type === "fetch") {
     const epoch = nextEventEpoch();
@@ -367,6 +396,37 @@ export function dispatchLabeledCatalogCacheEvent(input: {
     headDeniedEpoch,
     headBarrierEpoch
   );
+  if (event.action.type === "setState") {
+    // `#859-(2)` revert backstop: if a `cancel({ revert: true })` (from any caller, e.g. pinned
+    // reorder or folder mutation) ever restores pre-purge data via `query.setState`, clear it at once.
+    const restoredData = event.query.state.data;
+    if (restoredData !== undefined) {
+      const purgeTimeMs = Math.max(
+        state.lastPurgeTimeMs.get(info.denialSelectorHash) ?? 0,
+        state.lastFamilyPurgeTimeMs.get(info.gateHash) ?? 0,
+        info.filters.all_profiles
+          ? 0
+          : headDenials.getBarrierTimeMs(info.computerId, info.filters.profile)
+      );
+      if (purgeTimeMs > 0 && event.query.state.dataUpdatedAt <= purgeTimeMs) {
+        if (
+          selectorDenied ||
+          existing?.kind === "denied" ||
+          computerDenials.isDenied(info.computerId)
+        ) {
+          purgeLabeledCatalogQueryData(
+            event.query,
+            state.errors.get(info.gateHash) ??
+              selectorDenied?.error ??
+              defaultLabeledCatalogGateError()
+          );
+        } else {
+          event.query.reset();
+        }
+      }
+    }
+    return false;
+  }
   if (event.action.type === "error") {
     return applyLabeledCatalogErrorEvent({
       state,

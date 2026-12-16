@@ -725,9 +725,9 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     ).rejects.toThrow();
     expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
 
-    // 3. Stale in-flight c7 200 arrives AFTER c8 403 -> MUST NOT clear denial or populate cache!
+    // 3. Stale in-flight c7 was cancelled by `#857` selector purge -> MUST NOT clear denial or populate cache!
     resolveC7();
-    await c7Promise;
+    await expect(c7Promise).rejects.toThrow();
 
     expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
     expect(store.getForFilters(highC7, peerId)?.kind).toBe("denied");
@@ -772,9 +772,9 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     ).rejects.toThrow();
     expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
 
-    // Pre-403 head refetch resolves with 200 -> MUST stay denied with empty cache!
+    // Pre-403 head refetch was cancelled by `#857` purge -> MUST stay denied with empty cache!
     resolveHeadRefetch();
-    await headRefetchPromise;
+    await expect(headRefetchPromise).rejects.toThrow();
     expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
     expect(isLabeledCatalogDeniedForOfflineFallback(qc, highC8, peerId)).toBe(true);
     expect(qc.getQueryState(headC8Opts.queryKey)?.data).toBeUndefined();
@@ -891,9 +891,9 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     expect(store.getForFilters(highC8, peerId)).toBeNull();
     expect(isLabeledCatalogDeniedForOfflineFallback(qc, highC8, peerId)).toBe(false);
 
-    // 4. Late pre-denial c7 200 settles AFTER c8 recovery -> MUST still be rejected & purged!
+    // 4. Late pre-denial c7 was cancelled by `#857` purge -> MUST stay purged!
     resolveC7();
-    await c7Promise;
+    await expect(c7Promise).rejects.toThrow();
     expect(qc.getQueryState(headC7Opts.queryKey)?.data).toBeUndefined();
     expect(readCachedOfflineThreadsForComputer(qc, peerId, highC8, catalogC8).sessions).toEqual([]);
 
@@ -1008,7 +1008,7 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     ).rejects.toThrow();
 
     resolveC8BeforeSecond403();
-    await pendingC8;
+    await expect(pendingC8).rejects.toThrow();
     expect(store.getForFilters(highC8, peerId)?.kind).toBe("denied");
     expect(qc.getQueryState(headC8Opts.queryKey)?.data).toBeUndefined();
 

@@ -123,14 +123,9 @@ export function useMultiProfileCursorPages<TSpec extends MultiProfileCursorSpec>
   const queries = useQueries({
     queries: slotDefs.map(slot => ({
       ...sessionCatalogPageQueryOptions(slot.spec.filters, slot.cursor, computerId),
-      ...(slot.gateEntry !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
-      enabled: !enabled
-        ? false
-        : slot.gateEntry === null
-          ? true
-          : slot.gateEntry.kind === "denied"
-            ? (query: { state: { isInvalidated: boolean } }) => query.state.isInvalidated
-            : false,
+      // `#846`: denied readers keep main recovery triggers; only retryable (503) awaits user Retry.
+      ...(slot.gateEntry?.kind === "retryable" ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
+      enabled: !enabled ? false : slot.gateEntry?.kind === "retryable" ? false : true,
     })),
   });
 

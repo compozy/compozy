@@ -40,11 +40,13 @@ export function useSessionsBoardPage(
   const labeledQuery = isLabeledCatalogQuery(pageOptions.queryKey[6]);
   const targetQueryHash = hashKey(pageOptions.queryKey);
   const storedGate = useLabeledCatalogGate(queryClient, targetQueryHash, labeledQuery);
-  const queryEnabled = enabled || storedGate !== null;
+  const queryEnabled = enabled || storedGate?.kind === "retryable";
   const page = useInfiniteQuery({
     ...pageOptions,
     enabled: queryEnabled,
-    ...(storedGate !== null ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
+    // `#846`: denied pages keep main's 60s/15s poll, remount, reconnect, and SSE invalidation;
+    // only retryable (503) pages pause auto-refetch while awaiting explicit user Retry.
+    ...(storedGate?.kind === "retryable" ? LABELED_CATALOG_GATED_QUERY_OPTIONS : {}),
   });
 
   const livePageError = enabled && (page.isError || page.isFetchNextPageError);
