@@ -1,5 +1,7 @@
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import type { DataScope } from "@/systems/workspace";
 
+import { isValidSessionCatalogPageLabelContract } from "./session-catalog-label-contract";
 import { asListContext, withCatalogAncestors } from "./session-catalog-ancestors";
 import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model";
 import {
@@ -8,13 +10,82 @@ import {
   compareCommonLabelSortTuples,
   type CommonLabelSortTuple,
 } from "./session-labels-query-model";
+import { normalizeSessionListFilters } from "./session-list-query";
 import {
   togetherPageTarget,
   type NextTogetherComputer,
   type TogetherFlatPageEntry,
   type TogetherMergedRow,
 } from "./session-list-together";
-import type { SessionPayload } from "../types";
+import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
+
+/** Re-exports the single shared catalog page label contract check for wire and cached reads. */
+export function isValidTogetherLabelPage(
+  filters: SessionListFilters,
+  page: SessionCatalogPageResponse
+): boolean {
+  return isValidSessionCatalogPageLabelContract(filters, page);
+}
+
+export {
+  buildTogetherFlatAvailability,
+  isDeniedLabelReadError,
+  isFailedTogetherLabelSlot,
+  reconcileTogetherLabelFailures,
+  type TogetherDeniedFailure,
+  type TogetherLabelQueryResultState,
+  type TogetherLabelQuerySlotState,
+  type TogetherLabelSpecFailure,
+  type TogetherRetryableFailure,
+} from "./session-list-together-availability";
+
+/** Builds a stable signature over translated per-source specs, revisions, order, and readiness. */
+export function buildTogetherContinuationSignature(input: {
+  scope: DataScope | null;
+  shelf: string;
+  sort: string;
+  hasLabelConstraints: boolean;
+  labelBucketKey: string | null;
+  querySpecs: readonly {
+    specKey: string;
+    source: { read: string };
+    emptyRemoteMatch: boolean;
+    filters: SessionListFilters;
+  }[];
+  labelSortFacet: SharedLabelFacet | undefined;
+}): string {
+  const specs = input.querySpecs.map(spec => ({
+    key: spec.specKey,
+    read: spec.source.read,
+    empty: spec.emptyRemoteMatch,
+    filters: normalizeSessionListFilters({
+      ...spec.filters,
+      skip_total: spec.filters.skip_total ?? true,
+    }),
+  }));
+  let labelOrder: string[][] | null = null;
+  if (input.hasLabelConstraints && input.labelSortFacet) {
+    labelOrder = [];
+    for (const choice of input.labelSortFacet.options) {
+      if (choice.archived) continue;
+      const entries: string[] = [];
+      for (const [sk, entry] of choice.bySource) {
+        entries.push(`${sk}\u0000${entry.label.id}`);
+      }
+      entries.sort();
+      labelOrder.push(entries);
+    }
+  }
+  return JSON.stringify([
+    input.scope,
+    input.shelf,
+    input.sort,
+    input.hasLabelConstraints,
+    input.labelBucketKey,
+    specs,
+    labelOrder,
+  ]);
+}
 
 export interface TogetherLabelThreadUnit {
   rootKey: string;
@@ -47,6 +118,7 @@ export function mergeTogetherLabelThreads(
   }
 ): TogetherLabelMergeResult {
   const rankMap = buildCommonLabelRankMap(options.facet, options.sourceOrder);
+  const sourceOrderIndex = new Map(options.sourceOrder.map((key, index) => [key, index]));
   const allUnits: TogetherLabelThreadUnit[] = [];
   let next: NextTogetherComputer | null = null;
   let frontier: CommonLabelSortTuple | null = null;
@@ -64,9 +136,13 @@ export function mergeTogetherLabelThreads(
       { rootSession: SessionPayload; rows: TogetherMergedRow[]; profileId: string }
     >();
     const rootOrder: string[] = [];
+    const ancestorsById = new Map<string, SessionPayload>();
+    for (const ancestor of entry.ancestors ?? []) {
+      ancestorsById.set(ancestor.id, ancestor);
+    }
 
     for (const session of entry.sessions) {
-      const profileId = session.profile_name || "default";
+      const profileId = entry.profileId ?? (session.profile_name || "default");
       const rootId = session.label_root_id || session.id;
       const rootKey = `${computerId}\u0000${profileId}\u0000${rootId}`;
       const row: TogetherMergedRow = {
@@ -90,28 +166,40 @@ export function mergeTogetherLabelThreads(
       const bucket = grouped.get(rootKey)!;
       const sk = sourceCatalogKey(computerId, bucket.profileId);
       const localGroupId = options.facet?.bySource.get(sk)?.group?.id ?? null;
+      const rootId = bucket.rootSession.label_root_id || bucket.rootSession.id;
+      const labelSource =
+        bucket.rootSession.id === rootId
+          ? bucket.rootSession
+          : (ancestorsById.get(rootId) ?? bucket.rootSession);
+      const sortKey =
+        labelSource.label_sort_key ??
+        bucket.rootSession.label_sort_key ??
+        bucket.rows.find(item => item.session.label_sort_key)?.session.label_sort_key;
+      // Live label-sorted rows must carry the server's `label_sort_key`; only cached offline rows
+      // may fall back to `session_labels` because offline reads reuse prior non-sorted pages.
+      if (!offline && !sortKey?.root_id?.trim()) continue;
       const fallbackLabel =
-        !bucket.rootSession.label_sort_key && localGroupId
-          ? (bucket.rootSession.session_labels ?? []).find(label => label.group_id === localGroupId)
+        offline && !sortKey && localGroupId
+          ? (labelSource.session_labels ?? []).find(label => label.group_id === localGroupId)
           : undefined;
       const derivedSortKey =
-        bucket.rootSession.label_sort_key ??
+        sortKey ??
         (fallbackLabel
           ? {
               value_id: fallbackLabel.id,
               position: fallbackLabel.position,
               archived: fallbackLabel.archived,
-              created_at: bucket.rootSession.created_at,
-              root_id: bucket.rootSession.id,
+              created_at: labelSource.created_at,
+              root_id: labelSource.id,
             }
           : undefined);
       const tuple = commonLabelSortTuple({
         sortKey: derivedSortKey,
-        session: bucket.rootSession,
+        session: labelSource,
         computerId,
         profileId: bucket.profileId,
         rankMap,
-        sourceIndex: entryIndex,
+        sourceIndex: sourceOrderIndex.get(sk) ?? entryIndex,
       });
       allUnits.push({ rootKey, tuple, rows: bucket.rows });
       if (trackTail && (!sourceTail || compareCommonLabelSortTuples(tuple, sourceTail) > 0)) {
