@@ -325,7 +325,6 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     flat,
     pair,
   } = listReadAxes(options, localWorkspaces, dataScope, profile, preferences);
-
   const shelf = sidebar.shelf;
   const listFilters = effectiveSessionListFilters(sidebar.filters, {
     allProjects: breadth.allProjects && !remote,
@@ -354,6 +353,11 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     labels.hasLabelConstraint && labels.resolvedProfile
       ? { profile: labels.resolvedProfile }
       : lens;
+  const multiProfileLabel = {
+    enabled: labels.isMultiProfileLabelRead,
+    labelView: labels.labelState.view,
+    labelSources: labels.labelSources,
+  };
   const labelReadEnabled = !labels.mainCompiled.blockedByCatalog && !labels.mainCompiled.impossible;
   const listed = sessionListShelfReadsRows(enabled && labelReadEnabled, shelf);
   const remoteComputerId = remote ? computerId : undefined;
@@ -371,6 +375,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     enabled: listed,
     computerId,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
+    multiProfileLabel,
   });
   const pending = options.pending === true;
   const pinned = useSessionListPinnedRead({
@@ -388,6 +393,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     lens: effectiveLens,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
     allowReorder: !options.multiComputer && !readOnly,
+    multiProfileLabel,
   });
   const arranged = useProjectFolderGroups({
     groups: grouping.groups,
@@ -424,7 +430,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   );
   const totals = useSessionListTotals({
     scope,
-    lens,
+    lens: effectiveLens,
     search: remoteSearch,
     worktreeId: options.worktreeId,
     shelf,
@@ -433,6 +439,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     enabled: enabled && labelReadEnabled,
     computerId,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
+    multiProfileLabel,
   });
   const laterCount = useSessionListLaterCount({
     scope,

@@ -1,3 +1,4 @@
+import http from "node:http";
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 import { appWindow, openCommandPalette, setGlobalScope, windowID } from "../fixtures/os-navigation";
@@ -52,6 +53,216 @@ async function installStripeCheckout(context: BrowserContext, stripeURL?: string
     });
     await route.fulfill({ response });
   });
+}
+
+async function hostUdsJson<T>(
+  socketPath: string,
+  method: "GET" | "PATCH" | "POST",
+  reqPath: string,
+  body?: unknown
+): Promise<{ status: number; data: T }> {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return await new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        socketPath,
+        path: reqPath,
+        method,
+        headers: {
+          Accept: "application/json",
+          ...(payload
+            ? {
+                "Content-Type": "application/json",
+                "Content-Length": Buffer.byteLength(payload),
+              }
+            : {}),
+        },
+      },
+      res => {
+        const chunks: Buffer[] = [];
+        res.on("data", chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          try {
+            resolve({
+              status: res.statusCode ?? 0,
+              data: (text ? JSON.parse(text) : {}) as T,
+            });
+          } catch (err) {
+            reject(new Error(`Invalid JSON from host UDS ${reqPath} (${res.statusCode}): ${err}`));
+          }
+        });
+      }
+    );
+    req.on("error", reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+async function setHostRemoteEnabled(socketPath: string, enabled: boolean): Promise<void> {
+  const res = await hostUdsJson<{ enabled?: boolean }>(socketPath, "PATCH", "/api/remote", {
+    enabled,
+  });
+  expect(res.status).toBeGreaterThanOrEqual(200);
+  expect(res.status).toBeLessThan(300);
+  expect(res.data.enabled).toBe(enabled);
+}
+
+async function reconnectComputer(
+  page: Page,
+  hostSocket: string,
+  computerId: string
+): Promise<void> {
+  await setHostRemoteEnabled(hostSocket, true);
+  await waitForComputerStatus(page, computerId, "connected");
+}
+
+async function waitForComputerStatus(
+  page: Page,
+  computerId: string,
+  expected: "connected" | "offline"
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get("/api/computers");
+        if (!res.ok()) return `http_${res.status()}`;
+        const body = (await res.json()) as {
+          computers?: Array<{
+            id: string;
+            status: string;
+            enabled?: boolean;
+            diagnosis?: { code?: string };
+          }>;
+        };
+        const peer = body.computers?.find(item => item.id === computerId);
+        if (!peer) return "missing";
+        if (peer.status === expected) return expected;
+        return `${peer.status}(enabled=${String(peer.enabled)},diag=${peer.diagnosis?.code ?? "none"})`;
+      },
+      // Re-enabling a host with ephemeral listener (`127.0.0.1:0`) publishes a new direct port;
+      // the controller's `watchScope` refreshes cloud routes on `betterRouteInterval` (60s).
+      { timeout: expected === "connected" ? 75_000 : 25_000, intervals: [250, 500, 1_000] }
+    )
+    .toBe(expected);
+}
+
+async function readControllerDeviceScopes(
+  socketPath: string,
+  controllerDeviceId: string
+): Promise<{ deviceId: string; scopes: string[] }> {
+  const res = await hostUdsJson<{
+    devices?: Array<{ id?: string; device_id?: string; scopes?: string[] }>;
+  }>(socketPath, "GET", "/api/remote/devices");
+  expect(res.status).toBe(200);
+  const found = (res.data.devices ?? []).find(
+    item => item.device_id === controllerDeviceId || item.id === controllerDeviceId
+  );
+  if (!found) {
+    throw new Error(
+      `Controller device ${controllerDeviceId} not found in host /api/remote/devices`
+    );
+  }
+  return {
+    deviceId: found.device_id ?? found.id ?? controllerDeviceId,
+    scopes: [...(found.scopes ?? [])],
+  };
+}
+
+async function setHostDeviceScopes(
+  socketPath: string,
+  deviceId: string,
+  scopes: readonly string[]
+): Promise<void> {
+  const res = await hostUdsJson<Record<string, unknown>>(
+    socketPath,
+    "PATCH",
+    `/api/remote/devices/${encodeURIComponent(deviceId)}`,
+    { scopes }
+  );
+  expect(res.status).toBeGreaterThanOrEqual(200);
+  expect(res.status).toBeLessThan(300);
+}
+
+async function seedPriorityCatalog(
+  page: Page,
+  apiBase: string,
+  names: readonly string[]
+): Promise<{ groupId: string; revision: string; ids: Record<string, string> }> {
+  const cat = (await (await page.request.get(`${apiBase}/session-labels`)).json()) as {
+    revision: string;
+  };
+  const grp = (await (
+    await page.request.post(`${apiBase}/session-labels/edits`, {
+      data: {
+        op: "create_group",
+        expected_revision: cat.revision,
+        name: "Priority",
+        mode: "single",
+      },
+    })
+  ).json()) as { revision: string; group: { id: string } };
+  let rev = grp.revision;
+  const ids: Record<string, string> = {};
+  const colors: Record<string, string> = {
+    Urgent: "#EF4444",
+    High: "#F97316",
+    Normal: "#3B82F6",
+    Low: "#6B7280",
+  };
+  for (const name of names) {
+    const res = (await (
+      await page.request.post(`${apiBase}/session-labels/edits`, {
+        data: {
+          op: "create_label",
+          expected_revision: rev,
+          name,
+          color: colors[name] ?? "#3B82F6",
+          group_id: grp.group.id,
+        },
+      })
+    ).json()) as { revision: string; label: { id: string } };
+    rev = res.revision;
+    ids[name] = res.label.id;
+  }
+  return { groupId: grp.group.id, revision: rev, ids };
+}
+
+async function createLinkedSession(
+  page: Page,
+  apiBase: string,
+  wsId: string,
+  name: string,
+  options: { labelId?: string; catRev?: string; parentSessionId?: string } = {}
+): Promise<string> {
+  const createdRes = await page.request.post(`${apiBase}/sessions`, {
+    data: {
+      workspace: wsId,
+      agent_name: "ssh-fixture-agent",
+      name,
+      ...(options.parentSessionId ? { parent_session_id: options.parentSessionId } : {}),
+    },
+  });
+  expect(createdRes.ok()).toBe(true);
+  const { session } = (await createdRes.json()) as { session: { id: string } };
+  if (options.labelId && options.catRev) {
+    const cur = (await (
+      await page.request.get(`${apiBase}/workspaces/${wsId}/sessions/${session.id}/labels`)
+    ).json()) as { revision: string };
+    const patchRes = await page.request.patch(
+      `${apiBase}/workspaces/${wsId}/sessions/${session.id}/labels`,
+      {
+        data: {
+          expected_revision: cur.revision,
+          catalog_revision: options.catRev,
+          add: [options.labelId],
+        },
+      }
+    );
+    expect(patchRes.ok()).toBe(true);
+  }
+  return session.id;
 }
 
 test.describe("Purchase from the cloud", () => {
@@ -512,14 +723,17 @@ test.describe("Together session list", () => {
     await expect(more).toHaveCount(0);
   });
 
-  test("E2E-008: Together session list filters shared Priority → Urgent once across both computers and preserves Separate order", async ({
+  test("E2E-008: Together session list filters attached trees, pages opposing 5-rank order, handles remote rename/disconnect/reconnect, and preserves scoped order", async ({
     page,
     lab,
   }) => {
+    test.setTimeout(180_000);
     const host = lab.computers[0];
-    const { workspace_id: workspace, target_project: project } = lab;
-    if (!host?.id || !workspace || !project) {
-      throw new Error("E2E-008 requires linked computer and shared project.");
+    const { session_id: localMissing, workspace_id: workspace, target_project: project } = lab;
+    if (!host?.id || !host.socket || !localMissing || !workspace || !project) {
+      throw new Error(
+        "E2E-008 requires linked computer socket, local checklist, and shared project."
+      );
     }
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await setGlobalScope(page, true);
@@ -532,93 +746,55 @@ test.describe("Together session list", () => {
     const remoteWs = workspaces.find(item => item.root_dir === project);
     if (!remoteWs) throw new Error("Remote linked workspace not found.");
 
-    // Seed opposing Priority order on local (Urgent, High) vs remote (High, Urgent, Low).
-    const seedCatalog = async (apiBase: string, names: readonly string[]) => {
-      const cat = (await (await page.request.get(`${apiBase}/session-labels`)).json()) as {
-        revision: string;
-      };
-      const grp = (await (
-        await page.request.post(`${apiBase}/session-labels/edits`, {
-          data: {
-            op: "create_group",
-            expected_revision: cat.revision,
-            name: "Priority",
-            mode: "single",
-          },
-        })
-      ).json()) as { revision: string; group: { id: string } };
-      let rev = grp.revision;
-      const map: Record<string, string> = {};
-      for (const name of names) {
-        const res = (await (
-          await page.request.post(`${apiBase}/session-labels/edits`, {
-            data: {
-              op: "create_label",
-              expected_revision: rev,
-              name,
-              color: name === "Urgent" ? "#EF4444" : "#3B82F6",
-              group_id: grp.group.id,
-            },
-          })
-        ).json()) as { revision: string; label: { id: string } };
-        rev = res.revision;
-        map[name] = res.label.id;
-      }
-      return { revision: rev, ids: map };
-    };
-    const localCat = await seedCatalog("/api", ["Urgent", "High"]);
-    const remoteCat = await seedCatalog(remote, ["High", "Urgent", "Low"]);
+    // Opposing Priority order: local [Urgent, High, Normal] vs remote [Low, Normal, High, Urgent].
+    const localCat = await seedPriorityCatalog(page, "/api", ["Urgent", "High", "Normal"]);
+    const remoteCat = await seedPriorityCatalog(page, remote, ["Low", "Normal", "High", "Urgent"]);
 
-    const createAndTag = async (
-      apiBase: string,
-      wsId: string,
-      name: string,
-      labelId: string,
-      catRev: string
-    ) => {
-      const created = (await (
-        await page.request.post(`${apiBase}/sessions`, {
-          data: { workspace: wsId, agent_name: "ssh-fixture-agent", name },
-        })
-      ).json()) as { session: { id: string } };
-      const cur = (await (
-        await page.request.get(
-          `${apiBase}/workspaces/${wsId}/sessions/${created.session.id}/labels`
-        )
-      ).json()) as { revision: string };
-      await page.request.patch(
-        `${apiBase}/workspaces/${wsId}/sessions/${created.session.id}/labels`,
-        { data: { expected_revision: cur.revision, catalog_revision: catRev, add: [labelId] } }
-      );
-      return created.session.id;
-    };
-    const localUrgent = await createAndTag(
+    const localUrgent = await createLinkedSession(page, "/api", workspace, "Local urgent root", {
+      labelId: localCat.ids.Urgent,
+      catRev: localCat.revision,
+    });
+    const localUrgentChild = await createLinkedSession(
+      page,
       "/api",
       workspace,
-      "Local urgent root",
-      localCat.ids.Urgent!,
-      localCat.revision
+      "Local urgent child",
+      { parentSessionId: localUrgent }
     );
-    const localHigh = await createAndTag(
-      "/api",
-      workspace,
-      "Local high root",
-      localCat.ids.High!,
-      localCat.revision
-    );
-    const remoteUrgent = await createAndTag(
+    const localNormal = await createLinkedSession(page, "/api", workspace, "Local normal root", {
+      labelId: localCat.ids.Normal,
+      catRev: localCat.revision,
+    });
+    const remoteUrgent = await createLinkedSession(
+      page,
       remote,
       remoteWs.id,
       "Remote urgent root",
-      remoteCat.ids.Urgent!,
-      remoteCat.revision
+      {
+        labelId: remoteCat.ids.Urgent,
+        catRev: remoteCat.revision,
+      }
     );
-    const remoteLow = await createAndTag(
+    const remoteUrgentChild = await createLinkedSession(
+      page,
       remote,
       remoteWs.id,
-      "Remote low root",
-      remoteCat.ids.Low!,
-      remoteCat.revision
+      "Remote urgent child",
+      { parentSessionId: remoteUrgent }
+    );
+    const remoteHigh = await createLinkedSession(page, remote, remoteWs.id, "Remote high root", {
+      labelId: remoteCat.ids.High,
+      catRev: remoteCat.revision,
+    });
+    const remoteLow = await createLinkedSession(page, remote, remoteWs.id, "Remote low root", {
+      labelId: remoteCat.ids.Low,
+      catRev: remoteCat.revision,
+    });
+    const remoteMissing = await createLinkedSession(
+      page,
+      remote,
+      remoteWs.id,
+      "Remote unlabeled root"
     );
 
     const observedSessionRequests: Array<{
@@ -628,11 +804,10 @@ test.describe("Together session list", () => {
       params: URLSearchParams;
     }> = [];
     page.on("response", response => {
-      const url = response.url();
-      const parsed = new URL(url);
+      const parsed = new URL(response.url());
       if (parsed.pathname === "/api/sessions" || parsed.pathname === `/c/${host.id}/api/sessions`) {
         observedSessionRequests.push({
-          url,
+          url: response.url(),
           status: response.status(),
           isRemote: parsed.pathname.startsWith(`/c/${host.id}/`),
           params: parsed.searchParams,
@@ -640,132 +815,550 @@ test.describe("Together session list", () => {
       }
     });
 
-    await page.goto("/sessions", { waitUntil: "domcontentloaded" });
-    const sidebar = await sessionSidebar(appWindow(page, "session"));
-    await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
-    await page.getByTestId("session-sidebar-computers-together").click();
-    await page.keyboard.press("Escape");
+    try {
+      await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+      const win = appWindow(page, "session");
+      const sidebar = await sessionSidebar(win);
+      const chooseView = async (testIdSuffix: string) => {
+        await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+        await page.getByTestId(`session-sidebar-${testIdSuffix}`).click();
+        await page.keyboard.press("Escape");
+      };
+      await chooseView("computers-together");
 
-    // Filter Priority → Urgent once across both computers!
-    await sidebar.getByTestId("session-sidebar-filter-trigger").click();
-    await page.getByRole("option", { name: "Labels", exact: true }).click();
-    const panel = page.getByTestId("session-label-filter-panel");
-    await expect(panel.getByText("Urgent", { exact: true })).toHaveCount(1);
-    await panel.getByText("Urgent", { exact: true }).click();
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+      // Step 1: Filter Priority → Urgent once across both computers & traverse each attached tree.
+      await sidebar.getByTestId("session-sidebar-filter-trigger").click();
+      await page.getByRole("option", { name: "Labels", exact: true }).click();
+      const panel = page.getByTestId("session-label-filter-panel");
+      await expect(panel.getByText("Urgent", { exact: true })).toHaveCount(1);
+      await panel.getByText("Urgent", { exact: true }).click();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
 
-    // Paired positive and negative controls on BOTH computers.
-    await expect(sidebar.getByTestId(`session-sidebar-session-${localUrgent}`)).toBeVisible();
-    await expect(sidebar.getByTestId(`session-sidebar-session-${remoteUrgent}`)).toBeVisible();
-    await expect(sidebar.getByTestId(`session-sidebar-session-${localHigh}`)).toHaveCount(0);
-    await expect(sidebar.getByTestId(`session-sidebar-session-${remoteLow}`)).toHaveCount(0);
+      await expect(sidebar.getByTestId(`session-sidebar-session-${localUrgent}`)).toBeVisible();
+      await expect(sidebar.getByTestId(`session-sidebar-session-${remoteUrgent}`)).toBeVisible();
+      await expect(sidebar.getByTestId(`session-sidebar-session-${localNormal}`)).toHaveCount(0);
+      await expect(sidebar.getByTestId(`session-sidebar-session-${remoteHigh}`)).toHaveCount(0);
+      await expect(sidebar.getByTestId(`session-sidebar-session-${remoteLow}`)).toHaveCount(0);
+      await expect(sidebar.getByTestId(`session-sidebar-session-${remoteMissing}`)).toHaveCount(0);
 
-    // Verify wire contract (#32/#33): zero unexpected 400/409s, no label_view on pinned=only,
-    // and each computer's filtered requests carry ONLY that computer's own label ID & revision.
-    const badStatus = observedSessionRequests.filter(r => r.status === 400 || r.status === 409);
-    expect(badStatus.map(r => `${r.status} ${r.url}`)).toEqual([]);
+      // Traverse BOTH attached trees under the active filter; children carry no independent editor.
+      for (const [rootId, childId] of [
+        [localUrgent, localUrgentChild],
+        [remoteUrgent, remoteUrgentChild],
+      ] as const) {
+        const thread = sidebar.getByTestId(`session-sidebar-thread-${rootId}`);
+        const childRow = thread.getByTestId(`session-sidebar-session-${childId}`);
+        if ((await childRow.count()) === 0) {
+          await thread.getByRole("button", { name: /child session/i }).click();
+        }
+        await expect(childRow).toBeVisible();
+        await expect(sidebar.locator(`#session-label-marks-${childId}`)).toHaveCount(0);
+      }
+      await sidebar.getByTestId(`session-sidebar-session-${remoteUrgentChild}`).click();
+      await expect(win.getByRole("heading", { name: "Remote urgent child" })).toBeVisible();
 
-    const pinnedWithLabelView = observedSessionRequests.filter(
-      r => r.params.get("pinned") === "only" && r.params.has("label_view")
-    );
-    expect(pinnedWithLabelView.map(r => r.url)).toEqual([]);
+      // Wire contract (#32/#33): zero 400/409s, no label_view on pinned=only, per-source IDs/revs.
+      const badStatus = observedSessionRequests.filter(r => r.status === 400 || r.status === 409);
+      expect(badStatus.map(r => `${r.status} ${r.url}`)).toEqual([]);
+      const pinnedWithLabelView = observedSessionRequests.filter(
+        r => r.params.get("pinned") === "only" && r.params.has("label_view")
+      );
+      expect(pinnedWithLabelView.map(r => r.url)).toEqual([]);
+      const localFiltered = observedSessionRequests.filter(
+        r => !r.isRemote && r.params.getAll("label").length > 0
+      );
+      const remoteFiltered = observedSessionRequests.filter(
+        r => r.isRemote && r.params.getAll("label").length > 0
+      );
+      expect(localFiltered.length).toBeGreaterThan(0);
+      expect(remoteFiltered.length).toBeGreaterThan(0);
+      for (const req of localFiltered) {
+        expect(req.params.getAll("label")).toEqual([localCat.ids.Urgent]);
+        expect(req.params.get("label_catalog_revision")).toBe(localCat.revision);
+      }
+      for (const req of remoteFiltered) {
+        expect(req.params.getAll("label")).toEqual([remoteCat.ids.Urgent]);
+        expect(req.params.get("label_catalog_revision")).toBe(remoteCat.revision);
+        expect(req.params.get("all_profiles")).toBeNull();
+      }
 
-    const localFiltered = observedSessionRequests.filter(
-      r => !r.isRemote && r.params.getAll("label").length > 0
-    );
-    const remoteFiltered = observedSessionRequests.filter(
-      r => r.isRemote && r.params.getAll("label").length > 0
-    );
-    expect(localFiltered.length).toBeGreaterThan(0);
-    expect(remoteFiltered.length).toBeGreaterThan(0);
-    for (const req of localFiltered) {
-      expect(req.params.getAll("label")).toEqual([localCat.ids.Urgent]);
-      expect(req.params.get("label_catalog_revision")).toBe(localCat.revision);
-    }
-    for (const req of remoteFiltered) {
-      expect(req.params.getAll("label")).toEqual([remoteCat.ids.Urgent]);
-      expect(req.params.get("label_catalog_revision")).toBe(remoteCat.revision);
-      expect(req.params.get("all_profiles")).toBeNull();
-    }
+      // Step 2: Compare merged vs per-computer counts across layouts, then clear filter.
+      // Each matching thread has 1 root + 1 child (2 local + 2 remote = 4 matching sessions total).
+      await expect(sidebar.getByTestId("session-sidebar-totals-idle")).toContainText("4");
+      await chooseView("computers-separate");
+      await expect(sidebar.locator('[data-computer-section="local"]')).toContainText("2");
+      await expect(sidebar.locator(`[data-computer-section="${host.id}"]`)).toContainText("2");
+      await expect(
+        sidebar.locator(`[data-computer-section="local"] [data-session-id="${localUrgent}"]`)
+      ).toBeVisible();
+      await expect(
+        sidebar.locator(`[data-computer-section="${host.id}"] [data-session-id="${remoteUrgent}"]`)
+      ).toBeVisible();
+      await chooseView("computers-together");
+      await sidebar.getByTestId("session-sidebar-filter-clear").click();
+      await expect(sidebar.getByTestId(`session-sidebar-session-${localNormal}`)).toBeVisible();
+      await expect(sidebar.getByTestId(`session-sidebar-session-${remoteLow}`)).toBeVisible();
 
-    // Clear filter and verify both negative controls return (proving no silent broadening/filtering stuck).
-    await sidebar.getByTestId("session-sidebar-filter-clear").click();
-    await expect(sidebar.getByTestId(`session-sidebar-session-${localHigh}`)).toBeVisible();
-    await expect(sidebar.getByTestId(`session-sidebar-session-${remoteLow}`)).toBeVisible();
+      // Step 3: Page in Together (Group by None + Sort by Priority) with real limit=2 paging.
+      await chooseView("group-by-none");
+      const labelSortRoute = (url: URL) =>
+        (url.pathname === "/api/sessions" || url.pathname === `/c/${host.id}/api/sessions`) &&
+        url.searchParams.get("sort") === "label" &&
+        url.searchParams.get("pinned") === "exclude";
+      await page.route(labelSortRoute, route => {
+        if (route.request().method() !== "GET") return route.continue();
+        const url = new URL(route.request().url());
+        url.searchParams.set("limit", "2");
+        return route.continue({ url: url.href });
+      });
+      await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+      await page.getByTestId("session-sidebar-sort-labels").hover();
+      await page.getByTestId("session-sidebar-sort-label-priority").click();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("session-sidebar-computers-together")).toHaveCount(0);
+      const flat = sidebar.getByTestId("session-sidebar-together-flat");
+      await expect(flat).toBeVisible();
 
-    // Verify linked Kanban label columns (E2E-006 linked portion): seed local-only Normal,
-    // switch to Kanban -> Priority columns -> Move remoteUrgent to Normal -> Cancel (0 writes) ->
-    // Confirm Create and move -> remote catalog gains Normal & remoteUrgent moves while local catalog stays untouched.
-    const localBeforeNormal = (await (await page.request.get("/api/session-labels")).json()) as {
-      revision: string;
-      groups: Array<{ id: string; name: string }>;
-    };
-    const localPrio = localBeforeNormal.groups.find(g => g.name === "Priority")!;
-    const addedNormal = (await (
-      await page.request.post("/api/session-labels/edits", {
+      const loadMore = flat.getByTestId("session-sidebar-remote-load-more");
+      for (let click = 0; click < 8; click++) {
+        await expect
+          .poll(async () => {
+            if ((await loadMore.count()) === 0) return "done";
+            return (await loadMore.isEnabled()) ? "ready" : "loading";
+          })
+          .not.toBe("loading");
+        if ((await loadMore.count()) === 0) break;
+        await loadMore.click();
+      }
+      await expect(loadMore).toHaveCount(0);
+      await page.unroute(labelSortRoute);
+
+      const expectedRoots = [
+        localUrgent,
+        remoteUrgent,
+        remoteHigh,
+        localNormal,
+        remoteLow,
+        localMissing,
+        remoteMissing,
+      ];
+      await expect
+        .poll(async () => {
+          const ids = await flat
+            .locator('[data-slot="session-row-target"]')
+            .evaluateAll(nodes => nodes.map(node => node.getAttribute("data-session-id") ?? ""));
+          return expectedRoots.every(id => ids.includes(id));
+        })
+        .toBe(true);
+
+      const orderedIds = await flat
+        .locator('[data-slot="session-row-target"]')
+        .evaluateAll(nodes => nodes.map(node => node.getAttribute("data-session-id") ?? ""));
+      const rootPositions = new Map<string, number>();
+      for (const id of expectedRoots) {
+        const matches = orderedIds.filter(candidate => candidate === id);
+        expect(matches).toHaveLength(1);
+        rootPositions.set(id, orderedIds.indexOf(id));
+      }
+      // Verify 5-rank opposing-order merge: Urgent → High → Normal → Low → missing.
+      const maxUrgent = Math.max(rootPositions.get(localUrgent)!, rootPositions.get(remoteUrgent)!);
+      const highPos = rootPositions.get(remoteHigh)!;
+      const normalPos = rootPositions.get(localNormal)!;
+      const lowPos = rootPositions.get(remoteLow)!;
+      const minMissing = Math.min(
+        rootPositions.get(localMissing)!,
+        rootPositions.get(remoteMissing)!
+      );
+      expect(maxUrgent).toBeLessThan(highPos);
+      expect(highPos).toBeLessThan(normalPos);
+      expect(normalPos).toBeLessThan(lowPos);
+      expect(lowPos).toBeLessThan(minMissing);
+
+      // Step 4: Rename ONLY remote Urgent -> Sev-1, verify split, select localUrgent,
+      // disconnect host after Sev-1 arrives, verify cached read-only subset, partial totals,
+      // selection after reload, and reconnect recovery.
+      await flat.getByTestId(`session-sidebar-session-${localUrgent}`).click();
+      await expect(win.getByRole("heading", { name: "Local urgent root" })).toBeVisible();
+
+      const renameRes = await page.request.post(`${remote}/session-labels/edits`, {
         data: {
-          op: "create_label",
-          expected_revision: localBeforeNormal.revision,
-          name: "Normal",
-          color: "#3B82F6",
-          group_id: localPrio.id,
+          op: "update_label",
+          expected_revision: remoteCat.revision,
+          label_id: remoteCat.ids.Urgent,
+          name: "Sev-1",
         },
-      })
-    ).json()) as { revision: string; label: { id: string } };
-    const localRevBeforeMove = addedNormal.revision;
+      });
+      expect(renameRes.ok()).toBe(true);
+      const localAfterRename = (await (await page.request.get("/api/session-labels")).json()) as {
+        revision: string;
+      };
+      expect(localAfterRename.revision).toBe(localCat.revision);
 
-    const win = appWindow(page, "session");
-    await win.getByRole("group", { name: "View" }).getByRole("button", { name: "Kanban" }).click();
-    await expect(win.getByTestId("sessions-board")).toBeVisible();
-    await win.getByTestId("sessions-board-view-options-trigger").click();
-    await page.getByTestId("sessions-board-columns-label-priority").click();
-    await page.keyboard.press("Escape");
+      // Confirm split arrived in UI: both Urgent (local) and Sev-1 (remote) appear distinctly.
+      await expect(flat.locator(`#session-label-marks-${remoteUrgent}`)).toContainText("Sev-1", {
+        timeout: 25_000,
+      });
+      await sidebar.getByTestId("session-sidebar-filter-trigger").click();
+      await page.getByRole("option", { name: "Labels", exact: true }).hover();
+      await expect(panel).toBeVisible();
+      await expect(panel.getByText("Urgent · This computer", { exact: true })).toBeVisible();
+      await expect(panel.getByText(`Sev-1 · ${host.name}`, { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
 
-    await expect(win.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
-    await win.getByTestId(`board-label-card-move-${remoteUrgent}`).click();
-    await page
-      .getByTestId(`board-label-card-move-${remoteUrgent}-to-${addedNormal.label.id}`)
-      .click();
-    await expect(
-      page.getByText(new RegExp(`Create Normal on .* and move this session\\?`, "i"))
-    ).toBeVisible();
+      // Real disconnect via host UDS PATCH /api/remote { enabled: false }.
+      await setHostRemoteEnabled(host.socket, false);
+      await waitForComputerStatus(page, host.id, "offline");
 
-    // Cancel sends zero remote catalog writes.
-    await page.getByRole("button", { name: /^Cancel$/i }).click();
-    const remoteAfterCancel = (await (
-      await page.request.get(`${remote}/session-labels`)
-    ).json()) as {
-      revision: string;
-      labels: Array<{ name: string }>;
+      // Partial totals name the offline peer; cached remote subset remains visible & read-only.
+      await expect(sidebar.getByTestId("session-sidebar-not-counted")).toContainText(host.name);
+      const offlineRemoteRow = flat.locator('[data-slot="session-list-row"]', {
+        has: page.locator(`[data-session-id="${remoteUrgent}"]`),
+      });
+      await expect(offlineRemoteRow).toBeVisible();
+      await expect(offlineRemoteRow).toHaveAttribute("data-computer-offline", "true");
+      await expect(offlineRemoteRow.locator(`#session-label-marks-${remoteUrgent}`)).toContainText(
+        "Sev-1"
+      );
+      await expect(
+        offlineRemoteRow.locator(`#session-label-marks-${remoteUrgent}`)
+      ).not.toHaveAttribute("aria-haspopup", "dialog");
+
+      // Reload while offline -> selected localUrgent entry and partial totals survive reload.
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const reloadedWin = appWindow(page, "session");
+      const reloadedSidebar = await sessionSidebar(reloadedWin);
+      await expect(reloadedWin.getByRole("heading", { name: "Local urgent root" })).toBeVisible();
+      await expect(reloadedSidebar.getByTestId("session-sidebar-not-counted")).toContainText(
+        host.name
+      );
+
+      // Real reconnect via host UDS PATCH /api/remote { enabled: true } -> live recovery.
+      await reconnectComputer(page, host.socket, host.id);
+      await expect(reloadedSidebar.getByTestId("session-sidebar-not-counted")).toHaveCount(0);
+      await expect(
+        reloadedSidebar.getByTestId(`session-sidebar-session-${remoteUrgent}`)
+      ).toBeVisible();
+      await expect(reloadedSidebar.locator(`#session-label-marks-${remoteUrgent}`)).toContainText(
+        "Sev-1"
+      );
+
+      // Step 5: Scope to remote computer and verify its own stored order (Low → High → Sev-1) is unchanged.
+      await reloadedWin.getByTestId("computer-scope-trigger").click();
+      await page.getByTestId(`computer-scope-item-${host.id}`).click();
+      await expect(reloadedSidebar.locator(`[data-session-id="${remoteLow}"]`)).toBeVisible();
+      await expect(reloadedSidebar.locator(`[data-session-id="${remoteHigh}"]`)).toBeVisible();
+      await expect(reloadedSidebar.locator(`[data-session-id="${remoteUrgent}"]`)).toBeVisible();
+
+      await reloadedSidebar.getByTestId("session-sidebar-view-options-trigger").click();
+      await page.getByTestId("session-sidebar-sort-labels").hover();
+      await page.getByTestId("session-sidebar-sort-label-priority").click();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("session-sidebar-sort-labels")).toHaveCount(0);
+
+      await expect
+        .poll(async () => {
+          const ids = await reloadedSidebar
+            .locator('[data-slot="session-row-target"]')
+            .evaluateAll(nodes => nodes.map(node => node.getAttribute("data-session-id") ?? ""));
+          const lowIdx = ids.indexOf(remoteLow);
+          const highIdx = ids.indexOf(remoteHigh);
+          const sev1Idx = ids.indexOf(remoteUrgent);
+          const missingIdx = ids.indexOf(remoteMissing);
+          return (
+            lowIdx !== -1 &&
+            highIdx !== -1 &&
+            sev1Idx !== -1 &&
+            missingIdx !== -1 &&
+            lowIdx < highIdx &&
+            highIdx < sev1Idx &&
+            sev1Idx < missingIdx
+          );
+        })
+        .toBe(true);
+    } finally {
+      await setHostRemoteEnabled(host.socket, true).catch(() => undefined);
+    }
+  });
+
+  test("E2E-006 (linked): Kanban Together shared move, Create and move cancel/confirm, offline & denied targets, and Separate owner order", async ({
+    page,
+    lab,
+  }) => {
+    test.setTimeout(180_000);
+    const host = lab.computers[0];
+    const { workspace_id: workspace, target_project: project } = lab;
+    if (!host?.id || !host.socket || !workspace || !project) {
+      throw new Error("Linked Kanban E2E-006 requires linked computer and shared project.");
+    }
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await setGlobalScope(page, true);
+    const remote = `/c/${host.id}/api`;
+    const projectsRes = await page.request.get(`${remote}/workspaces`);
+    expect(projectsRes.ok()).toBe(true);
+    const { workspaces } = (await projectsRes.json()) as {
+      workspaces: { id: string; root_dir: string }[];
     };
-    expect(remoteAfterCancel.revision).toBe(remoteCat.revision);
-    expect(remoteAfterCancel.labels.some(l => l.name === "Normal")).toBe(false);
+    const remoteWs = workspaces.find(item => item.root_dir === project);
+    if (!remoteWs) throw new Error("Remote linked workspace not found.");
 
-    // Reopen and confirm Create and move: remote gains Normal, remoteUrgent moves, local rev unchanged.
-    await win.getByTestId(`board-label-card-move-${remoteUrgent}`).click();
-    await page
-      .getByTestId(`board-label-card-move-${remoteUrgent}-to-${addedNormal.label.id}`)
-      .click();
-    await page.getByRole("button", { name: /Create and move/i }).click();
-    await expect(
-      win
-        .getByTestId(`board-label-column-${addedNormal.label.id}`)
-        .getByTestId(`board-label-card-${remoteUrgent}`)
-    ).toBeVisible();
+    // Local has [Urgent, High, Normal]; Remote has opposing [Low, High, Urgent] (missing Normal!).
+    const localCat = await seedPriorityCatalog(page, "/api", ["Urgent", "High", "Normal"]);
+    const remoteCat = await seedPriorityCatalog(page, remote, ["Low", "High", "Urgent"]);
 
-    const remoteAfterCreate = (await (
-      await page.request.get(`${remote}/session-labels`)
-    ).json()) as {
-      revision: string;
-      labels: Array<{ id: string; name: string }>;
-    };
-    expect(remoteAfterCreate.revision).not.toBe(remoteCat.revision);
-    expect(remoteAfterCreate.labels.some(l => l.name === "Normal")).toBe(true);
-    const localAfterCreate = (await (await page.request.get("/api/session-labels")).json()) as {
-      revision: string;
-    };
-    expect(localAfterCreate.revision).toBe(localRevBeforeMove);
+    const localUrgent = await createLinkedSession(page, "/api", workspace, "Kanban local urgent", {
+      labelId: localCat.ids.Urgent,
+      catRev: localCat.revision,
+    });
+    const localNormal = await createLinkedSession(page, "/api", workspace, "Kanban local normal", {
+      labelId: localCat.ids.Normal,
+      catRev: localCat.revision,
+    });
+    const remoteUrgent = await createLinkedSession(
+      page,
+      remote,
+      remoteWs.id,
+      "Kanban remote urgent",
+      {
+        labelId: remoteCat.ids.Urgent,
+        catRev: remoteCat.revision,
+      }
+    );
+    const remoteLow = await createLinkedSession(page, remote, remoteWs.id, "Kanban remote low", {
+      labelId: remoteCat.ids.Low,
+      catRev: remoteCat.revision,
+    });
+
+    const originalDevice = await readControllerDeviceScopes(host.socket, lab.controller.device_id);
+
+    try {
+      await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+      const win = appWindow(page, "session");
+      await win
+        .getByRole("group", { name: "View" })
+        .getByRole("button", { name: "Kanban" })
+        .click();
+      await expect(win.getByTestId("sessions-board")).toBeVisible();
+
+      // Switch Kanban to Together + Priority columns.
+      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await page.getByTestId("sessions-board-computers-together").click();
+      await page.keyboard.press("Escape");
+      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await page.getByTestId("sessions-board-columns-label-priority").click();
+      await page.keyboard.press("Escape");
+
+      const urgentCol = win.getByTestId(`board-label-column-${localCat.ids.Urgent}`);
+      const highCol = win.getByTestId(`board-label-column-${localCat.ids.High}`);
+      const normalCol = win.getByTestId(`board-label-column-${localCat.ids.Normal}`);
+      await expect(urgentCol.getByTestId(`board-label-card-${localUrgent}`)).toBeVisible();
+      await expect(urgentCol.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
+      await expect(normalCol.getByTestId(`board-label-card-${localNormal}`)).toBeVisible();
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.Urgent}`)).toHaveText(
+        "2"
+      );
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.High}`)).toHaveText(
+        "0"
+      );
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.Normal}`)).toHaveText(
+        "1"
+      );
+
+      // Step 1: Shared move of remoteUrgent from Urgent -> shared High (no catalog mutation).
+      await win.getByTestId(`board-label-card-move-${remoteUrgent}`).click();
+      await page
+        .getByTestId(`board-label-card-move-${remoteUrgent}-to-${localCat.ids.High}`)
+        .click();
+      await expect(highCol.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.Urgent}`)).toHaveText(
+        "1"
+      );
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.High}`)).toHaveText(
+        "1"
+      );
+      const remoteMembershipAfterHigh = (await (
+        await page.request.get(
+          `${remote}/workspaces/${remoteWs.id}/sessions/${remoteUrgent}/labels`
+        )
+      ).json()) as { label_ids: string[] };
+      expect(remoteMembershipAfterHigh.label_ids).toEqual([remoteCat.ids.High]);
+      const remoteCatAfterHigh = (await (
+        await page.request.get(`${remote}/session-labels`)
+      ).json()) as { revision: string };
+      expect(remoteCatAfterHigh.revision).toBe(remoteCat.revision);
+      const localCatAfterHigh = (await (await page.request.get("/api/session-labels")).json()) as {
+        revision: string;
+      };
+      expect(localCatAfterHigh.revision).toBe(localCat.revision);
+
+      // Step 2: Cancel Create and move for missing Normal -> 0 remote catalog/membership writes.
+      await win.getByTestId(`board-label-card-move-${remoteUrgent}`).click();
+      await page
+        .getByTestId(`board-label-card-move-${remoteUrgent}-to-${localCat.ids.Normal}`)
+        .click();
+      await expect(
+        page.getByText(new RegExp(`Create Normal on .* and move this session\\?`, "i"))
+      ).toBeVisible();
+      await page.getByRole("button", { name: /^Cancel$/i }).click();
+      const remoteAfterCancel = (await (
+        await page.request.get(`${remote}/session-labels`)
+      ).json()) as { revision: string; labels: Array<{ name: string }> };
+      expect(remoteAfterCancel.revision).toBe(remoteCat.revision);
+      expect(remoteAfterCancel.labels.some(l => l.name === "Normal")).toBe(false);
+      await expect(highCol.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
+
+      // Step 3: Confirm Create and move -> remote gains Normal, membership & totals update, local untouched.
+      await win.getByTestId(`board-label-card-move-${remoteUrgent}`).click();
+      await page
+        .getByTestId(`board-label-card-move-${remoteUrgent}-to-${localCat.ids.Normal}`)
+        .click();
+      await page.getByRole("button", { name: /Create and move/i }).click();
+      await expect(normalCol.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.High}`)).toHaveText(
+        "0"
+      );
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.Normal}`)).toHaveText(
+        "2"
+      );
+
+      const remoteAfterCreate = (await (
+        await page.request.get(`${remote}/session-labels`)
+      ).json()) as { revision: string; labels: Array<{ id: string; name: string }> };
+      const remoteNormalLabel = remoteAfterCreate.labels.find(l => l.name === "Normal");
+      expect(remoteNormalLabel).toBeTruthy();
+      expect(remoteAfterCreate.revision).not.toBe(remoteCat.revision);
+      const remoteMembershipAfterNormal = (await (
+        await page.request.get(
+          `${remote}/workspaces/${remoteWs.id}/sessions/${remoteUrgent}/labels`
+        )
+      ).json()) as { label_ids: string[] };
+      expect(remoteMembershipAfterNormal.label_ids).toEqual([remoteNormalLabel!.id]);
+      const localAfterCreate = (await (await page.request.get("/api/session-labels")).json()) as {
+        revision: string;
+      };
+      expect(localAfterCreate.revision).toBe(localCat.revision);
+
+      // Step 4: Offline destination -> remote card becomes read-only/non-draggable, 0 mutations.
+      await setHostRemoteEnabled(host.socket, false);
+      await waitForComputerStatus(page, host.id, "offline");
+      await expect(win.getByTestId(`board-label-card-move-${remoteUrgent}`)).toHaveCount(0);
+      await expect(win.getByTestId(`board-label-card-${remoteUrgent}`)).toHaveAttribute(
+        "draggable",
+        "false"
+      );
+      await reconnectComputer(page, host.socket, host.id);
+      await expect(win.getByTestId(`board-label-card-move-${remoteUrgent}`)).toBeVisible();
+
+      // Step 5: Switch Kanban to Separate -> each computer band restores its own stored column order!
+      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await page.getByTestId("sessions-board-computers-separate").click();
+      await page.keyboard.press("Escape");
+
+      const localBand = win.getByTestId("sessions-board-label-band-local");
+      const remoteBand = win.getByTestId(`sessions-board-label-band-${host.id}`);
+      await expect(localBand).toBeVisible();
+      await expect(remoteBand).toBeVisible();
+
+      const localHeadings = await localBand.locator("section header h3").allTextContents();
+      const remoteHeadings = await remoteBand.locator("section header h3").allTextContents();
+      expect(localHeadings).toEqual(["Urgent", "High", "Normal", "No Priority"]);
+      expect(remoteHeadings).toEqual(["Low", "High", "Urgent", "Normal", "No Priority"]);
+
+      // Step 6: Denied source (_uiux.md:80 & #55/#56) -> remove sessions:operate on host UDS.
+      // Verify previously visible remote cards, cached matches, counts, and menu options disappear
+      // and stay gone when status becomes connected without session access, while local stays usable.
+      await win.getByTestId("sessions-board-view-options-trigger").click();
+      await page.getByTestId("sessions-board-computers-together").click();
+      await page.keyboard.press("Escape");
+      await expect(win.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
+      await expect(win.getByTestId(`board-label-card-${remoteLow}`)).toBeVisible();
+
+      const deniedScopes = originalDevice.scopes.filter(scope => scope !== "sessions:operate");
+      await setHostDeviceScopes(host.socket, originalDevice.deviceId, deniedScopes);
+
+      // Wait until the controller reports connected without sessions:operate (#55/#56).
+      await expect
+        .poll(
+          async () => {
+            const res = await page.request.get("/api/computers");
+            if (!res.ok()) return "error";
+            const body = (await res.json()) as {
+              computers?: Array<{ id: string; status: string; scopes?: string[] }>;
+            };
+            const peer = body.computers?.find(item => item.id === host.id);
+            if (!peer) return "missing";
+            return peer.status === "connected" && !(peer.scopes ?? []).includes("sessions:operate")
+              ? "connected-denied"
+              : peer.status;
+          },
+          { timeout: 20_000, intervals: [200, 400, 600] }
+        )
+        .toBe("connected-denied");
+
+      // Remote cards, remote-only Low column, and remote counts disappear and stay gone!
+      await expect(win.getByTestId(`board-label-card-${remoteUrgent}`)).toHaveCount(0);
+      await expect(win.getByTestId(`board-label-card-${remoteLow}`)).toHaveCount(0);
+      await expect(win.getByTestId(`board-label-column-${remoteCat.ids.Low}`)).toHaveCount(0);
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.Urgent}`)).toHaveText(
+        "1"
+      );
+      await expect(win.getByTestId(`board-label-column-count-${localCat.ids.Normal}`)).toHaveText(
+        "1"
+      );
+
+      // Local results remain usable (move localUrgent -> High succeeds while peer is denied).
+      await win.getByTestId(`board-label-card-move-${localUrgent}`).click();
+      await page
+        .getByTestId(`board-label-card-move-${localUrgent}-to-${localCat.ids.High}`)
+        .click();
+      await expect(highCol.getByTestId(`board-label-card-${localUrgent}`)).toBeVisible();
+
+      // Switch to List and confirm cached remote rows & remote-only Low filter option stay gone.
+      await win.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
+      const deniedSidebar = await sessionSidebar(win);
+      await expect(
+        deniedSidebar.getByTestId(`session-sidebar-session-${localUrgent}`)
+      ).toBeVisible();
+      await expect(
+        deniedSidebar.getByTestId(`session-sidebar-session-${remoteUrgent}`)
+      ).toHaveCount(0);
+      await expect(deniedSidebar.getByTestId(`session-sidebar-session-${remoteLow}`)).toHaveCount(
+        0
+      );
+      await deniedSidebar.getByTestId("session-sidebar-filter-trigger").click();
+      await page.getByRole("option", { name: "Labels", exact: true }).hover();
+      const deniedFilterPanel = page.getByTestId("session-label-filter-panel");
+      await expect(deniedFilterPanel).toBeVisible();
+      await expect(
+        deniedFilterPanel.getByText("Urgent · This computer", { exact: true })
+      ).toBeVisible();
+      await expect(deniedFilterPanel.getByText("Urgent", { exact: true })).toHaveCount(0);
+      await expect(deniedFilterPanel.getByText(/^Low(\s·\s.*)?$/)).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+
+      // Verify remote catalog & membership stayed untouched over host UDS.
+      const hostCatAfterDenied = await hostUdsJson<{ revision: string }>(
+        host.socket,
+        "GET",
+        "/api/session-labels"
+      );
+      expect(hostCatAfterDenied.data.revision).toBe(remoteAfterCreate.revision);
+      const hostMemAfterDenied = await hostUdsJson<{ label_ids: string[] }>(
+        host.socket,
+        "GET",
+        `/api/workspaces/${remoteWs.id}/sessions/${remoteUrgent}/labels`
+      );
+      expect(hostMemAfterDenied.data.label_ids).toEqual([remoteNormalLabel!.id]);
+    } finally {
+      await setHostDeviceScopes(host.socket, originalDevice.deviceId, originalDevice.scopes).catch(
+        () => undefined
+      );
+      await setHostRemoteEnabled(host.socket, true).catch(() => undefined);
+    }
   });
 });
 

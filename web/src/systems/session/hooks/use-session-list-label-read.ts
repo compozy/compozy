@@ -40,10 +40,23 @@ export function useSessionListLabelRead({
   labelSourcesOverride,
 }: UseSessionListLabelReadInput) {
   const labelState = useSessionLabelViewState(computerScope, profileKey);
-  const ownSources = useSessionLabelSources({ enabled: enabled && !labelSourcesOverride });
+  const ownSources = useSessionLabelSources({
+    enabled: enabled && !labelSourcesOverride,
+    labelView: {
+      include: labelState.view.include,
+      exclude: labelState.view.exclude,
+      columnGroup: null,
+    },
+  });
   const labelSources = labelSourcesOverride ?? ownSources;
 
-  const { mainCompiled, pinnedCompiled, resolvedProfile, hasLabelConstraint } = useMemo(() => {
+  const {
+    mainCompiled,
+    pinnedCompiled,
+    resolvedProfile,
+    hasLabelConstraint,
+    isMultiProfileLabelRead,
+  } = useMemo(() => {
     const normalizedComputer = normalizeComputerId(computerId);
     const computerCatalogs = labelSources.sources.filter(
       item => normalizeComputerId(item.computerId) === normalizedComputer
@@ -59,6 +72,7 @@ export function useSessionListLabelRead({
       labelState.view.sortGroup !== null ||
       labelState.view.groupBy !== null;
     if (!concreteProfile) {
+      const multiProfile = hasConstraint && (computerCatalogs.length > 1 || aggregate);
       const base: CompiledSourceLabelRead = {
         impossible: false,
         blockedByCatalog: false,
@@ -72,6 +86,7 @@ export function useSessionListLabelRead({
         pinnedCompiled: base,
         resolvedProfile: null,
         hasLabelConstraint: hasConstraint,
+        isMultiProfileLabelRead: multiProfile,
       };
     }
     const sourceKey = sourceCatalogKey(normalizedComputer, concreteProfile);
@@ -90,6 +105,7 @@ export function useSessionListLabelRead({
         pinnedCompiled: fallback,
         resolvedProfile: concreteProfile,
         hasLabelConstraint: hasConstraint,
+        isMultiProfileLabelRead: false,
       };
     }
     return {
@@ -111,6 +127,7 @@ export function useSessionListLabelRead({
       }),
       resolvedProfile: concreteProfile,
       hasLabelConstraint: hasConstraint,
+      isMultiProfileLabelRead: false,
     };
   }, [aggregate, computerId, labelSources, labelState.view, lens]);
 
@@ -121,6 +138,7 @@ export function useSessionListLabelRead({
     pinnedCompiled,
     resolvedProfile,
     hasLabelConstraint,
+    isMultiProfileLabelRead,
     hasLabelFilters: hasActiveLabelFilters(labelState.view),
     mergeMainFilters: (filters: SessionListFilters): SessionListFilters => ({
       ...filters,
