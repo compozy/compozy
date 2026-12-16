@@ -17,6 +17,7 @@ import {
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 
 import { SessionApiError } from "../../adapters/session-api-errors";
+import * as sessionCatalogApi from "../../adapters/session-catalog-api";
 import { buildRemoteSource } from "../../lib/computer-sessions-source-helpers";
 import { getUnlabeledCatalogDenialStore } from "../../lib/session-unlabeled-catalog-denial";
 
@@ -1006,5 +1007,75 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
 
     rendered.unmount();
     client.clear();
+  });
+
+  it("Should neither project denial nor issue session probes in Separate List for a confirmed zero-match project scope after an earlier 403 (#612)", async () => {
+    const peerId = "cmp_peer_zero_match_sep";
+    const peerComputer = makeComputerFixture({
+      id: peerId,
+      name: "peer-list",
+      status: "connected",
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getUnlabeledCatalogDenialStore(client);
+    store?.recordDenied(
+      peerId,
+      new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" })
+    );
+    expect(store?.isDenied(peerId)).toBe(true);
+
+    const fetchPageSpy = vi
+      .spyOn(sessionCatalogApi, "fetchSessionCatalogPage")
+      .mockResolvedValue({ sessions: [], page: { has_more: false, limit: 1 } });
+    try {
+      const zeroMatchSource = buildRemoteSource({
+        computer: peerComputer,
+        facetsQuery: undefined,
+        wsQuery: {
+          status: "success",
+          isError: false,
+          isLoading: false,
+          data: [{ id: "ws_other", name: "other", repository_key: "repo:other" }],
+          refetch: vi.fn(),
+        } as unknown as Parameters<typeof buildRemoteSource>[0]["wsQuery"],
+        profilesQuery: undefined,
+        includeProfiles: false,
+        scope: { kind: "project", workspaceId: "ws_focus" },
+        focusedRepoKey: "repo:focus",
+        queryClient: client,
+      });
+      expect(zeroMatchSource.read).toBe("ok");
+      expect(zeroMatchSource.count).toBe(0);
+      expect(zeroMatchSource.matchedWorkspaceIds).toEqual([]);
+
+      const rendered = render(
+        <QueryClientProvider client={client}>
+          <SessionListComputerSection
+            collapsedThreads={new Set()}
+            groupBy="none"
+            onNewSession={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            scope={{ kind: "project", workspaceId: "ws_focus" }}
+            search=""
+            sessionActions={sessionLifecycleActionsFixture()}
+            source={zeroMatchSource}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+          />
+        </QueryClientProvider>
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(fetchPageSpy).not.toHaveBeenCalled();
+      expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+
+      rendered.unmount();
+      client.clear();
+    } finally {
+      fetchPageSpy.mockRestore();
+    }
   });
 });

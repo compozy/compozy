@@ -24,6 +24,10 @@ import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/sess
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionsBoardComputerBand } from "../../hooks/use-sessions-board-computers";
 import { buildRemoteSource } from "../../lib/computer-sessions-source-helpers";
+import {
+  getUnlabeledCatalogDenialStore,
+  REMOTE_DENIAL_PROBE_COOLDOWN_MS,
+} from "../../lib/session-unlabeled-catalog-denial";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { SessionBoardCard } from "../session-board/session-board-card";
 import { SessionBoardCardSlot } from "../session-board/session-board-card-slot";
@@ -326,6 +330,224 @@ describe("SessionsBoardComputerBandView (T-F13)", () => {
       expect(screen.getByText("Peer Working Session")).toBeInTheDocument();
       expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
     });
+
+    rendered.unmount();
+    client.clear();
+  });
+
+  it("Should bound Working and probe fetches without looping when only board_column=working returns 403 while limit=1 probe returns 200, then recover when Working returns 200 (#599)", async () => {
+    vi.useFakeTimers();
+    try {
+      const peerId = "cmp_peer_partial_403_loop";
+      const peerComputer = makeComputerFixture({
+        id: peerId,
+        name: "peer-box",
+        status: "connected",
+      });
+      const validFacets = {
+        facets: {
+          all: 5,
+          working: 5,
+          needs_you: 0,
+          board: { needs_you: 0, working: 5, waiting: 0, in_review: 0, done: 0 },
+        },
+        later: 0,
+      } as NonNullable<ComputerSessionsSource["facets"]>;
+      const workingRow = {
+        ...primarySessionFixture,
+        id: "sess-sep-working-loop-1",
+        name: "Peer Working Recovered",
+        board_column: "working" as const,
+        created_at: "2026-12-15T10:00:00Z",
+        updated_at: "2026-12-15T10:00:00Z",
+      };
+
+      let workingMode: "403" | "ok" = "403";
+      let workingCalls = 0;
+      let probeCalls = 0;
+      vi.mocked(fetchSessionFacets).mockResolvedValue(validFacets);
+      vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+        if (filters?.limit === 1) {
+          probeCalls += 1;
+          return {
+            sessions: [workingRow],
+            ancestors: [],
+            page: { has_more: false, limit: 1, total: 5 },
+          };
+        }
+        if (filters?.board_column?.[0] === "working") {
+          workingCalls += 1;
+          if (workingMode === "403") {
+            throw new SessionApiError("Forbidden", 403, undefined, {
+              code: "remote_scope_denied",
+            });
+          }
+          return {
+            sessions: [workingRow],
+            ancestors: [],
+            page: { has_more: false, limit: 10, total: 5 },
+          };
+        }
+        return {
+          sessions: [],
+          ancestors: [],
+          page: { has_more: false, limit: 10, total: 0 },
+        };
+      });
+
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const buildSource = () =>
+        buildRemoteSource({
+          computer: peerComputer,
+          facetsQuery: {
+            status: "success",
+            isError: false,
+            error: null,
+            data: validFacets,
+            refetch: vi.fn(),
+          } as unknown as Parameters<typeof buildRemoteSource>[0]["facetsQuery"],
+          wsQuery: undefined,
+          profilesQuery: undefined,
+          includeProfiles: false,
+          scope: { kind: "all" },
+          focusedRepoKey: null,
+          queryClient: client,
+        });
+
+      const renderBand = () => {
+        const source = buildSource();
+        const band: SessionsBoardComputerBand = {
+          source,
+          collapsed: false,
+          onToggle: vi.fn(),
+          baseFilters: { exclude_instance_main: true },
+          lanes: null,
+          boardCounts: source.facets?.facets.board,
+          workspaceNameOf: () => null,
+        };
+        return (
+          <QueryClientProvider client={client}>
+            <UIProvider>
+              <SessionBoardCardSlot value={SessionBoardCard}>
+                <SessionsBoardComputerBandView band={band} rank={0} row={BASE_ROW} />
+              </SessionBoardCardSlot>
+            </UIProvider>
+          </QueryClientProvider>
+        );
+      };
+
+      const rendered = render(renderBand());
+
+      // Flush initial microtasks (Working 403 -> probe 200 -> Working re-403 -> 15s cooldown).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toHaveTextContent(
+        "Access to sessions on peer-box was denied."
+      );
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+      expect(workingCalls).toBe(2);
+      expect(probeCalls).toBe(1);
+
+      // Advance almost the full 15s cooldown interval -> ZERO additional fetches (no hot loop).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_DENIAL_PROBE_COOLDOWN_MS - 1);
+      });
+      expect(workingCalls).toBe(2);
+      expect(probeCalls).toBe(1);
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toBeInTheDocument();
+
+      // Advance across the first 15s boundary while Working is STILL 403 -> exactly 1 probe + 1 Working check.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(workingCalls).toBe(3);
+      expect(probeCalls).toBe(2);
+      expect(screen.getByTestId(`computer-load-denied-${peerId}`)).toBeInTheDocument();
+
+      // Now Working recovers with 200 -> next 15s cadence clears denial and restores Working=5 & card.
+      workingMode = "ok";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REMOTE_DENIAL_PROBE_COOLDOWN_MS);
+      });
+      expect(buildSource().read).toBe("ok");
+      rendered.rerender(renderBand());
+      expect(screen.getByTestId(`sessions-board-band-${peerId}-count`)).toHaveTextContent("5");
+      expect(
+        screen.getByTestId(`sessions-board-band-${peerId}-column-count-working`)
+      ).toHaveTextContent("5");
+      expect(screen.getByText("Peer Working Recovered")).toBeInTheDocument();
+      expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
+
+      rendered.unmount();
+      client.clear();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should neither project denial nor issue session probes in Kanban Separate when a previously denied peer has no matching workspace for the focused project (#612)", async () => {
+    const peerId = "cmp_peer_zero_match_board";
+    const peerComputer = makeComputerFixture({
+      id: peerId,
+      name: "peer-box",
+      status: "connected",
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getUnlabeledCatalogDenialStore(client);
+    store?.recordDenied(
+      peerId,
+      new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" })
+    );
+    expect(store?.isDenied(peerId)).toBe(true);
+
+    vi.mocked(fetchSessionCatalogPage).mockClear();
+    const zeroMatchSource = buildRemoteSource({
+      computer: peerComputer,
+      facetsQuery: undefined,
+      wsQuery: {
+        status: "success",
+        isError: false,
+        isLoading: false,
+        data: [{ id: "ws_other", name: "other", repository_key: "repo:other" }],
+        refetch: vi.fn(),
+      } as unknown as Parameters<typeof buildRemoteSource>[0]["wsQuery"],
+      profilesQuery: undefined,
+      includeProfiles: false,
+      scope: { kind: "project", workspaceId: "ws_focus" },
+      focusedRepoKey: "repo:focus",
+      queryClient: client,
+    });
+    expect(zeroMatchSource.read).toBe("ok");
+    expect(zeroMatchSource.count).toBe(0);
+    expect(zeroMatchSource.matchedWorkspaceIds).toEqual([]);
+
+    const band: SessionsBoardComputerBand = {
+      source: zeroMatchSource,
+      collapsed: false,
+      onToggle: vi.fn(),
+      baseFilters: { exclude_instance_main: true },
+      emptyRemoteMatch: true,
+      lanes: null,
+      boardCounts: undefined,
+      workspaceNameOf: () => null,
+    };
+
+    const rendered = render(
+      <QueryClientProvider client={client}>
+        <UIProvider>
+          <SessionBoardCardSlot value={SessionBoardCard}>
+            <SessionsBoardComputerBandView band={band} rank={0} row={BASE_ROW} />
+          </SessionBoardCardSlot>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
+    expect(screen.queryByTestId(`computer-load-denied-${peerId}`)).not.toBeInTheDocument();
 
     rendered.unmount();
     client.clear();
