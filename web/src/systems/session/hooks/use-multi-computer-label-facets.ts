@@ -82,17 +82,18 @@ const NOOP_RETRY = () => undefined;
 
 function isRemoteNoRepoMatch(source: ComputerSessionsSource, scope: DataScope | null): boolean {
   return (
-    !source.isLocal && scope?.kind === "project" && (source.matchedWorkspaceIds?.length ?? 0) === 0
+    !source.isLocal &&
+    scope?.kind === "project" &&
+    !source.workspacesLoading &&
+    !source.workspacesError &&
+    source.matchedWorkspaceIds?.length === 0
   );
 }
 
-function isSourceScopeDenied(
-  source: ComputerSessionsSource,
-  catalogs: readonly SessionLabelSourceCatalog[]
-): boolean {
-  const computerDenied =
-    !source.isLocal && "status" in source.computer && isRemoteSessionScopeDenied(source.computer);
-  return computerDenied || (catalogs.length > 0 && catalogs.every(c => c.status === "forbidden"));
+function isRegistryScopeDenied(source: ComputerSessionsSource): boolean {
+  return (
+    !source.isLocal && "status" in source.computer && isRemoteSessionScopeDenied(source.computer)
+  );
 }
 
 const BLOCKED_CATALOG_STATUSES = new Set<SessionLabelSourceCatalog["status"]>([
@@ -263,7 +264,7 @@ export function useMultiComputerLabelFacets(options: {
     for (const source of computerSources.sources) {
       if (source.read !== "ok") continue;
       const catalogs = catalogsByComputer.get(normalizeComputerId(source.key)) ?? [];
-      if (isRemoteNoRepoMatch(source, scope) && !isSourceScopeDenied(source, catalogs)) continue;
+      if (isRemoteNoRepoMatch(source, scope) && !isRegistryScopeDenied(source)) continue;
       specs.push(...buildSourceFacetSpecs(source, catalogs, basePopulation, ctx));
     }
   }
@@ -306,10 +307,13 @@ export function useMultiComputerLabelFacets(options: {
       ? computerSources.sources
       : computerSources.sources.map(source => {
           const catalogs = catalogsByComputer.get(normalizeComputerId(source.key)) ?? [];
-          if (denialStore?.isDenied(source.key) || source.read === "denied") {
+          if (source.read === "denied" || isRegistryScopeDenied(source)) {
             return denyWholeComputer(source, catalogs);
           }
-
+          if (source.read === "ok" && isRemoteNoRepoMatch(source, scope)) {
+            return active ? countedSource(source, emptyFacetsPayload()) : source;
+          }
+          if (denialStore?.isDenied(source.key)) return denyWholeComputer(source, catalogs);
           if (source.read === "offline" || source.read === "offline_empty") {
             addedUncounted.push(source.name);
             for (const catalog of catalogs) {
@@ -317,18 +321,12 @@ export function useMultiComputerLabelFacets(options: {
             }
             return unknownCountSource(source);
           }
-
           if (source.read !== "ok") {
-            return isSourceScopeDenied(source, catalogs)
+            return catalogs.length > 0 && catalogs.every(c => c.status === "forbidden")
               ? denyWholeComputer(source, catalogs)
               : source;
           }
-
           if (!active) return source;
-
-          if (isRemoteNoRepoMatch(source, scope) && !isSourceScopeDenied(source, catalogs)) {
-            return countedSource(source, emptyFacetsPayload());
-          }
 
           const matchedIndices: number[] = [];
           for (let i = 0; i < specs.length; i++) {

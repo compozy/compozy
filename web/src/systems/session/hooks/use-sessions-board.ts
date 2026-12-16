@@ -107,6 +107,7 @@ export interface SessionsBoardView {
   /** Computer bands under All computers + Separate (`F13`, `K2`, `K3`); `null` elsewhere. */
   computerBands?: SessionsBoardComputerBand[] | null;
   lanesLoading: boolean;
+  lanesDenied?: boolean;
   lanesError?: { retry: () => void };
   /** The saved project order failed to load: lanes stay, in the served order, until a retry. */
   layoutError?: { retry: () => void };
@@ -453,6 +454,8 @@ export function useSessionsBoard({
         : singleGroupingActive
           ? grouping.loading
           : grouped && multi.scopedRemoteSource?.workspacesLoading === true,
+    lanesDenied:
+      grouped && (activeGate.kind === "denied" || multi.scopedRemoteSource?.read === "denied"),
     lanesError:
       grouped && activeGate.kind === "blocked"
         ? { retry: activeGate.retry }
