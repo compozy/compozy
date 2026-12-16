@@ -1,4 +1,4 @@
-import { QueryClientContext, useQueries, type UseQueryResult } from "@tanstack/react-query";
+import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useEffect } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -26,7 +26,8 @@ import {
 } from "../lib/session-list-computer-filter";
 import { computerReadFilters } from "../lib/session-list-filter";
 import type { SessionListShelf } from "../lib/session-list-shelf";
-import { isComputerLinkDeniedError } from "../lib/session-unlabeled-catalog-denial";
+import { classifyFacetSpec } from "../lib/session-label-facet-denial";
+import { useLabelFacetDenialStore } from "./use-label-facet-denial";
 import type { SessionListFilters } from "../types";
 import type {
   ComputerSessionsSource,
@@ -77,20 +78,7 @@ interface LabelFacetSpec {
   impossible: boolean;
 }
 
-type ClassifiedSpec =
-  | { kind: "healthy"; payload: SessionCatalogFacetsPayload }
-  | { kind: "query_error"; query: UseQueryResult<SessionCatalogFacetsPayload> }
-  | { kind: "denied"; computerWide: boolean }
-  | { kind: "catalog_error" | "offline" | "unsupported" | "loading" };
-
 const NOOP_RETRY = () => undefined;
-
-function isDeniedFacetError(error: unknown): boolean {
-  if (isComputerLinkDeniedError(error)) return true;
-  if (!error || typeof error !== "object") return false;
-  const code = Reflect.get(error, "code") ?? Reflect.get(error, "labelCode");
-  return Reflect.get(error, "status") === 403 || code === "session_label_forbidden";
-}
 
 function isRemoteNoRepoMatch(source: ComputerSessionsSource, scope: DataScope | null): boolean {
   return (
@@ -132,32 +120,6 @@ function toFacetEntry(
     profileName,
     name,
   };
-}
-
-function classifyFacetSpec(
-  spec: LabelFacetSpec,
-  query: UseQueryResult<SessionCatalogFacetsPayload> | undefined
-): ClassifiedSpec {
-  if (spec.catalogStatus === "forbidden") return { kind: "denied", computerWide: false };
-  if (spec.catalogStatus === "offline") return { kind: "offline" };
-  if (spec.catalogStatus === "unsupported") return { kind: "unsupported" };
-  if (spec.catalogStatus === "error") return { kind: "catalog_error" };
-  if (spec.impossible) return { kind: "healthy", payload: emptyFacetsPayload() };
-  if (!spec.enabled) {
-    // Disabled specs must never read stale cached query data.
-    return { kind: spec.archivedStatus === "error" ? "catalog_error" : "loading" };
-  }
-  if (!query) return { kind: "loading" };
-  // Check error before data so failed background refreshes with stale cached data never count.
-  if (query.isError) {
-    return isDeniedFacetError(query.error)
-      ? { kind: "denied", computerWide: isComputerLinkDeniedError(query.error) }
-      : { kind: "query_error", query };
-  }
-  if (query.isSuccess && query.data !== undefined) {
-    return { kind: "healthy", payload: query.data };
-  }
-  return { kind: "loading" };
 }
 
 function buildSourceFacetSpecs(
@@ -285,6 +247,7 @@ export function useMultiComputerLabelFacets(options: {
     labelView !== undefined &&
     (hasFilters || labelView.sortGroup !== null || labelView.groupBy !== null);
   const denialStore = useUnlabeledCatalogDenialStore(queryClient, active || labelViewActive);
+  const facetDenialStore = useLabelFacetDenialStore(queryClient, active);
 
   const catalogsByComputer = new Map<ComputerId, SessionLabelSourceCatalog[]>();
   for (const item of labelSources.sources) {
@@ -306,12 +269,11 @@ export function useMultiComputerLabelFacets(options: {
     }
   }
 
-  const queries = useQueries({
-    queries: specs.map(spec => ({
-      ...sessionFacetsOptions(spec.filters, spec.computerId),
-      enabled: active && spec.enabled,
-    })),
-  });
+  const queryConfigs = specs.map(spec => ({
+    ...sessionFacetsOptions(spec.filters, spec.computerId),
+    enabled: active && spec.enabled,
+  }));
+  const queries = useQueries({ queries: queryConfigs });
 
   const addedUncounted: string[] = [];
   const failedLabelFacets: LabelFacetFailureEntry[] = [];
@@ -378,7 +340,11 @@ export function useMultiComputerLabelFacets(options: {
           const profileCount = matchedIndices.length;
           const classifiedSpecs = matchedIndices.map(index => ({
             spec: specs[index]!,
-            classified: classifyFacetSpec(specs[index]!, queries[index]),
+            classified: classifyFacetSpec(
+              specs[index]!,
+              queries[index],
+              facetDenialStore?.isDeniedKey(queryConfigs[index]!.queryKey) ?? false
+            ),
           }));
           if (
             classifiedSpecs.some(

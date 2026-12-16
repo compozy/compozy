@@ -1245,4 +1245,255 @@ describe("SessionListFooter and listComputerCounts label-facet consumer", () => 
       }
     }
   );
+
+  it.each(["separate", "scoped"] as const)(
+    "Should keep work hidden in real SessionList (%s, no grouping, Unlabeled) across 200 -> 403 -> 503 -> 200 on work /facets without affecting independent observers or post-recovery 503 Retry (#634)",
+    async mode => {
+      clearActiveWorkspaceSelection();
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const studioComputerPayload = {
+        ...DEFAULT_COMPUTERS_LIST.computers[0]!,
+        id: "cmp_studio",
+        name: "Studio",
+        status: "connected" as const,
+        enabled: true,
+      };
+      const computersListResponse = {
+        local: DEFAULT_COMPUTERS_LIST.local,
+        computers: [studioComputerPayload],
+      };
+      qc.setQueryData(computerRegistryKeys.list(), computersListResponse);
+      const scopeId = `real-list-634-${mode}`;
+      const computerScope = mode === "scoped" ? "cmp_studio" : "all";
+      const unlabeledView: SessionLabelViewState = {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        unlabeled: true,
+      };
+      sessionSidebarStore.trigger.groupByChanged({ scopeId, groupBy: "none" });
+      sessionSidebarStore.trigger.computersChanged({ scopeId, computers: "separate" });
+      sessionSidebarStore.trigger.computerScopeChanged({ scopeId, computerScope });
+      sessionSidebarStore.trigger.labelViewChanged({
+        scopeId,
+        viewKey: sessionLabelViewKey(computerScope, "default"),
+        view: unlabeledView,
+      });
+
+      let workFacetsMode: "ok" | "403" | "503" = "ok";
+      let workFacet503Hits = 0;
+      let kanbanVersion = 1;
+      const makeRow = (id: string, name: string, profile: string) => ({
+        ...primarySessionFixture,
+        id,
+        name,
+        profile_name: profile,
+        label_root_id: id,
+      });
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL(
+          typeof input === "string" ? input : input instanceof Request ? input.url : String(input),
+          "http://localhost"
+        );
+        const isStudio = url.pathname.startsWith("/c/cmp_studio/");
+        const profile = url.searchParams.get("profile") ?? "default";
+
+        if (url.pathname.endsWith("/api/computers")) {
+          return jsonResp(computersListResponse);
+        }
+        if (url.pathname.endsWith("/api/profiles/selection")) {
+          return jsonResp({ active: "default", view: "default" });
+        }
+        if (url.pathname.endsWith("/api/profiles")) {
+          return jsonResp(
+            isStudio
+              ? [
+                  { id: "default", name: "default", default: true },
+                  { id: "work", name: "work" },
+                ]
+              : [{ id: "default", name: "default", default: true }]
+          );
+        }
+        if (url.pathname.endsWith("/api/workspaces")) {
+          return jsonResp({ workspaces: [] });
+        }
+        if (url.pathname.endsWith("/api/session-labels")) {
+          return jsonResp({
+            revision: "c2",
+            groups: [],
+            labels: [],
+            page: { has_more: false, limit: 100 },
+          });
+        }
+        if (url.pathname.endsWith("/api/sessions/facets")) {
+          if (isStudio && profile === "work") {
+            if (workFacetsMode === "403") {
+              return jsonResp({ code: "session_label_forbidden", error: "forbidden" }, 403);
+            }
+            if (workFacetsMode === "503") {
+              workFacet503Hits += 1;
+              return jsonResp({ error: "temporary outage" }, 503);
+            }
+          }
+          return jsonResp(makeFacets(1, { working: 1, idle: 0, later: 0, profileId: profile }));
+        }
+        if (url.pathname.endsWith("/api/sessions")) {
+          if (url.searchParams.get("pinned") === "only") {
+            return jsonResp({
+              sessions: [],
+              label_catalog_revision: "c2",
+              page: { has_more: false, limit: 50, total: 0, unit: "thread" },
+            });
+          }
+          if (
+            isStudio &&
+            profile === "work" &&
+            url.searchParams.get("label_bucket") === "wl-urgent"
+          ) {
+            return jsonResp({
+              sessions: [
+                makeRow(`kb-work-v${kanbanVersion}`, `Kanban Work v${kanbanVersion}`, "work"),
+              ],
+              label_catalog_revision: "c2",
+              label_buckets: [
+                { label_id: "wl-urgent", total: 1 },
+                { label_id: null, total: 0 },
+              ],
+              page: { has_more: false, limit: 50, total: 1, unit: "thread" },
+            });
+          }
+          const rows = isStudio
+            ? profile === "work"
+              ? [makeRow("sess-studio-work", "Studio Work Secret", "work")]
+              : [makeRow("sess-studio-default", "Studio Default Visible", "default")]
+            : [makeRow("sess-local-1", "Local Visible", "default")];
+          return jsonResp({
+            sessions: rows,
+            label_catalog_revision: "c2",
+            page: { has_more: false, limit: 50, total: rows.length, unit: "thread" },
+          });
+        }
+        if (url.pathname.endsWith("/api/settings/shell")) {
+          return jsonResp({ config: { sessions: {} } });
+        }
+        if (url.pathname.endsWith("/api/sessions/folders")) {
+          return jsonResp({ folders: [] });
+        }
+        return jsonResp({});
+      });
+
+      const emptyIds: readonly string[] = [];
+
+      function RealSessionListStickyHarness() {
+        const view = useSessionListView({ scope: { kind: "all" } });
+        const kanbanWork = useQuery(
+          sessionCatalogPageQueryOptions(
+            {
+              all_workspaces: true,
+              profile: "work",
+              label_bucket: "wl-urgent",
+              label_catalog_revision: "c2",
+              label_view: "rows",
+            },
+            undefined,
+            "cmp_studio"
+          )
+        );
+        return (
+          <div>
+            <div data-testid="independent-kanban-work">
+              {(kanbanWork.data?.sessions ?? []).map(s => s.id).join(",")}
+            </div>
+            <SessionList
+              collapsedThreadIds={emptyIds}
+              disconnected={false}
+              onNewSession={vi.fn()}
+              onSelectSession={vi.fn()}
+              onThreadBranchChange={vi.fn()}
+              sessionActions={sessionLifecycleActionsFixture()}
+              sessions={view.catalog?.sessions ?? []}
+              subagentThreadIds={emptyIds}
+              testIdPrefix="real-list-634"
+              view={view}
+            />
+          </div>
+        );
+      }
+
+      try {
+        render(
+          <QueryClientProvider client={qc}>
+            <UIProvider reducedMotion="never" skipAnimations>
+              <WindowScopeContext value={scopeId}>
+                <RealSessionListStickyHarness />
+              </WindowScopeContext>
+            </UIProvider>
+          </QueryClientProvider>
+        );
+
+        // 1. 200: both default and work rows + independent Kanban observer visible.
+        await waitFor(() => {
+          expect(screen.getByText("Studio Default Visible")).toBeVisible();
+          expect(screen.getByText("Studio Work Secret")).toBeVisible();
+          expect(screen.getByTestId("independent-kanban-work")).toHaveTextContent("kb-work-v1");
+        });
+
+        // 2. 403 session_label_forbidden on work /facets: work disappears at once with no Retry.
+        workFacetsMode = "403";
+        await act(async () => {
+          await qc.invalidateQueries();
+        });
+        await waitFor(() => {
+          expect(screen.queryByText("Studio Work Secret")).toBeNull();
+          expect(screen.getByTestId("real-list-634-not-counted")).toHaveTextContent(
+            "Not counted: Studio (work)"
+          );
+        });
+        expect(screen.getByText("Studio Default Visible")).toBeVisible();
+        expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
+
+        // 3. 503 after 403 while pages & catalogs still return 200: work MUST STAY HIDDEN with
+        //    no Retry (503 cannot clear a prior 403), while independent Kanban observer refreshes.
+        workFacetsMode = "503";
+        kanbanVersion = 2;
+        await act(async () => {
+          await qc.invalidateQueries();
+        });
+        await waitFor(() => {
+          expect(workFacet503Hits).toBeGreaterThanOrEqual(1);
+          expect(screen.getByTestId("independent-kanban-work")).toHaveTextContent("kb-work-v2");
+        });
+        expect(screen.queryByText("Studio Work Secret")).toBeNull();
+        expect(screen.getByText("Studio Default Visible")).toBeVisible();
+        expect(screen.getByTestId("real-list-634-not-counted")).toHaveTextContent(
+          "Not counted: Studio (work)"
+        );
+        expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull();
+
+        // 4. 200 recovery: work returns only after an authorized 200 on work /facets.
+        workFacetsMode = "ok";
+        await act(async () => {
+          await qc.invalidateQueries();
+        });
+        await waitFor(() => {
+          expect(screen.getByText("Studio Work Secret")).toBeVisible();
+          expect(screen.queryByTestId("real-list-634-not-counted")).toBeNull();
+        });
+        expect(screen.getByText("Studio Default Visible")).toBeVisible();
+
+        // 5. Fresh 503 after recovery (no prior active 403): normal retryable failure with Retry.
+        workFacetsMode = "503";
+        await act(async () => {
+          await qc.invalidateQueries();
+        });
+        await waitFor(() => {
+          expect(
+            screen.getByTestId("real-list-634-label-facet-failed-cmp_studio-work")
+          ).toBeVisible();
+          expect(screen.getByRole("button", { name: /Retry/i })).toBeVisible();
+        });
+      } finally {
+        qc.clear();
+      }
+    }
+  );
 });
