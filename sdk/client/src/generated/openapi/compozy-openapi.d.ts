@@ -47533,6 +47533,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Workspace not found */
       404: {
         headers: {
@@ -47963,6 +47972,15 @@ export interface operations {
       };
       /** @description Invalid catalog scope or filters */
       400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -61826,6 +61844,15 @@ export interface operations {
       };
       /** @description Invalid session list query or cursor */
       400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
         headers: {
           [name: string]: unknown;
         };

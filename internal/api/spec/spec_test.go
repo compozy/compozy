@@ -731,6 +731,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertParameter(t, listSessions, "skip_total", openapi3.ParameterInQuery, false)
 				assertParameter(t, listSessions, "search_fields", openapi3.ParameterInQuery, false)
 				facetsOperation := operationFor(t, doc, "/api/sessions/facets", "GET")
+				workspaceList := operationFor(t, doc, "/api/workspaces/{workspace_id}/sessions", http.MethodGet)
+				for _, op := range []*openapi3.Operation{listSessions, workspaceList, facetsOperation} {
+					forbidden := jsonResponseSchema(t, op, http.StatusForbidden)
+					assertRequired(t, forbidden, "error")
+					assertNotRequired(t, forbidden, "code")
+					response := op.Responses.Status(http.StatusForbidden).Value
+					if response.Content.Get("application/json").Schema.Ref != "#/components/schemas/ErrorPayload" {
+						t.Fatalf("%s: expected a 403 ErrorPayload", op.OperationID)
+					}
+				}
 				assertParameter(t, facetsOperation, "parent", openapi3.ParameterInQuery, false)
 				assertParameter(t, facetsOperation, "root", openapi3.ParameterInQuery, false)
 				assertParameter(t, facetsOperation, "resumable", openapi3.ParameterInQuery, false)

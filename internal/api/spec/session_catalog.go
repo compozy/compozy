@@ -3,6 +3,7 @@ package spec
 import "github.com/compozy/compozy/internal/api/contract"
 
 const (
+	sessionCatalogDeniedDescription        = "Catalog access denied (session_label_forbidden for label queries)"
 	sessionCatalogKindParam                = "kind"
 	sessionCatalogWorkspaceMatchParam      = "workspace_match"
 	agentIdentityDeniedDescription         = "Agent identity is denied"
@@ -427,6 +428,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 				Body:        contract.SessionCatalogFacetsResponse{},
 			},
 			{Status: 400, Description: "Invalid catalog scope or filters", Body: contract.ErrorPayload{}},
+			{Status: 403, Description: sessionCatalogDeniedDescription, Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specWorkspaceNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Stale label catalog", Body: contract.ErrorPayload{}},
 			{Status: 410, Description: workspaceRootMissingDescription, Body: contract.ErrorPayload{}},
@@ -440,6 +442,7 @@ func sessionCatalogListResponses() []ResponseSpec {
 	return []ResponseSpec{
 		{Status: 200, Description: "OK", Body: contract.SessionCatalogResponse{}},
 		{Status: 400, Description: "Invalid session list query or cursor", Body: contract.ErrorPayload{}},
+		{Status: 403, Description: sessionCatalogDeniedDescription, Body: contract.ErrorPayload{}},
 		{Status: 404, Description: specWorkspaceNotFoundDescription, Body: contract.ErrorPayload{}},
 		{Status: 409, Description: "Stale label catalog", Body: contract.ErrorPayload{}},
 		{Status: 410, Description: workspaceRootMissingDescription, Body: contract.ErrorPayload{}},
