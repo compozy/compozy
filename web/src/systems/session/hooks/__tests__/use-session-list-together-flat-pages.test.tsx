@@ -3179,7 +3179,8 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
       expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-plain", "local-plain"]);
     });
 
-    // (b) Subsequent peer head refetch fails while cached data exists -> cached peer rows MUST stay visible.
+    // (b) Subsequent peer head refetch fails with transient 503 while cached data exists ->
+    //     cached peer rows MUST stay visible with Retry.
     remoteShouldFailRefetch = true;
     await act(async () => {
       await client.invalidateQueries();
@@ -3187,6 +3188,204 @@ describe("useSessionListTogetherFlatPages (UT-009)", () => {
     await waitFor(() => {
       expect(result.current.failed.map(item => item.id)).toContain("cmp_peer");
     });
+    expect(result.current.denied).toEqual([]);
     expect(result.current.rows.map(r => r.session.id)).toEqual(["remote-plain", "local-plain"]);
+
+    // (c) Subsequent peer head refetch returns 403 remote_scope_denied while registry & facets stay ok ->
+    //     peer rows MUST drop immediately with denial notice and NO Retry; local rows stay intact.
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (_filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        if (cid === LOCAL_COMPUTER_ID) return makeCatalogPage([localRow]);
+        throw new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" });
+      }
+    );
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => {
+      expect(result.current.denied.map(item => item.id)).toEqual(["cmp_peer"]);
+    });
+    expect(result.current.failed).toEqual([]);
+    expect(result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
+
+    // (d) Unlabeled continuation returns 403 remote_scope_denied -> peer page-1 cached row drops immediately,
+    //     NO Retry offered, local row stays intact.
+    const peerCont1 = makeSession({
+      id: "remote-cont-1",
+      computerId: "cmp_peer",
+      created_at: "2026-12-10T12:00:00.000Z",
+      updated_at: "2026-12-10T12:00:00.000Z",
+    });
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+        if (cid === LOCAL_COMPUTER_ID) return makeCatalogPage([localRow]);
+        if (req.cursor === "cur-plain-2") {
+          throw new SessionApiError("Forbidden", 403, undefined, { code: "remote_scope_denied" });
+        }
+        return makeCatalogPage([peerCont1], { hasMore: true, nextCursor: "cur-plain-2" });
+      }
+    );
+    const contClient = createTestClient();
+    const cont = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [localOnline, remoteOnline],
+          scope: { kind: "all" },
+          view: {
+            sort: "created",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+          },
+        }),
+      { wrapper: wrap(contClient) }
+    );
+    await waitFor(() => {
+      expect(cont.result.current.rows.map(r => r.session.id)).toEqual(["remote-cont-1"]);
+      expect(cont.result.current.nextToLoad?.nextCursor).toBe("cur-plain-2");
+    });
+    act(() => cont.result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(cont.result.current.denied.map(item => item.id)).toEqual(["cmp_peer"]);
+    });
+    expect(cont.result.current.failed).toEqual([]);
+    expect(cont.result.current.rows.map(r => r.session.id)).toEqual(["local-plain"]);
+    cont.unmount();
+  });
+
+  it("Should keep loaded page-2 and page-3 rows visible during and after an unlabeled head refetch with a new next_cursor", async () => {
+    const localOnline = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const p1a = makeSession({
+      id: "u-1",
+      created_at: "2026-12-10T16:00:00.000Z",
+      updated_at: "2026-12-10T16:00:00.000Z",
+    });
+    const p1b = makeSession({
+      id: "u-2",
+      created_at: "2026-12-10T15:00:00.000Z",
+      updated_at: "2026-12-10T15:00:00.000Z",
+    });
+    const p2a = makeSession({
+      id: "u-3",
+      created_at: "2026-12-10T14:00:00.000Z",
+      updated_at: "2026-12-10T14:00:00.000Z",
+    });
+    const p2b = makeSession({
+      id: "u-4",
+      created_at: "2026-12-10T13:00:00.000Z",
+      updated_at: "2026-12-10T13:00:00.000Z",
+    });
+    const p3a = makeSession({
+      id: "u-5",
+      created_at: "2026-12-10T12:00:00.000Z",
+      updated_at: "2026-12-10T12:00:00.000Z",
+    });
+    const p3b = makeSession({
+      id: "u-6",
+      created_at: "2026-12-10T11:00:00.000Z",
+      updated_at: "2026-12-10T11:00:00.000Z",
+    });
+    const freshTop = makeSession({
+      id: "u-0",
+      created_at: "2026-12-10T17:00:00.000Z",
+      updated_at: "2026-12-10T17:00:00.000Z",
+    });
+
+    let shiftedHead = false;
+    let deferShiftedHead = false;
+    let releaseShiftedHead: (() => void) | null = null;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters): Promise<SessionCatalogPageResponse> => {
+        const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+        if (req.cursor === "cur-2") {
+          return makeCatalogPage([p2a, p2b], { hasMore: true, nextCursor: "cur-3" });
+        }
+        if (req.cursor === "cur-3") {
+          return makeCatalogPage([p3a, p3b], { hasMore: false, nextCursor: "" });
+        }
+        if (shiftedHead) {
+          if (deferShiftedHead) {
+            await new Promise<void>(resolve => {
+              releaseShiftedHead = resolve;
+            });
+          }
+          return makeCatalogPage([freshTop, p1a], { hasMore: true, nextCursor: "cur-new" });
+        }
+        return makeCatalogPage([p1a, p1b], { hasMore: true, nextCursor: "cur-2" });
+      }
+    );
+
+    const client = createTestClient();
+    const { result } = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [localOnline],
+          scope: { kind: "all" },
+          view: {
+            sort: "last_activity",
+            shelf: "active",
+            groupFilters: ACTIVE_GROUP_FILTERS,
+          },
+        }),
+      { wrapper: wrap(client) }
+    );
+
+    // Load 3 pages: [u-1, u-2], [u-3, u-4], [u-5, u-6].
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["u-1", "u-2"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-2");
+    });
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual(["u-1", "u-2", "u-3", "u-4"]);
+      expect(result.current.nextToLoad?.nextCursor).toBe("cur-3");
+    });
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual([
+        "u-1",
+        "u-2",
+        "u-3",
+        "u-4",
+        "u-5",
+        "u-6",
+      ]);
+    });
+
+    // Refetch head with a shifted next_cursor ("cur-new" !== "cur-2"):
+    // Page 2 and page 3 rows MUST stay visible both during and after the reload.
+    shiftedHead = true;
+    deferShiftedHead = true;
+    let refetchPromise: Promise<void> | undefined;
+    act(() => {
+      refetchPromise = client.invalidateQueries();
+    });
+    await waitFor(() => expect(releaseShiftedHead).not.toBeNull());
+    expect(result.current.rows.map(r => r.session.id)).toEqual([
+      "u-1",
+      "u-2",
+      "u-3",
+      "u-4",
+      "u-5",
+      "u-6",
+    ]);
+
+    await act(async () => {
+      releaseShiftedHead?.();
+      releaseShiftedHead = null;
+      await refetchPromise;
+    });
+    await waitFor(() => {
+      expect(result.current.rows.map(r => r.session.id)).toEqual([
+        "u-0",
+        "u-1",
+        "u-3",
+        "u-4",
+        "u-5",
+        "u-6",
+      ]);
+    });
   });
 });

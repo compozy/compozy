@@ -124,15 +124,40 @@ export function buildTogetherFlatPages(options: {
       continue;
     }
     const bucketSlots = slotsBySource[sourceIndex] ?? [];
+    if (!hasLabelConstraints) {
+      // Ordinary unfiltered reads keep main's page-joining behavior (_spec.md:220):
+      // join every loaded page without cursor-chain truncation and keep cached data on 503.
+      // Access denials (403) are excluded earlier via failedSpecs (_spec.md:225).
+      for (const { slot, query } of bucketSlots) {
+        if (query?.isLoading) {
+          if (slot.cursor) loadingMore = true;
+          else initialLoading = true;
+        }
+        const page = query?.data;
+        if (!page) continue;
+        for (const session of page.sessions) {
+          if (bucket.seen.has(session.id)) continue;
+          bucket.seen.add(session.id);
+          bucket.sessions.push(session);
+        }
+        for (const ancestor of page.ancestors ?? []) {
+          bucket.ancestors.set(ancestor.id, ancestor);
+        }
+        bucket.hasMore = Boolean(page.page.has_more && page.page.next_cursor);
+        bucket.nextCursor = page.page.next_cursor || null;
+      }
+      continue;
+    }
+
     const head = bucketSlots[0];
     if (head?.query?.isLoading) initialLoading = true;
     if (head?.query?.isError) {
       bucket.headFailed = true;
-      if (hasLabelConstraints || !head.query.data) continue;
+      continue;
     }
 
     const chainPages: TogetherCursorChainPage[] = bucketSlots.map(({ slot, query }) => {
-      const page = hasLabelConstraints && query?.isError ? undefined : query?.data;
+      const page = query?.isError ? undefined : query?.data;
       const settled = Boolean(page && isValidSessionCatalogPageLabelContract(slot.filters, page));
       return {
         cursor: slot.cursor,
