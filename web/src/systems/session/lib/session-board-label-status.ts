@@ -26,6 +26,7 @@ export type BoardLabelStatusGate =
   | { kind: "unconstrained" }
   | { kind: "ready"; singleParams?: SessionListFilters }
   | { kind: "loading" }
+  | { kind: "denied" }
   | { kind: "blocked"; retry: () => void }
   | { kind: "impossible" };
 
@@ -83,34 +84,20 @@ export function emptyBoardShelf(): SessionsBoardShelf {
 
 export function loadingBoardShelf(): SessionsBoardShelf {
   return {
-    sessions: [],
+    ...emptyBoardShelf(),
     loading: true,
-    failure: null,
-    retrying: false,
     fetching: true,
-    hasMore: false,
-    loadingMore: false,
-    loadMore: NOOP,
-    retry: NOOP,
     total: undefined,
     count: undefined,
   };
 }
 
 export function blockedBoardShelf(retry: () => void): SessionsBoardShelf {
-  return {
-    sessions: [],
-    loading: false,
-    failure: "initial",
-    retrying: false,
-    fetching: false,
-    hasMore: false,
-    loadingMore: false,
-    loadMore: NOOP,
-    retry,
-    total: undefined,
-    count: undefined,
-  };
+  return { ...emptyBoardShelf(), failure: "initial", retry, total: undefined, count: undefined };
+}
+
+export function deniedBoardShelf(): SessionsBoardShelf {
+  return { ...emptyBoardShelf(), denied: true, total: undefined, count: undefined };
 }
 
 export function gatedBoardColumns(
@@ -121,9 +108,11 @@ export function gatedBoardColumns(
   const template =
     gate.kind === "loading"
       ? loadingBoardShelf()
-      : gate.kind === "blocked"
-        ? blockedBoardShelf(gate.retry)
-        : emptyBoardShelf();
+      : gate.kind === "denied"
+        ? deniedBoardShelf()
+        : gate.kind === "blocked"
+          ? blockedBoardShelf(gate.retry)
+          : emptyBoardShelf();
   return SESSION_BOARD_COLUMNS.map(({ id, label }) => ({ ...template, id, label }));
 }
 
@@ -133,6 +122,7 @@ export function gatedBoardShelf(
 ): SessionsBoardShelf {
   if (gate.kind === "unconstrained" || gate.kind === "ready") return resolved;
   if (gate.kind === "loading") return loadingBoardShelf();
+  if (gate.kind === "denied") return deniedBoardShelf();
   if (gate.kind === "blocked") return blockedBoardShelf(gate.retry);
   return emptyBoardShelf();
 }
@@ -222,7 +212,10 @@ export function evaluateMultiSourceBoardLabelGate(options: {
   const activeSources = sources.filter(source => source.read === "ok" || source.read === "offline");
   if (activeSources.length === 0) {
     if (sources.some(source => source.read === "connecting")) return { kind: "loading" };
-    const retries = sources.filter(source => source.read === "failed" && source.canOperate);
+    if (sources.length > 0 && sources.every(source => source.read === "denied")) {
+      return { kind: "denied" };
+    }
+    const retries = sources.filter(source => source.read === "failed");
     return {
       kind: "blocked",
       retry:
@@ -252,6 +245,7 @@ export function evaluateMultiSourceBoardLabelGate(options: {
   let impossibleCount = 0;
   let loadingCount = 0;
   let errorCount = 0;
+  let forbiddenCount = 0;
   let nonRetryableBlockedCount = 0;
   const retryables: Array<() => void> = [];
 
@@ -266,8 +260,11 @@ export function evaluateMultiSourceBoardLabelGate(options: {
       retryables.push(() => labelSources.retrySource?.(sk));
       continue;
     }
+    if (catalog.status === "forbidden") {
+      forbiddenCount += 1;
+      continue;
+    }
     if (
-      catalog.status === "forbidden" ||
       catalog.status === "unsupported" ||
       (catalog.status === "offline" && catalog.revision === "")
     ) {
@@ -301,12 +298,21 @@ export function evaluateMultiSourceBoardLabelGate(options: {
     impossibleCount > 0 &&
     loadingCount === 0 &&
     errorCount === 0 &&
+    forbiddenCount === 0 &&
     nonRetryableBlockedCount === 0
   ) {
     return { kind: "impossible" };
   }
   if (loadingCount > 0 || (participating.length === 0 && labelSources.isLoading)) {
     return { kind: "loading" };
+  }
+  if (
+    forbiddenCount > 0 &&
+    errorCount === 0 &&
+    nonRetryableBlockedCount === 0 &&
+    impossibleCount === 0
+  ) {
+    return { kind: "denied" };
   }
   return {
     kind: "blocked",

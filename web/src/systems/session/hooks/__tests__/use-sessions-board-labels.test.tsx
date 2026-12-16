@@ -6,7 +6,7 @@
 //            stay mutually exclusive with conventional grouping and reject Multiple groups.
 // Owning layer: hooks & lib (systems/session/hooks, systems/session/lib)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -2235,5 +2235,237 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
 
     unmount();
     qc.clear();
+  });
+
+  it("Should propagate denied gate without Retry or totals for a single denied remote peer under Unlabeled Kanban Status while keeping Retry working for 503 (#608)", async () => {
+    const unlabeledView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    };
+
+    function LiveBoardHarness({ labelView }: { labelView: SessionLabelViewState }) {
+      const board = useSessionsBoard({
+        scope: SCOPE_ALL,
+        hideChildren: false,
+        sort: "last_activity",
+        groupBy: "none",
+        labelView,
+      });
+      return <SessionsBoard board={board} onOpen={vi.fn()} />;
+    }
+
+    const makePeerRegistry = (peerId: string, name: string) => ({
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        load_balancing_weight: 1,
+      },
+      computers: [
+        {
+          id: peerId,
+          name,
+          platform: "darwin_arm64",
+          version: "1.0.0",
+          status: "connected",
+          enabled: true,
+          scopes: ["sessions:operate", "settings:write"],
+          diagnosis: null,
+          account_id: "acct_1",
+          added_at: "2026-12-15T00:00:00Z",
+          last_connected_at: "2026-12-15T10:00:00Z",
+          load_balancing_weight: 1,
+          plan_state: "ok",
+          protocol: { min: 1, max: 1 },
+          route_in_use: null,
+          routes: [],
+        },
+      ],
+    });
+
+    // 1. 403 remote_scope_denied on the sole scoped remote peer with Unlabeled filter active:
+    //    denial notice appears, columns/shelves drop counts, and ZERO Retry buttons exist in DOM.
+    const qc403 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "cmp_studio_608",
+    });
+    qc403.setQueryData(
+      computersListOptions(true).queryKey,
+      makePeerRegistry("cmp_studio_608", "Studio")
+    );
+
+    const fetch403Spy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (
+        url.pathname === "/api/workspaces" ||
+        url.pathname === "/c/cmp_studio_608/api/workspaces"
+      ) {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === "/c/cmp_studio_608/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (url.pathname === "/api/session-labels") {
+        return jsonResp(makeCatalog("c1", "loc"));
+      }
+      if (url.pathname === "/api/sessions/facets") {
+        return jsonResp(makeFacetsBody(0));
+      }
+      if (url.pathname === "/c/cmp_studio_608/api/sessions/facets") {
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      if (url.pathname === "/c/cmp_studio_608/api/session-labels") {
+        return jsonResp({ code: "remote_scope_denied", error: "Scope denied" }, 403);
+      }
+      return jsonResp({ sessions: [], page: { has_more: false, limit: 50, total: 0 } });
+    });
+
+    const deniedRender = render(
+      <QueryClientProvider client={qc403}>
+        <UIProvider>
+          <LiveBoardHarness labelView={unlabeledView} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      const stripNotice = screen.getByTestId("computer-load-denied-cmp_studio_608");
+      expect(stripNotice).toHaveAttribute("role", "status");
+      expect(stripNotice).toHaveTextContent("Access to sessions on Studio was denied.");
+      expect(screen.getByTestId("sessions-board-column-denied-working")).toHaveAttribute(
+        "role",
+        "status"
+      );
+    });
+    expect(screen.queryAllByRole("button", { name: /retry/i })).toHaveLength(0);
+    expect(screen.queryByTestId("sessions-board-column-count-working")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sessions-board-later-retry")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sessions-board-archive-retry")).not.toBeInTheDocument();
+
+    deniedRender.unmount();
+    fetch403Spy.mockRestore();
+    qc403.clear();
+
+    // 2. 503 transport failure on the sole scoped remote peer with Unlabeled filter active:
+    //    Retry stays visible and clicking it refetches facets and recovers the peer's session card.
+    const qc503 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setProfileView({ kind: "profile", profile: "default" });
+    sessionSidebarStore.trigger.computerScopeChanged({
+      scopeId: SHELL_WORKTREE_SCOPE,
+      computerScope: "cmp_studio_503",
+    });
+    qc503.setQueryData(
+      computersListOptions(true).queryKey,
+      makePeerRegistry("cmp_studio_503", "FlakyStudio")
+    );
+
+    let peerFacetsStatus: 503 | 200 = 503;
+    let peerFacetsCalls = 0;
+    const recoveredSession = makeSession("sess-peer-503-ok", "Recovered Peer Session", {
+      profile: "default",
+      computerId: "cmp_studio_503",
+    });
+
+    const fetch503Spy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const rawUrl =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const url = new URL(rawUrl, "http://localhost");
+      const shellResp = defaultShellSettingsResponse(url);
+      if (shellResp) return shellResp;
+      if (
+        url.pathname === "/api/workspaces" ||
+        url.pathname === "/c/cmp_studio_503/api/workspaces"
+      ) {
+        return jsonResp({ workspaces: [{ id: "ws_alpha", name: "Alpha" }] });
+      }
+      if (url.pathname === "/api/profiles" || url.pathname === "/c/cmp_studio_503/api/profiles") {
+        return jsonResp([
+          {
+            id: "default",
+            name: "default",
+            is_default: true,
+            color: "#3B82F6",
+            icon: null,
+            emoji: null,
+            archived_at: null,
+          },
+        ]);
+      }
+      if (
+        url.pathname === "/api/session-labels" ||
+        url.pathname === "/c/cmp_studio_503/api/session-labels"
+      ) {
+        return jsonResp(makeCatalog("c1", "peer"));
+      }
+      if (url.pathname === "/c/cmp_studio_503/api/sessions/facets") {
+        peerFacetsCalls += 1;
+        if (peerFacetsStatus === 503) {
+          return jsonResp({ error: "unavailable" }, 503);
+        }
+        return jsonResp(makeFacetsBody(1));
+      }
+      if (url.pathname === "/c/cmp_studio_503/api/sessions") {
+        const col = url.searchParams.get("board_column");
+        if (col === "working") {
+          return jsonResp({
+            sessions: [recoveredSession],
+            label_catalog_revision: "c1",
+            page: { has_more: false, limit: 50, total: 1 },
+          });
+        }
+        return jsonResp({
+          sessions: [],
+          label_catalog_revision: "c1",
+          page: { has_more: false, limit: 50, total: 0 },
+        });
+      }
+      return jsonResp(makeFacetsBody(0));
+    });
+
+    const failedRender = render(
+      <QueryClientProvider client={qc503}>
+        <UIProvider>
+          <LiveBoardHarness labelView={unlabeledView} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sessions-board-column-error-working")).toHaveAttribute(
+        "role",
+        "alert"
+      );
+    });
+    const retryButtons = screen.getAllByRole("button", { name: /^retry$/i });
+    expect(retryButtons.length).toBeGreaterThan(0);
+
+    const callsBeforeRetry = peerFacetsCalls;
+    peerFacetsStatus = 200;
+    fireEvent.click(retryButtons[0]!);
+
+    await waitFor(() => {
+      expect(peerFacetsCalls).toBeGreaterThan(callsBeforeRetry);
+      expect(screen.getByText("Recovered Peer Session")).toBeInTheDocument();
+      expect(screen.getByTestId("sessions-board-column-count-working")).toHaveTextContent("1");
+    });
+
+    failedRender.unmount();
+    fetch503Spy.mockRestore();
+    qc503.clear();
   });
 });
