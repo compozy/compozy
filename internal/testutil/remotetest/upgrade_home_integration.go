@@ -3,11 +3,19 @@
 package remotetest
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing/fstest"
 	"time"
 
@@ -19,9 +27,43 @@ import (
 
 const legacyGlobalTail = "00218_schema.sql" // v0.7.8
 
+var (
+	sqliteHeaderPrefix        = []byte("SQLite format 3\x00")
+	legacyGlobalTemplateMu    sync.Mutex
+	legacyGlobalTemplateCache []byte
+)
+
 func OpenLegacyGlobalDB(ctx context.Context, filename string) (*sql.DB, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
+	cleanPath := strings.TrimSpace(filename)
+	if cleanPath != "" {
+		if _, err := os.Stat(cleanPath); errors.Is(err, os.ErrNotExist) {
+			template, err := legacyGlobalTemplateBytes()
+			if err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(filepath.Dir(cleanPath), 0o755); err != nil {
+				return nil, fmt.Errorf("create legacy global db dir: %w", err)
+			}
+			for _, suffix := range []string{"-wal", "-shm"} {
+				if err := os.Remove(cleanPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return nil, fmt.Errorf("remove stale legacy sidecar %q: %w", cleanPath+suffix, err)
+				}
+			}
+			if err := os.WriteFile(cleanPath, template, 0o600); err != nil {
+				return nil, fmt.Errorf("write legacy global db template: %w", err)
+			}
+			return store.OpenSQLiteDatabase(ctx, cleanPath, func(ctx context.Context, db *sql.DB) error {
+				return seedLegacyTelemetry(ctx, db, cleanPath)
+			})
+		}
+	}
 	return store.OpenSQLiteDatabase(ctx, filename, func(ctx context.Context, db *sql.DB) error {
-		stream, err := legacyGlobalStream()
+		stream, _, err := legacyGlobalStream()
 		if err != nil {
 			return err
 		}
@@ -30,6 +72,76 @@ func OpenLegacyGlobalDB(ctx context.Context, filename string) (*sql.DB, error) {
 		}
 		return seedLegacyTelemetry(ctx, db, filename)
 	})
+}
+
+func legacyGlobalTemplateBytes() ([]byte, error) {
+	legacyGlobalTemplateMu.Lock()
+	defer legacyGlobalTemplateMu.Unlock()
+	if len(legacyGlobalTemplateCache) > 0 {
+		return legacyGlobalTemplateCache, nil
+	}
+	stream, key, err := legacyGlobalStream()
+	if err != nil {
+		return nil, err
+	}
+	cachePath := filepath.Join(os.TempDir(), "compozy-legacy-global-"+key+".db")
+	if cached, err := os.ReadFile(cachePath); err == nil && bytes.HasPrefix(cached, sqliteHeaderPrefix) {
+		legacyGlobalTemplateCache = cached
+		return legacyGlobalTemplateCache, nil
+	}
+
+	dir, err := os.MkdirTemp("", "compozy-legacy-global-seed-*")
+	if err != nil {
+		return nil, fmt.Errorf("create legacy global seed dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	templatePath := filepath.Join(dir, store.GlobalDatabaseName)
+	buildCtx := context.Background()
+	db, err := store.OpenSQLiteDatabase(buildCtx, templatePath, func(ctx context.Context, db *sql.DB) error {
+		return store.Apply(ctx, db, stream)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.ExecContext(buildCtx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("checkpoint legacy global seed: %w", err)
+	}
+	if _, err := db.ExecContext(buildCtx, "PRAGMA journal_mode = DELETE"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("fold legacy global seed journal: %w", err)
+	}
+	if err := db.Close(); err != nil {
+		return nil, fmt.Errorf("close legacy global seed: %w", err)
+	}
+	data, err := os.ReadFile(templatePath)
+	if err != nil {
+		return nil, fmt.Errorf("read legacy global seed: %w", err)
+	}
+	publishLegacyGlobalTemplateCache(cachePath, data)
+	legacyGlobalTemplateCache = data
+	return legacyGlobalTemplateCache, nil
+}
+
+func publishLegacyGlobalTemplateCache(cachePath string, data []byte) {
+	tmp, err := os.CreateTemp(filepath.Dir(cachePath), "compozy-legacy-global-tmp-*")
+	if err != nil {
+		return
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := os.Rename(tmpPath, cachePath); err != nil {
+		_ = os.Remove(tmpPath)
+	}
 }
 
 // The released schema already relocated telemetry and recorded an identity in both databases.
@@ -51,12 +163,12 @@ func seedLegacyTelemetry(ctx context.Context, db *sql.DB, filename string) (err 
 	return err
 }
 
-func legacyGlobalStream() (store.MigrationStream, error) {
+func legacyGlobalStream() (store.MigrationStream, string, error) {
 	stream := globaldb.MigrationStream()
 	stream.Bootstrap = nil
 	entries, err := fs.ReadDir(stream.FS, stream.Dir)
 	if err != nil {
-		return stream, err
+		return stream, "", err
 	}
 	files := fstest.MapFS{}
 	dir := &atlasmigrate.MemDir{}
@@ -68,22 +180,23 @@ func legacyGlobalStream() (store.MigrationStream, error) {
 		file := path.Join(stream.Dir, name)
 		data, err := fs.ReadFile(stream.FS, file)
 		if err != nil {
-			return stream, err
+			return stream, "", err
 		}
 		if err := dir.WriteFile(name, data); err != nil {
-			return stream, err
+			return stream, "", err
 		}
 		files[file] = &fstest.MapFile{Data: data}
 	}
 	sum, err := dir.Checksum()
 	if err != nil {
-		return stream, err
+		return stream, "", err
 	}
 	sumBytes, err := sum.MarshalText()
 	if err != nil {
-		return stream, err
+		return stream, "", err
 	}
 	files[path.Join(stream.Dir, atlasmigrate.HashFileName)] = &fstest.MapFile{Data: sumBytes}
 	stream.FS = files
-	return stream, nil
+	digest := sha256.Sum256(sumBytes)
+	return stream, hex.EncodeToString(digest[:8]), nil
 }

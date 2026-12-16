@@ -976,13 +976,18 @@ func TestInstanceWebhookCheckIntegration(t *testing.T) {
 	}
 }
 
-// Invariant (IT-004, IT-007, IT-015): 300 real monitor turns trip once, the next wake is held,
-// a human can work without resuming autonomy, and an operator resume delivers the held wake once.
+// Invariant (IT-004, IT-007, IT-015): reaching UnattendedTurnLimit real monitor turns trips once,
+// the next wake is held, a human can work without resuming autonomy, and an operator resume
+// delivers the held wake once. The default limit of 300 is verified in unit tests
+// TestAlwaysOnTriageConfiguration (internal/config/config_test.go) and
+// TestAgentInstanceReadFacets (internal/api/core/agent_instances_test.go).
 // Owning layer: daemon admission, using the real monitor service, SQLite and ACP process.
-
 func TestInstanceUnattendedRuntimeIntegration(t *testing.T) {
 	t.Parallel()
-	d, manager, workspace := newSubagentDaemonWithSetup(t, nil, "", func(d *Daemon) {
+	const unattendedTurnLimit = int64(3)
+	d, manager, workspace := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
+		cfg.Agents.AlwaysOn.UnattendedTurnLimit = unattendedTurnLimit
+	}, "", func(d *Daemon) {
 		path := filepath.Join(d.homePaths.AgentsDir, "subagent-test", "AGENT.md")
 		body, err := os.ReadFile(path)
 		if err != nil {
@@ -1024,7 +1029,7 @@ func TestInstanceUnattendedRuntimeIntegration(t *testing.T) {
 	}()
 	waker := monitorSessionWaker{sessions: func() monitorSessionManager { return manager }}
 
-	for count := int64(1); count <= 300; count++ {
+	for count := int64(1); count <= unattendedTurnLimit; count++ {
 		if err := waker.WakeSession(t.Context(), monitorpkg.Notification{
 			Monitor: monitorpkg.Monitor{ID: fmt.Sprintf("mon-%012d", count), SessionID: main.ID,
 				Kind:        monitorpkg.KindTimer,
