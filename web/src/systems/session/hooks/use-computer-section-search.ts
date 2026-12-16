@@ -13,7 +13,10 @@ import type { SessionListShelf } from "../lib/session-list-shelf";
 import { isDeniedLabelReadError } from "../lib/session-list-together-availability";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
-import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
+import {
+  useDeniedComputerSource,
+  useUnlabeledCatalogDenialStore,
+} from "./use-unlabeled-catalog-denial";
 
 const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
@@ -81,42 +84,48 @@ export function useComputerSectionSearch(input: {
   /** The Filter's value facets: a section's search count covers only matches. */
   filterParams?: SessionListFilters;
   worktreeId?: string;
-}): { hidden: boolean; headerCount: number | null } {
+}): { hidden: boolean; headerCount: number | null; source: ComputerSessionsSource } {
+  const source = useDeniedComputerSource(input.source, { limit: 1, all_profiles: true });
   const contextClient = useContext(QueryClientContext);
   const denialStore = useUnlabeledCatalogDenialStore(contextClient);
   const filtering = input.search.trim() !== "";
   const probe = searchProbeFilters({
     ...input,
+    source,
     localLens: input.localLens ?? DEFAULT_LOCAL_LENS,
   });
   const onlineSearchEnabled =
     filtering &&
     input.shelf !== "pinned" &&
     input.scope !== null &&
-    input.source.read === "ok" &&
+    source.read === "ok" &&
     !probe.skip &&
     contextClient !== undefined;
   const searchQuery = useQuery(
     {
-      ...sessionCatalogFirstPageOptions(probe.filters, input.source.key),
+      ...sessionCatalogFirstPageOptions(probe.filters, source.key),
       enabled: onlineSearchEnabled,
     },
     contextClient ?? NOOP_QUERY_CLIENT
   );
 
   const denied =
-    Boolean(denialStore?.isDenied(input.source.key)) ||
+    source.read === "denied" ||
+    Boolean(denialStore?.isDenied(source.key)) ||
     (onlineSearchEnabled && searchQuery.isError && isDeniedLabelReadError(searchQuery.error));
-  if (denied) return { hidden: false, headerCount: null };
+  if (denied) return { hidden: false, headerCount: null, source };
 
-  return computerSectionSearchResult({
-    source: input.source,
-    scope: input.scope,
-    filtering,
-    probe,
-    contextClient,
-    page: onlineSearchEnabled ? searchQuery.data : undefined,
-  });
+  return {
+    ...computerSectionSearchResult({
+      source,
+      scope: input.scope,
+      filtering,
+      probe,
+      contextClient,
+      page: onlineSearchEnabled ? searchQuery.data : undefined,
+    }),
+    source,
+  };
 }
 
 function computerSectionSearchResult({

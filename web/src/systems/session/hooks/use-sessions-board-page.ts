@@ -112,7 +112,8 @@ export function useSessionsBoardPage(
     return {
       sessions: [],
       loading: false,
-      failure: "initial",
+      failure: null,
+      denied: true,
       retrying: false,
       fetching: page.isFetching,
       hasMore: false,
@@ -162,17 +163,19 @@ export function useSessionsBoardPage(
   }
 
   const denied = (page.isError && isLabeledCatalogDeniedError(page.error)) || computerDenied;
-  const failure: SessionsBoardFailure | null = !page.isError
-    ? null
-    : denied || page.data === undefined
-      ? "initial"
-      : page.isFetchNextPageError
-        ? "more"
-        : "refresh";
+  const failure: SessionsBoardFailure | null =
+    denied || !page.isError
+      ? null
+      : page.data === undefined
+        ? "initial"
+        : page.isFetchNextPageError
+          ? "more"
+          : "refresh";
   return {
     sessions: denied ? [] : (page.data?.pages ?? []).flatMap(item => item.sessions),
     loading: page.isLoading,
     failure,
+    ...(denied ? { denied: true } : {}),
     retrying: !denied && failure !== null && page.isFetching,
     fetching: page.isFetching,
     hasMore: denied ? false : page.hasNextPage,

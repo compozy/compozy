@@ -51,6 +51,7 @@ import {
 } from "./use-sessions-board-computers";
 import { useSessionsBoardPage } from "./use-sessions-board-page";
 import { useSessionWindowOrder } from "./use-session-window-order";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 import { useProjectFolderGroups } from "./use-workspace-layout";
 
 export type { SessionsBoardComputerBand } from "./use-sessions-board-computers";
@@ -61,6 +62,8 @@ export interface SessionsBoardPage {
   sessions: SessionBoardPayload[];
   loading: boolean;
   failure: SessionsBoardFailure | null;
+  /** True when access to this column/shelf was denied (403); suppresses Retry and stale counts. */
+  denied?: boolean;
   /** A retry of the failed read is in flight. */
   retrying: boolean;
   /** Any read of the page is in flight, a background re-read included. */
@@ -146,6 +149,11 @@ export function useSessionsBoardColumns(
   offline = false
 ): SessionsBoardColumnView[] {
   const queryClient = useContext(QueryClientContext);
+  const computerDenialStore = useUnlabeledCatalogDenialStore(
+    queryClient,
+    active && isRemoteComputerId(computerId)
+  );
+  const computerDenied = computerDenialStore?.isDenied(computerId) ?? false;
   const labeled = isLabeledCatalogQuery(base);
   const facets = useQuery({
     ...sessionFacetsOptions(base, computerId),
@@ -179,11 +187,16 @@ export function useSessionsBoardColumns(
   const pages = { needs_you: needsYou, working, waiting, in_review: inReview, done };
   return SESSION_BOARD_COLUMNS.map(({ id, label }) => {
     const colPage = pages[id];
-    const hideStaleCount = labeled && colPage.failure !== null;
+    const hideStaleCount =
+      (labeled && colPage.failure !== null) || colPage.denied === true || computerDenied;
     return {
       ...colPage,
       ...(offline
-        ? { sessions: readCachedOfflineRowsForComputer(queryClient, computerId, column(id)) }
+        ? {
+            sessions: computerDenied
+              ? []
+              : readCachedOfflineRowsForComputer(queryClient, computerId, column(id)),
+          }
         : {}),
       id,
       label,

@@ -21,7 +21,7 @@ import {
 } from "@/systems/profiles";
 import { workspacesListOptions, type DataScope, type WorkspacePayload } from "@/systems/workspace";
 
-import { sessionFacetsOptions } from "./session-catalog-options";
+import { sessionCatalogPageQueryOptions, sessionFacetsOptions } from "./session-catalog-options";
 import { sessionCatalogScopedFilters } from "./session-catalog-scope";
 import { computerReadFilters } from "./session-list-filter";
 import {
@@ -142,6 +142,48 @@ export function buildRemoteFacetsQuerySpec(input: {
   basePopulation: SessionListFilters;
   enabled: boolean;
 }) {
+  const { remoteFilters, canQuery } = resolveRemotePopulationQuery(input);
+  return {
+    ...sessionFacetsOptions(remoteFilters, input.computer.id),
+    enabled: canQuery,
+  };
+}
+
+/**
+ * Lightweight head `/api/sessions` recovery probe for connected remote computers currently denied
+ * in `UnlabeledCatalogDenialStore` so a new authorized 200 head can restore `read: "ok"` even
+ * while denied child views unmount their row/column trees (`#563`, `#564`).
+ */
+export function buildRemoteDenialRecoveryQuerySpec(input: {
+  computer: ComputerFixture;
+  remoteWorkspaces: readonly WorkspacePayload[];
+  focusedRepoKey: string | null;
+  scope: DataScope | null;
+  basePopulation: SessionListFilters;
+  enabled: boolean;
+  facetsError?: unknown;
+  queryClient: QueryClient;
+}) {
+  const { remoteFilters, canQuery } = resolveRemotePopulationQuery(input);
+  const probeEnabled =
+    canQuery &&
+    !isRemoteSessionScopeDenied(input.computer, input.facetsError) &&
+    isUnlabeledCatalogDenied(input.queryClient, input.computer.id);
+  return {
+    ...sessionCatalogPageQueryOptions({ ...remoteFilters, limit: 1 }, undefined, input.computer.id),
+    enabled: probeEnabled,
+    retry: false as const,
+  };
+}
+
+function resolveRemotePopulationQuery(input: {
+  computer: ComputerFixture;
+  remoteWorkspaces: readonly WorkspacePayload[];
+  focusedRepoKey: string | null;
+  scope: DataScope | null;
+  basePopulation: SessionListFilters;
+  enabled: boolean;
+}) {
   const { computer, remoteWorkspaces, focusedRepoKey, scope, enabled } = input;
   const basePopulation = computerReadFilters(input.basePopulation, false);
   const matched =
@@ -164,10 +206,7 @@ export function buildRemoteFacetsQuerySpec(input: {
     computer.status === "connected" &&
     !isRemoteSessionScopeDenied(computer) &&
     (scope?.kind !== "project" || (matched !== null && matched.length > 0));
-  return {
-    ...sessionFacetsOptions(remoteFilters, computer.id),
-    enabled: canQuery,
-  };
+  return { remoteFilters, canQuery };
 }
 
 export function buildLocalSource(input: {
@@ -266,7 +305,7 @@ export function buildRemoteSource(input: {
     matchedWorkspaceIds.length === 0;
   const denied =
     isRemoteSessionScopeDenied(computer, facetsQuery?.error) ||
-    Boolean(facetsQuery?.isError && isUnlabeledCatalogDenied(queryClient, computer.id));
+    (!noRepoMatch && isUnlabeledCatalogDenied(queryClient, computer.id));
   const facets =
     denied || scope === null || matchedWorkspaceIds?.length === 0 ? undefined : facetsQuery?.data;
   const hasCached =
