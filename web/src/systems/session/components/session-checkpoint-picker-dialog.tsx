@@ -38,6 +38,7 @@ function toCheckpointItem(row: SessionCheckpointPayload): SessionCheckpointItem 
     filesChanged: row.files_changed,
     insertions: row.insertions,
     deletions: row.deletions,
+    ...(row.checkout_root ? { checkoutRoot: row.checkout_root } : {}),
   };
 }
 
@@ -151,6 +152,7 @@ export function SessionCheckpointPickerDialog({
           createdAtLabel: checkpoint.createdAtLabel,
           promptPreview: checkpoint.promptPreview,
           attachmentCount: checkpoint.attachmentCount,
+          ...(checkpoint.checkoutRoot ? { checkoutRoot: checkpoint.checkoutRoot } : {}),
         });
       }}
       open={open}

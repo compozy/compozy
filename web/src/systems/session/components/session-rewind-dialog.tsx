@@ -35,6 +35,8 @@ export interface SessionRewindDialogProps {
   workspaceId: string;
   sessionId: string;
   profileName?: string;
+  /** Session working directory fallback for operator checkout recovery. */
+  checkoutRoot?: string;
   target: SessionRewindTarget;
   /** Present when opened from `/rewind` picker; renders Back to Checkpoints. */
   onBack?: () => void;
@@ -56,7 +58,8 @@ function defaultModeForPreview(preview: SessionRewindPreviewResponse): RewindMod
 function toViewPreview(
   raw: SessionRewindPreviewResponse,
   target: SessionRewindTarget,
-  extraFiles: readonly SessionRewindRestoredFile[]
+  extraFiles: readonly SessionRewindRestoredFile[],
+  fallbackCheckoutRoot?: string
 ): SessionRewindPreview {
   const combinedFiles =
     extraFiles.length > 0 ? [...raw.files_to_restore, ...extraFiles] : raw.files_to_restore;
@@ -85,7 +88,7 @@ function toViewPreview(
     filesToRestore: combinedFiles,
     filesTruncated: raw.files_truncated,
     totalFilesToRestore: raw.total_files_to_restore,
-    checkoutRoot: raw.checkout_root,
+    checkoutRoot: raw.checkout_root ?? target.checkoutRoot ?? fallbackCheckoutRoot,
   };
 }
 
@@ -154,6 +157,7 @@ export function SessionRewindDialog({
   workspaceId,
   sessionId,
   profileName,
+  checkoutRoot,
   target,
   onBack,
   onRewound,
@@ -161,7 +165,7 @@ export function SessionRewindDialog({
   const computerId = useCurrentComputerId();
   const runtime = useSessionRuntimeRenderContext();
   const rewindMutation = useSessionRewind(workspaceId);
-  const recoverMutation = useRecoverCheckoutRewind(workspaceId, sessionId);
+  const recoverMutation = useRecoverCheckoutRewind(workspaceId, sessionId, profileName);
   const previewQuery = useSessionRewindPreview(workspaceId, sessionId, target.messageId, {
     profile: profileName,
     enabled: open && target.messageId.length > 0,
@@ -181,7 +185,14 @@ export function SessionRewindDialog({
     selectedMode ??
     (rawPreview ? defaultModeForPreview(rawPreview) : "conversation");
 
-  const viewPreview = rawPreview ? toViewPreview(rawPreview, target, extraFiles) : null;
+  const effectiveCheckoutRoot =
+    rawPreview?.checkout_root?.trim() ||
+    target.checkoutRoot?.trim() ||
+    checkoutRoot?.trim() ||
+    "";
+  const viewPreview = rawPreview
+    ? toViewPreview(rawPreview, target, extraFiles, effectiveCheckoutRoot || undefined)
+    : null;
   const activeError: SessionRewindErrorState | null =
     submitError ??
     (previewQuery.isError
@@ -316,10 +327,9 @@ export function SessionRewindDialog({
   };
 
   const handleRecoverCheckout = () => {
-    const checkoutRoot = rawPreview?.checkout_root?.trim();
-    if (!checkoutRoot || recoverMutation.isPending) return;
+    if (!effectiveCheckoutRoot || recoverMutation.isPending) return;
     void recoverMutation
-      .mutateAsync({ checkoutRoot })
+      .mutateAsync({ checkoutRoot: effectiveCheckoutRoot })
       .then(() => {
         toast.success("Checkout recovery cleared");
         setLockedAttempt(null);
@@ -353,7 +363,7 @@ export function SessionRewindDialog({
         }
       }}
       onOpenChange={onOpenChange}
-      onRecoverCheckout={rawPreview?.checkout_root ? handleRecoverCheckout : undefined}
+      onRecoverCheckout={effectiveCheckoutRoot ? handleRecoverCheckout : undefined}
       onRefreshPreview={handleRefreshPreview}
       onRetryAttempt={lockedAttempt ? handleRetryAttempt : undefined}
       onSwitchToConversationOnly={handleSwitchToConversationOnly}

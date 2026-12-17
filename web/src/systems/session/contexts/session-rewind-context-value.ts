@@ -6,6 +6,7 @@ export interface SessionRewindTarget {
   createdAtLabel?: string;
   promptPreview: string;
   attachmentCount: number;
+  checkoutRoot?: string;
 }
 
 export type SessionRewindRequestHandler = (target: SessionRewindTarget) => void;

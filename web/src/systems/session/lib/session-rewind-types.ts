@@ -50,6 +50,7 @@ export interface SessionCheckpointItem {
   filesChanged: number;
   insertions: number;
   deletions: number;
+  checkoutRoot?: string;
 }
 
 export interface SessionRewindPreview {

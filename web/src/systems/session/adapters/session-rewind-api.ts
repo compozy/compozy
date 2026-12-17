@@ -315,12 +315,14 @@ export async function recoverCheckoutRewind(
   workspaceId: string,
   params: RecoverCheckoutRewindRequest,
   signal?: AbortSignal,
-  computerId?: ComputerId
+  computerId?: ComputerId,
+  profile?: string
 ): Promise<RecoverCheckoutRewindResponse> {
+  const suffix = profile?.trim() ? `?${new URLSearchParams({ profile: profile.trim() })}` : "";
   const request = new Request(
     apiUrl(
       computerId,
-      `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/checkpoints/recover`
+      `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/checkpoints/recover${suffix}`
     ),
     {
       body: JSON.stringify(params),

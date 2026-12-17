@@ -1853,15 +1853,21 @@ describe("rewindSession", () => {
     });
 
     mockJsonResponse({ recovered: true, checkout_root: "/tmp/wt", unpinned_refs: 1 });
-    const recovered = await recoverCheckoutRewind(WORKSPACE_ID, {
-      checkout_root: "/tmp/wt",
-      acknowledge: true,
-    });
+    const recovered = await recoverCheckoutRewind(
+      WORKSPACE_ID,
+      {
+        checkout_root: "/tmp/wt",
+        acknowledge: true,
+      },
+      undefined,
+      undefined,
+      "work"
+    );
     expect(recovered.recovered).toBe(true);
     await expectFetchRequest({
       callIndex: 2,
       method: "POST",
-      path: "/api/workspaces/ws_alpha/checkpoints/recover",
+      path: "/api/workspaces/ws_alpha/checkpoints/recover?profile=work",
       body: { checkout_root: "/tmp/wt", acknowledge: true },
     });
   });
