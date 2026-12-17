@@ -103,3 +103,11 @@ func stopCheckpointHarness(t *testing.T, h *harness, id string) {
 		}
 	})
 }
+
+func requireCheckpointFile(t *testing.T, root, name, want string) {
+	t.Helper()
+	got, err := os.ReadFile(filepath.Join(root, name))
+	if err != nil || string(got) != want {
+		t.Fatalf("%s = %q, %v, want %q", name, got, err, want)
+	}
+}
