@@ -4395,20 +4395,23 @@ func TestManagerOpenQueryRecorderValidationAndCleanup(t *testing.T) {
 	}
 
 	// Invariant: startup upgrades only older owned databases through the writer,
-	// including a projection repair that outlasts the reader's open bound,
-	// allows an owned pre-bind session without history, and refuses missing bound
+	// including a projection repair that outlasts the reader's open bound while the
+	// caller is still live, allows an owned pre-bind session without history, and refuses missing bound
 	// histories while query callers and incompatible databases remain read-only.
 	// Owner: Manager recorder boundary; canonical suite: query_test.go.
 	acpID := "acp-1"
+	readerBoundExpired := fmt.Errorf("store: open legacy transcript for upgrade: %w", context.DeadlineExceeded)
 	for _, tc := range []struct {
-		name       string
-		readErr    error
-		wantWriter bool
+		name         string
+		readErr      error
+		cancelCaller bool
+		wantWriter   bool
 	}{
-		{"older schema", store.ErrSchemaBehind, true},
-		{"projection outlasting the reader bound", fmt.Errorf("store: open legacy transcript for upgrade: %w", context.DeadlineExceeded), true},
-		{"ahead schema", store.ErrSchemaAhead, false},
-		{"unreadable schema", errors.New("unreadable history"), false},
+		{name: "older schema", readErr: store.ErrSchemaBehind, wantWriter: true},
+		{name: "projection outlasting the reader bound", readErr: readerBoundExpired, wantWriter: true},
+		{name: "live callers after the reader bound", readErr: readerBoundExpired, cancelCaller: true},
+		{name: "ahead schema", readErr: store.ErrSchemaAhead},
+		{name: "unreadable schema", readErr: errors.New("unreadable history")},
 	} {
 		t.Run("Should upgrade only "+tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -4418,12 +4421,19 @@ func TestManagerOpenQueryRecorderValidationAndCleanup(t *testing.T) {
 			}
 			writerOpens := 0
 			original := h.manager.openStore
-			h.manager.openQueryStore = func(context.Context, store.SessionDBOwner, string) (EventReadCloser, error) { return nil, tc.readErr }
+			callerCtx, cancelCaller := context.WithCancel(testutil.Context(t))
+			defer cancelCaller()
+			h.manager.openQueryStore = func(context.Context, store.SessionDBOwner, string) (EventReadCloser, error) {
+				if tc.cancelCaller {
+					cancelCaller()
+				}
+				return nil, tc.readErr
+			}
 			h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
 				writerOpens++
 				return original(ctx, owner, path)
 			}
-			err := h.manager.UpgradeSessionDatabase(testutil.Context(t), sess.ID)
+			err := h.manager.UpgradeSessionDatabase(callerCtx, sess.ID)
 			if tc.wantWriter && (err != nil || writerOpens != 1) {
 				t.Fatalf("upgrade=%v, writers=%d", err, writerOpens)
 			}
