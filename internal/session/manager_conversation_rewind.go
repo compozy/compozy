@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,47 +13,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
-
-// ConversationRewindOptions identifies one durable user message and the
-// transcript version the caller observed before requesting a rewind.
-type ConversationRewindOptions struct {
-	MessageID           string
-	IdempotencyKey      string
-	ExpectedEpoch       int64
-	ExpectedGeneration  int64
-	ExpectedMaxSequence int64
-}
-
-// ConversationRewindResult describes the committed transcript cut and the
-// fresh runtime session that now owns the retained conversation prefix.
-type ConversationRewindResult struct {
-	Session         *Session
-	TranscriptEpoch int64
-	TargetMessageID string
-	ArchivedFrom    int64
-	ArchivedThrough int64
-	ArchivedEvents  int64
-	Generation      int64
-	MaxSequence     int64
-	DraftText       string
-	Replayed        bool
-}
-
-type conversationRewindIdentity struct {
-	SessionID           string `json:"session_id"`
-	MessageID           string `json:"message_id"`
-	ExpectedEpoch       int64  `json:"expected_epoch"`
-	ExpectedGeneration  int64  `json:"expected_generation"`
-	ExpectedMaxSequence int64  `json:"expected_max_sequence"`
-}
-
-type conversationRewindRequest struct {
-	sessionID      string
-	messageID      string
-	idempotencyKey string
-	requestHash    string
-	options        ConversationRewindOptions
-}
 
 // RewindConversation archives the selected user message and the active suffix,
 // then restarts the same logical session with a fresh ACP conversation context.
@@ -468,20 +426,4 @@ func (m *Manager) conversationActivePrefixDigest(
 		return [sha256.Size]byte{}, fmt.Errorf("session: marshal conversation rewind prefix fence: %w", err)
 	}
 	return sha256.Sum256(payload), nil
-}
-
-func conversationRewindRequestHash(
-	sessionID string,
-	messageID string,
-	opts ConversationRewindOptions,
-) (string, error) {
-	payload, err := json.Marshal(conversationRewindIdentity{
-		SessionID: sessionID, MessageID: messageID, ExpectedEpoch: opts.ExpectedEpoch,
-		ExpectedGeneration: opts.ExpectedGeneration, ExpectedMaxSequence: opts.ExpectedMaxSequence,
-	})
-	if err != nil {
-		return "", fmt.Errorf("session: marshal conversation rewind identity: %w", err)
-	}
-	digest := sha256.Sum256(payload)
-	return hex.EncodeToString(digest[:]), nil
 }
