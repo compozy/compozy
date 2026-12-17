@@ -61,6 +61,7 @@ type moveDaemonLab struct {
 	origin                           *httptest.Server
 	originRepo                       string
 	sourceKeys                       *daemonAccountKeyring
+	sourcePromptIdle                 func(string) bool
 	sourceDevice                     remoteproto.DeviceID
 	targetProject                    string
 	source, target                   daemonAccountFixture
@@ -119,6 +120,8 @@ func newMoveDaemonLab(
 		targetOptions = append(targetOptions, daemon.WithRemoteTunnelMiddleware(wrap))
 	}
 	phaseEdit := movePhaseEdit(settings.phaseTimeout)
+	// Register project cleanup first so both daemons stop before their workspaces disappear.
+	sourceProject, targetProject, origin, originRepo := newMoveGitProjects(t)
 	targetHome := filepath.Join(root, "target")
 	target, _ := startMoveComputer(t, fixture, targetHome, true, daemonAccountBoot{
 		options: targetOptions, edit: func(editor *config.OverlayEditor) error {
@@ -134,8 +137,10 @@ func newMoveDaemonLab(
 	provisionRegistryPro(t, fixture)
 	sourceHome := filepath.Join(root, "source")
 	var sourceAccount *account.Service
+	var sourcePromptIdle func(string) bool
 	sourceOptions := append([]daemon.Option{daemon.WithMoveLoopbackHTTP(),
 		clockOption,
+		func(d *daemon.Daemon) { sourcePromptIdle = d.MoveFixturePromptIdle },
 		daemon.WithAccountOptions(func(a *account.Service) { sourceAccount = a })}, settings.daemonOptions...)
 	if settings.sourceACP != nil {
 		settings.sourceACP(sourceHome)
@@ -154,13 +159,13 @@ func newMoveDaemonLab(
 		addAccountComputer(t, source, targetID)
 		waitComputerRoute(t, source, targetID, remoteproto.RouteDirect)
 	}
-	sourceProject, targetProject, origin, originRepo := newMoveGitProjects(t)
 	var targetWorkspace string
 	if !settings.targetUnregistered {
 		targetWorkspace = registerOperatorWorkspace(t, target, targetProject)
 	}
 	return moveDaemonLab{cloud: fixture, clock: clock, directory: directory, origin: origin, originRepo: originRepo,
-		sourceKeys: sourceKeys, sourceID: sourceID, sourceDevice: sourceDevice, targetProject: targetProject,
+		sourcePromptIdle: sourcePromptIdle,
+		sourceKeys:       sourceKeys, sourceID: sourceID, sourceDevice: sourceDevice, targetProject: targetProject,
 		source: source, target: target, sourceHome: sourceHome, targetID: targetID, sourceProject: sourceProject,
 		sourceWorkspace: registerOperatorWorkspace(t, source, sourceProject),
 		targetWorkspace: targetWorkspace}
@@ -460,6 +465,11 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 		if otherWorkspace < wantWorkspace {
 			wantWorkspace, wantPath = otherWorkspace, other
 		}
+		// Registration stores the canonical root, including on systems with a symlinked temp directory.
+		wantPath, err := filepath.EvalSymlinks(wantPath)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if project := preview.Targets[0].Project; project == nil || project.WorkspaceID != wantWorkspace ||
 			project.Path != wantPath {
 			t.Fatalf("matched target = %+v, want %s at %s", project, wantWorkspace, wantPath)
@@ -661,8 +671,12 @@ func TestDaemonSessionComputerMove(t *testing.T) {
 			return len(items) == 1 && items[0].Status == "fired" &&
 				bytes.Contains(log.body, []byte("Wake deferred by the move"))
 		})
-		// The wake starts a turn. A prompt sent during that turn is queued with 202, so wait for idle.
-		waitMoveIdle(t, lab.source, lab.sourceWorkspace, id, "Wake deferred by the move")
+		// The monitor input can be visible before dispatch. Require the agent's reply
+		// and a settled turn before testing immediate source admission.
+		waitMoveIdle(t, lab.source, lab.sourceWorkspace, id, "The deferred terminal wake arrived.")
+		testutil.Eventually(t, "the monitor releases the prompt slot", 15*time.Second, func() bool {
+			return lab.sourcePromptIdle(id)
+		})
 		assertMoveSourceWritable(t, lab, id)
 		lab.target.uds(t, http.MethodGet, controllerSessions+"/"+target.Row.TargetSessionID, nil).
 			expect(t, http.StatusNotFound, "")
@@ -749,8 +763,11 @@ func holdMoveFixturePrepare(t *testing.T, arrived chan<- moveWirePayload) func(h
 func assertMoveSourceWritable(t *testing.T, lab moveDaemonLab, id string) {
 	t.Helper()
 	path := "/api/workspaces/" + lab.sourceWorkspace + "/sessions/" + id + "/prompt"
-	lab.source.uds(t, http.MethodPost, path, fixturePrompt("The source can accept a new message.")).
-		expect(t, http.StatusOK, `"type":"finish"`)
+	reply := lab.source.uds(t, http.MethodPost, path, fixturePrompt("hello reviewer"))
+	reply.expect(t, http.StatusOK, `"type":"finish"`)
+	if !bytes.Contains(reply.body, []byte("Ready to review.")) {
+		t.Fatal("source finished without the expected assistant reply")
+	}
 }
 
 type moveFixtureForge struct{}

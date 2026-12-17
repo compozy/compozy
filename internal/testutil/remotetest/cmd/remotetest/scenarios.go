@@ -8,11 +8,13 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -371,7 +373,13 @@ func configureLabAgent(f *fixture, host daemonInstance, mock, name string) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	writeFile(f, path, string(original)+fmt.Sprintf(`
+	// The browser can request fresh models. Keep those reads on the fixture provider,
+	// without starting a local CLI or installing an adapter in a temporary home.
+	var providers strings.Builder
+	for _, id := range slices.Sorted(maps.Keys(config.BuiltinProviders())) {
+		fmt.Fprintf(&providers, "\n[providers.%q.models.discovery]\nenabled = false\n", id)
+	}
+	writeFile(f, path, string(original)+providers.String()+fmt.Sprintf(`
 [providers.acpmock]
 command = %q
 display_name = %q

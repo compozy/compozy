@@ -155,11 +155,13 @@ func TestDaemonComputerJourneys(t *testing.T) {
 // deterministic regardless of ambient CI runner load.
 func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
 	// IT-091. Rules 13 and 16, Safety Invariants 5, 11 and 16. Auto operates on
 	// the winning computer in the workspace that owns the project there.
 	t.Run("Should place a session using live resources and the matching repository", func(t *testing.T) {
 		t.Parallel()
+		// This subtest owns both the project directories and the daemons that watch them.
+		// Register the directory cleanup before either daemon starts.
+		root := t.TempDir()
 		const memGiB uint64 = 1 << 30
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		localHealthy := fixedHostLoadSnapshot(8, 0.25, 16*memGiB, 12*memGiB)
