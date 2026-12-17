@@ -272,6 +272,11 @@ func (m *Manager) finishPromptPump(
 	if turnState != nil {
 		m.releaseTurnEventSinks(turnState)
 		clearPromptState(session, turnState.turnID)
+		// The adapter may already have started the accepted answer. Give its
+		// buffered updates a run before the next queued prompt takes the slot.
+		if proc := session.nativeACPProcess(); proc != nil {
+			proc.SettleAsyncResume(turnState.turnID)
+		}
 	}
 	if identityErr == nil {
 		if fatalPromptFailure == nil {

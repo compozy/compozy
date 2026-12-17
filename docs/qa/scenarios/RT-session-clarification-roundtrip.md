@@ -221,3 +221,10 @@ terminal), plus the boundary idle/startup and invalid-status tests. Real-provide
 remains a Human Verification item; the local evidence is headless fakes and narrow package tests.
 
 In a narrow pane, focus an expanded multi-line question, scroll its full text with the keyboard, and confirm the queue position, timeout and answers are reachable. Collapse and reopen before answering.
+
+## Async Codex answers at the end of a turn
+
+1. Answer an asynchronous question while its prompt still runs. Check that the answer uses the current run.
+2. Repeat with the original prompt ending before the adapter applies the answer.
+3. Check the first text chunk and a hosted tool call on the new turn. Check that each occurs once.
+4. Wait for idle. Confirm that the session releases the run and admits the next prompt.

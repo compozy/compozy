@@ -26,6 +26,7 @@ type activePromptState struct {
 	// injections; the async-resume probe treats a finishing sink as terminal so
 	// an answer attaches a fresh turn instead of joining a detaching one.
 	finishing  atomic.Bool
+	codexIdle  bool // Protected by the process promptMu.
 	turnID     string
 	runID      string
 	generation int64
@@ -162,6 +163,9 @@ func (p *AgentProcess) beginPromptStateWithPrepare(
 	}
 	if prepare != nil {
 		prepare(active)
+	}
+	if pending := p.asyncResume; pending != nil && !pending.delivering {
+		p.clearAsyncResumeLocked()
 	}
 	p.activePrompt = active
 	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)

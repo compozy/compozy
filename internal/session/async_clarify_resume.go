@@ -10,28 +10,23 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
-// activeTurnProbe is implemented by the concrete ACP process to report its
-// current sink and whether it is already terminal (admission closed or the
-// prompt RPC response received while trailing events drain). Test fakes may
-// implement it to simulate a live turn.
+// activeTurnProbe observes a tentative owner and registers the answer before
+// returning Accept. Registration fails if that exact sink has already left.
 type activeTurnProbe interface {
 	ActivePromptState() (turnID string, terminal bool)
+	WatchAsyncResume(turnID, answerText string) bool
 }
 
-// asyncLiveTurnID returns the starter's live, still-steerable prompt turn id,
-// or "" when there is no probe, no sink, or the published sink is terminal
-// (admission closed, or finishing after the prompt RPC response), in which
-// case an answer must go through the idle/new-turn attachment path (#2220).
-func asyncLiveTurnID(starter externalTurnStarter) string {
+// watchAsyncResume returns true only after the probed sink has registered
+// the answer. A terminal or replaced sink must go through admission again.
+func watchAsyncResume(starter externalTurnStarter, answerText string) bool {
 	probe, ok := starter.(activeTurnProbe)
 	if !ok {
-		return ""
+		return false
 	}
 	id, terminal := probe.ActivePromptState()
-	if terminal {
-		return ""
-	}
-	return strings.TrimSpace(id)
+	id = strings.TrimSpace(id)
+	return !terminal && id != "" && probe.WatchAsyncResume(id, answerText)
 }
 
 // errAsyncResumeLiveTurn signals that the accepted answer joins a turn that is
@@ -59,7 +54,7 @@ func (m *Manager) prepareAsyncResumeAdmission(
 		if err := ctx.Err(); err != nil {
 			return nil, nil, nil, func() {}, err
 		}
-		if asyncLiveTurnID(starter) != "" {
+		if watchAsyncResume(starter, answerText) {
 			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 		}
 		turnState, lifeCtx, cancelExecution, finishSetup, prepErr := m.prepareAsyncResumeTurn(sess, answerText)
@@ -69,7 +64,7 @@ func (m *Manager) prepareAsyncResumeAdmission(
 		if !errors.Is(prepErr, ErrPromptInProgress) {
 			return nil, nil, nil, func() {}, fmt.Errorf("session: prepare async resume turn: %w", prepErr)
 		}
-		if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered, starter); err != nil {
+		if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered, starter, answerText); err != nil {
 			if errors.Is(err, errAsyncResumeLiveTurn) {
 				return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 			}

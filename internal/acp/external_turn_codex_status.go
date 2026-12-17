@@ -26,17 +26,20 @@ func codexThreadStatusType(rawUpdate json.RawMessage) string {
 	return strings.TrimSpace(envelope.Meta.Codex.ThreadStatus.Type)
 }
 
-// observeCodexThreadStatus feeds a codex thread status update to the active
-// external-turn boundary, if any. Ordinary prompt turns have no boundary and
-// ignore it; their termination already comes from the prompt RPC response.
+// Remember idle on the current sink. A later active transition can belong
+// to a new turn even before the old prompt RPC finishes draining.
 func (p *AgentProcess) observeCodexThreadStatus(rawUpdate json.RawMessage) {
-	if codexThreadStatusType(rawUpdate) != "idle" {
+	status := codexThreadStatusType(rawUpdate)
+	if status != "idle" && status != "active" {
 		return
 	}
-	p.promptMu.RLock()
+	p.promptMu.Lock()
 	active := p.activePrompt
-	p.promptMu.RUnlock()
 	if active != nil {
+		active.codexIdle = status == "idle"
+	}
+	p.promptMu.Unlock()
+	if active != nil && status == "idle" {
 		if boundary := active.externalBoundary.Load(); boundary != nil {
 			boundary.signalIdle()
 		}

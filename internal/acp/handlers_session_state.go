@@ -9,6 +9,10 @@ import (
 )
 
 func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
+	return p.routeSessionNotification(params, false)
+}
+
+func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay bool) error {
 	var raw wireSessionNotification
 	if err := json.Unmarshal(params, &raw); err != nil {
 		return fmt.Errorf("acp: decode session/update notification: %w", err)
@@ -25,6 +29,11 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 		p.dropForeignSessionTraffic(raw.SessionID, envelope.SessionUpdate)
 		return nil
 	case sessionUpdateRouteBound:
+	}
+	if !replay {
+		if staged, err := p.stageAsyncResume(params, raw.Update, envelope.SessionUpdate); err != nil || staged {
+			return err
+		}
 	}
 	if sessionContentUpdate(envelope.SessionUpdate) && p.currentPrompt() == nil {
 		p.observeIdleHostedToolCall(params, envelope.SessionUpdate)

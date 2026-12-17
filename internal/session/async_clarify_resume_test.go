@@ -72,6 +72,8 @@ type resumeFakeStarter struct {
 	// between the admission top probe and the slot snapshot.
 	emptyFirstProbes int
 	probeCalls       int
+	watchedAnswer    string
+	beforeWatch      func()
 }
 
 // ActivePromptState implements activeTurnProbe so a test can simulate a live
@@ -85,6 +87,19 @@ func (f *resumeFakeStarter) ActivePromptState() (string, bool) {
 	}
 	f.probeCalls++
 	return f.activeTurnID, f.activeAdmission
+}
+
+func (f *resumeFakeStarter) WatchAsyncResume(turnID, answer string) bool {
+	if f.beforeWatch != nil {
+		f.beforeWatch()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.activeAdmission || f.activeTurnID != turnID {
+		return false
+	}
+	f.watchedAnswer = answer
+	return true
 }
 
 type resumeBeginCall struct {
@@ -296,6 +311,9 @@ func TestHandleAsyncClarifyResumeSkipsLiveTurnSteer(t *testing.T) {
 		if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
 			t.Fatalf("handleAsyncClarifyResume() with a live turn error = %v, want nil", err)
 		}
+		if starter.watchedAnswer != "answer" {
+			t.Fatal("live turn did not register the answer before Accept")
+		}
 		if starter.beginCount() != 0 {
 			t.Fatalf("BeginExternalTurn calls = %d, want 0 for a live turn", starter.beginCount())
 		}
@@ -470,7 +488,7 @@ func TestWaitForAsyncResumeSlotDoesNotWaitForReplacementTurn(t *testing.T) {
 			// Interleave the A->B reclaim exactly while the wait is arming.
 			clearPromptState(sess, "turn-A")
 			sess.setCurrentTurnID("turn-B")
-		}, nil)
+		}, nil, "answer")
 		if err != nil {
 			t.Fatalf("waitForAsyncResumeSlot() error = %v, want nil after A released", err)
 		}
@@ -501,7 +519,7 @@ func TestWaitForAsyncResumeSlotYieldsToLiveReplacement(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		start := time.Now()
-		err := waitForAsyncResumeSlot(ctx, sess, nil, starter)
+		err := waitForAsyncResumeSlot(ctx, sess, nil, starter, "answer")
 		if !errors.Is(err, errAsyncResumeLiveTurn) {
 			t.Fatalf("waitForAsyncResumeSlot() error = %v, want errAsyncResumeLiveTurn", err)
 		}
@@ -543,6 +561,9 @@ func TestHandleAsyncClarifyResumeBFlipsLiveBetweenProbeAndSnapshot(t *testing.T)
 
 			if err := h.manager.handleAsyncClarifyResume(t.Context(), sess.ID, starter, "answer"); err != nil {
 				t.Fatalf("handleAsyncClarifyResume() error = %v, want nil (steer into live B)", err)
+			}
+			if starter.watchedAnswer != "answer" {
+				t.Fatal("re-probe did not register the answer before Accept")
 			}
 			if starter.beginCount() != 0 {
 				t.Fatalf("BeginExternalTurn calls = %d, want 0 when B is live at snapshot", starter.beginCount())
@@ -1363,4 +1384,64 @@ func TestPublishAsyncResumeTransitionCannotInterleave(t *testing.T) {
 			t.Fatal("publication did not finish after barrier release")
 		}
 	})
+}
+
+// Both admission probes must revalidate the same owner before Accept. The
+// exclusive setup and hosted binding must have exactly one new identity.
+func TestHandleAsyncClarifyResumeProbeTeardown(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		empty int
+	}{
+		{"Should attach after the initial probe loses the live sink", 0},
+		{"Should attach after the busy slot probe loses the live sink", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			hosted := &resumeFakeHostedMCP{}
+			h := newHarness(t, WithHostedMCPLauncher(hosted))
+			sess := resumeTestSession(t, h)
+			if _, err := sess.beginExclusivePromptSetupForRequest(promptRequest{
+				target: sess.ID, turnID: "origin", turnSource: TurnSourceUser,
+			}, func() {}); err != nil {
+				t.Fatal(err)
+			}
+			sess.finishPromptSetup()
+			starter := &resumeFakeStarter{activeTurnID: "origin", emptyFirstProbes: tc.empty}
+			watched := false
+			starter.beforeWatch = func() {
+				if watched || starter.probeCalls != tc.empty+1 {
+					t.Fatalf("unexpected watcher on probe %d", starter.probeCalls)
+				}
+				watched = true
+				starter.mu.Lock()
+				starter.activeTurnID = ""
+				starter.mu.Unlock()
+				clearPromptState(sess, "origin")
+			}
+			t.Cleanup(func() {
+				starter.closeEvents()
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			if err := h.manager.handleAsyncClarifyResume(ctx, sess.ID, starter, "continue"); err != nil {
+				t.Fatal(err)
+			}
+			if !watched || starter.beginCount() != 1 || sess.CurrentTurnID() == "origin" {
+				t.Fatal("expected a new external sink")
+			}
+			hosted.mu.Lock()
+			defer hosted.mu.Unlock()
+			if len(hosted.binds) != 1 || hosted.binds[0].runID != starter.begun[0].runID ||
+				starter.begun[0].turnID != sess.CurrentTurnID() || hosted.binds[0].generation != starter.begun[0].generation {
+				t.Fatalf("mismatched run and sink: %+v %+v", hosted.binds, starter.begun)
+			}
+		})
+	}
 }

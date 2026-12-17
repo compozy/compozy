@@ -897,3 +897,140 @@ func TestExternalTurnBoundaryFallbackQuietCompletesWithoutIdle(t *testing.T) {
 		t.Fatalf("Done TurnID = %q, want resume-fallback", done.TurnID)
 	}
 }
+
+// ACP owns notification order while the prompt RPC and the session pump drain.
+func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                                        string
+		beforeDetach, beforeSettle, steer, noStatus bool
+	}{
+		{name: "Should keep a live steer on the original run", steer: true},
+		{name: "Should stage new turn activity before the old sink detaches", beforeDetach: true, beforeSettle: true},
+		{name: "Should stage the new turn while the old run drains", beforeSettle: true},
+		{name: "Should attach when the adapter starts after prompt cleanup"},
+		{name: "Should preserve first content from adapters without status", noStatus: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			proc := newElicitationTestProcess(t)
+			proc.bindSessionRoute("sess-boundary")
+			old, err := proc.beginPromptState(
+				t.Context(),
+				"origin",
+				"original-run",
+				1,
+				trace.SpanContext{},
+				defaultPromptBufSize,
+				func() {},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				proc.endPrompt(old)
+				<-old.forwardDone
+			}()
+			calls := 0
+			var resumed <-chan AgentEvent
+			proc.asyncElicitationResolved = func(ctx context.Context, p *AgentProcess, answer string) error {
+				calls++
+				if answer != "continue" {
+					t.Fatalf("unexpected recovery answer %q", answer)
+				}
+				events, finish, err := p.BeginExternalTurn(ctx, "resumed", "resumed-run", 1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(finish)
+				resumed = events
+				return nil
+			}
+			if !proc.WatchAsyncResume("origin", "continue") {
+				t.Fatal("live probe did not register its handoff")
+			}
+			send := func(params []byte) {
+				t.Helper()
+				if err := proc.handleSessionUpdate(params); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sendText := func(text string) {
+				t.Helper()
+				send(
+					[]byte(
+						`{"sessionId":"sess-boundary","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"` + text + `"}}}`,
+					),
+				)
+			}
+			progress := func() {
+				if !tc.noStatus {
+					send(codexThreadIdleUpdate(t, "active"))
+				}
+				sendText("first")
+				sendText("second")
+			}
+			if tc.steer {
+				progress()
+			}
+			if !tc.noStatus {
+				send(codexThreadIdleUpdate(t, "idle"))
+			}
+			if tc.beforeDetach {
+				progress()
+			}
+			if calls != 0 {
+				t.Fatal("attached before the original turn ended")
+			}
+			proc.endPrompt(old)
+			if !tc.beforeDetach && tc.beforeSettle {
+				progress()
+			}
+			proc.SettleAsyncResume("stale-turn")
+			if calls != 0 {
+				t.Fatal("attached while the original hosted run was still present")
+			}
+			proc.SettleAsyncResume("origin")
+			if !tc.beforeSettle && !tc.steer {
+				progress()
+			}
+			proc.SettleAsyncResume("origin")
+			if tc.steer {
+				if calls != 0 || proc.currentPrompt() != nil {
+					t.Fatal("live steer created another run")
+				}
+				resumed = old.events
+			} else if calls != 1 || proc.currentPrompt() == nil || proc.currentPrompt().runID != "resumed-run" {
+				t.Fatalf("expected one live external run, got %d attachments", calls)
+			}
+			wantTurn := "resumed"
+			if tc.steer {
+				wantTurn = "origin"
+			}
+			timer := time.NewTimer(3 * time.Second)
+			defer timer.Stop()
+			for _, want := range []string{"first", "second"} {
+				for {
+					select {
+					case ev, ok := <-resumed:
+						if !ok {
+							t.Fatal("stream closed before both messages")
+						}
+						if ev.Type != EventTypeAgentMessage {
+							continue
+						}
+						if ev.TurnID != wantTurn || ev.Text != want {
+							t.Fatalf("got %q on %q, want %q on %q", ev.Text, ev.TurnID, want, wantTurn)
+						}
+					case <-timer.C:
+						t.Fatal("resume dropped a message")
+					}
+					break
+				}
+			}
+			if proc.idleUpdatesDropped.Load() != 0 {
+				t.Fatal("dropped an update at the boundary")
+			}
+		})
+	}
+}

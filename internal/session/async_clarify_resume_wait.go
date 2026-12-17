@@ -35,6 +35,7 @@ func waitForAsyncResumeSlot(
 	sess *Session,
 	onWait func(),
 	starter externalTurnStarter,
+	answerText string,
 ) error {
 	if sess == nil {
 		return errors.New("session: session is required")
@@ -44,7 +45,7 @@ func waitForAsyncResumeSlot(
 	}
 
 	_, done, setupCount, setupDone := sess.asyncSlotSnapshot()
-	if asyncLiveTurnID(starter) != "" {
+	if watchAsyncResume(starter, answerText) {
 		return errAsyncResumeLiveTurn
 	}
 	if onWait != nil {

@@ -22,8 +22,11 @@ func (p *AgentProcess) endPrompt(active *activePromptState) {
 	}
 
 	active.sendMu.Lock()
-	defer active.sendMu.Unlock()
 	active.closeAdmissionLocked()
+	active.sendMu.Unlock()
+	if detached {
+		p.deliverAsyncResume(active.turnID)
+	}
 }
 
 // closeAdmissionLocked marks the sink closed and closes the ingest admission
