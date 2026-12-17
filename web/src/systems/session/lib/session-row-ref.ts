@@ -43,12 +43,13 @@ export function distinctSessionTargets(rows: readonly SessionPayload[]): Session
   const targets = new Map<string, SessionPayload>();
   for (const row of rows) {
     const key = sessionOwnerKeyFor(row);
-    if (!targets.has(key)) targets.set(key, withoutOccurrence(row));
+    if (!targets.has(key)) targets.set(key, withoutSessionOccurrence(row));
   }
   return [...targets.values()];
 }
 
-function withoutOccurrence<T extends SessionRow>(session: T): T {
+/** Lifecycle actions address the session tree by computer and session, independent of its section. */
+export function withoutSessionOccurrence<T extends SessionRow>(session: T): T {
   if (session[section] === undefined) return session;
   const owner = { ...session };
   delete owner[section];

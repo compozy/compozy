@@ -644,22 +644,26 @@ describe("SessionsBoard card actions", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("Should offer the same verbs behind the card's `…` without opening the session", async () => {
-    const user = userEvent.setup();
-    const actions = lifecycleActions();
-    const working = card("dots");
-    const onOpen = renderBoard(
-      board({ working: { sessions: [working], count: 1 } }),
-      vi.fn(),
-      actions
-    );
+  it.each([null, "column:all:ll-decide"])(
+    "Should archive the session from the card menu without opening it (section %s)",
+    async section => {
+      const user = userEvent.setup();
+      const actions = lifecycleActions();
+      const working = card("dots");
+      const displayed = section ? withSessionOccurrence(working, section) : working;
+      const onOpen = renderBoard(
+        board({ working: { sessions: [displayed], count: 1 } }),
+        vi.fn(),
+        actions
+      );
 
-    const trigger = screen.getByRole("button", { name: "More actions for Session dots" });
-    await user.click(trigger);
-    await user.click(await screen.findByTestId("session-row-archive-dots"));
-    expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(working);
-    expect(onOpen).not.toHaveBeenCalled();
-  });
+      const trigger = screen.getByRole("button", { name: "More actions for Session dots" });
+      await user.click(trigger);
+      await user.click(await screen.findByTestId("session-row-archive-dots"));
+      expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(working);
+      expect(onOpen).not.toHaveBeenCalled();
+    }
+  );
 
   // Invariant: a card lists no parent, so its menu reads an archived subagent session's parent.
   // Under an archived parent it offers no Unarchive (the daemon refuses it); under an active or

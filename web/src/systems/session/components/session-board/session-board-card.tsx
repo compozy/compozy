@@ -28,6 +28,7 @@ import {
   sessionComputerOf,
   sessionRowKeyFor,
   withSessionComputer,
+  withoutSessionOccurrence,
 } from "../../lib/session-row-ref";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
@@ -259,7 +260,7 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
   // A card offers a list row's tree minus manual order: columns order the board.
   const menu = {
     actions,
-    session,
+    session: withoutSessionOccurrence(session),
     readFolders: true,
     onOpen: () => props.onOpen(session),
   };
