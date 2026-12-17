@@ -31,7 +31,6 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	operator := operatorRouteGroups{router: api}
 	signIn.RequireSignedIn(core.SignInAnonymous, func() {
 		registerSignedOutOperatorRoutes(operator, handlers)
-		api.GET("/image-proxy", sameOriginFetchGuard, handlers.ImageProxy)
 	})
 	signIn.RequireSignedIn(core.SignInLocal, func() {
 		registerAppSDKRoutes(api, handlers)
@@ -39,6 +38,10 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		core.RegisterMigrationNoticeRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		registerOperatorRoutes(operator, handlers)
 		registerResourceRoutes(api, handlers)
+		// Same-origin byte route for transcript block images, gated like the raw file routes:
+		// the local desktop gate is off by default so <img> loads work, while an enforced
+		// sign-in gate rejects with 401 and the UI falls back to the direct URL.
+		api.GET("/image-proxy", sameOriginFetchGuard, handlers.ImageProxy)
 	})
 	signIn.RequireSignedIn(core.SignInAccount, func() {
 		core.RegisterComputerRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
