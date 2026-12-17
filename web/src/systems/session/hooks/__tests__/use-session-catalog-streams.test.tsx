@@ -1028,6 +1028,63 @@ describe("useSessionCatalogStreams", () => {
     });
   });
 
+  // Invariant: a label rename in another window reaches this window's rows. The label_catalog
+  // wake names a profile but no workspace, so it re-reads that profile's label-bearing reads in
+  // every workspace. Plain facets carry no label data and keep their single read per wake.
+  it("Should re-read workspace-keyed label rows, not plain facets, on a label_catalog wake", async () => {
+    const queryClient = createQueryClient();
+    const reads = new Map<string, number>();
+    const observe = (name: string, queryKey: readonly unknown[]) =>
+      new QueryObserver(queryClient, {
+        queryKey,
+        initialData: { name },
+        staleTime: Infinity,
+        queryFn: async () => {
+          reads.set(name, (reads.get(name) ?? 0) + 1);
+          return { name };
+        },
+      }).subscribe(() => {});
+    const unsubscribe = [
+      observe(
+        "rows",
+        sessionCatalogOptions({ workspace_id: WORKSPACE_ID, profile: "work", include_labels: true })
+          .queryKey
+      ),
+      observe(
+        "other-profile-rows",
+        sessionCatalogOptions({ workspace_id: WORKSPACE_ID, profile: "home", include_labels: true })
+          .queryKey
+      ),
+      observe(
+        "facets",
+        sessionFacetsOptions({ workspace_id: WORKSPACE_ID, profile: "work", include_labels: true })
+          .queryKey
+      ),
+    ];
+    let source: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+      { wrapper: wrapper(queryClient) }
+    );
+
+    act(() =>
+      source.emit("session_catalog_changed", {
+        kind: "label_catalog",
+        profile_id: "work",
+        profile_name: "work",
+        workspace_id: "",
+        session_id: "",
+      })
+    );
+
+    await waitFor(() => expect(reads.get("rows")).toBe(1));
+    expect(reads.get("other-profile-rows")).toBeUndefined();
+    expect(reads.get("facets")).toBeUndefined();
+    unmount();
+    for (const stop of unsubscribe) stop();
+  });
+
   it("Should replace an in-flight label catalog read when a newer label_catalog revision wakes and settle on the newest revision", async () => {
     const queryClient = createQueryClient();
     const sources: FakeCatalogEventSource[] = [];
