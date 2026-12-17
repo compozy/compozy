@@ -110,24 +110,8 @@ function hasLabelCatalogRoute(computer: LabelCatalogComputer): boolean {
 export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogComputer[]) {
   const queryClient = useQueryClient();
   const reachable = useRef<Map<string, LabelCatalogComputer> | null>(null);
-  const update = useCallback(
-    (computer: LabelCatalogComputer, before = reachable.current) => {
-      const known = reachable.current;
-      if (!known) return;
-      const { id } = computer;
-      if (!hasLabelCatalogRoute(computer)) {
-        known.delete(id);
-        return;
-      }
-      const last = before?.get(id);
-      known.set(id, computer);
-      if (!before) return;
-      if (
-        last &&
-        last.version === computer.version &&
-        last.last_connected_at === computer.last_connected_at
-      )
-        return;
+  const resumeCatalogs = useCallback(
+    (id: string) => {
       const queryKey = sessionKeys.forComputer(id).labelCatalogs();
       for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
         const resume = (error: unknown) => {
@@ -149,13 +133,36 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
     [queryClient]
   );
 
+  const update = useCallback(
+    (computer: LabelCatalogComputer, before = reachable.current) => {
+      const known = reachable.current;
+      if (!known) return;
+      const { id } = computer;
+      if (!hasLabelCatalogRoute(computer)) {
+        known.delete(id);
+        return;
+      }
+      const last = before?.get(id);
+      known.set(id, computer);
+      if (!before) return;
+      if (
+        last &&
+        last.version === computer.version &&
+        last.last_connected_at === computer.last_connected_at
+      )
+        return;
+      resumeCatalogs(id);
+    },
+    [resumeCatalogs]
+  );
+
   useEffect(() => {
     const before = reachable.current;
     reachable.current = new Map();
     for (const computer of computers) update(computer, before);
   }, [computers, update]);
 
-  return useCallback(
+  const onComputerChanged = useCallback(
     (change: ComputerChangePayload) => {
       const { computer, computer_id: id, removed } = change;
       if (removed && id) reachable.current?.delete(id);
@@ -164,6 +171,13 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
     },
     [update]
   );
+  const onReset = useCallback(() => {
+    // A replay gap has no computer ID. Probe paused catalogs once, even if the list read fails.
+    if (!reachable.current) return;
+    for (const id of reachable.current.keys()) resumeCatalogs(id);
+  }, [resumeCatalogs]);
+
+  return { onComputerChanged, onReset };
 }
 
 export function useSessionLabelCatalog({

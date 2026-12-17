@@ -156,64 +156,81 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
     }
   );
 
-  it("Should resume a paused archive on a computer change even if the registry refresh fails", async () => {
-    const client = new QueryClient();
-    const peer = DEFAULT_COMPUTERS_LIST.computers[0]!;
-    client.setQueryData(computerRegistryKeys.list(), DEFAULT_COMPUTERS_LIST);
-    const streams: EventTarget[] = [];
-    vi.stubGlobal(
-      "EventSource",
-      class extends EventTarget {
-        constructor() {
-          super();
-          streams.push(this);
+  it.each(["computer.changed", "stream_reset"])(
+    "Should resume a paused archive on %s even if the registry refresh fails",
+    async event => {
+      const client = new QueryClient();
+      const peer = DEFAULT_COMPUTERS_LIST.computers[0]!;
+      client.setQueryData(computerRegistryKeys.list(), DEFAULT_COMPUTERS_LIST);
+      const streams: EventTarget[] = [];
+      vi.stubGlobal(
+        "EventSource",
+        class extends EventTarget {
+          constructor() {
+            super();
+            streams.push(this);
+          }
+          close = vi.fn();
         }
-        close = vi.fn();
-      }
-    );
-    let archiveReads = 0;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
-      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
-      if (url.pathname === "/api/computers") return jsonResp({ error: "Unavailable" }, 503);
-      if (!url.searchParams.has("archived")) return jsonResp(CATALOG);
-      archiveReads += 1;
-      if (archiveReads === 1) return jsonResp({ code: "route_not_found" }, 404);
-      return jsonResp({ ...CATALOG, labels: [{ ...URGENT, archived: true }] });
-    });
-    const { result } = renderHook(
-      () => {
-        const registry = useComputers();
-        const onChange = useSessionLabelCatalogRecovery(registry.enabledComputers);
-        useComputersStream(registry.canRead, onChange);
-        const catalog = useSessionLabelCatalog({ computerId: peer.id, includeArchived: true });
-        return { registry, catalog };
-      },
-      { wrapper: makeWrapper(client) }
-    );
-    await waitFor(() => expect(result.current.catalog.unsupported).toBe(true));
-    const changed = (version: string) => {
-      act(() => {
-        streams[0]!.dispatchEvent(
-          new MessageEvent("computer.changed", {
-            data: JSON.stringify({
-              data: { computer_id: peer.id, computer: { ...peer, version } },
-            }),
-          })
+      );
+      let activeReads = 0;
+      let archiveReads = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          "http://localhost"
         );
+        if (url.pathname === "/api/computers") return jsonResp({ error: "Unavailable" }, 503);
+        if (!url.searchParams.has("archived")) {
+          activeReads += 1;
+          return jsonResp(CATALOG);
+        }
+        archiveReads += 1;
+        if (archiveReads === 1) return jsonResp({ code: "route_not_found" }, 404);
+        return jsonResp({ ...CATALOG, labels: [{ ...URGENT, archived: true }] });
       });
-    };
-    expect(streams).toHaveLength(1);
-    changed(peer.version);
-    await waitFor(() => expect(result.current.registry.isRefetchError).toBe(true));
-    expect(archiveReads).toBe(1);
-    changed("0.9.0");
-    await waitFor(() => {
-      expect(result.current.registry.isRefetchError).toBe(true);
-      expect(result.current.catalog.archivedLabels).toHaveLength(1);
-    });
-    expect(result.current.registry.enabledComputers[0]?.version).toBe(peer.version);
-    expect(archiveReads).toBe(2);
-  });
+      const { result } = renderHook(
+        () => {
+          const registry = useComputers();
+          const recovery = useSessionLabelCatalogRecovery(registry.enabledComputers);
+          useComputersStream(registry.canRead, recovery);
+          const catalog = useSessionLabelCatalog({ computerId: peer.id, includeArchived: true });
+          return { registry, catalog };
+        },
+        { wrapper: makeWrapper(client) }
+      );
+      await waitFor(() => expect(result.current.catalog.unsupported).toBe(true));
+      const changed = (version: string) => {
+        act(() => {
+          streams[0]!.dispatchEvent(
+            new MessageEvent("computer.changed", {
+              data: JSON.stringify({
+                data: { computer_id: peer.id, computer: { ...peer, version } },
+              }),
+            })
+          );
+        });
+      };
+      expect(streams).toHaveLength(1);
+      changed(peer.version);
+      await waitFor(() => expect(result.current.registry.isRefetchError).toBe(true));
+      expect(archiveReads).toBe(1);
+      if (event === "computer.changed") {
+        changed("0.9.0");
+      } else {
+        act(() => {
+          streams[0]!.dispatchEvent(new Event("stream_reset"));
+        });
+      }
+      await waitFor(() => {
+        expect(result.current.registry.isRefetchError).toBe(true);
+        expect(result.current.catalog.archivedLabels).toHaveLength(1);
+      });
+      expect(result.current.registry.enabledComputers[0]?.version).toBe(peer.version);
+      expect(archiveReads).toBe(2);
+      expect(activeReads).toBe(1);
+    }
+  );
 
   it.each(["active", "archived"])(
     "Should recover a late %s 404 once when an SSH route returns with a warning",

@@ -109,7 +109,10 @@ export function findComputerById(
 /** A change can wake dependent reads even if the registry refresh fails. */
 export function useComputersStream(
   enabled: boolean,
-  onChange?: ComputersStreamHandlers["onComputerChanged"]
+  {
+    onComputerChanged,
+    onReset,
+  }: Pick<ComputersStreamHandlers, "onComputerChanged" | "onReset"> = {}
 ) {
   const queryClient = useContext(QueryClientContext);
   useEffect(() => {
@@ -117,11 +120,12 @@ export function useComputersStream(
     return openComputersStream({
       onComputerChanged: change => {
         void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
-        onChange?.(change);
+        onComputerChanged?.(change);
       },
       onReset: () => {
         void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
+        onReset?.();
       },
     });
-  }, [queryClient, enabled, onChange]);
+  }, [queryClient, enabled, onComputerChanged, onReset]);
 }

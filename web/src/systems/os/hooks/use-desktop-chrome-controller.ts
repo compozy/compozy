@@ -19,8 +19,8 @@ export function useDesktopChromeController() {
   const hosted = isHostedBrowserMode();
   const { signedIn } = useAccountRemoteEviction(!hosted);
   const { enabledComputers, canRead } = useComputers({ enabled: !hosted && signedIn });
-  const onComputerChanged = useSessionLabelCatalogRecovery(enabledComputers);
-  useComputersStream(canRead, onComputerChanged);
+  const labelRecovery = useSessionLabelCatalogRecovery(enabledComputers);
+  useComputersStream(canRead, labelRecovery);
   const activeWorkspace = useActiveWorkspace();
   const chrome = useDesktopChrome(
     activeWorkspace.desktopWorkspaceId,
