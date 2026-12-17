@@ -334,23 +334,36 @@ export function openComputersStream(
     return () => undefined;
   }
   const source = new EventSource(options.url ?? "/api/computers/stream");
+  let hasCursor = false;
+  let interrupted = false;
+  const onOpen = () => {
+    // Without Last-Event-ID the server sends neither replay nor a reset after a gap.
+    if (interrupted && !hasCursor) handlers.onReset?.();
+    interrupted = false;
+  };
   const onChanged = (event: MessageEvent<string>) => {
+    hasCursor = Boolean(event.lastEventId);
     handlers.onComputerChanged?.(unwrapComputerEventData(event.data));
   };
   const onSetup = (event: MessageEvent<string>) => {
+    hasCursor = Boolean(event.lastEventId);
     handlers.onComputerSetup?.(unwrapComputerEventData(event.data));
   };
-  const onReset = () => {
+  const onReset = (event: MessageEvent<string>) => {
+    hasCursor = Boolean(event.lastEventId);
     handlers.onReset?.();
   };
   const onError = () => {
+    interrupted = true;
     handlers.onError?.();
   };
+  source.addEventListener("open", onOpen);
   source.addEventListener("computer.changed", onChanged);
   source.addEventListener("computer.setup", onSetup);
   source.addEventListener("stream_reset", onReset);
   source.addEventListener("error", onError);
   return () => {
+    source.removeEventListener("open", onOpen);
     source.removeEventListener("computer.changed", onChanged);
     source.removeEventListener("computer.setup", onSetup);
     source.removeEventListener("stream_reset", onReset);

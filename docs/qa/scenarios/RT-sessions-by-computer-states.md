@@ -68,6 +68,8 @@ Keep the previous computer list until the next successful registry read.
 Repeat with a stream reset instead of the upgrade event. Check that only paused remote catalogs retry.
 Send an offline event and omit the reconnect event. Keep the registry unavailable during the reset.
 Confirm that the open archive recovers once. Local catalogs and disabled queries must receive no requests.
+Disconnect the Computers stream before its first event. Reconnect without an event ID.
+Confirm that the paused archive retries once. With an event ID, wait for replay or a reset.
 Keep a label picker open during an SSH reconnect with a service warning and an active route.
 Delay the old catalog response until the connection returns. Confirm a late 404 causes one retry.
 Repeat with an archived read in Label Settings on a connected peer. Confirm successful reads do not repeat.

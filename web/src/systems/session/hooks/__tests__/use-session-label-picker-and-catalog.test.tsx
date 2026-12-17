@@ -156,7 +156,7 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
     }
   );
 
-  it.each(["computer.changed", "stream_reset", "stream_reset after disconnect"])(
+  it.each(["computer.changed", "stream_reset", "reset after disconnect", "cursorless reconnect"])(
     "Should resume a paused archive on %s even if the registry refresh fails",
     async event => {
       const client = new QueryClient();
@@ -213,6 +213,7 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
         act(() => {
           streams[0]!.dispatchEvent(
             new MessageEvent("computer.changed", {
+              lastEventId: "1",
               data: JSON.stringify({
                 data: { computer_id: peer.id, computer },
               }),
@@ -221,19 +222,36 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
         });
       };
       expect(streams).toHaveLength(1);
-      changed(
-        event === "stream_reset after disconnect"
-          ? { ...peer, status: "offline", route_in_use: null }
-          : peer
-      );
-      await waitFor(() => expect(result.current.registry.isRefetchError).toBe(true));
+      const stream = streams[0]!;
+      const reconnect = () => {
+        stream.dispatchEvent(new Event("error"));
+        stream.dispatchEvent(new Event("open"));
+      };
+      act(() => {
+        stream.dispatchEvent(new Event("open"));
+      });
+      expect(result.current.registry.isRefetchError).toBe(false);
+      expect(client.isFetching({ queryKey: computerRegistryKeys.list() })).toBe(0);
       expect(archiveReads).toBe(1);
-      if (event === "computer.changed") {
-        changed({ ...peer, version: "0.9.0" });
+      if (event === "cursorless reconnect") {
+        act(reconnect);
       } else {
-        act(() => {
-          streams[0]!.dispatchEvent(new Event("stream_reset"));
-        });
+        changed(
+          event === "reset after disconnect"
+            ? { ...peer, status: "offline", route_in_use: null }
+            : peer
+        );
+        await waitFor(() => expect(result.current.registry.isRefetchError).toBe(true));
+        act(reconnect);
+        expect(client.isFetching({ queryKey: computerRegistryKeys.list() })).toBe(0);
+        expect(archiveReads).toBe(1);
+        if (event === "computer.changed") {
+          changed({ ...peer, version: "0.9.0" });
+        } else {
+          act(() => {
+            stream.dispatchEvent(new MessageEvent("stream_reset", { lastEventId: "2" }));
+          });
+        }
       }
       await waitFor(() => {
         expect(result.current.registry.isRefetchError).toBe(true);
