@@ -347,9 +347,15 @@ func TestPrepareProviderForStartExposesAuthMetadataAndIsolatedHome(t *testing.T)
 	t.Run("Should hand the session MCP HTTP bridge choice to the ACP start", func(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{providerSecrets: fakeProviderSecretResolver{}}
-		resolved := compozyconfig.ResolvedAgent{Provider: "copilot", Harness: compozyconfig.ProviderHarnessACP,
-			AuthMode: compozyconfig.ProviderAuthModeNativeCLI, EnvPolicy: compozyconfig.ProviderEnvPolicyFiltered,
-			HomePolicy: compozyconfig.ProviderHomePolicyOperator, SessionMCP: true, SessionMCPOverHTTP: true}
+		resolved := compozyconfig.ResolvedAgent{
+			Provider:            "copilot",
+			Harness:             compozyconfig.ProviderHarnessACP,
+			AuthMode:            compozyconfig.ProviderAuthModeNativeCLI,
+			EnvPolicy:           compozyconfig.ProviderEnvPolicyFiltered,
+			HomePolicy:          compozyconfig.ProviderHomePolicyOperator,
+			SessionMCP:          true,
+			SessionMCPTransport: compozyconfig.MCPServerTransportHTTP,
+		}
 		opts, err := manager.prepareProviderForStart(t.Context(), &Session{}, resolved, acp.StartOpts{})
 		if err != nil {
 			t.Fatal(err)

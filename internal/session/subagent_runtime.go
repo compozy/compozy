@@ -198,9 +198,22 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		}
 		query.BeforeSequence = page[0].Sequence
 	}
-	events = slices.DeleteFunc(events, func(event store.SessionEvent) bool { return event.TurnID != turn })
-	// Canonical assembly preserves chunk boundaries and complete assistant messages.
-	// The UI projection merges a turn's assistant segments and has no turn metadata.
+	// Only reply boundaries can split a result. Background updates can occur between any two chunks.
+	events = slices.DeleteFunc(events, func(event store.SessionEvent) bool {
+		if event.TurnID != turn {
+			return true
+		}
+		switch event.Type {
+		case acp.EventTypeAgentMessage,
+			acp.EventTypeToolCall,
+			acp.EventTypeToolResult,
+			acp.EventTypeDone,
+			acp.EventTypeError:
+			return false
+		default:
+			return true
+		}
+	})
 	var result subagentTurnResult
 	completed, err := subagentTurnCompleted(events)
 	result.Completed = completed
@@ -218,7 +231,7 @@ func (r managerSubagentRuntime) Result(ctx context.Context, id string) (subagent
 		}
 		break
 	}
-	messages, err := transcript.Assemble(events)
+	messages, err := transcript.AssembleContext(ctx, events)
 	if err != nil {
 		return subagentTurnResult{}, err
 	}

@@ -1984,6 +1984,29 @@ func TestAwaitSessionReasoningOption(t *testing.T) {
 func TestConfigureRuntime(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report a timed out advertised model as a timeout", func(t *testing.T) {
+		t.Parallel()
+		for _, cause := range []error{context.DeadlineExceeded, &acpsdk.RequestError{Code: -32603, Message: "context deadline exceeded"}} {
+			err := newNegotiationError(
+				NegotiationCodeModelUnavailable,
+				"model",
+				"opus",
+				"model",
+				[]string{"opus"},
+				cause,
+			)
+			failure, ok := FailureFromError(
+				WrapFailure(store.FailureProtocol, "model negotiation failed", err),
+				store.FailureProtocol,
+			)
+			if !ok || failure.Kind != store.FailureTimeout || !errors.Is(err, context.DeadlineExceeded) ||
+				!strings.Contains(failure.Summary, `timed out setting model "opus"`) ||
+				strings.Contains(err.Error(), "unavailable") || IsConfigurationRejection(err) {
+				t.Fatalf("unexpected model timeout: %#v, %v", failure, err)
+			}
+		}
+	})
+
 	t.Run("Should wake configuration waiters only when the mode changes", func(t *testing.T) {
 		t.Parallel()
 

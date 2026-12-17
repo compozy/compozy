@@ -340,7 +340,7 @@ func (s *Service) commitLogin(
 		s.linkedEmail = profile.Email
 	}
 	if previousSource == SourceSession && previousID != "" && previousID != id {
-		if err := s.credentials.remove(refreshEntry, previousID); err != nil {
+		if err := s.credentials.removeSession(previousID); err != nil {
 			s.logger.Warn("previous account credential could not be removed", "code", cloudclient.FailureCode(err))
 		}
 	}
@@ -354,7 +354,7 @@ func (s *Service) restoreRefresh(id, oldRefresh string) error {
 	if oldRefresh != "" {
 		return s.credentials.write(refreshEntry, id, oldRefresh)
 	}
-	return s.credentials.remove(refreshEntry, id)
+	return s.credentials.removeSession(id)
 }
 
 func (s *Service) loginCurrent(a *loginAttempt) bool {

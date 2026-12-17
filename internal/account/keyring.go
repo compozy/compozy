@@ -25,6 +25,7 @@ const (
 	keyringService   = "compozy.account"
 	deviceKeyEntry   = "device-key"
 	refreshEntry     = "refresh"
+	rotationEntry    = "refresh-rotation"
 	legacyTokenEntry = "account-token"
 )
 
@@ -97,6 +98,33 @@ func (c *credentials) deviceKey(id string, create bool) (*ecdsa.PrivateKey, erro
 		return nil, err
 	}
 	return key, nil
+}
+
+// Persist the operation before the request. A lost response must not start a new rotation.
+func (c *credentials) refreshRotation(id, refresh string) (string, error) {
+	digest := sha256.Sum256([]byte(refresh))
+	prefix := base64.RawURLEncoding.EncodeToString(digest[:]) + "."
+	stored, err := c.read(rotationEntry, id)
+	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return "", errKeyring
+	}
+	if operation, ok := strings.CutPrefix(stored, prefix); ok {
+		data, err := base64.RawURLEncoding.Strict().DecodeString(operation)
+		if err != nil || len(data) != 32 {
+			return "", errKeyring
+		}
+		return operation, nil
+	}
+	var random [32]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", errKeyring
+	}
+	operation := base64.RawURLEncoding.EncodeToString(random[:])
+	return operation, c.write(rotationEntry, id, prefix+operation)
+}
+
+func (c *credentials) removeSession(id string) error {
+	return errors.Join(c.remove(refreshEntry, id), c.remove(rotationEntry, id))
 }
 
 func (c *credentials) read(kind, id string) (string, error) {

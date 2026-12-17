@@ -41,7 +41,9 @@ Sign-in pages show a recovery page when the request prefers HTML. The page carri
 
 Send enrollment and refresh credentials in the `Authorization` header and use the `DPoP` header for the proof. An access token lasts 15 minutes. For access-token calls, the proof includes the token hash in `ath`. Keep the device code, enrollment token, and session credentials private.
 
-If the refresh response is lost, retry with the same refresh credential and a new proof from the same device key. For two minutes, the cloud returns the same replacement refresh credential while it is still current and the account security epoch is unchanged. Reusing a replaced credential after that window, a further rotation, or an epoch change revokes the session.
+For each refresh, store a new `rotation_id` before sending the request. Encode 32 random bytes as unpadded base64url. Send this value in the JSON body.
+
+If the response is lost, retry with the same ID and credential. Use a new proof from the same device key. Even after sleep, the cloud returns the same replacement if it remains current and the account security epoch has not changed. Requests without an ID have a two-minute retry window. A different operation with the old credential revokes the session.
 
 Google and GitHub sign-ins link when their verified email addresses match. If the account has lost its active admins, choose **Recover admin access** on the Google activation page and authenticate again. Open the activation link in a private window if Google reuses an earlier sign-in.
 

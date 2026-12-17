@@ -280,6 +280,43 @@ func TestAccountSignIn(t *testing.T) {
 func TestAccountRefresh(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should retain a pending refresh across sleep and replace its ID after rotation", func(t *testing.T) {
+		t.Parallel()
+		var rotations []string
+		cloud := &accountCloudStub{
+			rotate: func(input remoteproto.DeviceRefreshRequest) (remoteproto.DeviceSessionTokens, error) {
+				rotations = append(rotations, input.RotationID)
+				if len(rotations) == 1 {
+					return remoteproto.DeviceSessionTokens{}, context.DeadlineExceeded
+				}
+				return remoteproto.DeviceSessionTokens{RefreshToken: "after", AccessToken: "access"}, nil
+			},
+		}
+		s, _, clock := newAccountTest(t, cloud, signedInInstallation())
+		if _, err := s.refresh(
+			s.generation,
+			true,
+		); !errors.Is(err, context.DeadlineExceeded) ||
+			s.Status().State != SignedIn {
+			t.Fatalf("lost refresh response: %v, state %v", err, s.Status().State)
+		}
+		for range 2 {
+			clock.Advance(18 * time.Hour)
+			if _, err := s.refresh(s.generation, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(rotations) != 3 || rotations[0] == "" || rotations[0] != rotations[1] || rotations[1] == rotations[2] {
+			t.Fatal("a retry must keep its operation ID until the next rotation")
+		}
+		if err := s.credentials.removeSession(testAccountID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.credentials.read(rotationEntry, testAccountID); !errors.Is(err, keyring.ErrNotFound) {
+			t.Fatalf("pending rotation survived sign-out: %v", err)
+		}
+	})
+
 	t.Run("Should keep a cold signed-in state and respect transient retry deadlines (UT-116)", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -724,6 +761,7 @@ type accountCloudStub struct {
 	profile     func() (remoteproto.AccountSummary, error)
 	patchEmail  func(cloudclient.Credentials, remoteproto.AccountEmailPatch) (remoteproto.AccountSummary, error)
 	logout      func() error
+	rotate      func(remoteproto.DeviceRefreshRequest) (remoteproto.DeviceSessionTokens, error)
 	refresh     func() (remoteproto.DeviceSessionTokens, error)
 }
 
@@ -765,7 +803,12 @@ func (s *accountCloudStub) PatchAccountEmail(
 	return s.patchEmail(creds, patch)
 }
 
-func (s *accountCloudStub) Refresh(context.Context, string, crypto.Signer) (remoteproto.DeviceSessionTokens, error) {
+func (s *accountCloudStub) Refresh(
+	_ context.Context, _ string, _ crypto.Signer, input remoteproto.DeviceRefreshRequest,
+) (remoteproto.DeviceSessionTokens, error) {
+	if s.rotate != nil {
+		return s.rotate(input)
+	}
 	if s.refresh == nil {
 		return remoteproto.DeviceSessionTokens{}, errors.New("test stub: cloud refresh unavailable")
 	}

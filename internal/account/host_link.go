@@ -135,7 +135,7 @@ func (s *Service) rejectDeviceLocked(reason string) error {
 		if err := s.useHostLinkLocked(s.ctx); err != nil {
 			return err
 		}
-		return s.credentials.remove(refreshEntry, id)
+		return s.credentials.removeSession(id)
 	}
 	return s.signedOutLocked(s.ctx, ReauthRequired, reason)
 }

@@ -1353,7 +1353,7 @@ func testDiscardLogger() *slog.Logger {
 // Invariant: package preparation precedes ACP deadlines and concurrent installs never overlap.
 // Owner: local launcher; canonical suite: launcher_tool_host_test.go.
 func TestLocalLauncherNPXPreparation(t *testing.T) {
-	t.Parallel()
+	// The probe deadline test must own the global install slot at startup.
 	t.Run("Should prepare concurrent starts before the bounded handshake", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS == "windows" {
@@ -1390,6 +1390,54 @@ func TestLocalLauncherNPXPreparation(t *testing.T) {
 		}
 		wg.Wait()
 	})
+	t.Run(
+		"Should finish a bridge install after its probe expires and keep the next start serialized",
+		func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("Unix executable fixture")
+			}
+			root := t.TempDir()
+			runner := filepath.Join(root, "npx")
+			script := `#!/bin/sh
+case "$*" in
+*'--call exit 0'*)
+  if mkdir install; then
+    while [ ! -f resume ]; do sleep 0.02; done
+    touch ready
+  else
+    test -f ready || exit 42
+  fi;;
+*) touch launched;;
+esac
+`
+			if err := os.WriteFile(runner, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			launcher := newLocalLauncher(testDiscardLogger(), time.Second, 0)
+			spec := LaunchSpec{
+				ResolvedExecutable: runner, Args: []string{"-y", "@agentclientprotocol/claude-agent-acp@latest"},
+				Cwd: root, Env: os.Environ(),
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			_, err := launcher.Launch(ctx, spec)
+			if err := os.WriteFile(filepath.Join(root, "resume"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Launch() = %v, want original probe deadline", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, "install")); err != nil {
+				t.Fatalf("installer did not start: %v", err)
+			}
+			if err := launcher.prepareNPX(t.Context(), spec); err != nil {
+				t.Fatalf("retry overlapped the first install or found a partial install: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, "launched")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expired probe launched the adapter: %v", err)
+			}
+		},
+	)
 	t.Run("Should stop interrupted preparation and allow retry", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS == "windows" {

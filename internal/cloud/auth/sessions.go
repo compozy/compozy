@@ -26,6 +26,7 @@ const (
 
 type DeviceProof struct {
 	Token, Proof, Method, Path string
+	RotationID                 string
 }
 
 func RequestDeviceProof(r *http.Request) DeviceProof {
@@ -157,12 +158,19 @@ func encodeRefresh(sealed []byte) string {
 	return refreshPrefix + base64.RawURLEncoding.EncodeToString(sealed)
 }
 
-func (s *Service) refreshSuccessor(d store.AuthDeviceSession, predecessorHash []byte) (string, error) {
+func (s *Service) refreshSuccessor(
+	d store.AuthDeviceSession,
+	predecessorHash []byte,
+	rotationID string,
+) (string, error) {
 	claims, err := marshalRefreshSession(d)
 	if err != nil {
 		return "", err
 	}
 	info := fmt.Sprintf("%s:%d:%s", refreshAAD, d.SecurityEpoch, claims)
+	if rotationID != "" {
+		info += ":rotation:" + rotationID
+	}
 	nonce, err := hkdf.Key(sha256.New, s.refreshNonceKey, predecessorHash, info, s.refreshSeal.NonceSize())
 	if err != nil {
 		return "", fmt.Errorf("derive refresh successor nonce: %w", err)
@@ -197,6 +205,9 @@ func validCredential(token, prefix string) bool {
 
 func (s *Service) Refresh(ctx context.Context, proof DeviceProof) (remoteproto.DeviceSessionTokens, error) {
 	var tokens remoteproto.DeviceSessionTokens
+	if proof.RotationID != "" && !ValidSecret(proof.RotationID) {
+		return tokens, ErrInvalidRequest
+	}
 	err := s.withRefresh(
 		ctx,
 		proof,
@@ -210,7 +221,7 @@ func (s *Service) Refresh(ctx context.Context, proof DeviceProof) (remoteproto.D
 				tokens.RefreshToken = retry
 				return nil
 			}
-			tokens.RefreshToken, err = s.refreshSuccessor(d, d.RefreshHash)
+			tokens.RefreshToken, err = s.refreshSuccessor(d, d.RefreshHash, proof.RotationID)
 			if err != nil {
 				return err
 			}
@@ -270,7 +281,7 @@ func (s *Service) withRefresh(ctx context.Context, proof DeviceProof, write sess
 		now := s.now()
 		var retry string
 		if presented := hashSecret(proof.Token); !equalHash(d.RefreshHash, presented) {
-			retry, err = s.retryRefresh(d, presented, now)
+			retry, err = s.retryRefresh(d, presented, proof.RotationID, now)
 			if err != nil {
 				return err
 			}
@@ -290,12 +301,25 @@ func (s *Service) withRefresh(ctx context.Context, proof DeviceProof, write sess
 	return err
 }
 
-func (s *Service) retryRefresh(d store.AuthDeviceSession, presented []byte, now time.Time) (string, error) {
+func (s *Service) retryRefresh(
+	d store.AuthDeviceSession,
+	presented []byte,
+	rotationID string,
+	now time.Time,
+) (string, error) {
+	// The same operation can recover only its current successor, even after a long sleep.
+	if rotationID != "" && !d.RotatedAt.IsZero() {
+		successor, err := s.refreshSuccessor(d, presented, rotationID)
+		if err != nil || equalHash(d.RefreshHash, hashSecret(successor)) {
+			return successor, err
+		}
+	}
+	// An older replica may have rotated without an operation ID.
 	if d.RotatedAt.IsZero() || !now.Before(d.RotatedAt.Add(refreshRetryGrace)) {
 		return "", nil
 	}
 	// Only the immediate predecessor can reproduce the stored successor hash in the current epoch.
-	successor, err := s.refreshSuccessor(d, presented)
+	successor, err := s.refreshSuccessor(d, presented, "")
 	if err != nil || !equalHash(d.RefreshHash, hashSecret(successor)) {
 		return "", err
 	}

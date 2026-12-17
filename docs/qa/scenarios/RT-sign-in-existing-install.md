@@ -24,3 +24,11 @@ Use IT-094, IT-095, IT-097, IT-101, and IT-102 for the related automated evidenc
 Use synthetic accounts only. At 320 × 480 in Settings → Account, scroll Pending approvals to the top. Read the requesting device, destination computer and grouped fingerprint before the Deny and Approve buttons. Both buttons must fit below the identity without horizontal scrolling. Check that a device without permission shows the trust instructions and disabled decisions. While delivery is pending, read the confirmation status without a second decision prompt.
 
 Tab through Devices, New sign-ins and Account tokens. Check that long names wrap, that admin controls stay with their device and that the token name remains legible next to its usage details. At 320px with default text size, check that `COMPOZY_ACCOUNT_TOKEN` fits on one line in the empty and populated sections. Increase text size and check that wrapping keeps the whole name and the local-only restriction readable. Use placeholder metadata and never create or reveal a token. Verify the Email preference switch remains available. Repeat in a wide pane. Check the sign-in recovery message and offline and payment warnings in a short window.
+
+## Refresh during sleep
+
+1. Use the test cloud and an enrolled computer. Interrupt the response after the cloud commits a refresh.
+2. Advance the test clock by 18 hours. Request account access again.
+3. Check that the computer stays signed in. Verify that the cloud recorded one rotation.
+4. Repeat with a different operation ID for the old credential. Expect session revocation and a reason in the daemon log.
+5. Check that the log contains no credentials or operation IDs.

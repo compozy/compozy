@@ -27,6 +27,33 @@ import (
 func TestCloudDeviceSessions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should recover only the same interrupted rotation after sleep", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		key, jwk := newDeviceKey(t)
+		token := newEnrollment(t, f, auth.GitHub, providerProfile{email: "wake@example.test", verified: true}, false)
+		first := f.enroll(t, token, key, enrollInput(jwk))
+		op := remoteproto.DeviceRefreshRequest{RotationID: auth.Secret()}
+		refresh := func() remoteproto.DeviceSessionTokens {
+			t.Helper()
+			reply := f.deviceRequest(t, http.MethodPost, refreshPath, first.RefreshToken, key, op)
+			reply.expect(t, http.StatusOK, "refresh_token")
+			return authJSON[remoteproto.DeviceSessionTokens](t, reply)
+		}
+		lost := refresh()
+		f.clock.Advance(18 * time.Hour)
+		retry := refresh()
+		if retry.RefreshToken != lost.RefreshToken || retry.AccessToken == lost.AccessToken {
+			t.Fatal("lost rotation did not return the same successor with fresh access")
+		}
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'device_session_refreshed'", 1)
+		f.deviceRequest(t, http.MethodPost, refreshPath, first.RefreshToken, key,
+			remoteproto.DeviceRefreshRequest{RotationID: auth.Secret()}).
+			expect(t, http.StatusUnauthorized, `"reason":"session_invalid"`)
+		f.deviceRequest(t, http.MethodPost, refreshPath, retry.RefreshToken, key, op).
+			expect(t, http.StatusUnauthorized, `"reason":"session_invalid"`)
+	})
+
 	t.Run("Should enroll with proof of possession and rotate and revoke only the bound session", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixture(t)
