@@ -363,9 +363,14 @@ export function SessionsBoardLabelColumns({
                 model.setDraggingCard(null);
                 model.setHoverColumnKey(null);
               }}
-              planMoveForCard={model.planFor}
+              planMoveForCard={(card, target) => model.planFor(card, target, column)}
               onMoveCard={(card, target) =>
-                void model.executeTransition(card, model.planFor(card, target), target, column)
+                void model.executeTransition(
+                  card,
+                  model.planFor(card, target, column),
+                  target,
+                  column
+                )
               }
               onDeniedSourcesChange={model.reportPaneDeniedSources}
               selectionKey={`label-column:${bandComputerId ?? "all"}:${column.key}`}

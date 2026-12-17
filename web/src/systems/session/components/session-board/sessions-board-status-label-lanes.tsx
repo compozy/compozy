@@ -10,6 +10,12 @@ import type { DataScope } from "@/systems/workspace";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import {
+  statusLaneDropClassName,
+  statusLaneDropTarget,
+  useBoardStatusLaneLabelMoves,
+  type BoardStatusLaneLabelMoves,
+} from "../../hooks/use-board-status-lane-label-moves";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
 import { useSessionsBoardStatusLabelLanes } from "../../hooks/use-sessions-board-status-label-lanes";
 import { useSessionsBoardStatusLane } from "../../hooks/use-together-board-columns";
@@ -50,6 +56,10 @@ import {
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
 import { SessionsBoardLanesSkeleton } from "./sessions-board-skeleton";
 import { SessionsBoardStatusLabelLaneNotices } from "./sessions-board-status-label-lane-notices";
+import {
+  StatusLaneDropHint,
+  StatusLaneMoveProvider,
+} from "./sessions-board-status-label-lane-moves";
 
 const EMPTY_FILTERS: SessionListFilters = {};
 
@@ -187,7 +197,7 @@ function SessionsBoardStatusLabelLaneRow({
   actions,
   sourceNames,
   boardPartial,
-  multiple,
+  moves,
 }: {
   lane: BoardStatusLabelLane;
   laneIndex: number;
@@ -209,8 +219,7 @@ function SessionsBoardStatusLabelLaneRow({
   actions?: SessionLifecycleActionHandlers;
   sourceNames: ReadonlyMap<string, string>;
   boardPartial: boolean;
-  /** A Multiple group shows a root in each lane of its labels: each lane stamps its own card keys. */
-  multiple: boolean;
+  moves: BoardStatusLaneLabelMoves;
 }) {
   const sidebar = useSessionSidebarState();
   const writable = use(SessionWritableComputersContext);
@@ -232,7 +241,7 @@ function SessionsBoardStatusLabelLaneRow({
   });
 
   const unavailableSpecs = new Set<string>([...failedSpecs, ...deniedSpecs]);
-  const occurrenceKey = boardOccurrenceSectionKey(multiple, "lane", bandComputerId, lane.key);
+  const occurrenceKey = boardOccurrenceSectionKey(moves.enabled, "lane", bandComputerId, lane.key);
   const activeColumns = (columns ?? []).map(col =>
     occurrenceKey === null
       ? col
@@ -256,11 +265,13 @@ function SessionsBoardStatusLabelLaneRow({
   });
   const deniedNames = [...deniedSpecs].map(sk => sourceNames.get(sk) ?? sk);
   const uncountedNames = [...unavailableSpecs].map(sk => sourceNames.get(sk) ?? sk);
+  const drop = statusLaneDropTarget(moves, lane.key);
 
   return (
     <section
+      {...drop.props}
       aria-label={lane.name}
-      className={SESSIONS_BOARD_LANE}
+      className={cn(SESSIONS_BOARD_LANE, statusLaneDropClassName(drop.hoverPlan))}
       data-collapsed={collapsed ? "true" : undefined}
       data-label-lane-key={lane.key}
       data-testid={testId}
@@ -301,6 +312,7 @@ function SessionsBoardStatusLabelLaneRow({
         </header>
       </div>
 
+      <StatusLaneDropHint hoverPlan={drop.hoverPlan} testId={testId} />
       {!collapsed ? (
         <>
           <StatusLabelLaneAlerts
@@ -311,22 +323,24 @@ function SessionsBoardStatusLabelLaneRow({
           />
           <SessionListComputerContext value={mergedComputerMap}>
             <SessionCatalogMetadataProvider sessions={allLaneSessions}>
-              <SessionsBoardColumnsRow
-                actions={actions}
-                collapsedColumns={collapsedColumns}
-                columns={activeColumns}
-                currentSessionId={currentSessionId}
-                layout="lane"
-                onColumnCollapsedChange={onColumnCollapsedChange}
-                onOpen={onOpen}
-                regionPrefix={lane.name}
-                selectionRow={{
-                  key: `label-lane:${bandComputerId ?? "all"}:${lane.key}`,
-                  rank: laneIndex,
-                }}
-                testIdPrefix={testId}
-                workspaceNameOf={workspaceNameOf}
-              />
+              <StatusLaneMoveProvider laneKey={lane.key} moves={moves}>
+                <SessionsBoardColumnsRow
+                  actions={actions}
+                  collapsedColumns={collapsedColumns}
+                  columns={activeColumns}
+                  currentSessionId={currentSessionId}
+                  layout="lane"
+                  onColumnCollapsedChange={onColumnCollapsedChange}
+                  onOpen={onOpen}
+                  regionPrefix={lane.name}
+                  selectionRow={{
+                    key: `label-lane:${bandComputerId ?? "all"}:${lane.key}`,
+                    rank: laneIndex,
+                  }}
+                  testIdPrefix={testId}
+                  workspaceNameOf={workspaceNameOf}
+                />
+              </StatusLaneMoveProvider>
             </SessionCatalogMetadataProvider>
           </SessionListComputerContext>
         </>
@@ -382,6 +396,16 @@ export function SessionsBoardStatusLabelLanes({
     computerBySessionId: parentComputerMap,
     offline,
   });
+  const moves = useBoardStatusLaneLabelMoves({
+    groupRef: model.groupRef,
+    facet: model.facet,
+    lanes: model.lanes,
+    labelSources: model.laneLabelSources,
+    computerId,
+    bandComputerId,
+    writableComputers,
+    offline: offline || model.offline,
+  });
 
   if (!model.groupRef) return null;
 
@@ -413,7 +437,6 @@ export function SessionsBoardStatusLabelLanes({
 
   const { notices } = model;
   const sourceNames = sourceDisplayNameMap(labelSources);
-  const multiple = model.facet?.mode === "multiple";
 
   return (
     <div
@@ -458,7 +481,7 @@ export function SessionsBoardStatusLabelLanes({
             laneIndex={rankOffset + index}
             laneSources={model.laneSources}
             lens={lens}
-            multiple={multiple}
+            moves={moves}
             onColumnCollapsedChange={onColumnCollapsedChange}
             onOpen={onOpen}
             onToggleFold={onToggleFold}

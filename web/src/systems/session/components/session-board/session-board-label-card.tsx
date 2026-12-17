@@ -24,6 +24,10 @@ import type {
   SessionBoardLabelColumnIdentity,
 } from "../../lib/session-board-label-columns";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import {
+  collectBoardLabelMoveOptions,
+  type BoardLabelMoveOption,
+} from "../../lib/session-board-label-move-plan";
 import { boardCardPart } from "../../lib/session-board-occurrence";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { sessionComputerOf } from "../../lib/session-row-ref";
@@ -53,25 +57,6 @@ export interface SessionBoardLabelCardProps {
   actions?: SessionLifecycleActionHandlers;
 }
 
-type BoardLabelMoveOption = {
-  column: SessionBoardLabelColumnIdentity;
-  plan: BoardLabelDropPlan;
-};
-
-function collectBoardLabelMoveOptions(
-  columns: readonly SessionBoardLabelColumnIdentity[],
-  planMoveToColumn: (column: SessionBoardLabelColumnIdentity) => BoardLabelDropPlan
-): BoardLabelMoveOption[] {
-  const moveOptions: BoardLabelMoveOption[] = [];
-  for (const column of columns) {
-    const plan = planMoveToColumn(column);
-    if (plan.kind !== "noop" && plan.kind !== "refuse") {
-      moveOptions.push({ column, plan });
-    }
-  }
-  return moveOptions;
-}
-
 function formatMoveOptionLabel(option: BoardLabelMoveOption) {
   const { plan, column } = option;
   return plan.kind === "clear" || plan.kind === "set" || plan.kind === "remote_create"
@@ -87,21 +72,24 @@ function resolveCardMetaStatusColumn(root: SessionBoardPayload) {
   return statusCol;
 }
 
-function BoardLabelCardMoveMenu({
+export function BoardLabelCardMoveMenu({
   root,
   pending,
   moveOptions,
   onMoveToColumn,
+  targetNoun = "column",
 }: {
   root: SessionBoardPayload;
   pending: boolean;
   moveOptions: readonly BoardLabelMoveOption[];
   onMoveToColumn: (column: SessionBoardLabelColumnIdentity) => void;
+  /** Kanban Status swimlanes move cards between lanes, not columns. */
+  targetNoun?: "column" | "lane";
 }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Move ${getSessionDisplayTitle(root)} to column`}
+        aria-label={`Move ${getSessionDisplayTitle(root)} to ${targetNoun}`}
         data-testid={`board-label-card-move-${root.id}`}
         render={
           <Button

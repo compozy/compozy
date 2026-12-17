@@ -8,7 +8,15 @@
 //            or goes offline (preventing resurrection on reconnect while keeping partial-create retry).
 // Owning layer: hook + component consumer (systems/session/hooks & components/session-board)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,11 +32,13 @@ import { primaryWorkspaceFixture } from "@/systems/workspace/mocks/fixtures";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../use-session-label-sources";
+import { useBoardStatusLaneLabelMoves } from "../use-board-status-lane-label-moves";
 import { useSessionsBoardLabelColumns } from "../use-sessions-board-label-columns";
 import { SessionsBoard } from "../../components/session-board/sessions-board";
 import { SessionsBoardLabelColumns } from "../../components/session-board/sessions-board-label-columns";
 import { sessionKeys } from "../../lib/query-keys";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import type { BoardStatusLabelLane } from "../../lib/session-board-status-label-lanes";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
 import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
 import { primarySessionFixture } from "../../mocks/fixtures";
@@ -1992,5 +2002,271 @@ describe("useSessionsBoardLabelColumns & SessionsBoard profile ownership (UT-007
       await confirmPromise;
     });
     expect(patchCalls).toHaveLength(0);
+  });
+});
+
+describe("Kanban label moves for Multiple groups", () => {
+  const multiLabel = (id: string, name: string, groupId: string, position: number) => ({
+    id,
+    name,
+    name_key: name.toLowerCase(),
+    color: "#3B82F6",
+    group_id: groupId,
+    position,
+    archived: false,
+  });
+  const LOCAL_MULTI: SessionLabelSourceCatalog = {
+    computerId: LOCAL_COMPUTER_ID,
+    computerName: "This computer",
+    profileId: "default",
+    profileName: "default",
+    revision: "c8",
+    status: "ok",
+    canManage: true,
+    archivedLabels: [],
+    archivedLabelsStatus: "verified",
+    archivedLabelsRevision: "c8",
+    groups: [
+      { id: "lg-needs", name: "Needs me", name_key: "needs me", mode: "multiple", position: 0 },
+      { id: "lg-flags", name: "Flags", name_key: "flags", mode: "multiple", position: 1 },
+    ],
+    labels: [
+      multiLabel("ll-approve", "Approve", "lg-needs", 0),
+      multiLabel("ll-decide", "Decide", "lg-needs", 1),
+      multiLabel("ll-feedback", "Feedback", "lg-needs", 2),
+      multiLabel("ll-test", "Test", "lg-needs", 3),
+      multiLabel("ll-reference", "Reference", "lg-flags", 0),
+      multiLabel("ll-focus", "Focus", "lg-flags", 1),
+    ],
+  };
+  const NEEDS_REF = {
+    computerId: LOCAL_COMPUTER_ID,
+    profileId: "default",
+    id: "lg-needs",
+    fallbackGroupName: "Needs me",
+    fallbackGroupNameKey: "needs me",
+    fallbackGroupMode: "multiple" as const,
+  };
+  const [approve, decide, , , reference] = LOCAL_MULTI.labels;
+  const multiRoot = {
+    ...primarySessionFixture,
+    id: "sess-multi",
+    name: "Multi value session",
+    computerId: LOCAL_COMPUTER_ID,
+    profile_name: "default",
+    label_root_id: "sess-multi",
+    label_revision: "r1",
+    session_labels: [approve!, decide!, reference!],
+  };
+
+  function stubLabelPatches() {
+    const calls: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method !== "GET") {
+          calls.push({ url, method, body: JSON.parse(String(init?.body ?? "{}")) });
+        }
+        if (method === "PATCH" && url.includes("/labels")) {
+          return jsonResponse({
+            root_id: "sess-multi",
+            revision: "r2",
+            catalog_revision: "c8",
+            label_ids: [],
+          });
+        }
+        if (method === "GET" && url.includes("/api/profiles")) return jsonResponse([]);
+        return jsonResponse({});
+      })
+    );
+    return calls;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("Should drag one occurrence between label columns and remove only the source value", async () => {
+    const buckets = [
+      { label_id: "ll-approve", total: 1 },
+      { label_id: "ll-decide", total: 1 },
+      { label_id: "ll-feedback", total: 0 },
+      { label_id: "ll-test", total: 0 },
+      { label_id: null, total: 0 },
+    ];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionsQuery;
+      const inBucket = req.label_bucket === "ll-approve" || req.label_bucket === "ll-decide";
+      return makePage(inBucket ? [multiRoot] : [], {
+        label_catalog_revision: "c8",
+        label_buckets: buckets,
+        page: {
+          has_more: false,
+          limit: req.label_bucket || req.unlabeled ? 50 : 1,
+          total: inBucket ? 1 : 0,
+          working: 0,
+          needs_you: 0,
+        },
+      });
+    });
+    const calls = stubLabelPatches();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const dragTransfer = () => ({ effectAllowed: "move", setData: vi.fn() });
+
+    render(
+      <QueryClientProvider client={client}>
+        <SessionsBoardLabelColumns
+          scope={{ kind: "all" }}
+          lens={{ profile: "default" }}
+          computerId={LOCAL_COMPUTER_ID}
+          labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: NEEDS_REF }}
+          labelSources={makeLabelSources([LOCAL_MULTI])}
+          onLabelViewChange={vi.fn()}
+          onToggleFold={vi.fn()}
+          workspaceNameOf={() => "storefront"}
+          onOpen={vi.fn()}
+          offline={false}
+          canOperate
+        />
+      </QueryClientProvider>
+    );
+
+    const dragFrom = async (bucketId: string) => {
+      const column = await screen.findByTestId(`board-label-column-${bucketId}`);
+      const cardEl = await within(column).findByTestId("session-board-card-sess-multi");
+      fireEvent.dragStart(cardEl.closest('[draggable="true"]')!, { dataTransfer: dragTransfer() });
+    };
+
+    // The root shows once per assigned value.
+    await dragFrom("ll-approve");
+    await within(screen.getByTestId("board-label-column-ll-decide")).findByTestId(
+      "session-board-card-sess-multi"
+    );
+
+    // Approve -> Feedback: add Feedback and remove only Approve.
+    const feedback = screen.getByTestId("board-label-column-ll-feedback");
+    fireEvent.dragOver(feedback);
+    expect(screen.getByTestId("board-label-drop-hint-ll-feedback")).toHaveTextContent(
+      "Move from Approve to Feedback"
+    );
+    fireEvent.drop(feedback);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.url).toContain("/sessions/sess-multi/labels");
+    expect(calls[0]?.body).toEqual({
+      expected_revision: "r1",
+      catalog_revision: "c8",
+      add: ["ll-feedback"],
+      remove: ["ll-approve"],
+    });
+
+    // Decide -> No Needs me: remove only Decide, never clear the group.
+    await dragFrom("ll-decide");
+    const none = screen.getByTestId("board-label-column-none");
+    fireEvent.dragOver(none);
+    fireEvent.drop(none);
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]?.body).toEqual({
+      expected_revision: "r1",
+      catalog_revision: "c8",
+      remove: ["ll-decide"],
+    });
+
+    // Same target is a no-op.
+    await dragFrom("ll-approve");
+    const approveCol = screen.getByTestId("board-label-column-ll-approve");
+    fireEvent.dragOver(approveCol);
+    fireEvent.drop(approveCol);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls.every(call => call.method === "PATCH" && call.url.includes("/labels"))).toBe(true);
+  });
+
+  it("Should move a card between Status label swimlanes with drag and Move to lane", async () => {
+    const calls = stubLabelPatches();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const labelSources = makeLabelSources([LOCAL_MULTI]);
+    const needsFacet = labelSources.facets.find(f => f.group?.name_key === "needs me")!;
+    const sk = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const lane = (id: string | null, name: string): BoardStatusLabelLane => {
+      const key = id ? `${LOCAL_COMPUTER_ID}:default:${id}` : "none";
+      return {
+        key,
+        bucket: { key, isMissing: id === null, labelIdBySource: new Map([[sk, id]]) },
+        foldBucketId: id,
+        testIdSuffix: id ?? "none",
+        name,
+        color: null,
+        archived: false,
+        count: 1,
+        countBySource: new Map([[sk, 1]]),
+      };
+    };
+    const lanes = [
+      lane("ll-approve", "Approve"),
+      lane("ll-decide", "Decide"),
+      lane("ll-test", "Test"),
+      lane(null, "No Needs me"),
+    ];
+    const keyOf = (name: string) => lanes.find(l => l.name === name)!.key;
+
+    const { result, rerender } = renderHook(
+      ({ facet }) =>
+        useBoardStatusLaneLabelMoves({
+          groupRef: NEEDS_REF,
+          facet,
+          lanes,
+          labelSources,
+          computerId: LOCAL_COMPUTER_ID,
+          offline: false,
+        }),
+      { wrapper: wrap(client), initialProps: { facet: needsFacet } }
+    );
+    expect(result.current.enabled).toBe(true);
+
+    // Drag Approve -> Test: add Test and remove only Approve.
+    act(() => result.current.startDrag(multiRoot, keyOf("Approve")));
+    expect(result.current.dragPlanFor(keyOf("Test"))).toMatchObject({
+      kind: "set",
+      labelId: "ll-test",
+      removeLabelIds: ["ll-approve"],
+    });
+    expect(result.current.dragPlanFor(keyOf("Approve"))?.kind).toBe("noop");
+    await act(async () => {
+      await result.current.dropOn(keyOf("Test"));
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body).toEqual({
+      expected_revision: "r1",
+      catalog_revision: "c8",
+      add: ["ll-test"],
+      remove: ["ll-approve"],
+    });
+
+    // Move to lane Decide (already assigned): remove only Approve.
+    await act(async () => {
+      await result.current.move(multiRoot, keyOf("Decide"), keyOf("Approve"));
+    });
+    expect(calls[1]?.body).toEqual({
+      expected_revision: "r1",
+      catalog_revision: "c8",
+      remove: ["ll-approve"],
+    });
+
+    // Only label PATCHes ran: the runtime Status of the session never changes.
+    expect(calls.every(call => call.method === "PATCH" && call.url.includes("/labels"))).toBe(true);
+
+    // Single groups keep read-only swimlanes.
+    const singleFacet = makeLabelSources([LOCAL_DEFAULT_PRIO]).facets[0]!;
+    rerender({ facet: singleFacet });
+    expect(result.current.enabled).toBe(false);
+    expect(result.current.targets).toEqual([]);
   });
 });

@@ -374,6 +374,7 @@ export async function runRemoteCreateConfirmation(options: {
           expected_revision: reconciled.expectedRootRevision,
           catalog_revision: reconciled.expectedCatalogRevision,
           add: [reconciled.labelId],
+          ...(plan.removeLabelIds?.length ? { remove: plan.removeLabelIds } : {}),
         },
         plan.computerId
       );
@@ -404,6 +405,7 @@ export async function runRemoteCreateConfirmation(options: {
       name: plan.proposedName,
       color: plan.proposedColor,
       groupId: plan.groupId,
+      ...(plan.removeLabelIds ? { remove: plan.removeLabelIds } : {}),
       shouldContinue: canContinue,
     });
     if (result.aborted || !canContinue()) {
@@ -446,6 +448,8 @@ export async function runRemoteCreateConfirmation(options: {
 export function planBoardLabelDropForCard(options: {
   card: SessionPayload;
   column: SessionBoardLabelColumnIdentity;
+  sourceColumn?: SessionBoardLabelColumnIdentity;
+  allowRemoteCreate?: boolean;
   normalizedComputer: ComputerId;
   bandComputerId?: ComputerId;
   facet: SharedLabelFacet | undefined;
@@ -457,6 +461,8 @@ export function planBoardLabelDropForCard(options: {
   const {
     card,
     column,
+    sourceColumn,
+    allowRemoteCreate,
     normalizedComputer,
     bandComputerId,
     facet,
@@ -483,6 +489,8 @@ export function planBoardLabelDropForCard(options: {
     sourceCatalog: inScope ? cardCatalog : undefined,
     destinationGroupFacet: facet,
     targetColumn: column,
+    sourceColumn,
+    allowRemoteCreate,
     targetBandComputerId: bandComputerId,
     offline: offline || cardCatalog?.status === "offline",
     canOperate: canOperate && cardCatalog?.canManage !== false,

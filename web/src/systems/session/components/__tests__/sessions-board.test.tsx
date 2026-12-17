@@ -50,6 +50,7 @@ import {
   sessionLabelFoldKey,
 } from "../../lib/session-labels-view-state";
 import { buildBoardLabelColumns, planBoardLabelDrop } from "../../lib/session-board-label-columns";
+import { boardLabelMovePatch } from "../../lib/session-board-label-move-plan";
 import { SessionBoardLabelCard } from "../session-board/session-board-label-card";
 import { SessionsBoardLabelColumns } from "../session-board/sessions-board-label-columns";
 
@@ -1639,6 +1640,136 @@ describe("SessionsBoard label columns (UT-007)", () => {
         targetColumn: normalCol!,
       }).kind
     ).toBe("refuse");
+  });
+
+  it("Should move one Multiple-group value between label columns and keep siblings and other groups", () => {
+    const label = (id: string, name: string, groupId: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#3B82F6",
+      group_id: groupId,
+      position,
+      archived: false,
+    });
+    const multiCatalog: SessionLabelSourceCatalog = {
+      computerId: "local",
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c9",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-needs", name: "Needs me", name_key: "needs me", mode: "multiple", position: 0 },
+        { id: "lg-flags", name: "Flags", name_key: "flags", mode: "multiple", position: 1 },
+      ],
+      labels: [
+        label("ll-approve", "Approve", "lg-needs", 0),
+        label("ll-decide", "Decide", "lg-needs", 1),
+        label("ll-feedback", "Feedback", "lg-needs", 2),
+        label("ll-test", "Test", "lg-needs", 3),
+        label("ll-reference", "Reference", "lg-flags", 0),
+        label("ll-focus", "Focus", "lg-flags", 1),
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c9",
+    };
+    const [approve, decide, , , reference] = multiCatalog.labels;
+    const needsFacet = buildSharedLabelFacets([multiCatalog]).find(
+      f => f.group?.name_key === "needs me"
+    )!;
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-needs" };
+    const columns = buildBoardLabelColumns({ facet: needsFacet, groupRef });
+    const column = (name: string) => columns.find(col => col.label === name)!;
+    const root = {
+      ...card("root-multi"),
+      label_root_id: "root-multi",
+      label_revision: "r3",
+      session_labels: [approve!, decide!, reference!],
+    };
+    const plan = (target: string, source: string, session = root) =>
+      planBoardLabelDrop({
+        card: session,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: multiCatalog,
+        destinationGroupFacet: needsFacet,
+        targetColumn: column(target),
+        sourceColumn: column(source),
+      });
+
+    // Approve -> Feedback removes only Approve; Decide and the Flags value stay.
+    const toFeedback = plan("Feedback", "Approve");
+    expect(toFeedback).toMatchObject({
+      kind: "set",
+      labelId: "ll-feedback",
+      removeLabelIds: ["ll-approve"],
+      preview: "Move from Approve to Feedback",
+    });
+    expect(
+      boardLabelMovePatch(toFeedback as Extract<typeof toFeedback, { kind: "set" }>, "r3")
+    ).toEqual({
+      expected_revision: "r3",
+      catalog_revision: "c9",
+      add: ["ll-feedback"],
+      remove: ["ll-approve"],
+    });
+
+    // Approve -> Decide (already assigned) and Approve -> No Needs me remove only Approve.
+    const toDecide = plan("Decide", "Approve");
+    expect(toDecide).toMatchObject({ kind: "set", skipAdd: true, removeLabelIds: ["ll-approve"] });
+    expect(
+      boardLabelMovePatch(toDecide as Extract<typeof toDecide, { kind: "set" }>, "r3")
+    ).toEqual({ expected_revision: "r3", catalog_revision: "c9", remove: ["ll-approve"] });
+    const toNone = plan("No Needs me", "Approve");
+    expect(toNone).toMatchObject({ kind: "clear", removeLabelIds: ["ll-approve"] });
+    expect(boardLabelMovePatch(toNone as Extract<typeof toNone, { kind: "clear" }>, "r3")).toEqual({
+      expected_revision: "r3",
+      catalog_revision: "c9",
+      remove: ["ll-approve"],
+    });
+
+    // Same target is a no-op. A stale source occurrence is refused.
+    expect(plan("Approve", "Approve").kind).toBe("noop");
+    expect(plan("Feedback", "Test").kind).toBe("refuse");
+
+    // A root in No Needs me adds the target and removes nothing.
+    const unassigned = { ...root, session_labels: [reference!] };
+    expect(plan("No Needs me", "No Needs me", unassigned).kind).toBe("noop");
+    const fromNone = plan("Test", "No Needs me", unassigned);
+    expect(fromNone).toMatchObject({ kind: "set", labelId: "ll-test", removeLabelIds: [] });
+    expect(
+      boardLabelMovePatch(fromNone as Extract<typeof fromNone, { kind: "set" }>, "r3")
+    ).toEqual({ expected_revision: "r3", catalog_revision: "c9", add: ["ll-test"] });
+
+    // Single groups keep their replace and clear_group writes.
+    const prioFacet = buildSharedLabelFacets([localCatalog])[0]!;
+    const prioColumns = buildBoardLabelColumns({
+      facet: prioFacet,
+      groupRef: { computerId: "local", profileId: "default", id: "lg-prio" },
+    });
+    const singleRoot = { ...root, session_labels: [localCatalog.labels[0]!] };
+    const singlePlan = (target: string) =>
+      planBoardLabelDrop({
+        card: singleRoot,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: localCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: prioColumns.find(col => col.label === target)!,
+        sourceColumn: prioColumns.find(col => col.label === "Urgent")!,
+      });
+    const singleSet = singlePlan("High");
+    expect(singleSet).not.toHaveProperty("removeLabelIds");
+    expect(
+      boardLabelMovePatch(singleSet as Extract<typeof singleSet, { kind: "set" }>, "r1")
+    ).toEqual({ expected_revision: "r1", catalog_revision: "c3", add: ["ll-high"] });
+    const singleClear = singlePlan("No Priority");
+    expect(
+      boardLabelMovePatch(singleClear as Extract<typeof singleClear, { kind: "clear" }>, "r1")
+    ).toEqual({ expected_revision: "r1", catalog_revision: "c3", clear_group: "lg-prio" });
   });
 
   it("Should toggle linked child tree and execute Move to column with real keyboard events without root open or drag (UT-007)", async () => {

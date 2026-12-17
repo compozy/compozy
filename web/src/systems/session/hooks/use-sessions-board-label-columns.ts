@@ -359,6 +359,7 @@ export function useSessionsBoardLabelColumns({
       card,
       plan,
       targetColumn,
+      sourceColumn: sourceColumn ?? columns.find(col => col.key === sourceColumnKey),
       normalizedComputer,
       activeSources,
       isSourceAccessible: isCardSourceAccessible(card, sourceColumnKey),
@@ -411,10 +412,23 @@ export function useSessionsBoardLabelColumns({
     }
   };
 
-  const planFor = (card: SessionPayload, column: SessionBoardLabelColumnIdentity) =>
+  /**
+   * Plans a move of `card` to `column`. Multiple groups remove only the value of `sourceColumn`;
+   * a drag uses the column its card left when no source is given.
+   */
+  const planFor = (
+    card: SessionPayload,
+    column: SessionBoardLabelColumnIdentity,
+    sourceColumn?: SessionBoardLabelColumnIdentity
+  ) =>
     planBoardLabelDropForCard({
       card,
       column,
+      sourceColumn:
+        sourceColumn ??
+        (ui.draggingCard?.id === card.id && ui.draggingSourceColumnKey
+          ? columns.find(col => col.key === ui.draggingSourceColumnKey)
+          : undefined),
       normalizedComputer,
       bandComputerId,
       facet,

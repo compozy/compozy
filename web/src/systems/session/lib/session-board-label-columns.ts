@@ -12,7 +12,9 @@ import type {
   SessionLabelPayload,
   SessionLabelRef,
   SessionLabelSourceCatalog,
+  SessionLabelGroupPayload,
 } from "./session-labels-types";
+import { planMultipleGroupMove } from "./session-board-label-move-plan";
 import type { SessionPayload } from "../types";
 
 /**
@@ -47,6 +49,10 @@ export type BoardLabelDropPlan =
       labelName: string;
       catalogRevision: string;
       preview: string;
+      /** Multiple groups: source values the move removes. Siblings and other labels stay. */
+      removeLabelIds?: string[];
+      /** Multiple groups: the root already has `labelId`, so the move only removes the source. */
+      skipAdd?: boolean;
     }
   | {
       kind: "clear";
@@ -54,6 +60,8 @@ export type BoardLabelDropPlan =
       groupName: string;
       catalogRevision: string;
       preview: string;
+      /** Multiple groups: remove only these values instead of clearing the group. */
+      removeLabelIds?: string[];
     }
   | {
       kind: "remote_create";
@@ -66,6 +74,8 @@ export type BoardLabelDropPlan =
       proposedName: string;
       proposedColor: string;
       preview: string;
+      /** Multiple groups: source values the move removes after the label is created. */
+      removeLabelIds?: string[];
     };
 
 export interface PlanBoardLabelDropInput {
@@ -75,6 +85,13 @@ export interface PlanBoardLabelDropInput {
   sourceCatalog: SessionLabelSourceCatalog | undefined;
   destinationGroupFacet: SharedLabelFacet;
   targetColumn: SessionBoardLabelColumnIdentity;
+  /**
+   * Column or swimlane the card leaves. Multiple groups show a root once per value, so the move
+   * removes only this value. Single groups ignore it.
+   */
+  sourceColumn?: SessionBoardLabelColumnIdentity;
+  /** False refuses a missing target value instead of offering `Create and move`. */
+  allowRemoteCreate?: boolean;
   /** When inside a Separate computer band, drops from another computer band are refused. */
   targetBandComputerId?: ComputerId;
   offline?: boolean;
@@ -116,6 +133,7 @@ function resolveTargetNameKey(
 
 /**
  * Pure transition planner for both drag-and-drop and keyboard `Move to column` (`_uiux.md` §F, §H, UT-007).
+ * Single groups replace the value. Multiple groups remove only the source column value.
  * Never emits a request for children, offline sources, cross-band drops, archived columns, or same-column moves.
  */
 export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDropPlan {
@@ -129,6 +147,8 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
     targetBandComputerId,
     offline = false,
     canOperate = true,
+    sourceColumn,
+    allowRemoteCreate = true,
   } = input;
 
   if (!isSessionLabelOwner(card)) {
@@ -153,11 +173,35 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
 
   const sk = sourceCatalogKey(normalizedCardComputer, cardProfileId);
   const localGroupEntry = destinationGroupFacet.bySource.get(sk)?.group ?? null;
-  if (!localGroupEntry || localGroupEntry.mode !== "single") {
+  const multiple = destinationGroupFacet.mode === "multiple";
+  if (!localGroupEntry || localGroupEntry.mode !== (multiple ? "multiple" : "single")) {
     return {
       kind: "refuse",
-      reason: `${sourceCatalog.computerName} does not have a compatible Single group for ${destinationGroupFacet.group?.name ?? "this column"}.`,
+      reason: `${sourceCatalog.computerName} does not have a compatible ${multiple ? "Multiple" : "Single"} group for ${destinationGroupFacet.group?.name ?? "this column"}.`,
     };
+  }
+  if (multiple) {
+    const removal = planMultipleGroupMove({
+      card,
+      sk,
+      sourceCatalog,
+      groupId: localGroupEntry.id,
+      groupName: localGroupEntry.name,
+      targetColumn,
+      sourceColumn,
+    });
+    if (removal.kind !== "add") return removal;
+    return planTargetValue({
+      ...input,
+      sk,
+      normalizedCardComputer,
+      sourceCatalog,
+      localGroupEntry,
+      currentLabelId: null,
+      removeLabelIds: removal.removeLabelIds,
+      sourceName: removal.sourceName,
+      allowRemoteCreate,
+    });
   }
 
   const currentInGroup = (card.session_labels ?? []).find(
@@ -176,9 +220,61 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
     };
   }
 
+  return planTargetValue({
+    ...input,
+    sk,
+    normalizedCardComputer,
+    sourceCatalog,
+    localGroupEntry,
+    currentLabelId: currentInGroup?.id ?? null,
+    removeLabelIds: undefined,
+    allowRemoteCreate,
+  });
+}
+
+function movePreview(
+  groupName: string,
+  labelName: string,
+  removeLabelIds: readonly string[] | undefined,
+  sourceName: string | undefined
+): string {
+  if (removeLabelIds === undefined) return `Set ${groupName} to ${labelName}`;
+  if (removeLabelIds.length === 0) return `Add ${labelName}`;
+  return `Move from ${sourceName ?? "this value"} to ${labelName}`;
+}
+
+/**
+ * Plans the assignment of the target value. Single groups replace the current value. Multiple
+ * groups add the target and remove only `removeLabelIds` (an empty list adds without removal).
+ */
+function planTargetValue(
+  input: PlanBoardLabelDropInput & {
+    sk: string;
+    normalizedCardComputer: ComputerId;
+    sourceCatalog: SessionLabelSourceCatalog;
+    localGroupEntry: SessionLabelGroupPayload;
+    currentLabelId: string | null;
+    removeLabelIds: string[] | undefined;
+    sourceName?: string;
+    allowRemoteCreate: boolean;
+  }
+): BoardLabelDropPlan {
+  const {
+    cardProfileId,
+    destinationGroupFacet,
+    targetColumn,
+    sk,
+    normalizedCardComputer,
+    sourceCatalog,
+    localGroupEntry,
+    currentLabelId,
+    removeLabelIds,
+    sourceName,
+    allowRemoteCreate,
+  } = input;
   const resolvedLocalId = targetColumn.sourceLabelId.get(sk) ?? null;
   if (resolvedLocalId) {
-    if (currentInGroup?.id === resolvedLocalId) return { kind: "noop" };
+    if (currentLabelId === resolvedLocalId) return { kind: "noop" };
     const localLabel = sourceCatalog.labels.find(label => label.id === resolvedLocalId);
     if (!localLabel || localLabel.archived) {
       return {
@@ -192,12 +288,19 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
       labelId: localLabel.id,
       labelName: localLabel.name,
       catalogRevision: sourceCatalog.revision,
-      preview: `Set ${localGroupEntry.name} to ${localLabel.name}`,
+      preview: movePreview(localGroupEntry.name, localLabel.name, removeLabelIds, sourceName),
+      ...(removeLabelIds ? { removeLabelIds } : {}),
     };
   }
 
   // Destination label does not exist yet on this owner: offer explicit remote creation only when
-  // authorized, compatible Single group exists, and no conflicting active name or archived member exists.
+  // authorized, a compatible group exists, and no conflicting active name or archived member exists.
+  if (!allowRemoteCreate) {
+    return {
+      kind: "refuse",
+      reason: `"${targetColumn.label}" does not exist on ${sourceCatalog.computerName}.`,
+    };
+  }
   if (!sourceCatalog.canManage) {
     return {
       kind: "refuse",
@@ -247,11 +350,12 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
     proposedName: targetColumn.label,
     proposedColor: targetColumn.color ?? "#3B82F6",
     preview: `Create ${targetColumn.label} on ${sourceCatalog.computerName} and move`,
+    ...(removeLabelIds ? { removeLabelIds } : {}),
   };
 }
 
 /**
- * Builds the dynamic horizontal Kanban columns for one Single group (`_uiux.md` §F):
+ * Builds the dynamic horizontal Kanban columns for one label group (`_uiux.md` §F):
  * all active values (including empty columns as drop targets), then used archived values,
  * then the final `No {group}` destination.
  */
