@@ -245,7 +245,7 @@ func (m *Manager) submitPromptInReservedSlot(
 		delivery.cancel()
 		return nil, err
 	}
-	m.recordBatchedPromptInputs(ctx, session, dispatchInput.batched)
+	m.recordBatchedPromptInputs(ctx, session, req.queueEntryID, dispatchInput.batched)
 	m.consumeReservedPromptContext(session, req, replayBlock)
 
 	// The pump keeps the lifecycle's cancellation and carries the turn span and write account for the work it persists.

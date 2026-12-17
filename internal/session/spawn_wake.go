@@ -186,18 +186,8 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 	// An early stop is a supervision alarm, not a lifecycle notification: it reaches
 	// the parent even when the parent opted out of completion wakes.
 	endedEarly := EndedEarlyAttention(info, badge)
-	if endedEarly {
-		if err := m.checkEarlyStopQueue(ctx, info.ID); err != nil {
-			m.releaseSpawnWakeEvent(event.WakeEventID)
-			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "early_stop_queue", err)
-			return
-		}
-		if m.spawnWakeCovered(creatorSessionID, info, badge) {
-			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "session_monitor_covers", nil)
-			return
-		}
-		event.EndedEarly = true
-		event.FinalAnswer = sanitizeSpawnWakeAnswer(m.endedEarlyAnswer(ctx, info))
+	if endedEarly && !m.prepareEarlyStopAlarm(ctx, creatorSessionID, info, &event) {
+		return
 	}
 	if !lineage.NotifyCreator && !endedEarly && !event.Automatic {
 		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "wake_creator_disabled", nil)
@@ -326,12 +316,35 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 }
 
 func (m *Manager) checkEarlyStopQueue(ctx context.Context, id string) error {
-	queue, err := m.InputQueueSummary(ctx, id)
+	if m.inputQueueStore == nil {
+		return nil
+	}
+	queue, err := m.inputQueueStore.SessionInputQueueSummary(ctx, id)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
 	}
-	if queue.PendingInputs > 0 {
-		return fmt.Errorf("%w: child has pending input", errSpawnWakeStale)
+	if queue.PendingActive == 0 {
+		return nil
+	}
+	pending := fmt.Errorf("%w: child has pending input", errSpawnWakeStale)
+	child, live := m.Get(id)
+	if !live || queue.PendingActive != queue.PendingLeased {
+		return pending
+	}
+	child.mu.RLock()
+	consumed := child.consumedQueueIDs
+	child.mu.RUnlock()
+	if len(consumed) == 0 {
+		return pending
+	}
+	entries, err := m.inputQueueStore.ListPendingSessionInputs(ctx, id)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
+	}
+	for i := range entries {
+		if entries[i].Status != store.SessionInputQueueStatusDispatching || !slices.Contains(consumed, entries[i].ID) {
+			return pending
+		}
 	}
 	return nil
 }

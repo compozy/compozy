@@ -36,6 +36,59 @@ const (
 	endedEarlyLookupProviderDisabled  = "provider_disabled"
 )
 
+type pendingEarlyStop struct {
+	child, creator string
+}
+
+func (m *Manager) prepareEarlyStopAlarm(
+	ctx context.Context, creator string, info *Info, event *SpawnWakeEvent,
+) bool {
+	if err := m.checkEarlyStopQueue(ctx, info.ID); err != nil {
+		m.releaseSpawnWakeEvent(event.WakeEventID)
+		if errors.Is(err, errSpawnWakeLookup) {
+			m.earlyStopPending.Store(event.WakeEventID, pendingEarlyStop{child: info.ID, creator: creator})
+		}
+		m.logSpawnWakeSuppressed(ctx, creator, *event, "early_stop_queue", err)
+		return false
+	}
+	if m.spawnWakeCovered(creator, info, event.Badge) {
+		m.logSpawnWakeSuppressed(ctx, creator, *event, "session_monitor_covers", nil)
+		return false
+	}
+	event.EndedEarly = true
+	event.FinalAnswer = sanitizeSpawnWakeAnswer(m.endedEarlyAnswer(ctx, info))
+	return true
+}
+
+// retryEarlyStopWakes revalidates the original occurrence on the supervision
+// cadence. A newer turn or a confirmed input invalidates the old alarm.
+func (m *Manager) retryEarlyStopWakes(ctx context.Context) {
+	m.earlyStopPending.Range(func(key, value any) bool {
+		eventID, ok := key.(string)
+		item, valid := value.(pendingEarlyStop)
+		if !ok || !valid || ctx.Err() != nil {
+			return ctx.Err() == nil
+		}
+		info, err := m.StoredStatus(ctx, item.child)
+		if err != nil && !errors.Is(err, ErrSessionNotFound) {
+			return true
+		}
+		if err == nil {
+			err = m.validateSpawnWake(ctx, item.creator, &acp.PromptSyntheticMeta{
+				Kind: SpawnWakeKindEndedEarly, ChildSessionID: item.child,
+				WakeEventID: eventID, Reason: string(SpawnWakeReasonNeedsAttention),
+			})
+		}
+		if errors.Is(err, errSpawnWakeLookup) || !m.earlyStopPending.CompareAndDelete(key, item) {
+			return true
+		}
+		if err == nil && spawnWakeEventID(info, SpawnWakeReasonNeedsAttention) == eventID {
+			m.dispatchSpawnWake(ctx, info, BadgeNeedsAttention)
+		}
+		return true
+	})
+}
+
 // recordTurnEndedEarly marks a settled child turn that stopped on its own without
 // delivering. The mark is part of the durable attention projection, so the badge
 // survives idle runtime release and daemon restarts until the next prompt clears it.
@@ -94,6 +147,19 @@ func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID str
 	}
 }
 
+// Retry transient reads before the durable mark exists. Confirmed pending
+// input suppresses the mark immediately.
+func (m *Manager) earlyStopQueueClear(ctx context.Context, id string) bool {
+	for range endedEarlyRetryAttempts {
+		err := m.checkEarlyStopQueue(ctx, id)
+		if !errors.Is(err, errSpawnWakeLookup) || ctx.Err() != nil {
+			return err == nil
+		}
+	}
+	m.logger.WarnContext(ctx, "session: could not check pending inputs before settlement", "session_id", id)
+	return false
+}
+
 // turnEndedEarly applies the early-stop trigger: a child or orchestrated session ended
 // a turn with end_turn, holds no open work signal or pending interaction, has no linked
 // pull request, and its creator has no answer, reply watch, or completion monitor.
@@ -109,7 +175,7 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
 		return false
 	}
-	if m.checkEarlyStopQueue(ctx, info.ID) != nil {
+	if !m.earlyStopQueueClear(ctx, info.ID) {
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID

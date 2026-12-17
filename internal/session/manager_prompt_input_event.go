@@ -56,6 +56,7 @@ type promptRequest struct {
 	// Accepted steering retries retain the complete normalized event, including its timestamp and correlation.
 	inputIdempotent bool
 	inputEvent      *acp.AgentEvent
+	queueEntryID    string
 	// batch carries the queued entries dispatched in the same turn after this request's own input.
 	batch []queuedInput
 	// batchDropped reports a batched entry that left the batch before the turn started and went back

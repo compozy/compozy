@@ -353,6 +353,7 @@ func (m *Manager) validateChildWakeCreator(ctx context.Context, parentID, creato
 }
 
 func (m *Manager) retryChildSettleWakes(ctx context.Context) {
+	m.retryEarlyStopWakes(ctx)
 	m.childWakePending.Range(func(key, _ any) bool {
 		id, ok := key.(string)
 		if !ok {

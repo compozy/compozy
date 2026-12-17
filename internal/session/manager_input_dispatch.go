@@ -283,6 +283,7 @@ func (m *Manager) newQueuedInputPromptRequest(
 		humanIngress:     entry.humanIngress,
 		appIngress:       entry.appIngress,
 		attachments:      cloneAttachmentMeta(entry.attachments),
+		queueEntryID:     entry.id,
 		batch:            entry.batch,
 	}
 	origin, err := decodePromptOrigin(entry.origin)

@@ -155,6 +155,7 @@ type sessionResumeRun struct {
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
 	childWakePending              sync.Map
+	earlyStopPending              sync.Map // Wake event ID to child and creator IDs.
 	checkInToolsDisabled          bool
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
 	automaticProviderProbeTimeout time.Duration

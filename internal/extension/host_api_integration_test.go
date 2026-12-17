@@ -681,6 +681,25 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 		assertHostPromptState(t, env, queued, session.PromptAdmissionQueued, "", receipt.QueueEntryID)
 		missing := promptHostAPIParams(target.ID, env.workspaceID, "missing")
 		assertHostPromptState(t, env, missing, session.PromptAdmissionUnknown, "", "")
+		end := env.handler.trackPromptAdmission(missing.SessionID, missing.IdempotencyKey)
+		value, err := env.call(
+			t,
+			promptTestExtension,
+			"sessions/prompt/status",
+			extensioncontract.SessionPromptStatusParams{
+				SessionID: target.ID, WorkspaceID: env.workspaceID, IdempotencyKey: missing.IdempotencyKey,
+			},
+		)
+		end()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var unresolved extensioncontract.SessionPromptStatusResult
+		decodeResult(t, value, &unresolved)
+		if unresolved.State != session.PromptAdmissionUnknown || unresolved.ReceiptMissing {
+			t.Fatalf("in-flight admission reported as missing: %+v", unresolved)
+		}
+		assertHostPromptState(t, env, missing, session.PromptAdmissionUnknown, "", "")
 		completeHeldHostPrompt(held)
 
 		next := testutil.Receive(t, "queued turn", 5*time.Second, started)
@@ -961,7 +980,9 @@ func assertHostPromptState(
 	state session.PromptAdmissionState, turnID, entryID string,
 ) {
 	t.Helper()
-	want := extensioncontract.SessionPromptStatusResult{State: state, TurnID: turnID, QueueEntryID: entryID}
+	want := extensioncontract.SessionPromptStatusResult{
+		State: state, TurnID: turnID, QueueEntryID: entryID, ReceiptMissing: state == session.PromptAdmissionUnknown,
+	}
 	testutil.Eventually(t, fmt.Sprintf("prompt receipt %+v", want), 5*time.Second, func() bool {
 		value, err := env.call(
 			t,

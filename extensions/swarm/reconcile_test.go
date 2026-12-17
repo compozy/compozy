@@ -768,6 +768,43 @@ func TestReconcileTurnSpans(t *testing.T) {
 			t.Fatalf("provider notices = %d, %q, %v", count, message, err)
 		}
 	})
+	t.Run("Should reconcile a rate limit that arrived before its catalog snapshot", func(t *testing.T) {
+		t.Parallel()
+		c, id, _ := messageFixture(t, "api")
+		ctx := t.Context()
+		row := contracts.AnnotatedSessionSummary{
+			Activity: "idle", Turn: &contracts.ExtensionSessionTurn{ID: "older", State: "completed"},
+		}
+		if err := saveMemberSnapshot(ctx, c.db, id, "api", row); err != nil {
+			t.Fatal(err)
+		}
+		events := []contracts.SessionEvent{
+			{Sequence: 1, Type: sdk.SessionEventUserMessage, TurnID: "next"},
+			{Sequence: 2, Type: sdk.SessionEventError, TurnID: "next", Data: map[string]any{
+				"provider_error": map[string]any{"code": "provider_rate_limited"},
+				"error":          "private details (retry after 7m)",
+			}},
+		}
+		if err := storeTurnEventPage(ctx, c.db, id, "api", 0, events); err != nil {
+			t.Fatal(err)
+		}
+		if number(t, c.db, "SELECT events_cursor FROM members WHERE name = 'api'") != 2 ||
+			number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events") != 0 {
+			t.Fatal("advanced events must wait for the matching snapshot")
+		}
+		row.Turn.ID = "next"
+		for range 2 {
+			if err := saveMemberSnapshot(ctx, c.db, id, "api", row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		status, err := readStatus(ctx, c.db, id)
+		if err != nil || !strings.Contains(status.Members[1].RateLimit, "7m") ||
+			strings.Contains(status.Members[1].RateLimit, "private") ||
+			number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events") != 1 {
+			t.Fatalf("expected one safe notice for the current turn: %+v, %v", status.Members, err)
+		}
+	})
 	t.Run("Should persist a completed turn and its cursor between snapshots", func(t *testing.T) {
 		t.Parallel()
 		_, c, id, _ := reconciliationFixture(t)
