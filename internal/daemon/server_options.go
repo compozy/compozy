@@ -83,11 +83,18 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithExtensionService(deps.Extensions),
 		httpapi.WithOpenAPIDocument(runtimeOpenAPIDocument),
 	}
-	if deps.Now != nil {
-		options = append(options, httpapi.WithNow(deps.Now))
-	}
+	options = append(options, httpClockOptions(deps)...)
 	options = append(options, httpRemoteAccessOptions(deps)...)
 	return append(options, httpProjectFileOptions(deps)...)
+}
+
+// httpClockOptions forwards the daemon clock so HTTP handlers read the same
+// time source as the daemon, including an injected test clock.
+func httpClockOptions(deps *RuntimeDeps) []httpapi.Option {
+	if deps.Now == nil {
+		return nil
+	}
+	return []httpapi.Option{httpapi.WithNow(deps.Now)}
 }
 
 func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {

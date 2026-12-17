@@ -120,6 +120,9 @@ func newHostLoadTestServerEngine(t *testing.T, deps *RuntimeDeps, httpTransport 
 		options := append(
 			httpServerOptions(deps),
 			httpapi.WithEngine(engine),
+			// RuntimeDeps.Terminals is a nil *terminal.Service here. Pass an untyped
+			// nil so the server skips the terminal catalog.
+			httpapi.WithTerminalProvider(nil),
 			httpapi.WithSessionManager(&fakeSessionManager{}),
 			httpapi.WithObserver(apitest.StubObserver{}),
 			httpapi.WithWorkspaceResolver(apitest.StubWorkspaceService{}),
@@ -132,6 +135,7 @@ func newHostLoadTestServerEngine(t *testing.T, deps *RuntimeDeps, httpTransport 
 	options := append(
 		udsServerOptions(deps),
 		udsapi.WithEngine(engine),
+		udsapi.WithTerminalProvider(nil),
 		udsapi.WithSocketPath(shortSocketPath(t)),
 		udsapi.WithSessionManager(&fakeSessionManager{}),
 		udsapi.WithObserver(apitest.StubObserver{}),
