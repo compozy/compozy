@@ -37,6 +37,59 @@ description: Typed TypeScript and Go clients for apps built on the CompozyOS dae
 
 <SdkGuideLinks />
 
+## Preview a session rewind
+
+Use a session with at least one saved user message. This example previews the newest checkpoint
+without changing the session or its files.
+
+<SdkLang lang="ts">
+
+```ts
+const path = { workspace_id: workspace.id, session_id: session.id };
+const page = await compozy.sessions.listSessionCheckpoints({ path });
+const target = page.checkpoints[0];
+if (page.rewind_eligible && target) {
+  const preview = await compozy.sessions.previewSessionRewind({
+    path,
+    body: { message_id: target.message_id },
+  });
+  console.log(preview.discarded_turns, preview.total_files_to_restore);
+}
+```
+
+After confirmation, call `compozy.sessions.rewindSessionConversation({ path, body })`.
+
+</SdkLang>
+
+<SdkLang lang="go">
+
+```go
+page, err := c.ListSessionCheckpoints(ctx, client.ListSessionCheckpointsParams{
+    WorkspaceID: ws.Workspace.ID, SessionID: created.Session.ID,
+})
+if err != nil {
+    log.Fatal(err)
+}
+if page.RewindEligible && len(page.Checkpoints) > 0 {
+    preview, err := c.PreviewSessionRewind(ctx, client.PreviewSessionRewindParams{
+        WorkspaceID: ws.Workspace.ID, SessionID: created.Session.ID,
+    }, client.SessionRewindPreviewRequest{MessageID: page.Checkpoints[0].MessageID})
+    if err != nil {
+        log.Fatal(err)
+    }
+    fmt.Println(preview.DiscardedTurns, preview.TotalFilesToRestore)
+}
+```
+
+After confirmation, call `c.RewindSessionConversation` with `client.RewindSessionConversationParams`
+and `client.SessionConversationRewindRequest`.
+
+</SdkLang>
+
+Use the [preview coordinates and request fields](/docs/api#preview-and-confirm-a-session-rewind)
+from the same attempt. Page through all paths before requesting files. Persist the key and request
+for an identical retry if the connection fails. Only an operator can acknowledge incomplete recovery.
+
 ## Extension prompts
 
 In a Go tool handler, use `req.Host.PromptSession(ctx, params)` with

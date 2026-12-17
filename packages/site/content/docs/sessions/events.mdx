@@ -599,6 +599,11 @@ CompozyOS does not archive events for any other reason. Operator event and histo
 active rows. Pass `archive=archived` to inspect only a discarded suffix or `archive=all` to include
 both archived and active rows. A bounded replay into a new agent session reads active rows only.
 
+Each [checkpoint rewind](/docs/sessions/checkpoints) records one `session.conversation_rewound`
+event. Read `discarded_turns`, `discarded_messages` and `stopped_active_turn` for the conversation
+impact. Read `files_restored`, `restored_file_count` and `restore_plan_digest` for the file impact.
+An identical retry of a completed rewind returns the stored result without another audit event.
+
 Queries are returned in ascending sequence order. If you request `limit`, CompozyOS selects the newest
 matching rows first and then re-sorts them ascending before returning them.
 

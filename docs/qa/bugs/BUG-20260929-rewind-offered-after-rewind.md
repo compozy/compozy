@@ -1,6 +1,7 @@
 # BUG-20260929-rewind-offered-after-rewind: "Rewind to here" is offered on messages the daemon will refuse after an earlier rewind
 
-- **Status:** open (pre-existing, outside session-continue-fork)
+- **Status:** fixed
+- **Fix:** `19e434715` (session checkpoint rewind). CI evidence and Théo's re-walk are pending.
 - **Impact (user-side):** Friction
 - **Severity:** Low · **Priority:** P3
 - **Persona Affected:** Théo
@@ -10,18 +11,25 @@
 
 ## Summary
 
-After one rewind and new turns, every user message still shows an enabled "Rewind to here". Confirming it answers `400 store: conversation rewind target is invalid`, and the Web shows the generic toast "Couldn't rewind this session. Refresh the conversation and try again." Refreshing does not help. The CLI (`compozy session rewind --message-id …`) gets the same refusal.
+After one rewind and two new turns, the Web offered **Rewind to here** on both new messages.
+The daemon returned `400 store: conversation rewind target is invalid`. Refreshing did not help.
+The CLI returned the same refusal.
 
 ## Root cause
 
-The refusal is intended: `conversationRewindTarget` (`internal/store/sessiondb/session_conversation_rewind.go`) refuses a target with archived events before it, and `sessions/lifecycle.mdx` states that "only rewind itself refuses those" (fork is allowed). The Web action gate does not know about the archived prefix, so it offers an action that always fails, and the 400 carries no machine code the toast could name. The code dates from #310, and this branch did not change it.
+`conversationRewindTarget` rejected any message with an archived event before it.
+That rule excluded active user messages sent after a successful rewind.
 
-## Options
+## Resolution
 
-1. Expose rewind eligibility (for example a per-entry flag or the archived-prefix boundary in the transcript read) and hide or disable the action with a reason.
-2. Give the refusal a code (`rewind_target_invalid`) and show "This message can't be rewound after an earlier rewind — fork from it instead."
+Commit `19e434715` removed the archived-prefix restriction in
+`internal/store/sessiondb/session_conversation_rewind.go`. A new active user message and an earlier
+surviving message can both serve as targets. An archived message remains ineligible.
 
-Recommendation: 2 now (additive), then 1.
+The regression case `testRepeatedRewind` in `internal/store/sessiondb/session_rewind_test.go`
+rewinds to prompt 3, then to new prompt 5, then to earlier prompt 2.
+The [scenario](../scenarios/RT-conversation-rewind.md) requires the same steps in the Web.
+Keep this issue at `fixed` until CI and the original journey confirm the result.
 
 ## Evidence
 
