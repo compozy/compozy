@@ -459,9 +459,16 @@ test("operator selects an exact AGY catalog model and keeps agy session attribut
     await runtimeTrigger.click();
     await expect(appPage.getByTestId("runtime-selector-popup")).toBeVisible();
     await appPage.locator('[data-rail="agy"]').click();
-    const agyRow = appPage.locator(`[data-provider="agy"][data-model="${agyModel}"]`);
-    await expect(agyRow).toBeVisible({ timeout: 30_000 });
-    await agyRow.click();
+    // The same choice can appear in Recent and in its provider section.
+    // Search the catalog by its exact ID to select a single provider row.
+    const chooseAgyModel = async (model: string) => {
+      const popup = appPage.getByTestId("runtime-selector-popup");
+      await popup.getByTestId("runtime-selector-search").fill(model);
+      const row = popup.locator(`[data-provider="agy"][data-model="${model}"]`);
+      await expect(row).toHaveCount(1, { timeout: 30_000 });
+      await row.click();
+    };
+    await chooseAgyModel(agyModel);
     const reasoningStrip = appPage.getByTestId("runtime-selector-reasoning");
     await expect(reasoningStrip).toHaveAttribute("data-reasoning-mode", "levels");
     const reasoningSlider = reasoningStrip.getByRole("slider");
@@ -474,7 +481,7 @@ test("operator selects an exact AGY catalog model and keeps agy session attribut
 
     // Argon reannounces three levels only: switching models re-evaluates the new
     // model's supported set instead of borrowing Hydrogen's fourth.
-    await appPage.locator(`[data-provider="agy"][data-model="${agyArgonModel}"]`).click();
+    await chooseAgyModel(agyArgonModel);
     await expect(reasoningSlider).toBeEnabled();
     await expect(reasoningSlider).toHaveAttribute("aria-valuemax", "2");
     await reasoningSlider.press("End");
@@ -487,7 +494,7 @@ test("operator selects an exact AGY catalog model and keeps agy session attribut
     await expect(appPage.getByTestId("runtime-selector-option-thought_level")).toHaveCount(0);
     await expect(appPage.getByTestId("runtime-selector-advanced-toggle")).toHaveCount(0);
 
-    await agyRow.click();
+    await chooseAgyModel(agyModel);
     await expect(reasoningSlider).toBeEnabled();
     await expect(reasoningSlider).toHaveAttribute("aria-valuemax", "3");
     await reasoningSlider.press("End");
