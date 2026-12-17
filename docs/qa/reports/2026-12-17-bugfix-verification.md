@@ -149,6 +149,10 @@ The first local runs also exposed macOS path differences and a cleanup race. The
 - A cancelled computer move released the monitor input before its turn started.
   An immediate prompt could enter the queue with HTTP 202. The test now waits for the assistant reply and an idle turn.
   It still requires HTTP 200 and a new assistant reply. Both daemons stop before project cleanup. The move suites passed 18 / 0 / 0.
+- A move test read the journal between the abort and the provider resume. Its fixed wait could end before the writer deadline.
+  The test now waits for the freeze task and checks that recovery finished. The production deadlines did not change.
+  A separate check with a writer that waited the full seven seconds failed before the fix and passed afterward (2 / 0 / 0).
+  The move and fork tests passed 51 / 0 / 0. The source suite passed 48 / 0 / 0 over eight further runs.
 - A restored tab can replace the initial document after the first upgrade notice.
   The browser test now records each toast in tab storage. Three fresh starts and reloads passed without retries.
   The background role test uses a local ACP fixture without authentication and checks the saved model after reload.

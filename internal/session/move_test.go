@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/session/inputqueue"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -136,19 +137,19 @@ func newMoveTestSource(t *testing.T, options ...Option) (*harness, *Session, *Mo
 
 func completedMoveSource(t *testing.T, service *MoveService, phase string) store.SessionMove {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		row, err := service.Journal(t.Context(), moveTestID)
-		if err == nil && row.Phase == phase && row.RuntimeResume != "pending" {
-			return row
-		}
-		if time.Now().After(deadline) {
-			// Name the settled journal state, so a failed run shows why the move stopped.
-			t.Fatalf("move journal did not settle in %s: phase=%q pending=%q resume=%q code=%q message=%q err=%v",
-				phase, row.Phase, row.PendingReason, row.RuntimeResume, row.ErrorCode, row.ErrorMessage, err)
-		}
-		time.Sleep(10 * time.Millisecond)
+	// The freeze task can persist an abort before it resumes the provider.
+	// Wait for the owner to finish instead of polling the intermediate state.
+	budget := service.options.WriterStopTimeout + testutil.Scaled(t, defaultLifecycleTimeout)
+	ctx, cancel := context.WithTimeout(t.Context(), budget)
+	defer cancel()
+	requireMoveOK(t, service.manager.WaitForPromptDrains(ctx))
+	row, err := service.Journal(t.Context(), moveTestID)
+	requireMoveOK(t, err)
+	if row.Phase != phase || row.RuntimeResume == store.MovePending {
+		t.Fatalf("expected settled move in %s: phase=%q pending=%q resume=%q code=%q message=%q",
+			phase, row.Phase, row.PendingReason, row.RuntimeResume, row.ErrorCode, row.ErrorMessage)
 	}
+	return row
 }
 
 func TestSessionMoveSource(t *testing.T) {
@@ -222,11 +223,7 @@ func TestSessionMoveSource(t *testing.T) {
 				t.Fatal("admission fingerprint is empty")
 			}
 			requireMoveContains(t, row.AdmittedJSON, "dev server")
-			select {
-			case <-captured:
-			case <-time.After(5 * time.Second):
-				t.Fatal("provider did not stop and capture did not start")
-			}
+			testutil.Receive(t, "provider stops and capture starts", 5*time.Second, captured)
 			completedMoveSource(t, service, store.MoveExporting)
 			requireMoveEqual(t, []string{"fence", "compare", "provider", "writer", "capture"}, calls)
 			replay, err := service.Admit(t.Context(), input)
@@ -319,6 +316,9 @@ func TestSessionMoveSource(t *testing.T) {
 		requireMoveEqual(t, "move_writer_stop_failed", row.ErrorCode)
 		requireMoveEqual(t, "resumed", row.RuntimeResume)
 		requireMoveContains(t, row.ErrorMessage, "dev server")
+		snapshot, _, err := decodeMoveSource(&row)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, true, snapshot.AbortSettled)
 		requireMoveEqual(t, int64(2), stopCalls.Load())
 		select {
 		case budget := <-observed:
