@@ -841,7 +841,10 @@ func TestRequiredSignInDaemon(t *testing.T) {
 	t.Run("Should preserve a pre-account installation after release upgrade and sign-in (IT-097)", func(t *testing.T) {
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		home := filepath.Join(root, "upgrade")
-		project := t.TempDir()
+		project, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 		paths, err := config.ResolveHomePathsFrom(home)
 		if err != nil {
 			t.Fatal(err)

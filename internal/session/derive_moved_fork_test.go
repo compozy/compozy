@@ -8,10 +8,12 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -232,7 +234,7 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 	if target != nil {
 		targetSpec = target.manifest.Target
 	}
-	_, err = f.s.Admit(ctx, MoveAdmitInput{
+	admitted, err := f.s.Admit(ctx, MoveAdmitInput{
 		MoveID: moveTestID, AccountID: "account", Grant: MoveGrant{Local: true},
 		Source: MoveIdentity{MoveComputer: MoveComputer{ComputerID: "source", Name: "MacBook"}, SessionID: f.source.ID},
 		Admission: MoveAdmission{
@@ -242,7 +244,16 @@ func (f *movedForkFixture) commitSource(t *testing.T, target *moveTargetFixture)
 		},
 	})
 	requireMoveOK(t, err)
-	row := completedMoveSource(t, f.s, store.MoveExporting)
+	requireMoveEqual(t, store.MoveFreezing, admitted.Phase)
+	// Admit tracks the freeze task before it returns. Wait for the real Git
+	// capture to finish before reading the journal or the exported files.
+	drain, cancel := context.WithTimeout(ctx, testutil.Scaled(t, 5*time.Second))
+	defer cancel()
+	requireMoveOK(t, f.h.manager.WaitForPromptDrains(drain))
+	row, err := f.s.Journal(ctx, admitted.MoveID)
+	requireMoveOK(t, err)
+	requireMoveEqual(t, store.MoveExporting, row.Phase)
+	requireMoveEqual(t, false, row.RuntimeResume == "pending")
 	manifest, paths, err := f.s.Payload(ctx, row.MoveID, row.Attempt)
 	requireMoveOK(t, err)
 	f.receipt = MovePreparedReceipt{
