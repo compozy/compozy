@@ -317,5 +317,7 @@ transcript epoch and attention revision; a newer revision must invalidate the pr
 5. Check that queued input delays the idle match and a stopped target still counts.
    In a separate lab, try an older daemon with an active `next-idle` monitor. Expect recovery to stop.
    Resume with the current version. Cancel the monitor and verify the older version can recover.
-6. On AGY, let two terminal monitors fire before the owner finishes its turn.
-7. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.
+6. Repeat with a storage failure during settlement. Verify cancellation reports an error despite the final status.
+7. Restore storage and repeat cancellation from the owner session. Verify success and recovery with the older version.
+8. On AGY, let two terminal monitors fire before the owner finishes its turn.
+9. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.

@@ -1249,8 +1249,18 @@ func TestServiceDurabilityOfDecisions(t *testing.T) {
 			if got := waker.notifications(); len(got) != 0 {
 				t.Fatalf("woke from a non-durable outcome: %+v", got)
 			}
-			if listed := service.List("sess-r"); len(listed) != 1 || listed[0].Status != StatusUndelivered {
+			listed := service.List("sess-r")
+			if len(listed) != 1 || listed[0].Status != StatusUndelivered {
 				t.Fatalf("listed = %+v, want one undelivered monitor", listed)
+			}
+			id := listed[0].ID
+			if _, err := service.Cancel("sess-r", id); err == nil || store.status(id) != StatusActive {
+				t.Fatalf("unconfirmed terminal outcome returned %v with durable status %s", err, store.status(id))
+			}
+			store.setFail(false)
+			confirmed, err := service.Cancel("sess-r", id)
+			if err != nil || confirmed.Status != StatusUndelivered || store.status(id) != StatusUndelivered {
+				t.Fatalf("confirmed outcome = %+v, %v, durable status = %s", confirmed, err, store.status(id))
 			}
 		})
 	})

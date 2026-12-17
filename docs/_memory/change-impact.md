@@ -5,7 +5,8 @@
   Pending inputs and successful Swarm completion reports suppress false early-stop warnings.
 - `compozy__monitor_create` accepts `next-idle`. The native tool catalog includes the selector.
   The private target scope stores each baseline in the existing JSON field. Current `idle` behavior remains available.
-  An active `next-idle` monitor requires a compatible reader. Finish or cancel it before a downgrade.
+  An active `next-idle` monitor requires a compatible reader. Before a downgrade, require a successful `compozy__monitor_cancel` for each registration.
+  A final status alone cannot confirm storage. The call preserves an existing final result.
 - Extension prompt delivery survives the caller's admission timeout. Swarm reconciles retries against the original key.
   `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
   `ext__swarm__list` and panel history rank open swarms first. Versioned list cursors detect changes to workspace, filters and mutable state ranks.
