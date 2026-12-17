@@ -217,13 +217,11 @@ export function useSessionBoardDrawer({
   );
   const sessionKey = sessionId === null ? null : sessionOwnerKeyFor({ id: sessionId, computerId });
   const boardRef = useRef<HTMLDivElement | null>(null);
-  /**
-   * The card the drawer's session was last opened or stepped from. A Multiple label group can
-   * show the session on several cards: steps and focus continue from this one.
-   */
-  const occurrenceRef = useRef<string | null>(null);
-  /** A requested switch can be refused. Only the drawer route confirms a different session. */
-  const pendingCardRef = useRef<CardLocation | null>(null);
+  // A projected route can roll back. Keep each session's card until the next drawer visit
+  // so an optimistic switch never overwrites the previous session's origin.
+  const origins = useRef(new Map<string, string>());
+  const originFor = (key: string | null) =>
+    key === null ? null : (origins.current.get(key) ?? null);
   /** The card to land on after a lifecycle close; `null` lands on the drawer's own card. */
   const landingRef = useRef<CardLocation | null>(null);
   const pressRef = useRef<{ target: EventTarget; x: number; y: number } | null>(null);
@@ -262,17 +260,13 @@ export function useSessionBoardDrawer({
   const openCard = (target: SessionWindowSidebarTarget, occurrence: string) => {
     if (!openSession(target)) return;
     const id = sessionRowKey(target);
-    if (open && id === sessionKey) {
-      // Another copy of the displayed session has the same route.
-      occurrenceRef.current = occurrence;
-      pendingCardRef.current = null;
-    } else {
-      pendingCardRef.current = { id, occurrence };
-    }
+    if (!open) origins.current.clear();
+    if (occurrence === id) origins.current.delete(id);
+    else origins.current.set(id, occurrence);
   };
 
   const step = (direction: SessionBoardDrawerCycleDirection) => {
-    const target = steppedCard(boardRef.current, sessionKey, occurrenceRef.current, direction);
+    const target = steppedCard(boardRef.current, sessionKey, originFor(sessionKey), direction);
     if (!target) {
       notifyUser({ message: "No other visible session.", tone: "info" });
       return;
@@ -293,10 +287,7 @@ export function useSessionBoardDrawer({
   // settle, so focus moves explicitly once the drawer is gone.
   useEffect(() => {
     openRef.current = open;
-    const pending = pendingCardRef.current;
-    pendingCardRef.current = null;
     if (open) {
-      occurrenceRef.current = pending?.id === sessionKey ? pending.occurrence : null;
       shownRef.current = sessionKey;
       return;
     }
@@ -313,7 +304,7 @@ export function useSessionBoardDrawer({
       cardFocusTarget(
         boardRef.current,
         landingRef.current?.id ?? sessionKey,
-        landingRef.current?.occurrence ?? occurrenceRef.current
+        landingRef.current?.occurrence ?? originFor(sessionKey)
       ),
     /** Archive, Later or delete of the drawer's session, from the drawer or a card: close and land below. */
     onSessionRemoved: (
@@ -328,7 +319,7 @@ export function useSessionBoardDrawer({
         boardRef.current,
         requested?.sessionId === removedKey
           ? requested.candidates
-          : successorCandidates(boardRef.current, removedKey, occurrenceRef.current)
+          : successorCandidates(boardRef.current, removedKey, originFor(removedKey))
       );
       // Later closes the drawer here; an archive or delete retires this window's session, which
       // closes the drawer with it — possibly already, in which case focus moves now.
@@ -349,7 +340,7 @@ export function useSessionBoardDrawer({
           candidates: successorCandidates(
             boardRef.current,
             sessionKey,
-            occurrenceRef.current,
+            originFor(sessionKey),
             new Set(sessions.map(session => sessionOwnerKeyFor(session)))
           ),
         };

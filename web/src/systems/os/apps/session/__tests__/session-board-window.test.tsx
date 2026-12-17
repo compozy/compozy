@@ -639,6 +639,23 @@ describe("SessionBoardWindow drawer", () => {
     expect(harness.userRetarget).not.toHaveBeenCalled();
     await userEvent.click(copies[0]!);
     expect(copies[0]).not.toHaveAttribute("aria-pressed");
+    expect(harness.userRetarget).not.toHaveBeenCalled();
+
+    // The shell can show d1 before the daemon refuses the switch and restores w2.
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+    applyLastRetarget();
+    rerenderBoard();
+    await screen.findByRole("dialog", { name: "Session d1" });
+    setRoute("w2", true);
+    rerenderBoard();
+    await screen.findByRole("dialog", { name: "Session w2" });
+
+    // No new card click: both Next and the close target still use the Decide copy.
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenCalledTimes(2);
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+    harness.userRetarget.mockClear();
     within(drawer).getByLabelText("Composer").focus();
     await userEvent.keyboard("{Escape}");
     expect(harness.userRetarget).toHaveBeenCalledExactlyOnceWith(WINDOW_ID, closedRoute("w2"));
