@@ -287,4 +287,80 @@ describe("SessionCheckpointPickerDialog [UT-027]", () => {
 
     expect(await screen.findByText("Nothing to rewind to yet.")).toBeInTheDocument();
   });
+
+  // CR-010: fast Enter while search text is still debouncing / fetching must NOT select a stale row.
+  it("CR-010: suspends row selection and Enter activation while search debounce or fetch is pending", async () => {
+    const queryClient = createQueryClient();
+    const onSelect = vi.fn();
+    let releaseSearch!: () => void;
+    const holdSearch = new Promise<void>(resolve => {
+      releaseSearch = resolve;
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+          "http://localhost"
+        );
+        if (url.searchParams.get("q") === "migration") {
+          await holdSearch;
+          return jsonResponse(
+            checkpointsEnvelope({
+              checkpoints: [
+                {
+                  message_id: "msg-001",
+                  turn_id: "turn-001",
+                  checkpoint_index: 1,
+                  sequence: 10,
+                  created_at: new Date(Date.now() - 600_000).toISOString(),
+                  prompt_preview: "Author migration 00014",
+                  attachment_count: 0,
+                  file_state: "ready",
+                  unavailable_reason: "",
+                  files_changed: 1,
+                  insertions: 10,
+                  deletions: 0,
+                },
+              ],
+            })
+          );
+        }
+        return jsonResponse(checkpointsEnvelope());
+      })
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionCheckpointPickerDialog
+            onOpenChange={vi.fn()}
+            onSelect={onSelect}
+            open
+            sessionId={SESSION_ID}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await screen.findByTestId("checkpoint-picker-row-4");
+    const search = screen.getByTestId("checkpoint-picker-search");
+    fireEvent.change(search, { target: { value: "migration" } });
+
+    // Stale rows are hidden and Enter immediately after typing does not select checkpoint #4.
+    expect(screen.getByTestId("checkpoint-picker-searching")).toBeInTheDocument();
+    expect(screen.queryByTestId("checkpoint-picker-row-4")).not.toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    releaseSearch();
+    const matchedRow = await screen.findByTestId("checkpoint-picker-row-1");
+    expect(matchedRow).toHaveTextContent("Author migration 00014");
+    fireEvent.click(matchedRow);
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "msg-001", checkpointIndex: 1 })
+    );
+  });
 });
