@@ -4362,6 +4362,10 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 		root := create("subagent-delegator", "")
 		child := create("navigation-runner", root.ID)
 		grandchild := create("navigation-runner", child.ID)
+		// Finish delegation before the child's early-stop alarm can start a synthetic turn on the root.
+		if _, err := h.PromptSession(ctx, root.ID, "delegate child work"); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := h.PromptSession(ctx, child.ID, "question 000"); err != nil {
 			t.Fatal(err)
 		}
@@ -4377,9 +4381,6 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 			&continued,
 		); err != nil || continued.Session == nil {
 			t.Fatalf("continued child %+v %v", continued, err)
-		}
-		if _, err := h.PromptSession(ctx, root.ID, "delegate child work"); err != nil {
-			t.Fatal(err)
 		}
 		var roster compozycontract.SubagentListPayload
 		if err := h.HTTPJSON(
