@@ -279,6 +279,11 @@ func (m *Manager) setSessionArchivedWithResumeGuard(
 	archived bool,
 ) (store.SessionInfo, error) {
 	if !archived {
+		release, err := m.enterUnarchiveCheckouts(ctx, workspaceID, sessionID)
+		if err != nil {
+			return store.SessionInfo{}, err
+		}
+		defer release()
 		return archiveStore.SetSessionArchived(ctx, workspaceID, sessionID, false)
 	}
 

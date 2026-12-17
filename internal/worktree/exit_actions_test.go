@@ -21,6 +21,7 @@ func TestExitActions(t *testing.T) {
 	t.Run("Should refuse delivery and exit actions before a checkout reservation", func(t *testing.T) {
 		t.Parallel()
 		f := newExitActionFixture(t, false)
+		f.service.root = t.TempDir()
 		caller := &managedFailureSessionBoundary{}
 		WithManagedDeliverySessions(caller)(f.service)
 		WithCheckoutReservations(refuseCheckout{path: f.item.Path})(f.service)

@@ -1,0 +1,92 @@
+package session
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
+)
+
+func (m *Manager) enterCheckout(ctx context.Context, cwd string) (func(), error) {
+	if m.checkpoints == nil || m.checkpoints.reservations == nil {
+		return func() {}, nil
+	}
+	return m.checkpoints.reservations.EnterShared(ctx, cwd)
+}
+
+// Unarchive publishes the full inherited family in one catalog transaction.
+func (m *Manager) enterUnarchiveCheckouts(ctx context.Context, workspaceID, sid string) (func(), error) {
+	if m.checkpoints == nil || m.checkpoints.reservations == nil {
+		return func() {}, nil
+	}
+	ids := []string{sid}
+	if tree, ok := m.sessionCatalog.(store.SessionTreeStore); ok {
+		children, err := tree.ListSessionDescendants(ctx, workspaceID, sid)
+		if err != nil {
+			return nil, err
+		}
+		family := profileMoveArchiveFamily(sid, children)
+		for _, child := range children {
+			if family[child.ID] {
+				ids = append(ids, child.ID)
+			}
+		}
+	}
+	locked, unlock, err := m.lockConversationOperations(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	releases := []func(){unlock}
+	releaseAll := func() {
+		for _, release := range slices.Backward(releases) {
+			release()
+		}
+	}
+	for _, id := range ids {
+		meta, err := m.readSessionMetaReadOnly(locked, id)
+		if err != nil {
+			releaseAll()
+			return nil, err
+		}
+		release, err := m.enterCheckout(locked, deriveSourceCWD(&meta))
+		if err != nil {
+			releaseAll()
+			return nil, err
+		}
+		releases = append(releases, release)
+	}
+	return releaseAll, nil
+}
+
+func (m *Manager) recordCheckoutTurn(ctx context.Context, sid, cwd string) error {
+	if m.checkpoints == nil || m.checkpoints.history == nil {
+		return nil
+	}
+	// Approve-reads can still authorize an interactive write.
+	readOnly := false
+	if live, ok := m.Get(sid); ok {
+		info := live.Info()
+		readOnly = !info.PermissionModeDegraded && info.EffectivePermissions == string(config.PermissionModeDenyAll)
+	}
+	return m.recordCheckoutActivity(ctx, sid, cwd, readOnly)
+}
+
+func (m *Manager) recordCheckoutActivity(ctx context.Context, sid, cwd string, readOnly bool) error {
+	if m.checkpoints == nil || m.checkpoints.history == nil {
+		return nil
+	}
+	root, err := checkoutPath(cwd)
+	if err != nil {
+		return fmt.Errorf("session: resolve checkout activity: %w", err)
+	}
+	return m.checkpoints.history.RecordCheckoutActivity(ctx, store.CheckoutActivity{
+		SessionID: sid, CheckoutRoot: root, LastTurnAt: m.now().UTC(), ReadOnlyProven: readOnly,
+	})
+}
+
+// Record the old binding before a durable transition can hide it from a restore.
+func (m *Manager) recordCheckoutDeparture(ctx context.Context, meta *store.SessionMeta) error {
+	return m.recordCheckoutActivity(ctx, meta.ID, deriveSourceCWD(meta), false)
+}

@@ -1,0 +1,241 @@
+package session
+
+import (
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/store"
+)
+
+type checkoutOwner struct {
+	info *Info
+	cwd  string
+}
+
+// Restrict disclosure only after the daemon-wide scan has identified every conflict.
+func (m *Manager) checkCheckoutIsolation(
+	ctx context.Context, sid, root string, since time.Time, access CheckpointAccess,
+) ([]CheckpointConflict, bool, error) {
+	scope, err := canonicalDirectory(root)
+	if err != nil {
+		return nil, false, ErrRewindCheckoutUnavailable
+	}
+	owners, hidden, err := m.checkoutOwners(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	target, ok := owners[sid]
+	if !ok || m.checkpoints == nil || m.checkpoints.history == nil {
+		return nil, true, nil
+	}
+
+	// A row before the baseline proves that tracking already covered this binding.
+	history, err := m.checkpoints.history.ListCheckoutActivity(ctx, time.Time{})
+	if err != nil {
+		return nil, false, err
+	}
+	activity := make(map[string][]store.CheckoutActivity)
+	for _, row := range history {
+		if row.SessionID != sid && CheckoutPathsOverlap(scope, row.CheckoutRoot) {
+			activity[row.SessionID] = append(activity[row.SessionID], row)
+			if _, exists := owners[row.SessionID]; !exists && !row.LastTurnAt.Before(since) && !row.ReadOnlyProven {
+				hidden = true
+			}
+		}
+	}
+	processes, unknown := m.checkoutProcesses(ctx, scope)
+	hidden = hidden || unknown
+	for id, overlaps := range processes {
+		if _, known := owners[id]; overlaps && (!known || id == sid) {
+			hidden = true
+		}
+	}
+
+	var conflicts []CheckpointConflict
+	for _, id := range slices.Sorted(maps.Keys(owners)) {
+		if id == sid {
+			continue
+		}
+		other := owners[id]
+		if !other.conflictsWith(target, scope, since, activity[id], processes) {
+			continue
+		}
+		if !other.sameScope(target) || (access.CanReadSession != nil && !access.CanReadSession(id)) {
+			hidden = true
+			continue
+		}
+		conflicts = append(conflicts, CheckpointConflict{
+			SessionID: id, Title: other.info.Name, State: string(other.info.State),
+		})
+	}
+	return conflicts, hidden, ctx.Err()
+}
+
+func (o checkoutOwner) sameScope(target checkoutOwner) bool {
+	return o.info.WorkspaceID == target.info.WorkspaceID &&
+		normalizeCreateProfileID(o.info.ProfileID) == normalizeCreateProfileID(target.info.ProfileID)
+}
+
+func (o checkoutOwner) conflictsWith(
+	target checkoutOwner, scope string, since time.Time, history []store.CheckoutActivity, processes map[string]bool,
+) bool {
+	overlap := CheckoutPathsOverlap(scope, o.cwd)
+	known := false
+	for _, row := range history {
+		if row.LastTurnAt.IsZero() {
+			return true
+		}
+		if row.CheckoutRoot == o.cwd {
+			known = true
+		}
+		if !row.LastTurnAt.Before(since) {
+			if !row.ReadOnlyProven {
+				return true
+			}
+			overlap = true
+		}
+	}
+	processOverlaps, live := processes[o.info.ID]
+	if processOverlaps {
+		return true
+	}
+	if !overlap {
+		return false
+	}
+	info := o.info
+	child := (isSideLineage(info.Lineage) || isSubagentLineage(info.Lineage)) &&
+		info.Lineage.ParentSessionID == target.info.ID && o.sameScope(target)
+	idle := (info.State == StateStopped || info.State == StateActive) &&
+		!info.Prompting && info.ActiveTurnID == "" && !info.PendingPermission && len(info.PendingInteractions) == 0 &&
+		!info.StopVerificationFailed && info.RuntimeStatus != RuntimeStatusBinding &&
+		info.RuntimeStatus != RuntimeStatusRecovering && info.RuntimeStatus != RuntimeStatusReconfiguring
+	return !child || !idle || live || !known
+}
+
+// Keep owners with a live process even if its current directory is no longer the session directory.
+func (m *Manager) checkoutProcesses(ctx context.Context, scope string) (map[string]bool, bool) {
+	if m.checkpoints.liveProcesses == nil {
+		return nil, true
+	}
+	snapshot, err := m.checkpoints.liveProcesses(ctx)
+	if err != nil || !snapshot.Supported {
+		return nil, true
+	}
+	return checkoutProcessOwners(scope, snapshot.Processes), false
+}
+
+func checkoutProcessOwners(scope string, processes []sessionprocess.Process) map[string]bool {
+	owners := make(map[string]bool)
+	for i := range processes {
+		process := &processes[i]
+		if process.Zombie {
+			continue
+		}
+		sid := process.Owner.SessionID
+		if process.CWD == "" {
+			owners[sid] = owners[sid] || sid == ""
+			continue
+		}
+		cwd, err := checkoutPath(process.CWD)
+		owners[sid] = owners[sid] || err != nil || CheckoutPathsOverlap(scope, cwd)
+	}
+	return owners
+}
+
+func (m *Manager) checkoutOwners(ctx context.Context) (map[string]checkoutOwner, bool, error) {
+	rows, err := m.checkoutInventory(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	owners := make(map[string]checkoutOwner, len(rows))
+	for _, live := range m.activeSessions() {
+		live.mu.RLock()
+		info, cwd := live.infoLocked(), live.CWD
+		live.mu.RUnlock()
+		m.projectPendingSessionStart(info)
+		owners[info.ID] = checkoutOwner{info: info, cwd: cwd}
+	}
+	hidden := false
+	for id, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		if _, ok := owners[id]; ok {
+			continue
+		}
+		owner, err := m.storedCheckoutOwner(ctx, id, row)
+		if err != nil {
+			// Unreadable metadata cannot prove checkout or disclosure eligibility.
+			hidden = true
+			continue
+		}
+		owners[id] = owner
+	}
+	for id, owner := range owners {
+		cwd, err := checkoutPath(owner.cwd)
+		if err != nil {
+			hidden = true
+			delete(owners, id)
+			continue
+		}
+		owner.cwd = cwd
+		owners[id] = owner
+	}
+	return owners, hidden, nil
+}
+
+func (m *Manager) storedCheckoutOwner(ctx context.Context, id string, row *store.SessionInfo) (checkoutOwner, error) {
+	if _, err := normalizeStoredSessionID(id); err != nil {
+		return checkoutOwner{}, err
+	}
+	reader := m.readSessionMeta
+	if reader == nil {
+		reader = store.ReadSessionMeta
+	}
+	meta, err := reader(store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, id)))
+	if err != nil {
+		return checkoutOwner{}, err
+	}
+	if meta.ID != id {
+		return checkoutOwner{}, ErrSessionNotFound
+	}
+	if row != nil {
+		if err := row.BindCatalogMetadata(ctx, m.creationStore, &meta); err != nil {
+			return checkoutOwner{}, err
+		}
+	}
+	return checkoutOwner{info: sessionInfoFromMeta(&meta), cwd: deriveSourceCWD(&meta)}, nil
+}
+
+func (m *Manager) checkoutInventory(ctx context.Context) (sessionInventory, error) {
+	result := make(sessionInventory)
+	if m.sessionCatalog != nil {
+		rows, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
+			ReadScope: store.ReadScope{AllProfiles: true}, Archive: store.SessionArchiveInclude,
+			IncludeMoveTargets: true, Subagents: "include",
+		})
+		if err != nil {
+			return nil, err
+		}
+		for i := range rows {
+			result[rows[i].ID] = &rows[i]
+		}
+		return result, nil
+	}
+	entries, err := os.ReadDir(m.homePaths.SessionsDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), sessionDeleteTombstonePrefix) {
+			result[entry.Name()] = nil
+		}
+	}
+	return result, nil
+}
