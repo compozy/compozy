@@ -16,6 +16,9 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) error {
 		return nil
 	}
 	var failures []error
+	if err := m.reconcileCheckoutWriters(ctx); err != nil {
+		failures = append(failures, err)
+	}
 	if repo := m.checkpoints.recovery; repo != nil {
 		if err := m.retryRecoveryPins(ctx); err != nil {
 			failures = append(failures, err)
@@ -146,7 +149,12 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	if err == nil {
 		err = m.checkpoints.shadow.ReconcileRefs(ctx, owners)
 	}
-	return errors.Join(err, m.retryRecoveryPins(ctx), m.checkpoints.shadow.Prune(ctx, cfg.Retention))
+	return errors.Join(
+		err,
+		m.reconcileCheckoutWriters(ctx),
+		m.retryRecoveryPins(ctx),
+		m.checkpoints.shadow.Prune(ctx, cfg.Retention),
+	)
 }
 
 func (m *Manager) checkpointRefs(ctx context.Context, id string) (refs []store.SessionCheckpoint, retErr error) {
@@ -221,15 +229,16 @@ func (m *Manager) protectPendingCheckout(ctx context.Context, id string) error {
 	return nil
 }
 
-func (m *Manager) releaseRecoveryPin(ctx context.Context, row *store.CheckoutRecovery) error {
+func (m *Manager) releaseRecoveryPin(ctx context.Context, row *store.CheckoutRecovery) (bool, error) {
 	if row.SafetyRef != sessioncheckpoint.RecoveryRef(row.SessionID, row.IdempotencyKey) {
-		return ErrRewindRecoveryIncomplete
+		return false, ErrRewindRecoveryIncomplete
 	}
-	if err := m.checkpoints.shadow.UnpinRefs(ctx, row.CheckoutRoot, []string{row.SafetyRef}); err != nil {
-		return err
+	removed, err := m.checkpoints.shadow.UnpinRecoveryRef(ctx, row.CheckoutRoot, row.SafetyRef, row.PreRestoreTreeOID)
+	if err != nil {
+		return false, err
 	}
 	row.ReleasePending = false
-	return m.persistRecovery(ctx, row)
+	return removed, m.persistRecovery(ctx, row)
 }
 
 func (m *Manager) retryRecoveryPins(ctx context.Context) error {
@@ -262,7 +271,8 @@ func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutR
 		(row.Phase != checkoutRecoveryCommitted && row.Phase != checkoutRecoveryRolledBack) {
 		return err
 	}
-	return m.releaseRecoveryPin(ctx, &row)
+	_, err = m.releaseRecoveryPin(ctx, &row)
+	return err
 }
 
 // A pin can precede its database row. Protect the entire session from the

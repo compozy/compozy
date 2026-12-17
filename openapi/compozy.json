@@ -6015,8 +6015,14 @@
       },
       "CheckoutRewindRecoverResponse": {
         "properties": {
+          "acknowledged_records": {
+            "type": "integer"
+          },
           "checkout_root": {
             "type": "string"
+          },
+          "pending_cleanup_refs": {
+            "type": "integer"
           },
           "recovered": {
             "type": "boolean"
@@ -6026,7 +6032,9 @@
           }
         },
         "required": [
+          "acknowledged_records",
           "checkout_root",
+          "pending_cleanup_refs",
           "recovered",
           "unpinned_refs"
         ],
@@ -38716,6 +38724,9 @@
           "pending_inputs": {
             "format": "int64",
             "type": "integer"
+          },
+          "recovery_checkout_root": {
+            "type": "string"
           },
           "restore_plan_digest": {
             "type": "string"

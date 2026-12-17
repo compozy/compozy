@@ -11,6 +11,11 @@ type RewindError struct {
 
 func (e *RewindError) Error() string { return e.Message }
 
+func (e *RewindError) Is(target error) bool {
+	other, ok := target.(*RewindError)
+	return ok && other != nil && e.Code != "" && e.Code == other.Code
+}
+
 var (
 	ErrConversationRewindPendingInputs = &RewindError{
 		Code:    "rewind_pending_inputs",
@@ -58,8 +63,9 @@ var (
 		Message: "No file snapshot is available for this checkpoint. Rewind conversation only instead.",
 	}
 	ErrRewindCheckoutMismatch = &RewindError{
-		Code:    "rewind_checkout_mismatch",
-		Message: "This session moved to a different worktree after that checkpoint. Rewind conversation only or switch back first.",
+		Code: "rewind_checkout_mismatch",
+		Message: "This session moved to a different worktree after that checkpoint. " +
+			"Rewind conversation only or switch back first.",
 	}
 	ErrRewindCheckoutUnavailable = &RewindError{
 		Code:    "rewind_checkout_unavailable",
@@ -69,8 +75,9 @@ var (
 
 func sharedCheckoutError(visible int, hidden bool) *RewindError {
 	return &RewindError{
-		Code:    "rewind_shared_workspace",
-		Message: "File restore requires an isolated checkout. Another session shares this checkout. Rewind conversation only instead.",
+		Code: "rewind_shared_workspace",
+		Message: "File restore requires an isolated checkout. Another session shares this checkout. " +
+			"Rewind conversation only instead.",
 		Details: map[string]string{
 			"has_hidden_conflicts":   strconv.FormatBool(hidden),
 			"visible_conflict_count": strconv.Itoa(visible),

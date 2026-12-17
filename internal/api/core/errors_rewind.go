@@ -152,6 +152,11 @@ func enrichConversationRewindError(payload *contract.ErrorPayload, err error) bo
 		details = typed.Details
 	}
 	switch code {
+	case "rewind_recovery_incomplete":
+		const rootKey = "recovery_checkout_root"
+		if root := details[rootKey]; root != "" && checkpointText(root) == root {
+			payload.Details = map[string]string{rootKey: root}
+		}
 	case rewindOutcomeUnknown:
 		payload.Retryable = true
 	case rewindPlanChanged:

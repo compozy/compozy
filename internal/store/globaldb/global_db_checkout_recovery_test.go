@@ -41,22 +41,30 @@ func testCheckoutActivityInterval(t *testing.T) {
 		t.Fatalf("expired activity = %+v, %v", records, err)
 	}
 	// Closing a later writer must not conceal an earlier writer with an unknown end.
-	for range 2 {
+	for _, id := range []string{"earlier", "later"} {
 		if err := history.RecordCheckoutActivity(ctx, store.CheckoutActivity{
-			SessionID: "s", CheckoutRoot: "/first", LastTurnAt: at.Add(5 * time.Minute), WriterOpen: true,
+			SessionID: "s", CheckoutRoot: "/first", LastTurnAt: at.Add(5 * time.Minute), WriterID: id,
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	finished := at.Add(6 * time.Minute)
-	if err := history.CloseCheckoutWriter(ctx, "s", "/first", finished); err != nil {
+	writer := store.CheckoutWriter{ID: "later", SessionID: "s", CheckoutRoot: "/first"}
+	if err := history.CloseCheckoutWriter(ctx, writer, finished); err != nil {
 		t.Fatal(err)
+	}
+	if err := history.CloseCheckoutWriter(ctx, writer, finished.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	open, err := history.OpenCheckoutWriters(ctx)
+	if err != nil || len(open) != 1 || open[0].ID != "earlier" {
+		t.Fatalf("remaining writer = %+v, %v", open, err)
 	}
 	records, err = history.ListCheckoutActivity(ctx, finished.Add(time.Second))
 	if err != nil || len(records) != 1 || !records[0].WriterOpen || records[0].ReadOnlyProven {
 		t.Fatalf("open writer after later close = %+v, %v", records, err)
 	}
-	if err := history.CloseCheckoutWriter(ctx, "s", "/first", finished); err != nil {
+	if err := history.CloseCheckoutWriter(ctx, open[0], finished); err != nil {
 		t.Fatal(err)
 	}
 	records, err = history.ListCheckoutActivity(ctx, finished)

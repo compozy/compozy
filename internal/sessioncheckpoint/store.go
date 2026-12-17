@@ -162,6 +162,27 @@ func (s *Store) PinTree(ctx context.Context, checkoutRoot, refName, treeOID stri
 	return err
 }
 
+// UnpinRecoveryRef counts only a successful deletion of the recorded safety tree.
+// A crash can leave a pending journal update after Git removed the ref.
+func (s *Store) UnpinRecoveryRef(ctx context.Context, root, ref, expected string) (bool, error) {
+	if !strings.HasPrefix(ref, "refs/compozy/recovery/") || !validOID(expected) {
+		return false, errors.New("invalid checkpoint recovery ref")
+	}
+	g := s.shadow(root)
+	oid, err := g.value(ctx, "rev-parse", "--verify", "--quiet", ref)
+	if exited(err, 1) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if oid != expected {
+		return false, errors.New("checkpoint recovery tree changed")
+	}
+	_, err = g.run(ctx, "update-ref", "--no-deref", "-d", ref, expected)
+	return err == nil, err
+}
+
 func (s *Store) UnpinRefs(ctx context.Context, checkoutRoot string, refNames []string) error {
 	if len(refNames) == 0 {
 		return nil

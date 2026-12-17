@@ -11,11 +11,14 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const recoveryRootDetail = "recovery_checkout_root"
+
 type checkoutAvailability struct {
-	visible []CheckpointConflict
-	hidden  bool
-	reason  string
-	err     error
+	recoveryRoot string
+	visible      []CheckpointConflict
+	hidden       bool
+	reason       string
+	err          error
 }
 
 func (m *Manager) fileAvailability(
@@ -28,6 +31,7 @@ func (m *Manager) fileAvailability(
 	a.err = m.checkFileRestore(ctx, info, cp, access, &a)
 	if e, ok := errors.AsType[*RewindError](a.err); ok {
 		a.reason = strings.TrimPrefix(e.Code, "rewind_")
+		a.recoveryRoot = e.Details[recoveryRootDetail]
 	} else if a.err != nil {
 		a.err = ErrRewindFilesUnavailable
 		a.reason = checkpointFilesUnavailable
@@ -48,7 +52,8 @@ func (m *Manager) checkFileRestore(
 	access CheckpointAccess,
 	a *checkoutAvailability,
 ) error {
-	if m.checkpoints == nil || m.checkpoints.recovery == nil || cp.FileState != checkpointFileReady || cp.BaselineTreeOID == "" ||
+	if m.checkpoints == nil || m.checkpoints.recovery == nil || cp.FileState != checkpointFileReady ||
+		cp.BaselineTreeOID == "" ||
 		cp.CheckoutRoot == "" ||
 		cp.Rewound ||
 		info.WorkspaceID == "" {
@@ -69,10 +74,8 @@ func (m *Manager) checkFileRestore(
 	if err != nil {
 		return ErrRewindRecoveryIncomplete
 	}
-	for _, row := range pending {
-		if CheckoutPathsOverlap(root, row.CheckoutRoot) {
-			return ErrRewindRecoveryIncomplete
-		}
+	if err := blockingCheckoutRecovery(pending, info, root, access); err != nil {
+		return err
 	}
 	a.visible, a.hidden, err = m.checkCheckoutIsolation(ctx, info.ID, root, cp.CreatedAt, access)
 	if err != nil {
@@ -83,6 +86,29 @@ func (m *Manager) checkFileRestore(
 		return sharedCheckoutError(len(a.visible), a.hidden)
 	}
 	return nil
+}
+
+// Only expose a root that the caller can acknowledge exactly. A mixed
+// set of blockers requires inspection outside the rewind flow.
+func blockingCheckoutRecovery(rows []store.CheckoutRecovery, info *Info, root string, access CheckpointAccess) error {
+	blocked := false
+	for _, row := range rows {
+		if !CheckoutPathsOverlap(root, row.CheckoutRoot) {
+			continue
+		}
+		if access.DenyFileRead || row.CheckoutRoot != root || row.Phase != checkoutRecoveryIncomplete ||
+			row.WorkspaceID != info.WorkspaceID || row.Profile != info.ProfileID ||
+			row.SafetyRef != sessioncheckpoint.RecoveryRef(row.SessionID, row.IdempotencyKey) {
+			return ErrRewindRecoveryIncomplete
+		}
+		blocked = true
+	}
+	if !blocked {
+		return nil
+	}
+	refusal := *ErrRewindRecoveryIncomplete
+	refusal.Details = map[string]string{recoveryRootDetail: root}
+	return &refusal
 }
 
 func (m *Manager) preflightRestore(ctx context.Context, id, mid string, access CheckpointAccess) error {
@@ -257,7 +283,7 @@ func (m *Manager) applyRewindPlan(
 		}
 		stored = receipt
 	}
-	if err := m.finishCheckoutRecovery(recoveryCtx, &row, checkoutRecoveryCommitted); err != nil {
+	if _, err := m.finishCheckoutRecovery(recoveryCtx, &row, checkoutRecoveryCommitted); err != nil {
 		// The receipt already proves the cut. Startup will settle the pending journal.
 		m.logger.WarnContext(ctx, "session.rewind.journal_pending", "session_id", row.SessionID, "error", err)
 	}

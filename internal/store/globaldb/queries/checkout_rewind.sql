@@ -43,11 +43,10 @@ SELECT * FROM checkout_rewind_recovery WHERE phase IN ('committed', 'rolled_back
 ORDER BY checkout_root, idempotency_key;
 
 -- name: RecordCheckoutActivity :exec
-INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven, open_writers)
+INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven)
 VALUES (sqlc.arg(session_id), sqlc.arg(checkout_root), sqlc.arg(last_turn_at),
-        sqlc.arg(last_write_at), sqlc.arg(read_only_proven), sqlc.arg(open_writers))
+        sqlc.arg(last_write_at), sqlc.arg(read_only_proven))
 ON CONFLICT(session_id, checkout_root) DO UPDATE SET
-    open_writers = session_checkout_activity.open_writers + excluded.open_writers,
     last_turn_at = MAX(session_checkout_activity.last_turn_at, excluded.last_turn_at),
     last_write_at = MAX(session_checkout_activity.last_write_at, excluded.last_write_at),
     read_only_proven = CASE WHEN excluded.last_turn_at > session_checkout_activity.last_turn_at
@@ -56,17 +55,23 @@ ON CONFLICT(session_id, checkout_root) DO UPDATE SET
                             THEN MIN(session_checkout_activity.read_only_proven, excluded.read_only_proven)
                             ELSE session_checkout_activity.read_only_proven END;
 
+-- name: OpenCheckoutWriter :exec
+INSERT INTO session_checkout_writers (writer_id, session_id, checkout_root)
+VALUES (sqlc.arg(writer_id), sqlc.arg(session_id), sqlc.arg(checkout_root));
+
+-- name: ListOpenCheckoutWriters :many
+SELECT * FROM session_checkout_writers ORDER BY session_id, checkout_root, writer_id;
+
 -- name: CloseCheckoutWriter :execrows
-UPDATE session_checkout_activity
-SET open_writers = open_writers - 1,
-    last_turn_at = MAX(last_turn_at, CAST(sqlc.arg(finished_at) AS TEXT)),
-    last_write_at = MAX(last_write_at, CAST(sqlc.arg(finished_at) AS TEXT)),
-    read_only_proven = 0
-WHERE session_id = sqlc.arg(session_id) AND checkout_root = sqlc.arg(checkout_root) AND open_writers > 0;
+DELETE FROM session_checkout_writers
+WHERE writer_id = sqlc.arg(writer_id) AND session_id = sqlc.arg(session_id) AND checkout_root = sqlc.arg(checkout_root);
 
 -- name: ListCheckoutActivity :many
-SELECT session_id, checkout_root, last_turn_at, open_writers,
-       CAST(open_writers = 0 AND read_only_proven = 1 AND last_write_at < sqlc.arg(since_time) AS INTEGER) AS interval_read_only
-FROM session_checkout_activity
-WHERE open_writers > 0 OR last_turn_at >= sqlc.arg(since_time)
-ORDER BY session_id, checkout_root;
+SELECT a.session_id, a.checkout_root, a.last_turn_at,
+       CAST(w.session_id IS NOT NULL AS INTEGER) AS writer_open,
+       CAST(w.session_id IS NULL AND a.read_only_proven = 1 AND a.last_write_at < sqlc.arg(since_time) AS INTEGER) AS interval_read_only
+FROM session_checkout_activity AS a
+LEFT JOIN (SELECT DISTINCT session_id, checkout_root FROM session_checkout_writers) AS w
+    ON w.session_id = a.session_id AND w.checkout_root = a.checkout_root
+WHERE w.session_id IS NOT NULL OR a.last_turn_at >= sqlc.arg(since_time)
+ORDER BY a.session_id, a.checkout_root;

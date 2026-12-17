@@ -48,6 +48,7 @@ type SessionRewindPreviewRequest struct {
 }
 
 type SessionRewindPreviewResponse struct {
+	RecoveryCheckoutRoot        string                      `json:"recovery_checkout_root,omitempty"`
 	TargetMessageID             string                      `json:"target_message_id"`
 	TargetPromptPreview         string                      `json:"target_prompt_preview"`
 	TargetAttachmentCount       int64                       `json:"target_attachment_count"`
@@ -92,7 +93,9 @@ type CheckoutRewindRecoverRequest struct {
 }
 
 type CheckoutRewindRecoverResponse struct {
-	Recovered    bool   `json:"recovered"`
-	CheckoutRoot string `json:"checkout_root"`
-	UnpinnedRefs int    `json:"unpinned_refs"`
+	AcknowledgedRecords int    `json:"acknowledged_records"`
+	PendingCleanupRefs  int    `json:"pending_cleanup_refs"`
+	Recovered           bool   `json:"recovered"`
+	CheckoutRoot        string `json:"checkout_root"`
+	UnpinnedRefs        int    `json:"unpinned_refs"`
 }

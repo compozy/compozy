@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -329,4 +330,79 @@ func TestCheckpointSpanningWriter(t *testing.T) {
 		requireCheckoutConflict(t, restarted, parent.ID, cp.CheckoutRoot, restarted.now().Add(time.Second), "")
 		requireCheckpointFile(t, h.workspace, "tracked.txt", "child edit")
 	})
+}
+
+type lostCheckoutWriterClose struct{ store.CheckoutHistory }
+
+func (lostCheckoutWriterClose) CloseCheckoutWriter(context.Context, store.CheckoutWriter, time.Time) error {
+	return errors.New("interrupted writer close")
+}
+
+func TestCheckpointInterruptedWriter(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should bound the last possible write only after the archived writer and its processes stop",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newIsolationHarness(t)
+			initIsolationCheckout(t, h.workspace)
+			parent := createSession(t, h.harness)
+			h.manager.checkpoints.history = lostCheckoutWriterClose{h.db}
+			child := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
+			h.manager.checkpoints.history = h.db
+			if _, err := h.manager.Archive(ctx, h.workspaceID, child.ID); err != nil {
+				t.Fatal(err)
+			}
+			checkpointPrompts(t, h.harness, parent.ID, "before termination was verified")
+			older := checkpointPage(t, h.manager, parent.ID, 1).Checkpoints[0]
+			if err := h.manager.Stop(ctx, parent.ID); err != nil {
+				t.Fatal(err)
+			}
+			snapshot := sessionprocess.Snapshot{}
+			h.manager = newManagerWithHarness(t, h.harness,
+				WithSessionCatalog(h.db), WithEventLedger(h.db), WithSessionPromptAdmissionStore(h.db),
+				WithWorktreeResolver(h.worktrees),
+				WithSessionCheckpoints(CheckpointDependencies{
+					Config: h.cfg.Session.Checkpoints, History: h.db, Recovery: h.db,
+					LiveProcesses: func(context.Context) (sessionprocess.Snapshot, error) { return snapshot, nil },
+				}),
+			)
+			cleanupTestManager(t, h.manager)
+			requireWriters := func(count int) {
+				t.Helper()
+				open, err := h.db.OpenCheckoutWriters(ctx)
+				if err != nil || len(open) != count || (count == 1 && open[0].SessionID != child.ID) {
+					t.Fatalf("open writers = %+v, %v, want %d", open, err, count)
+				}
+			}
+			if err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+				t.Fatal(err)
+			}
+			requireWriters(1)
+			snapshot = sessionprocess.Snapshot{Supported: true, Processes: []sessionprocess.Process{{
+				Owner: sessionprocess.Owner{SessionID: child.ID},
+			}}}
+			if err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+				t.Fatal(err)
+			}
+			requireWriters(1)
+			snapshot.Processes = nil
+			if err := h.manager.CheckpointGC(ctx); err != nil {
+				t.Fatal(err)
+			}
+			requireWriters(0)
+			if _, err := h.manager.Resume(ctx, parent.ID); err != nil {
+				t.Fatal(err)
+			}
+			checkpointPrompts(t, h.harness, parent.ID, "after termination was verified")
+			newer := checkpointPage(t, h.manager, parent.ID, 2).Checkpoints[0]
+			before := checkpointPreviewFor(t, h.manager, parent.ID, older.MessageID)
+			after := checkpointPreviewFor(t, h.manager, parent.ID, newer.MessageID)
+			if before.FileRestoreEligible || before.FileRestoreIneligibleReason != "shared_workspace" ||
+				!after.FileRestoreEligible {
+				t.Fatalf("preview before verification = %+v, after = %+v", before, after)
+			}
+		},
+	)
 }

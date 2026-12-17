@@ -32,7 +32,14 @@ type CheckoutRecoveryRepository interface {
 	PendingCheckoutRefReleases(context.Context) ([]CheckoutRecovery, error)
 }
 
+type CheckoutWriter struct {
+	ID           string
+	SessionID    string
+	CheckoutRoot string
+}
+
 type CheckoutActivity struct {
+	WriterID       string
 	SessionID      string
 	CheckoutRoot   string
 	LastTurnAt     time.Time
@@ -42,6 +49,7 @@ type CheckoutActivity struct {
 
 type CheckoutHistory interface {
 	RecordCheckoutActivity(context.Context, CheckoutActivity) error
-	CloseCheckoutWriter(ctx context.Context, sessionID, root string, finishedAt time.Time) error
+	OpenCheckoutWriters(context.Context) ([]CheckoutWriter, error)
+	CloseCheckoutWriter(ctx context.Context, writer CheckoutWriter, finishedAt time.Time) error
 	ListCheckoutActivity(ctx context.Context, since time.Time) ([]CheckoutActivity, error)
 }

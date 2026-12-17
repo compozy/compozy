@@ -83,10 +83,17 @@ func (m *Manager) beginCheckoutTurn(ctx context.Context, sid, cwd string) (func(
 	if err != nil {
 		return nil, err
 	}
+	writer := store.CheckoutWriter{SessionID: sid, CheckoutRoot: root}
+	if !readOnly {
+		writer.ID, err = store.NewID("writer")
+		if err != nil {
+			return nil, err
+		}
+	}
 	history := m.checkpoints.history
 	err = history.RecordCheckoutActivity(ctx, store.CheckoutActivity{
 		SessionID: sid, CheckoutRoot: root, LastTurnAt: m.now().UTC(),
-		ReadOnlyProven: readOnly, WriterOpen: !readOnly,
+		ReadOnlyProven: readOnly, WriterID: writer.ID,
 	})
 	if err != nil {
 		return nil, err
@@ -98,7 +105,7 @@ func (m *Manager) beginCheckoutTurn(ctx context.Context, sid, cwd string) (func(
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
 		// On a failed close the durable open writer continues to block restores.
-		if err := history.CloseCheckoutWriter(cleanup, sid, root, m.now().UTC()); err != nil {
+		if err := history.CloseCheckoutWriter(cleanup, writer, m.now().UTC()); err != nil {
 			m.logger.ErrorContext(cleanup, "session.checkpoint.writer_close_failed", "session_id", sid, "error", err)
 		}
 	}, nil

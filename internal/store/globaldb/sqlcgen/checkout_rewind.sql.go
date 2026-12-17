@@ -10,22 +10,18 @@ import (
 )
 
 const closeCheckoutWriter = `-- name: CloseCheckoutWriter :execrows
-UPDATE session_checkout_activity
-SET open_writers = open_writers - 1,
-    last_turn_at = MAX(last_turn_at, CAST(?1 AS TEXT)),
-    last_write_at = MAX(last_write_at, CAST(?1 AS TEXT)),
-    read_only_proven = 0
-WHERE session_id = ?2 AND checkout_root = ?3 AND open_writers > 0
+DELETE FROM session_checkout_writers
+WHERE writer_id = ?1 AND session_id = ?2 AND checkout_root = ?3
 `
 
 type CloseCheckoutWriterParams struct {
-	FinishedAt   string `json:"finished_at"`
+	WriterID     string `json:"writer_id"`
 	SessionID    string `json:"session_id"`
 	CheckoutRoot string `json:"checkout_root"`
 }
 
 func (q *Queries) CloseCheckoutWriter(ctx context.Context, arg CloseCheckoutWriterParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, closeCheckoutWriter, arg.FinishedAt, arg.SessionID, arg.CheckoutRoot)
+	result, err := q.db.ExecContext(ctx, closeCheckoutWriter, arg.WriterID, arg.SessionID, arg.CheckoutRoot)
 	if err != nil {
 		return 0, err
 	}
@@ -62,18 +58,21 @@ func (q *Queries) GetCheckoutRecovery(ctx context.Context, idempotencyKey string
 }
 
 const listCheckoutActivity = `-- name: ListCheckoutActivity :many
-SELECT session_id, checkout_root, last_turn_at, open_writers,
-       CAST(open_writers = 0 AND read_only_proven = 1 AND last_write_at < ?1 AS INTEGER) AS interval_read_only
-FROM session_checkout_activity
-WHERE open_writers > 0 OR last_turn_at >= ?1
-ORDER BY session_id, checkout_root
+SELECT a.session_id, a.checkout_root, a.last_turn_at,
+       CAST(w.session_id IS NOT NULL AS INTEGER) AS writer_open,
+       CAST(w.session_id IS NULL AND a.read_only_proven = 1 AND a.last_write_at < ?1 AS INTEGER) AS interval_read_only
+FROM session_checkout_activity AS a
+LEFT JOIN (SELECT DISTINCT session_id, checkout_root FROM session_checkout_writers) AS w
+    ON w.session_id = a.session_id AND w.checkout_root = a.checkout_root
+WHERE w.session_id IS NOT NULL OR a.last_turn_at >= ?1
+ORDER BY a.session_id, a.checkout_root
 `
 
 type ListCheckoutActivityRow struct {
 	SessionID        string `json:"session_id"`
 	CheckoutRoot     string `json:"checkout_root"`
 	LastTurnAt       string `json:"last_turn_at"`
-	OpenWriters      int64  `json:"open_writers"`
+	WriterOpen       int64  `json:"writer_open"`
 	IntervalReadOnly int64  `json:"interval_read_only"`
 }
 
@@ -90,9 +89,36 @@ func (q *Queries) ListCheckoutActivity(ctx context.Context, sinceTime string) ([
 			&i.SessionID,
 			&i.CheckoutRoot,
 			&i.LastTurnAt,
-			&i.OpenWriters,
+			&i.WriterOpen,
 			&i.IntervalReadOnly,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenCheckoutWriters = `-- name: ListOpenCheckoutWriters :many
+SELECT writer_id, session_id, checkout_root FROM session_checkout_writers ORDER BY session_id, checkout_root, writer_id
+`
+
+func (q *Queries) ListOpenCheckoutWriters(ctx context.Context) ([]SessionCheckoutWriter, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenCheckoutWriters)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionCheckoutWriter{}
+	for rows.Next() {
+		var i SessionCheckoutWriter
+		if err := rows.Scan(&i.WriterID, &i.SessionID, &i.CheckoutRoot); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -198,12 +224,27 @@ func (q *Queries) ListPendingCheckoutRefReleases(ctx context.Context) ([]Checkou
 	return items, nil
 }
 
+const openCheckoutWriter = `-- name: OpenCheckoutWriter :exec
+INSERT INTO session_checkout_writers (writer_id, session_id, checkout_root)
+VALUES (?1, ?2, ?3)
+`
+
+type OpenCheckoutWriterParams struct {
+	WriterID     string `json:"writer_id"`
+	SessionID    string `json:"session_id"`
+	CheckoutRoot string `json:"checkout_root"`
+}
+
+func (q *Queries) OpenCheckoutWriter(ctx context.Context, arg OpenCheckoutWriterParams) error {
+	_, err := q.db.ExecContext(ctx, openCheckoutWriter, arg.WriterID, arg.SessionID, arg.CheckoutRoot)
+	return err
+}
+
 const recordCheckoutActivity = `-- name: RecordCheckoutActivity :exec
-INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven, open_writers)
+INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven)
 VALUES (?1, ?2, ?3,
-        ?4, ?5, ?6)
+        ?4, ?5)
 ON CONFLICT(session_id, checkout_root) DO UPDATE SET
-    open_writers = session_checkout_activity.open_writers + excluded.open_writers,
     last_turn_at = MAX(session_checkout_activity.last_turn_at, excluded.last_turn_at),
     last_write_at = MAX(session_checkout_activity.last_write_at, excluded.last_write_at),
     read_only_proven = CASE WHEN excluded.last_turn_at > session_checkout_activity.last_turn_at
@@ -219,7 +260,6 @@ type RecordCheckoutActivityParams struct {
 	LastTurnAt     string `json:"last_turn_at"`
 	LastWriteAt    string `json:"last_write_at"`
 	ReadOnlyProven int64  `json:"read_only_proven"`
-	OpenWriters    int64  `json:"open_writers"`
 }
 
 func (q *Queries) RecordCheckoutActivity(ctx context.Context, arg RecordCheckoutActivityParams) error {
@@ -229,7 +269,6 @@ func (q *Queries) RecordCheckoutActivity(ctx context.Context, arg RecordCheckout
 		arg.LastTurnAt,
 		arg.LastWriteAt,
 		arg.ReadOnlyProven,
-		arg.OpenWriters,
 	)
 	return err
 }

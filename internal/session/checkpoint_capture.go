@@ -91,12 +91,13 @@ func (m *Manager) reserveTurnCheckout(ctx context.Context, s *Session, turn *pro
 	if err != nil {
 		return err
 	}
+	endCapture := m.checkpoints.trackCapture(s.ID)
 	finish, err := m.beginCheckoutTurn(ctx, s.ID, cwd)
 	if err != nil {
+		endCapture()
 		release()
 		return err
 	}
-	endCapture := m.checkpoints.trackCapture(s.ID)
 	turn.checkpoint = &turnCheckpoint{
 		release: func() {
 			defer release()

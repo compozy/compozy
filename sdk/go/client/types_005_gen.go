@@ -147,9 +147,11 @@ type CheckoutRewindRecoverRequest struct {
 
 // CheckoutRewindRecoverResponse is a daemon API value.
 type CheckoutRewindRecoverResponse struct {
-	Recovered    bool   `json:"recovered"`
-	CheckoutRoot string `json:"checkout_root"`
-	UnpinnedRefs int    `json:"unpinned_refs"`
+	AcknowledgedRecords int    `json:"acknowledged_records"`
+	PendingCleanupRefs  int    `json:"pending_cleanup_refs"`
+	Recovered           bool   `json:"recovered"`
+	CheckoutRoot        string `json:"checkout_root"`
+	UnpinnedRefs        int    `json:"unpinned_refs"`
 }
 
 // ChecksState is a daemon API value.

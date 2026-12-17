@@ -29,9 +29,9 @@ func (s *StubSessionManager) PreviewRewind(
 
 func (s *StubSessionManager) RecoverCheckoutRewind(
 	ctx context.Context, workspaceID, profileID, root string, acknowledge bool,
-) (int, error) {
+) (session.CheckoutRecoveryResult, error) {
 	if s.RecoverCheckoutRewindFn == nil {
-		return 0, session.ErrSessionNotFound
+		return session.CheckoutRecoveryResult{}, session.ErrSessionNotFound
 	}
 	return s.RecoverCheckoutRewindFn(ctx, workspaceID, profileID, root, acknowledge)
 }

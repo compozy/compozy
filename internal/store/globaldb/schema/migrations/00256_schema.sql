@@ -4,4 +4,8 @@ CREATE TABLE `checkout_rewind_recovery` (`idempotency_key` text NULL, `session_i
 -- create index "idx_checkout_rewind_recovery_unresolved" to table: "checkout_rewind_recovery"
 CREATE INDEX `idx_checkout_rewind_recovery_unresolved` ON `checkout_rewind_recovery` (`checkout_root`) WHERE phase NOT IN ('committed', 'rolled_back');
 -- create "session_checkout_activity" table
-CREATE TABLE `session_checkout_activity` (`session_id` text NOT NULL, `checkout_root` text NOT NULL, `last_turn_at` text NOT NULL, `last_write_at` text NOT NULL DEFAULT '', `read_only_proven` integer NOT NULL DEFAULT 0, `open_writers` integer NOT NULL DEFAULT 0, PRIMARY KEY (`session_id`, `checkout_root`), CHECK (read_only_proven IN (0, 1)), CHECK (open_writers >= 0));
+CREATE TABLE `session_checkout_activity` (`session_id` text NOT NULL, `checkout_root` text NOT NULL, `last_turn_at` text NOT NULL, `last_write_at` text NOT NULL DEFAULT '', `read_only_proven` integer NOT NULL DEFAULT 0, PRIMARY KEY (`session_id`, `checkout_root`), CHECK (read_only_proven IN (0, 1)));
+-- create "session_checkout_writers" table
+CREATE TABLE `session_checkout_writers` (`writer_id` text NOT NULL, `session_id` text NOT NULL, `checkout_root` text NOT NULL, PRIMARY KEY (`writer_id`));
+-- create index "idx_session_checkout_writers_owner" to table: "session_checkout_writers"
+CREATE INDEX `idx_session_checkout_writers_owner` ON `session_checkout_writers` (`session_id`, `checkout_root`);

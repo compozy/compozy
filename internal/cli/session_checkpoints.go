@@ -147,17 +147,27 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 					"Checkout Recovery",
 					[]keyValue{
 						{Label: "Checkout", Value: result.CheckoutRoot},
+						{Label: "Acknowledged records", Value: strconv.Itoa(result.AcknowledgedRecords)},
 						{Label: "Released refs", Value: strconv.Itoa(result.UnpinnedRefs)},
+						{Label: "Refs pending cleanup", Value: strconv.Itoa(result.PendingCleanupRefs)},
 					},
 				), nil
 			}, toon: func() (string, error) {
 				return renderToonObject(
 					"checkout_recovery",
-					[]string{"recovered", "checkout_root", "unpinned_refs"},
+					[]string{
+						"recovered",
+						"checkout_root",
+						"unpinned_refs",
+						"acknowledged_records",
+						"pending_cleanup_refs",
+					},
 					[]string{
 						strconv.FormatBool(result.Recovered),
 						result.CheckoutRoot,
 						strconv.Itoa(result.UnpinnedRefs),
+						strconv.Itoa(result.AcknowledgedRecords),
+						strconv.Itoa(result.PendingCleanupRefs),
 					},
 				), nil
 			}})

@@ -31,32 +31,62 @@ func (g *SessionRepo) RecordCheckoutActivity(ctx context.Context, activity store
 		lastWrite = at
 	}
 	return g.executeWriteQuery(ctx, "record checkout activity", func(ctx context.Context, q *sqlcgen.Queries) error {
+		if activity.WriterID != "" {
+			if err := q.OpenCheckoutWriter(ctx, sqlcgen.OpenCheckoutWriterParams{
+				WriterID: activity.WriterID, SessionID: activity.SessionID, CheckoutRoot: activity.CheckoutRoot,
+			}); err != nil {
+				return err
+			}
+		}
 		return q.RecordCheckoutActivity(ctx, sqlcgen.RecordCheckoutActivityParams{
 			SessionID:      activity.SessionID,
 			CheckoutRoot:   activity.CheckoutRoot,
 			LastTurnAt:     at,
 			LastWriteAt:    lastWrite,
 			ReadOnlyProven: boolToInt64(activity.ReadOnlyProven),
-			OpenWriters:    boolToInt64(activity.WriterOpen),
 		})
 	})
 }
 
-func (g *SessionRepo) CloseCheckoutWriter(ctx context.Context, sessionID, root string, finishedAt time.Time) error {
+func (g *SessionRepo) OpenCheckoutWriters(ctx context.Context) ([]store.CheckoutWriter, error) {
+	if err := g.checkReady(ctx, "list open checkout writers"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListOpenCheckoutWriters(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list open checkout writers: %w", err)
+	}
+	writers := make([]store.CheckoutWriter, 0, len(rows))
+	for _, row := range rows {
+		writers = append(writers, store.CheckoutWriter{
+			ID: row.WriterID, SessionID: row.SessionID, CheckoutRoot: row.CheckoutRoot,
+		})
+	}
+	return writers, nil
+}
+
+func (g *SessionRepo) CloseCheckoutWriter(
+	ctx context.Context,
+	writer store.CheckoutWriter,
+	finishedAt time.Time,
+) error {
 	if err := g.checkReady(ctx, "close checkout writer"); err != nil {
 		return err
 	}
+	if finishedAt.IsZero() {
+		return errors.New("store: checkout writer requires a finish timestamp")
+	}
 	return g.executeWriteQuery(ctx, "close checkout writer", func(ctx context.Context, q *sqlcgen.Queries) error {
 		n, err := q.CloseCheckoutWriter(ctx, sqlcgen.CloseCheckoutWriterParams{
-			SessionID: sessionID, CheckoutRoot: root, FinishedAt: store.FormatTimestamp(finishedAt),
+			WriterID: writer.ID, SessionID: writer.SessionID, CheckoutRoot: writer.CheckoutRoot,
 		})
-		if err != nil {
+		if err != nil || n == 0 {
 			return err
 		}
-		if n != 1 {
-			return errors.New("store: missing open checkout writer")
-		}
-		return nil
+		at := store.FormatTimestamp(finishedAt)
+		return q.RecordCheckoutActivity(ctx, sqlcgen.RecordCheckoutActivityParams{
+			SessionID: writer.SessionID, CheckoutRoot: writer.CheckoutRoot, LastTurnAt: at, LastWriteAt: at,
+		})
 	})
 }
 
@@ -76,7 +106,7 @@ func (g *SessionRepo) ListCheckoutActivity(ctx context.Context, since time.Time)
 		}
 		items = append(items, store.CheckoutActivity{
 			SessionID: row.SessionID, CheckoutRoot: row.CheckoutRoot,
-			LastTurnAt: at, ReadOnlyProven: row.IntervalReadOnly != 0, WriterOpen: row.OpenWriters != 0,
+			LastTurnAt: at, ReadOnlyProven: row.IntervalReadOnly != 0, WriterOpen: row.WriterOpen != 0,
 		})
 	}
 	return items, nil

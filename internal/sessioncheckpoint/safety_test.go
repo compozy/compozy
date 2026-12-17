@@ -304,6 +304,39 @@ func TestConditionalApply(t *testing.T) {
 
 // This test changes the process-wide Git config location.
 func TestCheckpointGlobalExcludes(t *testing.T) {
+	t.Run("Should refuse a baseline when a symlink hides the effective excludes file", func(t *testing.T) {
+		f := newFixture(t)
+		f.write("tracked", "base")
+		f.commit()
+		configDir := t.TempDir()
+		link := filepath.Join(t.TempDir(), "linked-config")
+		if err := os.Symlink(configDir, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		config := filepath.Join(configDir, "config")
+		rules := filepath.Join(configDir, "ignore")
+		f.git(f.root, "config", "--file", config, "core.excludesFile", filepath.Join(link, "ignore"))
+		t.Setenv("GIT_CONFIG_GLOBAL", config)
+		if err := os.WriteFile(rules, []byte("*.private\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.write("notes.private", "pre-existing")
+		ref := BaselineRef("session", "unsafe")
+		base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
+		if err == nil || base.TreeOID != "" || base.RefName != "" {
+			t.Fatalf("unsafe baseline = %+v, %v", base, err)
+		}
+		if err := os.WriteFile(rules, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.git(f.store.shadow(f.root).dir, "for-each-ref", "--format=%(refname)", ref); got != "" {
+			t.Fatalf("restore could use a baseline without its excludes: %s", got)
+		}
+		if f.read("notes.private") != "pre-existing" {
+			t.Fatal("capture changed an ignored file")
+		}
+	})
+
 	t.Run("Should honor custom global excludes during capture, preview and apply", func(t *testing.T) {
 		f := newFixture(t)
 		f.write("tracked", "before")

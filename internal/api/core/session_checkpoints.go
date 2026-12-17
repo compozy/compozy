@@ -31,7 +31,7 @@ type SessionCheckpointReader interface {
 }
 
 type checkoutRewindRecoverer interface {
-	RecoverCheckoutRewind(context.Context, string, string, string, bool) (int, error)
+	RecoverCheckoutRewind(context.Context, string, string, string, bool) (session.CheckoutRecoveryResult, error)
 }
 
 type checkpointRoute struct {
@@ -224,6 +224,9 @@ func (h *BaseHandlers) RewindSessionConversation(c *gin.Context) {
 	opts.Access = route.access
 	result, err := h.Sessions.RewindConversation(ctx, route.sessionID, opts)
 	if err != nil {
+		if route.access.DenyFileRead && errors.Is(err, session.ErrRewindRecoveryIncomplete) {
+			err = session.ErrRewindRecoveryIncomplete
+		}
 		h.respondCheckpointError(c, err)
 		return
 	}
@@ -276,7 +279,7 @@ func (h *BaseHandlers) RecoverCheckoutRewind(c *gin.Context) {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("Checkout recovery is unavailable."))
 		return
 	}
-	count, err := recoverer.RecoverCheckoutRewind(
+	result, err := recoverer.RecoverCheckoutRewind(
 		ctx,
 		scope.SessionWorkspaceID(),
 		profile.Scope.ProfileID,
@@ -288,6 +291,7 @@ func (h *BaseHandlers) RecoverCheckoutRewind(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, contract.CheckoutRewindRecoverResponse{
-		CheckoutRoot: req.CheckoutRoot, Recovered: true, UnpinnedRefs: count,
+		CheckoutRoot: req.CheckoutRoot, Recovered: result.AcknowledgedRecords > 0, UnpinnedRefs: result.UnpinnedRefs,
+		AcknowledgedRecords: result.AcknowledgedRecords, PendingCleanupRefs: result.PendingCleanupRefs,
 	})
 }

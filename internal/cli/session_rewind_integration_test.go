@@ -53,6 +53,41 @@ func TestCheckpointCommands(t *testing.T) {
 	t.Parallel()
 	const path = "/api/workspaces/ws-1/sessions/sess-1"
 	for _, format := range []string{"json", "human", "toon"} {
+		t.Run("Should distinguish acknowledged records and pending refs in "+format, func(t *testing.T) {
+			t.Parallel()
+			deps := rewindDaemonDeps(t, func(w http.ResponseWriter, r *http.Request) {
+				var req contract.CheckoutRewindRecoverRequest
+				if r.Method != http.MethodPost || r.URL.Path != "/api/workspaces/ws-1/checkpoints/recover" ||
+					json.NewDecoder(r.Body).
+						Decode(&req) !=
+						nil || req.CheckoutRoot != "/workspace" || !req.Acknowledge {
+					t.Errorf("unexpected recovery request = %s %v %+v", r.Method, r.URL, req)
+				}
+				if err := json.NewEncoder(w).Encode(contract.CheckoutRewindRecoverResponse{
+					Recovered:           true,
+					CheckoutRoot:        "/workspace",
+					AcknowledgedRecords: 3,
+					UnpinnedRefs:        1,
+					PendingCleanupRefs:  2,
+				}); err != nil {
+					t.Error(err)
+				}
+			})
+			stdout, _, err := executeRootCommand(t, deps, "session", "checkpoints", "recover",
+				"--workspace", "ws-1", "--checkout-root", "/workspace", "--acknowledge", "-o", format)
+			if err != nil || !strings.Contains(stdout, "/workspace") {
+				t.Fatalf("recovery = %q, %v", stdout, err)
+			}
+			labels := []string{"acknowledged_records", "unpinned_refs", "pending_cleanup_refs"}
+			if format == "human" {
+				labels = []string{"Acknowledged records", "Released refs", "Refs pending cleanup"}
+			}
+			for _, field := range append(labels, "1", "2", "3") {
+				if !strings.Contains(stdout, field) {
+					t.Fatalf("missing %q in %q", field, stdout)
+				}
+			}
+		})
 		t.Run("Should search full prompts and print "+format, func(t *testing.T) {
 			t.Parallel()
 			deps := rewindDaemonDeps(t, func(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +168,8 @@ func TestCheckpointCommands(t *testing.T) {
 					return
 				}
 				if !req.RestoreFiles || !req.StopIfRunning || req.ExpectedTurnID != "turn-1" || req.ExpectedRestorePlanDigest != "sha256:abc" || req.IdempotencyKey != "key-1" ||
-					req.ExpectedEpoch == nil || *req.ExpectedEpoch != 0 ||
+					req.ExpectedEpoch == nil ||
+					*req.ExpectedEpoch != 0 ||
 					req.ExpectedGeneration == nil ||
 					*req.ExpectedGeneration != 8 ||
 					req.ExpectedMaxSequence == nil ||
