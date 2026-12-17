@@ -46,7 +46,11 @@ func sessionCheckpointOperations() []OperationSpec {
 				{Status: 400, Description: "Invalid rewind target or file page", Body: contract.ErrorPayload{}},
 				{Status: 403, Description: "The device lacks a required scope", Body: contract.ErrorPayload{}},
 				{Status: 404, Description: "Session or message not found", Body: contract.ErrorPayload{}},
-				{Status: 409, Description: "The session is ineligible or the plan changed", Body: contract.ErrorPayload{}},
+				{
+					Status:      409,
+					Description: "The session is ineligible or the plan changed",
+					Body:        contract.ErrorPayload{},
+				},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
 		},
@@ -63,9 +67,17 @@ func sessionCheckpointOperations() []OperationSpec {
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.CheckoutRewindRecoverResponse{}},
 				{Status: 400, Description: "Invalid checkout or acknowledgment", Body: contract.ErrorPayload{}},
-				{Status: 403, Description: "Only an operator with files:write can acknowledge recovery", Body: contract.ErrorPayload{}},
+				{
+					Status:      403,
+					Description: "Only an operator with files:write can acknowledge recovery",
+					Body:        contract.ErrorPayload{},
+				},
 				{Status: 404, Description: "Workspace or recovery record not found", Body: contract.ErrorPayload{}},
-				{Status: 409, Description: "The checkout cannot release its recovery refs", Body: contract.ErrorPayload{}},
+				{
+					Status:      409,
+					Description: "The checkout cannot release its recovery refs",
+					Body:        contract.ErrorPayload{},
+				},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
 		},

@@ -32,7 +32,13 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 				t.Fatalf("triage owner %q reached the caller", id)
 				return true
 			}}
-			conflicts, hidden, err := h.manager.checkCheckoutIsolation(ctx, target.ID, target.CWD, target.CreatedAt, access)
+			conflicts, hidden, err := h.manager.checkCheckoutIsolation(
+				ctx,
+				target.ID,
+				target.CWD,
+				target.CreatedAt,
+				access,
+			)
 			if err != nil || !hidden || len(conflicts) != 0 {
 				t.Fatalf("triage conflicts = %+v, hidden = %t, error = %v", conflicts, hidden, err)
 			}

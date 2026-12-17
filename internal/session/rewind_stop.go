@@ -11,8 +11,13 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-func (m *Manager) checkRewindFences(ctx context.Context, info *Info, turn string, opts ConversationRewindOptions) error {
-	page, err := m.TranscriptPage(ctx, info.ID, transcript.PageQuery{Limit: 1})
+func (m *Manager) checkRewindFences(
+	ctx context.Context,
+	info *Info,
+	turn string,
+	opts ConversationRewindOptions,
+) error {
+	page, err := m.TranscriptPage(ctx, info.ID, transcript.PageQuery{MetadataOnly: true})
 	if err != nil {
 		return err
 	}
@@ -33,11 +38,17 @@ func (m *Manager) checkRewindFences(ctx context.Context, info *Info, turn string
 }
 
 func (m *Manager) stopRewindTurn(ctx context.Context, id, turn string) error {
+	ctx, cancel := context.WithTimeout(ctx, TerminationBudget(m.stopConfig))
+	defer cancel()
 	run, err := m.requestTurnStop(ctx, id, turn, CauseConversationRewind)
 	if errors.Is(err, ErrActiveTurnMismatch) || errors.Is(err, ErrPromptNotInProgress) {
 		return ErrConversationRewindFenceConflict
 	}
 	if err != nil {
+		return err
+	}
+	// The stop owns this exact turn and the rewind reservation blocks a successor.
+	if err := m.cancelSessionInteractions(ctx, id, "conversation-rewind"); err != nil {
 		return err
 	}
 	select {
@@ -72,7 +83,8 @@ func (m *Manager) validateRewindTail(ctx context.Context, id string, after int64
 			var payload struct {
 				StopReason string `json:"stop_reason"`
 			}
-			if !stopped || json.Unmarshal([]byte(e.Content), &payload) != nil || payload.StopReason != string(store.StopCompleted) {
+			if !stopped || json.Unmarshal([]byte(e.Content), &payload) != nil ||
+				payload.StopReason != string(store.StopCompleted) {
 				return ErrConversationRewindFenceConflict
 			}
 			seenStop = true

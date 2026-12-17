@@ -122,14 +122,19 @@ func (n *daemonNativeTools) sessionRewind(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	opts, err := core.RewindOptions(ctx, input.SessionConversationRewindRequest)
-	if errors.Is(err, session.ErrValidation) {
-		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+	if input.RestoreFiles {
+		if err := core.CheckRewindFileWrite(ctx); err != nil {
+			return toolspkg.ToolResult{}, err
+		}
 	}
+	route, err := n.checkpointRoute(ctx, scope, req.ToolID, input.nativeCheckpointTarget)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	route, err := n.checkpointRoute(ctx, scope, req.ToolID, input.nativeCheckpointTarget)
+	opts, err := core.RewindOptions(input.SessionConversationRewindRequest)
+	if errors.Is(err, session.ErrValidation) {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+	}
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}

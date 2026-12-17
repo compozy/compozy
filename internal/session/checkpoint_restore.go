@@ -18,27 +18,39 @@ type checkoutAvailability struct {
 	err     error
 }
 
-func (m *Manager) fileAvailability(ctx context.Context, info *Info, cp store.SessionCheckpoint, access CheckpointAccess) checkoutAvailability {
+func (m *Manager) fileAvailability(
+	ctx context.Context,
+	info *Info,
+	cp store.SessionCheckpoint,
+	access CheckpointAccess,
+) checkoutAvailability {
 	a := checkoutAvailability{visible: []CheckpointConflict{}}
 	a.err = m.checkFileRestore(ctx, info, cp, access, &a)
 	if e, ok := errors.AsType[*RewindError](a.err); ok {
 		a.reason = strings.TrimPrefix(e.Code, "rewind_")
 	} else if a.err != nil {
 		a.err = ErrRewindFilesUnavailable
-		a.reason = "files_unavailable"
+		a.reason = checkpointFilesUnavailable
 	}
 	if a.visible == nil {
 		a.visible = []CheckpointConflict{}
 	}
-	if a.reason == "files_unavailable" && cp.UnavailableReason != "" {
+	if a.reason == checkpointFilesUnavailable && cp.UnavailableReason != "" {
 		a.reason = cp.UnavailableReason
 	}
 	return a
 }
 
-func (m *Manager) checkFileRestore(ctx context.Context, info *Info, cp store.SessionCheckpoint, access CheckpointAccess, a *checkoutAvailability) error {
-	if m.checkpoints == nil || m.checkpoints.recovery == nil || cp.FileState != "ready" || cp.BaselineTreeOID == "" ||
-		cp.CheckoutRoot == "" || cp.Rewound || info.WorkspaceID == "" {
+func (m *Manager) checkFileRestore(
+	ctx context.Context,
+	info *Info,
+	cp store.SessionCheckpoint,
+	access CheckpointAccess,
+	a *checkoutAvailability,
+) error {
+	if m.checkpoints == nil || m.checkpoints.recovery == nil || cp.FileState != checkpointFileReady || cp.BaselineTreeOID == "" ||
+		cp.CheckoutRoot == "" || cp.Rewound ||
+		info.WorkspaceID == "" {
 		return ErrRewindFilesUnavailable
 	}
 	meta, err := m.readSessionMetaReadOnly(ctx, info.ID)
@@ -84,7 +96,10 @@ func (m *Manager) preflightRestore(ctx context.Context, id, mid string, access C
 	return m.fileAvailability(ctx, info, cp, access).err
 }
 
-func (m *Manager) previewFilePlan(ctx context.Context, cp store.SessionCheckpoint) (sessioncheckpoint.RestorePlan, error) {
+func (m *Manager) previewFilePlan(
+	ctx context.Context,
+	cp store.SessionCheckpoint,
+) (sessioncheckpoint.RestorePlan, error) {
 	ctx, cancel := context.WithTimeout(ctx, m.checkpoints.settings.Load().CaptureTimeout)
 	defer cancel()
 	release, err := m.checkpoints.shadow.AcquireCheckoutLock(ctx, cp.CheckoutRoot)
@@ -95,13 +110,24 @@ func (m *Manager) previewFilePlan(ctx context.Context, cp store.SessionCheckpoin
 	return m.restorePlanLocked(ctx, cp)
 }
 
-func (m *Manager) restorePlanLocked(ctx context.Context, cp store.SessionCheckpoint) (sessioncheckpoint.RestorePlan, error) {
+func (m *Manager) restorePlanLocked(
+	ctx context.Context,
+	cp store.SessionCheckpoint,
+) (sessioncheckpoint.RestorePlan, error) {
 	var skipped, rules []string
-	if json.Unmarshal([]byte(cp.SkippedPathsJSON), &skipped) != nil || json.Unmarshal([]byte(cp.BaselineIgnoreRulesJSON), &rules) != nil {
+	if json.Unmarshal([]byte(cp.SkippedPathsJSON), &skipped) != nil ||
+		json.Unmarshal([]byte(cp.BaselineIgnoreRulesJSON), &rules) != nil {
 		return sessioncheckpoint.RestorePlan{}, ErrRewindSkippedPathConflict
 	}
 	opts := checkpointOptions(m.checkpoints.settings.Load())
-	plan, err := m.checkpoints.shadow.DiffWorkingTreeToBaseline(ctx, cp.CheckoutRoot, cp.BaselineTreeOID, skipped, rules, opts)
+	plan, err := m.checkpoints.shadow.DiffWorkingTreeToBaseline(
+		ctx,
+		cp.CheckoutRoot,
+		cp.BaselineTreeOID,
+		skipped,
+		rules,
+		opts,
+	)
 	if plan.SkippedConflict != "" || errors.Is(err, sessioncheckpoint.ErrSkippedPathConflict) {
 		return plan, ErrRewindSkippedPathConflict
 	}
@@ -111,7 +137,12 @@ func (m *Manager) restorePlanLocked(ctx context.Context, cp store.SessionCheckpo
 	return plan, nil
 }
 
-func (m *Manager) commitCheckpointRewind(ctx context.Context, id string, cut store.ConversationRewindRequest, opts ConversationRewindOptions) (store.ConversationRewindResult, error) {
+func (m *Manager) commitCheckpointRewind(
+	ctx context.Context,
+	id string,
+	cut store.ConversationRewindRequest,
+	opts ConversationRewindOptions,
+) (store.ConversationRewindResult, error) {
 	if !opts.RestoreFiles {
 		execCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
@@ -122,7 +153,7 @@ func (m *Manager) commitCheckpointRewind(ctx context.Context, id string, cut sto
 	if err != nil {
 		return zero, err
 	}
-	if cp.FileState != "ready" || cp.CheckoutRoot == "" || m.checkpoints == nil {
+	if cp.FileState != checkpointFileReady || cp.CheckoutRoot == "" || m.checkpoints == nil {
 		return zero, ErrRewindFilesUnavailable
 	}
 	release, err := m.checkpoints.reservations.ReserveExclusive(ctx, cp.CheckoutRoot)
@@ -160,7 +191,12 @@ func (m *Manager) commitCheckpointRewind(ctx context.Context, id string, cut sto
 	return m.applyRewindPlan(ctx, info, plan, cut)
 }
 
-func (m *Manager) applyRewindPlan(ctx context.Context, info *Info, plan sessioncheckpoint.RestorePlan, cut store.ConversationRewindRequest) (store.ConversationRewindResult, error) {
+func (m *Manager) applyRewindPlan(
+	ctx context.Context,
+	info *Info,
+	plan sessioncheckpoint.RestorePlan,
+	cut store.ConversationRewindRequest,
+) (store.ConversationRewindResult, error) {
 	var zero store.ConversationRewindResult
 	execCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
@@ -170,14 +206,27 @@ func (m *Manager) applyRewindPlan(ctx context.Context, info *Info, plan sessionc
 	for _, f := range plan.Diff.Files {
 		paths = append(paths, f.Path)
 	}
-	row := store.CheckoutRecovery{IdempotencyKey: cut.IdempotencyKey, RequestHash: cut.RequestHash, SessionID: info.ID, WorkspaceID: info.WorkspaceID,
-		Profile: info.ProfileID, CheckoutRoot: plan.CheckoutRoot, BaselineTreeOID: plan.BaselineTreeOID, PreRestoreTreeOID: plan.CurrentTreeOID, SafetyRef: ref,
-		Phase: "prepared", PlannedPathsJSON: checkpointStrings(paths), AppliedPathsJSON: "[]", CreatedAt: m.now().UTC()}
+	row := store.CheckoutRecovery{
+		IdempotencyKey:    cut.IdempotencyKey,
+		RequestHash:       cut.RequestHash,
+		SessionID:         info.ID,
+		WorkspaceID:       info.WorkspaceID,
+		Profile:           info.ProfileID,
+		CheckoutRoot:      plan.CheckoutRoot,
+		BaselineTreeOID:   plan.BaselineTreeOID,
+		PreRestoreTreeOID: plan.CurrentTreeOID,
+		SafetyRef:         ref,
+		Phase:             checkoutRecoveryPrepared,
+		PlannedPathsJSON:  checkpointStrings(paths),
+		AppliedPathsJSON:  "[]",
+		CreatedAt:         m.now().UTC(),
+	}
 	old, found, err := journal.CheckoutRecovery(execCtx, cut.IdempotencyKey)
 	if err != nil {
 		return zero, ErrRewindRecoveryIncomplete
 	}
-	if found && (old.SessionID != info.ID || old.RequestHash != cut.RequestHash || old.Phase != "rolled_back") {
+	if found &&
+		(old.SessionID != info.ID || old.RequestHash != cut.RequestHash || old.Phase != checkoutRecoveryRolledBack) {
 		return zero, store.ErrConversationRewindIdempotencyConflict
 	}
 	if err := shadow.PinTree(execCtx, row.CheckoutRoot, ref, row.PreRestoreTreeOID); err != nil {
@@ -187,48 +236,20 @@ func (m *Manager) applyRewindPlan(ctx context.Context, info *Info, plan sessionc
 		// An uncertain journal write must keep its pin.
 		return zero, restoreFailedError(false)
 	}
-	applied := make([]string, 0, len(paths))
-	for _, path := range paths {
-		err := shadow.ApplyChange(execCtx, row.CheckoutRoot, row.PreRestoreTreeOID, row.BaselineTreeOID, path, sessioncheckpoint.ApplyHooks{
-			Intent: func() error {
-				row.PendingPath = path
-				return m.persistRecovery(execCtx, &row)
-			},
-			Complete: func() error {
-				applied = append(applied, path)
-				row.AppliedPathsJSON = checkpointStrings(applied)
-				row.PendingPath = ""
-				return m.persistRecovery(execCtx, &row)
-			},
-		})
-		if err != nil {
-			row.PendingPath = ""
-			rolledBack := m.compensateRewind(ctx, &row)
-			m.logger.WarnContext(ctx, "session.rewind.file_restore_failed", "session_id", info.ID, "target_message_id", cut.MessageID, "rolled_back", rolledBack, "safety_ref", ref)
-			if rolledBack && errors.Is(err, sessioncheckpoint.ErrPreimageChanged) {
-				return zero, ErrRewindPlanChanged
-			}
-			if rolledBack && errors.Is(err, sessioncheckpoint.ErrSkippedPathConflict) {
-				return zero, ErrRewindSkippedPathConflict
-			}
-			return zero, restoreFailedError(rolledBack)
-		}
-	}
-	row.Phase = "files_restored"
-	if err := m.persistRecovery(execCtx, &row); err != nil {
-		return zero, restoreFailedError(m.compensateRewind(ctx, &row))
+	if err := m.applyJournalPaths(execCtx, &row, paths, cut.MessageID); err != nil {
+		return zero, err
 	}
 	stored, err := m.commitConversationRewind(execCtx, info.ID, cut)
 	recoveryCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer stop()
 	if errors.Is(err, ErrRewindRecoveryIncomplete) {
-		m.markRecoveryIncomplete(recoveryCtx, &row)
+		_ = m.markRecoveryIncomplete(recoveryCtx, &row)
 		return zero, ErrRewindRecoveryIncomplete
 	}
 	if err != nil {
 		receipt, committed, readErr := m.confirmRewindCommit(recoveryCtx, row)
 		if readErr != nil {
-			m.markRecoveryIncomplete(recoveryCtx, &row)
+			_ = m.markRecoveryIncomplete(recoveryCtx, &row)
 			return zero, ErrRewindRecoveryIncomplete
 		}
 		if !committed {
@@ -236,8 +257,66 @@ func (m *Manager) applyRewindPlan(ctx context.Context, info *Info, plan sessionc
 		}
 		stored = receipt
 	}
-	if err := m.finishCheckoutRecovery(recoveryCtx, &row, "committed"); err != nil {
+	if err := m.finishCheckoutRecovery(recoveryCtx, &row, checkoutRecoveryCommitted); err != nil {
 		return zero, ErrRewindRecoveryIncomplete
 	}
 	return stored, nil
+}
+
+func (m *Manager) applyJournalPaths(
+	ctx context.Context,
+	row *store.CheckoutRecovery,
+	paths []string,
+	messageID string,
+) error {
+	applied := make([]string, 0, len(paths))
+	for _, path := range paths {
+		err := m.checkpoints.shadow.ApplyChange(
+			ctx,
+			row.CheckoutRoot,
+			row.PreRestoreTreeOID,
+			row.BaselineTreeOID,
+			path,
+			sessioncheckpoint.ApplyHooks{
+				Intent: func() error {
+					row.PendingPath = path
+					return m.persistRecovery(ctx, row)
+				},
+				Complete: func() error {
+					applied = append(applied, path)
+					row.AppliedPathsJSON = checkpointStrings(applied)
+					row.PendingPath = ""
+					return m.persistRecovery(ctx, row)
+				},
+			},
+		)
+		if err != nil {
+			row.PendingPath = ""
+			rolledBack := m.compensateRewind(ctx, row)
+			m.logger.WarnContext(
+				ctx,
+				"session.rewind.file_restore_failed",
+				"session_id",
+				row.SessionID,
+				"target_message_id",
+				messageID,
+				"rolled_back",
+				rolledBack,
+				"safety_ref",
+				row.SafetyRef,
+			)
+			if rolledBack && errors.Is(err, sessioncheckpoint.ErrPreimageChanged) {
+				return ErrRewindPlanChanged
+			}
+			if rolledBack && errors.Is(err, sessioncheckpoint.ErrSkippedPathConflict) {
+				return ErrRewindSkippedPathConflict
+			}
+			return restoreFailedError(rolledBack)
+		}
+	}
+	row.Phase = checkoutRecoveryRestored
+	if err := m.persistRecovery(ctx, row); err != nil {
+		return restoreFailedError(m.compensateRewind(ctx, row))
+	}
+	return nil
 }

@@ -22,7 +22,7 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) error {
 			return err
 		}
 		for _, row := range rows {
-			if row.Phase == "recovery_incomplete" {
+			if row.Phase == checkoutRecoveryIncomplete {
 				continue
 			}
 			if err := m.reconcileCheckout(ctx, row); err != nil {
@@ -57,7 +57,12 @@ func (m *Manager) visitCheckpointSessions(ctx context.Context, fn func(context.C
 		if err != nil || id != dir.Name() {
 			continue
 		}
-		if _, err := os.Stat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, id))); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(
+			store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, id)),
+		); errors.Is(
+			err,
+			os.ErrNotExist,
+		) {
 			continue
 		}
 		if err := m.visitCheckpointSession(ctx, id, fn); err != nil && !errors.Is(err, ErrSessionNotFound) {
@@ -165,4 +170,24 @@ func (m *Manager) forgetCheckpoints(ctx context.Context, id string, rows []store
 	if err := m.releaseCheckpointRefs(cleanup, id, rows); err != nil {
 		m.logger.WarnContext(ctx, "session.checkpoint.release_failed", "session_id", id)
 	}
+}
+
+// A clear or delete removes the receipt that distinguishes a committed cut
+// from an interrupted write. Keep its safety ref for operator inspection.
+func (m *Manager) protectPendingCheckout(ctx context.Context, id string) error {
+	if m.checkpoints == nil || m.checkpoints.recovery == nil {
+		return nil
+	}
+	rows, err := m.checkpoints.recovery.PendingCheckoutRecoveries(ctx)
+	if err != nil {
+		return ErrRewindRecoveryIncomplete
+	}
+	for _, row := range rows {
+		if row.SessionID == id && row.Phase != checkoutRecoveryIncomplete {
+			if err := m.markRecoveryIncomplete(ctx, &row); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

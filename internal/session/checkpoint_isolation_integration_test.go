@@ -179,83 +179,86 @@ func TestCheckpointIsolationReservationRace(t *testing.T) {
 		}
 	})
 
-	t.Run("Should exclude a later bind and nested writer until restore completes and ACP can restart", func(t *testing.T) {
-		t.Parallel()
-		h, target, sibling, opts, waiting := newRewindRace(t)
-		ctx := testutil.Context(t)
-		previous := target.Info().ACPSessionID
-		nested := filepath.Join(target.CWD, "nested")
-		if err := os.Mkdir(nested, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		pause, entered, apply := newCheckoutPause(t)
-		h.manager.checkpoints.recovery = pausedCheckoutJournal{h.db, pause}
-		rewound := make(chan error, 1)
-		var result ConversationRewindResult
-		go func() {
-			var err error
-			result, err = h.manager.RewindConversation(ctx, target.ID, opts)
-			rewound <- err
-		}()
-		select {
-		case <-entered:
-		case err := <-rewound:
-			t.Fatalf("restore did not prepare a recovery journal, error = %v", err)
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
+	t.Run(
+		"Should exclude a later bind and nested writer until restore completes and ACP can restart",
+		func(t *testing.T) {
+			t.Parallel()
+			h, target, sibling, opts, waiting := newRewindRace(t)
+			ctx := testutil.Context(t)
+			previous := target.Info().ACPSessionID
+			nested := filepath.Join(target.CWD, "nested")
+			if err := os.Mkdir(nested, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			pause, entered, apply := newCheckoutPause(t)
+			h.manager.checkpoints.recovery = pausedCheckoutJournal{h.db, pause}
+			rewound := make(chan error, 1)
+			var result ConversationRewindResult
+			go func() {
+				var err error
+				result, err = h.manager.RewindConversation(ctx, target.ID, opts)
+				rewound <- err
+			}()
+			select {
+			case <-entered:
+			case err := <-rewound:
+				t.Fatalf("restore did not prepare a recovery journal, error = %v", err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
 
-		completed := make(chan error, 2)
-		go func() {
-			_, err := h.manager.ChangeWorktreeBinding(ctx, sibling.ID, "", nil)
-			completed <- err
-		}()
-		go func() {
-			_, err := h.manager.CreateAccepted(ctx, &CreateAcceptedOpts{
-				Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID, CWD: nested},
-			})
-			completed <- err
-		}()
-		expected := map[string]bool{target.CWD: true, nested: true}
-		for len(expected) != 0 {
-			select {
-			case path := <-waiting:
-				if !expected[path] {
-					t.Fatalf("unexpected checkout waiter for %q", path)
+			completed := make(chan error, 2)
+			go func() {
+				_, err := h.manager.ChangeWorktreeBinding(ctx, sibling.ID, "", nil)
+				completed <- err
+			}()
+			go func() {
+				_, err := h.manager.CreateAccepted(ctx, &CreateAcceptedOpts{
+					Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID, CWD: nested},
+				})
+				completed <- err
+			}()
+			expected := map[string]bool{target.CWD: true, nested: true}
+			for len(expected) != 0 {
+				select {
+				case path := <-waiting:
+					if !expected[path] {
+						t.Fatalf("unexpected checkout waiter for %q", path)
+					}
+					delete(expected, path)
+				case err := <-completed:
+					t.Fatalf("writer crossed the restore reservation, error = %v", err)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
 				}
-				delete(expected, path)
-			case err := <-completed:
-				t.Fatalf("writer crossed the restore reservation, error = %v", err)
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
 			}
-		}
-		path := filepath.Join(target.CWD, "after-checkpoint.txt")
-		if _, err := os.Stat(path); err != nil {
-			t.Fatal(err)
-		}
-		apply()
-		select {
-		case err := <-rewound:
-			if err != nil || !result.FilesRestored || result.Session.Info().State != StateActive ||
-				result.Session.Info().ACPSessionID == previous {
-				t.Fatalf("restore and ACP restart = %+v, error = %v", result, err)
+			path := filepath.Join(target.CWD, "after-checkpoint.txt")
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal(err)
 			}
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-		for range 2 {
+			apply()
 			select {
-			case err := <-completed:
-				if err != nil {
-					t.Fatal(err)
+			case err := <-rewound:
+				if err != nil || !result.FilesRestored || result.Session.Info().State != StateActive ||
+					result.Session.Info().ACPSessionID == previous {
+					t.Fatalf("restore and ACP restart = %+v, error = %v", result, err)
 				}
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-		}
-		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("restored file still exists, error = %v", err)
-		}
-	})
+			for range 2 {
+				select {
+				case err := <-completed:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+			}
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("restored file still exists, error = %v", err)
+			}
+		},
+	)
 }

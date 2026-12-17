@@ -34,7 +34,12 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 			t.Errorf("close remote database: %v", err)
 		}
 	})
-	identity := remotehost.Identity{ComputerID: "cmp_fixture", AccountID: "acc_fixture", LinkedAt: now, TLSLeafNotAfter: now.Add(time.Hour)}
+	identity := remotehost.Identity{
+		ComputerID:      "cmp_fixture",
+		AccountID:       "acc_fixture",
+		LinkedAt:        now,
+		TLSLeafNotAfter: now.Add(time.Hour),
+	}
 	must(db.SaveRemoteIdentity(ctx, identity))
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	must(err)
@@ -44,7 +49,13 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 		Keys: []remoteproto.JWK{signer.PublicJWK()},
 	}, nil)
 	must(err)
-	sessions, err := remotehost.NewSessions(ctx, db, identity, verifier, remotehost.SessionOptions{Now: func() time.Time { return now }})
+	sessions, err := remotehost.NewSessions(
+		ctx,
+		db,
+		identity,
+		verifier,
+		remotehost.SessionOptions{Now: func() time.Time { return now }},
+	)
 	must(err)
 	device, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	must(err)
@@ -64,9 +75,17 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 		ValidUntil:    now.Add(remoteproto.LeaseTTL).Unix(), SecurityEpoch: 7,
 	}))
 	grant, err := signer.SignGrant(remoteproto.GrantClaims{
-		Issuer: remoteproto.CloudIssuer, AccountID: identity.AccountID, Audience: identity.ComputerID,
-		Subject: deviceID, Cnf: remoteproto.Confirmation{JKT: jkt}, JTI: rand.Text(), SecurityEpoch: 7,
-		IssuedAt: now.Unix(), ExpiresAt: now.Add(remoteproto.GrantTTL).Unix(), Route: remoteproto.RouteSSH, Scopes: scopes,
+		Issuer:        remoteproto.CloudIssuer,
+		AccountID:     identity.AccountID,
+		Audience:      identity.ComputerID,
+		Subject:       deviceID,
+		Cnf:           remoteproto.Confirmation{JKT: jkt},
+		JTI:           rand.Text(),
+		SecurityEpoch: 7,
+		IssuedAt:      now.Unix(),
+		ExpiresAt:     now.Add(remoteproto.GrantTTL).Unix(),
+		Route:         remoteproto.RouteSSH,
+		Scopes:        scopes,
 	})
 	must(err)
 	proof := func(method, path, credential string) remotehost.DPoPProof {
@@ -76,9 +95,17 @@ func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Con
 		must(err)
 		return remotehost.DPoPProof{Token: token, Method: method, URL: url, Listener: remotehost.ListenerTunnel}
 	}
-	mint, err := sessions.Mint(ctx, remotehost.MintInput{Grant: grant, Proof: proof(http.MethodPost, remotehost.SessionPath, "")})
+	mint, err := sessions.Mint(
+		ctx,
+		remotehost.MintInput{Grant: grant, Proof: proof(http.MethodPost, remotehost.SessionPath, "")},
+	)
 	must(err)
-	principal, err := sessions.Authenticate(ctx, mint.Credential, proof(http.MethodGet, "/api/sessions", mint.Credential), now)
+	principal, err := sessions.Authenticate(
+		ctx,
+		mint.Credential,
+		proof(http.MethodGet, "/api/sessions", mint.Credential),
+		now,
+	)
 	must(err)
 	requestCtx, release, err := sessions.BeginRequest(ctx, principal, false)
 	must(err)

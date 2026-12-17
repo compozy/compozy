@@ -27,7 +27,9 @@ func testCheckoutActivityInterval(t *testing.T) {
 	}
 	records, err := history.ListCheckoutActivity(ctx, at.Add(time.Minute))
 	if err != nil || len(records) != 2 || records[0].CheckoutRoot != "/first" || records[0].ReadOnlyProven ||
-		records[0].LastTurnAt != at.Add(3*time.Minute) || records[1].CheckoutRoot != "/second" || !records[1].ReadOnlyProven {
+		records[0].LastTurnAt != at.Add(
+			3*time.Minute,
+		) || records[1].CheckoutRoot != "/second" || !records[1].ReadOnlyProven {
 		t.Fatalf("activity across rebind = %+v, %v", records, err)
 	}
 	records, err = history.ListCheckoutActivity(ctx, at.Add(time.Minute+time.Nanosecond))
@@ -64,12 +66,24 @@ func testCheckoutRecoveryAfterDelete(t *testing.T) {
 	}
 	other := r
 	other.SessionID = "different"
-	if err := journal.SaveCheckoutRecovery(ctx, other); !errors.Is(err, store.ErrConversationRewindIdempotencyConflict) {
+	if err := journal.SaveCheckoutRecovery(
+		ctx,
+		other,
+	); !errors.Is(
+		err,
+		store.ErrConversationRewindIdempotencyConflict,
+	) {
 		t.Fatalf("different session overwrote journal: %v", err)
 	}
 	other = r
 	other.RequestHash = "different"
-	if err := journal.SaveCheckoutRecovery(ctx, other); !errors.Is(err, store.ErrConversationRewindIdempotencyConflict) {
+	if err := journal.SaveCheckoutRecovery(
+		ctx,
+		other,
+	); !errors.Is(
+		err,
+		store.ErrConversationRewindIdempotencyConflict,
+	) {
 		t.Fatalf("different request overwrote journal: %v", err)
 	}
 	if err := db.DeleteSession(ctx, r.SessionID); err != nil {

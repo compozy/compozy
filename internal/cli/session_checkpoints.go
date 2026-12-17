@@ -17,11 +17,23 @@ import (
 
 type sessionCheckpointClient interface {
 	ListSessionCheckpoints(context.Context, string, string, string, int) (contract.SessionCheckpointsResponse, error)
-	PreviewSessionRewind(context.Context, string, contract.SessionRewindPreviewRequest) (contract.SessionRewindPreviewResponse, error)
-	RecoverCheckoutRewind(context.Context, string, contract.CheckoutRewindRecoverRequest) (contract.CheckoutRewindRecoverResponse, error)
+	PreviewSessionRewind(
+		context.Context,
+		string,
+		contract.SessionRewindPreviewRequest,
+	) (contract.SessionRewindPreviewResponse, error)
+	RecoverCheckoutRewind(
+		context.Context,
+		string,
+		contract.CheckoutRewindRecoverRequest,
+	) (contract.CheckoutRewindRecoverResponse, error)
 }
 
-func (c *daemonClient) ListSessionCheckpoints(ctx context.Context, id, query, cursor string, limit int) (contract.SessionCheckpointsResponse, error) {
+func (c *daemonClient) ListSessionCheckpoints(
+	ctx context.Context,
+	id, query, cursor string,
+	limit int,
+) (contract.SessionCheckpointsResponse, error) {
 	var result contract.SessionCheckpointsResponse
 	path, err := c.sessionScopedPath(ctx, id, "/checkpoints")
 	if err != nil {
@@ -38,7 +50,11 @@ func (c *daemonClient) ListSessionCheckpoints(ctx context.Context, id, query, cu
 	return result, err
 }
 
-func (c *daemonClient) PreviewSessionRewind(ctx context.Context, id string, req contract.SessionRewindPreviewRequest) (contract.SessionRewindPreviewResponse, error) {
+func (c *daemonClient) PreviewSessionRewind(
+	ctx context.Context,
+	id string,
+	req contract.SessionRewindPreviewRequest,
+) (contract.SessionRewindPreviewResponse, error) {
 	var result contract.SessionRewindPreviewResponse
 	path, err := c.sessionScopedPath(ctx, id, "/rewind/preview")
 	if err != nil {
@@ -48,7 +64,11 @@ func (c *daemonClient) PreviewSessionRewind(ctx context.Context, id string, req 
 	return result, err
 }
 
-func (c *daemonClient) RecoverCheckoutRewind(ctx context.Context, workspace string, req contract.CheckoutRewindRecoverRequest) (contract.CheckoutRewindRecoverResponse, error) {
+func (c *daemonClient) RecoverCheckoutRewind(
+	ctx context.Context,
+	workspace string,
+	req contract.CheckoutRewindRecoverRequest,
+) (contract.CheckoutRewindRecoverResponse, error) {
 	var result contract.CheckoutRewindRecoverResponse
 	id, err := requirePathValue("workspace_id", workspace)
 	if err != nil {
@@ -74,7 +94,10 @@ func checkpointClient(deps commandDeps) (sessionCheckpointClient, error) {
 func newSessionCheckpointsCommand(deps commandDeps) *cobra.Command {
 	var query, cursor string
 	var limit int
-	cmd := &cobra.Command{Use: "checkpoints <session-id>", Short: "List user messages that can serve as rewind targets", Args: exactOneNonBlankArg(),
+	cmd := &cobra.Command{
+		Use:   "checkpoints <session-id>",
+		Short: "List user messages that can serve as rewind targets",
+		Args:  exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if limit < 1 || limit > 200 {
 				return withCommandExitCode(65, errors.New("cli: --limit must be between 1 and 200"))
@@ -88,7 +111,8 @@ func newSessionCheckpointsCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, sessionCheckpointBundle(page))
-		}}
+		},
+	}
 	cmd.Flags().StringVar(&query, "query", "", "Search the full prompt before pagination")
 	cmd.Flags().IntVar(&limit, "limit", 50, "Maximum number of checkpoints (1 to 200)")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Next cursor from the previous page")
@@ -99,10 +123,16 @@ func newSessionCheckpointsCommand(deps commandDeps) *cobra.Command {
 func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 	var workspace string
 	var req contract.CheckoutRewindRecoverRequest
-	cmd := &cobra.Command{Use: "recover", Short: "Release the restore block after you inspect the checkout and the safety ref", Args: cobra.NoArgs,
+	cmd := &cobra.Command{
+		Use:   "recover",
+		Short: "Release the restore block after you inspect the checkout and the safety ref",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if strings.TrimSpace(workspace) == "" || !filepath.IsAbs(req.CheckoutRoot) || !req.Acknowledge {
-				return withCommandExitCode(65, errors.New("cli: specify --workspace, an absolute --checkout-root and --acknowledge"))
+				return withCommandExitCode(
+					65,
+					errors.New("cli: specify --workspace, an absolute --checkout-root and --acknowledge"),
+				)
 			}
 			client, err := checkpointClient(deps)
 			if err != nil {
@@ -113,14 +143,30 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			return writeCommandOutput(cmd, outputBundle{jsonValue: result, human: func() (string, error) {
-				return renderHumanSection("Checkout Recovery", []keyValue{{Label: "Checkout", Value: result.CheckoutRoot}, {Label: "Released refs", Value: strconv.Itoa(result.UnpinnedRefs)}}), nil
+				return renderHumanSection(
+					"Checkout Recovery",
+					[]keyValue{
+						{Label: "Checkout", Value: result.CheckoutRoot},
+						{Label: "Released refs", Value: strconv.Itoa(result.UnpinnedRefs)},
+					},
+				), nil
 			}, toon: func() (string, error) {
-				return renderToonObject("checkout_recovery", []string{"recovered", "checkout_root", "unpinned_refs"}, []string{strconv.FormatBool(result.Recovered), result.CheckoutRoot, strconv.Itoa(result.UnpinnedRefs)}), nil
+				return renderToonObject(
+					"checkout_recovery",
+					[]string{"recovered", "checkout_root", "unpinned_refs"},
+					[]string{
+						strconv.FormatBool(result.Recovered),
+						result.CheckoutRoot,
+						strconv.Itoa(result.UnpinnedRefs),
+					},
+				), nil
 			}})
-		}}
+		},
+	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "Workspace ID")
 	cmd.Flags().StringVar(&req.CheckoutRoot, "checkout-root", "", "Absolute path of the affected checkout")
-	cmd.Flags().BoolVar(&req.Acknowledge, "acknowledge", false, "Confirm that you inspected the checkout and the safety ref")
+	cmd.Flags().
+		BoolVar(&req.Acknowledge, "acknowledge", false, "Confirm that you inspected the checkout and the safety ref")
 	return cmd
 }
 
@@ -169,9 +215,22 @@ func sessionCheckpointBundle(page contract.SessionCheckpointsResponse) outputBun
 		rows := make([][]string, 0, len(page.Checkpoints))
 		for _, cp := range page.Checkpoints {
 			prompt := checkpointPrompt(cp.PromptPreview, cp.AttachmentCount)
-			rows = append(rows, []string{strconv.FormatInt(cp.CheckpointIndex, 10), cp.MessageID, checkpointAge(cp.CreatedAt), checkpointFileSummary(cp), strings.Join(strings.Fields(prompt), " ")})
+			rows = append(
+				rows,
+				[]string{
+					strconv.FormatInt(cp.CheckpointIndex, 10),
+					cp.MessageID,
+					checkpointAge(cp.CreatedAt),
+					checkpointFileSummary(cp),
+					strings.Join(strings.Fields(prompt), " "),
+				},
+			)
 		}
-		out := renderHumanTable("Session Checkpoints ("+page.SessionID+")", []string{"#", "MESSAGE ID", "WHEN", "FILES", "PROMPT"}, rows)
+		out := renderHumanTable(
+			"Session Checkpoints ("+page.SessionID+")",
+			[]string{"#", "MESSAGE ID", "WHEN", "FILES", "PROMPT"},
+			rows,
+		)
 		if page.NextCursor != "" {
 			out += "\nNext cursor: " + page.NextCursor
 		}
@@ -179,10 +238,43 @@ func sessionCheckpointBundle(page contract.SessionCheckpointsResponse) outputBun
 	}, toon: func() (string, error) {
 		rows := make([][]string, 0, len(page.Checkpoints))
 		for _, cp := range page.Checkpoints {
-			rows = append(rows, []string{strconv.FormatInt(cp.CheckpointIndex, 10), cp.MessageID, cp.CreatedAt.Format(time.RFC3339), cp.FileState,
-				strconv.FormatInt(cp.FilesChanged, 10), strconv.FormatInt(cp.Insertions, 10), strconv.FormatInt(cp.Deletions, 10), cp.PromptPreview, strconv.FormatInt(cp.AttachmentCount, 10)})
+			rows = append(
+				rows,
+				[]string{
+					strconv.FormatInt(cp.CheckpointIndex, 10),
+					cp.MessageID,
+					cp.CreatedAt.Format(time.RFC3339),
+					cp.FileState,
+					strconv.FormatInt(
+						cp.FilesChanged,
+						10,
+					),
+					strconv.FormatInt(cp.Insertions, 10),
+					strconv.FormatInt(cp.Deletions, 10),
+					cp.PromptPreview,
+					strconv.FormatInt(cp.AttachmentCount, 10),
+				},
+			)
 		}
-		return renderToonObject("session", []string{"session_id", "next_cursor"}, []string{page.SessionID, page.NextCursor}) + "\n" +
-			renderToonArray("checkpoints", []string{"checkpoint_index", "message_id", "created_at", "file_state", "files_changed", "insertions", "deletions", "prompt_preview", "attachment_count"}, rows), nil
+		return renderToonObject(
+			"session",
+			[]string{"session_id", "next_cursor"},
+			[]string{page.SessionID, page.NextCursor},
+		) + "\n" +
+			renderToonArray(
+				"checkpoints",
+				[]string{
+					"checkpoint_index",
+					"message_id",
+					"created_at",
+					"file_state",
+					"files_changed",
+					"insertions",
+					"deletions",
+					"prompt_preview",
+					"attachment_count",
+				},
+				rows,
+			), nil
 	}}
 }

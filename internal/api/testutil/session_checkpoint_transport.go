@@ -63,10 +63,16 @@ func RunCheckpointTransportTests(t *testing.T, router checkpointRouter) {
 			if opts.Cursor != "page" {
 				t.Fatalf("cursor = %q", opts.Cursor)
 			}
-			return session.CheckpointsResult{SessionID: id, MaxSequence: 9, NextCursor: "next", Checkpoints: []session.Checkpoint{{MessageID: "msg"}}}, nil
+			return session.CheckpointsResult{
+				SessionID:   id,
+				MaxSequence: 9,
+				NextCursor:  "next",
+				Checkpoints: []session.Checkpoint{{MessageID: "msg"}},
+			}, nil
 		}
 		manager.PreviewRewindFn = func(_ context.Context, id string, opts session.PreviewRewindOptions) (session.RewindPreview, error) {
-			if id != "sess-123" || opts.MessageID != "msg" || opts.FilesCursor != "files" || opts.FilesLimit != 1 || opts.Access.DenyFileRead {
+			if id != "sess-123" || opts.MessageID != "msg" || opts.FilesCursor != "files" || opts.FilesLimit != 1 ||
+				opts.Access.DenyFileRead {
 				t.Fatalf("preview %q = %+v", id, opts)
 			}
 			return checkpointPreview(), nil
@@ -76,12 +82,20 @@ func RunCheckpointTransportTests(t *testing.T, router checkpointRouter) {
 		rec := PerformRequest(t, engine, http.MethodGet, path+"page", nil)
 		var page contract.SessionCheckpointsResponse
 		DecodeJSONResponse(t, rec, &page)
-		if rec.Code != http.StatusOK || page.NextCursor != "next" || page.MaxSequence != 9 || len(page.Checkpoints) != 1 || page.Checkpoints[0].MessageID != "msg" {
+		if rec.Code != http.StatusOK || page.NextCursor != "next" || page.MaxSequence != 9 ||
+			len(page.Checkpoints) != 1 ||
+			page.Checkpoints[0].MessageID != "msg" {
 			t.Fatalf("checkpoints = %d %s", rec.Code, rec.Body)
 		}
 		rec = PerformRequest(t, engine, http.MethodGet, path+"old", nil)
 		requireCheckpointError(t, rec, http.StatusConflict, "checkpoint_cursor_stale")
-		rec = PerformRequest(t, engine, http.MethodPost, checkpointBase+"/rewind/preview", []byte(`{"message_id":"msg","files_cursor":"files","files_limit":1}`))
+		rec = PerformRequest(
+			t,
+			engine,
+			http.MethodPost,
+			checkpointBase+"/rewind/preview",
+			[]byte(`{"message_id":"msg","files_cursor":"files","files_limit":1}`),
+		)
 		requireCheckpointPreview(t, rec, true)
 	})
 	t.Run("Should authorize User checkpoints without loading or repairing runtime state", func(t *testing.T) {
@@ -113,7 +127,12 @@ func RunCheckpointTransportTests(t *testing.T, router checkpointRouter) {
 			t.Fatalf("User checkpoints = %d %s", rec.Code, rec.Body)
 		}
 		for _, path := range []string{"/api/workspaces/@user/sessions/foreign/checkpoints", "/api/workspaces/ws-workspace/sessions/user/checkpoints"} {
-			requireCheckpointError(t, PerformRequest(t, engine, http.MethodGet, path, nil), http.StatusNotFound, "session_not_found")
+			requireCheckpointError(
+				t,
+				PerformRequest(t, engine, http.MethodGet, path, nil),
+				http.StatusNotFound,
+				"session_not_found",
+			)
 		}
 	})
 	runRewindFailures(t, router)
@@ -135,9 +154,18 @@ func checkpointManager() *StubSessionManager {
 
 func checkpointPreview() session.RewindPreview {
 	return session.RewindPreview{
-		TargetMessageID: "msg", DiscardedMessages: 4, MaxSequence: 9, RestorePlanDigest: "sha256:plan", FileRestoreEligible: true,
-		FilesToRestore:      []sessioncheckpoint.FileChange{{Path: "private/file.go", Action: "modified", Insertions: 2}},
-		ConflictingSessions: []session.CheckpointConflict{{SessionID: "visible", Title: "Visible"}, {SessionID: "hidden", Title: "Secret title"}},
+		TargetMessageID:     "msg",
+		DiscardedMessages:   4,
+		MaxSequence:         9,
+		RestorePlanDigest:   "sha256:plan",
+		FileRestoreEligible: true,
+		FilesToRestore: []sessioncheckpoint.FileChange{
+			{Path: "private/file.go", Action: "modified", Insertions: 2},
+		},
+		ConflictingSessions: []session.CheckpointConflict{
+			{SessionID: "visible", Title: "Visible"},
+			{SessionID: "hidden", Title: "Secret title"},
+		},
 	}
 }
 
@@ -145,26 +173,40 @@ func requireCheckpointPreview(t *testing.T, rec *httptest.ResponseRecorder, read
 	t.Helper()
 	var preview contract.SessionRewindPreviewResponse
 	DecodeJSONResponse(t, rec, &preview)
-	if rec.Code != http.StatusOK || preview.TargetMessageID != "msg" || preview.DiscardedMessages != 4 || preview.MaxSequence != 9 ||
-		!preview.HasHiddenConflicts || len(preview.ConflictingSessions) != 1 || preview.ConflictingSessions[0].SessionID != "visible" ||
-		strings.Contains(rec.Body.String(), "Secret title") || preview.FileRestoreEligible != read {
+	if rec.Code != http.StatusOK || preview.TargetMessageID != "msg" || preview.DiscardedMessages != 4 ||
+		preview.MaxSequence != 9 ||
+		!preview.HasHiddenConflicts ||
+		len(preview.ConflictingSessions) != 1 ||
+		preview.ConflictingSessions[0].SessionID != "visible" ||
+		strings.Contains(rec.Body.String(), "Secret title") ||
+		preview.FileRestoreEligible != read {
 		t.Fatalf("preview = %d %s", rec.Code, rec.Body)
 	}
 	if read {
-		if preview.RestorePlanDigest != "sha256:plan" || len(preview.FilesToRestore) != 1 || preview.FilesToRestore[0].Path != "private/file.go" {
+		if preview.RestorePlanDigest != "sha256:plan" || len(preview.FilesToRestore) != 1 ||
+			preview.FilesToRestore[0].Path != "private/file.go" {
 			t.Fatalf("missing file page: %s", rec.Body)
 		}
 	} else if preview.FileRestoreIneligibleReason != "files_read_scope_required" ||
-		strings.Contains(rec.Body.String(), `"files_to_restore"`) || strings.Contains(rec.Body.String(), "restore_plan_digest") || strings.Contains(rec.Body.String(), "private/") {
+		strings.Contains(
+			rec.Body.String(),
+			`"files_to_restore"`,
+		) || strings.Contains(rec.Body.String(), "restore_plan_digest") || strings.Contains(rec.Body.String(), "private/") {
 		t.Fatalf("preview without file access = %s", rec.Body)
 	}
 }
 
-func requireCheckpointError(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) contract.ErrorPayload {
+func requireCheckpointError(
+	t *testing.T,
+	rec *httptest.ResponseRecorder,
+	status int,
+	code string,
+) contract.ErrorPayload {
 	t.Helper()
 	var refusal contract.ErrorPayload
 	DecodeJSONResponse(t, rec, &refusal)
-	if rec.Code != status || refusal.Code != code || strings.Contains(rec.Body.String(), "private/") || strings.Contains(rec.Body.String(), "permission denied") {
+	if rec.Code != status || refusal.Code != code || strings.Contains(rec.Body.String(), "private/") ||
+		strings.Contains(rec.Body.String(), "permission denied") {
 		t.Fatalf("response = %d %s, want %d %q without file details", rec.Code, rec.Body, status, code)
 	}
 	return refusal
@@ -189,7 +231,8 @@ func runRewindFailures(t *testing.T, router checkpointRouter) {
 			t.Parallel()
 			manager := checkpointManager()
 			manager.RewindFn = func(_ context.Context, id string, opts session.ConversationRewindOptions) (session.ConversationRewindResult, error) {
-				if id != "sess-123" || opts.ExpectedMaxSequence != 8 || opts.ExpectedGeneration != 2 || opts.ExpectedEpoch != 0 {
+				if id != "sess-123" || opts.ExpectedMaxSequence != 8 || opts.ExpectedGeneration != 2 ||
+					opts.ExpectedEpoch != 0 {
 					t.Fatalf("rewind %q = %+v", id, opts)
 				}
 				return session.ConversationRewindResult{}, tc.cause
@@ -200,7 +243,8 @@ func runRewindFailures(t *testing.T, router checkpointRouter) {
 			}
 			rec := PerformRequest(t, router(t, manager, false), http.MethodPost, checkpointBase+"/rewind", []byte(body))
 			refusal := requireCheckpointError(t, rec, tc.status, tc.code)
-			if tc.code == "rewind_file_restore_failed" && (len(refusal.Details) != 1 || refusal.Details["rolled_back"] != "true") {
+			if tc.code == "rewind_file_restore_failed" &&
+				(len(refusal.Details) != 1 || refusal.Details["rolled_back"] != "true") {
 				t.Fatalf("restore details = %#v", refusal.Details)
 			}
 		})
@@ -236,7 +280,9 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 				}, nil
 			}
 			manager.PreviewRewindFn = func(_ context.Context, _ string, opts session.PreviewRewindOptions) (session.RewindPreview, error) {
-				if opts.FilesLimit != 200 || opts.Access.DenyFileRead == tc.read || !opts.Access.CanReadSession("visible") || opts.Access.CanReadSession("hidden") {
+				if opts.FilesLimit != 200 || opts.Access.DenyFileRead == tc.read ||
+					!opts.Access.CanReadSession("visible") ||
+					opts.Access.CanReadSession("hidden") {
 					t.Fatal("preview received incorrect access")
 				}
 				return checkpointPreview(), nil
@@ -248,7 +294,10 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 					if opts.StopIfRunning || opts.ExpectedTurnID != "" || opts.ExpectedRestorePlanDigest != "" {
 						t.Fatalf("unexpected options for conversation rewind: %+v", opts)
 					}
-					return session.ConversationRewindResult{Session: NewSession(id), TargetMessageID: opts.MessageID}, nil
+					return session.ConversationRewindResult{
+						Session:         NewSession(id),
+						TargetMessageID: opts.MessageID,
+					}, nil
 				}
 				calls++
 				if !tc.write || !opts.RestoreFiles || !opts.StopIfRunning || opts.ExpectedTurnID != "turn" ||
@@ -256,12 +305,21 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 					t.Fatalf("restore %q = %+v", id, opts)
 				}
 				if code != "" {
-					return session.ConversationRewindResult{}, &session.RewindError{Code: code, Details: map[string]string{
-						"path": "private/file.go", "visible_conflict_count": "1", "has_hidden_conflicts": "true",
-					}}
+					return session.ConversationRewindResult{}, &session.RewindError{
+						Code: code,
+						Details: map[string]string{
+							"path": "private/file.go", "visible_conflict_count": "1", "has_hidden_conflicts": "true",
+						},
+					}
 				}
-				return session.ConversationRewindResult{Session: NewSession(id), FilesRestored: true, StoppedActiveTurn: true,
-					DiscardedTurns: 2, DiscardedMessages: 4, RestorePlanDigest: "sha256:plan"}, nil
+				return session.ConversationRewindResult{
+					Session:           NewSession(id),
+					FilesRestored:     true,
+					StoppedActiveTurn: true,
+					DiscardedTurns:    2,
+					DiscardedMessages: 4,
+					RestorePlanDigest: "sha256:plan",
+				}, nil
 			}
 			engine := router(t, manager, true)
 			request := func(method, path, body string) *httptest.ResponseRecorder {
@@ -275,19 +333,27 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 			rec := request(http.MethodGet, "/checkpoints", "")
 			var page contract.SessionCheckpointsResponse
 			DecodeJSONResponse(t, rec, &page)
-			if rec.Code != http.StatusOK || !page.HasHiddenConflicts || len(page.ConflictingSessions) != 1 || page.ConflictingSessions[0].SessionID != "visible" ||
-				strings.Contains(rec.Body.String(), "private/") != tc.read || strings.Contains(rec.Body.String(), "Secret title") {
+			if rec.Code != http.StatusOK || !page.HasHiddenConflicts || len(page.ConflictingSessions) != 1 ||
+				page.ConflictingSessions[0].SessionID != "visible" ||
+				strings.Contains(rec.Body.String(), "private/") != tc.read ||
+				strings.Contains(rec.Body.String(), "Secret title") {
 				t.Fatalf("remote checkpoints = %d %s", rec.Code, rec.Body)
 			}
 			requireCheckpointPreview(t, request(http.MethodPost, "/rewind/preview", `{"message_id":"msg"}`), tc.read)
 			rec = request(http.MethodPost, "/rewind", `{`+checkpointFences+`}`)
 			var conversation contract.SessionConversationRewindResponse
 			DecodeJSONResponse(t, rec, &conversation)
-			if rec.Code != http.StatusOK || conversation.Rewind.TargetMessageID != "msg" || conversation.Rewind.FilesRestored {
+			if rec.Code != http.StatusOK || conversation.Rewind.TargetMessageID != "msg" ||
+				conversation.Rewind.FilesRestored {
 				t.Fatalf("conversation rewind = %d %s", rec.Code, rec.Body)
 			}
 			if !tc.write {
-				requireCheckpointError(t, request(http.MethodPost, "/rewind", checkpointRestore), http.StatusForbidden, "remote_scope_required")
+				requireCheckpointError(
+					t,
+					request(http.MethodPost, "/rewind", checkpointRestore),
+					http.StatusForbidden,
+					"remote_scope_required",
+				)
 				if calls != 0 {
 					t.Fatalf("unauthorized restores = %d", calls)
 				}
@@ -295,11 +361,18 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 			}
 			for _, failure := range []string{"rewind_plan_changed", "rewind_shared_workspace"} {
 				code = failure
-				refusal := requireCheckpointError(t, request(http.MethodPost, "/rewind", checkpointRestore), http.StatusConflict, code)
-				if code == "rewind_plan_changed" && (len(refusal.Details) != 1 || refusal.Details["refresh_preview"] != "true") {
+				refusal := requireCheckpointError(
+					t,
+					request(http.MethodPost, "/rewind", checkpointRestore),
+					http.StatusConflict,
+					code,
+				)
+				if code == "rewind_plan_changed" &&
+					(len(refusal.Details) != 1 || refusal.Details["refresh_preview"] != "true") {
 					t.Fatalf("plan details = %#v", refusal.Details)
 				}
-				if code == "rewind_shared_workspace" && (len(refusal.Details) != 2 || refusal.Details["visible_conflict_count"] != "1" || refusal.Details["has_hidden_conflicts"] != "true") {
+				if code == "rewind_shared_workspace" &&
+					(len(refusal.Details) != 2 || refusal.Details["visible_conflict_count"] != "1" || refusal.Details["has_hidden_conflicts"] != "true") {
 					t.Fatalf("conflict details = %#v", refusal.Details)
 				}
 			}
@@ -324,18 +397,33 @@ func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
 		calls := 0
 		manager.RecoverCheckoutRewindFn = func(_ context.Context, workspaceID, profileID, root string, acknowledge bool) (int, error) {
 			calls++
-			if workspaceID != "ws-workspace" || profileID != store.DefaultProfileID || root != "/workspace" || !acknowledge {
+			if workspaceID != "ws-workspace" || profileID != store.DefaultProfileID || root != "/workspace" ||
+				!acknowledge {
 				t.Fatalf("recovery = %q %q %q %t", workspaceID, profileID, root, acknowledge)
 			}
 			return 2, nil
 		}
 		engine := router(t, manager, false)
 		body := []byte(`{"checkout_root":"/workspace","acknowledge":true}`)
-		rec := PerformRequestWithHeaders(t, engine, http.MethodPost, path, body, map[string]string{agentidentity.HeaderSessionID: "sess-123"})
+		rec := PerformRequestWithHeaders(
+			t,
+			engine,
+			http.MethodPost,
+			path,
+			body,
+			map[string]string{agentidentity.HeaderSessionID: "sess-123"},
+		)
 		if rec.Code != http.StatusForbidden || calls != 0 {
 			t.Fatalf("agent recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
 		}
-		rec = PerformRequestWithHeaders(t, engine, http.MethodPost, path, body, map[string]string{"Authorization": "Bearer cpz_app_fixture"})
+		rec = PerformRequestWithHeaders(
+			t,
+			engine,
+			http.MethodPost,
+			path,
+			body,
+			map[string]string{"Authorization": "Bearer cpz_app_fixture"},
+		)
 		if rec.Code != http.StatusForbidden || calls != 0 {
 			t.Fatalf("app recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
 		}
@@ -346,7 +434,9 @@ func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
 		rec = PerformRequest(t, engine, http.MethodPost, path, body)
 		var response contract.CheckoutRewindRecoverResponse
 		DecodeJSONResponse(t, rec, &response)
-		if rec.Code != http.StatusOK || !response.Recovered || response.UnpinnedRefs != 2 || response.CheckoutRoot != "/workspace" || calls != 1 {
+		if rec.Code != http.StatusOK || !response.Recovered || response.UnpinnedRefs != 2 ||
+			response.CheckoutRoot != "/workspace" ||
+			calls != 1 {
 			t.Fatalf("recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
 		}
 	})

@@ -205,18 +205,8 @@ func (m *Manager) submitPromptInReservedSlot(
 			m.finalizeTurnCheckpoint(turnState.checkpoint)
 		}
 	}()
-	if err := m.validateSpawnWake(ctx, session.ID, req.meta.Synthetic); err != nil {
-		return nil, err
-	}
-	if err := m.recordRestartBoundary(session, req); err != nil {
-		return nil, err
-	}
-	dispatchMessage, replayBlock, err := m.prepareReservedPromptInput(ctx, session, &req, dispatchInput)
+	dispatchMessage, replayBlock, err := m.prepareReservedPromptInput(ctx, session, &req, dispatchInput, turnState)
 	if err != nil {
-		return nil, err
-	}
-	m.captureTurnCheckpoint(ctx, turnState, &req)
-	if _, err := m.persistSessionPromptActivity(ctx, session, m.now()); err != nil {
 		return nil, err
 	}
 	delivery, err := m.openDurablePromptDelivery(req.deliveryCtx, session, req.turnID)
@@ -427,7 +417,14 @@ func (m *Manager) prepareReservedPromptInput(
 	session *Session,
 	req *promptRequest,
 	input preparedPromptInput,
+	turnState *promptTurnDispatchState,
 ) (string, string, error) {
+	if err := m.validateSpawnWake(ctx, session.ID, req.meta.Synthetic); err != nil {
+		return "", "", err
+	}
+	if err := m.recordRestartBoundary(session, *req); err != nil {
+		return "", "", err
+	}
 	if req.delivery == PromptDeliveryMaintenance {
 		if err := m.recordCompactionRequest(ctx, session, *req); err != nil {
 			return "", "", err
@@ -442,7 +439,12 @@ func (m *Manager) prepareReservedPromptInput(
 		replayBlock = m.pendingResumeReplay(session.ID)
 		input.message = session.worktreeBindingNotice(input.message)
 	}
-	return sideDispatchMessage(session, req, replayBlock, input.message), replayBlock, nil
+	message := sideDispatchMessage(session, req, replayBlock, input.message)
+	m.captureTurnCheckpoint(ctx, turnState, req)
+	if _, err := m.persistSessionPromptActivity(ctx, session, m.now()); err != nil {
+		return "", "", err
+	}
+	return message, replayBlock, nil
 }
 
 func (m *Manager) consumeReservedPromptContext(session *Session, req promptRequest, replayBlock string) {

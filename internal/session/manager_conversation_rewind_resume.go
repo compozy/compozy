@@ -58,7 +58,7 @@ func (m *Manager) resumeCommittedConversationRewind(
 	if err := m.recordConversationRewindEvent(ctx, resumed, stored, epoch); err != nil {
 		return ConversationRewindResult{}, err
 	}
-	page, err := m.TranscriptPage(ctx, sessionID, transcript.PageQuery{Limit: 1})
+	page, err := m.TranscriptPage(ctx, sessionID, transcript.PageQuery{MetadataOnly: true})
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
@@ -67,9 +67,26 @@ func (m *Manager) resumeCommittedConversationRewind(
 	if err := m.finalizeReceipt(ctx, sessionID, stored); err != nil {
 		return ConversationRewindResult{}, err
 	}
-	m.logger.InfoContext(ctx, "session.rewind.committed", "session_id", sessionID, "target_message_id", stored.TargetMessageID,
-		"discarded_turns", stored.DiscardedTurns, "discarded_messages", stored.DiscardedMessages, "archived_events", stored.ArchivedEventCount,
-		"stopped_active_turn", stored.StoppedActiveTurn, "files_restored", stored.FilesRestored, "transcript_epoch", epoch)
+	m.logger.InfoContext(
+		ctx,
+		"session.rewind.committed",
+		"session_id",
+		sessionID,
+		"target_message_id",
+		stored.TargetMessageID,
+		"discarded_turns",
+		stored.DiscardedTurns,
+		"discarded_messages",
+		stored.DiscardedMessages,
+		"archived_events",
+		stored.ArchivedEventCount,
+		"stopped_active_turn",
+		stored.StoppedActiveTurn,
+		"files_restored",
+		stored.FilesRestored,
+		"transcript_epoch",
+		epoch,
+	)
 	return conversationRewindResult(resumed, stored, stored.TranscriptEpoch)
 }
 
@@ -182,7 +199,11 @@ func (m *Manager) rewindSessionView(ctx context.Context, id string) (*Session, e
 	return view, nil
 }
 
-func (m *Manager) finalizeReceipt(ctx context.Context, id string, receipt store.ConversationRewindResult) (retErr error) {
+func (m *Manager) finalizeReceipt(
+	ctx context.Context,
+	id string,
+	receipt store.ConversationRewindResult,
+) (retErr error) {
 	r, cleanup, err := m.openMutationRecorder(ctx, id)
 	if err != nil {
 		return err
@@ -195,11 +216,10 @@ func (m *Manager) finalizeReceipt(ctx context.Context, id string, receipt store.
 	return repo.FinalizeRewind(ctx, receipt.IdempotencyKey, receipt.Generation, receipt.MaxSequence)
 }
 
-type pendingRewindReader interface {
-	PendingRewind(context.Context) (store.ConversationRewindResult, bool, error)
-}
-
-func (m *Manager) pendingRewind(ctx context.Context, id string) (receipt store.ConversationRewindResult, found bool, retErr error) {
+func (m *Manager) pendingRewind(
+	ctx context.Context,
+	id string,
+) (receipt store.ConversationRewindResult, found bool, retErr error) {
 	r, cleanup, err := m.openQueryRecorder(ctx, id)
 	if errors.Is(err, store.ErrSchemaBehind) {
 		if err := m.UpgradeSessionDatabase(ctx, id); err != nil {
@@ -214,7 +234,7 @@ func (m *Manager) pendingRewind(ctx context.Context, id string) (receipt store.C
 		return receipt, false, err
 	}
 	defer func() { retErr = errors.Join(retErr, cleanup()) }()
-	reader, ok := r.(pendingRewindReader)
+	reader, ok := r.(store.CheckpointReader)
 	if !ok {
 		return receipt, false, nil
 	}
@@ -236,7 +256,7 @@ func (m *Manager) reconcilePendingRewind(ctx context.Context, id string) (*Sessi
 
 // A failed final receipt write can leave a live replacement runtime.
 func (m *Manager) reconcilePromptRewind(ctx context.Context, s *Session) error {
-	reader, ok := s.recorderHandle().(pendingRewindReader)
+	reader, ok := s.recorderHandle().(store.CheckpointReader)
 	if !ok {
 		return nil
 	}

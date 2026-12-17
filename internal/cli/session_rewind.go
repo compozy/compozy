@@ -34,8 +34,18 @@ func newSessionRewindCommand(deps commandDeps) *cobra.Command {
 	flags.Int64Var(&f.sequence, "expected-max-sequence", 0, "Maximum event sequence from the preview")
 	flags.BoolVar(&f.preview, "preview", false, "Show the effect of the rewind without changes")
 	flags.BoolVar(&f.request.RestoreFiles, "restore-files", false, "Restore the checkout to the selected checkpoint")
-	flags.StringVar(&f.request.ExpectedRestorePlanDigest, "restore-plan-digest", "", "Restore plan digest from the preview")
-	flags.BoolVar(&f.request.StopIfRunning, "stop-if-running", false, "Stop the specified active turn before the rewind")
+	flags.StringVar(
+		&f.request.ExpectedRestorePlanDigest,
+		"restore-plan-digest",
+		"",
+		"Restore plan digest from the preview",
+	)
+	flags.BoolVar(
+		&f.request.StopIfRunning,
+		"stop-if-running",
+		false,
+		"Stop the specified active turn before the rewind",
+	)
 	flags.StringVar(&f.request.ExpectedTurnID, "expected-turn-id", "", "Active turn ID from the preview")
 	flags.IntVar(&f.filesLimit, "files-limit", 200, "Maximum files per preview page (1 to 500)")
 	flags.StringVar(&f.filesCursor, "files-cursor", "", "File cursor from the previous preview page")
@@ -60,6 +70,11 @@ func (f *rewindFlags) validate(cmd *cobra.Command, deps commandDeps) error {
 	case f.filesCursor != "":
 		return withCommandExitCode(65, errors.New("cli: --files-cursor requires --preview"))
 	}
+	return f.requireConfirmation(cmd, deps)
+}
+
+func (f *rewindFlags) requireConfirmation(cmd *cobra.Command, deps commandDeps) error {
+	r := &f.request
 	count := 0
 	for _, key := range []string{"expected-epoch", "expected-generation", "expected-max-sequence"} {
 		if cmd.Flags().Changed(key) {
@@ -74,9 +89,19 @@ func (f *rewindFlags) validate(cmd *cobra.Command, deps commandDeps) error {
 	f.confirm = needPlan || needTurn
 	if f.confirm && (deps.inputIsTerminal == nil || !deps.inputIsTerminal(cmd.InOrStdin())) {
 		if needTurn {
-			return withCommandExitCode(65, errors.New("cli: run --preview and supply --expected-turn-id with --stop-if-running (rewind_expected_turn_required)"))
+			return withCommandExitCode(
+				65,
+				errors.New(
+					"cli: run --preview and supply --expected-turn-id with --stop-if-running (rewind_expected_turn_required)",
+				),
+			)
 		}
-		return withCommandExitCode(65, errors.New("cli: run --preview first. Supply --expected-epoch, --expected-generation, --expected-max-sequence, --restore-plan-digest and a stable --idempotency-key"))
+		return withCommandExitCode(
+			65,
+			errors.New(
+				"cli: run --preview first. Supply --expected-epoch, --expected-generation, --expected-max-sequence, --restore-plan-digest and a stable --idempotency-key",
+			),
+		)
 	}
 	if !f.confirm && count != 0 && count != 3 {
 		return errors.New("cli: set all transcript fence flags together or omit all three")
@@ -97,7 +122,11 @@ func (f *rewindFlags) execute(cmd *cobra.Command, deps commandDeps, id string) e
 		if err != nil {
 			return err
 		}
-		req := contract.SessionRewindPreviewRequest{MessageID: f.request.MessageID, FilesLimit: f.filesLimit, FilesCursor: f.filesCursor}
+		req := contract.SessionRewindPreviewRequest{
+			MessageID:   f.request.MessageID,
+			FilesLimit:  f.filesLimit,
+			FilesCursor: f.filesCursor,
+		}
 		preview, err := client.PreviewSessionRewind(cmd.Context(), id, req)
 		if err != nil {
 			return err
@@ -147,11 +176,28 @@ func sessionRewindBundle(record *SessionRewindRecord) outputBundle {
 		},
 		toon: func() (string, error) {
 			return renderToonObject("session_rewind", []string{
-				sessionSessionIDKey, "target_message_id", "archived_event_count", "draft_text", "discarded_turns", "discarded_messages", "stopped_active_turn", "files_restored", "replayed",
+				sessionSessionIDKey,
+				"target_message_id",
+				"archived_event_count",
+				"draft_text",
+				"discarded_turns",
+				"discarded_messages",
+				"stopped_active_turn",
+				"files_restored",
+				"replayed",
 			}, []string{
-				record.Session.ID, record.Rewind.TargetMessageID,
-				strconv.FormatInt(record.Rewind.ArchivedEvents, 10), record.Rewind.DraftText,
-				strconv.FormatInt(record.Rewind.DiscardedTurns, 10), strconv.FormatInt(record.Rewind.DiscardedMessages, 10), strconv.FormatBool(record.Rewind.StoppedActiveTurn), strconv.FormatBool(record.Rewind.FilesRestored), strconv.FormatBool(record.Rewind.Replayed),
+				record.Session.ID,
+				record.Rewind.TargetMessageID,
+				strconv.FormatInt(record.Rewind.ArchivedEvents, 10),
+				record.Rewind.DraftText,
+				strconv.FormatInt(
+					record.Rewind.DiscardedTurns,
+					10,
+				),
+				strconv.FormatInt(record.Rewind.DiscardedMessages, 10),
+				strconv.FormatBool(record.Rewind.StoppedActiveTurn),
+				strconv.FormatBool(record.Rewind.FilesRestored),
+				strconv.FormatBool(record.Rewind.Replayed),
 			}), nil
 		},
 	}

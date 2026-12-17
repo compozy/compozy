@@ -61,36 +61,63 @@ func testNativeCheckpointTools(t *testing.T) {
 				}
 				return owner, nil
 			}
-			conflicts := []session.CheckpointConflict{{SessionID: "visible", Title: "token=secret-title"}, {SessionID: "hidden", Title: "private title"}}
+			conflicts := []session.CheckpointConflict{
+				{SessionID: "visible", Title: "token=secret-title"},
+				{SessionID: "hidden", Title: "private title"},
+			}
 			var reads, writes int
 			var failure string
 			sessions.ListCheckpointsFn = func(_ context.Context, id string, opts session.ListCheckpointsOptions) (session.CheckpointsResult, error) {
 				reads++
-				if id != "sess-1" || opts.Query != "full prompt" || opts.Limit != 2 || opts.Cursor != "page" || opts.Access.DenyFileRead == tc.read {
+				if id != "sess-1" || opts.Query != "full prompt" || opts.Limit != 2 || opts.Cursor != "page" ||
+					opts.Access.DenyFileRead == tc.read {
 					t.Fatalf("list %q = %+v", id, opts)
 				}
-				return session.CheckpointsResult{SessionID: id, MaxSequence: 7, NextCursor: "next", ConflictingSessions: conflicts,
-					Checkpoints: []session.Checkpoint{{MessageID: "msg", PromptPreview: "token=secret-prompt", CheckoutRoot: "/private/repo"}}}, nil
+				return session.CheckpointsResult{
+					SessionID:           id,
+					MaxSequence:         7,
+					NextCursor:          "next",
+					ConflictingSessions: conflicts,
+					Checkpoints: []session.Checkpoint{
+						{MessageID: "msg", PromptPreview: "token=secret-prompt", CheckoutRoot: "/private/repo"},
+					},
+				}, nil
 			}
 			sessions.PreviewRewindFn = func(_ context.Context, id string, opts session.PreviewRewindOptions) (session.RewindPreview, error) {
 				reads++
 				if id != "sess-1" || opts.MessageID != "msg" || opts.FilesLimit != 1 || opts.FilesCursor != "page" || opts.Access.DenyFileRead == tc.read ||
-					!opts.Access.CanReadSession("visible") || opts.Access.CanReadSession("hidden") || opts.Access.CanReadSession("foreign") {
+					!opts.Access.CanReadSession("visible") ||
+					opts.Access.CanReadSession("hidden") ||
+					opts.Access.CanReadSession("foreign") {
 					t.Fatalf("preview %q = %+v", id, opts)
 				}
-				return session.RewindPreview{TargetMessageID: "msg", TargetPromptPreview: "token=secret-prompt", MaxSequence: 7,
-					ConflictingSessions: conflicts, RestorePlanDigest: "sha256:plan", FileRestoreEligible: true,
-					FilesToRestore: []sessioncheckpoint.FileChange{{Path: "private/file.go", Action: "modified"}}}, nil
+				return session.RewindPreview{
+					TargetMessageID:     "msg",
+					TargetPromptPreview: "token=secret-prompt",
+					MaxSequence:         7,
+					ConflictingSessions: conflicts,
+					RestorePlanDigest:   "sha256:plan",
+					FileRestoreEligible: true,
+					FilesToRestore:      []sessioncheckpoint.FileChange{{Path: "private/file.go", Action: "modified"}},
+				}, nil
 			}
 			sessions.RewindFn = func(_ context.Context, id string, opts session.ConversationRewindOptions) (session.ConversationRewindResult, error) {
 				writes++
-				if !tc.write || id != "sess-1" || !opts.RestoreFiles || !opts.StopIfRunning || opts.ExpectedTurnID != "turn" ||
-					opts.ExpectedRestorePlanDigest != "sha256:plan" || opts.Access.DenyFileRead == tc.read {
+				if !tc.write || id != "sess-1" || !opts.RestoreFiles || !opts.StopIfRunning ||
+					opts.ExpectedTurnID != "turn" ||
+					opts.ExpectedRestorePlanDigest != "sha256:plan" ||
+					opts.Access.DenyFileRead == tc.read {
 					t.Fatalf("rewind %q = %+v", id, opts)
 				}
-				return session.ConversationRewindResult{}, &session.RewindError{Code: failure, Details: map[string]string{
-					"path": "private/file.go", "visible_conflict_count": "1", "has_hidden_conflicts": "true", "rolled_back": "true",
-				}}
+				return session.ConversationRewindResult{}, &session.RewindError{
+					Code: failure,
+					Details: map[string]string{
+						"path":                   "private/file.go",
+						"visible_conflict_count": "1",
+						"has_hidden_conflicts":   "true",
+						"rolled_back":            "true",
+					},
+				}
 			}
 			registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
 				Sessions: sessions, Workspaces: nativeTestWorkspaceService(t),
@@ -98,7 +125,11 @@ func testNativeCheckpointTools(t *testing.T) {
 			scope := toolspkg.Scope{Operator: true, WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID}
 			call := func(id toolspkg.ToolID, input string, view toolspkg.ResultView) (toolspkg.ToolResult, error) {
 				t.Helper()
-				return registry.Call(ctx, scope, toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(input), View: view})
+				return registry.Call(
+					ctx,
+					scope,
+					toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(input), View: view},
+				)
 			}
 			for _, view := range []toolspkg.ResultView{toolspkg.ResultViewCompact, toolspkg.ResultViewFull} {
 				list, err := call(toolspkg.ToolIDSessionCheckpoints, nativeCheckpointListInput, view)
@@ -155,7 +186,8 @@ func requireNativeCheckpointReads(t *testing.T, list, preview toolspkg.ToolResul
 	t.Helper()
 	for _, result := range []toolspkg.ToolResult{list, preview} {
 		body := string(result.Structured)
-		if strings.Contains(body, "secret-") || strings.Contains(body, "private title") || strings.Contains(body, "private/") != read {
+		if strings.Contains(body, "secret-") || strings.Contains(body, "private title") ||
+			strings.Contains(body, "private/") != read {
 			t.Fatalf("checkpoint visibility = %s", body)
 		}
 	}
@@ -172,8 +204,10 @@ func requireNativeCheckpointReads(t *testing.T, list, preview toolspkg.ToolResul
 		t.Fatal(err)
 	}
 	if plan.TargetMessageID != "msg" || plan.MaxSequence != 7 || !plan.HasHiddenConflicts || len(plan.ConflictingSessions) != 1 ||
-		plan.ConflictingSessions[0].SessionID != "visible" || plan.FileRestoreEligible != read || (plan.RestorePlanDigest != "") != read ||
-		(len(plan.FilesToRestore) == 1) != read || (!read && plan.FileRestoreIneligibleReason != "files_read_scope_required") {
+		plan.ConflictingSessions[0].SessionID != "visible" || plan.FileRestoreEligible != read ||
+		(plan.RestorePlanDigest != "") != read ||
+		(len(plan.FilesToRestore) == 1) != read ||
+		(!read && plan.FileRestoreIneligibleReason != "files_read_scope_required") {
 		t.Fatalf("preview = %s", preview.Structured)
 	}
 }
@@ -181,7 +215,8 @@ func requireNativeCheckpointReads(t *testing.T, list, preview toolspkg.ToolResul
 func requireNativeCheckpointFailure(t *testing.T, err error, code string, status int, want map[string]string) {
 	t.Helper()
 	refusal, ok := errors.AsType[*toolspkg.ToolError](err)
-	if !ok || string(refusal.Code) != code || refusal.HTTPStatus != status || strings.Contains(refusal.PublicMessage, "private/") ||
+	if !ok || string(refusal.Code) != code || refusal.HTTPStatus != status ||
+		strings.Contains(refusal.PublicMessage, "private/") ||
 		len(refusal.RemoteDetails) != len(want) {
 		t.Fatalf("rewind error = %+v, want %s (%d)", err, code, status)
 	}

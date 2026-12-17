@@ -39,10 +39,13 @@ func rewindDaemonDeps(t *testing.T, handler http.HandlerFunc) commandDeps {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"), httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-		r.URL.Host, r.URL.Scheme = target.Host, target.Scheme
-		return server.Client().Transport.RoundTrip(r)
-	})}}
+	c := &daemonClient{
+		target: LocalClientTarget("/tmp/compozy.sock"),
+		httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+			r.URL.Host, r.URL.Scheme = target.Host, target.Scheme
+			return server.Client().Transport.RoundTrip(r)
+		})},
+	}
 	return newTestDeps(t, checkpointCommandClient{c, c})
 }
 
@@ -54,14 +57,33 @@ func TestCheckpointCommands(t *testing.T) {
 			t.Parallel()
 			deps := rewindDaemonDeps(t, func(w http.ResponseWriter, r *http.Request) {
 				q := r.URL.Query()
-				if r.Method != http.MethodGet || r.URL.Path != path+"/checkpoints" || q.Get("q") != "needle & text" || q.Get("limit") != "3" || q.Get("cursor") != "page1" {
+				if r.Method != http.MethodGet || r.URL.Path != path+"/checkpoints" || q.Get("q") != "needle & text" ||
+					q.Get("limit") != "3" ||
+					q.Get("cursor") != "page1" {
 					t.Errorf("request = %v", r.URL)
 				}
-				if _, err := io.WriteString(w, `{"session_id":"sess-1","next_cursor":"page2","checkpoints":[{"message_id":"msg-1","checkpoint_index":1,"attachment_count":1,"file_state":"ready"}]}`); err != nil {
+				if _, err := io.WriteString(
+					w,
+					`{"session_id":"sess-1","next_cursor":"page2","checkpoints":[{"message_id":"msg-1","checkpoint_index":1,"attachment_count":1,"file_state":"ready"}]}`,
+				); err != nil {
 					t.Error(err)
 				}
 			})
-			stdout, _, err := executeRootCommand(t, deps, "session", "checkpoints", "sess-1", "--query", "needle & text", "--limit", "3", "--cursor", "page1", "-o", format)
+			stdout, _, err := executeRootCommand(
+				t,
+				deps,
+				"session",
+				"checkpoints",
+				"sess-1",
+				"--query",
+				"needle & text",
+				"--limit",
+				"3",
+				"--cursor",
+				"page1",
+				"-o",
+				format,
+			)
 			if err != nil || !strings.Contains(stdout, "msg-1") || !strings.Contains(stdout, "page2") {
 				t.Fatalf("output = %s, %v", stdout, err)
 			}
@@ -83,10 +105,15 @@ func TestCheckpointCommands(t *testing.T) {
 			switch r.URL.Path {
 			case path + "/rewind/preview":
 				var req contract.SessionRewindPreviewRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.MessageID != "msg-1" || req.FilesLimit != 200 {
+				if err := json.NewDecoder(r.Body).
+					Decode(&req); err != nil || req.MessageID != "msg-1" ||
+					req.FilesLimit != 200 {
 					t.Errorf("preview = %+v, %v", req, err)
 				}
-				if _, err := io.WriteString(w, `{"target_message_id":"msg-1","transcript_epoch":0,"generation":8,"max_sequence":42,"active_turn_id":"turn-1","active_turn_running":true,"file_restore_eligible":true,"restore_plan_digest":"sha256:abc"}`); err != nil {
+				if _, err := io.WriteString(
+					w,
+					`{"target_message_id":"msg-1","transcript_epoch":0,"generation":8,"max_sequence":42,"active_turn_id":"turn-1","active_turn_running":true,"file_restore_eligible":true,"restore_plan_digest":"sha256:abc"}`,
+				); err != nil {
 					t.Error(err)
 				}
 			case path + "/rewind":
@@ -97,16 +124,27 @@ func TestCheckpointCommands(t *testing.T) {
 				}
 				if req.ExpectedMaxSequence != nil && *req.ExpectedMaxSequence == 41 {
 					w.WriteHeader(http.StatusConflict)
-					if _, err := io.WriteString(w, `{"code":"rewind_fence_conflict","error":"The transcript changed."}`); err != nil {
+					if _, err := io.WriteString(
+						w,
+						`{"code":"rewind_fence_conflict","error":"The transcript changed."}`,
+					); err != nil {
 						t.Error(err)
 					}
 					return
 				}
 				if !req.RestoreFiles || !req.StopIfRunning || req.ExpectedTurnID != "turn-1" || req.ExpectedRestorePlanDigest != "sha256:abc" || req.IdempotencyKey != "key-1" ||
-					req.ExpectedEpoch == nil || *req.ExpectedEpoch != 0 || req.ExpectedGeneration == nil || *req.ExpectedGeneration != 8 || req.ExpectedMaxSequence == nil || *req.ExpectedMaxSequence != 42 {
+					req.ExpectedEpoch == nil || *req.ExpectedEpoch != 0 ||
+					req.ExpectedGeneration == nil ||
+					*req.ExpectedGeneration != 8 ||
+					req.ExpectedMaxSequence == nil ||
+					*req.ExpectedMaxSequence != 42 {
 					t.Errorf("request = %+v", req)
 				}
-				if _, err := fmt.Fprintf(w, `{"session":{"id":"sess-1"},"rewind":{"replayed":%t,"files_restored":true}}`, commits.Add(1) > 1); err != nil {
+				if _, err := fmt.Fprintf(
+					w,
+					`{"session":{"id":"sess-1"},"rewind":{"replayed":%t,"files_restored":true}}`,
+					commits.Add(1) > 1,
+				); err != nil {
 					t.Error(err)
 				}
 			default:
@@ -114,19 +152,42 @@ func TestCheckpointCommands(t *testing.T) {
 			}
 		})
 		base := []string{"session", "rewind", "sess-1", "--message-id", "msg-1", "-o", "json"}
-		stdout, _, err := executeRootCommand(t, deps, append(base, "--preview", "--restore-files", "--stop-if-running")...)
+		stdout, _, err := executeRootCommand(
+			t,
+			deps,
+			append(base, "--preview", "--restore-files", "--stop-if-running")...)
 		if err != nil || !strings.Contains(stdout, "sha256:abc") || commits.Load() != 0 {
 			t.Fatalf("preview = %s, %v", stdout, err)
 		}
-		args := append(base, "--restore-files", "--stop-if-running", "--expected-turn-id", "turn-1", "--restore-plan-digest", "sha256:abc", "--idempotency-key", "key-1", "--expected-epoch", "0", "--expected-generation", "8", "--expected-max-sequence", "42")
+		args := append(
+			base,
+			"--restore-files",
+			"--stop-if-running",
+			"--expected-turn-id",
+			"turn-1",
+			"--restore-plan-digest",
+			"sha256:abc",
+			"--idempotency-key",
+			"key-1",
+			"--expected-epoch",
+			"0",
+			"--expected-generation",
+			"8",
+			"--expected-max-sequence",
+			"42",
+		)
 		for i := range 2 {
 			stdout, _, err = executeRootCommand(t, deps, args...)
 			var result SessionRewindRecord
-			if err != nil || json.Unmarshal([]byte(stdout), &result) != nil || !result.Rewind.FilesRestored || result.Rewind.Replayed != (i == 1) {
+			if err != nil || json.Unmarshal([]byte(stdout), &result) != nil || !result.Rewind.FilesRestored ||
+				result.Rewind.Replayed != (i == 1) {
 				t.Fatalf("commit = %s, %v", stdout, err)
 			}
 		}
-		_, _, err = executeRootCommand(t, deps, append(base, "--expected-epoch", "0", "--expected-generation", "8", "--expected-max-sequence", "41")...)
+		_, _, err = executeRootCommand(
+			t,
+			deps,
+			append(base, "--expected-epoch", "0", "--expected-generation", "8", "--expected-max-sequence", "41")...)
 		if err == nil || commits.Load() != 2 {
 			t.Fatalf("stale fence = %v, commits = %d", err, commits.Load())
 		}
@@ -150,7 +211,12 @@ func TestCheckpointCommands(t *testing.T) {
 				}
 				next, file = "", "second"
 			}
-			if _, err := fmt.Fprintf(w, `{"target_message_id":"msg-1","file_restore_eligible":true,"restore_plan_digest":"sha256:abc","files_to_restore":[{"path":"%s","action":"modified"}],"total_files_to_restore":2,"files_next_cursor":"%s"}`, file, next); err != nil {
+			if _, err := fmt.Fprintf(
+				w,
+				`{"target_message_id":"msg-1","file_restore_eligible":true,"restore_plan_digest":"sha256:abc","files_to_restore":[{"path":"%s","action":"modified"}],"total_files_to_restore":2,"files_next_cursor":"%s"}`,
+				file,
+				next,
+			); err != nil {
 				t.Error(err)
 			}
 		})
@@ -171,10 +237,22 @@ func TestCheckpointCommands(t *testing.T) {
 	})
 	t.Run("Should refuse incomplete noninteractive requests before daemon access", func(t *testing.T) {
 		t.Parallel()
-		deps := rewindDaemonDeps(t, func(_ http.ResponseWriter, r *http.Request) { t.Errorf("unexpected request %s", r.URL.Path) })
+		deps := rewindDaemonDeps(
+			t,
+			func(_ http.ResponseWriter, r *http.Request) { t.Errorf("unexpected request %s", r.URL.Path) },
+		)
 		deps.inputIsTerminal = func(io.Reader) bool { return false }
 		for _, flag := range []string{"--restore-files", "--stop-if-running"} {
-			code, _, stderr := executeRootCommandWithExit(t, deps, "session", "rewind", "sess-1", "--message-id", "msg-1", flag)
+			code, _, stderr := executeRootCommandWithExit(
+				t,
+				deps,
+				"session",
+				"rewind",
+				"sess-1",
+				"--message-id",
+				"msg-1",
+				flag,
+			)
 			if code != 65 || !strings.Contains(stderr, "--preview") {
 				t.Fatalf("exit=%d, stderr=%s", code, stderr)
 			}

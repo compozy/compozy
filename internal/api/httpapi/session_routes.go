@@ -14,7 +14,8 @@ func registerSessionCommandRoutes(routes gin.IRouter, handlers *Handlers) {
 func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 	sessionOperations := api.group("", remoteproto.ScopeSessions)
 	core.RegisterExtensionAssetRoutes(sessionOperations, handlers.BaseHandlers)
-	api.group("", remoteproto.ScopeFilesW).POST("/workspaces/:workspace_id/checkpoints/recover", handlers.RecoverCheckoutRewind)
+	api.group("", remoteproto.ScopeFilesW).
+		POST("/workspaces/:workspace_id/checkpoints/recover", handlers.RecoverCheckoutRewind)
 	registerSessionProcessRoutes(sessionOperations, handlers)
 	sessions := sessionOperations.Group("/sessions")
 	sessions.GET("", handlers.ListSessions)

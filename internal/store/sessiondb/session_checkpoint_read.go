@@ -14,14 +14,25 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-func (s *SessionDB) ListCheckpoints(ctx context.Context, q string, before int64, limit int) ([]store.SessionCheckpoint, error) {
+func (s *SessionDB) ListCheckpoints(
+	ctx context.Context,
+	q string,
+	before int64,
+	limit int,
+) ([]store.SessionCheckpoint, error) {
 	if s == nil {
 		return nil, errors.New("store: session database is required")
 	}
 	return listCheckpoints(ctx, s.readDB, q, before, limit)
 }
 
-func listCheckpoints(ctx context.Context, db *sql.DB, q string, before int64, limit int) ([]store.SessionCheckpoint, error) {
+func listCheckpoints(
+	ctx context.Context,
+	db *sql.DB,
+	q string,
+	before int64,
+	limit int,
+) ([]store.SessionCheckpoint, error) {
 	if before < 0 || limit <= 0 {
 		return nil, errors.New("store: invalid checkpoint boundary or limit")
 	}

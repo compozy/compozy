@@ -105,7 +105,8 @@ func (s *Session) reserveConversationRewindWithStop(expected string) error {
 	if expected != "" && s.currentTurnID != expected {
 		return ErrConversationRewindFenceConflict
 	}
-	if s.turnStopPending || s.replacementReserved || s.conversationRewindReserved || s.worktreeForkReserved || s.worktreeBindingReserved ||
+	if s.turnStopPending || s.replacementReserved || s.conversationRewindReserved || s.worktreeForkReserved ||
+		s.worktreeBindingReserved ||
 		s.promptSetupCount > 0 ||
 		expected == "" && (s.currentTurnSource != "" || s.currentTurnID != "") {
 		return fmt.Errorf("%w: %s", ErrConversationRewindBusy, s.ID)

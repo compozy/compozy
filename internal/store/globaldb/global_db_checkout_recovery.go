@@ -20,7 +20,8 @@ func (g *SessionRepo) RecordCheckoutActivity(ctx context.Context, activity store
 	if err := g.checkReady(ctx, "record checkout activity"); err != nil {
 		return err
 	}
-	if strings.TrimSpace(activity.SessionID) == "" || strings.TrimSpace(activity.CheckoutRoot) == "" || activity.LastTurnAt.IsZero() {
+	if strings.TrimSpace(activity.SessionID) == "" || strings.TrimSpace(activity.CheckoutRoot) == "" ||
+		activity.LastTurnAt.IsZero() {
 		return errors.New("store: checkout activity requires a session, root and timestamp")
 	}
 	at := store.FormatTimestamp(activity.LastTurnAt)
@@ -138,10 +139,21 @@ func checkoutRecoveryFromRow(row sqlcgen.CheckoutRewindRecovery) (store.Checkout
 		return store.CheckoutRecovery{}, err
 	}
 	return store.CheckoutRecovery{
-		IdempotencyKey: row.IdempotencyKey, SessionID: row.SessionID, WorkspaceID: row.WorkspaceID, Profile: row.Profile,
-		RequestHash: row.RequestHash, CheckoutRoot: row.CheckoutRoot, BaselineTreeOID: row.BaselineTreeOid,
-		PreRestoreTreeOID: row.PreRestoreTreeOid, SafetyRef: row.SafetyRef,
-		PlannedPathsJSON: row.PlannedPathsJson, AppliedPathsJSON: row.AppliedPathsJson, PendingPath: row.PendingPath,
-		Phase: row.Phase, LastError: row.LastError, CreatedAt: createdAt, UpdatedAt: updatedAt,
+		IdempotencyKey:    row.IdempotencyKey,
+		SessionID:         row.SessionID,
+		WorkspaceID:       row.WorkspaceID,
+		Profile:           row.Profile,
+		RequestHash:       row.RequestHash,
+		CheckoutRoot:      row.CheckoutRoot,
+		BaselineTreeOID:   row.BaselineTreeOid,
+		PreRestoreTreeOID: row.PreRestoreTreeOid,
+		SafetyRef:         row.SafetyRef,
+		PlannedPathsJSON:  row.PlannedPathsJson,
+		AppliedPathsJSON:  row.AppliedPathsJson,
+		PendingPath:       row.PendingPath,
+		Phase:             row.Phase,
+		LastError:         row.LastError,
+		CreatedAt:         createdAt,
+		UpdatedAt:         updatedAt,
 	}, nil
 }

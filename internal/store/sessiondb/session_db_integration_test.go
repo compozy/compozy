@@ -3462,7 +3462,8 @@ func testLegacyRewindMigration(t *testing.T) {
 			t.Fatalf("completed = %+v, %v, %v", completed, found, err)
 		}
 		state, found, err := db.ConversationRewindState(ctx)
-		if err != nil || !found || state.TargetMessageID != "later" || state.MessagesJSON != "[]" || state.CoveredThroughSequence != 2 {
+		if err != nil || !found || state.TargetMessageID != "later" || state.MessagesJSON != "[]" ||
+			state.CoveredThroughSequence != 2 {
 			t.Fatalf("state = %+v, %v, %v", state, found, err)
 		}
 		archived, err := db.Query(ctx, store.EventQuery{Archive: store.EventArchiveArchived})
@@ -3470,8 +3471,10 @@ func testLegacyRewindMigration(t *testing.T) {
 			t.Fatalf("archive = %+v, %v", archived, err)
 		}
 		pending, found, err := db.PendingRewind(ctx)
-		if err != nil || !found || pending.Finalized || pending.IdempotencyKey != "interrupted" || pending.Generation != 2 ||
-			pending.DraftText != "second" || pending.TranscriptEpoch != 3 {
+		if err != nil || !found || pending.Finalized || pending.IdempotencyKey != "interrupted" ||
+			pending.Generation != 2 ||
+			pending.DraftText != "second" ||
+			pending.TranscriptEpoch != 3 {
 			t.Fatalf("pending = %+v, %v, %v", pending, found, err)
 		}
 		if attempt == 1 {

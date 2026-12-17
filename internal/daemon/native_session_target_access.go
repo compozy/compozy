@@ -263,7 +263,10 @@ func (b *nativeWorkspaceInputBinder) resolveNativeSessionTargetForTool(
 	ctx context.Context, id toolspkg.ToolID, sessionID string,
 ) (nativeSessionTarget, error) {
 	switch id {
-	case toolspkg.ToolIDSessionSideOpen, toolspkg.ToolIDSessionCheckpoints, toolspkg.ToolIDSessionRewindPreview, toolspkg.ToolIDSessionRewind:
+	case toolspkg.ToolIDSessionSideOpen,
+		toolspkg.ToolIDSessionCheckpoints,
+		toolspkg.ToolIDSessionRewindPreview,
+		toolspkg.ToolIDSessionRewind:
 		// Resolve the owner without repairing an inactive session before authorization.
 	default:
 		return b.resolveNativeSessionTarget(ctx, sessionID)

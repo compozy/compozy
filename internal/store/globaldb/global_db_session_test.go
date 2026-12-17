@@ -947,7 +947,10 @@ func TestGlobalDBRegisterSessionRejectsImmutableFieldChanges(t *testing.T) {
 func TestGlobalDBDeleteSession(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should preserve pending checkout recovery across session deletion and reopen", testCheckoutRecoveryAfterDelete)
+	t.Run(
+		"Should preserve pending checkout recovery across session deletion and reopen",
+		testCheckoutRecoveryAfterDelete,
+	)
 
 	t.Run("Should remove only the target session and its dependent rows", func(t *testing.T) {
 		t.Parallel()

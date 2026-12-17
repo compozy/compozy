@@ -7,12 +7,11 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
-
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
-func newCheckpointHarness(t *testing.T) (*harness, *Session, string) {
+func newCheckpointHarness(t *testing.T, extra ...Option) (*harness, *Session, string) {
 	t.Helper()
 	db, err := openSessionTestGlobalDB(t.Context(), filepath.Join(t.TempDir(), store.GlobalDatabaseName))
 	if err != nil {
@@ -23,10 +22,14 @@ func newCheckpointHarness(t *testing.T) (*harness, *Session, string) {
 			t.Error(err)
 		}
 	})
-	h := newHarness(t, WithSessionCheckpoints(CheckpointDependencies{
-		Config: config.DefaultSessionCheckpointsConfig(), History: db, Recovery: db,
-		LiveProcesses: emptyCheckoutProcesses,
-	}))
+	opts := []Option{
+		WithTranscriptEpochStore(newFakeTranscriptEpochStore()),
+		WithSessionCheckpoints(CheckpointDependencies{
+			Config: config.DefaultSessionCheckpointsConfig(), History: db, Recovery: db,
+			LiveProcesses: emptyCheckoutProcesses,
+		}),
+	}
+	h := newHarness(t, append(opts, extra...)...)
 	initIsolationCheckout(t, h.workspace)
 	return h, createSession(t, h), h.workspace
 }
@@ -79,7 +82,13 @@ func checkpointPreviewFor(t *testing.T, m *Manager, id, mid string) RewindPrevie
 }
 
 func checkpointRequest(p RewindPreview, key string) ConversationRewindOptions {
-	return ConversationRewindOptions{MessageID: p.TargetMessageID, IdempotencyKey: key, ExpectedEpoch: p.TranscriptEpoch, ExpectedGeneration: p.Generation, ExpectedMaxSequence: p.MaxSequence}
+	return ConversationRewindOptions{
+		MessageID:           p.TargetMessageID,
+		IdempotencyKey:      key,
+		ExpectedEpoch:       p.TranscriptEpoch,
+		ExpectedGeneration:  p.Generation,
+		ExpectedMaxSequence: p.MaxSequence,
+	}
 }
 
 func checkpointRestoreRequest(p RewindPreview, key string) ConversationRewindOptions {

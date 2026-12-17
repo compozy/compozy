@@ -80,6 +80,9 @@ func (m *Manager) ClearConversation(ctx context.Context, id string) (_ *Session,
 		return nil, err
 	}
 	spec.clearEventStoreOnOpen = true
+	if err := m.protectPendingCheckout(ctx, target); err != nil {
+		return nil, err
+	}
 	refs, err := m.checkpointRefs(ctx, target)
 	if err != nil {
 		return nil, err

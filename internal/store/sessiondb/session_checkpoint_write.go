@@ -37,14 +37,28 @@ func (s *SessionDB) writeSessionCheckpoint(ctx context.Context, cp store.Session
 		cp.CreatedAt = cp.UpdatedAt
 	}
 	params := sqlcgen.SaveSessionCheckpointParams{
-		MessageID: cp.MessageID, TurnID: cp.TurnID, Sequence: cp.Sequence,
-		CheckoutRoot: cp.CheckoutRoot, HeadSha: cp.HeadSHA, BaselineTreeOid: cp.BaselineTreeOID,
-		BaselineRef: cp.BaselineRef, AfterTreeOid: cp.AfterTreeOID, AfterRef: cp.AfterRef,
-		FileState: cmp.Or(cp.FileState, "unavailable"), UnavailableReason: cp.UnavailableReason,
-		SkippedPathsJson: cmp.Or(cp.SkippedPathsJSON, "[]"), BaselineIgnoreRulesJson: cmp.Or(cp.BaselineIgnoreRulesJSON, "[]"),
-		FilesChanged: cp.FilesChanged, Insertions: cp.Insertions, Deletions: cp.Deletions,
-		ChangedFilesJson: cmp.Or(cp.ChangedFilesJSON, "[]"),
-		CreatedAt:        store.FormatTimestamp(cp.CreatedAt), UpdatedAt: store.FormatTimestamp(cp.UpdatedAt),
+		MessageID:         cp.MessageID,
+		TurnID:            cp.TurnID,
+		Sequence:          cp.Sequence,
+		CheckoutRoot:      cp.CheckoutRoot,
+		HeadSha:           cp.HeadSHA,
+		BaselineTreeOid:   cp.BaselineTreeOID,
+		BaselineRef:       cp.BaselineRef,
+		AfterTreeOid:      cp.AfterTreeOID,
+		AfterRef:          cp.AfterRef,
+		FileState:         cmp.Or(cp.FileState, "unavailable"),
+		UnavailableReason: cp.UnavailableReason,
+		SkippedPathsJson: cmp.Or(
+			cp.SkippedPathsJSON,
+			"[]",
+		),
+		BaselineIgnoreRulesJson: cmp.Or(cp.BaselineIgnoreRulesJSON, "[]"),
+		FilesChanged:            cp.FilesChanged,
+		Insertions:              cp.Insertions,
+		Deletions:               cp.Deletions,
+		ChangedFilesJson:        cmp.Or(cp.ChangedFilesJSON, "[]"),
+		CreatedAt:               store.FormatTimestamp(cp.CreatedAt),
+		UpdatedAt:               store.FormatTimestamp(cp.UpdatedAt),
 	}
 	return store.ExecuteWrite(ctx, s.db, func(ctx context.Context, tx *store.WriteTx) error {
 		changed, err := sqlcgen.New(tx).SaveSessionCheckpoint(ctx, params)

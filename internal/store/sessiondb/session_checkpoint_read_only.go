@@ -42,7 +42,9 @@ func (s *ReadOnlySessionDB) CheckpointRefs(ctx context.Context) ([]store.Session
 
 func (s *ReadOnlySessionDB) PendingRewind(ctx context.Context) (store.ConversationRewindResult, bool, error) {
 	if s == nil || s.db == nil || ctx == nil {
-		return store.ConversationRewindResult{}, false, errors.New("store: pending rewind requires a database and context")
+		return store.ConversationRewindResult{}, false, errors.New(
+			"store: pending rewind requires a database and context",
+		)
 	}
 	return pendingRewind(ctx, s.db)
 }

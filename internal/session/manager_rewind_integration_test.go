@@ -66,7 +66,11 @@ func TestManagerRewindAcrossArchivedSpans(t *testing.T) {
 		if page.Checkpoints[0].PromptPreview != "surviving request" || page.TranscriptEpoch != 3 {
 			t.Fatalf("resumed history = %+v", page)
 		}
-		archive, err := h.manager.Events(t.Context(), s.ID, store.EventQuery{Archive: store.EventArchiveArchived, Type: acp.EventTypeUserMessage})
+		archive, err := h.manager.Events(
+			t.Context(),
+			s.ID,
+			store.EventQuery{Archive: store.EventArchiveArchived, Type: acp.EventTypeUserMessage},
+		)
 		if err != nil || len(archive) != 5 {
 			t.Fatalf("archived user messages = %d, %v", len(archive), err)
 		}
@@ -105,7 +109,14 @@ func TestManagerCheckpointRestore(t *testing.T) {
 			t.Fatalf("restore preview = %+v", p)
 		}
 		checkpointWrite(t, root, "two.txt", "manual\n")
-		if _, err := h.manager.RewindConversation(t.Context(), s.ID, checkpointRestoreRequest(p, "stale")); !errors.Is(err, ErrRewindPlanChanged) {
+		if _, err := h.manager.RewindConversation(
+			t.Context(),
+			s.ID,
+			checkpointRestoreRequest(p, "stale"),
+		); !errors.Is(
+			err,
+			ErrRewindPlanChanged,
+		) {
 			t.Fatalf("stale plan = %v", err)
 		}
 		checkpointPage(t, h.manager, s.ID, 3)
@@ -113,7 +124,8 @@ func TestManagerCheckpointRestore(t *testing.T) {
 		refreshed := checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID)
 		req := checkpointRestoreRequest(refreshed, "apply")
 		result, err := h.manager.RewindConversation(t.Context(), s.ID, req)
-		if err != nil || !result.FilesRestored || len(result.RestoredFiles) != 2 || result.RestorePlanDigest != refreshed.RestorePlanDigest {
+		if err != nil || !result.FilesRestored || len(result.RestoredFiles) != 2 ||
+			result.RestorePlanDigest != refreshed.RestorePlanDigest {
 			t.Fatalf("restore = %+v, %v", result, err)
 		}
 		requireCheckpointFile(t, root, "one.txt", "one\n")
@@ -135,10 +147,16 @@ func TestManagerCheckpointRestore(t *testing.T) {
 		t.Parallel()
 		h, s, _ := newCheckpointHarness(t)
 		stopCheckpointHarness(t, h, s.ID)
-		services := h.manager.checkpoints
-		h.manager.checkpoints = nil
-		checkpointPrompts(t, h, s.ID, "legacy")
-		h.manager.checkpoints = services
+		legacy := promptRequest{
+			target:          s.ID,
+			turnID:          "legacy-turn",
+			messageID:       "legacy-message",
+			message:         "legacy",
+			authoredMessage: "legacy",
+		}
+		if err := h.manager.recordPromptInputEvent(t.Context(), s, &legacy); err != nil {
+			t.Fatal(err)
+		}
 		cfg := config.DefaultSessionCheckpointsConfig()
 		cfg.Enabled = false
 		if err := h.manager.SetSessionCheckpoints(cfg); err != nil {
@@ -162,7 +180,11 @@ func TestManagerCheckpointRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 		target := checkpointPage(t, h.manager, s.ID, 5).Checkpoints[0]
-		if _, err := h.manager.RewindConversation(t.Context(), s.ID, checkpointRequest(checkpointPreviewFor(t, h.manager, s.ID, target.MessageID), "remove")); err != nil {
+		if _, err := h.manager.RewindConversation(
+			t.Context(),
+			s.ID,
+			checkpointRequest(checkpointPreviewFor(t, h.manager, s.ID, target.MessageID), "remove"),
+		); err != nil {
 			t.Fatal(err)
 		}
 		var seen []Checkpoint
@@ -175,7 +197,9 @@ func TestManagerCheckpointRestore(t *testing.T) {
 			seen = append(seen, page.Checkpoints...)
 			query.Cursor = page.NextCursor
 		}
-		if len(seen) != 4 || query.Cursor != "" || seen[0].FileState != "ready" || seen[1].FileState != "pruned" || seen[2].UnavailableReason != "disabled" || seen[3].PromptPreview != "legacy" {
+		if len(seen) != 4 || query.Cursor != "" || seen[0].FileState != "ready" || seen[1].FileState != "pruned" ||
+			seen[2].UnavailableReason != "disabled" ||
+			seen[3].PromptPreview != "legacy" {
 			t.Fatalf("active checkpoints = %+v", seen)
 		}
 	})
@@ -186,7 +210,10 @@ type rewindCommitFault struct {
 	committed bool
 }
 
-func (f *rewindCommitFault) RewindConversation(ctx context.Context, req store.ConversationRewindRequest) (store.ConversationRewindResult, error) {
+func (f *rewindCommitFault) RewindConversation(
+	ctx context.Context,
+	req store.ConversationRewindRequest,
+) (store.ConversationRewindResult, error) {
 	if f.committed {
 		if _, err := f.SessionDB.RewindConversation(ctx, req); err != nil {
 			return store.ConversationRewindResult{}, err
@@ -263,9 +290,21 @@ func TestRewindPreparedJournalRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			repo := h.manager.checkpoints.recovery
-			h.manager = newManagerWithHarness(t, h, WithSessionCheckpoints(CheckpointDependencies{Config: config.DefaultSessionCheckpointsConfig(), History: h.manager.checkpoints.history, Recovery: repo, LiveProcesses: emptyCheckoutProcesses}))
+			h.manager = newManagerWithHarness(
+				t,
+				h,
+				WithSessionCheckpoints(
+					CheckpointDependencies{
+						Config:        config.DefaultSessionCheckpointsConfig(),
+						History:       h.manager.checkpoints.history,
+						Recovery:      repo,
+						LiveProcesses: emptyCheckoutProcesses,
+					},
+				),
+			)
 			err := h.manager.RecoverCheckpointRewinds(t.Context())
-			if tc.phase == "rolled_back" && err != nil || tc.phase == "recovery_incomplete" && !errors.Is(err, ErrRewindRecoveryIncomplete) {
+			if tc.phase == "rolled_back" && err != nil ||
+				tc.phase == "recovery_incomplete" && !errors.Is(err, ErrRewindRecoveryIncomplete) {
 				t.Fatalf("reconciliation = %v", err)
 			}
 			got, found, err := repo.CheckoutRecovery(t.Context(), row.IdempotencyKey)

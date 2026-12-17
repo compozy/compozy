@@ -91,7 +91,15 @@ func testRepeatedRewind(t *testing.T) {
 		if err := db.FinalizeRewind(ctx, req.IdempotencyKey, result.Generation, result.MaxSequence+1); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.FinalizeRewind(ctx, req.IdempotencyKey, result.Generation+1, result.MaxSequence); !errors.Is(err, store.ErrConversationRewindFenceConflict) {
+		if err := db.FinalizeRewind(
+			ctx,
+			req.IdempotencyKey,
+			result.Generation+1,
+			result.MaxSequence,
+		); !errors.Is(
+			err,
+			store.ErrConversationRewindFenceConflict,
+		) {
 			t.Fatalf("changed final coordinates = %v", err)
 		}
 		replay, err := db.RewindConversation(ctx, req)
@@ -140,16 +148,28 @@ func testRewindTargetErrors(t *testing.T) {
 	if err != nil || len(page.Entries) != 2 {
 		t.Fatalf("page = %+v, %v", page, err)
 	}
-	if _, err := db.ConversationRewindTarget(ctx, page.Entries[1].Message.ID); !errors.Is(err, store.ErrConversationRewindTargetInvalid) {
+	if _, err := db.ConversationRewindTarget(
+		ctx,
+		page.Entries[1].Message.ID,
+	); !errors.Is(
+		err,
+		store.ErrConversationRewindTargetInvalid,
+	) {
 		t.Fatalf("assistant target = %v", err)
 	}
-	if _, err := db.db.ExecContext(ctx, "UPDATE transcript_entries SET complete=0 WHERE message_id='user'"); err != nil {
+	if _, err := db.db.ExecContext(
+		ctx,
+		"UPDATE transcript_entries SET complete=0 WHERE message_id='user'",
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ConversationRewindTarget(ctx, "user"); !errors.Is(err, store.ErrConversationRewindTargetInvalid) {
 		t.Fatalf("incomplete target = %v", err)
 	}
-	if _, err := db.db.ExecContext(ctx, "UPDATE transcript_entries SET complete=1 WHERE message_id='user'"); err != nil {
+	if _, err := db.db.ExecContext(
+		ctx,
+		"UPDATE transcript_entries SET complete=1 WHERE message_id='user'",
+	); err != nil {
 		t.Fatal(err)
 	}
 	req := rewindRequest(t, db, "user")
@@ -173,7 +193,11 @@ func testSteerRewind(t *testing.T) {
 	db := openTestSessionDB(t, "sess-steer")
 	recordRewindPrompt(t, db, "turn", "first", "start")
 	recordRewindPrompt(t, db, "turn", "batch", "follower")
-	call := recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "late", Title: "Bash"})
+	call := recordRewindEvent(
+		t,
+		db,
+		acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "late", Title: "Bash"},
+	)
 	steer := recordRewindPrompt(t, db, "turn", "steer", "change direction")
 	result := recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: "turn", ToolCallID: "late",
 		Raw: json.RawMessage(`{"status":"completed","rawOutput":{"stdout":"discarded-output"}}`)})
@@ -186,7 +210,10 @@ func testSteerRewind(t *testing.T) {
 	if err != nil || impact.DiscardedTurns != 1 || impact.DiscardedMessages != 4 {
 		t.Fatalf("impact = %+v, %v", impact, err)
 	}
-	if _, err := db.ArchiveEvents(ctx, store.EventArchiveRequest{FromSequence: steer.Sequence, ToSequence: result.Sequence}); err == nil {
+	if _, err := db.ArchiveEvents(
+		ctx,
+		store.EventArchiveRequest{FromSequence: steer.Sequence, ToSequence: result.Sequence},
+	); err == nil {
 		t.Fatal("ordinary archive split a tool entry")
 	}
 	if _, err := db.RewindConversation(ctx, rewindRequest(t, db, "steer")); err != nil {
@@ -304,11 +331,14 @@ func testCheckpointLifecycle(t *testing.T) {
 	if err != nil || !found || current.MessageID != third.MessageID || current.BaselineIgnoreRulesJSON != third.BaselineIgnoreRulesJSON ||
 		current.SkippedPathsJSON != third.SkippedPathsJSON || current.ChangedFilesJSON != third.ChangedFilesJSON ||
 		current.CreatedAt != third.CreatedAt || current.UpdatedAt != third.UpdatedAt || current.FilesChanged != 1 ||
-		current.Insertions != 7 || current.Deletions != 3 || current.AfterRef != third.AfterRef {
+		current.Insertions != 7 ||
+		current.Deletions != 3 ||
+		current.AfterRef != third.AfterRef {
 		t.Fatalf("turn checkpoint = %+v, %v, %v", current, found, err)
 	}
 	follower, found, err := repo.Checkpoint(ctx, "steer")
-	if err != nil || !found || follower.FileState != "unavailable" || follower.UnavailableReason != "mid_turn_boundary" {
+	if err != nil || !found || follower.FileState != "unavailable" ||
+		follower.UnavailableReason != "mid_turn_boundary" {
 		t.Fatalf("steer = %+v, %v, %v", follower, found, err)
 	}
 	if err := repo.SaveCheckpoint(ctx, follower); !errors.Is(err, store.ErrConversationRewindFenceConflict) {

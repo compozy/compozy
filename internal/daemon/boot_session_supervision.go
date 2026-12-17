@@ -117,7 +117,12 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 	}
 	cleanup.add(worker.Shutdown)
 	state.runtimeWorkers.supervision = worker
-	checkpoints := retention.NewPeriodicWorker("session checkpoint retention", manager.CheckpointGC, time.Hour, func(err error) { state.logger.Error("session checkpoint retention failed", "error", err) })
+	checkpoints := retention.NewPeriodicWorker(
+		"session checkpoint retention",
+		manager.CheckpointGC,
+		time.Hour,
+		func(err error) { state.logger.Error("session checkpoint retention failed", "error", err) },
+	)
 	if err := checkpoints.Start(ctx); err != nil {
 		return fmt.Errorf("daemon: start session checkpoint retention: %w", err)
 	}

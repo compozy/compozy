@@ -972,12 +972,15 @@ func TestSessionSideHandlers(t *testing.T) {
 }
 
 func TestSessionCheckpointTransport(t *testing.T) {
-	apitestutil.RunCheckpointTransportTests(t, func(t *testing.T, manager *stubSessionManager, remote bool) http.Handler {
-		t.Helper()
-		handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
-		if remote {
-			return newRemoteOperatorRouter(handlers, false)
-		}
-		return newTestRouter(t, handlers)
-	})
+	apitestutil.RunCheckpointTransportTests(
+		t,
+		func(t *testing.T, manager *stubSessionManager, remote bool) http.Handler {
+			t.Helper()
+			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
+			if remote {
+				return newRemoteOperatorRouter(handlers, false)
+			}
+			return newTestRouter(t, handlers)
+		},
+	)
 }

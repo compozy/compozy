@@ -19,7 +19,9 @@ type rewindFinalization struct {
 
 func (s *SessionDB) PendingRewind(ctx context.Context) (store.ConversationRewindResult, bool, error) {
 	if s == nil || ctx == nil {
-		return store.ConversationRewindResult{}, false, errors.New("store: pending rewind requires a database and context")
+		return store.ConversationRewindResult{}, false, errors.New(
+			"store: pending rewind requires a database and context",
+		)
 	}
 	return pendingRewind(ctx, s.readDB)
 }

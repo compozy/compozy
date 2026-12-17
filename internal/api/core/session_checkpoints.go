@@ -82,7 +82,11 @@ func (h *BaseHandlers) checkpointRoute(c *gin.Context) (checkpointRoute, bool) {
 }
 
 // CheckpointAccess restricts conflict identities and file data to the caller's scope.
-func CheckpointAccess(ctx context.Context, reader SessionOwnerReader, owner store.SessionOwner) session.CheckpointAccess {
+func CheckpointAccess(
+	ctx context.Context,
+	reader SessionOwnerReader,
+	owner store.SessionOwner,
+) session.CheckpointAccess {
 	principal, remote := remotehost.PrincipalFromContext(ctx)
 	return session.CheckpointAccess{
 		DenyFileRead: remote && remotehost.CheckScope(principal, remoteproto.ScopeFilesR) != nil,
@@ -169,15 +173,10 @@ func CheckRewindFileWrite(ctx context.Context) error {
 
 // RewindOptions validates the shared HTTP, UDS, and native commit inputs.
 func RewindOptions(
-	ctx context.Context, req contract.SessionConversationRewindRequest,
+	req contract.SessionConversationRewindRequest,
 ) (session.ConversationRewindOptions, error) {
-	if req.RestoreFiles {
-		if err := CheckRewindFileWrite(ctx); err != nil {
-			return session.ConversationRewindOptions{}, err
-		}
-		if strings.TrimSpace(req.ExpectedRestorePlanDigest) == "" {
-			return session.ConversationRewindOptions{}, &session.RewindError{Code: rewindDigestRequired}
-		}
+	if req.RestoreFiles && strings.TrimSpace(req.ExpectedRestorePlanDigest) == "" {
+		return session.ConversationRewindOptions{}, &session.RewindError{Code: rewindDigestRequired}
 	}
 	if strings.TrimSpace(req.MessageID) == "" {
 		return session.ConversationRewindOptions{}, &session.RewindError{Code: rewindTargetInvalid}
@@ -203,17 +202,23 @@ func (h *BaseHandlers) RewindSessionConversation(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	opts, err := RewindOptions(ctx, req)
+	if req.RestoreFiles {
+		if err := CheckRewindFileWrite(ctx); err != nil {
+			h.respondCheckpointError(c, err)
+			return
+		}
+	}
+	route, ok := h.checkpointRoute(c)
+	if !ok {
+		return
+	}
+	opts, err := RewindOptions(req)
 	if errors.Is(err, session.ErrValidation) {
 		invalidCheckpointRequest(c, rewindFencesMessage)
 		return
 	}
 	if err != nil {
 		h.respondCheckpointError(c, err)
-		return
-	}
-	route, ok := h.checkpointRoute(c)
-	if !ok {
 		return
 	}
 	opts.Access = route.access
@@ -241,7 +246,10 @@ func (h *BaseHandlers) RecoverCheckoutRewind(c *gin.Context) {
 	auth := strings.Fields(c.GetHeader("Authorization"))
 	appBearer := len(auth) == 2 && strings.EqualFold(auth[0], "Bearer") && apptoken.HasPrefix(auth[1])
 	if app || appBearer {
-		c.JSON(http.StatusForbidden, contract.ErrorPayload{Code: "operator_only", Error: "Only the operator can acknowledge checkout recovery."})
+		c.JSON(
+			http.StatusForbidden,
+			contract.ErrorPayload{Code: "operator_only", Error: "Only the operator can acknowledge checkout recovery."},
+		)
 		return
 	}
 	if err := CheckRewindFileWrite(ctx); err != nil {
@@ -268,7 +276,13 @@ func (h *BaseHandlers) RecoverCheckoutRewind(c *gin.Context) {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("Checkout recovery is unavailable."))
 		return
 	}
-	count, err := recoverer.RecoverCheckoutRewind(ctx, scope.SessionWorkspaceID(), profile.Scope.ProfileID, req.CheckoutRoot, req.Acknowledge)
+	count, err := recoverer.RecoverCheckoutRewind(
+		ctx,
+		scope.SessionWorkspaceID(),
+		profile.Scope.ProfileID,
+		req.CheckoutRoot,
+		req.Acknowledge,
+	)
 	if err != nil {
 		h.respondCheckpointError(c, err)
 		return

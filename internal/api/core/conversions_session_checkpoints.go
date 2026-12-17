@@ -27,7 +27,10 @@ func checkpointConflicts(
 	return visible, hidden
 }
 
-func SessionCheckpointsPayload(result session.CheckpointsResult, access session.CheckpointAccess) contract.SessionCheckpointsResponse {
+func SessionCheckpointsPayload(
+	result session.CheckpointsResult,
+	access session.CheckpointAccess,
+) contract.SessionCheckpointsResponse {
 	conflicts, hidden := checkpointConflicts(result.ConflictingSessions, result.HasHiddenConflicts, access)
 	response := contract.SessionCheckpointsResponse{
 		SessionID: result.SessionID, TranscriptEpoch: result.TranscriptEpoch,
@@ -40,10 +43,18 @@ func SessionCheckpointsPayload(result session.CheckpointsResult, access session.
 	}
 	for _, point := range result.Checkpoints {
 		item := contract.SessionCheckpoint{
-			MessageID: point.MessageID, TurnID: point.TurnID, CheckpointIndex: point.CheckpointIndex,
-			Sequence: point.Sequence, CreatedAt: point.CreatedAt, PromptPreview: checkpointText(point.PromptPreview),
-			AttachmentCount: point.AttachmentCount, FileState: point.FileState, UnavailableReason: point.UnavailableReason,
-			FilesChanged: point.FilesChanged, Insertions: point.Insertions, Deletions: point.Deletions,
+			MessageID:         point.MessageID,
+			TurnID:            point.TurnID,
+			CheckpointIndex:   point.CheckpointIndex,
+			Sequence:          point.Sequence,
+			CreatedAt:         point.CreatedAt,
+			PromptPreview:     checkpointText(point.PromptPreview),
+			AttachmentCount:   point.AttachmentCount,
+			FileState:         point.FileState,
+			UnavailableReason: point.UnavailableReason,
+			FilesChanged:      point.FilesChanged,
+			Insertions:        point.Insertions,
+			Deletions:         point.Deletions,
 		}
 		if !access.DenyFileRead {
 			item.CheckoutRoot, item.HeadSHA = checkpointText(point.CheckoutRoot), point.HeadSHA
@@ -53,17 +64,28 @@ func SessionCheckpointsPayload(result session.CheckpointsResult, access session.
 	return response
 }
 
-func SessionRewindPreviewPayload(result session.RewindPreview, access session.CheckpointAccess) contract.SessionRewindPreviewResponse {
+func SessionRewindPreviewPayload(
+	result session.RewindPreview,
+	access session.CheckpointAccess,
+) contract.SessionRewindPreviewResponse {
 	conflicts, hidden := checkpointConflicts(result.ConflictingSessions, result.HasHiddenConflicts, access)
 	response := contract.SessionRewindPreviewResponse{
-		TargetMessageID: result.TargetMessageID, TargetPromptPreview: checkpointText(result.TargetPromptPreview),
-		TargetAttachmentCount: result.TargetAttachmentCount, TranscriptEpoch: result.TranscriptEpoch,
-		Generation: result.Generation, MaxSequence: result.MaxSequence,
-		DiscardedTurns: result.DiscardedTurns, DiscardedMessages: result.DiscardedMessages,
-		ActiveTurnRunning: result.ActiveTurnRunning, ActiveTurnID: result.ActiveTurnID,
-		HasOpenDecision: result.HasOpenDecision, PendingInputs: result.PendingInputs,
-		FileRestoreEligible: result.FileRestoreEligible, FileRestoreIneligibleReason: result.FileRestoreIneligibleReason,
-		HasHiddenConflicts: hidden, ConflictingSessions: conflicts,
+		TargetMessageID:             result.TargetMessageID,
+		TargetPromptPreview:         checkpointText(result.TargetPromptPreview),
+		TargetAttachmentCount:       result.TargetAttachmentCount,
+		TranscriptEpoch:             result.TranscriptEpoch,
+		Generation:                  result.Generation,
+		MaxSequence:                 result.MaxSequence,
+		DiscardedTurns:              result.DiscardedTurns,
+		DiscardedMessages:           result.DiscardedMessages,
+		ActiveTurnRunning:           result.ActiveTurnRunning,
+		ActiveTurnID:                result.ActiveTurnID,
+		HasOpenDecision:             result.HasOpenDecision,
+		PendingInputs:               result.PendingInputs,
+		FileRestoreEligible:         result.FileRestoreEligible,
+		FileRestoreIneligibleReason: result.FileRestoreIneligibleReason,
+		HasHiddenConflicts:          hidden,
+		ConflictingSessions:         conflicts,
 	}
 	if access.DenyFileRead {
 		response.FileRestoreEligible = false
@@ -84,7 +106,10 @@ func SessionRewindPreviewPayload(result session.RewindPreview, access session.Ch
 	return response
 }
 
-func SessionRewindPayload(result session.ConversationRewindResult, access session.CheckpointAccess) contract.SessionConversationRewindPayload {
+func SessionRewindPayload(
+	result session.ConversationRewindResult,
+	access session.CheckpointAccess,
+) contract.SessionConversationRewindPayload {
 	response := contract.SessionConversationRewindPayload{
 		TranscriptEpoch: result.TranscriptEpoch, TargetMessageID: result.TargetMessageID,
 		ArchivedFrom: result.ArchivedFrom, ArchivedThrough: result.ArchivedThrough,

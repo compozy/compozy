@@ -99,7 +99,11 @@ type checkoutResult struct {
 	err     error
 }
 
-func requestCheckout(t *testing.T, acquire func(context.Context, string) (func(), error), path string) <-chan checkoutResult {
+func requestCheckout(
+	t *testing.T,
+	acquire func(context.Context, string) (func(), error),
+	path string,
+) <-chan checkoutResult {
 	t.Helper()
 	result := make(chan checkoutResult, 1)
 	go func() {

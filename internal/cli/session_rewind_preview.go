@@ -11,7 +11,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func (f *rewindFlags) confirmPreview(cmd *cobra.Command, client sessionCheckpointClient, id string, req contract.SessionRewindPreviewRequest, p contract.SessionRewindPreviewResponse) error {
+func (f *rewindFlags) confirmPreview(
+	cmd *cobra.Command,
+	client sessionCheckpointClient,
+	id string,
+	req contract.SessionRewindPreviewRequest,
+	p contract.SessionRewindPreviewResponse,
+) error {
 	r := &f.request
 	if !r.StopIfRunning && p.ActiveTurnRunning {
 		return errors.New("cli: the session has an active turn. Use --stop-if-running to stop it")
@@ -44,13 +50,24 @@ func (f *rewindFlags) confirmPreview(cmd *cobra.Command, client sessionCheckpoin
 		p.FilesNextCursor = ""
 		p.RestorePlanDigest = ""
 	}
-	if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "%s\n--idempotency-key %s\nApply this rewind? [y/N] ", rewindPreviewText(p), r.IdempotencyKey); err != nil {
+	if _, err := fmt.Fprintf(
+		cmd.ErrOrStderr(),
+		"%s\n--idempotency-key %s\nApply this rewind? [y/N] ",
+		rewindPreviewText(p),
+		r.IdempotencyKey,
+	); err != nil {
 		return err
 	}
 	return readMoveConfirmation(bufio.NewReader(cmd.InOrStdin()), "cli: rewind canceled")
 }
 
-func completeRewindPreview(cmd *cobra.Command, client sessionCheckpointClient, id string, req contract.SessionRewindPreviewRequest, p *contract.SessionRewindPreviewResponse) error {
+func completeRewindPreview(
+	cmd *cobra.Command,
+	client sessionCheckpointClient,
+	id string,
+	req contract.SessionRewindPreviewRequest,
+	p *contract.SessionRewindPreviewResponse,
+) error {
 	for p.FilesNextCursor != "" {
 		req.FilesCursor = p.FilesNextCursor
 		next, err := client.PreviewSessionRewind(cmd.Context(), id, req)
@@ -74,7 +91,14 @@ func completeRewindPreview(cmd *cobra.Command, client sessionCheckpointClient, i
 
 func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "Rewind before %s (%q)\nDiscard %d turns and %d messages.\n", p.TargetMessageID, checkpointPrompt(p.TargetPromptPreview, p.TargetAttachmentCount), p.DiscardedTurns, p.DiscardedMessages)
+	fmt.Fprintf(
+		&out,
+		"Rewind before %s (%q)\nDiscard %d turns and %d messages.\n",
+		p.TargetMessageID,
+		checkpointPrompt(p.TargetPromptPreview, p.TargetAttachmentCount),
+		p.DiscardedTurns,
+		p.DiscardedMessages,
+	)
 	if p.PendingInputs > 0 {
 		fmt.Fprintf(&out, "Pending inputs: %d\n", p.PendingInputs)
 	}
@@ -90,7 +114,13 @@ func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
 	if p.FilesNextCursor != "" {
 		fmt.Fprintf(&out, "Next file cursor: %s\n", p.FilesNextCursor)
 	}
-	fmt.Fprintf(&out, "--expected-epoch %d --expected-generation %d --expected-max-sequence %d", p.TranscriptEpoch, p.Generation, p.MaxSequence)
+	fmt.Fprintf(
+		&out,
+		"--expected-epoch %d --expected-generation %d --expected-max-sequence %d",
+		p.TranscriptEpoch,
+		p.Generation,
+		p.MaxSequence,
+	)
 	if p.ActiveTurnID != "" {
 		fmt.Fprintf(&out, " --stop-if-running --expected-turn-id %s", p.ActiveTurnID)
 	}
@@ -101,14 +131,53 @@ func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
 }
 
 func rewindPreviewBundle(p contract.SessionRewindPreviewResponse) outputBundle {
-	return outputBundle{jsonValue: p, human: func() (string, error) { return rewindPreviewText(p), nil }, toon: func() (string, error) {
-		fields := []string{"target_message_id", "transcript_epoch", "generation", "max_sequence", "discarded_turns", "discarded_messages", "active_turn_id", "restore_plan_digest", "files_next_cursor", "total_files_to_restore"}
-		values := []string{p.TargetMessageID, strconv.FormatInt(p.TranscriptEpoch, 10), strconv.FormatInt(p.Generation, 10), strconv.FormatInt(p.MaxSequence, 10),
-			strconv.FormatInt(p.DiscardedTurns, 10), strconv.FormatInt(p.DiscardedMessages, 10), p.ActiveTurnID, p.RestorePlanDigest, p.FilesNextCursor, strconv.FormatInt(p.TotalFilesToRestore, 10)}
-		rows := make([][]string, 0, len(p.FilesToRestore))
-		for _, file := range p.FilesToRestore {
-			rows = append(rows, []string{file.Path, file.Action, strconv.Itoa(file.Insertions), strconv.Itoa(file.Deletions)})
-		}
-		return renderToonObject("rewind_preview", fields, values) + "\n" + renderToonArray("files_to_restore", []string{"path", "action", "insertions", "deletions"}, rows), nil
-	}}
+	return outputBundle{
+		jsonValue: p,
+		human:     func() (string, error) { return rewindPreviewText(p), nil },
+		toon: func() (string, error) {
+			fields := []string{
+				"target_message_id",
+				"transcript_epoch",
+				"generation",
+				"max_sequence",
+				"discarded_turns",
+				"discarded_messages",
+				"active_turn_id",
+				"restore_plan_digest",
+				"files_next_cursor",
+				"total_files_to_restore",
+			}
+			values := []string{
+				p.TargetMessageID,
+				strconv.FormatInt(p.TranscriptEpoch, 10),
+				strconv.FormatInt(p.Generation, 10),
+				strconv.FormatInt(p.MaxSequence, 10),
+				strconv.FormatInt(
+					p.DiscardedTurns,
+					10,
+				),
+				strconv.FormatInt(p.DiscardedMessages, 10),
+				p.ActiveTurnID,
+				p.RestorePlanDigest,
+				p.FilesNextCursor,
+				strconv.FormatInt(p.TotalFilesToRestore, 10),
+			}
+			rows := make([][]string, 0, len(p.FilesToRestore))
+			for _, file := range p.FilesToRestore {
+				rows = append(
+					rows,
+					[]string{file.Path, file.Action, strconv.Itoa(file.Insertions), strconv.Itoa(file.Deletions)},
+				)
+			}
+			return renderToonObject(
+				"rewind_preview",
+				fields,
+				values,
+			) + "\n" + renderToonArray(
+				"files_to_restore",
+				[]string{"path", "action", "insertions", "deletions"},
+				rows,
+			), nil
+		},
+	}
 }

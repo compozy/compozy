@@ -13,6 +13,14 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const (
+	checkoutRecoveryPrepared   = "prepared"
+	checkoutRecoveryRestored   = "files_restored"
+	checkoutRecoveryCommitted  = "committed"
+	checkoutRecoveryRolledBack = "rolled_back"
+	checkoutRecoveryIncomplete = "recovery_incomplete"
+)
+
 func (m *Manager) persistRecovery(ctx context.Context, row *store.CheckoutRecovery) error {
 	row.UpdatedAt = m.now().UTC()
 	return m.checkpoints.recovery.SaveCheckoutRecovery(ctx, *row)
@@ -26,18 +34,36 @@ func (m *Manager) finishCheckoutRecovery(ctx context.Context, row *store.Checkou
 	if err := m.persistRecovery(ctx, row); err != nil {
 		return err
 	}
-	m.logger.InfoContext(ctx, "session.rewind.recovery_reconciled", "session_id", row.SessionID, "from_phase", before, "to_phase", phase)
+	m.logger.InfoContext(
+		ctx,
+		"session.rewind.recovery_reconciled",
+		"session_id",
+		row.SessionID,
+		"from_phase",
+		before,
+		"to_phase",
+		phase,
+	)
 	return m.checkpoints.shadow.UnpinRefs(ctx, row.CheckoutRoot, []string{row.SafetyRef})
 }
 
-func (m *Manager) markRecoveryIncomplete(ctx context.Context, row *store.CheckoutRecovery) {
+func (m *Manager) markRecoveryIncomplete(ctx context.Context, row *store.CheckoutRecovery) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	row.Phase = "recovery_incomplete"
+	row.Phase = checkoutRecoveryIncomplete
 	row.LastError = "The checkout requires inspection."
 	if err := m.persistRecovery(ctx, row); err != nil {
-		m.logger.ErrorContext(ctx, "session.rewind.recovery_incomplete", "session_id", row.SessionID, "reason", "journal_unavailable")
+		m.logger.ErrorContext(
+			ctx,
+			"session.rewind.recovery_incomplete",
+			"session_id",
+			row.SessionID,
+			"reason",
+			"journal_unavailable",
+		)
+		return ErrRewindRecoveryIncomplete
 	}
+	return nil
 }
 
 func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecovery) bool {
@@ -45,19 +71,29 @@ func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecov
 	defer cancel()
 	var paths []string
 	if row.PendingPath != "" || json.Unmarshal([]byte(row.AppliedPathsJSON), &paths) != nil {
-		m.markRecoveryIncomplete(ctx, row)
+		_ = m.markRecoveryIncomplete(ctx, row)
 		return false
 	}
 	for _, path := range slices.Backward(paths) {
-		if err := m.checkpoints.shadow.ApplyChange(ctx, row.CheckoutRoot, row.BaselineTreeOID, row.PreRestoreTreeOID, path, sessioncheckpoint.ApplyHooks{}); err != nil {
-			m.markRecoveryIncomplete(ctx, row)
+		if err := m.checkpoints.shadow.ApplyChange(
+			ctx,
+			row.CheckoutRoot,
+			row.BaselineTreeOID,
+			row.PreRestoreTreeOID,
+			path,
+			sessioncheckpoint.ApplyHooks{},
+		); err != nil {
+			_ = m.markRecoveryIncomplete(ctx, row)
 			return false
 		}
 	}
-	return m.finishCheckoutRecovery(ctx, row, "rolled_back") == nil
+	return m.finishCheckoutRecovery(ctx, row, checkoutRecoveryRolledBack) == nil
 }
 
-func (m *Manager) confirmRewindCommit(ctx context.Context, row store.CheckoutRecovery) (receipt store.ConversationRewindResult, found bool, retErr error) {
+func (m *Manager) confirmRewindCommit(
+	ctx context.Context,
+	row store.CheckoutRecovery,
+) (receipt store.ConversationRewindResult, found bool, retErr error) {
 	recorder, cleanup, err := m.openMutationRecorder(ctx, row.SessionID)
 	if err != nil {
 		return receipt, false, err
@@ -97,7 +133,8 @@ func (m *Manager) reconcileCheckout(ctx context.Context, row store.CheckoutRecov
 	if err != nil {
 		return err
 	}
-	if !found || current.Phase == "committed" || current.Phase == "rolled_back" || current.Phase == "recovery_incomplete" {
+	if !found || current.Phase == checkoutRecoveryCommitted || current.Phase == checkoutRecoveryRolledBack ||
+		current.Phase == checkoutRecoveryIncomplete {
 		return nil
 	}
 	if current.CheckoutRoot != row.CheckoutRoot || current.RequestHash != row.RequestHash {
@@ -106,17 +143,17 @@ func (m *Manager) reconcileCheckout(ctx context.Context, row store.CheckoutRecov
 	row = current
 	releaseGit, err := m.checkpoints.shadow.AcquireCheckoutLock(ctx, row.CheckoutRoot)
 	if err != nil {
-		m.markRecoveryIncomplete(ctx, &row)
+		_ = m.markRecoveryIncomplete(ctx, &row)
 		return ErrRewindRecoveryIncomplete
 	}
 	defer releaseGit()
 	_, committed, err := m.confirmRewindCommit(ctx, row)
 	if err != nil {
-		m.markRecoveryIncomplete(ctx, &row)
+		_ = m.markRecoveryIncomplete(ctx, &row)
 		return ErrRewindRecoveryIncomplete
 	}
 	if committed {
-		return m.finishCheckoutRecovery(ctx, &row, "committed")
+		return m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryCommitted)
 	}
 	if !m.compensateRewind(ctx, &row) {
 		return ErrRewindRecoveryIncomplete
@@ -125,7 +162,11 @@ func (m *Manager) reconcileCheckout(ctx context.Context, row store.CheckoutRecov
 }
 
 // RecoverCheckoutRewind acknowledges an operator inspection. It never writes checkout files.
-func (m *Manager) RecoverCheckoutRewind(ctx context.Context, workspaceID, profile, checkoutRoot string, acknowledge bool) (int, error) {
+func (m *Manager) RecoverCheckoutRewind(
+	ctx context.Context,
+	workspaceID, profile, checkoutRoot string,
+	acknowledge bool,
+) (int, error) {
 	if !acknowledge || !filepath.IsAbs(checkoutRoot) || strings.TrimSpace(workspaceID) == "" {
 		return 0, fmt.Errorf("%w: specify the absolute checkout_root and set acknowledge to true", ErrValidation)
 	}
@@ -147,13 +188,14 @@ func (m *Manager) RecoverCheckoutRewind(ctx context.Context, workspaceID, profil
 	}
 	count := 0
 	for _, row := range rows {
-		if row.CheckoutRoot != root || row.Phase != "recovery_incomplete" || row.WorkspaceID != workspaceID || row.Profile != profile {
+		if row.CheckoutRoot != root || row.Phase != checkoutRecoveryIncomplete || row.WorkspaceID != workspaceID ||
+			row.Profile != profile {
 			continue
 		}
 		if row.SafetyRef != sessioncheckpoint.RecoveryRef(row.SessionID, row.IdempotencyKey) {
 			return 0, ErrRewindRecoveryIncomplete
 		}
-		if err := m.finishCheckoutRecovery(ctx, &row, "rolled_back"); err != nil {
+		if err := m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryRolledBack); err != nil {
 			return 0, ErrRewindRecoveryIncomplete
 		}
 		count++

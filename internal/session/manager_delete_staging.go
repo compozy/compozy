@@ -324,6 +324,9 @@ func (m *Manager) stageSessionDirectoryDeleteWithAttachmentStaging(
 	if err != nil {
 		return stagedSessionDelete{}, fmt.Errorf("session: resolve catalog owner for delete %q: %w", target, err)
 	}
+	if err := m.protectPendingCheckout(ctx, target); err != nil {
+		return stagedSessionDelete{}, err
+	}
 	refs, err := m.checkpointRefs(ctx, target)
 	if err != nil {
 		m.logger.WarnContext(ctx, "session.checkpoint.read_failed", "session_id", target)

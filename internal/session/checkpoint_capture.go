@@ -14,6 +14,12 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const (
+	checkpointFileReady        = "ready"
+	checkpointFilesUnavailable = "files_unavailable"
+	checkpointCaptureDegraded  = "session.checkpoint.capture_degraded"
+)
+
 type CheckpointDependencies struct {
 	Config        config.SessionCheckpointsConfig
 	Reservations  CheckoutReservationRegistry
@@ -54,7 +60,10 @@ func (m *Manager) SetSessionCheckpoints(cfg config.SessionCheckpointsConfig) err
 }
 
 func checkpointOptions(cfg *config.SessionCheckpointsConfig) sessioncheckpoint.CaptureOptions {
-	return sessioncheckpoint.CaptureOptions{Timeout: cfg.CaptureTimeout, MaxUntrackedFileBytes: cfg.MaxUntrackedFileBytes}
+	return sessioncheckpoint.CaptureOptions{
+		Timeout:               cfg.CaptureTimeout,
+		MaxUntrackedFileBytes: cfg.MaxUntrackedFileBytes,
+	}
 }
 
 type turnCheckpoint struct {
@@ -83,13 +92,19 @@ func (m *Manager) reserveTurnCheckout(ctx context.Context, s *Session, turn *pro
 		release()
 		return err
 	}
-	turn.checkpoint = &turnCheckpoint{release: release, session: s, turnID: turn.turnID, options: checkpointOptions(m.checkpoints.settings.Load())}
+	turn.checkpoint = &turnCheckpoint{
+		release: release,
+		session: s,
+		turnID:  turn.turnID,
+		options: checkpointOptions(m.checkpoints.settings.Load()),
+	}
 	return nil
 }
 
 func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDispatchState, req *promptRequest) {
 	c := turn.checkpoint
-	if c == nil || turn.managed != nil || req.turnSource == TurnSourceSynthetic || req.delivery != PromptDeliveryNormal {
+	if c == nil || turn.managed != nil || req.turnSource == TurnSourceSynthetic ||
+		req.delivery != PromptDeliveryNormal {
 		return
 	}
 	s := c.session
@@ -102,12 +117,50 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 	defer cancel()
 	row, found, err := repo.CheckpointForTurn(capture, c.turnID)
 	if err != nil || !found {
-		m.logger.WarnContext(ctx, "session.checkpoint.capture_degraded", "session_id", s.ID, "turn_id", c.turnID, "phase", "baseline", "reason", "projection_unavailable")
+		m.logger.WarnContext(
+			ctx,
+			checkpointCaptureDegraded,
+			"session_id",
+			s.ID,
+			"turn_id",
+			c.turnID,
+			"phase",
+			"baseline",
+			"reason",
+			"projection_unavailable",
+		)
 		return
 	}
 	if row.BaselineTreeOID != "" || row.FileState == "pruned" {
 		return
 	}
+	m.captureBaseline(capture, c, &row)
+	persist, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer stop()
+	if err := repo.SaveCheckpoint(persist, row); err != nil {
+		m.logger.WarnContext(
+			ctx,
+			checkpointCaptureDegraded,
+			"session_id",
+			s.ID,
+			"message_id",
+			row.MessageID,
+			"phase",
+			"baseline",
+			"reason",
+			"storage_failed",
+		)
+		return
+	}
+	c.row = row
+	m.logCapture(ctx, s.ID, row, "baseline", start, row.UnavailableReason)
+	s.mu.Lock()
+	s.currentCheckpoint = c
+	s.mu.Unlock()
+}
+
+func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, row *store.SessionCheckpoint) {
+	s := c.session
 	meta := s.Meta()
 	row.FileState, row.UnavailableReason = "unavailable", ""
 	row.SkippedPathsJSON, row.BaselineIgnoreRulesJSON, row.ChangedFilesJSON = "[]", "[]", "[]"
@@ -120,14 +173,19 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 	case s.Info().Type != SessionTypeUser:
 		row.UnavailableReason = "managed_session"
 	default:
-		result, captureErr := m.checkpoints.shadow.CaptureBaseline(capture, meta.CWDValue(), sessioncheckpoint.BaselineRef(s.ID, row.MessageID), c.options)
+		result, captureErr := m.checkpoints.shadow.CaptureBaseline(
+			capture,
+			meta.CWDValue(),
+			sessioncheckpoint.BaselineRef(s.ID, row.MessageID),
+			c.options,
+		)
 		switch {
 		case captureErr != nil:
 			row.FileState, row.UnavailableReason = "failed", checkpointFailure(capture, captureErr)
 		case result.UnavailableReason != "":
 			row.UnavailableReason = result.UnavailableReason
 		default:
-			row.FileState = "ready"
+			row.FileState = checkpointFileReady
 			row.CheckoutRoot, row.HeadSHA = result.CheckoutRoot, result.HeadSHA
 			row.BaselineTreeOID, row.BaselineRef = result.TreeOID, result.RefName
 			row.SkippedPathsJSON = checkpointStrings(result.SkippedPaths)
@@ -135,17 +193,6 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 		}
 	}
 	row.UpdatedAt = m.now().UTC()
-	persist, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
-	defer stop()
-	if err := repo.SaveCheckpoint(persist, row); err != nil {
-		m.logger.WarnContext(ctx, "session.checkpoint.capture_degraded", "session_id", s.ID, "message_id", row.MessageID, "phase", "baseline", "reason", "storage_failed")
-		return
-	}
-	c.row = row
-	m.logCapture(ctx, s.ID, row, "baseline", start, row.UnavailableReason)
-	s.mu.Lock()
-	s.currentCheckpoint = c
-	s.mu.Unlock()
 }
 
 func checkpointFailure(ctx context.Context, err error) string {
@@ -166,17 +213,51 @@ func checkpointStrings(values []string) string {
 	return string(b)
 }
 
-func (m *Manager) logCapture(ctx context.Context, id string, row store.SessionCheckpoint, phase string, start time.Time, reason string) {
+func (m *Manager) logCapture(
+	ctx context.Context,
+	id string,
+	row store.SessionCheckpoint,
+	phase string,
+	start time.Time,
+	reason string,
+) {
 	if reason != "" {
-		m.logger.InfoContext(ctx, "session.checkpoint.capture_degraded", "session_id", id, "message_id", row.MessageID, "phase", phase, "reason", reason, "duration_ms", time.Since(start).Milliseconds())
+		m.logger.InfoContext(
+			ctx,
+			checkpointCaptureDegraded,
+			"session_id",
+			id,
+			"message_id",
+			row.MessageID,
+			"phase",
+			phase,
+			"reason",
+			reason,
+			"duration_ms",
+			time.Since(start).Milliseconds(),
+		)
 		return
 	}
 	var skipped []string
 	if err := json.Unmarshal([]byte(row.SkippedPathsJSON), &skipped); err != nil {
 		return
 	}
-	m.logger.InfoContext(ctx, "session.checkpoint.captured", "session_id", id, "message_id", row.MessageID,
-		"phase", phase, "duration_ms", time.Since(start).Milliseconds(), "files_changed", row.FilesChanged, "skipped_count", len(skipped))
+	m.logger.InfoContext(
+		ctx,
+		"session.checkpoint.captured",
+		"session_id",
+		id,
+		"message_id",
+		row.MessageID,
+		"phase",
+		phase,
+		"duration_ms",
+		time.Since(start).Milliseconds(),
+		"files_changed",
+		row.FilesChanged,
+		"skipped_count",
+		len(skipped),
+	)
 }
 
 func (m *Manager) finalizeTurnCheckpoint(c *turnCheckpoint) {
@@ -191,7 +272,7 @@ func (m *Manager) finalizeTurnCheckpoint(c *turnCheckpoint) {
 			s.currentCheckpoint = nil
 		}
 		s.mu.Unlock()
-		if c.row.FileState != "ready" {
+		if c.row.FileState != checkpointFileReady {
 			return
 		}
 		start := time.Now()
@@ -213,7 +294,12 @@ func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
 		return errTranscriptProjectionUnavailable
 	}
 	shadow := m.checkpoints.shadow
-	result, err := shadow.CaptureAfter(ctx, row.CheckoutRoot, sessioncheckpoint.AfterRef(c.session.ID, row.MessageID), c.options)
+	result, err := shadow.CaptureAfter(
+		ctx,
+		row.CheckoutRoot,
+		sessioncheckpoint.AfterRef(c.session.ID, row.MessageID),
+		c.options,
+	)
 	if err != nil {
 		return err
 	}
@@ -233,7 +319,9 @@ func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
 	if err != nil {
 		return err
 	}
-	row.FilesChanged, row.Insertions, row.Deletions = int64(stats.FilesChanged), int64(stats.Insertions), int64(stats.Deletions)
+	row.FilesChanged = int64(stats.FilesChanged)
+	row.Insertions = int64(stats.Insertions)
+	row.Deletions = int64(stats.Deletions)
 	if len(stats.Files) > 0 {
 		row.ChangedFilesJSON = string(files)
 	}

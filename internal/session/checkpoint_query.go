@@ -73,11 +73,6 @@ type RewindPreview struct {
 	TotalFilesToRestore                                             int64
 }
 
-type checkpointReader interface {
-	ListCheckpoints(context.Context, string, int64, int) ([]store.SessionCheckpoint, error)
-	Checkpoint(context.Context, string) (store.SessionCheckpoint, bool, error)
-}
-
 type checkpointCursor struct {
 	Version int    `json:"v"`
 	Kind    string `json:"kind"`
@@ -110,7 +105,8 @@ func decodeCheckpointCursor(raw, kind, binding string, stale error) (int64, erro
 	}
 	b, err := base64.RawURLEncoding.DecodeString(raw)
 	var c checkpointCursor
-	if err != nil || json.Unmarshal(b, &c) != nil || c.Version != 1 || c.Kind != kind || c.Offset <= 0 || len(c.Binding) != 64 {
+	if err != nil || json.Unmarshal(b, &c) != nil || c.Version != 1 || c.Kind != kind || c.Offset <= 0 ||
+		len(c.Binding) != 64 {
 		return 0, ErrInvalidCheckpointCursor
 	}
 	if c.Binding != binding {
@@ -131,13 +127,17 @@ func checkpointPreview(text string) string {
 	return text
 }
 
-func (m *Manager) readCheckpoints(ctx context.Context, id string, fn func(checkpointReader) error) (retErr error) {
+func (m *Manager) readCheckpoints(
+	ctx context.Context,
+	id string,
+	fn func(store.CheckpointReader) error,
+) (retErr error) {
 	r, cleanup, err := m.openQueryRecorder(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer func() { retErr = errors.Join(retErr, cleanup()) }()
-	reader, ok := r.(checkpointReader)
+	reader, ok := r.(store.CheckpointReader)
 	if !ok {
 		return errTranscriptProjectionUnavailable
 	}
@@ -145,7 +145,7 @@ func (m *Manager) readCheckpoints(ctx context.Context, id string, fn func(checkp
 }
 
 func (m *Manager) checkpoint(ctx context.Context, id, mid string) (row store.SessionCheckpoint, err error) {
-	err = m.readCheckpoints(ctx, id, func(reader checkpointReader) error {
+	err = m.readCheckpoints(ctx, id, func(reader store.CheckpointReader) error {
 		var found bool
 		var readErr error
 		row, found, readErr = reader.Checkpoint(ctx, mid)
@@ -180,7 +180,11 @@ func (m *Manager) checkpointSessionInfo(ctx context.Context, id string) (*Info, 
 	return info, nil
 }
 
-func (m *Manager) ListCheckpoints(ctx context.Context, id string, opts ListCheckpointsOptions) (out CheckpointsResult, err error) {
+func (m *Manager) ListCheckpoints(
+	ctx context.Context,
+	id string,
+	opts ListCheckpointsOptions,
+) (out CheckpointsResult, err error) {
 	if opts.Limit == 0 {
 		opts.Limit = 50
 	}
@@ -196,7 +200,7 @@ func (m *Manager) ListCheckpoints(ctx context.Context, id string, opts ListCheck
 	if err != nil {
 		return out, err
 	}
-	page, err := m.TranscriptPage(ctx, id, transcript.PageQuery{Limit: 1})
+	page, err := m.TranscriptPage(ctx, id, transcript.PageQuery{MetadataOnly: true})
 	if err != nil {
 		return out, err
 	}
@@ -207,15 +211,37 @@ func (m *Manager) ListCheckpoints(ctx context.Context, id string, opts ListCheck
 		return out, err
 	}
 	var rows []store.SessionCheckpoint
-	if err := m.readCheckpoints(ctx, id, func(reader checkpointReader) error {
+	if err := m.readCheckpoints(ctx, id, func(reader store.CheckpointReader) error {
 		var e error
 		rows, e = reader.ListCheckpoints(ctx, q, before, opts.Limit+1)
 		return e
 	}); err != nil {
 		return out, err
 	}
-	out = CheckpointsResult{SessionID: id, TranscriptEpoch: info.TranscriptEpoch, Generation: page.Generation, MaxSequence: page.MaxSequence,
-		Checkpoints: []Checkpoint{}, ConflictingSessions: []CheckpointConflict{}, RewindEligible: true}
+	out = CheckpointsResult{
+		SessionID:           id,
+		TranscriptEpoch:     info.TranscriptEpoch,
+		Generation:          page.Generation,
+		MaxSequence:         page.MaxSequence,
+		Checkpoints:         []Checkpoint{},
+		ConflictingSessions: []CheckpointConflict{},
+		RewindEligible:      true,
+	}
+	if err := m.setCheckpointEligibility(ctx, info, &out); err != nil {
+		return out, err
+	}
+	if len(rows) > opts.Limit {
+		rows = rows[:opts.Limit]
+		out.NextCursor, err = encodeCheckpointCursor("checkpoints", binding, rows[len(rows)-1].Sequence)
+		if err != nil {
+			return out, err
+		}
+	}
+	m.addCheckpoints(ctx, info, opts.Access, rows, &out)
+	return out, nil
+}
+
+func (m *Manager) setCheckpointEligibility(ctx context.Context, info *Info, out *CheckpointsResult) error {
 	eligibility := m.rewindEligibility(ctx, info)
 	switch {
 	case errors.Is(eligibility, ErrConversationRewindManaged):
@@ -226,44 +252,62 @@ func (m *Manager) ListCheckpoints(ctx context.Context, id string, opts ListCheck
 		out.RewindIneligibleReason = "session_moved"
 	case eligibility != nil:
 		if _, ok := errors.AsType[*ErrSessionMoved](eligibility); !ok {
-			return out, eligibility
+			return eligibility
 		}
 		out.RewindIneligibleReason = "session_moved"
 	}
 	out.RewindEligible = eligibility == nil
-	if len(rows) > opts.Limit {
-		rows = rows[:opts.Limit]
-		out.NextCursor, err = encodeCheckpointCursor("checkpoints", binding, rows[len(rows)-1].Sequence)
-		if err != nil {
-			return out, err
-		}
-	}
+
+	return nil
+}
+
+func (m *Manager) addCheckpoints(
+	ctx context.Context,
+	info *Info,
+	access CheckpointAccess,
+	rows []store.SessionCheckpoint,
+	out *CheckpointsResult,
+) {
 	var ready *store.SessionCheckpoint
 	for i := range rows {
 		cp := &rows[i]
-		if cp.FileState == "ready" {
+		if ready == nil && cp.FileState == checkpointFileReady {
 			ready = cp
 		}
-		item := Checkpoint{MessageID: cp.MessageID, TurnID: cp.TurnID, CheckpointIndex: cp.CheckpointIndex, Sequence: cp.Sequence,
-			CreatedAt: cp.CreatedAt, PromptPreview: checkpointPreview(cp.DraftText), AttachmentCount: cp.AttachmentCount,
-			FileState: cp.FileState, UnavailableReason: cp.UnavailableReason, FilesChanged: cp.FilesChanged, Insertions: cp.Insertions, Deletions: cp.Deletions}
-		if !opts.Access.DenyFileRead {
+		item := Checkpoint{
+			MessageID:         cp.MessageID,
+			TurnID:            cp.TurnID,
+			CheckpointIndex:   cp.CheckpointIndex,
+			Sequence:          cp.Sequence,
+			CreatedAt:         cp.CreatedAt,
+			PromptPreview:     checkpointPreview(cp.DraftText),
+			AttachmentCount:   cp.AttachmentCount,
+			FileState:         cp.FileState,
+			UnavailableReason: cp.UnavailableReason,
+			FilesChanged:      cp.FilesChanged,
+			Insertions:        cp.Insertions,
+			Deletions:         cp.Deletions,
+		}
+		if !access.DenyFileRead {
 			item.CheckoutRoot, item.HeadSHA = cp.CheckoutRoot, cp.HeadSHA
 		}
 		out.Checkpoints = append(out.Checkpoints, item)
 	}
 	out.FileRestoreSupported = ready != nil
-	out.FileRestoreIneligibleReason = "files_unavailable"
+	out.FileRestoreIneligibleReason = checkpointFilesUnavailable
 	if ready != nil && out.RewindEligible {
-		availability := m.fileAvailability(ctx, info, *ready, opts.Access)
+		availability := m.fileAvailability(ctx, info, *ready, access)
 		out.FileRestoreEligible = availability.err == nil
 		out.FileRestoreIneligibleReason = availability.reason
 		out.ConflictingSessions, out.HasHiddenConflicts = availability.visible, availability.hidden
 	}
-	return out, nil
 }
 
-func (m *Manager) PreviewRewind(ctx context.Context, id string, opts PreviewRewindOptions) (out RewindPreview, err error) {
+func (m *Manager) PreviewRewind(
+	ctx context.Context,
+	id string,
+	opts PreviewRewindOptions,
+) (out RewindPreview, err error) {
 	opts.MessageID = strings.TrimSpace(opts.MessageID)
 	if opts.MessageID == "" {
 		return out, fmt.Errorf("%w: message_id is required", ErrValidation)
@@ -303,11 +347,32 @@ func (m *Manager) PreviewRewind(ctx context.Context, id string, opts PreviewRewi
 	}
 	active, _ := m.Get(id)
 	turn := active.CurrentTurnID()
-	out = RewindPreview{TargetMessageID: target.MessageID, TargetPromptPreview: checkpointPreview(target.DraftText),
-		TargetAttachmentCount: cp.AttachmentCount, TranscriptEpoch: info.TranscriptEpoch, Generation: target.Generation, MaxSequence: target.MaxSequence,
-		DiscardedTurns: target.DiscardedTurns, DiscardedMessages: target.DiscardedMessages, ActiveTurnRunning: turn != "", ActiveTurnID: turn,
-		HasOpenDecision: info.PendingPermission || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 || HasBlockingInteraction(info.PendingInteractions),
-		PendingInputs:   int64(queue.PendingInputs), ConflictingSessions: []CheckpointConflict{}}
+	out = RewindPreview{
+		TargetMessageID:       target.MessageID,
+		TargetPromptPreview:   checkpointPreview(target.DraftText),
+		TargetAttachmentCount: cp.AttachmentCount,
+		TranscriptEpoch:       info.TranscriptEpoch,
+		Generation:            target.Generation,
+		MaxSequence:           target.MaxSequence,
+		DiscardedTurns:        target.DiscardedTurns,
+		DiscardedMessages:     target.DiscardedMessages,
+		ActiveTurnRunning:     turn != "",
+		ActiveTurnID:          turn,
+		HasOpenDecision: info.PendingPermission || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
+			HasBlockingInteraction(info.PendingInteractions),
+		PendingInputs:       int64(queue.PendingInputs),
+		ConflictingSessions: []CheckpointConflict{},
+	}
+	return m.previewCheckpointFiles(ctx, info, cp, opts, out)
+}
+
+func (m *Manager) previewCheckpointFiles(
+	ctx context.Context,
+	info *Info,
+	cp store.SessionCheckpoint,
+	opts PreviewRewindOptions,
+	out RewindPreview,
+) (RewindPreview, error) {
 	if opts.Access.DenyFileRead {
 		out.FileRestoreIneligibleReason = "files_read_scope_required"
 		return out, nil
@@ -322,13 +387,13 @@ func (m *Manager) PreviewRewind(ctx context.Context, id string, opts PreviewRewi
 		case errors.Is(planErr, ErrRewindSkippedPathConflict):
 			out.FileRestoreIneligibleReason = "skipped_path_conflict"
 		case planErr != nil:
-			out.FileRestoreIneligibleReason = "files_unavailable"
+			out.FileRestoreIneligibleReason = checkpointFilesUnavailable
 		default:
 			out.FileRestoreEligible = true
 			out.CheckpointHeadSHA, out.CurrentHeadSHA = cp.HeadSHA, plan.CurrentHeadSHA
 			out.HeadMoved = cp.HeadSHA != plan.CurrentHeadSHA
 			out.RestorePlanDigest = plan.Digest
-			err = out.pageFiles(id, opts, plan.Diff.Files)
+			err := out.pageFiles(info.ID, opts, plan.Diff.Files)
 			return out, err
 		}
 	}

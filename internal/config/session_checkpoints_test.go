@@ -10,10 +10,16 @@ func TestSessionCheckpointsConfig(t *testing.T) {
 	t.Run("Should apply only user settings and reject workspace edits", func(t *testing.T) {
 		t.Parallel()
 		cfg := DefaultWithHome(HomePaths{})
-		if got := cfg.Session.Checkpoints; !got.Enabled || got.CaptureTimeout != 5*time.Second || got.MaxUntrackedFileBytes != 2<<20 || got.MaxCheckpointsPerSession != 100 || got.Retention != 336*time.Hour {
+		if got := cfg.Session.Checkpoints; !got.Enabled || got.CaptureTimeout != 5*time.Second ||
+			got.MaxUntrackedFileBytes != 2<<20 ||
+			got.MaxCheckpointsPerSession != 100 ||
+			got.Retention != 336*time.Hour {
 			t.Fatalf("defaults = %+v", got)
 		}
-		overlay, err := loadConfigOverlayBytes([]byte("[session.checkpoints]\nenabled=false\ncapture_timeout='500ms'\n"), "user")
+		overlay, err := loadConfigOverlayBytes(
+			[]byte("[session.checkpoints]\nenabled=false\ncapture_timeout='500ms'\n"),
+			"user",
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -34,7 +40,10 @@ func TestSessionCheckpointsConfig(t *testing.T) {
 		if err := editor.SetValue([]string{"session", "checkpoints", "enabled"}, true); err == nil {
 			t.Fatal("workspace override accepted")
 		}
-		if err := editor.SetTable([]string{"session"}, map[string]any{"checkpoints": map[string]any{"enabled": true}}); err == nil {
+		if err := editor.SetTable(
+			[]string{"session"},
+			map[string]any{"checkpoints": map[string]any{"enabled": true}},
+		); err == nil {
 			t.Fatal("workspace parent override accepted")
 		}
 	})
