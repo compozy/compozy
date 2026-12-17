@@ -5,7 +5,7 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { accountKeys, type AccountStatusPayload } from "@/systems/account";
 
-import { openComputersStream } from "../adapters/computers-api";
+import { openComputersStream, type ComputersStreamHandlers } from "../adapters/computers-api";
 import { computerRegistryKeys } from "../lib/query-keys";
 import { computerDetailOptions, computersListOptions } from "../lib/query-options";
 import { toComputerView, toLocalComputerView } from "../lib/computer-view";
@@ -46,7 +46,7 @@ export function useComputers({
   const enabled = canReadComputerRegistry(contextClient, requested);
   const query = useQuery(computersListOptions(enabled && !passive), queryClient);
 
-  useComputersStream(contextClient, enabled && stream);
+  useComputersStream(enabled && stream);
 
   const computers = query.data?.computers ?? EMPTY_COMPUTERS;
   const enabledComputers = useMemo(
@@ -106,16 +106,22 @@ export function findComputerById(
   return computers.find(computer => computer.id === computerId);
 }
 
-function useComputersStream(queryClient: QueryClient | undefined, enabled: boolean) {
+/** A change can wake dependent reads even if the registry refresh fails. */
+export function useComputersStream(
+  enabled: boolean,
+  onChange?: ComputersStreamHandlers["onComputerChanged"]
+) {
+  const queryClient = useContext(QueryClientContext);
   useEffect(() => {
     if (!enabled || !queryClient) return;
     return openComputersStream({
-      onComputerChanged: () => {
+      onComputerChanged: change => {
         void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
+        onChange?.(change);
       },
       onReset: () => {
         void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
       },
     });
-  }, [queryClient, enabled]);
+  }, [queryClient, enabled, onChange]);
 }

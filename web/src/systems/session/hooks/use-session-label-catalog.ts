@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-query";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-import type { ComputerPayload } from "@/systems/computers";
+import type { ComputerChangePayload, ComputerPayload } from "@/systems/computers";
 
 import {
   editSessionLabelCatalog,
@@ -97,33 +97,36 @@ type LabelCatalogComputer = Pick<
   "id" | "status" | "version" | "last_connected_at" | "route_in_use"
 >;
 
-/** The shell receives registry updates even when the local session stream stays connected. */
+function hasLabelCatalogRoute(computer: LabelCatalogComputer): boolean {
+  // An SSH service warning can leave the route open.
+  return (
+    isRemoteComputerId(computer.id) &&
+    (computer.status === "connected" ||
+      (computer.status === "needs_attention" && Boolean(computer.route_in_use)))
+  );
+}
+
+/** Treat stream changes as wake signals. The list remains authoritative after a stream reset. */
 export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogComputer[]) {
   const queryClient = useQueryClient();
   const previous = useRef<Map<string, LabelCatalogComputer> | null>(null);
-  useEffect(() => {
-    const before = previous.current;
-    const reachable = new Map<string, LabelCatalogComputer>();
-    for (const computer of computers) {
-      if (!isRemoteComputerId(computer.id)) continue;
-      // SSH warnings can leave the route open. Other warnings have no usable link.
-      if (
-        computer.status === "connected" ||
-        (computer.status === "needs_attention" && computer.route_in_use)
-      ) {
-        reachable.set(computer.id, computer);
+  const update = useCallback(
+    (computer: LabelCatalogComputer) => {
+      const known = previous.current;
+      if (!known) return;
+      const { id } = computer;
+      if (!hasLabelCatalogRoute(computer)) {
+        known.delete(id);
+        return;
       }
-    }
-    previous.current = reachable;
-    if (!before) return;
-    for (const [id, computer] of reachable) {
-      const last = before.get(id);
+      const last = known.get(id);
+      known.set(id, computer);
       if (
         last &&
         last.version === computer.version &&
         last.last_connected_at === computer.last_connected_at
       )
-        continue;
+        return;
       const queryKey = sessionKeys.forComputer(id).labelCatalogs();
       for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
         const resume = (error: unknown) => {
@@ -141,8 +144,28 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
         if (query.promise) void query.promise.catch(resume);
         else resume(query.state.error);
       }
+    },
+    [queryClient]
+  );
+
+  useEffect(() => {
+    if (previous.current) {
+      for (const computer of computers) update(computer);
     }
-  }, [computers, queryClient]);
+    previous.current = new Map(
+      computers.filter(hasLabelCatalogRoute).map(computer => [computer.id, computer])
+    );
+  }, [computers, update]);
+
+  return useCallback(
+    (change: ComputerChangePayload) => {
+      const { computer, computer_id: id, removed } = change;
+      if (removed && id) previous.current?.delete(id);
+      else if (computer?.enabled) update(computer);
+      else if (computer) previous.current?.delete(computer.id);
+    },
+    [update]
+  );
 }
 
 export function useSessionLabelCatalog({

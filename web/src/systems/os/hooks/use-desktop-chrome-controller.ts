@@ -6,7 +6,7 @@ import { useWorkspaceSetupDefaults } from "./use-workspace-setup-defaults";
 import { useWorktreeDialogTargets } from "./use-worktree-dialog-targets";
 import { continuityStreamsWithinConnectionBudget } from "../lib/background-stream-budget";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
-import { useAccountRemoteEviction, useComputers } from "@/systems/computers";
+import { useAccountRemoteEviction, useComputers, useComputersStream } from "@/systems/computers";
 import { useSessionLabelCatalogRecovery } from "@/systems/session";
 import {
   useActiveWorkspace,
@@ -18,11 +18,9 @@ import {
 export function useDesktopChromeController() {
   const hosted = isHostedBrowserMode();
   const { signedIn } = useAccountRemoteEviction(!hosted);
-  const { enabledComputers } = useComputers({
-    enabled: !hosted && signedIn,
-    stream: !hosted && signedIn,
-  });
-  useSessionLabelCatalogRecovery(enabledComputers);
+  const { enabledComputers, canRead } = useComputers({ enabled: !hosted && signedIn });
+  const onComputerChanged = useSessionLabelCatalogRecovery(enabledComputers);
+  useComputersStream(canRead, onComputerChanged);
   const activeWorkspace = useActiveWorkspace();
   const chrome = useDesktopChrome(
     activeWorkspace.desktopWorkspaceId,
