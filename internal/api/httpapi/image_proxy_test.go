@@ -114,8 +114,8 @@ func TestImageProxyFetchRejectsNonImageContent(t *testing.T) {
 	defer srv.Close()
 
 	_, _, err := fetchImageProxy(context.Background(), srv.URL, loopbackImageClient(t))
-	var pe *imageProxyError
-	if !errors.As(err, &pe) {
+	pe, ok := errors.AsType[*imageProxyError](err)
+	if !ok {
 		t.Fatalf("error = %v, want imageProxyError", err)
 	}
 	if pe.Status != http.StatusUnsupportedMediaType {
@@ -131,8 +131,8 @@ func TestImageProxyFetchRejectsOversizedResponse(t *testing.T) {
 	defer srv.Close()
 
 	_, _, err := fetchImageProxy(context.Background(), srv.URL, loopbackImageClient(t))
-	var pe *imageProxyError
-	if !errors.As(err, &pe) {
+	pe, ok := errors.AsType[*imageProxyError](err)
+	if !ok {
 		t.Fatalf("error = %v, want imageProxyError", err)
 	}
 	if pe.Status != http.StatusRequestEntityTooLarge {
@@ -154,16 +154,16 @@ func TestImageProxyFetchRejectsRedirectToLinkLocal(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a blocked redirect to a link-local address, got nil")
 	}
-	var pe *imageProxyError
-	if !errors.As(err, &pe) || pe.Status != http.StatusForbidden {
+	pe, ok := errors.AsType[*imageProxyError](err)
+	if !ok || pe.Status != http.StatusForbidden {
 		t.Fatalf("error = %v, want forbidden imageProxyError", err)
 	}
 }
 
 func TestImageProxyFetchRejectsNonHTTPSURL(t *testing.T) {
 	_, _, err := fetchImageProxy(context.Background(), "http://example.com/image.png", newImageProxyClient())
-	var pe *imageProxyError
-	if !errors.As(err, &pe) {
+	pe, ok := errors.AsType[*imageProxyError](err)
+	if !ok {
 		t.Fatalf("error = %v, want imageProxyError", err)
 	}
 	if pe.Status != http.StatusForbidden {

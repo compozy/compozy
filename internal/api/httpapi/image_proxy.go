@@ -81,8 +81,7 @@ func (h *Handlers) ImageProxy(c *gin.Context) {
 
 	data, media, err := fetchImageProxy(c.Request.Context(), rawURL, h.proxyHTTPClient())
 	if err != nil {
-		var proxyErr *imageProxyError
-		if errors.As(err, &proxyErr) {
+		if proxyErr, ok := errors.AsType[*imageProxyError](err); ok {
 			respondImageProxyError(c, proxyErr)
 			return
 		}
@@ -115,7 +114,7 @@ func fetchImageProxy(ctx context.Context, rawURL string, client imageProxyHTTPCl
 	// refuses private / loopback / link-local addresses, so production only fetches public HTTPS.
 	// Strip credentials embedded in the target URL so the upstream request stays credential-free.
 	parsed.User = nil
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), http.NoBody)
 	if err != nil {
 		return nil, "", &imageProxyError{Status: http.StatusBadRequest, Message: "invalid image url"}
 	}
