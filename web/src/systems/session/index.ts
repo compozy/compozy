@@ -481,3 +481,4 @@ export { useRemoteSessionsFanout } from "./hooks/use-remote-sessions-fanout";
 export { markSessionDraftSent, setSessionDraftComputer } from "./lib/session-create-draft";
 export { RemoteOfflineComposerBanner } from "./components/remote-offline-composer-banner";
 export * from "./transcript-components";
+export * from "./labels";

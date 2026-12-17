@@ -4,6 +4,7 @@ import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/
 import { useProfileReadScope } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
+import { qualifySessionGroupFoldKey } from "../lib/session-group-fold-keys";
 import type { SessionListGroupBy } from "../lib/session-list-preferences";
 import { sessionSidebarStore, useSessionSidebarState } from "./use-session-sidebar-state";
 
@@ -28,29 +29,6 @@ export function sessionGroupFoldLens(
   groupBy: SessionListGroupBy
 ): string {
   return JSON.stringify([scope, profileFoldIdentity(profile), groupBy]);
-}
-
-export function qualifySessionGroupFoldKey(
-  foldLens: string,
-  key: string,
-  computerId?: ComputerId
-): string {
-  const normalizedComputer = normalizeComputerId(computerId);
-  if (!isRemoteComputerId(normalizedComputer)) return `${foldLens}\u0000${key}`;
-  if (
-    key.startsWith(`project:${normalizedComputer}:`) ||
-    key.startsWith(`profile:${normalizedComputer}:`) ||
-    key.startsWith("computer:")
-  ) {
-    return `${foldLens}\u0000${key}`;
-  }
-  if (key.startsWith("project:")) {
-    return `${foldLens}\u0000project:${normalizedComputer}:${key.slice("project:".length)}`;
-  }
-  if (key.startsWith("profile:")) {
-    return `${foldLens}\u0000profile:${normalizedComputer}:${key.slice("profile:".length)}`;
-  }
-  return `${foldLens}\u0000project:${normalizedComputer}:${key}`;
 }
 
 export interface SessionGroupFolds {

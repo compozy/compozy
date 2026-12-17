@@ -8,8 +8,29 @@ columns by **who owns the next step**, so with ten agents running you can tell a
 waiting on you, what is still working, what is parked until something wakes it, and which pull
 requests are ready to merge.
 
-You never move cards. The daemon derives each session's column from its badge and its pull request,
-and the board, the CLI, and the native tools all read that same value.
+In the status view the daemon derives each session's column from its badge and pull request.
+The CLI and native tools read the same status. Choose a Single label group for columns you can edit.
+
+## Label columns
+
+Choose a group such as Priority to see one card per matching thread. Empty active values remain
+available as destinations. A thread with an archived value keeps its column while it matches.
+Expand a card to inspect children without changing column totals.
+
+Moving a card from Urgent to High replaces its Priority value. Moving it to No Priority clears
+that group. Both actions leave the session's status, other labels, folder and pins intact.
+If the group or thread changed while you were moving the card, refresh before trying again.
+
+Use the group ID from `compozy session label list` for `GROUP_ID`.
+
+```sh
+compozy session list --label-view threads --label-group-by "$GROUP_ID" \
+  --sort label --label-sort-group "$GROUP_ID" -o json
+```
+
+The `label_buckets` array counts matching threads across all pages. Add
+`--label-bucket none` to read the threads missing this value. For a specific column pass
+the label ID instead. Each column has its own cursor.
 
 ## The five columns
 

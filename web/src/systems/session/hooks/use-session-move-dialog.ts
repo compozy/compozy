@@ -177,6 +177,7 @@ function moveDialogModel(
     turnRunning: hasActivePrompt(source),
     pullRequestLabel: response ? sessionMovePullRequestLabel(response) : null,
     monitorsCancelled: response ? sessionMoveMonitorsCancelled(response) : 0,
+    hasLabels: (source.session_labels?.length ?? 0) > 0,
   });
   const preflightWriters = response?.writers ?? [];
   const startWriters = draft.writers ?? preflightWriters;

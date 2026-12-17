@@ -26,6 +26,7 @@ import { SessionForkDialog } from "./session-fork-dialog";
 import { SessionMenuSource } from "./session-menu-source";
 import { SessionMoveToComputerHost } from "./session-move-to-computer-host";
 import { SessionProfileMoveDialog } from "./session-profile-move-dialog";
+import { SessionLabelPickerHost } from "./session-labels/session-label-picker-host";
 
 export interface SessionDeriveHostProps extends SessionDerivePlacementHandlers {
   host: SessionDeriveHostState;
@@ -88,7 +89,7 @@ export function SessionDeriveHost({
           openInThisWindow={openInThisWindow}
           paletteSession={paletteMoveSession}
         >
-          {children}
+          <SessionLabelPickerHost>{children}</SessionLabelPickerHost>
         </SessionMoveToComputerHost>
       </SessionDeriveDialogs>
     </SessionSameSetupContext>

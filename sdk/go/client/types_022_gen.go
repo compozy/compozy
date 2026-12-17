@@ -4,6 +4,22 @@ package client
 
 import "time"
 
+// RuntimeRule is a daemon API value.
+type RuntimeRule struct {
+	Match   RuntimeMatch `json:"match"`
+	Runtime RuntimeSpec  `json:"runtime"`
+}
+
+// RuntimeSelectionPayload is a daemon API value.
+type RuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+	SpeedResolution *Resolution               `json:"speed_resolution,omitempty"`
+}
+
 // RuntimeSpec is a daemon API value.
 type RuntimeSpec struct {
 	Provider   string      `json:"provider,omitempty"`
@@ -384,14 +400,17 @@ type SessionCatalogFacetsPayload struct {
 
 // SessionCatalogFacetsResponse is a daemon API value.
 type SessionCatalogFacetsResponse struct {
-	ByProfile   []SessionProfileFacetsPayload   `json:"by_profile"`
-	Facets      SessionCatalogFacetsPayload     `json:"facets"`
-	ByWorkspace []SessionWorkspaceFacetsPayload `json:"by_workspace"`
-	Later       int                             `json:"later,omitempty"`
+	LabelBuckets         []SessionLabelBucket            `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                          `json:"label_catalog_revision,omitempty"`
+	ByProfile            []SessionProfileFacetsPayload   `json:"by_profile"`
+	Facets               SessionCatalogFacetsPayload     `json:"facets"`
+	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
+	Later                int                             `json:"later,omitempty"`
 }
 
 // SessionCatalogPagePayload is a daemon API value.
 type SessionCatalogPagePayload struct {
+	Unit       string `json:"unit,omitempty"`
 	NextCursor string `json:"next_cursor,omitempty"`
 	HasMore    bool   `json:"has_more"`
 	Total      *int   `json:"total,omitzero"`
@@ -402,9 +421,11 @@ type SessionCatalogPagePayload struct {
 
 // SessionCatalogResponse is a daemon API value.
 type SessionCatalogResponse struct {
-	Sessions  []SessionPayload          `json:"sessions"`
-	Page      SessionCatalogPagePayload `json:"page"`
-	Ancestors []SessionPayload          `json:"ancestors,omitempty"`
+	LabelBuckets         []SessionLabelBucket      `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                    `json:"label_catalog_revision,omitempty"`
+	Sessions             []SessionPayload          `json:"sessions"`
+	Page                 SessionCatalogPagePayload `json:"page"`
+	Ancestors            []SessionPayload          `json:"ancestors,omitempty"`
 }
 
 // SessionChangeBasesResponse is a daemon API value.
@@ -423,23 +444,4 @@ type SessionChangeContentsResponse struct {
 	Fingerprint string             `json:"fingerprint"`
 	Old         *ChangeSidePayload `json:"old,omitempty"`
 	New         *ChangeSidePayload `json:"new,omitempty"`
-}
-
-// SessionChangePatchesResponse is a daemon API value.
-type SessionChangePatchesResponse struct {
-	Revision string               `json:"revision"`
-	Patches  []ChangePatchPayload `json:"patches"`
-}
-
-// SessionChangesResponse is a daemon API value.
-type SessionChangesResponse struct {
-	Scope       string                     `json:"scope"`
-	Root        FileRootPayload            `json:"root"`
-	Head        ChangeHeadPayload          `json:"head"`
-	Base        ChangeBasePayload          `json:"base"`
-	PullRequest *SessionPullRequestPayload `json:"pull_request,omitempty"`
-	Totals      ChangeTotalsPayload        `json:"totals"`
-	Files       []FileChangePayload        `json:"files"`
-	Truncated   bool                       `json:"truncated"`
-	Revision    string                     `json:"revision"`
 }

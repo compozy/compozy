@@ -1,5 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 
+import { getUnlabeledCatalogDenialStore } from "@/systems/session/lib/session-unlabeled-catalog-denial";
+
 const DEFAULT_QUERY_STALE_TIME_MS = 30_000;
 const DEFAULT_QUERY_GC_TIME_MS = 10 * 60 * 1_000;
 const DEFAULT_QUERY_RETRY_COUNT = 1;
@@ -23,6 +25,8 @@ function getContext(): RouterContext {
       },
     },
   });
+  // Attach computer-wide catalog denial tracking before any session reader mounts (#544).
+  getUnlabeledCatalogDenialStore(queryClient);
   return {
     queryClient,
   };

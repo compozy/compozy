@@ -44,6 +44,18 @@ export function SessionListControls({
     disabled: archiveStoppedDisabled,
     source: archiveStoppedSource,
   });
+  const labelOptions =
+    view.labelView && view.setLabelView && view.labelSources && !view.labelSources.allUnsupported
+      ? {
+          facets: view.labelSources.facets,
+          sortGroup: view.labelView.sortGroup,
+          onSortGroupChange: (sortGroup: typeof view.labelView.sortGroup) =>
+            view.setLabelView!({ ...view.labelView!, sortGroup }),
+          groupByGroup: view.labelView.groupBy,
+          onGroupByGroupChange: (groupBy: typeof view.labelView.groupBy) =>
+            view.setLabelView!({ ...view.labelView!, groupBy }),
+        }
+      : undefined;
   return bulk.active ? (
     <SessionListSelectionBar {...bulk.bar} testIdPrefix={testIdPrefix} />
   ) : (
@@ -55,6 +67,7 @@ export function SessionListControls({
         sort={view.sort}
         groupBy={view.groupBy}
         groupByOptions={view.groupByOptions}
+        labelOptions={labelOptions}
         onShelfChange={view.setShelf}
         onSortChange={view.setSort}
         onGroupByChange={view.setGroupBy}

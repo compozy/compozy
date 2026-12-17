@@ -167,6 +167,7 @@ export function selectionMenuTree(
       ],
     },
     separator("organize"),
+    ...verb("labels", verbs.labelable ?? 0, verbs.onLabels),
     {
       kind: "sub",
       id: "move",

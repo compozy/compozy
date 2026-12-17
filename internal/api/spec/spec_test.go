@@ -719,6 +719,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertParameter(t, listSessions, "skip_total", openapi3.ParameterInQuery, false)
 				assertParameter(t, listSessions, "search_fields", openapi3.ParameterInQuery, false)
 				facetsOperation := operationFor(t, doc, "/api/sessions/facets", "GET")
+				workspaceList := operationFor(t, doc, "/api/workspaces/{workspace_id}/sessions", http.MethodGet)
+				for _, op := range []*openapi3.Operation{listSessions, workspaceList, facetsOperation} {
+					forbidden := jsonResponseSchema(t, op, http.StatusForbidden)
+					assertRequired(t, forbidden, "error")
+					assertNotRequired(t, forbidden, "code")
+					response := op.Responses.Status(http.StatusForbidden).Value
+					if response.Content.Get("application/json").Schema.Ref != "#/components/schemas/ErrorPayload" {
+						t.Fatalf("%s: expected a 403 ErrorPayload", op.OperationID)
+					}
+				}
 				assertParameter(t, facetsOperation, "parent", openapi3.ParameterInQuery, false)
 				assertParameter(t, facetsOperation, "root", openapi3.ParameterInQuery, false)
 				assertParameter(t, facetsOperation, "resumable", openapi3.ParameterInQuery, false)
@@ -2909,6 +2919,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		assertAlwaysOnHardeningFields(t, current)
 		addSessionCatalogListFacetParameters(t, baseline, current)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
+		addSessionLabelFields(t, baseline, newComponents)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -2957,6 +2968,37 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		required = append(required, "category", "category_label", "featured")
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
+	}
+}
+
+func addSessionLabelFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	for _, c := range []struct {
+		component         string
+		signature, fields []string
+	}{
+		{"SessionPayload", []string{"agent_name", "attachable", "runtime", "state"}, []string{
+			"label_root_id", "session_labels", "label_revision", "label_sort_key", "label_last_activity_at",
+		}},
+		{"SessionCatalogResponse", []string{"sessions", "page", "ancestors"}, []string{"label_buckets", "label_catalog_revision"}},
+		{"SessionCatalogPagePayload", []string{"has_more", "next_cursor", "working", "needs_you"}, []string{"unit"}},
+		{"SessionCatalogFacetsResponse", []string{"by_profile", "by_workspace", "facets"}, []string{"label_buckets", "label_catalog_revision"}},
+		{"ProfileRemovalSummary", []string{"palette_pins", "palette_usage"}, []string{"session_label_groups", "session_labels", "session_label_assignments"}},
+	} {
+		source := components[c.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(baseline, c.signature, 0, c.fields, source, components) == 0 {
+			t.Fatalf("missing historical %s schema for session labels", c.component)
+		}
+	}
+	for _, path := range []string{"/api/sessions", "/api/workspaces/{workspace_id}/sessions"} {
+		op := baseline["paths"].(map[string]any)[path].(map[string]any)["get"].(map[string]any)
+		for _, v := range op["parameters"].([]any) {
+			p := v.(map[string]any)
+			if p["name"] == "sort" {
+				s := p["schema"].(map[string]any)
+				s["enum"] = append(s["enum"].([]any), "label")
+			}
+		}
 	}
 }
 
@@ -5513,6 +5555,39 @@ func expectedSessionCatalogListFacetParameters(path string) map[string]map[strin
 			"name": "ancestor_scope", "in": "query",
 			"schema": map[string]any{"type": "string", "enum": []any{"matching", "thread"}, "default": "matching"},
 		}
+	}
+	for _, name := range []string{"include_labels", "unlabeled", "label", "exclude_label", "without_label_group", "label_sort_group", "label_sort_order", "label_catalog_revision", "label_view", "label_group_by", "label_bucket", "folder", "q", "search_fields", "attention", "board_column", "badge", "sort"} {
+		if name == "folder" && path != "/api/sessions/facets" {
+			break
+		}
+		schema := map[string]any{"type": "string"}
+		param := map[string]any{"name": name, "in": "query", "schema": schema}
+		switch name {
+		case "include_labels", "unlabeled", "attention":
+			schema["type"] = "boolean"
+		case "label", "exclude_label", "without_label_group", "label_sort_order", "board_column":
+			schema["type"] = "array"
+			schema["items"] = map[string]any{"type": "string"}
+			param["style"] = "form"
+			param["explode"] = true
+		case "label_view":
+			schema["enum"] = []any{"rows", "threads"}
+		case "search_fields":
+			schema["enum"] = []any{"title_agent"}
+		case "sort":
+			schema["enum"] = []any{
+				"recent",
+				"created",
+				"name",
+				"last_activity",
+				"attention",
+				"navigator",
+				"manual",
+				"pinned",
+				"label",
+			}
+		}
+		parameters[name] = param
 	}
 	return parameters
 }

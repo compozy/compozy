@@ -40,6 +40,7 @@ import {
   type SessionMenuLinkedWork,
 } from "./session-menu-linked-work";
 import { sessionCanMoveToComputer } from "./session-move-state";
+import { isSessionLabelOwner } from "./session-labels-model";
 import { sessionCanTakeOver } from "./session-reparent";
 import { isUserControllableSession } from "./session-running";
 
@@ -104,6 +105,8 @@ export interface SessionMenuInput {
   onMoveToComputer?: (session: SessionPayload) => void;
   /** Opens the Move under… parent picker; absent where the host cannot move lineage. */
   onMoveUnder?: (session: SessionPayload) => void;
+  /** Opens the root session Labels picker; rendered only when `isSessionLabelOwner(session)` is true. */
+  onLabels?: (session: SessionPayload) => void;
   /** Clear conversation, offered by the window that has this session open. */
   clear?: { canClear: boolean; request: () => void } | null;
   layout?: SessionRowLayoutMenu;
@@ -461,6 +464,9 @@ export function sessionMenuTree(input: SessionMenuInput): MenuTreeNode[] {
     deriveNode(input),
     ...(linked ? [linked] : []),
     separator("organize"),
+    ...(input.onLabels && isSessionLabelOwner(session)
+      ? [verbNode(input, "labels", () => input.onLabels!(session))]
+      : []),
     ...pinNodes(input),
     moveNode(input),
     ...(onMarkSeen && sessionBatchAction("mark-seen").eligible(session)

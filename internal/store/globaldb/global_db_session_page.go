@@ -88,6 +88,9 @@ func (g *SessionRepo) PageSessions(
 	if err := query.Validate(); err != nil {
 		return store.SessionCatalogPage{}, err
 	}
+	if query.Labels.Enabled() || query.Sort == "label" {
+		return g.pageLabels(ctx, query)
+	}
 	now := g.now()
 
 	where, args, err := sessionCatalogPageFilters(query, store.FormatTimestamp(now))

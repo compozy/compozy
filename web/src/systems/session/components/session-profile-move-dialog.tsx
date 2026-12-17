@@ -50,6 +50,7 @@ export function SessionProfileMoveDialog({
     <SessionProfileMoveDialogView
       error={move.error instanceof Error ? move.error.message : null}
       hasWorktree={Boolean(source.worktree_id)}
+      hasLabels={(source.session_labels?.length ?? 0) > 0}
       onOpenChange={onOpenChange}
       onSubmit={submit}
       open={open}

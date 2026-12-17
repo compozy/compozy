@@ -41,3 +41,6 @@ Check loading, offline and empty bands for readable names and aligned insets. Fo
 and confirm the five labeled counts wrap together with their icons. The folded arrow points toward
 the reading direction and opens downward without animation under reduced motion. Reopen the band
 and scroll to the last column. The board should remain the only horizontal scroller.
+
+
+QA impact 2026-12-15 (session labels): In Kanban label-column mode, Together displays one shared horizontal row of columns while Separate renders one label-column row per computer band in each computer's own order (refusing cross-band drops). Moving a remote card onto a destination label missing in a compatible Single group prompts "Create {Label} on {computer} and move this session?" (Cancel sends nothing; Confirm creates on the remote owner then assigns with the original root revision and new catalog revision; partial failure retains the created label and offers "Retry assignment"). Offline or unauthorized computers stay read-only. Owning coverage: UT-007 (`sessions-board.test.tsx`), UT-009 (`use-sessions-board-multi-pages.test.tsx`), E2E-006 (`sessions-board.spec.ts`).

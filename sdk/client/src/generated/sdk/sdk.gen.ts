@@ -418,6 +418,9 @@ import type {
   DuplicateAgentData,
   DuplicateAgentErrors,
   DuplicateAgentResponses,
+  EditSessionLabelsData,
+  EditSessionLabelsErrors,
+  EditSessionLabelsResponses,
   EnableSkillData,
   EnableSkillErrors,
   EnableSkillResponses,
@@ -727,6 +730,9 @@ import type {
   GetSessionInheritedTranscriptData,
   GetSessionInheritedTranscriptErrors,
   GetSessionInheritedTranscriptResponses,
+  GetSessionLabelsData,
+  GetSessionLabelsErrors,
+  GetSessionLabelsResponses,
   GetSessionMCPData,
   GetSessionMCPErrors,
   GetSessionMCPResponses,
@@ -1120,6 +1126,9 @@ import type {
   ListSessionInteractionsData,
   ListSessionInteractionsErrors,
   ListSessionInteractionsResponses,
+  ListSessionLabelsData,
+  ListSessionLabelsErrors,
+  ListSessionLabelsResponses,
   ListSessionLinkedWorkData,
   ListSessionLinkedWorkErrors,
   ListSessionLinkedWorkResponses,
@@ -1807,6 +1816,9 @@ import type {
   UpdateProfileData,
   UpdateProfileErrors,
   UpdateProfileResponses,
+  UpdateSessionLabelsData,
+  UpdateSessionLabelsErrors,
+  UpdateSessionLabelsResponses,
   UpdateSessionPresenceData,
   UpdateSessionPresenceErrors,
   UpdateSessionPresenceResponses,
@@ -9109,6 +9121,46 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Read profile label definitions
+   */
+  public listSessionLabels<ThrowOnError extends boolean = true>(
+    options?: Options<ListSessionLabelsData, ThrowOnError>
+  ): RequestResult<ListSessionLabelsResponses, ListSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListSessionLabelsResponses,
+      ListSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-labels",
+      ...options,
+    });
+  }
+
+  /**
+   * Edit profile label definitions
+   */
+  public editSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<EditSessionLabelsData, ThrowOnError>
+  ): RequestResult<EditSessionLabelsResponses, EditSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      EditSessionLabelsResponses,
+      EditSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-labels/edits",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * List session moves without driving them
    */
   public listComputerMoves<ThrowOnError extends boolean = true>(
@@ -11243,6 +11295,46 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions",
       ...options,
+    });
+  }
+
+  /**
+   * Read root assignments
+   */
+  public getSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<GetSessionLabelsData, ThrowOnError>
+  ): RequestResult<GetSessionLabelsResponses, GetSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetSessionLabelsResponses,
+      GetSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/labels",
+      ...options,
+    });
+  }
+
+  /**
+   * Change root assignments
+   */
+  public updateSessionLabels<ThrowOnError extends boolean = true>(
+    options: Options<UpdateSessionLabelsData, ThrowOnError>
+  ): RequestResult<UpdateSessionLabelsResponses, UpdateSessionLabelsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).patch<
+      UpdateSessionLabelsResponses,
+      UpdateSessionLabelsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/labels",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

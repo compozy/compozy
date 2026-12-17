@@ -94,6 +94,8 @@ export interface SessionListRowProps {
   descendantsRunning?: boolean;
   /** A folded annotated branch below needs you or failed: the leading mark escalates (US-018). */
   descendantsEscalation?: SessionDescendantsEscalation | null;
+  /** Optional control in the space left after the identity and runtime text (e.g. labels or parent link). */
+  modelAccessory?: ReactNode;
 }
 
 export interface SessionListRowViewProps extends SessionListRowProps {
@@ -147,14 +149,18 @@ function SessionRowMarks({
   return (
     <>
       {session.agent_name ? (
-        <span className="flex min-w-4 shrink-[1000] items-center gap-1">
+        <span className="flex min-w-4 shrink-[1000] items-center">
           <SessionListAgentMark
             appearance={agent.appearance}
             label={agent.label}
             onClick={onActivate}
             sessionId={session.id}
           />
-          <span aria-hidden="true" className="hidden truncate @[313px]/row:inline">
+          <span
+            aria-hidden="true"
+            data-slot="session-agent-name"
+            className="hidden truncate ps-1.5 @[313px]/row:inline group-has-[[data-compact-agent]]/session-row:invisible group-has-[[data-compact-agent]]/session-row:absolute"
+          >
             {agent.label}
           </span>
         </span>
@@ -259,6 +265,7 @@ function SessionListRowBody({
   contextRow = false,
   runtime,
   modelView: containerModelView,
+  modelAccessory,
   preloadHandlers,
   rowActions,
   descendantsRunning,
@@ -341,6 +348,7 @@ function SessionListRowBody({
           />
         }
         trailing={trailing}
+        modelAccessory={modelAccessory}
       />
       <SessionLaterDetails className={SESSION_ROW_LATER_FRAME} session={session} />
     </>

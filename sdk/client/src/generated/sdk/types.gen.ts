@@ -7721,6 +7721,9 @@ export type ProfileRemovalSummary = {
   palette_pins: number;
   palette_query_hits: number;
   palette_usage: number;
+  session_label_assignments?: number;
+  session_label_groups?: number;
+  session_labels?: number;
   skills: number;
   terminal_approvals: number;
 };
@@ -8634,6 +8637,21 @@ export type RolesResponse = {
   roles: Array<RoleStatus>;
 };
 
+export type RootLabelChange = {
+  add?: Array<string>;
+  catalog_revision: string;
+  clear_group?: string;
+  expected_revision: string;
+  remove?: Array<string>;
+};
+
+export type RootLabels = {
+  catalog_revision: string;
+  label_ids: Array<string>;
+  revision: string;
+  root_id: string;
+};
+
 export type RosterNode = {
   attempt: number;
   attempts: Array<NodeAttemptView>;
@@ -9201,6 +9219,8 @@ export type SessionCatalogFacetsResponse = {
   by_profile: Array<SessionProfileFacetsPayload>;
   by_workspace: Array<SessionWorkspaceFacetsPayload>;
   facets: SessionCatalogFacetsPayload;
+  label_buckets?: Array<SessionLabelBucket>;
+  label_catalog_revision?: string;
   later?: number;
 };
 
@@ -9210,11 +9230,14 @@ export type SessionCatalogPagePayload = {
   needs_you?: number | null;
   next_cursor?: string;
   total?: number | null;
+  unit?: string;
   working?: number | null;
 };
 
 export type SessionCatalogResponse = {
   ancestors?: Array<SessionPayload>;
+  label_buckets?: Array<SessionLabelBucket>;
+  label_catalog_revision?: string;
   page: SessionCatalogPagePayload;
   sessions: Array<SessionPayload>;
 };
@@ -9904,6 +9927,72 @@ export type SessionInteractionsResponse = {
   interactions: Array<PendingInteractionPayload>;
 };
 
+export type SessionLabel = {
+  archived: boolean;
+  color: string;
+  group_id: string | null;
+  id: string;
+  name: string;
+  name_key: string;
+  position: number;
+};
+
+export type SessionLabelBucket = {
+  archived_label?: SessionLabel | null;
+  label_id: string | null;
+  total: number;
+};
+
+export type SessionLabelCatalog = {
+  groups: Array<SessionLabelGroup>;
+  labels: Array<SessionLabel>;
+  page?: SessionLabelPage | null;
+  revision: string;
+};
+
+export type SessionLabelEdit = {
+  color?: string | null;
+  expected_revision: string;
+  group_id?: string | null;
+  group_ids?: Array<string>;
+  label_id?: string;
+  label_ids?: Array<string>;
+  mode?: string | null;
+  name?: string | null;
+  op: string;
+};
+
+export type SessionLabelGroup = {
+  id: string;
+  mode: string;
+  name: string;
+  name_key: string;
+  position: number;
+};
+
+export type SessionLabelPage = {
+  has_more: boolean;
+  limit: number;
+  next_cursor?: string;
+};
+
+export type SessionLabelResult = {
+  group?: SessionLabelGroup | null;
+  group_ids?: Array<string>;
+  label?: SessionLabel | null;
+  label_ids?: Array<string>;
+  revision: string;
+  ungrouped?: number | null;
+};
+
+export type SessionLabelSortKey = {
+  archived: boolean;
+  created_at: string;
+  position: number | null;
+  root_id: string;
+  value_id: string | null;
+};
+
 export type SessionLaterPayload = {
   parked_at: string;
   pending_messages: number;
@@ -10060,6 +10149,10 @@ export type SessionPayload = {
   health?: SessionHealthPayload | null;
   id: string;
   instance_id?: string;
+  label_last_activity_at?: string | null;
+  label_revision?: string;
+  label_root_id?: string;
+  label_sort_key?: SessionLabelSortKey | null;
   later?: SessionLaterPayload | null;
   lineage?: SessionLineagePayload | null;
   linked_work?: SessionLinkedWorkSummary | null;
@@ -10085,6 +10178,7 @@ export type SessionPayload = {
   returned_from_later_at?: string | null;
   runtime: SessionRuntimePayload;
   scope: string;
+  session_labels?: Array<SessionLabel>;
   state: "starting" | "active" | "stopping" | "stopped";
   stop_cause?: string;
   stop_detail?: string;
@@ -28972,6 +29066,115 @@ export type ResumeSchedulerResponses = {
 
 export type ResumeSchedulerResponse = ResumeSchedulerResponses[keyof ResumeSchedulerResponses];
 
+export type ListSessionLabelsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Page archived labels
+     */
+    archived?: boolean;
+    /**
+     * Archive page size (1-100)
+     */
+    limit?: number;
+    /**
+     * Archive continuation
+     */
+    cursor?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/session-labels";
+};
+
+export type ListSessionLabelsErrors = {
+  /**
+   * Invalid label request
+   */
+  400: ErrorPayload;
+  /**
+   * Profile management denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session, group or label unavailable
+   */
+  404: ErrorPayload;
+  /**
+   * Ownership, revision or selection conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Labels unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListSessionLabelsError = ListSessionLabelsErrors[keyof ListSessionLabelsErrors];
+
+export type ListSessionLabelsResponses = {
+  /**
+   * OK
+   */
+  200: SessionLabelCatalog;
+};
+
+export type ListSessionLabelsResponse =
+  ListSessionLabelsResponses[keyof ListSessionLabelsResponses];
+
+export type EditSessionLabelsData = {
+  /**
+   * JSON request body
+   */
+  body: SessionLabelEdit;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/session-labels/edits";
+};
+
+export type EditSessionLabelsErrors = {
+  /**
+   * Invalid label request
+   */
+  400: ErrorPayload;
+  /**
+   * Profile management denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session, group or label unavailable
+   */
+  404: ErrorPayload;
+  /**
+   * Ownership, revision or selection conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Labels unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type EditSessionLabelsError = EditSessionLabelsErrors[keyof EditSessionLabelsErrors];
+
+export type EditSessionLabelsResponses = {
+  /**
+   * OK
+   */
+  200: SessionLabelResult;
+};
+
+export type EditSessionLabelsResponse =
+  EditSessionLabelsResponses[keyof EditSessionLabelsResponses];
+
 export type ListComputerMovesData = {
   body?: never;
   path?: never;
@@ -30858,7 +31061,8 @@ export type ListSessionsData = {
       | "attention"
       | "navigator"
       | "manual"
-      | "pinned";
+      | "pinned"
+      | "label";
     /**
      * Opaque next_cursor from the previous page
      */
@@ -30867,6 +31071,50 @@ export type ListSessionsData = {
      * Sessions per page (1-100)
      */
     limit?: number;
+    /**
+     * Include authorized label owners and root labels
+     */
+    include_labels?: boolean;
+    /**
+     * Match any value per group and every selected group
+     */
+    label?: Array<string>;
+    /**
+     * Exclude any of these values
+     */
+    exclude_label?: Array<string>;
+    /**
+     * Only owners with no labels
+     */
+    unlabeled?: boolean;
+    /**
+     * Require no value in these groups
+     */
+    without_label_group?: Array<string>;
+    /**
+     * Label sort group or none
+     */
+    label_sort_group?: string;
+    /**
+     * Ordered active IDs for this read
+     */
+    label_sort_order?: Array<string>;
+    /**
+     * Guard the source catalog revision
+     */
+    label_catalog_revision?: string;
+    /**
+     * Page rows or whole threads
+     */
+    label_view?: "rows" | "threads";
+    /**
+     * Count distinct roots by single group
+     */
+    label_group_by?: string;
+    /**
+     * Restrict to one value or none
+     */
+    label_bucket?: string;
     /**
      * Read one profile's rows by name
      */
@@ -30885,9 +31133,17 @@ export type ListSessionsErrors = {
    */
   400: ErrorPayload;
   /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
    * Workspace not found
    */
   404: ErrorPayload;
+  /**
+   * Stale label catalog
+   */
+  409: ErrorPayload;
   /**
    * Workspace root is missing
    */
@@ -31165,6 +31421,87 @@ export type ListSessionFacetsData = {
      */
     model_match?: "is" | "is_not";
     /**
+     * Include authorized label owners and root labels
+     */
+    include_labels?: boolean;
+    /**
+     * Match any value per group and every selected group
+     */
+    label?: Array<string>;
+    /**
+     * Exclude any of these values
+     */
+    exclude_label?: Array<string>;
+    /**
+     * Only owners with no labels
+     */
+    unlabeled?: boolean;
+    /**
+     * Require no value in these groups
+     */
+    without_label_group?: Array<string>;
+    /**
+     * Label sort group or none
+     */
+    label_sort_group?: string;
+    /**
+     * Ordered active IDs for this read
+     */
+    label_sort_order?: Array<string>;
+    /**
+     * Guard the source catalog revision
+     */
+    label_catalog_revision?: string;
+    /**
+     * Page rows or whole threads
+     */
+    label_view?: "rows" | "threads";
+    /**
+     * Count distinct roots by single group
+     */
+    label_group_by?: string;
+    /**
+     * Restrict to one value or none
+     */
+    label_bucket?: string;
+    /**
+     * Filter by session folder id or @root for unfoldered sessions; descendants follow their thread's folder. Requires one workspace and profile
+     */
+    folder?: string;
+    /**
+     * Search session id, name, agent, or provider; title_agent searches visible title and agent
+     */
+    q?: string;
+    /**
+     * Select visible title/agent search instead of the default catalog fields
+     */
+    search_fields?: "title_agent";
+    /**
+     * Only list sessions in the needs-you attention class
+     */
+    attention?: boolean;
+    /**
+     * Repeatable board column filter: needs_you, working, waiting, in_review, done
+     */
+    board_column?: Array<string>;
+    /**
+     * Filter by comma-separated exact session badges
+     */
+    badge?: string;
+    /**
+     * Stable session ordering; pinned (the operator's Pinned order, pages by pin with each pin's subtree) requires pinned=only
+     */
+    sort?:
+      | "recent"
+      | "created"
+      | "name"
+      | "last_activity"
+      | "attention"
+      | "navigator"
+      | "manual"
+      | "pinned"
+      | "label";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -31182,9 +31519,17 @@ export type ListSessionFacetsErrors = {
    */
   400: ErrorPayload;
   /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
    * Workspace not found
    */
   404: ErrorPayload;
+  /**
+   * Stale label catalog
+   */
+  409: ErrorPayload;
   /**
    * Workspace root is missing
    */
@@ -41888,7 +42233,8 @@ export type ListWorkspaceSessionsData = {
       | "attention"
       | "navigator"
       | "manual"
-      | "pinned";
+      | "pinned"
+      | "label";
     /**
      * Opaque next_cursor from the previous page
      */
@@ -41897,6 +42243,50 @@ export type ListWorkspaceSessionsData = {
      * Sessions per page (1-100)
      */
     limit?: number;
+    /**
+     * Include authorized label owners and root labels
+     */
+    include_labels?: boolean;
+    /**
+     * Match any value per group and every selected group
+     */
+    label?: Array<string>;
+    /**
+     * Exclude any of these values
+     */
+    exclude_label?: Array<string>;
+    /**
+     * Only owners with no labels
+     */
+    unlabeled?: boolean;
+    /**
+     * Require no value in these groups
+     */
+    without_label_group?: Array<string>;
+    /**
+     * Label sort group or none
+     */
+    label_sort_group?: string;
+    /**
+     * Ordered active IDs for this read
+     */
+    label_sort_order?: Array<string>;
+    /**
+     * Guard the source catalog revision
+     */
+    label_catalog_revision?: string;
+    /**
+     * Page rows or whole threads
+     */
+    label_view?: "rows" | "threads";
+    /**
+     * Count distinct roots by single group
+     */
+    label_group_by?: string;
+    /**
+     * Restrict to one value or none
+     */
+    label_bucket?: string;
     /**
      * Read one profile's rows by name
      */
@@ -41915,9 +42305,17 @@ export type ListWorkspaceSessionsErrors = {
    */
   400: ErrorPayload;
   /**
+   * Catalog access denied (session_label_forbidden for label queries)
+   */
+  403: ErrorPayload;
+  /**
    * Workspace not found
    */
   404: ErrorPayload;
+  /**
+   * Stale label catalog
+   */
+  409: ErrorPayload;
   /**
    * Workspace root is missing
    */
@@ -44304,6 +44702,120 @@ export type ListSessionInteractionsResponses = {
 
 export type ListSessionInteractionsResponse =
   ListSessionInteractionsResponses[keyof ListSessionInteractionsResponses];
+
+export type GetSessionLabelsData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id or @user
+     */
+    workspace_id: string;
+    /**
+     * Displayed root id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/labels";
+};
+
+export type GetSessionLabelsErrors = {
+  /**
+   * Invalid label request
+   */
+  400: ErrorPayload;
+  /**
+   * Profile management denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session, group or label unavailable
+   */
+  404: ErrorPayload;
+  /**
+   * Ownership, revision or selection conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Labels unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetSessionLabelsError = GetSessionLabelsErrors[keyof GetSessionLabelsErrors];
+
+export type GetSessionLabelsResponses = {
+  /**
+   * OK
+   */
+  200: RootLabels;
+};
+
+export type GetSessionLabelsResponse = GetSessionLabelsResponses[keyof GetSessionLabelsResponses];
+
+export type UpdateSessionLabelsData = {
+  /**
+   * JSON request body
+   */
+  body: RootLabelChange;
+  path: {
+    /**
+     * Workspace id or @user
+     */
+    workspace_id: string;
+    /**
+     * Displayed root id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/labels";
+};
+
+export type UpdateSessionLabelsErrors = {
+  /**
+   * Invalid label request
+   */
+  400: ErrorPayload;
+  /**
+   * Profile management denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session, group or label unavailable
+   */
+  404: ErrorPayload;
+  /**
+   * Ownership, revision or selection conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Labels unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type UpdateSessionLabelsError = UpdateSessionLabelsErrors[keyof UpdateSessionLabelsErrors];
+
+export type UpdateSessionLabelsResponses = {
+  /**
+   * OK
+   */
+  200: RootLabels;
+};
+
+export type UpdateSessionLabelsResponse =
+  UpdateSessionLabelsResponses[keyof UpdateSessionLabelsResponses];
 
 export type MoveSessionToLaterData = {
   /**

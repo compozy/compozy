@@ -14,9 +14,11 @@ import { useComputerSectionSearch } from "../../hooks/use-computer-section-searc
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { SESSION_DROP_CROSS_COMPUTER_REASON } from "../../hooks/use-session-list-dnd";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionFolderDialogState } from "../../hooks/use-session-list-folder-layout";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
 import type { SessionCreateOpenOptions } from "../../lib/session-create-target";
+import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import type { SessionListGroupBy } from "../../lib/session-list-preferences";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
 import { sessionDragComputerStore } from "../../lib/session-row-ref";
@@ -55,6 +57,10 @@ export interface SessionListComputerSectionProps {
   onOpenComputerDetails?: (computerId: string) => void;
   sectionRank?: number;
   worktreeId?: string;
+  /** Authoritative parent label sources (including per-profile facet denials) from `useSessionListComputers`. */
+  labelSources?: SessionLabelSourcesModel;
+  /** Active label filter/sort view for translating section search counts and probes (`#669`). */
+  labelView?: SessionLabelViewState;
 }
 
 function defaultComputerFolded(source: ComputerSessionsSource): boolean {
@@ -79,7 +85,11 @@ function computerDetail(source: ComputerSessionsSource) {
         className={cn(
           "min-w-0 flex-1 truncate text-eyebrow",
           (offline || source.read === "ok") && "@max-[224px]/computer:sr-only",
-          source.read === "incompatible" ? "text-warning" : quiet ? "text-faint" : "text-subtle"
+          source.read === "incompatible" || source.read === "denied"
+            ? "text-warning"
+            : quiet
+              ? "text-faint"
+              : "text-subtle"
         )}
       >
         {source.detail}
@@ -161,7 +171,7 @@ function ComputerSectionAction({
  * Folded sections never mount `SessionListComputerBody`, so they cost at most one facets read (`C7`).
  */
 export function SessionListComputerSection({
-  source,
+  source: rawSource,
   groupBy,
   search,
   scope = null,
@@ -180,6 +190,8 @@ export function SessionListComputerSection({
   onOpenComputerDetails,
   sectionRank = 0,
   worktreeId,
+  labelSources,
+  labelView,
 }: SessionListComputerSectionProps) {
   const sidebar = useSessionSidebarState();
   const dragComputer = useSelector(
@@ -192,7 +204,7 @@ export function SessionListComputerSection({
 
   const filtering = search.trim() !== "";
   const searchState = useComputerSectionSearch({
-    source,
+    source: rawSource,
     scope,
     localLens,
     search,
@@ -200,7 +212,10 @@ export function SessionListComputerSection({
     showAutomation,
     filterParams,
     worktreeId,
+    labelView,
+    labelSources,
   });
+  const source = searchState.source;
   if (searchState.hidden) return null;
 
   const foldKey = computerFoldKey(source.key);
@@ -312,6 +327,7 @@ export function SessionListComputerSection({
             subagentThreads={subagentThreads}
             testIdPrefix={testIdPrefix}
             worktreeId={worktreeId}
+            labelSources={labelSources}
           />
         </div>
       )}

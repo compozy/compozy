@@ -45,17 +45,19 @@ export interface ScopedComputerErrorProps {
   computerName: string;
   computerId?: string;
   onRetry: () => void;
+  denied?: boolean;
   className?: string;
 }
 
 /**
- * Per-computer inline failure row (`_uiux.md` U5). Other computers stay usable
- * while the failed computer offers an explicit Retry button.
+ * Per-computer inline failure or access-denial row (`_uiux.md` U5, `#540`). Other computers stay
+ * usable while transient failures offer Retry and permission denials show no Retry button.
  */
 export function ScopedComputerError({
   computerName,
   computerId,
   onRetry,
+  denied = false,
   className,
 }: ScopedComputerErrorProps) {
   return (
@@ -65,19 +67,29 @@ export function ScopedComputerError({
         className
       )}
       data-computer-id={computerId}
-      data-testid={computerId ? `computer-load-error-${computerId}` : "computer-load-error"}
-      role="alert"
+      data-testid={
+        computerId
+          ? `${denied ? "computer-load-denied" : "computer-load-error"}-${computerId}`
+          : denied
+            ? "computer-load-denied"
+            : "computer-load-error"
+      }
+      role={denied ? "status" : "alert"}
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
         <span className="min-w-0 text-pretty wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
-          Couldn&apos;t load sessions from {computerName}
+          {denied
+            ? `Access to sessions on ${computerName} was denied.`
+            : `Couldn't load sessions from ${computerName}`}
         </span>
       </span>
-      <Button className="min-h-6" onClick={onRetry} size="xs" type="button" variant="secondary">
-        <RefreshCw aria-hidden="true" data-icon="inline-start" />
-        Retry
-      </Button>
+      {denied ? null : (
+        <Button className="min-h-6" onClick={onRetry} size="xs" type="button" variant="secondary">
+          <RefreshCw aria-hidden="true" data-icon="inline-start" />
+          Retry
+        </Button>
+      )}
     </div>
   );
 }
@@ -86,9 +98,10 @@ export interface ScopedComputerFailureItem {
   id: string;
   name: string;
   retry: () => void;
+  denied?: boolean;
 }
 
-/** Compact strip above Kanban columns when one or more remote computers failed to load. */
+/** Compact strip above Kanban columns when one or more remote computers failed or were denied. */
 export function ScopedComputerBoardFailureStrip({
   failures,
   className,
@@ -106,6 +119,7 @@ export function ScopedComputerBoardFailureStrip({
         <ScopedComputerError
           computerId={failure.id}
           computerName={failure.name}
+          denied={failure.denied}
           key={failure.id}
           onRetry={failure.retry}
         />

@@ -24,13 +24,7 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	if !ok {
 		return store.SessionCatalogFacetResult{}, errors.New("session: metadata catalog facets are required")
 	}
-	activeQuery := normalized
-	if normalized.Facets != nil && len(normalized.Facets.Kinds) > 0 {
-		// The durable count read resolves which live rows are current instance mains.
-		facets := *normalized.Facets
-		facets.Kinds = nil
-		activeQuery.Facets = &facets
-	}
+	activeQuery := withoutCatalogKind(normalized)
 	activeByID, activeIDs, activeMatches, err := m.activeBoardSessionCatalogRows(ctx, activeQuery)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, err
@@ -39,8 +33,28 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	if normalized.ExcludeInstanceMain {
 		excludedIDs = normalized.InstanceMainIDs
 	}
-	durableQuery := sessionCatalogPageQuery(normalized, nil, excludedIDs)
-	durableQuery.FacetOverlayIDs = activeIDs
+	rows := normalized
+	if query.Labels != nil && query.Labels.GroupBy != "" {
+		query.Cursor, query.Limit = "", DefaultListLimit
+		rows, err = normalizeListQuery(query)
+		if err != nil {
+			return store.SessionCatalogFacetResult{}, err
+		}
+	}
+	durableQuery := sessionCatalogPageQuery(rows, nil, excludedIDs)
+	durableQuery.Overlay = &store.SessionCatalogOverlay{FacetIDs: activeIDs}
+	if normalized.Labels.Enabled() {
+		durableQuery.Overlay.LabelHidden = excludedIDs
+		matches := activeMatches
+		if rows.Labels.GroupBy != "" {
+			now := m.now().UTC()
+			rowQuery := withoutCatalogKind(rows)
+			matches = slices.DeleteFunc(slices.Clone(activeMatches), func(row store.SessionInfo) bool {
+				return !sessionMatchesListQuery(activeByID[row.ID], rowQuery, now)
+			})
+		}
+		durableQuery.Overlay.LabelLive = labelLiveRows(rows, activeByID, matches)
+	}
 	durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
 	durable, err := reader.SessionCatalogFacets(ctx, durableQuery)
 	if err != nil {
@@ -66,6 +80,9 @@ func mergeActiveCatalogFacets(
 		profiles[profile.ProfileID] = profile.Facets
 	}
 	for index := range activeMatches {
+		if durable.Labels.Eligible != nil && !durable.Labels.Eligible[activeMatches[index].ID] {
+			continue
+		}
 		if query.ExcludeInstanceMain && slices.Contains(query.InstanceMainIDs, activeMatches[index].ID) {
 			continue
 		}

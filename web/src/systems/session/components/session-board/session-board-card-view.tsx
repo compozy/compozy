@@ -88,6 +88,10 @@ export interface SessionBoardCardViewProps extends CardIntentHandlers {
   linkedMore?: string;
   /** Who started a spawned session; the live card supplies it. */
   creatorBadge?: ReactNode;
+  /** Strip the card's outer surface background/shadow when hosted inside an outer card frame. */
+  embedded?: boolean;
+  /** Suppress the footer child-count rollup when an outer card renders an interactive child disclosure. */
+  hideRollup?: boolean;
   /** The provider mark and model label shown beside the agent name. */
   runtime: SessionRuntimeLabel;
   /** The composer holds unsent text for this session (#1052). */
@@ -138,6 +142,69 @@ function sessionBoardCardLabel({
     .join(", ");
 }
 
+function buildSessionBoardCardViewModel({
+  session,
+  agent,
+  workspaceName,
+  hideRollup,
+  draft,
+  linkedMore,
+}: {
+  session: SessionBoardPayload;
+  agent: ReturnType<typeof useAgentIdentityView>;
+  workspaceName: string | null;
+  hideRollup: boolean;
+  draft: boolean;
+  linkedMore: string | undefined;
+}) {
+  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
+  const untitled = title === UNTITLED_SESSION_TITLE;
+  const status = sessionBoardCardStatus(session);
+  const attention =
+    session.attention === ENDED_EARLY_ATTENTION
+      ? sessionAttentionReason(session, session.badge)
+      : null;
+  const meta = sessionBoardCardMeta(session, workspaceName);
+  const waiting = sessionBoardCardWaiting(session);
+  const rollup = hideRollup ? null : sessionBoardCardRollup(session);
+  const lineage = sessionBoardCardLineage(session);
+  const label = sessionBoardCardLabel({
+    session,
+    lineage,
+    title,
+    status,
+    waiting,
+    rollup,
+    draft,
+    linkedMore,
+  });
+  return { title, untitled, status, attention, meta, waiting, rollup, lineage, label };
+}
+
+function sessionBoardCardClassName({
+  embedded,
+  current,
+  archived,
+  selected,
+  offline,
+}: {
+  embedded: boolean;
+  current: boolean;
+  archived: boolean;
+  selected: boolean;
+  offline: boolean;
+}) {
+  return cn(
+    SESSION_BOARD_CARD_FRAME,
+    "cursor-pointer text-left transition-colors duration-base ease-out outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring",
+    embedded && "bg-transparent shadow-none hover:bg-transparent",
+    current && !embedded && "bg-selected shadow-inset-strong",
+    archived && !embedded && "bg-transparent shadow-hairline-inset",
+    selected && !embedded && "bg-selected shadow-inset-strong hover:bg-selected",
+    offline && !embedded && "opacity-70"
+  );
+}
+
 /**
  * The presentational board card (`_uiux.md` S5): meta + one status, title, then
  * owner, lineage and time, as one button that opens the session. It takes the
@@ -156,6 +223,8 @@ export function SessionBoardCardView({
   selection,
   onActivate,
   creatorBadge,
+  embedded = false,
+  hideRollup = false,
   metaExtra,
   linkedMore,
   ...intentHandlers
@@ -172,42 +241,29 @@ export function SessionBoardCardView({
     workspace: session.workspace_id,
     profile: session.profile_name,
   });
-  const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null));
-  const untitled = title === UNTITLED_SESSION_TITLE;
-  const status = sessionBoardCardStatus(session);
-  const attention =
-    session.attention === ENDED_EARLY_ATTENTION
-      ? sessionAttentionReason(session, session.badge)
-      : null;
-  const meta = sessionBoardCardMeta(session, workspaceName);
-  const waiting = sessionBoardCardWaiting(session);
-  const rollup = sessionBoardCardRollup(session);
-  const lineage = sessionBoardCardLineage(session);
-  const label = sessionBoardCardLabel({
+  const view = buildSessionBoardCardViewModel({
     session,
-    lineage,
-    title,
-    status,
-    waiting,
-    rollup,
+    agent,
+    workspaceName,
+    hideRollup,
     draft,
     linkedMore,
+  });
+  const className = sessionBoardCardClassName({
+    embedded,
+    current,
+    archived,
+    selected,
+    offline: computer?.offline === true,
   });
   return (
     <button
       aria-current={current ? "true" : undefined}
-      aria-label={label}
+      aria-label={view.label}
       // While a selection is open, activating the card toggles its membership,
       // so the card reads as a toggle button; otherwise it only opens.
       aria-pressed={selection?.mode ? selected : undefined}
-      className={cn(
-        SESSION_BOARD_CARD_FRAME,
-        "cursor-pointer text-left transition-colors duration-base ease-out outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring",
-        current && "bg-selected shadow-inset-strong",
-        archived && "bg-transparent shadow-hairline-inset",
-        selected && "bg-selected shadow-inset-strong hover:bg-selected",
-        computer?.offline && "opacity-70"
-      )}
+      className={className}
       data-archived={archived ? "true" : undefined}
       data-agent-name={session.agent_name}
       data-board-column={session.board_column}
@@ -219,34 +275,34 @@ export function SessionBoardCardView({
       data-workspace-id={session.workspace_id ?? ""}
       onClick={event => (onActivate ? onActivate(event) : onOpen(session))}
       {...intentHandlers}
-      title={attention?.detail}
+      title={view.attention?.detail}
       type="button"
     >
       <SessionBoardCardMetaRow
         computer={computer}
         extra={metaExtra}
-        meta={meta}
+        meta={view.meta}
         sessionId={session.id}
-        status={status}
+        status={view.status}
       />
       <SessionBoardCardTitle
         archived={archived}
         sessionId={session.id}
-        title={title}
+        title={view.title}
         unread={sessionBoardCardUnread(session)}
-        untitled={untitled}
+        untitled={view.untitled}
       />
       <SessionLaterDetails session={session} />
       <SessionBoardCardFooter
         agent={agent}
         creatorBadge={creatorBadge}
         draft={draft}
-        lineage={lineage}
-        rollup={rollup}
+        lineage={view.lineage}
+        rollup={view.rollup}
         runtime={runtime}
         selection={selection}
         session={session}
-        waiting={waiting}
+        waiting={view.waiting}
       />
     </button>
   );

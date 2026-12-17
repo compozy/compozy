@@ -86,3 +86,10 @@ not children and are not parked with it.
 3. Choose **Together** and confirm both rows remain in scope.
 4. Scope the window to the remote computer. Confirm the shelf shows that computer's row and count.
 5. Resume it from Later. Confirm the remote catalog updates.
+
+## Session labels
+
+Label a root with Priority High, park it and search Later for High. Return it to active
+work and compare its assignment revision. Parking and returning must preserve the selection.
+A child matching a separate shelf keeps the original root as context. A parked pin must
+stop carrying active rows until it returns.

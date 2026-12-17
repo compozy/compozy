@@ -16,6 +16,7 @@ vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
 import { primarySessionFixture } from "../../testing";
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import type { SessionCatalogPageResponse, SessionPayload } from "../../types";
 import { useSessionFolders } from "../use-session-folders";
 import { useSessionPinnedOrder } from "../use-session-pinned-order";
@@ -283,6 +284,155 @@ describe("useSessionFolders", () => {
     expect(writes[0]!.method).toBe("DELETE");
     expect(new URL(writes[0]!.url).pathname).toBe("/api/workspaces/ws/session-folders/sfold-a");
   });
+
+  it("Should ignore single-page catalog entries during optimistic folder patches and rollback", async () => {
+    const { queryClient, result, writes, order } = setup(409);
+    const singlePageHeadKey = sessionCatalogPageQueryOptions(
+      {
+        workspace_id: "ws",
+        profile: "prof-b",
+        sort: "label",
+        label_sort_group: "g-prio",
+        label_catalog_revision: "c2",
+      },
+      undefined
+    ).queryKey;
+    const singlePageNextKey = sessionCatalogPageQueryOptions(
+      {
+        workspace_id: "ws",
+        profile: "prof-b",
+        sort: "label",
+        label_sort_group: "g-prio",
+        label_catalog_revision: "c2",
+      },
+      "cur-2"
+    ).queryKey;
+    const headPage: SessionCatalogPageResponse = {
+      sessions: [session("other-1")],
+      label_catalog_revision: "c2",
+      page: { has_more: true, next_cursor: "cur-2", limit: 50 },
+    };
+    const nextPage: SessionCatalogPageResponse = {
+      sessions: [session("other-2")],
+      label_catalog_revision: "c2",
+      page: { has_more: false, next_cursor: "", limit: 50 },
+    };
+    queryClient.setQueryData(singlePageHeadKey, headPage);
+    queryClient.setQueryData(singlePageNextKey, nextPage);
+
+    const headQuery = queryClient
+      .getQueryCache()
+      .find({ queryKey: singlePageHeadKey, exact: true });
+    const nextQuery = queryClient
+      .getQueryCache()
+      .find({ queryKey: singlePageNextKey, exact: true });
+    expect(headQuery).toBeDefined();
+    expect(nextQuery).toBeDefined();
+    const headUpdatesBefore = headQuery!.state.dataUpdateCount;
+    const nextUpdatesBefore = nextQuery!.state.dataUpdateCount;
+
+    const singlePageEvents: string[] = [];
+    const unsubscribe = queryClient.getQueryCache().subscribe(event => {
+      if (event.type !== "updated" || event.action.type !== "success") return;
+      if (event.query === headQuery || event.query === nextQuery) {
+        singlePageEvents.push(`${event.query.queryHash}:${String(Boolean(event.action.manual))}`);
+      }
+    });
+
+    await waitFor(() => expect(result.current.layout?.folders).toHaveLength(1));
+
+    let outcome: Promise<void> | undefined;
+    act(() => {
+      outcome = result.current.layout?.moveSessions(["b", "a"], "sfold-a");
+    });
+    await act(async () => {
+      await expect(outcome).rejects.toThrow("layout changed concurrently");
+    });
+    unsubscribe();
+
+    expect(writes).toHaveLength(1);
+    expect(order()).toEqual([
+      ["a", null],
+      ["b", null],
+      ["c", "sfold-a"],
+    ]);
+    // Single-page Together entries under the same workspace prefix were never patched or rolled back.
+    expect(queryClient.getQueryData(singlePageHeadKey)).toBe(headPage);
+    expect(queryClient.getQueryData(singlePageNextKey)).toBe(nextPage);
+    expect(headQuery!.state.dataUpdateCount).toBe(headUpdatesBefore);
+    expect(nextQuery!.state.dataUpdateCount).toBe(nextUpdatesBefore);
+    expect(singlePageEvents).toEqual([]);
+  });
+
+  it("Should keep single-page entries untouched on accepted folder move and skip rollback on newer infinite reads", async () => {
+    const { queryClient, result, writes, order } = setup(200);
+    const singlePageKey = sessionCatalogPageQueryOptions(
+      { workspace_id: "ws", profile: "prof-b", unlabeled: true },
+      undefined
+    ).queryKey;
+    const singlePage: SessionCatalogPageResponse = {
+      sessions: [session("other-1")],
+      page: { has_more: false, next_cursor: "", limit: 50 },
+    };
+    queryClient.setQueryData(singlePageKey, singlePage);
+    const singlePageQuery = queryClient
+      .getQueryCache()
+      .find({ queryKey: singlePageKey, exact: true });
+    const updatesBefore = singlePageQuery!.state.dataUpdateCount;
+
+    await waitFor(() => expect(result.current.layout?.folders).toHaveLength(1));
+
+    act(() => result.current.layout?.moveSession("a", "sfold-a"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() =>
+      expect(order()).toEqual([
+        ["b", null],
+        ["c", "sfold-a"],
+        ["a", "sfold-a"],
+      ])
+    );
+    expect(queryClient.getQueryData(singlePageKey)).toBe(singlePage);
+    expect(singlePageQuery!.state.dataUpdateCount).toBe(updatesBefore);
+
+    // If a refused write races a newer infinite read on pageKey, rollback preserves the newer read.
+    const writeGate = createDeferred<Response>();
+    const fetchMock = vi.mocked(globalThis.fetch);
+    const settled = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async input => {
+      if ((input as Request).method === "GET") return settled(input);
+      writes.push(input as Request);
+      return writeGate.promise;
+    });
+
+    let refused: Promise<void> | undefined;
+    act(() => {
+      refused = result.current.layout?.moveSessions(["b"], "sfold-a");
+    });
+    await waitFor(() => expect(writes).toHaveLength(2));
+
+    const fresherEnvelope = {
+      pageParams: [undefined],
+      pages: [
+        {
+          sessions: [session("fresh-1"), session("c", "sfold-a")],
+          page: { has_more: false, limit: 100 },
+        } as unknown as SessionCatalogPageResponse,
+      ],
+    };
+    const heldFresher = queryClient.setQueryData(pageKey, fresherEnvelope);
+
+    await act(async () => {
+      writeGate.resolve(json({ error: "layout changed concurrently" }, 409));
+      await expect(refused).rejects.toThrow("layout changed concurrently");
+    });
+    expect(queryClient.getQueryData(pageKey)).toBe(heldFresher);
+    expect(order()).toEqual([
+      ["fresh-1", null],
+      ["c", "sfold-a"],
+    ]);
+    expect(queryClient.getQueryData(singlePageKey)).toBe(singlePage);
+    expect(singlePageQuery!.state.dataUpdateCount).toBe(updatesBefore);
+  });
 });
 
 describe("useWorkspaceLayout", () => {
@@ -531,5 +681,60 @@ describe("useSessionPinnedOrder", () => {
 
     act(() => result.current?.(["p-b", "p-a"]));
     await waitFor(() => expect(sent).toEqual([["p-b", "p-a"]]));
+  });
+
+  it("Should ignore single-page pinned catalog entries during optimistic reorder and rollback", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const initialPins = [makePin("p-a"), makePin("p-b")];
+    queryClient.setQueryData(pinnedKey, {
+      pageParams: [undefined],
+      pages: [
+        {
+          sessions: initialPins,
+          page: { has_more: false, limit: 100 },
+        },
+      ] as unknown as SessionCatalogPageResponse[],
+    });
+    const singlePagePinnedKey = sessionCatalogPageQueryOptions(
+      { workspace_id: "ws", sort: "pinned", profile: "prof-b" },
+      undefined
+    ).queryKey;
+    const singlePagePinned: SessionCatalogPageResponse = {
+      sessions: [makePin("p-other")],
+      page: { has_more: false, next_cursor: "", limit: 50 },
+    };
+    queryClient.setQueryData(singlePagePinnedKey, singlePagePinned);
+    const singlePageQuery = queryClient
+      .getQueryCache()
+      .find({ queryKey: singlePagePinnedKey, exact: true });
+    const updatesBefore = singlePageQuery!.state.dataUpdateCount;
+
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      json({ error: "layout changed concurrently" }, 409)
+    );
+
+    const { result } = renderHook(
+      () => useSessionPinnedOrder({ computerId: "local", workspaceId: "ws", profile: "default" }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+
+    act(() => result.current?.(["p-b", "p-a"]));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Couldn't reorder the pinned sessions.",
+        expect.anything()
+      )
+    );
+
+    const settledIds = queryClient
+      .getQueryData<typeof envelope>(pinnedKey)
+      ?.pages[0]?.sessions.map(item => item.id);
+    expect(settledIds).toEqual(["p-a", "p-b"]);
+    expect(queryClient.getQueryData(singlePagePinnedKey)).toBe(singlePagePinned);
+    expect(singlePageQuery!.state.dataUpdateCount).toBe(updatesBefore);
   });
 });

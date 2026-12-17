@@ -55,6 +55,19 @@ vi.mock("@/routes/_app/settings/-shortcuts-settings-page", () => ({
   ),
 }));
 
+// Records the initial owner query params forwarded to Settings → Labels.
+vi.mock("@/routes/_app/settings/-labels-settings-page", () => ({
+  LabelsSettingsPage: ({
+    labelOwner,
+  }: {
+    labelOwner?: { computerId?: string; profile?: string };
+  }) => (
+    <span data-testid="labels-owner">
+      {`${labelOwner?.computerId ?? "local"}:${labelOwner?.profile ?? "default"}`}
+    </span>
+  ),
+}));
+
 const cleanups: Array<() => void> = [];
 
 afterEach(() => {
@@ -388,5 +401,12 @@ describe("Settings window section area", () => {
     expect(screen.getByTestId("settings-section-layouts")).toHaveAttribute("aria-current", "page");
     await act(async () => vi.dynamicImportSettled());
     expect(navigateWindow).not.toHaveBeenCalled();
+  });
+
+  it("Should open Settings -> Labels and forward computer and profile owner params", async () => {
+    await renderSettingsWindow("/settings/labels?computer=remote-studio&profile=work");
+
+    expect(screen.getByTestId("settings-section-labels")).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByTestId("labels-owner")).toHaveTextContent("remote-studio:work");
   });
 });

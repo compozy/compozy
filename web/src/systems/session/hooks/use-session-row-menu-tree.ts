@@ -11,6 +11,7 @@ import { SessionMenuOpenContext } from "../contexts/session-menu-open-context-va
 import type { SessionMenuSourceData } from "../contexts/session-menu-source-context-value";
 import { SessionSameSetupContext } from "../contexts/session-same-setup-context-value";
 import { SessionMoveToComputerContext } from "../contexts/session-move-to-computer-context-value";
+import { SessionLabelPickerContext } from "../contexts/session-label-picker-context-value";
 import { SessionProfileMoveContext } from "../contexts/session-profile-move-context-value";
 import { isSessionUnavailable } from "../adapters/session-api-errors";
 import { sessionDetailOptions } from "../lib/query-options";
@@ -153,6 +154,7 @@ export function useSessionRowMenuTree(
   const requestContinue = use(SessionDeriveContext);
   const parentArchived = useParentArchived(session, options.parentArchived);
   const moveToComputer = use(SessionMoveToComputerContext);
+  const openLabelPicker = use(SessionLabelPickerContext);
   const openSession = use(SessionMenuOpenContext);
   const computerId = sessionComputerOf(session);
   const remote = isRemoteComputerId(computerId);
@@ -169,6 +171,24 @@ export function useSessionRowMenuTree(
     testIdPrefix: options.testIdPrefix,
     ...localActions,
     ...(moveToComputer ? { onMoveToComputer: moveToComputer } : {}),
+    ...(openLabelPicker
+      ? {
+          onLabels: (target: SessionPayload) =>
+            openLabelPicker({
+              targets: [target],
+              computerId: sessionComputerOf(target),
+              profileName: target.profile_name,
+              anchorElement: () =>
+                document.querySelector<HTMLElement>(
+                  `[data-testid="session-row-actions-${target.id}"]`
+                ),
+              fallbackAnchorElement: () =>
+                document.querySelector<HTMLElement>(
+                  `[data-testid="session-row-actions-${target.id}"]`
+                ),
+            }),
+        }
+      : {}),
     onContinue: requestContinue ?? undefined,
     layout: options.layout,
     parentArchived,

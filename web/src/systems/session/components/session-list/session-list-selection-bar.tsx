@@ -1,4 +1,4 @@
-import { Trash2, X } from "@compozy/ui/icons";
+import { Tag, Trash2, X } from "@compozy/ui/icons";
 
 import {
   Button,
@@ -80,6 +80,26 @@ export function SessionListSelectionBar({
         ) : null}
       </span>
       <span className="min-w-0 flex-1" />
+      {(verbs.labelable ?? 0) > 0 && verbs.onLabels ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Edit labels for ${selectionMembersLabel(verbs.labelable ?? 0)}`}
+                disabled={disabled}
+                onClick={verbs.onLabels}
+                className="shrink-0"
+                data-testid={`${testIdPrefix}-selection-labels`}
+              >
+                <Tag className="size-3.5" />
+              </Button>
+            }
+          />
+          <TooltipContent>Labels…</TooltipContent>
+        </Tooltip>
+      ) : null}
       <Tooltip>
         <TooltipTrigger
           render={

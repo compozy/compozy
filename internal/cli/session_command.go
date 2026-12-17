@@ -23,6 +23,7 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 		newSessionMoveToProfileCommand(deps),
 		newSessionReleaseCheckoutCommand(deps),
 		newSessionFolderCommand(deps),
+		newLabelCommand(deps, false), newLabelCommand(deps, true), newRootLabelsCommand(deps),
 		newSessionMoveCommand(deps),
 		newSessionReorderCommand(deps),
 		newSessionArchiveCommand(deps),

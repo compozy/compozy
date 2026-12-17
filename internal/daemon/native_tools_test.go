@@ -14242,6 +14242,22 @@ func (s *nativeLayoutSessions) ReorderPinnedSessions(
 func TestNativeSessionLayoutTools(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report an unavailable label store as a backend failure", func(t *testing.T) {
+		t.Parallel()
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{Sessions: &session.Manager{}},
+			nativeApproveAllPolicyInputs(),
+		)
+		_, err := registry.Call(t.Context(), toolspkg.Scope{ProfileID: store.DefaultProfileID}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionLabelCatalog, Input: json.RawMessage(`{}`),
+		})
+		if !errors.Is(err, toolspkg.ErrToolUnavailable) ||
+			!strings.Contains(err.Error(), "session_labels_unavailable") {
+			t.Fatalf("catalog without storage = %v, want unavailable", err)
+		}
+	})
+
 	t.Run("Should manage folders and manual order in the caller profile and workspace", func(t *testing.T) {
 		t.Parallel()
 		workspace := workspacepkg.Workspace{ID: "ws-1", RootDir: "/workspace/compozy", Name: "compozy"}

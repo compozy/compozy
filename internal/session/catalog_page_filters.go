@@ -68,6 +68,10 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 	if err := normalizeListShelves(&query); err != nil {
 		return ListQuery{}, err
 	}
+	query.Labels, err = query.Labels.Normalized(query.Sort, query.ReadScope, query.Pinned)
+	if err != nil {
+		return ListQuery{}, err
+	}
 	scopeAutomationExclusions(&query)
 	if query.Limit == 0 {
 		query.Limit = DefaultListLimit
@@ -77,7 +81,7 @@ func normalizeListQuery(query ListQuery) (ListQuery, error) {
 	}
 	switch query.Sort {
 	case ListSortRecent, ListSortCreated, ListSortName, ListSortNavigator, ListSortLastActivity, ListSortAttention,
-		ListSortManual, ListSortPinned:
+		ListSortManual, ListSortPinned, store.LabelSort:
 	default:
 		return ListQuery{}, fmt.Errorf("%w: unsupported sort %q", ErrListQueryInvalid, query.Sort)
 	}

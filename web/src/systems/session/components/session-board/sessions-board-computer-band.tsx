@@ -12,11 +12,14 @@ import {
 
 import { useSessionsBoardColumns } from "../../hooks/use-sessions-board";
 import type { SessionsBoardComputerBand } from "../../hooks/use-sessions-board-computers";
+import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns";
+import { useDeniedComputerSource } from "../../hooks/use-unlabeled-catalog-denial";
 import {
   SESSION_BOARD_COLUMNS,
   type SessionBoardColumnId,
   type SessionBoardPayload,
 } from "../../lib/session-board-contract";
+import { gatedBoardColumns } from "../../lib/session-board-label-status";
 import { AlwaysOnListTop } from "../always-on/always-on-list-top";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import { SessionListComputerStateNotice } from "../session-list/session-list-computer-note";
@@ -60,6 +63,47 @@ function FoldedBoardBandCounts({
   );
 }
 
+function bandColumnsConfig(band: SessionsBoardComputerBand) {
+  const { labelRead, emptyRemoteMatch } = band;
+  const labelGateAllowsRead =
+    labelRead !== undefined &&
+    (labelRead.gate.kind === "ready" || labelRead.gate.kind === "unconstrained");
+  return {
+    labelRead,
+    labelGateAllowsRead,
+    singleEnabled: !labelRead && band.source.read === "ok" && !emptyRemoteMatch,
+    singleOffline: !labelRead && band.source.read === "offline" && !emptyRemoteMatch,
+    togetherArgs: {
+      sources: labelRead ? [labelRead.source] : [],
+      scope: labelRead?.scope ?? null,
+      shared: labelRead?.shared ?? band.baseFilters,
+      localLens: labelRead?.localLens ?? { all_profiles: true },
+      sort: labelRead?.sort ?? "created",
+      enabled: Boolean(labelRead && !emptyRemoteMatch && labelGateAllowsRead),
+      labelView: labelRead?.labelView,
+      labelSources: labelRead?.labelSources,
+    },
+  };
+}
+
+function resolveBandColumns({
+  band,
+  labelGateAllowsRead,
+  multiBandColumns,
+  singleColumns,
+}: {
+  band: SessionsBoardComputerBand;
+  labelGateAllowsRead: boolean;
+  multiBandColumns: ReturnType<typeof useTogetherBoardColumns>["columns"];
+  singleColumns: ReturnType<typeof useSessionsBoardColumns>;
+}) {
+  if (!band.labelRead) return singleColumns;
+  if (band.emptyRemoteMatch) return gatedBoardColumns({ kind: "impossible" }, []);
+  return labelGateAllowsRead
+    ? (multiBandColumns ?? [])
+    : gatedBoardColumns(band.labelRead.gate, []);
+}
+
 /** Mounted only for an open ungrouped band so folded bands never read column pages (`C7`, `K3`). */
 function BandColumnsRow({
   band,
@@ -70,12 +114,20 @@ function BandColumnsRow({
   row: SessionsBoardRow;
   rank: number;
 }) {
-  const columns = useSessionsBoardColumns(
+  const config = bandColumnsConfig(band);
+  const singleColumns = useSessionsBoardColumns(
     band.baseFilters,
-    band.source.read === "ok" && !band.emptyRemoteMatch,
+    config.singleEnabled,
     band.source.key,
-    band.source.read === "offline" && !band.emptyRemoteMatch
+    config.singleOffline
   );
+  const multiBand = useTogetherBoardColumns(config.togetherArgs);
+  const columns = resolveBandColumns({
+    band,
+    labelGateAllowsRead: config.labelGateAllowsRead,
+    multiBandColumns: multiBand.columns,
+    singleColumns,
+  });
   return (
     <SessionCatalogMetadataProvider sessions={columns.flatMap(column => column.sessions)}>
       <SessionsBoardColumnsRow
@@ -106,7 +158,7 @@ function BandBody({
   const { source } = band;
   const testIdPrefix = `sessions-board-band-${source.key}`;
 
-  if (source.read === "connecting" || source.read === "failed") {
+  if (source.read === "connecting" || source.read === "failed" || source.read === "denied") {
     return (
       <div className="min-w-0 ps-4 @xs/band:ps-8">
         {source.read === "connecting" ? (
@@ -120,6 +172,7 @@ function BandBody({
             className="w-fit max-w-full"
             computerId={source.key}
             computerName={source.name}
+            denied={source.read === "denied"}
             onRetry={source.retry}
           />
         )}
@@ -204,7 +257,17 @@ export function SessionsBoardComputerBandView({
   rank: number;
   focusedWorkspaceId?: string | null;
 }) {
-  const { source, collapsed, onToggle } = band;
+  const source = useDeniedComputerSource(
+    band.source,
+    { ...band.baseFilters, limit: 1 },
+    {
+      probeAllowed: band.probeAllowed ?? !band.emptyRemoteMatch,
+      emptyRemoteMatch: band.emptyRemoteMatch === true,
+      probeFiltersList: band.labelProbeFilters,
+    }
+  );
+  const effectiveBand = source === band.source ? band : { ...band, source, boardCounts: undefined };
+  const { collapsed, onToggle } = effectiveBand;
   const counted = isComputerCounted(source.read);
   const testId = `sessions-board-band-${source.key}`;
 
@@ -245,7 +308,7 @@ export function SessionsBoardComputerBandView({
           <bdi
             className={cn(
               "min-w-0 text-eyebrow wrap-anywhere",
-              source.read === "incompatible"
+              source.read === "incompatible" || source.read === "denied"
                 ? "text-warning"
                 : source.read === "offline" || source.read === "offline_empty"
                   ? "text-faint"
@@ -264,13 +327,18 @@ export function SessionsBoardComputerBandView({
       {collapsed ? (
         counted ? (
           <FoldedBoardBandCounts
-            boardCounts={band.boardCounts}
+            boardCounts={effectiveBand.boardCounts}
             needsYou={source.needsYou}
             testIdPrefix={testId}
           />
         ) : null
       ) : (
-        <BandBody band={band} focusedWorkspaceId={focusedWorkspaceId} rank={rank} row={row} />
+        <BandBody
+          band={effectiveBand}
+          focusedWorkspaceId={focusedWorkspaceId}
+          rank={rank}
+          row={row}
+        />
       )}
     </section>
   );

@@ -19,6 +19,10 @@ import {
   sessionListSubagentsParam,
   type SessionListGroupBy,
 } from "../lib/session-list-preferences";
+import {
+  useMultiProfileLabelFacets,
+  type MultiProfileLabelOption,
+} from "./use-session-list-multi-profile-labels";
 
 export interface SessionListGroupsInput {
   /** The grouping that renders; `none` reads nothing here. */
@@ -53,6 +57,8 @@ export interface SessionListGroupsInput {
   computerId?: ComputerId;
   /** Matched workspace ids on a remote computer when the topbar focuses one project (`Q5`). */
   matchedWorkspaceIds?: readonly string[] | null;
+  /** Per-profile facets fan-out when label constraints are active on a multi-profile computer. */
+  multiProfileLabel?: MultiProfileLabelOption;
 }
 
 export interface SessionListGroupsModel {
@@ -62,56 +68,80 @@ export interface SessionListGroupsModel {
   error?: { retry: () => void };
 }
 
+function isEmptyRemoteProjectMatch(
+  computerId: ComputerId,
+  scope: DataScope | null,
+  matchedWorkspaceIds: readonly string[] | null | undefined
+): boolean {
+  return (
+    isRemoteComputerId(computerId) &&
+    scope?.kind === "project" &&
+    matchedWorkspaceIds != null &&
+    matchedWorkspaceIds.length === 0
+  );
+}
+
+function buildGroupFacetFilters(
+  input: SessionListGroupsInput,
+  computerId: ComputerId
+): SessionListFilters {
+  return {
+    ...sessionListFacetFilters({
+      scope: input.scope,
+      lens: input.lens,
+      shelf: input.shelf,
+      showAutomation: input.showAutomation,
+      filterParams: input.filterParams,
+      search: input.search,
+      worktreeId: input.worktreeId,
+      population: input.population,
+      computerId,
+      matchedWorkspaceIds: input.matchedWorkspaceIds,
+    }),
+    ...(input.pinned ? { pinned: input.pinned } : {}),
+  };
+}
+
 /**
  * Group-by groups for one session list (ADR-004). Membership and counts come
  * from one facets read (`by_workspace`, `by_profile`) — complete, never derived
  * from a loaded page — so an off-page group and its needs-you dot still show.
  * Each group then reads its own catalog page, independently.
  */
-export function useSessionListGroups({
-  groupBy,
-  scope,
-  lens,
-  workspaces,
-  shelf,
-  showAutomation,
-  filterParams,
-  search,
-  worktreeId,
-  enabled,
-  population,
-  pinned,
-  refetchInterval,
-  computerId = LOCAL_COMPUTER_ID,
-  matchedWorkspaceIds,
-}: SessionListGroupsInput): SessionListGroupsModel {
+export function useSessionListGroups(input: SessionListGroupsInput): SessionListGroupsModel {
+  const {
+    groupBy,
+    scope,
+    lens,
+    workspaces,
+    shelf,
+    search,
+    enabled,
+    refetchInterval,
+    computerId = LOCAL_COMPUTER_ID,
+    matchedWorkspaceIds,
+    multiProfileLabel,
+  } = input;
   const remote = isRemoteComputerId(computerId);
   const grouped = shouldReadSessionListGroups(
     { enabled, groupBy, scope, matchedWorkspaceIds },
     remote
   );
-  const facets = useQuery({
-    ...sessionFacetsOptions(
-      {
-        ...sessionListFacetFilters({
-          scope,
-          lens,
-          shelf,
-          showAutomation,
-          filterParams,
-          search,
-          worktreeId,
-          population,
-          computerId,
-          matchedWorkspaceIds,
-        }),
-        ...(pinned ? { pinned } : {}),
-      },
-      computerId
-    ),
-    enabled: grouped,
+  const useMultiProfile = grouped && multiProfileLabel?.enabled === true;
+  const facetFilters = buildGroupFacetFilters(input, computerId);
+  const singleFacets = useQuery({
+    ...sessionFacetsOptions(facetFilters, computerId),
+    enabled: grouped && !useMultiProfile,
     ...(refetchInterval ? { refetchInterval } : {}),
   });
+  const multiFacets = useMultiProfileLabelFacets({
+    baseFilters: facetFilters,
+    computerId,
+    labelView: multiProfileLabel?.labelView,
+    labelSources: multiProfileLabel?.labelSources,
+    enabled: useMultiProfile,
+  });
+  const facets = useMultiProfile ? multiFacets : singleFacets;
   const byProfile = grouped && groupBy === "profile";
   const profiles = useProfiles(byProfile, remote ? computerId : undefined);
   const instances = useAgentInstances(remote ? computerId : undefined);
@@ -260,6 +290,24 @@ export interface SessionListTotals {
   idle: number;
 }
 
+function resolveSessionListTotalsValue(input: {
+  emptyRemoteMatch: boolean;
+  listEnabled: boolean;
+  shelf: SessionListShelf;
+  enabled: boolean;
+  facets: { needs_you: number; working: number; idle: number } | undefined;
+}): SessionListTotals | undefined {
+  if (input.emptyRemoteMatch && input.listEnabled && input.shelf === "active") {
+    return { needsYou: 0, working: 0, idle: 0 };
+  }
+  if (!input.enabled || !input.facets) return undefined;
+  return {
+    needsYou: input.facets.needs_you,
+    working: input.facets.working,
+    idle: input.facets.idle,
+  };
+}
+
 /**
  * The footer's totals over the list's whole scope — exact facet counts, never a
  * loaded page. Grouped lists read the same facets query as their groups.
@@ -275,6 +323,7 @@ export function useSessionListTotals({
   enabled: listEnabled,
   computerId = LOCAL_COMPUTER_ID,
   matchedWorkspaceIds,
+  multiProfileLabel,
 }: {
   scope: DataScope | null;
   lens: ProfileScopeParams;
@@ -289,35 +338,40 @@ export function useSessionListTotals({
   enabled: boolean;
   computerId?: ComputerId;
   matchedWorkspaceIds?: readonly string[] | null;
+  multiProfileLabel?: MultiProfileLabelOption;
 }): SessionListTotals | undefined {
-  const emptyRemoteMatch =
-    isRemoteComputerId(computerId) &&
-    scope?.kind === "project" &&
-    matchedWorkspaceIds != null &&
-    matchedWorkspaceIds.length === 0;
+  const emptyRemoteMatch = isEmptyRemoteProjectMatch(computerId, scope, matchedWorkspaceIds);
   const enabled = listEnabled && scope !== null && shelf === "active" && !emptyRemoteMatch;
-  const facets = useQuery({
-    ...sessionFacetsOptions(
-      sessionListFacetFilters({
-        scope,
-        lens,
-        shelf: "active",
-        showAutomation,
-        filterParams,
-        search,
-        worktreeId,
-        computerId,
-        matchedWorkspaceIds,
-      }),
-      computerId
-    ),
-    enabled: enabled && scope !== null,
+  const useMultiProfile = enabled && multiProfileLabel?.enabled === true;
+  const totalFilters = sessionListFacetFilters({
+    scope,
+    lens,
+    shelf: "active",
+    showAutomation,
+    filterParams,
+    search,
+    worktreeId,
+    computerId,
+    matchedWorkspaceIds,
+  });
+  const singleFacets = useQuery({
+    ...sessionFacetsOptions(totalFilters, computerId),
+    enabled: enabled && !useMultiProfile,
   }).data?.facets;
-  if (emptyRemoteMatch && listEnabled && shelf === "active") {
-    return { needsYou: 0, working: 0, idle: 0 };
-  }
-  if (!enabled || !facets) return undefined;
-  return { needsYou: facets.needs_you, working: facets.working, idle: facets.idle };
+  const multiFacets = useMultiProfileLabelFacets({
+    baseFilters: totalFilters,
+    computerId,
+    labelView: multiProfileLabel?.labelView,
+    labelSources: multiProfileLabel?.labelSources,
+    enabled: useMultiProfile,
+  }).data?.facets;
+  return resolveSessionListTotalsValue({
+    emptyRemoteMatch,
+    listEnabled,
+    shelf,
+    enabled,
+    facets: useMultiProfile ? multiFacets : singleFacets,
+  });
 }
 
 /**

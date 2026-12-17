@@ -1,3 +1,8 @@
+import {
+  computerCanOperateSessions,
+  type ComputerDiagnosisPayload,
+  type ComputerPayload,
+} from "@/systems/computers";
 import type { WorkspacePayload } from "@/systems/workspace";
 import {
   unknownProjectIdentity,
@@ -8,6 +13,7 @@ import { ownerDataScope } from "@/systems/workspace/lib/destination";
 
 import { sessionListShelfFilters, type SessionListShelf } from "./session-list-shelf";
 import { sessionListSubagentsParam } from "./session-list-preferences";
+import { isComputerLinkDeniedError } from "./session-unlabeled-catalog-denial";
 import type { SessionListFilters, SessionPayload } from "../types";
 
 /** Population filters shared across every computer's facets and list pages (`F5`, `R5`, `R6`). */
@@ -77,4 +83,31 @@ export function computerWorkspaceBadgeIdentity(
   const tail = options.workspacePath?.split("/").filter(Boolean).at(-1)?.trim();
   if (tail) return { kind: "project", name: tail };
   return unknownProjectIdentity();
+}
+
+/**
+ * True when a remote computer has lost session authorization (revoked device, connected without
+ * `sessions:operate`, or HTTP 403). Denied sources discard cached rows, labels, and counts (`_uiux.md:80`).
+ */
+export function isRemoteSessionScopeDenied(
+  computer: {
+    status: ComputerPayload["status"];
+    scopes?: readonly string[];
+    diagnosis?: Pick<ComputerDiagnosisPayload, "code"> | null;
+  },
+  facetsError?: unknown
+): boolean {
+  if (computer.diagnosis?.code === "device_revoked") return true;
+  if (
+    computer.status === "connected" &&
+    (computer.scopes?.length ?? 0) > 0 &&
+    !computerCanOperateSessions(computer.scopes, false)
+  ) {
+    return true;
+  }
+  return Boolean(
+    facetsError &&
+    typeof facetsError === "object" &&
+    (Reflect.get(facetsError, "status") === 403 || isComputerLinkDeniedError(facetsError))
+  );
 }

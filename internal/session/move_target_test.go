@@ -293,6 +293,14 @@ func TestSessionMovePreparedActivation(t *testing.T) {
 		second, err := f.s.Activate(t.Context(), moveTestID, token, "replacement")
 		requireMoveOK(t, err)
 		requireMoveEqual(t, first, second)
+		selection, err := f.h.manager.RootLabels(
+			t.Context(),
+			store.LabelOwner{ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID, SessionID: receipt.SessionID},
+		)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, receipt.SessionID, selection.RootID)
+		requireMoveEqual(t, 0, len(selection.LabelIDs))
+		requireMoveEqual(t, "r0", selection.Revision)
 		requireMoveEqual(t, int64(1), f.keyReads.Load())
 		f.h.driver.mu.Lock()
 		defer f.h.driver.mu.Unlock()

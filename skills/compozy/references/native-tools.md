@@ -900,6 +900,25 @@ Provider authentication is a management surface. Write `providers.<id>.auth_logi
 
 Providers with `auth_acp_method` and no native login command (the `agy` built-in uses `oauth-personal`) log in through the exact advertised protocol method instead: login verifies readiness with a promptless session, remote probes never send `authenticate`, and read surfaces report `source: auth_acp_method` with basename and presence only. Never accept a key, token, or secret for these providers; a missing `agy` CLI executable is `install_cli`, not a credential prompt, and a standalone-server login is `needs_login`, never reused by copying credentials.
 
+## Session labels
+
+Discover `compozy__session_label_catalog` for the selected computer and profile. Use its revision
+as `expected_revision` for `compozy__session_label_manage`. Catalog edits require an operator or
+an unrestricted agent with the tool grant. A definition read grants no access to sessions.
+
+Pass `include_labels: true` to `compozy__session_list` and follow the permitted `label_root_id`.
+Call `compozy__session_labels_get` with `workspace` and that `session_id`. Pass both
+`expected_revision` (from `revision`) and `catalog_revision` to `compozy__session_labels_update`
+with `add` or `remove` arrays, or `clear_group` alone. On `session_label_root_required`, check
+the owner. On `session_label_stale`, re-read and reconcile changes. Preserve missing or denied targets.
+
+Use `label_view: "threads"` for complete matching threads. The compact result keeps root
+`label_ids`, revisions, sort keys, page unit and buckets. For a shared order, send each source its
+own `label_catalog_revision`, `label_sort_group` and exact active ID permutation as `label_sort_order`
+with `sort: "label"`. Verify the revision echo, thread unit and requested buckets before combining
+results. Refresh from the first page after a catalog wake or reconnect. An unsupported peer, a denied
+read and a disconnected computer require separate recovery.
+
 ## Profile Tools
 
 `compozy__profile_list` returns the active and archived profile catalog and marks the profile bound to

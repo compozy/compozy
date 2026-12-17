@@ -194,3 +194,11 @@ The other sections of this scenario were not re-walked, so `qa_status` stays `un
 3. Choose **Together**. Confirm both archived sessions remain in scope.
 4. Unarchive the remote session. Confirm it returns to that computer's active list.
 5. Confirm a one-computer scope shows only that computer's archive.
+
+## Session labels
+
+Apply High on a root with a child and grandchild. Archive only the grandchild.
+Search Archived for it with High selected. Verify one matching thread and its complete
+permitted path. The active shelf excludes that grandchild. Archive High and confirm it
+remains visible and removable. Adding it to another root fails until restore.
+After permanent root deletion, verify that no orphan appears under No labels.

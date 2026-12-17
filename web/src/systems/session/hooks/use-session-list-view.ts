@@ -2,51 +2,34 @@ import { useDebouncedInput } from "@/hooks/use-debounced-input";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
 import { useProfileReadScope, type ProfileScopeParams } from "@/systems/profiles";
-import { useActiveWorkspace, workspaceSelectorOrAll, type DataScope } from "@/systems/workspace";
+import { useActiveWorkspace, type DataScope } from "@/systems/workspace";
 
-import type { SessionListPair } from "../lib/session-list-groups";
-import { sessionListPair } from "../lib/session-list-groups";
-import {
-  availableSessionListGroupBys,
-  effectiveSessionListGroupBy,
-  type SessionListGroupBy,
-} from "../lib/session-list-preferences";
+import { sessionListPair, type SessionListPair } from "../lib/session-list-groups";
+import { effectiveSessionListGroupBy } from "../lib/session-list-preferences";
+import { buildSessionListViewModel } from "../lib/session-list-view-builder";
 import {
   awaitingReads,
-  focusedScopeName,
-  hiddenProjectGroupKeys,
-  manualSortNote,
-  newFolderUnavailableReason,
   SESSION_LIST_MANUAL_SORT_NOTE,
-  sessionBadgeResolver,
   sessionListGroupFiltersFor,
   settledSearchCatalog,
 } from "../lib/session-list-view-helpers";
 import { sessionListShelfReadsRows } from "../lib/session-list-shelf";
-import {
-  effectiveSessionListFilters,
-  sessionListFacetParams,
-  sessionListFiltering,
-  type SessionListFilterState,
-} from "../lib/session-list-filter";
+import { effectiveSessionListFilters, sessionListFacetParams } from "../lib/session-list-filter";
 import type { SessionListFilters } from "../types";
 import type { SessionListViewModel, UseSessionListViewOptions } from "./session-list-view-types";
 
 import { useSessionListContainerCatalog } from "./use-session-list-group-catalog";
-import { useSessionFolders, type SessionListLayout } from "./use-session-folders";
+import { useSessionFolders } from "./use-session-folders";
 import {
   useSessionListGroups,
   useSessionListArchivedCount,
   useSessionListLaterCount,
   useSessionListTotals,
-  type SessionListTotals,
 } from "./use-session-list-groups";
 import { useSessionGroupFolds } from "./use-session-group-folds";
-import {
-  useSessionListPinnedRead,
-  type SessionListPinnedRead,
-} from "./use-session-list-pinned-read";
+import { useSessionListPinnedRead } from "./use-session-list-pinned-read";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
+import { useSessionListLabelRead } from "./use-session-list-label-read";
 import { useSessionWindowOrder } from "./use-session-window-order";
 import { useProjectFolderGroups } from "./use-workspace-layout";
 
@@ -54,188 +37,6 @@ export { SESSION_LIST_MANUAL_SORT_NOTE };
 export type { SessionListTotals } from "./use-session-list-groups";
 export type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 export type { SessionListViewModel, UseSessionListViewOptions } from "./session-list-view-types";
-
-function resolveViewLayoutFields(input: {
-  flatLayout: boolean;
-  readOnly: boolean;
-  foldersLayout: SessionListLayout | undefined;
-  foldersError: { retry: () => void } | undefined;
-  arrangedError: { retry: () => void } | undefined;
-}): Pick<SessionListViewModel, "layout" | "layoutError"> {
-  if (input.flatLayout) {
-    return {
-      layout: input.readOnly ? undefined : input.foldersLayout,
-      layoutError: input.foldersError,
-    };
-  }
-  return { layout: undefined, layoutError: input.arrangedError };
-}
-
-function buildSessionListViewModel(input: {
-  options: UseSessionListViewOptions;
-  preferences: ReturnType<typeof useSessionWindowOrder>;
-  profile: ReturnType<typeof useProfileReadScope>;
-  sidebar: ReturnType<typeof useSessionSidebarState>;
-  computerId: ComputerId;
-  remote: boolean;
-  readOnly: boolean;
-  workspaces: ReadonlyArray<{ id: string; name: string }>;
-  scope: DataScope | null;
-  aggregate: boolean;
-  breadth: { allProjects: boolean; allProfiles: boolean };
-  groupBy: SessionListGroupBy;
-  flat: boolean;
-  pair: SessionListPair | null;
-  search: string;
-  remoteSearch: string;
-  setSearch: ((search: string) => void) | undefined;
-  groupFilters: SessionListFilters;
-  listFilters: SessionListFilterState;
-  grouping: ReturnType<typeof useSessionListGroups>;
-  pinned: SessionListPinnedRead | undefined;
-  arranged: ReturnType<typeof useProjectFolderGroups>;
-  folders: ReturnType<typeof useSessionFolders>;
-  awaiting: ReturnType<typeof awaitingReads<NonNullable<SessionListViewModel["catalog"]>>>;
-  partitions: ReturnType<typeof useSessionListContainerCatalog>["partitions"];
-  totals: SessionListTotals | undefined;
-  laterCount: number | undefined;
-  archivedCount: number | undefined;
-  groupFolds: ReturnType<typeof useSessionGroupFolds>;
-}): SessionListViewModel {
-  const {
-    options,
-    preferences,
-    profile,
-    sidebar,
-    computerId,
-    remote,
-    readOnly,
-    workspaces,
-    scope,
-    aggregate,
-    breadth,
-    groupBy,
-    flat,
-    pair,
-    search,
-    remoteSearch,
-    setSearch,
-    groupFilters,
-    listFilters,
-    grouping,
-    pinned,
-    arranged,
-    folders,
-    awaiting,
-    partitions,
-    totals,
-    laterCount,
-    archivedCount,
-    groupFolds,
-  } = input;
-  const searching = remoteSearch.trim() !== "";
-  const hiddenGroupKeys = new Set(
-    hiddenProjectGroupKeys(arranged.projectFolders?.tree, sidebar.folderFolds)
-  );
-  const manualBlocked = flat && pair === null;
-  const flatLayout = flat && pair !== null;
-  const selectionKey = JSON.stringify([
-    preferences.computerScope,
-    preferences.computers,
-    scope,
-    profile.key,
-    groupBy,
-  ]);
-
-  return {
-    ...(remote ? { computerId } : {}),
-    ...(readOnly ? { readOnly: true } : {}),
-    workspaces,
-    matchedWorkspaceIds: options.matchedWorkspaceIds,
-    computers: preferences.computers,
-    setComputers: preferences.setComputers,
-    computerScope: preferences.computerScope,
-    setComputerScope: preferences.setComputerScope,
-    ...resolveViewLayoutFields({
-      flatLayout,
-      readOnly,
-      foldersLayout: folders.layout,
-      foldersError: folders.loadError,
-      arrangedError: arranged.loadError,
-    }),
-    pair,
-    projectFolders: readOnly ? undefined : arranged.projectFolders,
-    worktreeId: options.worktreeId,
-    catalog: awaiting.catalog,
-    partitions: partitions?.pages,
-    folderOf: partitions?.folderOf,
-    search,
-    setSearch,
-    sort: preferences.sort,
-    storedGroupBy: preferences.groupBy,
-    groupBy,
-    groupByOptions: availableSessionListGroupBys(breadth),
-    sortNote: manualSortNote(preferences.sort, manualBlocked, options.multiComputer),
-    newFolderUnavailable: newFolderUnavailableReason(
-      flat,
-      pair !== null,
-      breadth,
-      groupBy,
-      options.multiComputer
-    ),
-    shelf: sidebar.shelf,
-    laterCount,
-    archivedCount,
-    setSort: preferences.setSort,
-    setGroupBy: preferences.setGroupBy,
-    showEmptyProjects: sidebar.showEmptyProjects,
-    setShowEmptyProjects: sidebar.setShowEmptyProjects,
-    listFilters,
-    // Project stays stored where it does not apply, so All projects finds it again.
-    setListFilters: next =>
-      sidebar.setFilters(
-        breadth.allProjects && !remote ? next : { ...next, project: sidebar.filters.project }
-      ),
-    filtering: sessionListFiltering(listFilters),
-    setShelf: sidebar.setShelf,
-    groups: arranged.groups,
-    groupsLoading: awaiting.groupsLoading,
-    groupsError: grouping.error,
-    collapsedGroupKeys: {
-      has: key => !searching && (groupFolds.isCollapsed(key) || hiddenGroupKeys.has(key)),
-    },
-    toggleGroup: key => {
-      if (!searching) groupFolds.toggle(key);
-    },
-    foldAll: sidebar.foldAll,
-    setFoldAll: sidebar.setFoldAll,
-    openThreadIds: sidebar.openThreadIds,
-    groupFilters,
-    aggregate,
-    scopeLabel: remote ? null : profile.scopeLabel,
-    focusedWorkspaceId: scope ? workspaceSelectorOrAll(scope) : null,
-    allProjects: breadth.allProjects,
-    focusedScopeName: focusedScopeName(scope, workspaces),
-    ownerOf: profile.ownerOf,
-    badgeOf: breadth.allProjects ? sessionBadgeResolver(workspaces, remote) : undefined,
-    selectionKey,
-    totals,
-    pinned,
-  };
-}
-
-function listSearch(
-  controlled: string | undefined,
-  draft: string,
-  committed: string,
-  setDraft: (value: string) => void
-) {
-  return {
-    search: controlled ?? draft,
-    remoteSearch: controlled ?? committed,
-    setSearch: controlled === undefined ? setDraft : undefined,
-  };
-}
 
 function listReadAxes(
   options: UseSessionListViewOptions,
@@ -275,27 +76,6 @@ function listReadAxes(
   };
 }
 
-/**
- * The list's Filter where it reads. Project is a facet only where the list spans projects; a
- * remote computer names its projects with its own ids, so the local ids never narrow it.
- */
-function listFilterReads(
-  sidebar: Pick<ReturnType<typeof useSessionSidebarState>, "filters" | "shelf">,
-  breadth: { allProjects: boolean; remote: boolean },
-  remoteSearch: string,
-  worktreeId: string | undefined
-) {
-  const listFilters = effectiveSessionListFilters(sidebar.filters, {
-    allProjects: breadth.allProjects && !breadth.remote,
-  });
-  return {
-    listFilters,
-    showAutomation: listFilters.automation,
-    filterParams: sessionListFacetParams(listFilters),
-    groupFilters: sessionListGroupFiltersFor(remoteSearch, worktreeId, sidebar.shelf, listFilters),
-  };
-}
-
 /** The session folders of the one pair a flat, writable list reads. */
 function sessionFoldersInput(
   axes: {
@@ -317,6 +97,50 @@ function sessionFoldersInput(
   };
 }
 
+function resolveSessionListReadParams(input: {
+  axes: ReturnType<typeof listReadAxes>;
+  options: UseSessionListViewOptions;
+  labels: ReturnType<typeof useSessionListLabelRead>;
+  shelf: ReturnType<typeof useSessionSidebarState>["shelf"];
+  filterParams: SessionListFilters;
+  groupFilters: SessionListFilters;
+}) {
+  const { axes, options, labels, shelf, filterParams, groupFilters } = input;
+  const effectiveFilterParams = labels.mergeMainFilters(filterParams);
+  const effectiveGroupFilters = labels.mergeMainFilters(groupFilters);
+  const effectivePinnedFilters = labels.mergePinnedFilters(groupFilters);
+  const effectiveLens: ProfileScopeParams =
+    labels.hasLabelConstraint && labels.resolvedProfile
+      ? { profile: labels.resolvedProfile }
+      : axes.lens;
+  const multiProfileLabel = {
+    enabled: labels.isMultiProfileLabelRead,
+    labelView: labels.labelState.view,
+    labelSources: labels.labelSources,
+  };
+  const labelReadEnabled = !labels.mainCompiled.blockedByCatalog && !labels.mainCompiled.impossible;
+  const listed = sessionListShelfReadsRows(axes.enabled && labelReadEnabled, shelf);
+  const pinnedEnabled =
+    axes.enabled &&
+    options.includePinned !== false &&
+    !labels.pinnedCompiled.blockedByCatalog &&
+    !labels.pinnedCompiled.impossible;
+  const hasLabelGrouping = labels.labelState.view.groupBy !== null;
+  return {
+    effectiveFilterParams,
+    effectiveGroupFilters,
+    effectivePinnedFilters,
+    effectiveLens,
+    multiProfileLabel,
+    labelReadEnabled,
+    listed,
+    pinnedEnabled,
+    hasLabelGrouping,
+    remoteComputerId: axes.remote ? axes.computerId : undefined,
+    pending: options.pending === true,
+  };
+}
+
 /**
  * View model behind every session list: the topbar breadth and profile lens,
  * the window's order and grouping (shared with its Kanban), and either one flat catalog or
@@ -332,12 +156,10 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     committedValue: localRemoteSearch,
     setDraftValue: setLocalSearch,
   } = useDebouncedInput({ externalValue: "", onCommit: () => undefined });
-  const { search, remoteSearch, setSearch } = listSearch(
-    options.search,
-    localSearch,
-    localRemoteSearch,
-    setLocalSearch
-  );
+  const search = options.search ?? localSearch;
+  const remoteSearch = options.search ?? localRemoteSearch;
+  const setSearch = options.search === undefined ? setLocalSearch : undefined;
+  const axes = listReadAxes(options, localWorkspaces, dataScope, profile, preferences);
   const {
     computerId,
     remote,
@@ -351,44 +173,64 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     groupBy,
     flat,
     pair,
-  } = listReadAxes(options, localWorkspaces, dataScope, profile, preferences);
-
+  } = axes;
   const shelf = sidebar.shelf;
-  const { listFilters, showAutomation, filterParams, groupFilters } = listFilterReads(
-    sidebar,
-    { allProjects: breadth.allProjects, remote },
+  const listFilters = effectiveSessionListFilters(sidebar.filters, {
+    allProjects: breadth.allProjects && !remote,
+  });
+  const showAutomation = listFilters.automation;
+  const filterParams = sessionListFacetParams(listFilters);
+  const groupFilters = sessionListGroupFiltersFor(
     remoteSearch,
-    options.worktreeId
+    options.worktreeId,
+    shelf,
+    listFilters
   );
-  const listed = sessionListShelfReadsRows(enabled, shelf);
-  const remoteComputerId = remote ? computerId : undefined;
+  const labels = useSessionListLabelRead({
+    computerScope: preferences.computerScope,
+    profileKey: profile.key,
+    computerId,
+    lens,
+    aggregate,
+    enabled,
+    labelSourcesOverride: options.labelSourcesOverride,
+  });
+  const read = resolveSessionListReadParams({
+    axes,
+    options,
+    labels,
+    shelf,
+    filterParams,
+    groupFilters,
+  });
   const grouping = useSessionListGroups({
     groupBy,
     scope,
-    lens,
+    lens: read.effectiveLens,
     workspaces,
     shelf,
     showAutomation,
-    filterParams,
+    filterParams: read.effectiveFilterParams,
     search: remoteSearch,
     worktreeId: options.worktreeId,
-    pinned: groupFilters.pinned,
-    enabled: listed,
+    pinned: read.effectiveGroupFilters.pinned,
+    enabled: read.listed,
     computerId,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
+    multiProfileLabel: read.multiProfileLabel,
   });
-  const pending = options.pending === true;
   const pinned = useSessionListPinnedRead({
     scope,
     pair,
-    groupFilters,
-    enabled: enabled && options.includePinned !== false,
+    groupFilters: read.effectivePinnedFilters,
+    enabled: read.pinnedEnabled,
     shelf,
-    pending,
+    pending: read.pending,
     computerId,
-    lens,
+    lens: read.effectiveLens,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
     allowReorder: !options.multiComputer && !readOnly,
+    multiProfileLabel: read.multiProfileLabel,
   });
   const arranged = useProjectFolderGroups({
     groups: grouping.groups,
@@ -407,26 +249,33 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     {
       scope,
       pair,
-      lens,
-      computerId: remoteComputerId,
+      lens: read.effectiveLens,
+      computerId: read.remoteComputerId,
       matchedWorkspaceIds: options.matchedWorkspaceIds,
     },
-    { groupFilters, sort: preferences.sort, shelf },
+    {
+      groupFilters: read.effectiveGroupFilters,
+      sort: preferences.sort,
+      shelf,
+      labelView: labels.labelState.view,
+      labelSources: labels.labelSources,
+    },
     folders,
-    listed && flat,
+    read.listed && (flat || read.hasLabelGrouping),
     search
   );
   const totals = useSessionListTotals({
     scope,
-    lens,
+    lens: read.effectiveLens,
     search: remoteSearch,
     worktreeId: options.worktreeId,
     shelf,
     showAutomation,
-    filterParams,
-    enabled,
+    filterParams: read.effectiveFilterParams,
+    enabled: enabled && read.labelReadEnabled,
     computerId,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
+    multiProfileLabel: read.multiProfileLabel,
   });
   const laterCount = useSessionListLaterCount({
     scope,
@@ -444,11 +293,13 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     matchedWorkspaceIds: options.matchedWorkspaceIds,
   });
   const awaiting = awaitingReads<NonNullable<SessionListViewModel["catalog"]>>(
-    flat ? settledSearchCatalog(catalog, search === remoteSearch) : undefined,
+    flat || read.hasLabelGrouping
+      ? settledSearchCatalog(catalog, search === remoteSearch)
+      : undefined,
     grouping.loading,
-    pending
+    read.pending
   );
-  const groupFolds = useSessionGroupFolds(scope, groupBy, remoteComputerId);
+  const groupFolds = useSessionGroupFolds(scope, groupBy, read.remoteComputerId);
 
   return buildSessionListViewModel({
     options,
@@ -468,7 +319,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     search,
     remoteSearch,
     setSearch,
-    groupFilters,
+    groupFilters: read.effectiveGroupFilters,
     listFilters,
     grouping,
     pinned,
@@ -480,5 +331,6 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     laterCount,
     archivedCount,
     groupFolds,
+    labels,
   });
 }

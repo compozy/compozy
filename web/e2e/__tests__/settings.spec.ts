@@ -60,6 +60,7 @@ test("operator can navigate the settings shell and complete a restart-aware gene
       "Appearance",
       "Layouts",
       "Profiles",
+      "Labels",
       "Providers",
       "Provider usage",
       "Account",
@@ -857,4 +858,248 @@ test("S10: Settings Hooks displays retired task and safety veto hooks disabled a
   ).toContainText("Safety hook no longer vetoes claims. Use loop.execution.pre_claim.");
 
   await expect(appPage.getByTestId("settings-page-hooks-error-message")).toHaveCount(0);
+});
+
+test("E2E-002: Settings → Labels opens from navigation, creates groups, reorders via keyboard, resolves Single conflict via affected root + Manage labels, archives/restores, and deletes group keeping labels", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const sessionUI = sessionLifecycleSelectors(appPage);
+  await ensureProjectWorkspace(appPage, runtime);
+  await completeOnboardingIfPrompted(sessionUI);
+  const workspace =
+    runtime.seeded.workspace ??
+    (runtime.paths?.workspaceDir
+      ? await runtime.resolveWorkspace(runtime.paths.workspaceDir)
+      : null);
+  if (!workspace) throw new Error("Settings labels E2E requires a seeded workspace");
+
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  // Open Settings → Labels from Settings navigation (beside Profiles).
+  await appPage.goto(runtime.url("/settings/general"), { waitUntil: "domcontentloaded" });
+  const settingsWin = appWindow(appPage, "settings");
+  await expect(settingsWin).toBeVisible({ timeout: 20_000 });
+  const settingsUI = settingsOperatorSelectors(settingsWin);
+  await expect(settingsUI.shell.sectionNav).toBeVisible({ timeout: 20_000 });
+  await settingsUI.shell.sectionLink("labels").click();
+  await expect.poll(() => new URL(appPage.url()).pathname).toBe("/settings/labels");
+  await expect(settingsUI.shell.sectionLink("labels")).toHaveAttribute("aria-current", "page");
+  await expect(settingsWin.getByTestId("session-label-settings-owner")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(settingsWin.getByText("No labels yet")).toBeVisible();
+
+  // Create Priority (Single) group.
+  await settingsWin.getByRole("button", { name: "New group" }).click();
+  await appPage.getByPlaceholder("Group name").fill("Priority");
+  await appPage.getByRole("button", { name: "Create group" }).click();
+  await expect(settingsWin.getByText("Priority")).toBeVisible();
+
+  // Create Area (Multiple) group.
+  await settingsWin.getByRole("button", { name: "New group" }).click();
+  await appPage.getByPlaceholder("Group name").fill("Area");
+  await appPage.getByRole("radio", { name: /Multiple/i }).click();
+  await appPage.getByRole("button", { name: "Create group" }).click();
+  await expect(settingsWin.getByText("Area")).toBeVisible();
+
+  // Seed Urgent, High, Normal in Priority and Web, API in Area + standalone Release via live API.
+  const cat0 = await runtime.requestJSON<{
+    revision: string;
+    groups: Array<{ id: string; name: string }>;
+  }>("/api/session-labels?profile=default");
+  const prioId = cat0.groups.find(g => g.name === "Priority")!.id;
+  const areaId = cat0.groups.find(g => g.name === "Area")!.id;
+  let rev = cat0.revision;
+  const createdIds: Record<string, string> = {};
+  for (const [name, color, group_id] of [
+    ["Urgent", "#EF4444", prioId],
+    ["High", "#F97316", prioId],
+    ["Normal", "#3B82F6", prioId],
+    ["Web", "#10B981", areaId],
+    ["API", "#8B5CF6", areaId],
+    ["Release", "#EC4899", null],
+  ] as const) {
+    const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_label",
+          expected_revision: rev,
+          name,
+          color,
+          group_id,
+        }),
+      }
+    );
+    rev = res.revision;
+    createdIds[name] = res.label.id;
+  }
+
+  await appPage.reload({ waitUntil: "domcontentloaded" });
+  await expect(settingsWin.getByText("Urgent")).toBeVisible();
+  await expect(settingsWin.getByText("Release")).toBeVisible();
+
+  // Capture desktop dark + light + mobile Settings → Labels for visual parity.
+  await browserArtifacts.captureScreenshot("session-labels-settings-desktop-dark", appPage);
+  await appPage.evaluate(() => {
+    document.documentElement.classList.remove("dark");
+    document.documentElement.dataset.theme = "light";
+  });
+  await browserArtifacts.captureScreenshot("session-labels-settings-desktop-light", appPage);
+  await appPage.evaluate(() => {
+    document.documentElement.classList.add("dark");
+    document.documentElement.dataset.theme = "dark";
+  });
+  await appPage.setViewportSize({ width: 390, height: 844 });
+  await browserArtifacts.captureScreenshot("session-labels-settings-mobile-dark", appPage);
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+
+  // REAL keyboard reorder: focus Actions for Urgent -> Enter -> ArrowDown to Move down -> Enter.
+  const urgentActions = settingsWin.getByRole("button", { name: "Actions for Urgent" });
+  await urgentActions.focus();
+  await expect(urgentActions).toBeFocused();
+  await appPage.keyboard.press("Enter");
+  const moveDownItem = appPage.getByRole("menuitem", { name: "Move down" });
+  await expect(moveDownItem).toBeVisible();
+  for (let step = 0; step < 6; step += 1) {
+    const active = await moveDownItem.evaluate(
+      el => el === document.activeElement || el.getAttribute("data-highlighted") !== null
+    );
+    if (active) break;
+    await appPage.keyboard.press("ArrowDown");
+  }
+  await appPage.keyboard.press("Enter");
+  await expect
+    .poll(async () => {
+      const cat = await runtime.requestJSON<{
+        labels: Array<{ name: string; group_id: string | null; position: number }>;
+      }>("/api/session-labels?profile=default");
+      return cat.labels
+        .filter(l => l.group_id === prioId)
+        .sort((a, b) => a.position - b.position)
+        .map(l => l.name);
+    })
+    .toEqual(["High", "Urgent", "Normal"]);
+  // Verify DOM order inside Priority matches [High, Urgent, Normal].
+  const prioSection = settingsWin.getByTestId(`session-label-settings-section-${prioId}`);
+  await expect
+    .poll(async () =>
+      prioSection
+        .locator('[data-testid^="session-label-settings-row-"]')
+        .evaluateAll(rows =>
+          rows.map(row =>
+            row.getAttribute("data-testid")?.replace("session-label-settings-row-", "")
+          )
+        )
+    )
+    .toEqual([createdIds.High, createdIds.Urgent, createdIds.Normal]);
+
+  // Archive Normal, switch to Archived tab, Restore it.
+  await settingsWin.getByRole("button", { name: "Actions for Normal" }).click();
+  await appPage.getByRole("menuitem", { name: "Archive label" }).click();
+  await expect(settingsWin.getByRole("button", { name: "Actions for Normal" })).toHaveCount(0);
+  await settingsWin.getByRole("button", { name: "Archived", exact: true }).click();
+  await expect(settingsWin.getByText("Normal")).toBeVisible();
+  await settingsWin.getByRole("button", { name: "Restore", exact: true }).click();
+  await settingsWin.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(settingsWin.getByText("Normal")).toBeVisible();
+
+  // Convert Area from Multiple -> Single while a root holds both Web and API -> expect conflict.
+  const agentsRes = await runtime.requestJSON<{ agents: Array<{ name: string }> }>(
+    `/api/agents?workspace=${encodeURIComponent(workspace.id)}&profile=default`
+  );
+  const conflictAgent = agentsRes.agents[0]?.name ?? "general";
+  const conflictSession = await runtime.requestJSON<{ session: { id: string } }>(
+    "/api/sessions?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: conflictAgent,
+        workspace: workspace.id,
+        name: "Area conflict session",
+      }),
+    }
+  );
+  const conflictId = conflictSession.session.id;
+  const conflictBefore = await runtime.requestJSON<{ revision: string; catalog_revision: string }>(
+    `/api/workspaces/${workspace.id}/sessions/${conflictId}/labels?profile=default`
+  );
+  await runtime.requestJSON(
+    `/api/workspaces/${workspace.id}/sessions/${conflictId}/labels?profile=default`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        expected_revision: conflictBefore.revision,
+        catalog_revision: conflictBefore.catalog_revision,
+        add: [createdIds.Web, createdIds.API],
+      }),
+    }
+  );
+  await settingsWin.getByRole("button", { name: "Actions for Area" }).click();
+  await appPage.getByRole("menuitem", { name: "Edit group" }).click();
+  await appPage.getByRole("radio", { name: /Single/i }).click();
+  await appPage.getByRole("button", { name: "Save changes" }).click();
+  const conflictBanner = appPage.getByTestId("session-label-settings-conflict");
+  await expect(conflictBanner).toContainText(/1 session has more than/i);
+
+  // Follow the affected root link from the conflict alert into the real session window.
+  const affectedRootLink = conflictBanner.getByRole("button", { name: conflictId });
+  await expect(affectedRootLink).toBeVisible();
+  await affectedRootLink.click();
+
+  const conflictWin = appPage.locator(
+    `[data-slot="os-window-surface"][data-app="session"][data-instance-key="${conflictId}"]`
+  );
+  await expect(conflictWin).toBeVisible({ timeout: 20_000 });
+  const conflictSidebar = conflictWin.getByTestId("session-sidebar");
+  const conflictMarks = conflictSidebar.locator(`#session-label-marks-${conflictId}`);
+  await expect(conflictMarks).toBeVisible({ timeout: 20_000 });
+
+  // Resolve the conflict through the real root label picker by unchecking API.
+  await conflictMarks.click();
+  const picker = appPage.getByTestId("session-label-picker");
+  await expect(picker).toBeVisible();
+  const apiRow = picker.locator("label").filter({ hasText: /^API$/ });
+  await apiRow.click();
+  await expect
+    .poll(async () => {
+      const updated = await runtime.requestJSON<{ label_ids: string[] }>(
+        `/api/workspaces/${workspace.id}/sessions/${conflictId}/labels?profile=default`
+      );
+      return updated.label_ids;
+    })
+    .toEqual([createdIds.Web]);
+
+  // Follow Manage labels from the picker back to Settings → Labels on the same owner.
+  await picker.getByRole("button", { name: "Manage labels" }).click();
+  await expect(settingsWin).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => new URL(appPage.url()).pathname).toBe("/settings/labels");
+  await expect(settingsWin.getByLabel("Computer")).toHaveValue("local");
+  await expect(settingsWin.getByLabel("Profile")).toHaveValue("default");
+
+  // Retry converting Area from Multiple -> Single now that conflict is resolved.
+  await settingsWin.getByRole("button", { name: "Actions for Area" }).click();
+  await appPage.getByRole("menuitem", { name: "Edit group" }).click();
+  await appPage.getByRole("radio", { name: /Single/i }).click();
+  await appPage.getByRole("button", { name: "Save changes" }).click();
+  await expect(appPage.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  const areaSection = settingsWin.getByTestId(`session-label-settings-section-${areaId}`);
+  await expect(areaSection).toContainText("Single");
+
+  // Delete Area group -> confirm dialog explains labels become Ungrouped -> Web & API survive
+  // and existing root assignment keeps Web.
+  await settingsWin.getByRole("button", { name: "Actions for Area" }).click();
+  await appPage.getByRole("menuitem", { name: "Delete group" }).click();
+  await expect(appPage.getByText(/2 labels move to Ungrouped/i)).toBeVisible();
+  await appPage.getByRole("button", { name: "Delete group" }).click();
+  await expect(appPage.getByRole("button", { name: "Delete group" })).toHaveCount(0);
+  const ungrouped = settingsWin.getByTestId("session-label-settings-section-ungrouped");
+  await expect(ungrouped.getByText("Web", { exact: true })).toBeVisible();
+  await expect(ungrouped.getByText("API", { exact: true })).toBeVisible();
+  const rootAfterDelete = await runtime.requestJSON<{ label_ids: string[] }>(
+    `/api/workspaces/${workspace.id}/sessions/${conflictId}/labels?profile=default`
+  );
+  expect(rootAfterDelete.label_ids).toEqual([createdIds.Web]);
 });

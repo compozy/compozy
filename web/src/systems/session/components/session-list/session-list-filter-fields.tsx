@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Repeat2,
   Sparkles,
+  Tag,
   UserRound,
   Zap,
 } from "@compozy/ui/icons";
@@ -18,7 +19,10 @@ import {
 import { Icon, type FilterFieldConfig } from "@compozy/ui";
 
 import type { SessionListAgentOption } from "../../hooks/use-session-list-filter-sources";
+import type { SharedLabelFacet } from "../../lib/session-labels-model";
+import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import { SESSION_LIST_FILTER_OPERATORS, type SessionListKind } from "../../lib/session-list-filter";
+import { SessionLabelFilterPanel } from "../session-labels/session-label-filter";
 import {
   SessionListAgentOptionMark,
   SessionListFilterChipValues,
@@ -42,18 +46,52 @@ const chipValues: FilterFieldConfig<string>["customValueRenderer"] = (values, op
   <SessionListFilterChipValues options={options} values={values} />
 );
 
+export interface SessionLabelFilterSource {
+  view: SessionLabelViewState;
+  facets: readonly SharedLabelFacet[];
+  multiSource?: boolean;
+  allUnsupported?: boolean;
+  onChange: (next: SessionLabelViewState) => void;
+  onClear: () => void;
+}
+
 export interface SessionListFilterFieldSources {
   agents: readonly SessionListAgentOption[];
   /** The projects a list that spans them offers; `null` leaves Project out. */
   projects: readonly { id: string; name: string }[] | null;
+  /** Session labels filter panel source (`_uiux.md` §D). */
+  labels?: SessionLabelFilterSource | null;
 }
 
 /** The facets, in menu order; Project shows only where the list spans projects. */
 export function sessionListFilterFields({
   agents,
   projects,
+  labels,
 }: SessionListFilterFieldSources): FilterFieldConfig<string>[] {
   return [
+    ...(labels && !labels.allUnsupported
+      ? [
+          {
+            key: "labels",
+            label: "Labels",
+            icon: <Icon as={Tag} size="sm" />,
+            type: "multiselect" as const,
+            operators: OPERATORS,
+            defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
+            menuPopupClassName: "w-[min(320px,94vw)] overflow-hidden p-0",
+            options: [],
+            optionsRenderer: () => (
+              <SessionLabelFilterPanel
+                view={labels.view}
+                facets={labels.facets}
+                multiSource={labels.multiSource}
+                onChange={labels.onChange}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       key: "type",
       label: "Type",

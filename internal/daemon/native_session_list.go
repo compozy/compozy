@@ -6,16 +6,16 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/compozy/compozy/internal/workspaceaccess"
-
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type sessionListInput struct {
+	store.LabelQuery
 	BoardColumn      []string                `json:"board_column,omitempty"`
 	Children         string                  `json:"children,omitempty"`
 	Workspace        string                  `json:"workspace,omitempty"`
@@ -78,6 +78,7 @@ func (n *daemonNativeTools) sessionList(
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
 	query := session.ListQuery{
+		Labels: &input.LabelQuery,
 		Facets: &store.SessionListFacets{
 			Kinds: input.Kinds, KindMatch: input.KindMatch,
 			Agents: input.Agents, AgentsMatch: input.AgentsMatch,
@@ -111,6 +112,12 @@ func (n *daemonNativeTools) sessionList(
 	}
 	page, err := pager.ListPage(ctx, query)
 	if err != nil {
+		if failure, ok := errors.AsType[*store.LabelError](err); ok {
+			if failure.Code == "session_labels_unavailable" {
+				return toolspkg.ToolResult{}, nativeUnavailableError(req.ToolID, failure.Error())
+			}
+			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, failure)
+		}
 		if errors.Is(err, session.ErrListQueryInvalid) || errors.Is(err, session.ErrListCursorInvalid) {
 			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 		}
@@ -140,28 +147,39 @@ func (n *daemonNativeTools) sessionListPayload(
 	includeHealth bool,
 	page session.ListPage,
 ) (toolspkg.ToolResult, error) {
-	payload, err := n.sessionListRows(ctx, req, includeHealth, page.Sessions, page.Placements)
+	project := func(infos []*session.Info) ([]contract.SessionPayload, error) {
+		result := make([]contract.SessionPayload, 0, len(infos))
+		for chunk := range slices.Chunk(infos, session.MaxListLimit) {
+			rows, err := n.sessionListRows(ctx, req, includeHealth, chunk, page.Placements)
+			if err != nil {
+				return nil, err
+			}
+
+			result = append(result, rows...)
+		}
+		return result, nil
+	}
+	payload, err := project(page.Sessions)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	var ancestors []contract.SessionPayload
-	for chunk := range slices.Chunk(page.Ancestors, session.MaxListLimit) {
-		rows, err := n.sessionListRows(ctx, req, includeHealth, chunk, page.Placements)
-		if err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		ancestors = append(ancestors, rows...)
+	ancestors, err := project(page.Ancestors)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
 	}
+	core.ApplySessionLabels(payload, page.Labels)
+	core.ApplySessionLabels(ancestors, page.Labels)
 	response := contract.SessionCatalogResponse{
+		LabelBuckets: page.Labels.Buckets, LabelCatalogRevision: page.Labels.Revision,
 		Sessions:  payload,
 		Ancestors: ancestors,
 		Page: contract.SessionCatalogPagePayload{
-			NextCursor: page.NextCursor,
-			HasMore:    page.HasMore,
-			Total:      &page.Total,
-			Working:    page.Working,
-			NeedsYou:   page.NeedsYou,
-			Limit:      page.Limit,
+			Unit: page.Labels.Unit, NextCursor: page.NextCursor,
+			HasMore:  page.HasMore,
+			Total:    &page.Total,
+			Working:  page.Working,
+			NeedsYou: page.NeedsYou,
+			Limit:    page.Limit,
 		},
 	}
 	return sessionListViews.result(req.View, response)

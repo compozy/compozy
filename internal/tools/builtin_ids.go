@@ -60,6 +60,10 @@ const (
 	ToolIDSessionComputerMoveConfirm         ToolID = "compozy__session_computer_move_confirm"
 	ToolIDSessionComputerMoveCancel          ToolID = "compozy__session_computer_move_cancel"
 
+	ToolIDSessionLabelCatalog ToolID = "compozy__session_label_catalog"
+	ToolIDSessionLabelManage  ToolID = "compozy__session_label_manage"
+	ToolIDSessionLabelsGet    ToolID = "compozy__session_labels_get"
+	ToolIDSessionLabelsUpdate ToolID = "compozy__session_labels_update"
 	// ToolIDSessionFolderList lists one workspace's session folders.
 	ToolIDSessionFolderList ToolID = "compozy__session_folder_list"
 	// ToolIDSessionFolderCreate creates one session folder.

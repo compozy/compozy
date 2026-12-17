@@ -1,5 +1,7 @@
 package store
 
+import "slices"
+
 type SessionFacetMatch string
 
 const (
@@ -24,4 +26,9 @@ type SessionListFacets struct {
 	WorkspaceMatch SessionFacetMatch `json:"workspace_match,omitempty"`
 	// WorkspaceScopeIDs bounds the population before negating a project selection.
 	WorkspaceScopeIDs []string `json:"workspace_scope_ids,omitempty"`
+}
+
+func (facets *SessionListFacets) MatchesKind(kind string) bool {
+	return facets == nil || len(facets.Kinds) == 0 ||
+		slices.Contains(facets.Kinds, kind) != (facets.KindMatch == SessionFacetIsNot)
 }

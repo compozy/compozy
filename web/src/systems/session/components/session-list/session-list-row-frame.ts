@@ -19,12 +19,13 @@ export const SESSION_BRANCH_FRAME = "pl-5.5";
 export const SESSION_BRANCH_NODE_FRAME = "[--branch-arm:1.125rem]";
 
 export const SESSION_ROW_LOCATION_FRAME =
-  "me-auto flex min-w-3.5 shrink-[1000] items-center gap-1.5 overflow-hidden";
+  "me-auto flex min-w-4 shrink-[1000] items-center gap-1.5 overflow-hidden @max-[224px]/row:gap-1";
 
 export const SESSION_ROW_LATER_FRAME = "col-span-2 col-start-2";
 
+/** Inline pills extend above and below the model's line box. Only clip horizontal overflow. */
 export const SESSION_ROW_WHO_FRAME =
-  "@container/identity flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden @[313px]/row:gap-2";
+  "@container/identity flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip @max-[224px]/row:gap-1";
 
 /** A subagent row on its parent's rail: status mark, title and trail, the same grid as a session row's first line. */
 export const SUBAGENT_ROW_FRAME =

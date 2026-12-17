@@ -56,3 +56,6 @@ on, while new windows start on because the shell entry never seeds this filter. 
 `compozy:session:sidebar:v1` with `byScope.shell.hideChildren: false` and a window whose entry has
 `hideChildren: false`; reload; that window stays off and a new session window shows it on. Owning
 coverage: `use-session-sidebar-state.test.ts` (UT-067 and the upgrade case) and E2E-007.
+
+
+QA impact 2026-12-15 (session labels): In Kanban label-column mode, each displayed root renders one card with an accessible direct-child disclosure alongside the open button; Enter, Space, or click expands navigable descendants (without opening or dragging the root, adding child label editors, or changing column counts), and returning to Status restores saved `Hide child sessions` and horizontal grouping choices. Owning coverage: UT-007 (`sessions-board.test.tsx`), E2E-006 (`sessions-board.spec.ts`).

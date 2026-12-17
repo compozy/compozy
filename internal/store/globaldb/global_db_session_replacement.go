@@ -26,7 +26,7 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 		return store.ErrSessionArchived
 	}
 	if receipt.Kind != store.LineageKindContinue || source.ProfileID != receipt.ProfileID ||
-		source.SessionType != "user" || (source.Lineage != nil &&
+		source.SessionType != userSessionType || (source.Lineage != nil &&
 		(source.Lineage.Kind == store.LineageKindSide || source.Lineage.Kind == store.LineageKindSpawn)) {
 		return store.ErrSessionNotReplaceable
 	}
@@ -65,7 +65,10 @@ func replaceDerivedSource(ctx context.Context, exec globalSQLExecutor, receipt s
 	}); err != nil {
 		return fmt.Errorf("store: copy replacement placement: %w", err)
 	}
-	return nil
+	return queries.TransferRootSelection(
+		ctx,
+		sqlcgen.TransferRootSelectionParams{SourceID: source.ID, ChildID: receipt.ChildSessionID},
+	)
 }
 
 func (g *SessionRepo) SessionReplacement(ctx context.Context, sessionID string) (string, error) {

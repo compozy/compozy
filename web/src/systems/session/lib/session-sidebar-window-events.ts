@@ -2,6 +2,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { SHELL_WORKTREE_SCOPE } from "@/systems/workspace";
 
 import { parseSessionRowKey } from "./session-row-ref";
+import { withoutRemoteLabelViews } from "./session-labels-view-state";
 import type { SessionSidebarContext } from "./session-sidebar-persistence";
 import {
   DEFAULT_SCOPE_STATE,
@@ -48,6 +49,7 @@ export const NO_WINDOW_ORDER = {
   groupBy: null,
   computers: null,
   computerScope: "all" as SessionWindowComputerScope,
+  labelViews: {},
 } as const;
 
 /** The state a gesture starts from: inherited rail state, never an inherited order or scope. */
@@ -84,6 +86,8 @@ export function withScopeState(
     groupBy: previousShell?.groupBy ?? null,
     computers: previousShell?.computers ?? null,
     computerScope: DEFAULT_SCOPE_STATE.computerScope,
+    // Label views stay per window and never leak through the shell entry.
+    labelViews: {},
     // Only a drag sets the drawer width new windows start from (`drawerWidthChanged`).
     drawerWidth: previousShell?.drawerWidth ?? null,
   };
@@ -119,12 +123,14 @@ export function evictRemoteSessionSidebarState(
     const nextFolders = withoutRemoteFoldFlags(state.collapsedFolders);
     const nextThreads = withoutComputerThreadFlags(state.collapsedThreads);
     const nextSubagents = withoutComputerThreadFlags(state.subagentThreads);
+    const nextLabelViews = withoutRemoteLabelViews(state.labelViews);
     if (
       nextComputerScope !== state.computerScope ||
       nextGroups !== state.collapsedGroups ||
       nextFolders !== state.collapsedFolders ||
       nextThreads !== state.collapsedThreads ||
-      nextSubagents !== state.subagentThreads
+      nextSubagents !== state.subagentThreads ||
+      nextLabelViews !== state.labelViews
     ) {
       changed = true;
       byScope[scopeId] = {
@@ -134,6 +140,7 @@ export function evictRemoteSessionSidebarState(
         collapsedFolders: nextFolders,
         collapsedThreads: nextThreads,
         subagentThreads: nextSubagents,
+        labelViews: nextLabelViews,
       };
     } else {
       byScope[scopeId] = state;
@@ -161,12 +168,14 @@ export function clearRemovedComputerFromSidebarState(
     const nextFolders = withoutRemoteFoldFlags(state.collapsedFolders, target);
     const nextThreads = withoutComputerThreadFlags(state.collapsedThreads, target);
     const nextSubagents = withoutComputerThreadFlags(state.subagentThreads, target);
+    const nextLabelViews = withoutRemoteLabelViews(state.labelViews, target);
     if (
       nextScope !== state.computerScope ||
       nextGroups !== state.collapsedGroups ||
       nextFolders !== state.collapsedFolders ||
       nextThreads !== state.collapsedThreads ||
-      nextSubagents !== state.subagentThreads
+      nextSubagents !== state.subagentThreads ||
+      nextLabelViews !== state.labelViews
     ) {
       changed = true;
       byScope[scopeId] = {
@@ -176,6 +185,7 @@ export function clearRemovedComputerFromSidebarState(
         collapsedFolders: nextFolders,
         collapsedThreads: nextThreads,
         subagentThreads: nextSubagents,
+        labelViews: nextLabelViews,
       };
     } else {
       byScope[scopeId] = state;

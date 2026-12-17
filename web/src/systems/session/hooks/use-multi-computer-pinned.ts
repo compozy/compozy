@@ -1,30 +1,34 @@
-import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
-import {
-  QueryClient,
-  QueryClientContext,
-  useQueries,
-  type UseQueryResult,
-} from "@tanstack/react-query";
+import { QueryClient, QueryClientContext, useQueries } from "@tanstack/react-query";
 import { useContext, useState } from "react";
 
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope, WorkspaceBadgeIdentity } from "@/systems/workspace";
 
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
-import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import type { LabelSourcesLookup } from "../lib/session-labels-query-model";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
-import { computerWorkspaceBadgeIdentity } from "../lib/session-list-computer-filter";
-import { sessionListPair } from "../lib/session-list-groups";
-import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListPinnedFilters } from "../lib/session-list-pinned";
 import { sessionListSortParam, type SessionListSort } from "../lib/session-list-preferences";
-import { mergeTogetherFlatRows, togetherPageTarget } from "../lib/session-list-together";
-import { sessionComputerOf, sessionRowKey } from "../lib/session-row-ref";
-import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
+import {
+  aggregatePinnedEntries,
+  answeredPinnedSources,
+  buildPinnedPageSlots,
+  buildPinnedSourceSpecs,
+  filterValidPinnedCursors,
+  isPinnedSpecDenied,
+  pinnedBadgeResolver,
+  pinnedReorderAvailable,
+  pinnedReorderPair,
+  type PinnedSpecCursorEntry,
+} from "../lib/session-multi-computer-pinned";
+import type { SessionListFilters, SessionPayload } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
+import { useLabeledCatalogGateStore } from "./use-labeled-catalog-gate";
 import type { SessionListPinnedRead } from "./use-session-list-pinned-read";
 import { useSessionPinnedOrder } from "./use-session-pinned-order";
+import { useUnlabeledCatalogDenialStore } from "./use-unlabeled-catalog-denial";
 
 const NOOP_QUERY_CLIENT = new QueryClient({
   defaultOptions: { queries: { enabled: false, retry: false } },
@@ -37,312 +41,92 @@ export interface MultiComputerPinnedRead extends SessionListPinnedRead {
   badgeOf?: (session: SessionPayload) => WorkspaceBadgeIdentity;
 }
 
-interface PinnedSourceSpec {
-  source: ComputerSessionsSource;
-  filters: SessionListFilters;
-  skip: boolean;
-}
-
-interface PinnedPageSlot {
-  sourceIndex: number;
-  source: ComputerSessionsSource;
-  filters: SessionListFilters;
-  cursor: string | undefined;
-  skip: boolean;
-}
-
-function buildPinnedSourceSpec(
-  source: ComputerSessionsSource,
-  scope: DataScope | null,
-  pinnedBase: SessionListFilters,
-  localLens: ProfileScopeParams
-): PinnedSourceSpec {
-  if (source.isLocal) {
-    return {
-      source,
-      filters: sessionCatalogScopedFilters(scope, pinnedBase, localLens),
-      skip: false,
-    };
-  }
-  const remoteBase = computerReadFilters(pinnedBase, false);
-  if (scope?.kind === "project") {
-    const matched = source.matchedWorkspaceIds ?? [];
-    if (matched.length === 0) {
-      return {
-        source,
-        filters: { ...remoteBase, all_workspaces: true, all_profiles: true },
-        skip: true,
-      };
-    }
-    return {
-      source,
-      filters: {
-        ...remoteBase,
-        all_workspaces: true,
-        workspace_ids: [...matched],
-        all_profiles: true,
+function appendPinnedCursorState(
+  previous: { key: string; bySpec: Record<string, PinnedSpecCursorEntry> },
+  filterKey: string,
+  sourceKey: string,
+  revision: string | null,
+  nextCursor: string
+) {
+  const base = previous.key === filterKey ? previous.bySpec : {};
+  const entry = base[sourceKey];
+  const existing = entry && entry.revision === revision ? entry.cursors : [];
+  if (existing.includes(nextCursor)) return previous;
+  return {
+    key: filterKey,
+    bySpec: {
+      ...base,
+      [sourceKey]: {
+        revision,
+        cursors: [...existing, nextCursor],
       },
-      skip: false,
-    };
-  }
-  return {
-    source,
-    filters: sessionCatalogScopedFilters(
-      scope?.kind === "user" ? scope : { kind: "all" },
-      remoteBase,
-      { all_profiles: true }
-    ),
-    skip: false,
-  };
-}
-
-function buildPinnedPageSlots(
-  specs: readonly PinnedSourceSpec[],
-  extraCursors: Readonly<Record<string, readonly string[]>>
-): PinnedPageSlot[] {
-  const slots: PinnedPageSlot[] = [];
-  for (let index = 0; index < specs.length; index++) {
-    const spec = specs[index]!;
-    slots.push({ sourceIndex: index, ...spec, cursor: undefined });
-    for (const cursor of extraCursors[spec.source.key] ?? []) {
-      slots.push({ sourceIndex: index, ...spec, cursor });
-    }
-  }
-  return slots;
-}
-
-function aggregatePinnedEntries(input: {
-  specs: readonly PinnedSourceSpec[];
-  slots: readonly PinnedPageSlot[];
-  queries: readonly UseQueryResult<SessionCatalogPageResponse>[];
-  queryClient: QueryClient;
-  sort: SessionListSort;
-}) {
-  const { specs, slots, queries, queryClient, sort } = input;
-  const computerBySessionId = new Map<string, SessionRowComputerInfo>();
-  const namesByComputer = new Map<ComputerId, ReadonlyMap<string, string>>();
-  const bySource = specs.map(spec => ({
-    source: spec.source,
-    sessions: [] as SessionPayload[],
-    seen: new Set<string>(),
-    hasMore: false,
-    nextCursor: null as string | null,
-    skip: spec.skip,
-  }));
-
-  let loading = false;
-  let paging = false;
-  let allFailed = specs.length > 0;
-  let anyFailed = false;
-
-  for (let index = 0; index < slots.length; index++) {
-    const slot = slots[index]!;
-    const bucket = bySource[slot.sourceIndex]!;
-    const query = queries[index];
-    if (slot.skip) {
-      allFailed = false;
-      continue;
-    }
-    if (slot.source.read === "offline") {
-      allFailed = false;
-      continue;
-    }
-    if (query?.isLoading) {
-      if (slot.cursor) paging = true;
-      else loading = true;
-    }
-    if (query?.isError) anyFailed = true;
-    else allFailed = false;
-    const page = query?.data;
-    if (!page) continue;
-    for (const session of page.sessions) {
-      if (bucket.seen.has(session.id)) continue;
-      bucket.seen.add(session.id);
-      bucket.sessions.push(session);
-    }
-    bucket.hasMore = page.page.has_more;
-    bucket.nextCursor = page.page.next_cursor ?? null;
-  }
-
-  for (const [index, bucket] of bySource.entries()) {
-    namesByComputer.set(
-      bucket.source.key,
-      new Map(bucket.source.workspaces.map(workspace => [workspace.id, workspace.name]))
-    );
-    if (bucket.source.read === "offline" && !bucket.skip) {
-      const offlinePins = readCachedOfflineRowsForComputer(
-        queryClient,
-        bucket.source.key,
-        specs[index]!.filters
-      );
-      bucket.sessions.push(...offlinePins);
-    }
-    if (!bucket.source.isLocal) {
-      const info: SessionRowComputerInfo = {
-        id: bucket.source.key,
-        name: bucket.source.name,
-        platform: bucket.source.computer.platform,
-        iconKind: bucket.source.computer.iconKind,
-        offline: bucket.source.read === "offline",
-        canOperate: bucket.source.canOperate,
-      };
-      for (const session of bucket.sessions) {
-        computerBySessionId.set(
-          sessionRowKey({ computerId: bucket.source.key, sessionId: session.id }),
-          info
-        );
-      }
-    }
-  }
-
-  const page = bySource.length > 1 ? mergeTogetherFlatRows(bySource, sort) : null;
-  const sessions = page ? page.rows.map(row => row.session) : (bySource[0]?.sessions ?? []);
-  const nextToLoad = page ? page.next : togetherPageTarget(bySource[0]);
-
-  return {
-    sessions,
-    loading,
-    paging,
-    failed: allFailed && sessions.length === 0,
-    anyFailed,
-    more: nextToLoad !== null,
-    nextToLoad,
-    computerBySessionId,
-    namesByComputer,
-  };
-}
-
-function pinnedBadgeResolver(
-  namesByComputer: ReadonlyMap<ComputerId, ReadonlyMap<string, string>>
-) {
-  return (session: SessionPayload) => {
-    const computerId = sessionComputerOf(session);
-    const names = namesByComputer.get(computerId) ?? new Map<string, string>();
-    return computerWorkspaceBadgeIdentity(session.workspace_id, names, {
-      isRemote: isRemoteComputerId(computerId),
-    });
-  };
-}
-
-function answeredPinnedSources(sources: readonly ComputerSessionsSource[], active: boolean) {
-  return active ? sources.filter(source => source.read === "ok" || source.read === "offline") : [];
-}
-
-function pinnedReorderAvailable(
-  result: ReturnType<typeof aggregatePinnedEntries>,
-  filters: SessionListFilters
-) {
-  return (
-    !result.more && !result.anyFailed && !result.loading && !filters.q?.trim() && !filters.worktree
-  );
-}
-
-function pinnedReorderPair(
-  sources: readonly ComputerSessionsSource[],
-  scope: DataScope | null,
-  lens: ProfileScopeParams
-) {
-  const source = sources.length === 1 ? sources[0] : undefined;
-  if (!source?.canOperate || source.read !== "ok") return null;
-  if (source.isLocal) return sessionListPair(scope, lens, source.key);
-  const [owner] = source.profiles ?? [];
-  if (source.profiles?.length !== 1 || !owner || owner.archived) return null;
-  if (scope?.kind === "user") return sessionListPair(scope, { profile: owner.name }, source.key);
-  const [workspaceId] = source.matchedWorkspaceIds ?? [];
-  if (scope?.kind !== "project" || source.matchedWorkspaceIds?.length !== 1 || !workspaceId)
-    return null;
-  return sessionListPair({ kind: "project", workspaceId }, { profile: owner.name }, source.key);
-}
-
-/**
- * One combined Pinned section on top across all computers in view (`Q8`, `R10`, `O6`).
- * Remote pins carry their computer label; pages advance per computer via cursor queries
- * with 15s polling; multi-computer Pinned sorts by the window sort; single-computer remote
- * scope allows reordering pins when a single `(computer, workspace, profile)` pair applies.
- */
-export function useMultiComputerPinned(options: {
-  enabled: boolean;
-  sources: readonly ComputerSessionsSource[];
-  scope: DataScope | null;
-  localLens: ProfileScopeParams;
-  groupFilters: SessionListFilters;
-  allProjects: boolean;
-  sort?: SessionListSort;
-}): MultiComputerPinnedRead | undefined {
-  const contextClient = useContext(QueryClientContext);
-  const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
-  const {
-    enabled,
-    sources,
-    scope,
-    localLens,
-    groupFilters,
-    allProjects,
-    sort = "last_activity",
-  } = options;
-  const active = enabled && contextClient !== undefined && scope !== null;
-  const pinnedBase = sessionListPinnedFilters(groupFilters);
-  if (sources.length > 1) pinnedBase.sort = sessionListSortParam(sort, { singlePair: false });
-  const answered = answeredPinnedSources(sources, active);
-
-  const filterKey = JSON.stringify([scope, localLens, pinnedBase]);
-  const [cursorState, setCursorState] = useState<{
-    key: string;
-    byComputer: Record<string, string[]>;
-  }>({ key: "", byComputer: {} });
-  const extraCursors = cursorState.key === filterKey ? cursorState.byComputer : {};
-
-  const specs = answered.map(source => buildPinnedSourceSpec(source, scope, pinnedBase, localLens));
-  const slots = buildPinnedPageSlots(specs, extraCursors);
-  const queries = useQueries(
-    {
-      queries: slots.map(slot => ({
-        ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
-        enabled: active && slot.source.read === "ok" && !slot.skip,
-      })),
     },
-    queryClient
-  );
+  };
+}
 
-  const aggregated = active
-    ? aggregatePinnedEntries({
-        specs,
-        slots,
-        queries,
-        queryClient,
-        sort,
-      })
-    : undefined;
-
-  // O6: single-computer scope may reorder pins when one (computer, workspace, profile) pair applies.
-  const reorder = useSessionPinnedOrder(
-    pinnedReorderPair(sources, scope, localLens),
-    aggregated?.sessions
-  );
-
-  if (!aggregated) return undefined;
-
+function buildPinnedRetryAndLoadMore(params: {
+  specs: ReturnType<typeof buildPinnedSourceSpecs>;
+  slots: ReturnType<typeof buildPinnedPageSlots>;
+  queries: readonly { refetch: () => Promise<unknown> }[];
+  aggregated: ReturnType<typeof aggregatePinnedEntries>;
+  filterKey: string;
+  setCursorState: React.Dispatch<
+    React.SetStateAction<{ key: string; bySpec: Record<string, PinnedSpecCursorEntry> }>
+  >;
+}) {
+  const { specs, slots, queries, aggregated, filterKey, setCursorState } = params;
+  const specByKey = new Map(specs.map(spec => [spec.specKey, spec]));
   const retryAll = () => {
     slots.forEach((slot, index) => {
-      if (!slot.skip && slot.source.read === "ok") void queries[index]?.refetch();
+      if (!aggregated.deniedBySpec[slot.sourceIndex] && !slot.skip && slot.source.read === "ok") {
+        void queries[index]?.refetch();
+      }
     });
   };
   const loadMore = () => {
     const target = aggregated.nextToLoad;
     if (!target?.nextCursor || aggregated.paging) return;
-    setCursorState(previous => {
-      const base = previous.key === filterKey ? previous.byComputer : {};
-      const existing = base[target.computerId] ?? [];
-      if (existing.includes(target.nextCursor!)) return previous;
-      return {
-        key: filterKey,
-        byComputer: { ...base, [target.computerId]: [...existing, target.nextCursor!] },
-      };
-    });
+    const spec = specByKey.get(target.sourceKey);
+    if (!spec) return;
+    const revision = spec.filters.label_catalog_revision ?? null;
+    setCursorState(previous =>
+      appendPinnedCursorState(previous, filterKey, target.sourceKey, revision, target.nextCursor!)
+    );
   };
+  return { retryAll, loadMore };
+}
 
+function resolvePostFilteredPinnedCursors(input: {
+  sameFilterKey: boolean;
+  specs: ReturnType<typeof buildPinnedSourceSpecs>;
+  storedBySpec: Record<string, PinnedSpecCursorEntry>;
+  preFiltered: ReturnType<typeof filterValidPinnedCursors>;
+  aggregated: ReturnType<typeof aggregatePinnedEntries> | undefined;
+}) {
+  const { sameFilterKey, specs, storedBySpec, preFiltered, aggregated } = input;
+  if (!sameFilterKey) return null;
+  const postFiltered = aggregated
+    ? filterValidPinnedCursors(
+        specs,
+        aggregated.deniedBySpec,
+        storedBySpec,
+        aggregated.exhaustedHeadSpecs,
+        aggregated.rebuiltCursors
+      )
+    : preFiltered;
+  return postFiltered.changed ? postFiltered.validEntries : null;
+}
+
+function buildMultiComputerPinnedRead(input: {
+  aggregated: ReturnType<typeof aggregatePinnedEntries>;
+  allProjects: boolean;
+  groupFilters: SessionListFilters;
+  reorder: ReturnType<typeof useSessionPinnedOrder>;
+  retryAll: () => void;
+  loadMore: () => void;
+}): MultiComputerPinnedRead {
+  const { aggregated, allProjects, groupFilters, reorder, retryAll, loadMore } = input;
   const badgeOf = allProjects ? pinnedBadgeResolver(aggregated.namesByComputer) : undefined;
-
   return {
     sessions: aggregated.sessions,
     loading: aggregated.loading && aggregated.sessions.length === 0,
@@ -361,4 +145,127 @@ export function useMultiComputerPinned(options: {
     computerBySessionId: aggregated.computerBySessionId,
     badgeOf,
   };
+}
+
+/**
+ * One combined Pinned section on top across all computers in view (`Q8`, `R10`, `O6`).
+ * Remote pins carry their computer label; pages advance per `(computer, profile)` spec via cursor
+ * queries with 15s polling; multi-computer Pinned sorts by the window sort; single-computer remote
+ * scope allows reordering pins when a single `(computer, workspace, profile)` pair applies.
+ */
+export function useMultiComputerPinned(options: {
+  enabled: boolean;
+  sources: readonly ComputerSessionsSource[];
+  scope: DataScope | null;
+  localLens: ProfileScopeParams;
+  groupFilters: SessionListFilters;
+  allProjects: boolean;
+  sort?: SessionListSort;
+  labelView?: SessionLabelViewState;
+  labelSources?: LabelSourcesLookup;
+}): MultiComputerPinnedRead | undefined {
+  const contextClient = useContext(QueryClientContext);
+  const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
+  const {
+    enabled,
+    sources,
+    scope,
+    localLens,
+    groupFilters,
+    allProjects,
+    sort = "last_activity",
+    labelView,
+    labelSources,
+  } = options;
+  const active = enabled && contextClient !== undefined && scope !== null;
+  const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
+  const denialStore = useUnlabeledCatalogDenialStore(contextClient);
+  const labeledGateStore = useLabeledCatalogGateStore(contextClient, hasLabelFilters);
+  const pinnedBase = sessionListPinnedFilters(groupFilters);
+  if (sources.length > 1) pinnedBase.sort = sessionListSortParam(sort, { singlePair: false });
+  const answered = answeredPinnedSources(sources, active);
+
+  const filterKey = JSON.stringify([scope, localLens, pinnedBase, labelView]);
+  const [cursorState, setCursorState] = useState<{
+    key: string;
+    bySpec: Record<string, PinnedSpecCursorEntry>;
+  }>({ key: filterKey, bySpec: {} });
+  if (cursorState.key !== filterKey) {
+    setCursorState({ key: filterKey, bySpec: {} });
+  }
+  const storedBySpec = cursorState.key === filterKey ? cursorState.bySpec : {};
+
+  const specs = buildPinnedSourceSpecs(
+    answered,
+    scope,
+    pinnedBase,
+    localLens,
+    labelView,
+    labelSources
+  );
+  const deniedBySpec = specs.map(spec =>
+    isPinnedSpecDenied(spec, denialStore, labeledGateStore, hasLabelFilters)
+  );
+  const preFiltered = filterValidPinnedCursors(specs, deniedBySpec, storedBySpec);
+  const slots = buildPinnedPageSlots(specs, preFiltered.cursorsBySpec);
+  const queries = useQueries(
+    {
+      queries: slots.map(slot => ({
+        ...sessionCatalogPageQueryOptions(slot.filters, slot.cursor, slot.source.key),
+        enabled: active && slot.source.read === "ok" && !slot.skip,
+      })),
+    },
+    queryClient
+  );
+
+  const aggregated = active
+    ? aggregatePinnedEntries({
+        specs,
+        slots,
+        queries,
+        queryClient,
+        sort,
+        deniedBySpec,
+        hasLabelFilters,
+      })
+    : undefined;
+
+  // Permanently clear cursors for any denied spec, changed revision, exhausted head (#566),
+  // or shifted predecessor next_cursor chain (#605).
+  const nextValidEntries = resolvePostFilteredPinnedCursors({
+    sameFilterKey: cursorState.key === filterKey,
+    specs,
+    storedBySpec,
+    preFiltered,
+    aggregated,
+  });
+  if (nextValidEntries !== null) {
+    setCursorState({ key: filterKey, bySpec: nextValidEntries });
+  }
+
+  // O6: single-computer scope may reorder pins when one (computer, workspace, profile) pair applies.
+  const reorder = useSessionPinnedOrder(
+    pinnedReorderPair(sources, scope, localLens),
+    aggregated?.sessions
+  );
+
+  if (!aggregated) return undefined;
+
+  const { retryAll, loadMore } = buildPinnedRetryAndLoadMore({
+    specs,
+    slots,
+    queries,
+    aggregated,
+    filterKey,
+    setCursorState,
+  });
+
+  return buildMultiComputerPinnedRead({
+    aggregated,
+    allProjects,
+    groupFilters,
+    reorder,
+    retryAll,
+    loadMore,
+  });
 }

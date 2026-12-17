@@ -8,13 +8,20 @@ import {
   sessionDetailOptions,
   setSessionWindowView,
   useSessionCreateActions,
+  useSessionLabelViewState,
   useSessionsBoard,
   useSessionSidebarState,
   useSessionWindowOrder,
   useSessionWindowViewState,
   type SessionBoardPayload,
+  type SessionLabelRef,
+  type SessionLabelSourcesModel,
+  type SessionLabelViewState,
+  type SessionListGroupBy,
   type SessionWindowViewMode,
 } from "@/systems/session";
+import { isBoardSingleLabelGroup } from "@/systems/session/lib/session-board-label-status";
+import { useProfileReadScope } from "@/systems/profiles";
 import { ownerDataScope, useDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import { useOsShell } from "../../../hooks/use-os-shell";
@@ -31,6 +38,16 @@ import {
 } from "../use-session-window-open-session";
 import { useSessionBoardDrawer } from "./use-session-board-drawer";
 
+const EMPTY_LABEL_SOURCES: SessionLabelSourcesModel = {
+  sources: [],
+  facets: [],
+  bySourceKey: new Map(),
+  isLoading: false,
+  hasAnySupportedSource: false,
+  allUnsupported: false,
+  confirmedGroupInvalidation: () => ({ invalid: false }),
+};
+
 /**
  * Board reads plus the card gestures: a card opens its session in this window's drawer
  * (#1052) — or focuses the window that already shows it, in List — and the card menus run
@@ -42,10 +59,12 @@ export function useSessionBoardWindow(
   drawerOpen: boolean
 ) {
   const scope = useDataScope();
+  const profile = useProfileReadScope();
   const { coordinator, manager } = useOsShell();
   const view = useSessionWindowViewState();
   const order = useSessionWindowOrder();
   const sidebar = useSessionSidebarState();
+  const labelState = useSessionLabelViewState(order.computerScope, profile.key);
   const board = useSessionsBoard({
     scope,
     hideChildren: view.hideChildren,
@@ -53,7 +72,40 @@ export function useSessionBoardWindow(
     groupBy: order.groupBy,
     showEmptyProjects: sidebar.showEmptyProjects,
     showAutomation: sidebar.showAutomation,
+    labelView: labelState.view,
   });
+  const effectiveLabelSources = board.labelSources ?? EMPTY_LABEL_SOURCES;
+  const activeLabelGroupBy =
+    labelState.view.columnGroup === null &&
+    isBoardSingleLabelGroup(labelState.view.groupBy, effectiveLabelSources)
+      ? labelState.view.groupBy
+      : null;
+  const effectiveLabelView: SessionLabelViewState =
+    labelState.view.columnGroup === null &&
+    labelState.view.groupBy !== null &&
+    activeLabelGroupBy === null
+      ? { ...labelState.view, groupBy: null }
+      : labelState.view;
+
+  /** Selects a Single-select label group for Status swimlanes without changing List's conventional grouping. */
+  const setLabelGroupBy = (groupBy: SessionLabelRef | null) => {
+    if (groupBy !== null && !isBoardSingleLabelGroup(groupBy, effectiveLabelSources)) return;
+    labelState.setView({ ...labelState.view, groupBy });
+  };
+  /** Selects a conventional Status grouping (`None`/`Project`/`Profile`), clearing any active label swimlane. */
+  const setGroupBy = (next: SessionListGroupBy) => {
+    if (labelState.view.groupBy !== null) {
+      labelState.setView({ ...labelState.view, groupBy: null });
+    }
+    order.setGroupBy(next);
+  };
+  /** Switches Kanban Columns between Status (`null`) and a Single label group without altering List or Status grouping. */
+  const setLabelColumnGroup = (columnGroup: SessionLabelRef | null) => {
+    if (columnGroup !== null && !isBoardSingleLabelGroup(columnGroup, effectiveLabelSources)) {
+      return;
+    }
+    labelState.setView({ ...labelState.view, columnGroup });
+  };
   const { openForAgent } = useSessionCreateActions();
   const openSession = useSessionWindowOpenSession({ windowId, sessionId: sessionId ?? undefined });
 
@@ -143,6 +195,14 @@ export function useSessionBoardWindow(
     setView,
     order,
     sidebar,
+    profile,
+    labelState,
+    labelSources: effectiveLabelSources,
+    activeLabelGroupBy,
+    effectiveLabelView,
+    setLabelGroupBy,
+    setGroupBy,
+    setLabelColumnGroup,
     board,
     lifecycle,
     actions,

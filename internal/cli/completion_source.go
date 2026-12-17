@@ -8,6 +8,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -195,6 +196,8 @@ func (r *completionRuntime) candidates(
 		return r.automations(ctx, workspaceRef)
 	case kindWorktree:
 		return r.worktrees(ctx, workspaceRef)
+	case kindSessionLabel, kindArchivedSessionLabel, kindSessionLabelGroup:
+		return r.sessionLabelCandidates(ctx, kind)
 	case kindSessionFolder:
 		return r.sessionFolders(ctx, workspaceRef)
 	case kindWorkspaceFolder:
@@ -212,6 +215,37 @@ func (r *completionRuntime) candidates(
 	default:
 		return nil
 	}
+}
+
+func (r *completionRuntime) sessionLabelCandidates(ctx context.Context, kind completionKind) []completionCandidate {
+	client, ok := r.client.(interface {
+		labelCatalog(context.Context, bool, int, string) (store.SessionLabelCatalog, error)
+	})
+	if !ok {
+		return nil
+	}
+	archived := kind == kindArchivedSessionLabel
+	limit := 0
+	if archived {
+		limit = 100
+	}
+	catalog, err := client.labelCatalog(ctx, archived, limit, "")
+	if err != nil {
+		return nil
+	}
+	var values []completionCandidate
+	if kind == kindSessionLabelGroup {
+		for _, group := range catalog.Groups {
+			values = append(values, completionCandidate{value: group.ID, description: group.Name})
+		}
+		return values
+	}
+	for _, label := range catalog.Labels {
+		if label.Archived == archived {
+			values = append(values, completionCandidate{value: label.ID, description: label.Name})
+		}
+	}
+	return values
 }
 
 func kindNeedsWorkspace(kind completionKind) bool {

@@ -429,6 +429,28 @@ project identity. Existing bound windows retain their binding and can read histo
 starting execution from them follows the same refusal. Explicit `workspace_ids` filters
 may include archived projects for historical aggregate reads.
 
+## Session labels
+
+Use `compozy session label list -o json` in the chosen computer and profile. Definitions span
+projects and User in that profile. Find the displayed root with `compozy session list --include-labels -o json`.
+Use its `label_root_id` for `compozy session labels get ROOT -o json`, then
+`compozy session labels update ROOT --add LABEL --if-revision ROOT_REV --catalog-revision CATALOG_REV`.
+Use returned IDs. Re-read on a stale revision or an interrupted write before deciding whether to retry.
+
+`session label create NAME` creates a standalone label. Use `session label-group create Priority --mode single`
+and pass the returned group ID with `--group` to assign one value at a time. Multiple groups allow
+several selections. Archive preserves existing assignments. Restore a label before adding it again.
+Moving a thread underneath another suspends its values until detach. A replacement takes over the selection.
+Forks, independent continuations and cross-profile or cross-computer copies start empty.
+
+Use `--label-view threads` with repeated `--label` IDs for any value per group and all selected groups.
+`--without-label-group GROUP` includes roots with other labels. `--unlabeled` requires an empty selection.
+Use `--sort label --label-sort-group GROUP` to rank threads before paging and
+`--label-group-by GROUP` for Single group counts. Keep pin reads in their own page unit.
+On label pages with `--sort last_activity`, use `label_last_activity_at` from each ranked
+row or thread owner, including owners returned only in `ancestors`. A rename can change
+`updated_at` after a turn has ended.
+
 ## Session CLI
 
 Reasoning levels are model-specific. Inspect the live catalog instead of assuming levels from a model name: Codex uses native `model/list` metadata (including `ultra` only when advertised), and Cursor uses exact CLI model variants for effort, thinking, and Fast. Provider-default reasoning remains distinct from explicitly disabling reasoning. For Cursor models without a declared default, a bare transport in any mode keeps unspecified effort. When every transport requires an effort, discovery prefers normal, non-Thinking bindings, then non-Thinking Fast, normal Thinking, and Fast Thinking bindings, and publishes the lowest supported effort from the first available mode in canonical order (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`). Web and runtime share that catalog default. Fast and Thinking are never enabled automatically; explicit unsupported efforts and unavailable combinations remain errors.

@@ -6589,3 +6589,63 @@ func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionLabelRemotePages(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject an unfiltered legacy page and distinguish a missing route from denial", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []int{200, 403, 404, 503} {
+			calls := 0
+			c := daemonClient{
+				target: ClientTarget{computerID: "peer"},
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					code, body := status, `{"error":"unavailable"}`
+					switch r.URL.Path {
+					case "/c/peer/api/session-labels":
+						if status == 200 {
+							body = `{"revision":"c1","labels":[],"groups":[]}`
+						}
+					case "/c/peer/api/sessions":
+						body = `{"sessions":[],"page":{"limit":1,"has_more":false,"total":0}}`
+						if got := r.URL.Query()["label_sort_order"]; !slices.Equal(got, []string{"urgent", "high"}) {
+							t.Fatalf("order %v", got)
+						}
+					default:
+						t.Fatalf("unexpected route %s", r.URL.Path)
+					}
+					return &http.Response{
+						StatusCode: code,
+						Status:     http.StatusText(code),
+						Header:     make(http.Header),
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				})},
+			}
+			_, err := c.ListSessions(
+				t.Context(),
+				SessionListQuery{
+					Workspace: "project",
+					Sort:      "label",
+					Labels: &store.LabelQuery{
+						View:      "threads",
+						SortGroup: "priority",
+						GroupBy:   "priority",
+						Revision:  "c1",
+						Order:     []string{"urgent", "high"},
+					},
+				},
+			)
+			if err == nil {
+				t.Fatal("accepted incomplete page")
+			}
+			if status == 200 {
+				if calls != 2 || !strings.Contains(err.Error(), "incomplete session label page") {
+					t.Fatalf("legacy %d %v", calls, err)
+				}
+			} else if e, ok := errors.AsType[*daemonAPIError](err); !ok || e.statusCode != status || calls != 1 {
+				t.Fatalf("catalog %d got %d %v", status, calls, err)
+			}
+		}
+	})
+}

@@ -46,6 +46,12 @@ import {
   normalizedSessionListFilters,
   type SessionListFilterState,
 } from "../lib/session-list-filter";
+import {
+  clearSessionSidebarLabelFolds,
+  toggleSessionSidebarLabelFold,
+  updateSessionSidebarLabelView,
+} from "../lib/session-sidebar-label-events";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import { normalizeSessionBoardDrawerWidth } from "../lib/session-board-drawer-width";
 import {
   normalizeSessionSidebarWidth,
@@ -118,6 +124,14 @@ export const sessionSidebarLogic = createStoreLogic({
         filters: normalizedSessionListFilters(event.filters, undefined, { keepEmpty: true }),
       }));
     },
+    labelViewChanged: (
+      context,
+      event: { scopeId: string; viewKey: string; view: SessionLabelViewState }
+    ) => updateSessionSidebarLabelView(context, event),
+    labelFoldToggled: (
+      context,
+      event: { scopeId: string; viewKey: string; foldKey: string; defaultCollapsed?: boolean }
+    ) => toggleSessionSidebarLabelFold(context, event),
     boardColumnCollapsedChanged: (
       context,
       event: { scopeId: string; columnId: string; collapsed: boolean }
@@ -161,6 +175,7 @@ export const sessionSidebarLogic = createStoreLogic({
         subagentThreads: {},
         collapsedFolders: {},
         collapsedGroups: {},
+        labelViews: clearSessionSidebarLabelFolds(state.labelViews),
       })),
     widthChanged: (context, event: { scopeId: string; width: number }) => {
       const width = normalizeSessionSidebarWidth(event.width);

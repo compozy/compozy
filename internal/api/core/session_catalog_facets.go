@@ -28,6 +28,9 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		h.respondError(c, status, err)
 		return
 	}
+	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
+		return
+	}
 	manager, ok := h.Sessions.(SessionCatalogFacetManager)
 	if !ok {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: session catalog facets are required"))
@@ -46,6 +49,10 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 	query.InstanceMainIDs = instances.mainIDs
 	facets, err := manager.CatalogFacets(c.Request.Context(), query)
 	if err != nil {
+		if _, ok := errors.AsType[*store.LabelError](err); ok {
+			respondLabelError(c, err)
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, session.ErrListQueryInvalid) {
 			status = http.StatusBadRequest
@@ -54,6 +61,7 @@ func (h *BaseHandlers) ListSessionFacets(c *gin.Context) {
 		return
 	}
 	response := contract.SessionCatalogFacetsResponse{
+		LabelBuckets: facets.Labels.Buckets, LabelCatalogRevision: facets.Labels.Revision,
 		Facets:      sessionFacetPayload(facets.Facets),
 		ByProfile:   make([]contract.SessionProfileFacetsPayload, 0, len(facets.ByProfile)),
 		ByWorkspace: make([]contract.SessionWorkspaceFacetsPayload, 0, len(facets.ByWorkspace)),

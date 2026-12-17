@@ -1,0 +1,382 @@
+import { Alert, AlertDescription, Button, Spinner, cn } from "@compozy/ui";
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import type { ProfileScopeParams } from "@/systems/profiles";
+import type { DataScope } from "@/systems/workspace";
+
+import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
+import { useSessionsBoardLabelColumns } from "../../hooks/use-sessions-board-label-columns";
+import type { SessionBoardPayload } from "../../lib/session-board-contract";
+import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import { formatSharedGroupTitle, sourceCatalogKey } from "../../lib/session-labels-model";
+import type { SessionLabelViewState } from "../../lib/session-labels-types";
+import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
+import type { SessionListSort } from "../../lib/session-list-preferences";
+import type { SessionListFilters } from "../../types";
+import { SessionLabelRemoteCreateDialog } from "../session-labels/session-label-remote-create-dialog";
+import { BoardLabelColumnPane } from "./sessions-board-label-column-pane";
+
+const EMPTY_FILTERS: SessionListFilters = {};
+
+export interface SessionsBoardLabelColumnsProps {
+  scope: DataScope | null;
+  lens: ProfileScopeParams;
+  computerId?: ComputerId;
+  bandComputerId?: ComputerId;
+  together?: boolean;
+  labelView: SessionLabelViewState;
+  labelSources: SessionLabelSourcesModel;
+  onLabelViewChange: (next: SessionLabelViewState) => void;
+  onToggleFold: (foldKey: string, defaultCollapsed?: boolean) => void;
+  baseFilters?: SessionListFilters;
+  matchedWorkspaceIdsByComputer?: ReadonlyMap<ComputerId, readonly string[] | undefined>;
+  boardSort?: SessionListSort;
+  currentSessionId?: string | null;
+  workspaceNameOf: (session: SessionBoardPayload) => string | null;
+  onOpen: (session: SessionBoardPayload) => void;
+  actions?: SessionLifecycleActionHandlers;
+  offline?: boolean;
+  canOperate?: boolean;
+}
+
+type BoardLabelColumnsModel = ReturnType<typeof useSessionsBoardLabelColumns>;
+
+function deriveLabelColumnsSourceNames(model: BoardLabelColumnsModel) {
+  const failedNames = [
+    ...new Set([
+      ...model.sourceStatus.errorSources.map(src => src.computerName),
+      ...model.headFailedSources.map(src => src.computerName),
+    ]),
+  ];
+  const deniedNames = [
+    ...new Set([
+      ...model.sourceStatus.forbiddenSources.map(src => src.computerName),
+      ...model.headDeniedSources.map(src => src.computerName),
+    ]),
+  ];
+  const unsupportedNames = [
+    ...new Set(model.sourceStatus.unsupportedSources.map(src => src.computerName)),
+  ];
+  const headDeniedKeys = new Set(
+    model.headDeniedSources.map(src => sourceCatalogKey(src.computerId, src.profileId))
+  );
+  const offlineNames = [
+    ...new Set(
+      model.sourceStatus.offlineSources.flatMap(src =>
+        headDeniedKeys.has(sourceCatalogKey(src.computerId, src.profileId))
+          ? []
+          : [src.computerName]
+      )
+    ),
+  ];
+  return { failedNames, deniedNames, unsupportedNames, offlineNames };
+}
+
+function buildRemoteCreateDialogRequest(remoteCreate: BoardLabelColumnsModel["remoteCreate"]) {
+  if (!remoteCreate) return null;
+  return {
+    sessionId: remoteCreate.card.id,
+    sessionTitle: getSessionDisplayTitle(remoteCreate.card),
+    workspaceId: remoteCreate.card.workspace_id ?? "",
+    computerId: remoteCreate.plan.computerId,
+    computerName: remoteCreate.plan.computerName,
+    profileName: remoteCreate.plan.profileId,
+    groupId: remoteCreate.plan.groupId,
+    groupName: remoteCreate.plan.groupName,
+    labelName: remoteCreate.plan.proposedName,
+    labelColor: remoteCreate.plan.proposedColor,
+    expectedRootRevision: remoteCreate.card.label_revision ?? "r0",
+    expectedCatalogRevision: remoteCreate.plan.catalogRevision,
+  };
+}
+
+function BoardLabelColumnsMissingFacet({
+  failedNames,
+  deniedNames,
+  isLoading,
+  onRetry,
+}: {
+  failedNames: readonly string[];
+  deniedNames: readonly string[];
+  isLoading: boolean;
+  onRetry: () => void;
+}) {
+  if ((failedNames.length > 0 || deniedNames.length > 0) && !isLoading) {
+    return (
+      <div className="flex flex-col gap-2 p-4">
+        {failedNames.length > 0 ? (
+          <Alert role="alert" variant="destructive" data-testid="board-label-source-error">
+            <AlertDescription>
+              Couldn’t load session labels from {failedNames.join(", ")}.
+            </AlertDescription>
+            <Button size="xs" variant="secondary" onClick={onRetry}>
+              Retry
+            </Button>
+          </Alert>
+        ) : null}
+        {deniedNames.length > 0 ? (
+          <Alert role="status" data-testid="board-label-source-denied">
+            <AlertDescription>Access denied for {deniedNames.join(", ")}.</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 p-6 text-small-body text-subtle" role="status">
+      <Spinner className="size-4" />
+      Loading label columns…
+    </div>
+  );
+}
+
+function BoardLabelColumnsNoticeBanners({
+  failedNames,
+  deniedNames,
+  unsupportedNames,
+  offlineNames,
+  boardNotice,
+  onRetryFailedSources,
+  onDismissBoardNotice,
+}: {
+  failedNames: readonly string[];
+  deniedNames: readonly string[];
+  unsupportedNames: readonly string[];
+  offlineNames: readonly string[];
+  boardNotice: BoardLabelColumnsModel["boardNotice"];
+  onRetryFailedSources: () => void;
+  onDismissBoardNotice: () => void;
+}) {
+  return (
+    <>
+      {failedNames.length > 0 ? (
+        <div
+          role="alert"
+          data-testid="board-label-source-error"
+          className="mx-4 flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive-tint px-3 py-1.5 text-eyebrow text-destructive"
+        >
+          <span>Not counted — couldn’t load labels from {failedNames.join(", ")}.</span>
+          <Button size="xs" variant="secondary" onClick={onRetryFailedSources}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      {deniedNames.length > 0 ? (
+        <div
+          role="status"
+          data-testid="board-label-source-denied"
+          className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-fg-2"
+        >
+          Access denied — not counted: {deniedNames.join(", ")}.
+        </div>
+      ) : null}
+
+      {unsupportedNames.length > 0 ? (
+        <div
+          role="status"
+          data-testid="board-label-source-unsupported"
+          className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-fg-2"
+        >
+          Not counted — {unsupportedNames.join(", ")} doesn’t support session labels yet.
+        </div>
+      ) : null}
+
+      {offlineNames.length > 0 ? (
+        <div
+          role="status"
+          data-testid="board-label-source-offline"
+          className="mx-4 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-eyebrow text-subtle"
+        >
+          Offline cached view — not counted: {offlineNames.join(", ")}.
+        </div>
+      ) : null}
+      {boardNotice ? (
+        <div
+          role={boardNotice.tone === "error" ? "alert" : "status"}
+          data-testid="board-label-notice"
+          className={cn(
+            "mx-4 flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-eyebrow",
+            boardNotice.tone === "error"
+              ? "border-destructive/40 bg-destructive-tint text-destructive"
+              : "border-line bg-surface-2 text-fg-2"
+          )}
+        >
+          <span>{boardNotice.text}</span>
+          <Button size="xs" variant="quiet" onClick={onDismissBoardNotice}>
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Kanban label-column mode (`_uiux.md` §F, §H, UT-007): renders one horizontal row of dynamic columns
+ * for the active Single label group, with exact counts, drag & keyboard transitions, linked child
+ * disclosure trees, focus recovery, and explicit remote `Create and move` confirmation.
+ */
+export function SessionsBoardLabelColumns({
+  scope,
+  lens,
+  computerId = LOCAL_COMPUTER_ID,
+  bandComputerId,
+  together = false,
+  labelView,
+  labelSources,
+  onLabelViewChange,
+  onToggleFold,
+  baseFilters = EMPTY_FILTERS,
+  matchedWorkspaceIdsByComputer,
+  boardSort = "last_activity",
+  currentSessionId = null,
+  workspaceNameOf,
+  onOpen,
+  actions,
+  offline = false,
+  canOperate = true,
+}: SessionsBoardLabelColumnsProps) {
+  const model = useSessionsBoardLabelColumns({
+    scope,
+    lens,
+    computerId,
+    bandComputerId,
+    together,
+    labelView,
+    labelSources,
+    baseFilters,
+    matchedWorkspaceIdsByComputer,
+    offline,
+    canOperate,
+  });
+
+  if (!model.groupRef) return null;
+
+  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef, true);
+  if (invalidation.invalid) {
+    return (
+      <div className="p-4">
+        <Alert role="status" variant="warning" data-testid="board-label-columns-invalid">
+          <AlertDescription>
+            {invalidation.reason ?? "This label group is no longer available for Kanban columns."}
+          </AlertDescription>
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() => onLabelViewChange({ ...labelView, columnGroup: null })}
+          >
+            Return to Status
+          </Button>
+        </Alert>
+      </div>
+    );
+  }
+
+  const notices = deriveLabelColumnsSourceNames(model);
+
+  if (!model.facet || !model.facet.group) {
+    return (
+      <BoardLabelColumnsMissingFacet
+        deniedNames={notices.deniedNames}
+        failedNames={notices.failedNames}
+        isLoading={labelSources.isLoading}
+        onRetry={model.retryFailedSources}
+      />
+    );
+  }
+
+  const groupRef = model.groupRef;
+  const groupTitle = formatSharedGroupTitle(model.facet, labelSources.facets);
+  const { remoteCreate } = model;
+
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-2"
+      data-testid={`sessions-board-label-columns-${model.facet.group.name_key}`}
+      aria-label={`Sessions by ${groupTitle}`}
+    >
+      <BoardLabelColumnsNoticeBanners
+        boardNotice={model.boardNotice}
+        deniedNames={notices.deniedNames}
+        failedNames={notices.failedNames}
+        offlineNames={notices.offlineNames}
+        onDismissBoardNotice={() => model.setBoardNotice(null)}
+        onRetryFailedSources={model.retryFailedSources}
+        unsupportedNames={notices.unsupportedNames}
+      />
+
+      <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-3">
+        {model.columns.map(column => {
+          const foldKey = sessionLabelFoldKey(
+            "board-column",
+            groupRef,
+            column.bucketId,
+            bandComputerId
+          );
+          const collapsed = labelView.folds[foldKey] === true;
+          const activePlan = model.draggingCard ? model.planFor(model.draggingCard, column) : null;
+
+          return (
+            <BoardLabelColumnPane
+              key={column.key}
+              column={column}
+              columns={model.columns}
+              collapsed={collapsed}
+              onToggleFold={() => onToggleFold(foldKey, false)}
+              scope={scope}
+              profileId={model.profileId}
+              computerId={model.normalizedComputer}
+              sourceCatalog={model.sourceCatalog}
+              activeSources={model.activeSources}
+              labelView={labelView}
+              labelSources={labelSources}
+              baseFilters={baseFilters}
+              matchedWorkspaceIdsByComputer={matchedWorkspaceIdsByComputer}
+              headStatusBySource={model.headStatusBySource}
+              boardSort={boardSort}
+              together={together}
+              currentSessionId={currentSessionId}
+              workspaceNameOf={workspaceNameOf}
+              onOpen={onOpen}
+              actions={actions}
+              pendingCardId={model.pendingCardId}
+              readOnly={offline || !canOperate}
+              hoverPlan={model.hoverColumnKey === column.key ? activePlan : null}
+              onDragOverColumn={() => model.setHoverColumnKey(column.key)}
+              onDragLeaveColumn={() =>
+                model.setHoverColumnKey(prev => (prev === column.key ? null : prev))
+              }
+              onDropOnColumn={() => {
+                model.setHoverColumnKey(null);
+                if (model.draggingCard && activePlan) {
+                  void model.executeTransition(model.draggingCard, activePlan, column);
+                }
+                model.setDraggingCard(null);
+              }}
+              onDragStartCard={card => model.setDraggingCard(card, column)}
+              onDragEndCard={() => {
+                model.setDraggingCard(null);
+                model.setHoverColumnKey(null);
+              }}
+              planMoveForCard={model.planFor}
+              onMoveCard={(card, target) =>
+                void model.executeTransition(card, model.planFor(card, target), target, column)
+              }
+              onDeniedSourcesChange={model.reportPaneDeniedSources}
+            />
+          );
+        })}
+      </div>
+
+      <SessionLabelRemoteCreateDialog
+        request={buildRemoteCreateDialogRequest(remoteCreate)}
+        isPending={remoteCreate ? model.pendingCardId === remoteCreate.card.id : false}
+        error={remoteCreate?.error}
+        confirmLabel={remoteCreate?.createdLabelId ? "Retry assignment" : "Create and move"}
+        onConfirm={() => void model.handleConfirmRemoteCreate()}
+        onCancel={() => model.setRemoteCreate(null)}
+      />
+    </div>
+  );
+}

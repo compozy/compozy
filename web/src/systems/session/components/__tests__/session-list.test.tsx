@@ -15,7 +15,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { formatAbsoluteTime, toast } from "@compozy/ui";
+import { formatAbsoluteTime, toast, UIProvider } from "@compozy/ui";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
@@ -85,6 +85,17 @@ import { DEFAULT_SESSION_LIST_FILTERS } from "../../lib/session-list-filter";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { SessionSidebar } from "../session-sidebar";
 import { SessionViewOptionsMenu } from "../session-view-options-menu";
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from "@tanstack/react-router";
+import { SessionLabelPickerHost } from "../session-labels/session-label-picker-host";
+import { SessionLabelPicker } from "../session-labels/session-label-picker";
+import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
+import { sessionMenuTree } from "../../lib/session-menu-tree";
 import { agentKeys } from "@/systems/agent";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
@@ -6237,6 +6248,9 @@ describe("SessionList breadth and Group by", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Remove project" }));
     expect(await screen.findByRole("dialog", { name: "Remove Alpha?" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Remove Alpha?" })).not.toBeInTheDocument()
+    );
 
     // No project behind the User group: the click falls through and no project menu opens.
     expect(fireEvent.contextMenu(screen.getByTestId("session-sidebar-group-user"))).toBe(true);
@@ -6654,5 +6668,507 @@ describe("SessionList loading", () => {
       region.querySelectorAll('[data-slot="session-list-row-skeleton"]').length
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
+  });
+
+  // UT-001: Root picker search, single select/replace/clear, multiple toggles, create success then
+  // failed apply offers saved definition for retry without changing root, and child row has no editor.
+  it("Should edit root labels via picker, offer retry on create-then-apply failure, and omit label editor on child rows (UT-001)", async () => {
+    const user = userEvent.setup();
+    const groups = [
+      {
+        id: "g-prio",
+        name: "Priority",
+        name_key: "priority",
+        mode: "single" as const,
+        position: 0,
+      },
+      { id: "g-area", name: "Area", name_key: "area", mode: "multiple" as const, position: 1 },
+    ];
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    let catalogLabels: Array<{
+      id: string;
+      name: string;
+      name_key: string;
+      color: string;
+      group_id: string | null;
+      position: number;
+      archived: boolean;
+    }> = [
+      {
+        id: "l-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "g-prio",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "l-high",
+        name: "High",
+        name_key: "high",
+        color: "#F97316",
+        group_id: "g-prio",
+        position: 1,
+        archived: false,
+      },
+      {
+        id: "l-web",
+        name: "Web",
+        name_key: "web",
+        color: "#3B82F6",
+        group_id: "g-area",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "l-api",
+        name: "API",
+        name_key: "api",
+        color: "#06B6D4",
+        group_id: "g-area",
+        position: 1,
+        archived: false,
+      },
+    ];
+    let catalogRev = "c1";
+    let rootRev = "r1";
+    let rootLabelIds = ["l-urgent"];
+    let failNextApply = false;
+    const patchBodies: unknown[] = [];
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/session-labels") && method === "GET") {
+        return jsonResp({ revision: catalogRev, groups, labels: catalogLabels });
+      }
+      if (url.includes("/api/session-labels/edits") && method === "POST") {
+        const created = {
+          id: "l-release",
+          name: "Release",
+          name_key: "release",
+          color: "#22C55E",
+          group_id: null,
+          position: 0,
+          archived: false,
+        };
+        catalogLabels = [...catalogLabels, created];
+        catalogRev = "c2";
+        return jsonResp({
+          revision: catalogRev,
+          groups,
+          labels: catalogLabels,
+          label: created,
+        });
+      }
+      if (url.includes("/labels") && method === "GET") {
+        return jsonResp({
+          root_id: "root-1",
+          revision: rootRev,
+          catalog_revision: catalogRev,
+          label_ids: rootLabelIds,
+        });
+      }
+      if (url.includes("/labels") && method === "PATCH") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+          add?: string[];
+          remove?: string[];
+          clear_group?: string;
+        };
+        patchBodies.push(parsed);
+        if (failNextApply) {
+          failNextApply = false;
+          return jsonResp(
+            { code: "session_label_stale", error: "Root changed concurrently." },
+            409
+          );
+        }
+        const next = new Set(rootLabelIds);
+        if (parsed.clear_group) {
+          for (const l of catalogLabels) if (l.group_id === parsed.clear_group) next.delete(l.id);
+        }
+        for (const id of parsed.remove ?? []) next.delete(id);
+        for (const id of parsed.add ?? []) {
+          const added = catalogLabels.find(l => l.id === id);
+          if (added?.group_id === "g-prio") {
+            for (const l of catalogLabels) if (l.group_id === "g-prio") next.delete(l.id);
+          }
+          next.add(id);
+        }
+        rootLabelIds = [...next];
+        rootRev = `r${Number(rootRev.slice(1)) + 1}`;
+        return jsonResp({
+          root_id: "root-1",
+          revision: rootRev,
+          catalog_revision: catalogRev,
+          label_ids: rootLabelIds,
+        });
+      }
+      return jsonResp({});
+    });
+
+    const rootSession: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-1",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-1",
+      label_revision: "r1",
+      session_labels: [catalogLabels[0]!],
+    };
+    const childSession: SessionPayload = {
+      ...primarySessionFixture,
+      id: "child-1",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-1",
+      lineage: { parent_session_id: "root-1" } as SessionPayload["lineage"],
+    };
+
+    // Child row gets no Labels item in its menu tree; root row does.
+    const menuActions = {
+      pendingAction: null,
+      onRename: vi.fn(),
+      onStop: vi.fn(),
+      onArchive: vi.fn(),
+      onUnarchive: vi.fn(),
+      onDelete: vi.fn(),
+    };
+    const rootTree = sessionMenuTree({
+      session: rootSession,
+      actions: menuActions,
+      testIdPrefix: "session-row",
+      onCopy: vi.fn(),
+      onLabels: vi.fn(),
+    });
+    const childTree = sessionMenuTree({
+      session: childSession,
+      actions: menuActions,
+      testIdPrefix: "session-row",
+      onCopy: vi.fn(),
+      onLabels: vi.fn(),
+    });
+    expect(rootTree.some(node => node.kind === "item" && node.id === "labels")).toBe(true);
+    expect(childTree.some(node => node.kind === "item" && node.id === "labels")).toBe(false);
+
+    // Render picker directly against the live QueryClient + fetch handlers.
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const onOpenChange = vi.fn();
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPicker open onOpenChange={onOpenChange} targets={[rootSession]} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    // Replace Single value (Urgent -> High), then toggle Multiple values (Web + API).
+    await user.click(await screen.findByText("High"));
+    await waitFor(() => expect(rootLabelIds).toContain("l-high"));
+    await user.click(screen.getByText("Web"));
+    await waitFor(() => expect(rootLabelIds).toContain("l-web"));
+    await user.click(screen.getByText("API"));
+    await waitFor(() => expect(rootLabelIds).toContain("l-api"));
+
+    // Clear Single value.
+    await user.click(screen.getByRole("button", { name: /Clear Priority/i }));
+    await waitFor(() => expect(rootLabelIds).not.toContain("l-high"));
+
+    // Quick-create succeeds on catalog, then fails on root apply -> offers Retry without losing created label.
+    failNextApply = true;
+    const search = screen.getByRole("searchbox", { name: /Search labels/i });
+    await user.type(search, "Release");
+    await user.click(await screen.findByRole("button", { name: /Create .Release./i }));
+    await user.click(screen.getByRole("button", { name: /Create and apply/i }));
+    expect(
+      await screen.findByText(/Release was created, but could not be applied/i)
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Retry$/i }));
+    await waitFor(() => expect(rootLabelIds).toContain("l-release"));
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
+
+  // UT-005: Bulk picker skips non-root descendants, refuses mixed-owner application, and retries only failed root.
+  it("Should skip descendants, refuse mixed-owner bulk edits, and retry only failed roots (UT-005)", async () => {
+    const user = userEvent.setup();
+    const groups = [
+      {
+        id: "g-prio",
+        name: "Priority",
+        name_key: "priority",
+        mode: "single" as const,
+        position: 0,
+      },
+    ];
+    const catalogLabels = [
+      {
+        id: "l-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "g-prio",
+        position: 0,
+        archived: false,
+      },
+    ];
+    let failRoot2Once = true;
+    const patchedIds: string[] = [];
+    const rootStateById = new Map<string, { revision: string; labelIds: string[] }>([
+      ["root-1", { revision: "r1", labelIds: [] }],
+      ["root-2", { revision: "r1", labelIds: [] }],
+    ]);
+
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/session-labels") && method === "GET") {
+        return jsonResp({ revision: "c1", groups, labels: catalogLabels });
+      }
+      if (url.includes("/labels") && method === "GET") {
+        const match = /\/sessions\/([^/]+)\/labels/.exec(url);
+        const sid = match?.[1] ?? "";
+        const state = rootStateById.get(sid) ?? { revision: "r1", labelIds: [] };
+        return jsonResp({
+          root_id: sid,
+          revision: state.revision,
+          catalog_revision: "c1",
+          label_ids: state.labelIds,
+        });
+      }
+      if (url.includes("/labels") && method === "PATCH") {
+        const match = /\/sessions\/([^/]+)\/labels/.exec(url);
+        const sid = match?.[1] ?? "";
+        patchedIds.push(sid);
+        if (sid === "root-2" && failRoot2Once) {
+          failRoot2Once = false;
+          return jsonResp({ code: "session_label_stale", error: "Stale revision" }, 409);
+        }
+        rootStateById.set(sid, { revision: "r2", labelIds: ["l-urgent"] });
+        return jsonResp({
+          root_id: sid,
+          revision: "r2",
+          catalog_revision: "c1",
+          label_ids: ["l-urgent"],
+        });
+      }
+      return jsonResp({});
+    });
+
+    const root1: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-1",
+      name: "Root One",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-1",
+      label_revision: "r1",
+      session_labels: [],
+    };
+    const root2: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-2",
+      name: "Root Two",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-2",
+      label_revision: "r1",
+      session_labels: [],
+    };
+    const remoteRoot: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-remote",
+      computerId: "cmp_omarchy",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-remote",
+      session_labels: [],
+    };
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    // Mixed owners refuse bulk apply.
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPicker open onOpenChange={vi.fn()} targets={[root1, remoteRoot]} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    expect(
+      await screen.findByText(
+        /Select sessions from one computer and profile to edit labels together/i
+      )
+    ).toBeInTheDocument();
+    unmount();
+
+    // Same-owner bulk apply with 1 skipped child and 1 partial failure -> retry only failed root-2.
+    const onOpenChange = vi.fn();
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPickerContext value={vi.fn()}>
+            <SessionLabelPicker
+              open
+              onOpenChange={onOpenChange}
+              targets={[root1, root2]}
+              skippedCount={1}
+            />
+          </SessionLabelPickerContext>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText(/1 child skipped/i)).toBeInTheDocument();
+    await user.click(await screen.findByText("Urgent"));
+    await user.click(screen.getByRole("button", { name: /Apply to 2 sessions/i }));
+    expect(await screen.findByText(/Root Two/i)).toBeInTheDocument();
+    expect(patchedIds).toEqual(["root-1", "root-2"]);
+
+    patchedIds.length = 0;
+    await user.click(screen.getByRole("button", { name: /Retry failed/i }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(patchedIds).toEqual(["root-2"]);
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
+
+  it("Should open root picker via Shift+F10 context menu and return focus to initiating control on Escape via production SessionLabelPickerHost (UT-001)", async () => {
+    const user = userEvent.setup();
+    const root: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-kb",
+      name: "Keyboard root",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-kb",
+      label_revision: "r1",
+      session_labels: [],
+    };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(computerRegistryKeys.list(), { computers: [] });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/session-labels")) {
+        return new Response(
+          JSON.stringify({
+            revision: "c1",
+            groups: [
+              { id: "g-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+            ],
+            labels: [
+              {
+                id: "l-high",
+                name: "High",
+                name_key: "high",
+                color: "#F97316",
+                group_id: "g-prio",
+                position: 0,
+                archived: false,
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      if (url.includes("/api/computers")) {
+        return new Response(JSON.stringify(DEFAULT_COMPUTERS_LIST), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    });
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <SessionLabelPickerHost>
+          <SessionSidebar
+            open
+            sessions={[root]}
+            collapsedThreadIds={[]}
+            subagentThreadIds={[]}
+            onThreadBranchChange={vi.fn()}
+            disconnected={false}
+            view={view}
+            onSelectSession={vi.fn()}
+            onNewSession={vi.fn()}
+            sessionActions={{
+              pendingAction: null,
+              pendingSessionIds: [],
+              onStop: vi.fn(),
+              onRename: vi.fn(),
+              onArchive: vi.fn(),
+              onUnarchive: vi.fn(),
+              onDelete: vi.fn(),
+              onStopMany: vi.fn(),
+              onArchiveMany: vi.fn(),
+              onUnarchiveMany: vi.fn(),
+              onMoveToLater: vi.fn(),
+              onMoveToLaterMany: vi.fn(),
+              onBackFromLater: vi.fn(),
+              onBackFromLaterMany: vi.fn(),
+              onMarkSeen: vi.fn(),
+              onMarkSeenMany: vi.fn(),
+              onMakeTopLevelMany: vi.fn(),
+              onMoveUnderMany: vi.fn(),
+              onDeleteMany: vi.fn(),
+            }}
+          />
+        </SessionLabelPickerHost>
+      ),
+    });
+    const catchAll = createRoute({ getParentRoute: () => rootRoute, path: "$" });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([catchAll]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <RouterProvider router={router} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const rowBtn = await screen.findByTestId("session-sidebar-session-root-kb");
+    rowBtn.focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    const labelsItem = await screen.findByRole("menuitem", { name: /^Labels…$/i });
+    await user.click(labelsItem);
+
+    // Picker opens through real SessionLabelPickerHost and displays catalog search + High label.
+    expect(await screen.findByTestId("session-label-picker")).toBeInTheDocument();
+    expect(await screen.findByText("High")).toBeInTheDocument();
+
+    // Pressing Escape closes the picker and production focus handling restores focus to the row control.
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("session-label-picker")).not.toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("session-row-actions-root-kb"))
+    );
+
+    fetchMock.mockRestore();
+    qc.clear();
   });
 });

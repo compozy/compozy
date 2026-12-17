@@ -80,12 +80,26 @@ function defaultEventSourceFactory(url: string): SessionCatalogEventSource {
 
 function parseSessionCatalogEvent(
   event: Event
-): SessionCatalogEventPayload | "workspace_layout" | "history_cleanup" | undefined {
+):
+  | SessionCatalogEventPayload
+  | "workspace_layout"
+  | "history_cleanup"
+  | { labelCatalog: true; profile_name?: string }
+  | undefined {
   if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
   try {
-    const payload = JSON.parse(event.data) as Partial<SessionCatalogEventPayload>;
+    const payload = JSON.parse(event.data) as Partial<SessionCatalogEventPayload> & {
+      kind?: string;
+      profile_name?: string;
+    };
     if (payload.kind === "workspace_layout" || payload.kind === "history_cleanup")
       return payload.kind;
+    if (payload.kind === "label_catalog") {
+      return {
+        labelCatalog: true,
+        profile_name: typeof payload.profile_name === "string" ? payload.profile_name : undefined,
+      };
+    }
     // A folder or manual-order change names its workspace but no session.
     if (payload.kind === "layout") {
       return typeof payload.workspace_id === "string" && payload.workspace_id.trim() !== ""
@@ -218,6 +232,8 @@ function openSessionCatalogStream(
     void queryClient.invalidateQueries({ predicate: isSessionProcessesQuery });
     // So can a workspace_layout change: project folders reread on every (re)connect.
     void queryClient.invalidateQueries({ queryKey: sessionKeys.workspaceLayouts() });
+    // Label definitions and archived pages reread on reconnect so stale catalogs recover.
+    void queryClient.invalidateQueries({ queryKey: sessionKeys.labelCatalogs() });
     // A cleanup's progress and its end can fall outside the replay window too.
     void queryClient.invalidateQueries({ queryKey: sessionKeys.historyCleanup() });
     // So can a side chat change: every side list rereads.
@@ -247,6 +263,23 @@ function openSessionCatalogStream(
       // A cleanup run moved on; each session it deleted arrives as its own `deleted` event.
       markLive();
       void queryClient.invalidateQueries({ queryKey: sessionKeys.historyCleanup() });
+      return;
+    }
+    if (payload && typeof payload === "object" && "labelCatalog" in payload) {
+      // Profile-scoped label definition wake (`_spec.md` §Mutation and lifetime protocol):
+      // replace any in-flight catalog read so consecutive revisions never coalesce onto stale data.
+      markLive();
+      const profile = payload.profile_name?.trim();
+      void queryClient.invalidateQueries({
+        queryKey: profile
+          ? sessionKeys.labelCatalogForProfile(profile)
+          : sessionKeys.labelCatalogs(),
+      });
+      reconciler.wake(undefined, {
+        workspace_id: "",
+        profile_name: profile,
+        kind: "label_catalog",
+      });
       return;
     }
     if (!payload) return;

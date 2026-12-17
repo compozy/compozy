@@ -19,11 +19,34 @@ import { sessionKeys } from "../query-keys";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import { sessionRowKey } from "../session-row-ref";
 import {
+  buildSharedLabelFacets,
+  compileLabelReadForSource,
+  matchesOfflineLabelPredicates,
+  projectSortOrderForSource,
+  sourceCatalogKey,
+} from "../session-labels-model";
+import type { SessionLabelSourceCatalog } from "../session-labels-types";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../session-labels-view-state";
+import {
+  mergeTogetherLabelRows,
+  mergeTogetherLabelThreads,
+  sumTogetherLabelBuckets,
+} from "../session-list-together-labels";
+import {
+  compareThreadUnits,
+  groupRowsIntoThreads,
+  type ThreadUnit,
+} from "../session-list-multi-profile-merge";
+import {
   buildTogetherComputerMap,
   buildTogetherProfileGroups,
   buildTogetherProjectGroups,
+  compareSessionThreadUnits,
   mergeTogetherFlatRows,
+  mergeTogetherThreadUnits,
+  type TogetherFlatPageEntry,
 } from "../session-list-together";
+import { parseTimestampNanos } from "../session-labels-query-model";
 
 function makeSession(overrides: Partial<SessionPayload> & { id: string }): SessionPayload {
   return {
@@ -227,6 +250,7 @@ describe("Together layout helpers (T-F6)", () => {
 
     const activity = mergeTogetherFlatRows(entries, "last_activity");
     expect(activity.next).toEqual({
+      sourceKey: LOCAL_COMPUTER_ID,
       computerId: LOCAL_COMPUTER_ID,
       computerName: "MacBook Pro",
       nextCursor: "cur_local",
@@ -254,6 +278,7 @@ describe("Together layout helpers (T-F6)", () => {
       [cached.id, true],
     ]);
     expect(page.next).toEqual({
+      sourceKey: remote.key,
       computerId: remote.key,
       computerName: remote.name,
       nextCursor: "remote-2",
@@ -285,6 +310,7 @@ describe("Together layout helpers (T-F6)", () => {
       [untitled.id, false],
     ]);
     expect(page.next).toEqual({
+      sourceKey: local.key,
       computerId: local.key,
       computerName: local.name,
       nextCursor: "local-2",
@@ -521,5 +547,1819 @@ describe("Together layout helpers (T-F6)", () => {
       ["parent", true],
       ["match", undefined],
     ]);
+  });
+
+  // UT-008: One standalone Release choice resolves to distinct per-source IDs; missing positive
+  // yields impossible; missing negative removes nothing; unknown offline membership never satisfies
+  // No labels or exclusions.
+  it("Should resolve cross-computer label predicates per source and reject unknown offline membership (UT-008)", () => {
+    const localCatalog: SessionLabelSourceCatalog = {
+      computerId: "local",
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-rel",
+          name: "Release",
+          name_key: "release",
+          color: "#22C55E",
+          group_id: null,
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const omarchyCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      profileId: "default",
+      profileName: "default",
+      revision: "c7",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ol-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#F43F5E",
+          group_id: "og-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ol-low",
+          name: "Low",
+          name_key: "low",
+          color: "#94A3B8",
+          group_id: "og-prio",
+          position: 2,
+          archived: false,
+        },
+        {
+          id: "ol-rel",
+          name: "Release",
+          name_key: "release",
+          color: "#10B981",
+          group_id: null,
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const releaseRef = { computerId: "local" as const, profileId: "default", id: "ll-rel" };
+    const lowRef = { computerId: "cmp_omarchy" as const, profileId: "default", id: "ol-low" };
+
+    // Shared Release resolves to each source's own ID.
+    const localRelease = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [releaseRef] },
+      facets,
+      source: localCatalog,
+      mode: "list",
+      useCommonSortOrder: true,
+    });
+    const omarchyRelease = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [releaseRef] },
+      facets,
+      source: omarchyCatalog,
+      mode: "list",
+      useCommonSortOrder: true,
+    });
+    expect(localRelease.params.label).toEqual(["ll-rel"]);
+    expect(omarchyRelease.params.label).toEqual(["ol-rel"]);
+
+    // Remote-only positive Low is impossible on local; remote-only exclusion removes nothing on local.
+    const localMissingPos = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [lowRef] },
+      facets,
+      source: localCatalog,
+      mode: "list",
+      useCommonSortOrder: true,
+    });
+    expect(localMissingPos.impossible).toBe(true);
+
+    const localMissingNeg = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, exclude: [lowRef] },
+      facets,
+      source: localCatalog,
+      mode: "list",
+      useCommonSortOrder: true,
+    });
+    expect(localMissingNeg.impossible).toBe(false);
+    expect(localMissingNeg.params.exclude_label).toBeUndefined();
+
+    // Offline matching: unknown session_labels satisfies neither unlabeled nor exclude_label.
+    const unknownRoot = makeSession({ id: "s-unknown" });
+    const emptyLabeledRoot = makeSession({ id: "s-empty", session_labels: [] });
+    expect(matchesOfflineLabelPredicates(unknownRoot, { unlabeled: true }, localCatalog)).toBe(
+      false
+    );
+    expect(
+      matchesOfflineLabelPredicates(unknownRoot, { exclude_label: ["ll-urgent"] }, localCatalog)
+    ).toBe(false);
+    expect(matchesOfflineLabelPredicates(emptyLabeledRoot, { unlabeled: true }, localCatalog)).toBe(
+      true
+    );
+  });
+
+  // UT-009: Opposing-order two-computer fixture: project common order onto each source's exact IDs,
+  // merge whole root threads with tied dates and duplicate session IDs, bound frontier at blocking
+  // source, and sum exact per-bucket counts across responding sources.
+  it("Should project common sort order per source, merge whole threads by common rank with blocking frontier, and sum bucket counts (UT-009)", () => {
+    const localCatalog: SessionLabelSourceCatalog = {
+      computerId: "local",
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ll-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "lg-prio",
+          position: 2,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const omarchyCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      profileId: "default",
+      profileName: "default",
+      revision: "c7",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        // Opposing order on omarchy: High (0) before Urgent (1), plus remote-only Low (2).
+        {
+          id: "ol-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "og-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ol-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "og-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ol-low",
+          name: "Low",
+          name_key: "low",
+          color: "#94A3B8",
+          group_id: "og-prio",
+          position: 2,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const prioFacet = facets.find(f => f.group?.name_key === "priority")!;
+    // Common order is Urgent -> High -> Normal -> Low; omarchy gets ONLY its own IDs in common order.
+    expect(projectSortOrderForSource(prioFacet, omarchyCatalog, "og-prio")).toEqual([
+      "ol-urgent",
+      "ol-high",
+      "ol-low",
+    ]);
+
+    const localSrc = makeSource({ key: "local", name: "This computer" });
+    const omarchySrc = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+    const sharedDate = "2026-12-10T10:00:00Z";
+
+    // Duplicate session ID "sess-dup" on both computers; local has Urgent + Normal (exhausted),
+    // omarchy has Urgent (page 1, hasMore=true) so frontier holds back Normal until omarchy advances!
+    const localUrgent = makeSession({
+      id: "sess-dup",
+      created_at: sharedDate,
+      label_root_id: "sess-dup",
+      label_sort_key: {
+        value_id: "ll-urgent",
+        archived: false,
+        position: 0,
+        root_id: "sess-dup",
+        created_at: sharedDate,
+      },
+    });
+    const localNormal = makeSession({
+      id: "sess-local-normal",
+      created_at: sharedDate,
+      label_root_id: "sess-local-normal",
+      label_sort_key: {
+        value_id: "ll-normal",
+        archived: false,
+        position: 2,
+        root_id: "sess-local-normal",
+        created_at: sharedDate,
+      },
+    });
+    const omarchyUrgent = makeSession({
+      id: "sess-dup",
+      computerId: "cmp_omarchy",
+      created_at: sharedDate,
+      label_root_id: "sess-dup",
+      label_sort_key: {
+        value_id: "ol-urgent",
+        archived: false,
+        position: 1,
+        root_id: "sess-dup",
+        created_at: sharedDate,
+      },
+    });
+
+    const sourceOrder = [
+      sourceCatalogKey("local", "default"),
+      sourceCatalogKey("cmp_omarchy", "default"),
+    ];
+    const paged = mergeTogetherLabelThreads(
+      [
+        {
+          source: localSrc,
+          sessions: [localUrgent, localNormal],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          source: omarchySrc,
+          sessions: [omarchyUrgent],
+          hasMore: true,
+          nextCursor: "cur-omarchy-2",
+        },
+      ],
+      { facet: prioFacet, sourceOrder }
+    );
+    // Frontier stops at cmp_omarchy's tail (cmp_omarchy:sess-dup < local:sess-dup by computerId),
+    // holding back local:sess-dup and localNormal until omarchy's cursor advances.
+    expect(paged.units.map(u => `${u.tuple.computerId}:${u.tuple.rootId}`)).toEqual([
+      "cmp_omarchy:sess-dup",
+    ]);
+    expect(paged.next).toEqual({
+      sourceKey: "cmp_omarchy",
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      nextCursor: "cur-omarchy-2",
+    });
+
+    // Once omarchy finishes with Low, complete order is Urgent (both) -> Normal (local) -> Low (omarchy).
+    const omarchyLow = makeSession({
+      id: "sess-omarchy-low",
+      computerId: "cmp_omarchy",
+      created_at: sharedDate,
+      label_root_id: "sess-omarchy-low",
+      label_sort_key: {
+        value_id: "ol-low",
+        archived: false,
+        position: 2,
+        root_id: "sess-omarchy-low",
+        created_at: sharedDate,
+      },
+    });
+    const complete = mergeTogetherLabelThreads(
+      [
+        {
+          source: localSrc,
+          sessions: [localUrgent, localNormal],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          source: omarchySrc,
+          sessions: [omarchyUrgent, omarchyLow],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      { facet: prioFacet, sourceOrder }
+    );
+    expect(complete.units.map(u => `${u.tuple.computerId}:${u.tuple.rootId}`)).toEqual([
+      "cmp_omarchy:sess-dup",
+      "local:sess-dup",
+      "local:sess-local-normal",
+      "cmp_omarchy:sess-omarchy-low",
+    ]);
+    expect(complete.next).toBeNull();
+
+    // Bucket summation across responding sources (including a third source missing Priority -> added to none).
+    const summed = sumTogetherLabelBuckets({
+      facet: prioFacet,
+      sources: [
+        {
+          computerId: "local",
+          profileId: "default",
+          hasGroup: true,
+          buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-normal", total: 3 },
+            { label_id: null, total: 1 },
+          ],
+        },
+        {
+          computerId: "cmp_omarchy",
+          profileId: "default",
+          hasGroup: true,
+          buckets: [
+            { label_id: "ol-urgent", total: 4 },
+            { label_id: "ol-low", total: 5 },
+          ],
+        },
+        {
+          computerId: "cmp_mini",
+          profileId: "default",
+          hasGroup: false,
+          missingAxisTotal: 7,
+        },
+      ],
+    });
+    expect(summed.map(b => [b.name, b.total])).toEqual([
+      ["Urgent", 6],
+      ["High", 0],
+      ["Normal", 3],
+      ["Low", 5],
+      ["No Priority", 8],
+    ]);
+  });
+
+  // UT-009: Two profiles on the same computer where profile A is exhausted and only profile B
+  // has page 2 must preserve profile B's exact sourceKey/profileId in both flat and label merges.
+  it("Should preserve exact (computer, profile) sourceKey when advancing page 2 of a second profile on the same computer (UT-009)", () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const profAKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-a");
+    const profBKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const profACatalog: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      profileId: "prof-a",
+      profileName: "prof-a",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [],
+      archivedLabels: [],
+    };
+    const profBCatalog: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      profileId: "prof-b",
+      profileName: "prof-b",
+      revision: "c2",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "bg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "bl-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "bg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "bl-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "bg-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+
+    const facets = buildSharedLabelFacets([profACatalog, profBCatalog]);
+    const prioFacet = facets.find(f => f.group?.id === "bg-prio")!;
+    const sharedDate = "2026-12-10T10:00:00Z";
+
+    const aMissing = makeSession({
+      id: "sess-a-1",
+      profile_name: "prof-a",
+      created_at: sharedDate,
+      updated_at: "2026-12-10T08:00:00Z",
+      label_root_id: "sess-a-1",
+      label_sort_key: {
+        value_id: null,
+        position: null,
+        archived: false,
+        root_id: "sess-a-1",
+        created_at: sharedDate,
+      },
+    });
+    const bUrgent = makeSession({
+      id: "sess-b-1",
+      profile_name: "prof-b",
+      created_at: sharedDate,
+      updated_at: "2026-12-10T12:00:00Z",
+      label_root_id: "sess-b-1",
+      label_sort_key: {
+        value_id: "bl-urgent",
+        archived: false,
+        position: 0,
+        root_id: "sess-b-1",
+        created_at: sharedDate,
+      },
+    });
+    const bHigh = makeSession({
+      id: "sess-b-2",
+      profile_name: "prof-b",
+      created_at: sharedDate,
+      updated_at: "2026-12-10T10:00:00Z",
+      label_root_id: "sess-b-2",
+      label_sort_key: {
+        value_id: "bl-high",
+        archived: false,
+        position: 1,
+        root_id: "sess-b-2",
+        created_at: sharedDate,
+      },
+    });
+
+    const entriesPage1 = [
+      {
+        sourceKey: profAKey,
+        profileId: "prof-a",
+        source: localSrc,
+        sessions: [aMissing],
+        hasMore: false,
+        nextCursor: null,
+      },
+      {
+        sourceKey: profBKey,
+        profileId: "prof-b",
+        source: localSrc,
+        sessions: [bUrgent],
+        hasMore: true,
+        nextCursor: "cur-b-2",
+      },
+    ];
+
+    // Label-sorted merge keeps exact profile B target and holds back profile A missing row.
+    const labelPaged = mergeTogetherLabelThreads(entriesPage1, {
+      facet: prioFacet,
+      sourceOrder: [profAKey, profBKey],
+    });
+    expect(labelPaged.units.map(u => `${u.tuple.profileId}:${u.tuple.rootId}`)).toEqual([
+      "prof-b:sess-b-1",
+    ]);
+    expect(labelPaged.next).toEqual({
+      sourceKey: profBKey,
+      profileId: "prof-b",
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      nextCursor: "cur-b-2",
+    });
+
+    // After profile B page 2 arrives, global order matches a complete read.
+    const labelComplete = mergeTogetherLabelThreads(
+      [
+        entriesPage1[0]!,
+        { ...entriesPage1[1]!, sessions: [bUrgent, bHigh], hasMore: false, nextCursor: null },
+      ],
+      { facet: prioFacet, sourceOrder: [profAKey, profBKey] }
+    );
+    expect(labelComplete.units.map(u => `${u.tuple.profileId}:${u.tuple.rootId}`)).toEqual([
+      "prof-b:sess-b-1",
+      "prof-b:sess-b-2",
+      "prof-a:sess-a-1",
+    ]);
+    expect(labelComplete.next).toBeNull();
+
+    // Non-label-sorted flat merge also preserves exact profile B sourceKey/profileId.
+    const flatPaged = mergeTogetherFlatRows(entriesPage1, "last_activity");
+    expect(flatPaged.rows.map(r => r.session.id)).toEqual(["sess-b-1"]);
+    expect(flatPaged.next).toEqual({
+      sourceKey: profBKey,
+      profileId: "prof-b",
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      nextCursor: "cur-b-2",
+    });
+  });
+
+  it("Should preserve server nanosecond precision and code-point tie-breaks across distinct sources (UT-009)", () => {
+    expect(parseTimestampNanos("2026-12-10T10:00:00.5Z")).toBe(
+      parseTimestampNanos("2026-12-10T10:00:00.500000000Z")
+    );
+    expect(parseTimestampNanos("2026-12-10T10:00:00.000900Z")).toBeGreaterThan(
+      parseTimestampNanos("2026-12-10T10:00:00.000100Z")
+    );
+    expect(parseTimestampNanos("2026-12-10T12:00:00.000900+02:00")).toBe(
+      parseTimestampNanos("2026-12-10T10:00:00.000900Z")
+    );
+    expect(parseTimestampNanos("2026-12-10T10:00:00.000100123Z")).toBeGreaterThan(
+      parseTimestampNanos("2026-12-10T10:00:00.000100122Z")
+    );
+
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remoteSrc = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+    const localCat: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const remoteCat: SessionLabelSourceCatalog = {
+      computerId: remoteSrc.key,
+      computerName: remoteSrc.name,
+      profileId: "default",
+      profileName: "default",
+      revision: "c2",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ol-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "og-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const prioFacet = buildSharedLabelFacets([localCat, remoteCat])[0]!;
+    const sourceOrder = [
+      sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+      sourceCatalogKey(remoteSrc.key, "default"),
+    ];
+
+    // Same millisecond, sub-ms nanosecond difference: `a` (.000900Z) must precede `z` (.000100Z).
+    const rootA = makeSession({
+      id: "a",
+      created_at: "2026-12-10T10:00:00.000900Z",
+      label_root_id: "a",
+      label_sort_key: {
+        value_id: "ll-urgent",
+        position: 0,
+        archived: false,
+        root_id: "a",
+        created_at: "2026-12-10T10:00:00.000900Z",
+      },
+    });
+    const rootZ = makeSession({
+      id: "z",
+      computerId: remoteSrc.key,
+      created_at: "2026-12-10T10:00:00.000100Z",
+      label_root_id: "z",
+      label_sort_key: {
+        value_id: "ol-urgent",
+        position: 0,
+        archived: false,
+        root_id: "z",
+        created_at: "2026-12-10T10:00:00.000100Z",
+      },
+    });
+
+    const page1 = mergeTogetherLabelThreads(
+      [
+        {
+          sourceKey: sourceOrder[0],
+          profileId: "default",
+          source: localSrc,
+          sessions: [rootA],
+          hasMore: true,
+          nextCursor: "local-p2",
+        },
+        {
+          sourceKey: sourceOrder[1],
+          profileId: "default",
+          source: remoteSrc,
+          sessions: [rootZ],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      { facet: prioFacet, sourceOrder }
+    );
+    expect(page1.units.map(unit => unit.tuple.rootId)).toEqual(["a"]);
+    expect(page1.next?.sourceKey).toBe(sourceOrder[0]);
+
+    const complete = mergeTogetherLabelThreads(
+      [
+        {
+          sourceKey: sourceOrder[0],
+          profileId: "default",
+          source: localSrc,
+          sessions: [rootA],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: sourceOrder[1],
+          profileId: "default",
+          source: remoteSrc,
+          sessions: [rootZ],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      { facet: prioFacet, sourceOrder }
+    );
+    expect(complete.units.map(unit => unit.tuple.rootId)).toEqual(["a", "z"]);
+  });
+
+  it("Should merge whole root threads under ordinary sorts with and without child-only hits", () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const peerSrc = makeSource({ key: "cmp_peer", name: "peer" });
+    const localRoot = makeSession({
+      id: "local-root",
+      created_at: "2026-12-10T10:00:00.000Z",
+      label_root_id: "local-root",
+    });
+    const localChild = makeSession({
+      id: "local-child",
+      created_at: "2026-12-10T14:00:00.000Z",
+      label_root_id: "local-root",
+      lineage: { kind: "spawn", parent_session_id: "local-root" } as SessionPayload["lineage"],
+    });
+    const peerRoot1 = makeSession({
+      id: "peer-root-1",
+      computerId: peerSrc.key,
+      created_at: "2026-12-10T12:00:00.000Z",
+      label_root_id: "peer-root-1",
+    });
+    const peerRoot2 = makeSession({
+      id: "peer-root-2",
+      computerId: peerSrc.key,
+      created_at: "2026-12-10T08:00:00.000Z",
+      label_root_id: "peer-root-2",
+    });
+
+    // Full thread match: local child (14:00) must NOT precede peer root (12:00) or split from its 10:00 root.
+    const page1 = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+          profileId: "default",
+          source: localSrc,
+          sessions: [localRoot, localChild],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: sourceCatalogKey(peerSrc.key, "default"),
+          profileId: "default",
+          source: peerSrc,
+          sessions: [peerRoot1],
+          hasMore: true,
+          nextCursor: "cur-peer-2",
+        },
+      ],
+      "created"
+    );
+    expect(page1.rows.map(r => r.session.id)).toEqual(["peer-root-1"]);
+    expect(page1.next?.nextCursor).toBe("cur-peer-2");
+
+    const page2 = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+          profileId: "default",
+          source: localSrc,
+          sessions: [localRoot, localChild],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: sourceCatalogKey(peerSrc.key, "default"),
+          profileId: "default",
+          source: peerSrc,
+          sessions: [peerRoot1, peerRoot2],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "created"
+    );
+    expect(page2.rows.map(r => r.session.id)).toEqual([
+      "peer-root-1",
+      "local-root",
+      "local-child",
+      "peer-root-2",
+    ]);
+
+    // Child-only hit: localChild matched search and localRoot is in ancestors; still ranked by root (10:00).
+    const childOnlyPage1 = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+          profileId: "default",
+          source: localSrc,
+          sessions: [localChild],
+          ancestors: [localRoot],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: sourceCatalogKey(peerSrc.key, "default"),
+          profileId: "default",
+          source: peerSrc,
+          sessions: [peerRoot1],
+          hasMore: true,
+          nextCursor: "cur-peer-2",
+        },
+      ],
+      "created"
+    );
+    expect(childOnlyPage1.rows.map(r => r.session.id)).toEqual(["peer-root-1"]);
+
+    const childOnlyPage2 = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+          profileId: "default",
+          source: localSrc,
+          sessions: [localChild],
+          ancestors: [localRoot],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: sourceCatalogKey(peerSrc.key, "default"),
+          profileId: "default",
+          source: peerSrc,
+          sessions: [peerRoot1, peerRoot2],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "created"
+    );
+    expect(childOnlyPage2.rows.map(r => [r.session.id, r.session.listContext])).toEqual([
+      ["peer-root-1", undefined],
+      ["local-root", true],
+      ["local-child", undefined],
+      ["peer-root-2", undefined],
+    ]);
+  });
+
+  it("Should skip live label-sorted rows missing label_sort_key while preserving offline fallback sorting", () => {
+    const liveSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer", read: "ok" });
+    const offlineSrc = makeSource({ key: "cmp_offline", name: "Offline", read: "offline" });
+    const liveCat: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: liveSrc.name,
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const offlineCat: SessionLabelSourceCatalog = {
+      ...liveCat,
+      computerId: offlineSrc.key,
+      computerName: offlineSrc.name,
+      status: "offline",
+      groups: [
+        { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ol-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "og-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const facet = buildSharedLabelFacets([liveCat, offlineCat])[0]!;
+    const sourceOrder = [
+      sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+      sourceCatalogKey(offlineSrc.key, "default"),
+    ];
+
+    const liveNoKey = makeSession({
+      id: "live-missing-key",
+      label_root_id: "live-missing-key",
+      session_labels: [...liveCat.labels],
+    });
+    const offlineCached = makeSession({
+      id: "offline-cached",
+      computerId: offlineSrc.key,
+      label_root_id: "offline-cached",
+      session_labels: [...offlineCat.labels],
+    });
+
+    const merged = mergeTogetherLabelThreads(
+      [
+        {
+          sourceKey: sourceOrder[0],
+          profileId: "default",
+          source: liveSrc,
+          sessions: [liveNoKey],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: sourceOrder[1],
+          profileId: "default",
+          source: offlineSrc,
+          sessions: [offlineCached],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      { facet, sourceOrder }
+    );
+    expect(merged.units.map(u => u.tuple.rootId)).toEqual(["offline-cached"]);
+    expect(merged.units[0]?.tuple.valueClass).toBe(0);
+  });
+
+  it("Should unify non-label thread ordering across mergeTogetherThreadUnits and compareThreadUnits for names, attention, last activity, and created nanoseconds", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "MacBook Pro" });
+    const skA = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-a");
+    const skB = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+
+    const orderBoth = (
+      items: Array<{ sourceKey: string; profileId: string; session: SessionPayload }>,
+      sort: Parameters<typeof mergeTogetherThreadUnits>[1]
+    ) => {
+      const units: ThreadUnit[] = items.map(item => ({
+        sourceKey: item.sourceKey,
+        rootId: item.session.label_root_id || item.session.id,
+        root: item.session,
+        rows: [item.session],
+        sortTuple: null,
+      }));
+      const byCompare = [...units]
+        .sort((left, right) => compareThreadUnits(left, right, sort))
+        .map(unit => `${unit.sourceKey}:${unit.rootId}`);
+
+      const bySource = new Map<string, { profileId: string; sessions: SessionPayload[] }>();
+      for (const item of items) {
+        const existing = bySource.get(item.sourceKey) ?? {
+          profileId: item.profileId,
+          sessions: [],
+        };
+        existing.sessions.push(item.session);
+        bySource.set(item.sourceKey, existing);
+      }
+      const entries: TogetherFlatPageEntry[] = [...bySource.entries()].map(
+        ([sourceKey, group]) => ({
+          sourceKey,
+          profileId: group.profileId,
+          source: local,
+          sessions: group.sessions,
+          hasMore: false,
+          nextCursor: null,
+        })
+      );
+      const byTogether = mergeTogetherThreadUnits(entries, sort).rows.map(
+        row =>
+          `${sourceCatalogKey(row.computerId, row.session.profile_id || row.session.profile_name || "default")}:${row.session.label_root_id || row.session.id}`
+      );
+      expect(byTogether).toEqual(byCompare);
+      return byCompare;
+    };
+
+    // 1. Attention: exact 3-band server order (needs-you -> finished/done -> none),
+    //    then COALESCE(attention_changed_at, updated_at) DESC (nanos), updated_at DESC, created_at DESC, ownerId DESC.
+    const attnItems = [
+      {
+        sourceKey: skA,
+        profileId: "prof-a",
+        session: makeSession({
+          id: "sess-running-newest",
+          profile_id: "prof-a",
+          badge: "running",
+          updated_at: "2026-12-10T15:00:00.000000999Z",
+          created_at: "2026-12-10T15:00:00.000000999Z",
+          label_root_id: "sess-running-newest",
+        }),
+      },
+      {
+        sourceKey: skB,
+        profileId: "prof-b",
+        session: makeSession({
+          id: "sess-done-older",
+          profile_id: "prof-b",
+          badge: "done",
+          updated_at: "2026-12-10T11:00:00.000000000Z",
+          created_at: "2026-12-10T10:00:00.000000000Z",
+          label_root_id: "sess-done-older",
+        }),
+      },
+      {
+        sourceKey: skA,
+        profileId: "prof-a",
+        session: makeSession({
+          id: "sess-failed-attn-nano-low",
+          profile_id: "prof-a",
+          badge: "failed",
+          attention_changed_at: "2026-12-10T12:00:00.123456788Z",
+          updated_at: "2026-12-10T14:00:00.000000000Z",
+          created_at: "2026-12-10T09:00:00.000000000Z",
+          label_root_id: "sess-failed-attn-nano-low",
+        }),
+      },
+      {
+        sourceKey: skB,
+        profileId: "prof-b",
+        session: makeSession({
+          id: "sess-input-attn-nano-high",
+          profile_id: "prof-b",
+          badge: "waiting-for-input",
+          attention_changed_at: "2026-12-10T12:00:00.123456789Z",
+          updated_at: "2026-12-10T11:00:00.000000000Z",
+          created_at: "2026-12-10T08:00:00.000000000Z",
+          label_root_id: "sess-input-attn-nano-high",
+        }),
+      },
+    ];
+    expect(orderBoth(attnItems, "attention")).toEqual([
+      `${skB}:sess-input-attn-nano-high`,
+      `${skA}:sess-failed-attn-nano-low`,
+      `${skB}:sess-done-older`,
+      `${skA}:sess-running-newest`,
+    ]);
+
+    // 2. Last activity (and manual fallback): COALESCE(activity.last_activity_at, updated_at) DESC (nanos),
+    //    then updated_at DESC, created_at DESC, ownerId DESC.
+    const activityItems = [
+      {
+        sourceKey: skA,
+        profileId: "prof-a",
+        session: makeSession({
+          id: "act-a",
+          profile_id: "prof-a",
+          updated_at: "2026-12-10T10:00:00.500000100Z",
+          created_at: "2026-12-10T09:00:00.000000001Z",
+          label_root_id: "act-a",
+        }),
+      },
+      {
+        sourceKey: skB,
+        profileId: "prof-b",
+        session: makeSession({
+          id: "act-b",
+          profile_id: "prof-b",
+          updated_at: "2026-12-10T10:00:00.500000101Z",
+          created_at: "2026-12-10T09:00:00.000000000Z",
+          label_root_id: "act-b",
+        }),
+      },
+      {
+        sourceKey: skA,
+        profileId: "prof-a",
+        session: makeSession({
+          id: "act-live",
+          profile_id: "prof-a",
+          activity: {
+            elapsed_ms: 100,
+            elapsed_seconds: 0,
+            idle_seconds: 0,
+            iteration_current: 1,
+            iteration_max: 5,
+            last_activity_at: "2026-12-10T10:00:00.500000200Z",
+          },
+          updated_at: "2026-12-10T08:00:00.000000000Z",
+          created_at: "2026-12-10T08:00:00.000000000Z",
+          label_root_id: "act-live",
+        }),
+      },
+    ];
+    expect(orderBoth(activityItems, "last_activity")).toEqual([
+      `${skA}:act-live`,
+      `${skB}:act-b`,
+      `${skA}:act-a`,
+    ]);
+    expect(orderBoth(activityItems, "manual")).toEqual([
+      `${skA}:act-live`,
+      `${skB}:act-b`,
+      `${skA}:act-a`,
+    ]);
+
+    // 3. Name: compozy_unicode_lower(displayTitle) ASC (code-point), created_at DESC (nanos), ownerId DESC.
+    const nameItems = [
+      {
+        sourceKey: skA,
+        profileId: "prof-a",
+        session: makeSession({
+          id: "n-untitled-by-agent",
+          profile_id: "prof-a",
+          name: "claude",
+          agent_name: "claude",
+          created_at: "2026-12-10T10:00:00.000000001Z",
+          label_root_id: "n-untitled-by-agent",
+        }),
+      },
+      {
+        sourceKey: skB,
+        profileId: "prof-b",
+        session: makeSession({
+          id: "n-cafe-accent",
+          profile_id: "prof-b",
+          name: "CAFÉ",
+          created_at: "2026-12-10T12:00:00.000000000Z",
+          label_root_id: "n-cafe-accent",
+        }),
+      },
+      {
+        sourceKey: skA,
+        profileId: "prof-a",
+        session: makeSession({
+          id: "n-cafe-older",
+          profile_id: "prof-a",
+          name: " Cafe ",
+          created_at: "2026-12-10T10:00:00.000000001Z",
+          label_root_id: "n-cafe-older",
+        }),
+      },
+      {
+        sourceKey: skB,
+        profileId: "prof-b",
+        session: makeSession({
+          id: "n-cafe-newer",
+          profile_id: "prof-b",
+          name: "cafe",
+          created_at: "2026-12-10T10:00:00.000000002Z",
+          label_root_id: "n-cafe-newer",
+        }),
+      },
+    ];
+    expect(orderBoth(nameItems, "name")).toEqual([
+      `${skB}:n-cafe-newer`,
+      `${skA}:n-cafe-older`,
+      `${skB}:n-cafe-accent`,
+      `${skA}:n-untitled-by-agent`,
+    ]);
+
+    // 4. Created nanoseconds + exact same-computer ties ordered by ownerId DESC,
+    //    then comparable cross-computer / cross-profile ties ordered by (computerId ASC, profileId ASC).
+    const sameNano = "2026-12-10T10:00:00.123456789Z";
+    const createdItems = [
+      {
+        sourceKey: skA,
+        profileId: "prof-a",
+        session: makeSession({
+          id: "sess-a",
+          profile_id: "prof-a",
+          created_at: sameNano,
+          label_root_id: "sess-a",
+        }),
+      },
+      {
+        sourceKey: skA,
+        profileId: "prof-a",
+        session: makeSession({
+          id: "sess-z",
+          profile_id: "prof-a",
+          created_at: sameNano,
+          label_root_id: "sess-z",
+        }),
+      },
+      {
+        sourceKey: skB,
+        profileId: "prof-b",
+        session: makeSession({
+          id: "sess-b",
+          profile_id: "prof-b",
+          created_at: sameNano,
+          label_root_id: "sess-b",
+        }),
+      },
+      {
+        sourceKey: skB,
+        profileId: "prof-b",
+        session: makeSession({
+          id: "sess-nano-newer",
+          profile_id: "prof-b",
+          created_at: "2026-12-10T10:00:00.123456790Z",
+          label_root_id: "sess-nano-newer",
+        }),
+      },
+    ];
+    expect(orderBoth(createdItems, "created")).toEqual([
+      `${skB}:sess-nano-newer`,
+      `${skA}:sess-z`,
+      `${skB}:sess-b`,
+      `${skA}:sess-a`,
+    ]);
+
+    // Exact same ownerId & timestamp across profiles/computers breaks by computerId ASC, then profileId ASC.
+    const dupSession = makeSession({
+      id: "sess-same",
+      created_at: sameNano,
+      updated_at: sameNano,
+      label_root_id: "sess-same",
+    });
+    expect(
+      compareSessionThreadUnits(
+        { owner: dupSession, ownerId: "sess-same", computerId: "cmp_alpha", profileId: "prof-z" },
+        { owner: dupSession, ownerId: "sess-same", computerId: "local", profileId: "prof-a" },
+        "created"
+      )
+    ).toBeLessThan(0);
+    expect(
+      compareSessionThreadUnits(
+        { owner: dupSession, ownerId: "sess-same", sourceKey: skA },
+        { owner: dupSession, ownerId: "sess-same", sourceKey: skB },
+        "created"
+      )
+    ).toBeLessThan(0);
+  });
+
+  it.each(["created", "name", "attention", "last_activity"] as const)(
+    "Should produce identical thread order for paged (limit=1) and whole reads across multi-profile and remote sources under %s sort",
+    sort => {
+      const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "MacBook Pro" });
+      const omarchy = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+      const skLocalA = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-a");
+      const skLocalB = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+      const skRemote = sourceCatalogKey(omarchy.key, "default");
+
+      const equalTs = "2026-12-10T10:00:00.123456789Z";
+      const allBySource: Array<{
+        sourceKey: string;
+        profileId: string;
+        source: ComputerSessionsSource;
+        threads: Array<{ sessions: SessionPayload[]; ancestors?: SessionPayload[] }>;
+      }> = [
+        {
+          sourceKey: skLocalA,
+          profileId: "prof-a",
+          source: local,
+          threads: [
+            // Exact timestamp tie on same computer/profile: server orders by ownerId DESC (la-z before la-a).
+            {
+              sessions: [
+                makeSession({
+                  id: "la-z",
+                  profile_id: "prof-a",
+                  name: "Review",
+                  badge: "waiting-for-input",
+                  attention_changed_at: equalTs,
+                  created_at: equalTs,
+                  updated_at: equalTs,
+                  label_root_id: "la-z",
+                }),
+              ],
+            },
+            {
+              sessions: [
+                makeSession({
+                  id: "la-a",
+                  profile_id: "prof-a",
+                  name: "Review",
+                  badge: "waiting-for-input",
+                  attention_changed_at: equalTs,
+                  created_at: equalTs,
+                  updated_at: equalTs,
+                  label_root_id: "la-a",
+                }),
+              ],
+            },
+            // Child-only hit whose contextual root lives in ancestors.
+            {
+              sessions: [
+                makeSession({
+                  id: "la-child-only",
+                  profile_id: "prof-a",
+                  name: "AAA child name ignored for thread rank",
+                  badge: "waiting-for-auth",
+                  created_at: "2026-12-10T15:00:00.000000000Z",
+                  updated_at: "2026-12-10T15:00:00.000000000Z",
+                  label_root_id: "la-root-ctx",
+                  lineage: {
+                    kind: "spawn",
+                    parent_session_id: "la-root-ctx",
+                  } as SessionPayload["lineage"],
+                }),
+              ],
+              ancestors: [
+                makeSession({
+                  id: "la-root-ctx",
+                  profile_id: "prof-a",
+                  name: "Zulu root",
+                  badge: "idle",
+                  created_at: "2026-12-10T08:00:00.000000000Z",
+                  updated_at: "2026-12-10T08:00:00.000000000Z",
+                  label_root_id: "la-root-ctx",
+                }),
+              ],
+            },
+          ],
+        },
+        {
+          sourceKey: skLocalB,
+          profileId: "prof-b",
+          source: local,
+          threads: [
+            {
+              sessions: [
+                makeSession({
+                  id: "lb-m",
+                  profile_id: "prof-b",
+                  name: "Review",
+                  badge: "done",
+                  created_at: "2026-12-10T10:00:00.123456790Z",
+                  updated_at: "2026-12-10T10:00:00.123456790Z",
+                  label_root_id: "lb-m",
+                }),
+              ],
+            },
+            {
+              sessions: [
+                makeSession({
+                  id: "lb-b",
+                  profile_id: "prof-b",
+                  name: "Alpha",
+                  badge: "failed",
+                  attention_changed_at: "2026-12-10T10:00:00.123456790Z",
+                  created_at: "2026-12-10T09:00:00.000000000Z",
+                  updated_at: "2026-12-10T09:00:00.000000000Z",
+                  label_root_id: "lb-b",
+                }),
+              ],
+            },
+          ],
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: omarchy,
+          threads: [
+            {
+              sessions: [
+                makeSession({
+                  id: "rm-k",
+                  computerId: omarchy.key,
+                  profile_id: "default",
+                  name: "Review",
+                  badge: "waiting-for-input",
+                  attention_changed_at: equalTs,
+                  created_at: equalTs,
+                  updated_at: equalTs,
+                  label_root_id: "rm-k",
+                }),
+              ],
+            },
+            {
+              sessions: [
+                makeSession({
+                  id: "rm-c",
+                  computerId: omarchy.key,
+                  profile_id: "default",
+                  name: "Middle",
+                  badge: "running",
+                  created_at: "2026-12-10T10:00:00.123456788Z",
+                  updated_at: "2026-12-10T10:00:00.123456788Z",
+                  label_root_id: "rm-c",
+                }),
+              ],
+            },
+          ],
+        },
+      ];
+
+      // Sort each source's own pages in exact server order before simulating limit=1 paging.
+      for (const src of allBySource) {
+        src.threads.sort((left, right) => {
+          const leftOwner = left.ancestors?.[0] ?? left.sessions[0]!;
+          const rightOwner = right.ancestors?.[0] ?? right.sessions[0]!;
+          return compareSessionThreadUnits(
+            {
+              owner: leftOwner,
+              ownerId: leftOwner.label_root_id || leftOwner.id,
+              sourceKey: src.sourceKey,
+            },
+            {
+              owner: rightOwner,
+              ownerId: rightOwner.label_root_id || rightOwner.id,
+              sourceKey: src.sourceKey,
+            },
+            sort
+          );
+        });
+      }
+
+      const buildEntries = (loadedBySource: ReadonlyMap<string, number>): TogetherFlatPageEntry[] =>
+        allBySource.map(src => {
+          const count = loadedBySource.get(src.sourceKey) ?? src.threads.length;
+          const slice = src.threads.slice(0, count);
+          const hasMore = count < src.threads.length;
+          return {
+            sourceKey: src.sourceKey,
+            profileId: src.profileId,
+            source: src.source,
+            sessions: slice.flatMap(thread => thread.sessions),
+            ancestors: slice.flatMap(thread => thread.ancestors ?? []),
+            hasMore,
+            nextCursor: hasMore ? `cur-${count}` : null,
+          };
+        });
+
+      const whole = mergeTogetherThreadUnits(buildEntries(new Map()), sort);
+      const wholeIds = whole.rows.map(row => `${row.computerId}/${row.session.id}`);
+
+      // Verify compareThreadUnits produces the exact same root order as mergeTogetherThreadUnits.
+      const flatUnits = allBySource.flatMap(src =>
+        src.threads.flatMap(thread => {
+          const owner = thread.ancestors?.[0] ?? thread.sessions[0]!;
+          return groupRowsIntoThreads([owner], src.sourceKey, () => null);
+        })
+      );
+      const comparedRootIds = [...flatUnits]
+        .sort((left, right) => compareThreadUnits(left, right, sort))
+        .map(unit => unit.rootId);
+      const wholeRootIds = whole.rows
+        .filter(row => row.session.id === (row.session.label_root_id || row.session.id))
+        .map(row => row.session.id);
+      expect(comparedRootIds).toEqual(wholeRootIds);
+
+      // Step through limit=1 pagination following next.sourceKey: emitted prefix must be monotonic
+      // and finish identical to the whole read.
+      const loaded = new Map(allBySource.map(src => [src.sourceKey, 1]));
+      let previousPrefix: string[] = [];
+      for (let step = 0; step < 10; step++) {
+        const paged = mergeTogetherThreadUnits(buildEntries(loaded), sort);
+        const currentIds = paged.rows.map(row => `${row.computerId}/${row.session.id}`);
+        expect(currentIds.slice(0, previousPrefix.length)).toEqual(previousPrefix);
+        previousPrefix = currentIds;
+        if (!paged.next) break;
+        loaded.set(paged.next.sourceKey, (loaded.get(paged.next.sourceKey) ?? 1) + 1);
+      }
+      expect(previousPrefix).toEqual(wholeIds);
+    }
+  );
+
+  it("Should rank settled roots by canonical label_last_activity_at over metadata-edited updated_at (including context-only roots and page boundaries) and preserve Unicode lowercase Name parity", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "MacBook Pro" });
+    const remote = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+    const skLocal = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const skRemote = sourceCatalogKey(remote.key, "default");
+
+    // Settled root renamed later: updated_at (14:00) is newer than label_last_activity_at (10:00).
+    // A second root with label_last_activity_at (12:00) must sort ahead of it under last_activity.
+    const renamedEarlierRoot = makeSession({
+      id: "root-renamed-earlier",
+      label_root_id: "root-renamed-earlier",
+      label_last_activity_at: "2026-12-10T10:00:00.000000100Z",
+      updated_at: "2026-12-10T14:00:00.000000000Z",
+      created_at: "2026-12-10T09:00:00.000000000Z",
+    });
+    const activeLaterRoot = makeSession({
+      id: "root-active-later",
+      computerId: remote.key,
+      label_root_id: "root-active-later",
+      label_last_activity_at: "2026-12-10T12:00:00.000000200Z",
+      updated_at: "2026-12-10T12:00:00.000000200Z",
+      created_at: "2026-12-10T08:00:00.000000000Z",
+    });
+    // Context-only root in ancestors whose child matched search.
+    const ctxRoot = makeSession({
+      id: "root-ctx-settled",
+      label_root_id: "root-ctx-settled",
+      label_last_activity_at: "2026-12-10T11:00:00.000000500Z",
+      updated_at: "2026-12-10T15:00:00.000000000Z",
+      created_at: "2026-12-10T07:00:00.000000000Z",
+    });
+    const ctxChild = makeSession({
+      id: "child-hit-ctx",
+      label_root_id: "root-ctx-settled",
+      updated_at: "2026-12-10T16:00:00.000000000Z",
+      created_at: "2026-12-10T16:00:00.000000000Z",
+      lineage: {
+        kind: "spawn",
+        parent_session_id: "root-ctx-settled",
+      } as SessionPayload["lineage"],
+    });
+
+    // Page 1 (limit=1 on local returns ctxChild/ctxRoot first at 11:00; remote is exhausted at 12:00):
+    // remote (12:00) emits ahead of local's 11:00 frontier, and local advances to fetch renamedEarlierRoot (10:00).
+    const page1 = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: [ctxChild],
+          ancestors: [ctxRoot],
+          hasMore: true,
+          nextCursor: "cur-local-2",
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: remote,
+          sessions: [activeLaterRoot],
+          ancestors: [],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "last_activity"
+    );
+    expect(page1.rows.map(row => row.session.id)).toEqual([
+      "root-active-later",
+      "root-ctx-settled",
+      "child-hit-ctx",
+    ]);
+    expect(page1.next?.nextCursor).toBe("cur-local-2");
+
+    const page2 = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: [ctxChild, renamedEarlierRoot],
+          ancestors: [ctxRoot],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: remote,
+          sessions: [activeLaterRoot],
+          ancestors: [],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "last_activity"
+    );
+    expect(page2.rows.map(row => row.session.id)).toEqual([
+      "root-active-later",
+      "root-ctx-settled",
+      "child-hit-ctx",
+      "root-renamed-earlier",
+    ]);
+
+    // ASC Name Unicode simple/full lowercase code-point parity matching Go `compozy_unicode_lower`.
+    const unicodeNames = [
+      makeSession({ id: "u-alvaro", name: "ÁLVARO", label_root_id: "u-alvaro" }),
+      makeSession({ id: "u-sharp", name: "ẞeta", label_root_id: "u-sharp" }),
+      makeSession({ id: "u-dotted", name: "İstanbul", label_root_id: "u-dotted" }),
+      makeSession({ id: "u-ascii", name: "istanbul", label_root_id: "u-ascii" }),
+      makeSession({ id: "u-cafe", name: "CAFÉ", label_root_id: "u-cafe" }),
+    ];
+    const sortedNames = mergeTogetherThreadUnits(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: unicodeNames,
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "name"
+    );
+    // Code-point order of lowercased titles:
+    // "café" (U+0063) < "istanbul" (U+0069 U+0073) < "i\u0307stanbul" (U+0069 U+0307) < "ßeta" (U+00DF) < "álvaro" (U+00E1)
+    expect(sortedNames.rows.map(row => row.session.id)).toEqual([
+      "u-cafe",
+      "u-ascii",
+      "u-dotted",
+      "u-sharp",
+      "u-alvaro",
+    ]);
+  });
+
+  it("Should mirror Go session_label_page.go row ordering across last_activity, attention, name, created, and manual fallback without grouping children", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+    const skLocal = sourceCatalogKey(LOCAL_COMPUTER_ID, "default");
+    const skRemote = sourceCatalogKey("cmp_remote", "default");
+
+    // 1. Last activity with rename: A has label_last_activity_at 12h / updated_at 12h;
+    //    B has label_last_activity_at 10h / updated_at 13h (renamed later); child C has its own
+    //    row activity (11h30) and label_root_id = "row-b" — must NOT group under row-b in Status!
+    const rowA = makeSession({
+      id: "row-a",
+      name: "Alpha",
+      label_root_id: "row-a",
+      label_last_activity_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T12:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+    const rowB = makeSession({
+      id: "row-b",
+      name: "Renamed B",
+      label_root_id: "row-b",
+      label_last_activity_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T13:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+    const rowC = makeSession({
+      id: "row-c",
+      name: "Child C",
+      label_root_id: "row-b",
+      tree_parent_session_id: "row-b",
+      label_last_activity_at: "2026-12-15T11:30:00Z",
+      updated_at: "2026-12-15T11:30:00Z",
+      created_at: "2026-12-15T09:00:00Z",
+    });
+    const remoteMid = makeSession({
+      id: "row-r1",
+      name: "Remote 11h",
+      label_root_id: "row-r1",
+      label_last_activity_at: "2026-12-15T11:00:00Z",
+      updated_at: "2026-12-15T11:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+    const remoteOlder = makeSession({
+      id: "row-r2",
+      name: "Remote 09h",
+      label_root_id: "row-r2",
+      label_last_activity_at: "2026-12-15T09:00:00Z",
+      updated_at: "2026-12-15T14:00:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+    const localPage2Row = makeSession({
+      id: "row-a2",
+      name: "Local 09h30",
+      label_root_id: "row-a2",
+      label_last_activity_at: "2026-12-15T09:30:00Z",
+      updated_at: "2026-12-15T09:30:00Z",
+      created_at: "2026-12-15T08:00:00Z",
+    });
+
+    const page1 = mergeTogetherLabelRows(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: [rowA, rowC, rowB],
+          hasMore: true,
+          nextCursor: "cur-local-2",
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: remote,
+          sessions: [remoteMid, remoteOlder],
+          hasMore: true,
+          nextCursor: "cur-remote-2",
+        },
+      ],
+      "last_activity"
+    );
+    // Frontier is local's tail (row-b at 10h), so remoteOlder (09h, even with updated_at 14h) waits!
+    expect(page1.rows.map(row => row.session.id)).toEqual(["row-a", "row-c", "row-r1", "row-b"]);
+    expect(page1.next?.nextCursor).toBe("cur-local-2");
+
+    // Advancing local page 2 reveals row-a2 (09h30) and remoteOlder (09h) in exact Go order.
+    const page2 = mergeTogetherLabelRows(
+      [
+        {
+          sourceKey: skLocal,
+          profileId: "default",
+          source: local,
+          sessions: [rowA, rowC, rowB, localPage2Row],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          sourceKey: skRemote,
+          profileId: "default",
+          source: remote,
+          sessions: [remoteMid, remoteOlder],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      "last_activity"
+    );
+    expect(page2.rows.map(row => row.session.id)).toEqual([
+      "row-a",
+      "row-c",
+      "row-r1",
+      "row-b",
+      "row-a2",
+      "row-r2",
+    ]);
+    expect(page2.next).toBeNull();
+
+    // Manual fallback matches last_activity exactly.
+    expect(
+      mergeTogetherLabelRows(
+        [
+          {
+            sourceKey: skLocal,
+            profileId: "default",
+            source: local,
+            sessions: [rowB, rowA],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        "manual"
+      ).rows.map(row => row.session.id)
+    ).toEqual(["row-a", "row-b"]);
+
+    // 2. Tie-break by descending row ID (session.id DESC, NOT label_root_id) on created & last_activity.
+    const tieTs = "2026-12-15T12:00:00Z";
+    const tieChildHighId = makeSession({
+      id: "sess-z",
+      name: "Same",
+      label_root_id: "sess-a",
+      created_at: tieTs,
+      updated_at: tieTs,
+      label_last_activity_at: tieTs,
+    });
+    const tieParentLowId = makeSession({
+      id: "sess-a",
+      name: "Same",
+      label_root_id: "sess-a",
+      created_at: tieTs,
+      updated_at: tieTs,
+      label_last_activity_at: tieTs,
+    });
+    for (const sort of ["created", "name", "last_activity", "attention"] as const) {
+      expect(
+        mergeTogetherLabelRows(
+          [
+            {
+              sourceKey: skLocal,
+              profileId: "default",
+              source: local,
+              sessions: [tieParentLowId, tieChildHighId],
+              hasMore: false,
+              nextCursor: null,
+            },
+          ],
+          sort
+        ).rows.map(row => row.session.id)
+      ).toEqual(["sess-z", "sess-a"]);
+    }
+
+    // 3. Attention band matches Go sessionCatalogAttentionRankExpression (0=needs-you incl. failed, 1=done, 2=none).
+    const attnFailed = makeSession({
+      id: "attn-failed",
+      badge: "failed",
+      attention_changed_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T10:00:00Z",
+    });
+    const attnDone = makeSession({
+      id: "attn-done",
+      badge: "done",
+      attention_changed_at: "2026-12-15T11:00:00Z",
+      updated_at: "2026-12-15T11:00:00Z",
+    });
+    const attnRunning = makeSession({
+      id: "attn-running",
+      badge: "running",
+      updated_at: "2026-12-15T14:00:00Z",
+    });
+    expect(
+      mergeTogetherLabelRows(
+        [
+          {
+            sourceKey: skLocal,
+            profileId: "default",
+            source: local,
+            sessions: [attnRunning, attnDone, attnFailed],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        "attention"
+      ).rows.map(row => row.session.id)
+    ).toEqual(["attn-failed", "attn-done", "attn-running"]);
+
+    // 4. Name matches Go compozy_unicode_lower ASC, created_at DESC, id DESC.
+    const nameZulu = makeSession({
+      id: "n-zulu",
+      name: "Zulu",
+      created_at: "2026-12-15T10:00:00Z",
+      updated_at: "2026-12-15T10:00:00Z",
+    });
+    const nameAlvaro = makeSession({
+      id: "n-alvaro",
+      name: "Álvaro",
+      created_at: "2026-12-15T12:00:00Z",
+      updated_at: "2026-12-15T14:00:00Z",
+    });
+    const nameUntitledNewer = makeSession({
+      id: "n-untitled-new",
+      name: "n-untitled-new",
+      created_at: "2026-12-15T11:00:00Z",
+      updated_at: "2026-12-15T09:00:00Z",
+    });
+    expect(
+      mergeTogetherLabelRows(
+        [
+          {
+            sourceKey: skLocal,
+            profileId: "default",
+            source: local,
+            sessions: [nameAlvaro, nameZulu, nameUntitledNewer],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        "name"
+      ).rows.map(row => row.session.id)
+    ).toEqual(["n-untitled-new", "n-zulu", "n-alvaro"]);
   });
 });

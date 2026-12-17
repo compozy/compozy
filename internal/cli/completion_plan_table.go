@@ -19,6 +19,17 @@ func variadicArgSpec(kind completionKind) completionCommandSpec {
 }
 
 var completionCommandTable = map[string]completionCommandSpec{
+	// Session labels
+	"session labels get":          singleArgSpec(kindSession),
+	"session labels update":       singleArgSpec(kindSession),
+	"session label update":        singleArgSpec(kindSessionLabel),
+	"session label archive":       singleArgSpec(kindSessionLabel),
+	"session label restore":       singleArgSpec(kindArchivedSessionLabel),
+	"session label reorder":       variadicArgSpec(kindSessionLabel),
+	"session label-group update":  singleArgSpec(kindSessionLabelGroup),
+	"session label-group delete":  singleArgSpec(kindSessionLabelGroup),
+	"session label-group reorder": variadicArgSpec(kindSessionLabelGroup),
+
 	// Session commands
 	"session stop":               singleArgSpec(kindSession),
 	"session remove":             singleArgSpec(kindSession),
@@ -259,16 +270,18 @@ var completionCommandOptOut = map[string]struct{}{
 	"session move-to-computer dismiss": {}, // move request ID
 	"session move-to-computer status":  {}, // move ID
 	// New values / user-authored strings
-	"agent create":            {}, // new agent name
-	"agent draft":             {}, // natural-language goal
-	"app-token create":        {}, // new app token name
-	"extension init":          {}, // new extension name
-	"notify":                  {}, // notification title
-	"profile create":          {}, // new profile name
-	"session folder create":   {}, // new folder name
-	"skill create":            {}, // new skill name
-	"workspace folder create": {}, // new folder name
-	"worktree create":         {}, // new worktree name
+	"agent create":               {}, // new agent name
+	"agent draft":                {}, // natural-language goal
+	"app-token create":           {}, // new app token name
+	"extension init":             {}, // new extension name
+	"notify":                     {}, // notification title
+	"profile create":             {}, // new profile name
+	"session label create":       {}, // new label name
+	"session label-group create": {}, // new group name
+	"session folder create":      {}, // new folder name
+	"skill create":               {}, // new skill name
+	"workspace folder create":    {}, // new folder name
+	"worktree create":            {}, // new worktree name
 
 	// File/directory arguments (keep Cobra default file completion)
 	"app open":           {}, // file or directory path

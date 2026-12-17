@@ -62,7 +62,7 @@ export function SessionsBoardColumnsRow({
 }
 
 /** The lanes' facets read failed: no lane can be listed until a retry. */
-export function SessionsBoardLanesFailure({ onRetry }: { onRetry: () => void }) {
+export function SessionsBoardLanesFailure({ onRetry }: { onRetry?: () => void }) {
   return (
     <div
       className="flex flex-col items-center justify-center gap-2.5 px-3 py-8 text-center text-small-body text-muted-foreground"
@@ -71,9 +71,11 @@ export function SessionsBoardLanesFailure({ onRetry }: { onRetry: () => void }) 
     >
       <CircleSlash aria-hidden="true" className="size-4 text-subtle" />
       <span>Couldn't load sessions.</span>
-      <Button onClick={onRetry} size="sm" type="button" variant="secondary">
-        Retry
-      </Button>
+      {onRetry ? (
+        <Button onClick={onRetry} size="sm" type="button" variant="secondary">
+          Retry
+        </Button>
+      ) : null}
     </div>
   );
 }

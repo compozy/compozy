@@ -435,34 +435,8 @@ func TestPerfIndexMigrationsUpgradeFromPriorHeads(t *testing.T) {
 			ctx := migrationTestContext(t)
 			db := openStreamTestDB(t, "global-perf-indexes.db")
 			stream := globaldb.MigrationStream()
-			// Bootstrap quickly, roll back only migration 00253's index DDL and version row to
-			// reach the exact 00252 state without replaying 252 historical migrations under -race.
-			if err := store.Apply(ctx, db, stream); err != nil {
-				t.Fatalf("Apply(global bootstrap) error = %v", err)
-			}
-			if _, err := db.ExecContext(ctx, `
-			DROP INDEX idx_tool_processes_extension;
-			CREATE INDEX idx_tool_processes_extension ON tool_processes(extension_name);
-			DROP INDEX idx_tool_processes_hook;
-			CREATE INDEX idx_tool_processes_hook ON tool_processes(hook_name);
-			DROP INDEX idx_tool_processes_terminal;
-			CREATE INDEX idx_tool_processes_terminal ON tool_processes(terminal_id);
-			DROP INDEX idx_tool_processes_tool_call;
-			CREATE INDEX idx_tool_processes_tool_call ON tool_processes(tool_call_id);
-			DROP INDEX idx_session_subagents_live;
-			DROP INDEX idx_session_subagents_delivery_pending;
-			DROP INDEX idx_session_input_queue_dispatching;
-			DROP INDEX idx_session_input_queue_session_message;
-			DROP INDEX idx_session_input_queue_human_turn;
-			DROP INDEX idx_reply_watches_pending;
-			DROP INDEX idx_reply_watches_target_pending;
-			DROP INDEX idx_reply_watches_rearm;
-			DROP INDEX idx_loop_executions_open;
-			DROP INDEX idx_sessions_parent;
-			CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);
-			DROP INDEX idx_sessions_failure_summary;
-			DELETE FROM goose_db_version_global WHERE version_id >= 253;
-		`); err != nil {
+			// Replay the actual prefix so later schema additions cannot leak into the upgrade fixture.
+			if err := store.Apply(ctx, db, migrationPrefixStream(t, stream, 252)); err != nil {
 				t.Fatalf("prepare 00252 state: %v", err)
 			}
 			if _, err := db.ExecContext(
@@ -503,6 +477,7 @@ func TestPerfIndexMigrationsUpgradeFromPriorHeads(t *testing.T) {
 			for _, wantIndex := range []string{
 				"idx_sessions_parent",
 				"idx_sessions_failure_summary",
+				"idx_sessions_label_scope",
 				"idx_session_subagents_live",
 				"idx_session_subagents_delivery_pending",
 				"idx_reply_watches_pending",

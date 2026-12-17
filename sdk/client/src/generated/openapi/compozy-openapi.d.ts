@@ -3475,6 +3475,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/session-labels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read profile label definitions */
+    get: operations["listSessionLabels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/session-labels/edits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Edit profile label definitions */
+    post: operations["editSessionLabels"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/session-moves": {
     parameters: {
       query?: never;
@@ -7292,6 +7326,24 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/labels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read root assignments */
+    get: operations["getSessionLabels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Change root assignments */
+    patch: operations["updateSessionLabels"];
     trace?: never;
   };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/later": {
@@ -16858,6 +16910,9 @@ export interface components {
       palette_pins: number;
       palette_query_hits: number;
       palette_usage: number;
+      session_label_assignments?: number;
+      session_label_groups?: number;
+      session_labels?: number;
       skills: number;
       terminal_approvals: number;
     };
@@ -17772,6 +17827,19 @@ export interface components {
     RolesResponse: {
       roles: components["schemas"]["RoleStatus"][];
     };
+    RootLabelChange: {
+      add?: string[];
+      catalog_revision: string;
+      clear_group?: string;
+      expected_revision: string;
+      remove?: string[];
+    };
+    RootLabels: {
+      catalog_revision: string;
+      label_ids: string[];
+      revision: string;
+      root_id: string;
+    };
     RosterNode: {
       attempt: number;
       attempts: components["schemas"]["NodeAttemptView"][];
@@ -18386,6 +18454,8 @@ export interface components {
       by_profile: components["schemas"]["SessionProfileFacetsPayload"][];
       by_workspace: components["schemas"]["SessionWorkspaceFacetsPayload"][];
       facets: components["schemas"]["SessionCatalogFacetsPayload"];
+      label_buckets?: components["schemas"]["SessionLabelBucket"][];
+      label_catalog_revision?: string;
       later?: number;
     };
     SessionCatalogPagePayload: {
@@ -18394,10 +18464,13 @@ export interface components {
       needs_you?: number | null;
       next_cursor?: string;
       total?: number | null;
+      unit?: string;
       working?: number | null;
     };
     SessionCatalogResponse: {
       ancestors?: components["schemas"]["SessionPayload"][];
+      label_buckets?: components["schemas"]["SessionLabelBucket"][];
+      label_catalog_revision?: string;
       page: components["schemas"]["SessionCatalogPagePayload"];
       sessions: components["schemas"]["SessionPayload"][];
     };
@@ -19092,6 +19165,65 @@ export interface components {
     SessionInteractionsResponse: {
       interactions: components["schemas"]["PendingInteractionPayload"][];
     };
+    SessionLabel: {
+      archived: boolean;
+      color: string;
+      group_id: string | null;
+      id: string;
+      name: string;
+      name_key: string;
+      position: number;
+    };
+    SessionLabelBucket: {
+      archived_label?: components["schemas"]["SessionLabel"] | null;
+      label_id: string | null;
+      total: number;
+    };
+    SessionLabelCatalog: {
+      groups: components["schemas"]["SessionLabelGroup"][];
+      labels: components["schemas"]["SessionLabel"][];
+      page?: components["schemas"]["SessionLabelPage"] | null;
+      revision: string;
+    };
+    SessionLabelEdit: {
+      color?: string | null;
+      expected_revision: string;
+      group_id?: string | null;
+      group_ids?: string[];
+      label_id?: string;
+      label_ids?: string[];
+      mode?: string | null;
+      name?: string | null;
+      op: string;
+    };
+    SessionLabelGroup: {
+      id: string;
+      mode: string;
+      name: string;
+      name_key: string;
+      position: number;
+    };
+    SessionLabelPage: {
+      has_more: boolean;
+      limit: number;
+      next_cursor?: string;
+    };
+    SessionLabelResult: {
+      group?: components["schemas"]["SessionLabelGroup"] | null;
+      group_ids?: string[];
+      label?: components["schemas"]["SessionLabel"] | null;
+      label_ids?: string[];
+      revision: string;
+      ungrouped?: number | null;
+    };
+    SessionLabelSortKey: {
+      archived: boolean;
+      /** Format: date-time */
+      created_at: string;
+      position: number | null;
+      root_id: string;
+      value_id: string | null;
+    };
     SessionLaterPayload: {
       /** Format: date-time */
       parked_at: string;
@@ -19248,6 +19380,11 @@ export interface components {
       health?: components["schemas"]["SessionHealthPayload"] | null;
       id: string;
       instance_id?: string;
+      /** Format: date-time */
+      label_last_activity_at?: string | null;
+      label_revision?: string;
+      label_root_id?: string;
+      label_sort_key?: components["schemas"]["SessionLabelSortKey"] | null;
       later?: components["schemas"]["SessionLaterPayload"] | null;
       lineage?: components["schemas"]["SessionLineagePayload"] | null;
       linked_work?: components["schemas"]["SessionLinkedWorkSummary"] | null;
@@ -19275,6 +19412,7 @@ export interface components {
       returned_from_later_at?: string | null;
       runtime: components["schemas"]["SessionRuntimePayload"];
       scope: string;
+      session_labels?: components["schemas"]["SessionLabel"][];
       /** @enum {string} */
       state: "starting" | "active" | "stopping" | "stopped";
       stop_cause?: string;
@@ -44203,6 +44341,153 @@ export interface operations {
       };
     };
   };
+  listSessionLabels: {
+    parameters: {
+      query?: {
+        /** @description Page archived labels */
+        archived?: boolean;
+        /** @description Archive page size (1-100) */
+        limit?: number;
+        /** @description Archive continuation */
+        cursor?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionLabelCatalog"];
+        };
+      };
+      /** @description Invalid label request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Profile management denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, group or label unavailable */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Ownership, revision or selection conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Labels unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  editSessionLabels: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionLabelEdit"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionLabelResult"];
+        };
+      };
+      /** @description Invalid label request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Profile management denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, group or label unavailable */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Ownership, revision or selection conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Labels unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listComputerMoves: {
     parameters: {
       query?: {
@@ -47191,11 +47476,34 @@ export interface operations {
           | "attention"
           | "navigator"
           | "manual"
-          | "pinned";
+          | "pinned"
+          | "label";
         /** @description Opaque next_cursor from the previous page */
         cursor?: string;
         /** @description Sessions per page (1-100) */
         limit?: number;
+        /** @description Include authorized label owners and root labels */
+        include_labels?: boolean;
+        /** @description Match any value per group and every selected group */
+        label?: string[];
+        /** @description Exclude any of these values */
+        exclude_label?: string[];
+        /** @description Only owners with no labels */
+        unlabeled?: boolean;
+        /** @description Require no value in these groups */
+        without_label_group?: string[];
+        /** @description Label sort group or none */
+        label_sort_group?: string;
+        /** @description Ordered active IDs for this read */
+        label_sort_order?: string[];
+        /** @description Guard the source catalog revision */
+        label_catalog_revision?: string;
+        /** @description Page rows or whole threads */
+        label_view?: "rows" | "threads";
+        /** @description Count distinct roots by single group */
+        label_group_by?: string;
+        /** @description Restrict to one value or none */
+        label_bucket?: string;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -47225,8 +47533,26 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Workspace not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Stale label catalog */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -47579,6 +47905,51 @@ export interface operations {
         model?: string[];
         /** @description Model match mode */
         model_match?: "is" | "is_not";
+        /** @description Include authorized label owners and root labels */
+        include_labels?: boolean;
+        /** @description Match any value per group and every selected group */
+        label?: string[];
+        /** @description Exclude any of these values */
+        exclude_label?: string[];
+        /** @description Only owners with no labels */
+        unlabeled?: boolean;
+        /** @description Require no value in these groups */
+        without_label_group?: string[];
+        /** @description Label sort group or none */
+        label_sort_group?: string;
+        /** @description Ordered active IDs for this read */
+        label_sort_order?: string[];
+        /** @description Guard the source catalog revision */
+        label_catalog_revision?: string;
+        /** @description Page rows or whole threads */
+        label_view?: "rows" | "threads";
+        /** @description Count distinct roots by single group */
+        label_group_by?: string;
+        /** @description Restrict to one value or none */
+        label_bucket?: string;
+        /** @description Filter by session folder id or @root for unfoldered sessions; descendants follow their thread's folder. Requires one workspace and profile */
+        folder?: string;
+        /** @description Search session id, name, agent, or provider; title_agent searches visible title and agent */
+        q?: string;
+        /** @description Select visible title/agent search instead of the default catalog fields */
+        search_fields?: "title_agent";
+        /** @description Only list sessions in the needs-you attention class */
+        attention?: boolean;
+        /** @description Repeatable board column filter: needs_you, working, waiting, in_review, done */
+        board_column?: string[];
+        /** @description Filter by comma-separated exact session badges */
+        badge?: string;
+        /** @description Stable session ordering; pinned (the operator's Pinned order, pages by pin with each pin's subtree) requires pinned=only */
+        sort?:
+          | "recent"
+          | "created"
+          | "name"
+          | "last_activity"
+          | "attention"
+          | "navigator"
+          | "manual"
+          | "pinned"
+          | "label";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -47608,8 +47979,26 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Workspace not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Stale label catalog */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -61402,11 +61791,34 @@ export interface operations {
           | "attention"
           | "navigator"
           | "manual"
-          | "pinned";
+          | "pinned"
+          | "label";
         /** @description Opaque next_cursor from the previous page */
         cursor?: string;
         /** @description Sessions per page (1-100) */
         limit?: number;
+        /** @description Include authorized label owners and root labels */
+        include_labels?: boolean;
+        /** @description Match any value per group and every selected group */
+        label?: string[];
+        /** @description Exclude any of these values */
+        exclude_label?: string[];
+        /** @description Only owners with no labels */
+        unlabeled?: boolean;
+        /** @description Require no value in these groups */
+        without_label_group?: string[];
+        /** @description Label sort group or none */
+        label_sort_group?: string;
+        /** @description Ordered active IDs for this read */
+        label_sort_order?: string[];
+        /** @description Guard the source catalog revision */
+        label_catalog_revision?: string;
+        /** @description Page rows or whole threads */
+        label_view?: "rows" | "threads";
+        /** @description Count distinct roots by single group */
+        label_group_by?: string;
+        /** @description Restrict to one value or none */
+        label_bucket?: string;
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -61439,8 +61851,26 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Catalog access denied (session_label_forbidden for label queries) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Workspace not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Stale label catalog */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -64275,6 +64705,157 @@ export interface operations {
         };
       };
       /** @description Session attention is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getSessionLabels: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id or @user */
+        workspace_id: string;
+        /** @description Displayed root id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RootLabels"];
+        };
+      };
+      /** @description Invalid label request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Profile management denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, group or label unavailable */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Ownership, revision or selection conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Labels unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  updateSessionLabels: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id or @user */
+        workspace_id: string;
+        /** @description Displayed root id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RootLabelChange"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RootLabels"];
+        };
+      };
+      /** @description Invalid label request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Profile management denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session, group or label unavailable */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Ownership, revision or selection conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Labels unavailable */
       503: {
         headers: {
           [name: string]: unknown;

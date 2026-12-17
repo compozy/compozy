@@ -131,6 +131,50 @@ Pinned sessions are included by default. Use `--pinned only` or `--pinned exclud
 out, together with the sessions their pins carry, and `--sort pinned` with `--pinned only` to list
 them in your Pinned order.
 
+## Label a session thread
+
+Use a label such as **Release** to find work across projects and User. Each profile on each
+computer has its own catalog. In **Settings → Labels**, create standalone labels or organize them
+into groups. Choose **Single** for a group such as Priority, where High replaces Urgent.
+Choose **Multiple** for a group such as Area, where Web and API can apply together.
+
+Assign labels to the top-level session. Its children follow its labels, even when only a child
+matches your search. Pinning a child keeps the same label owner. Nesting one thread under another
+temporarily sets aside the inner thread's selection. Detach it to restore that selection, including
+any labels renamed or archived in the meantime.
+
+From the project directory, set `SESSION_ID` to the top-level session ID. This example uses
+`jq` to capture the new label ID.
+
+```sh
+label=$(compozy session label create Release -o json | jq -r '.label.id')
+compozy session labels update "$SESSION_ID" --add "$label"
+compozy session list --label "$label" --label-view threads --limit 1 -o json
+```
+
+If Release already exists, find its ID with `compozy session label list`. Use
+`compozy session list --include-labels -o json` to find a child's `label_root_id`.
+With `--label-view threads`, a page of one can contain several matching sessions.
+The total counts threads. Ancestors outside the filter provide context and take no page slots.
+
+When combining label pages across computers with `--sort last_activity`, compare
+`label_last_activity_at` on each row or, in thread view, on the thread owner. The owner
+can appear in `ancestors` when only a child matches. This timestamp keeps a rename after
+a turn finishes from moving that thread ahead of a more recent conversation.
+
+Repeat `--label` to match any selected value in each group. Selecting Web and API together
+with High finds High threads in either area. Standalone values form their own set.
+Use `--exclude-label` to rule out a value, `--without-label-group` to find threads missing a
+particular group, or `--unlabeled` to find threads with no labels at all.
+
+Archiving a label keeps it on existing threads. You can remove it, filter by it, or restore it
+before assigning it again. Deleting a group moves its labels to Ungrouped. If a change to Single
+would discard a selection, resolve the conflicts first, including archived or nested work.
+
+A replacement takes over its source's selection. A fork or an independent top-level continuation
+starts without labels. A copy in another profile or on another computer also starts without labels.
+See [session commands](/docs/cli/session) and [label columns](/docs/sessions/board#label-columns).
+
 ## Pinned sessions
 
 Pin a session to keep it at the top of the session list. Use **Pin to top** on the row (the pin
