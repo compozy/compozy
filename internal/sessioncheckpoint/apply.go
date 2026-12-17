@@ -1,0 +1,314 @@
+package sessioncheckpoint
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha1" // #nosec G505 -- Git uses SHA-1 IDs in repositories with the original object format.
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/compozy/compozy/internal/fileutil"
+)
+
+var ErrPreimageChanged = errors.New("the file changed after the restore plan")
+
+type ApplyHooks struct {
+	Intent   func() error
+	Complete func() error
+}
+
+type ApplyError struct {
+	AppliedPaths []string
+	Err          error
+}
+
+var _ error = (*ApplyError)(nil)
+
+func (e *ApplyError) Error() string { return fmt.Sprintf("checkpoint restore failed: %v", e.Err) }
+func (e *ApplyError) Unwrap() error { return e.Err }
+
+func (s *Store) RestoreToBaseline(ctx context.Context, checkoutRoot, baselineTreeOID string, changes []FileChange) error {
+	var applied []string
+	for _, change := range changes {
+		wrote, err := s.apply(ctx, checkoutRoot, change.currentTree, baselineTreeOID, change.Path, ApplyHooks{})
+		if wrote {
+			applied = append(applied, change.Path)
+		}
+		if err != nil {
+			return &ApplyError{AppliedPaths: applied, Err: err}
+		}
+	}
+	return nil
+}
+
+// ApplyChange verifies one transition. The caller holds the checkout lock and owns recovery.
+func (s *Store) ApplyChange(ctx context.Context, checkoutRoot, fromTreeOID, toTreeOID, path string, hooks ApplyHooks) error {
+	wrote, err := s.apply(ctx, checkoutRoot, fromTreeOID, toTreeOID, path, hooks)
+	if err == nil {
+		return nil
+	}
+	failure := &ApplyError{Err: err}
+	if wrote {
+		failure.AppliedPaths = []string{path}
+	}
+	return failure
+}
+
+type transition struct {
+	name, local   string
+	before, after treeEntry
+	data          []byte
+	root          *os.Root
+}
+
+func (s *Store) apply(ctx context.Context, checkoutRoot, from, to, name string, hooks ApplyHooks) (wrote bool, err error) {
+	local, err := localPath(name)
+	if err != nil {
+		return false, err
+	}
+	if !validOID(from) || !validOID(to) || len(from) != len(to) {
+		return false, errors.New("invalid checkpoint tree ID")
+	}
+	canonical, err := fileutil.CanonicalExistingDirectoryExact(checkoutRoot)
+	if err != nil || canonical != checkoutRoot {
+		return false, errors.Join(ErrSkippedPathConflict, err)
+	}
+	root, err := os.OpenRoot(canonical)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	t := transition{name: name, local: local, root: root}
+	if err := t.load(ctx, s.shadow(canonical), from, to); err != nil {
+		return false, err
+	}
+	if err := t.guard(ctx); err != nil {
+		return false, err
+	}
+	live, err := t.current()
+	if err != nil {
+		return false, err
+	}
+	if live == t.after {
+		return false, nil
+	}
+	if live != t.before {
+		return false, ErrPreimageChanged
+	}
+	if hooks.Intent != nil {
+		if err := hooks.Intent(); err != nil {
+			return false, err
+		}
+		if err := t.guard(ctx); err != nil {
+			return false, err
+		}
+	}
+	if err := t.verify(ctx); err != nil {
+		return false, err
+	}
+	wrote, err = t.publish(ctx)
+	if wrote && hooks.Complete != nil {
+		err = errors.Join(err, hooks.Complete())
+	}
+	return wrote, err
+}
+
+func (t *transition) load(ctx context.Context, g gitRepo, from, to string) error {
+	data, err := g.run(ctx, "diff-tree", "--no-commit-id", "--no-renames", "--no-abbrev", "--raw", "-r", "-z", from, to, "--", t.name)
+	if err != nil {
+		return err
+	}
+	metadata, tail, ok := strings.Cut(string(data), "\x00")
+	fields := strings.Fields(metadata)
+	if !ok || tail != t.name+"\x00" || len(fields) != 5 {
+		return ErrSkippedPathConflict
+	}
+	if fields[0] != ":000000" {
+		t.before = treeEntry{strings.TrimPrefix(fields[0], ":"), fields[2]}
+	}
+	if fields[1] != "000000" {
+		t.after = treeEntry{fields[1], fields[3]}
+	}
+	for _, entry := range []treeEntry{t.before, t.after} {
+		switch entry.mode {
+		case "", regular, executable, symlink:
+		default:
+			return ErrSkippedPathConflict
+		}
+	}
+	if t.after.mode != "" {
+		t.data, err = g.run(ctx, "cat-file", "blob", t.after.oid)
+	}
+	return err
+}
+
+func (t transition) guard(ctx context.Context) error {
+	if err := t.parents(); err != nil {
+		return err
+	}
+	ignored, err := (gitRepo{dir: t.root.Name()}).ignored(ctx, []string{t.name})
+	if err != nil {
+		return err
+	}
+	if ignored[t.name] {
+		return ErrSkippedPathConflict
+	}
+	return nil
+}
+
+func (t transition) parents() error {
+	info, err := t.root.Stat(".")
+	if err != nil {
+		return err
+	}
+	live, err := os.Lstat(t.root.Name())
+	if err != nil || !os.SameFile(info, live) {
+		return errors.Join(ErrSkippedPathConflict, err)
+	}
+	blocked, err := checkAncestors(t.root, t.name, nil)
+	if err != nil || blocked != "" {
+		return errors.Join(ErrSkippedPathConflict, err)
+	}
+	return nil
+}
+
+func (t transition) current() (treeEntry, error) {
+	info, err := t.root.Lstat(t.local)
+	if errors.Is(err, os.ErrNotExist) {
+		return treeEntry{}, nil
+	}
+	if err != nil {
+		return treeEntry{}, err
+	}
+	width := max(len(t.before.oid), len(t.after.oid))
+	if info.Mode()&os.ModeSymlink != 0 {
+		link, err := t.root.Readlink(t.local)
+		if err != nil {
+			return treeEntry{}, err
+		}
+		return blobIdentity(strings.NewReader(link), int64(len(link)), width, symlink)
+	}
+	if !info.Mode().IsRegular() {
+		return treeEntry{}, ErrSkippedPathConflict
+	}
+	file, err := fileutil.OpenRegularFile(filepath.Join(t.root.Name(), t.local))
+	if err != nil {
+		return treeEntry{}, err
+	}
+	entry, err := blobIdentity(file, info.Size(), width, gitMode(info))
+	return entry, errors.Join(err, file.Close())
+}
+
+func blobIdentity(reader io.Reader, size int64, width int, mode string) (treeEntry, error) {
+	digest := sha256.New()
+	if width == 40 {
+		digest = sha1.New() // #nosec G401 -- Compare the Git object ID in the source repository format.
+	}
+	fmt.Fprintf(digest, "blob %d\x00", size)
+	count, err := io.Copy(digest, reader)
+	if err != nil {
+		return treeEntry{}, err
+	}
+	if count != size {
+		return treeEntry{}, ErrPreimageChanged
+	}
+	return treeEntry{mode, hex.EncodeToString(digest.Sum(nil))}, nil
+}
+
+func (t transition) verify(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := t.parents(); err != nil {
+		return err
+	}
+	live, err := t.current()
+	if err != nil {
+		return err
+	}
+	if live != t.before {
+		return ErrPreimageChanged
+	}
+	return ctx.Err()
+}
+
+func (t transition) publish(ctx context.Context) (wrote bool, err error) {
+	dir, leaf, err := fileutil.OpenOrCreateParentDirectory(filepath.Join(t.root.Name(), t.local), 0o755)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	if t.after.mode == "" {
+		if t.before.mode == symlink {
+			if err := t.root.Remove(t.local); err != nil {
+				return false, err
+			}
+			return true, dir.Sync()
+		}
+		return t.remove(ctx, dir, leaf)
+	}
+	if t.after.mode == symlink {
+		return t.publishLink(ctx, dir)
+	}
+	mode := os.FileMode(0o644)
+	if t.before.mode == regular || t.before.mode == executable {
+		info, err := t.root.Lstat(t.local)
+		if err != nil {
+			return false, err
+		}
+		mode = info.Mode().Perm() &^ 0o111
+	}
+	if t.after.mode == executable {
+		mode |= (mode&0o444)>>2 | 0o100
+	}
+	if t.before.mode == "" {
+		err = dir.AtomicWriteFile(leaf, t.data, mode, false)
+	} else {
+		err = dir.AtomicWriteFileIf(leaf, t.data, mode, func() error { return t.verify(ctx) })
+	}
+	return err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable), err
+}
+
+func (t transition) remove(ctx context.Context, dir *fileutil.Directory, leaf string) (wrote bool, err error) {
+	file, err := dir.OpenRegularFile(leaf)
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if err := t.verify(ctx); err != nil {
+		return false, err
+	}
+	err = dir.RemoveBoundRegularFile(file, leaf)
+	if err != nil {
+		_, statErr := t.root.Lstat(t.local)
+		return errors.Is(statErr, os.ErrNotExist), err
+	}
+	return true, nil
+}
+
+func (t transition) publishLink(ctx context.Context, dir *fileutil.Directory) (bool, error) {
+	if t.before.mode == "" {
+		if err := t.root.Symlink(string(t.data), t.local); err != nil {
+			return false, err
+		}
+	} else {
+		temp := filepath.Join(filepath.Dir(t.local), ".checkpoint-"+rand.Text())
+		if err := t.root.Symlink(string(t.data), temp); err != nil {
+			return false, err
+		}
+		err := t.verify(ctx)
+		if err == nil {
+			err = t.root.Rename(temp, t.local)
+		}
+		if err != nil {
+			return false, errors.Join(err, t.root.Remove(temp))
+		}
+	}
+	return true, dir.Sync()
+}

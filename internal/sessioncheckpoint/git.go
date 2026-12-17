@@ -19,7 +19,7 @@ import (
 )
 
 type gitRepo struct {
-	dir, gitDir, workTree, index string
+	dir, gitDir, workTree, index, excludes string
 }
 
 func (g gitRepo) run(ctx context.Context, args ...string) ([]byte, error) {
@@ -39,10 +39,16 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 		return err
 	}
 	prefix := []string{
-		"--no-pager", "--literal-pathspecs",
+		"--no-pager",
 		"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
 		"-c", "status.showUntrackedFiles=all", "-c", "gc.auto=0", "-c", "gc.autoDetach=false",
 		"-c", "pack.threads=2", "-c", "index.threads=2", "-c", "protocol.allow=never",
+	}
+	if args[0] != "check-ignore" {
+		prefix = append(prefix, "--literal-pathspecs")
+	}
+	if g.excludes != "" {
+		prefix = append(prefix, "-c", "core.excludesFile="+g.excludes)
 	}
 	cmd := execabs.CommandContext(ctx, "git", append(prefix, args...)...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout = g.dir, in, out
