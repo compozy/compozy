@@ -76,11 +76,14 @@ func (p pausedCheckoutJournal) SaveCheckoutRecovery(ctx context.Context, row sto
 	return nil
 }
 
-func newCheckoutPause(t *testing.T) (func(context.Context) error, <-chan struct{}, func()) {
+func newCheckoutPause(t *testing.T, operations *sync.WaitGroup) (func(context.Context) error, <-chan struct{}, func()) {
 	t.Helper()
 	entered, resume := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(resume) })
-	t.Cleanup(release)
+	t.Cleanup(func() {
+		release()
+		operations.Wait()
+	})
 	return func(ctx context.Context) error {
 		close(entered)
 		select {
@@ -117,13 +120,14 @@ func TestCheckpointIsolationReservationRace(t *testing.T) {
 		t.Parallel()
 		h, target, sibling, opts, waiting := newRewindRace(t)
 		ctx := testutil.Context(t)
-		pause, entered, publish := newCheckoutPause(t)
+		var operations sync.WaitGroup
+		pause, entered, publish := newCheckoutPause(t, &operations)
 		h.manager.checkpoints.history = pausedCheckoutDeparture{h.db, sibling.ID, pause}
 		bound := make(chan error, 1)
-		go func() {
+		operations.Go(func() {
 			_, err := h.manager.ChangeWorktreeBinding(ctx, sibling.ID, "", nil)
 			bound <- err
-		}()
+		})
 		select {
 		case <-entered:
 		case err := <-bound:
@@ -132,10 +136,10 @@ func TestCheckpointIsolationReservationRace(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 		rewound := make(chan error, 1)
-		go func() {
+		operations.Go(func() {
 			_, err := h.manager.RewindConversation(ctx, target.ID, opts)
 			rewound <- err
-		}()
+		})
 		select {
 		case path := <-waiting:
 			if path != target.CWD {
@@ -194,15 +198,16 @@ func TestCheckpointIsolationReservationRace(t *testing.T) {
 			if err := os.Mkdir(nested, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			pause, entered, apply := newCheckoutPause(t)
+			var operations sync.WaitGroup
+			pause, entered, apply := newCheckoutPause(t, &operations)
 			h.manager.checkpoints.recovery = pausedCheckoutJournal{h.db, pause}
 			rewound := make(chan error, 1)
 			var result ConversationRewindResult
-			go func() {
+			operations.Go(func() {
 				var err error
 				result, err = h.manager.RewindConversation(ctx, target.ID, opts)
 				rewound <- err
-			}()
+			})
 			select {
 			case <-entered:
 			case err := <-rewound:
@@ -212,16 +217,16 @@ func TestCheckpointIsolationReservationRace(t *testing.T) {
 			}
 
 			completed := make(chan error, 2)
-			go func() {
+			operations.Go(func() {
 				_, err := h.manager.ChangeWorktreeBinding(ctx, sibling.ID, "", nil)
 				completed <- err
-			}()
-			go func() {
+			})
+			operations.Go(func() {
 				_, err := h.manager.CreateAccepted(ctx, &CreateAcceptedOpts{
 					Session: CreateOpts{AgentName: "coder", Workspace: h.workspaceID, CWD: nested},
 				})
 				completed <- err
-			}()
+			})
 			expected := map[string]bool{target.CWD: true, nested: true}
 			for len(expected) != 0 {
 				select {

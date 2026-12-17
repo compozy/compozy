@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/synctest"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 func TestCheckoutReservationRegistry(t *testing.T) {
@@ -65,6 +67,46 @@ func TestCheckoutReservationRegistry(t *testing.T) {
 		})
 	})
 
+	t.Run("Should refuse a reservation canceled after the initial context check", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synctest.Test(t, func(t *testing.T) {
+			registry := NewCheckoutReservationRegistry()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			release, err := registry.EnterShared(cancelAfterCheckoutCheck{ctx, cancel}, root)
+			if !errors.Is(err, context.Canceled) || release != nil {
+				t.Fatalf("expected cancellation before admission, got %v", err)
+			}
+			awaitCheckout(t, requestCheckout(t, registry.ReserveExclusive, root))()
+		})
+	})
+
+	t.Run("Should reserve only the family members that share the archive timestamp", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		root := h.stoppedSource(t, "", "")
+		earlier := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), root.ID, store.SubagentSpawnRole)
+		if _, err := h.manager.Archive(t.Context(), h.workspaceID, earlier.ID); err != nil {
+			t.Fatal(err)
+		}
+		child := h.stoppedSource(t, "", root.ID, store.SubagentSpawnRole)
+		if _, err := h.manager.Archive(t.Context(), h.workspaceID, root.ID); err != nil {
+			t.Fatal(err)
+		}
+		registry := &unarchiveReservations{CheckoutReservationRegistry: h.manager.checkpoints.reservations}
+		h.manager.checkpoints.reservations = registry
+		if _, err := h.manager.Unarchive(t.Context(), h.workspaceID, root.ID); err != nil {
+			t.Fatal(err)
+		}
+		if len(registry.paths) != 2 || registry.paths[0] != registry.paths[1] {
+			t.Fatalf("expected reservations for the root and its inherited checkout, got %v", registry.paths)
+		}
+		if !h.archivedAt(t, earlier.ID) || h.archivedAt(t, root.ID) || h.archivedAt(t, child.ID) {
+			t.Fatal("only the independently archived child must remain archived")
+		}
+	})
+	
 	t.Run("Should cancel a blocked alias without leaking a reservation", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -92,6 +134,27 @@ func TestCheckoutReservationRegistry(t *testing.T) {
 			awaitCheckout(t, requestCheckout(t, registry.ReserveExclusive, alias))()
 		})
 	})
+}
+
+type cancelAfterCheckoutCheck struct {
+	context.Context
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterCheckoutCheck) Err() error {
+	err := c.Context.Err()
+	c.cancel()
+	return err
+}
+
+type unarchiveReservations struct {
+	CheckoutReservationRegistry
+	paths []string
+}
+
+func (r *unarchiveReservations) EnterShared(ctx context.Context, root string) (func(), error) {
+	r.paths = append(r.paths, root)
+	return r.CheckoutReservationRegistry.EnterShared(ctx, root)
 }
 
 type checkoutResult struct {
