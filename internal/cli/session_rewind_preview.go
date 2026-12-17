@@ -2,8 +2,11 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -42,7 +45,8 @@ func (f *rewindFlags) confirmPreview(
 	r.ExpectedEpoch, r.ExpectedGeneration, r.ExpectedMaxSequence = &p.TranscriptEpoch, &p.Generation, &p.MaxSequence
 	if r.RestoreFiles {
 		if !p.FileRestoreEligible || p.RestorePlanDigest == "" {
-			return fmt.Errorf("cli: file restore is unavailable (%s)", p.FileRestoreIneligibleReason)
+			return fmt.Errorf("cli: file restore is unavailable (%s)%s", p.FileRestoreIneligibleReason,
+				checkpointRecoveryHint(p.RecoveryCheckoutRoot, p.RecoveryToken))
 		}
 		if r.ExpectedRestorePlanDigest != "" && r.ExpectedRestorePlanDigest != p.RestorePlanDigest {
 			return errors.New("cli: the plan changed (rewind_plan_changed)")
@@ -64,7 +68,39 @@ func (f *rewindFlags) confirmPreview(
 	); err != nil {
 		return err
 	}
-	return readMoveConfirmation(bufio.NewReader(cmd.InOrStdin()), "cli: rewind canceled")
+	return readRewindConfirmation(cmd.Context(), cmd.InOrStdin())
+}
+
+func readRewindConfirmation(ctx context.Context, input io.Reader) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	read := func(reader io.Reader) (string, error) {
+		return "", readMoveConfirmation(bufio.NewReader(reader), "cli: rewind canceled")
+	}
+	var err error
+	if file, ok := input.(*os.File); ok {
+		// Interrupt terminal reads without closing the caller's stdin.
+		_, err = readManualMCPAuthFileContext(ctx, file, read)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+	if stream, ok := input.(io.ReadCloser); ok {
+		closed := make(chan error, 1)
+		stop := context.AfterFunc(ctx, func() { closed <- stream.Close() })
+		_, err = read(stream)
+		if !stop() {
+			return errors.Join(ctx.Err(), <-closed)
+		}
+	} else {
+		_, err = read(input)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 func completeRewindPreview(
@@ -115,6 +151,9 @@ func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
 	if p.FileRestoreIneligibleReason != "" {
 		fmt.Fprintf(&out, "File restore unavailable: %s\n", p.FileRestoreIneligibleReason)
 	}
+	if hint := checkpointRecoveryHint(p.RecoveryCheckoutRoot, p.RecoveryToken); hint != "" {
+		out.WriteString(hint + "\n")
+	}
 	for _, file := range p.FilesToRestore {
 		fmt.Fprintf(&out, "%s %q (+%d -%d)\n", file.Action, file.Path, file.Insertions, file.Deletions)
 	}
@@ -151,6 +190,8 @@ func rewindPreviewBundle(p contract.SessionRewindPreviewResponse) outputBundle {
 				"discarded_messages",
 				"active_turn_id",
 				"restore_plan_digest",
+				"recovery_checkout_root",
+				"recovery_token",
 				"files_next_cursor",
 				"total_files_to_restore",
 			}
@@ -166,6 +207,8 @@ func rewindPreviewBundle(p contract.SessionRewindPreviewResponse) outputBundle {
 				strconv.FormatInt(p.DiscardedMessages, 10),
 				p.ActiveTurnID,
 				p.RestorePlanDigest,
+				p.RecoveryCheckoutRoot,
+				p.RecoveryToken,
 				p.FilesNextCursor,
 				strconv.FormatInt(p.TotalFilesToRestore, 10),
 			}

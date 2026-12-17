@@ -1915,6 +1915,8 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__session_checkpoints", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__session_checkpoints_recover", risk: toolspkg.RiskDestructive,
+			readOnly: false, destructive: true, openWorld: false},
 		{id: "compozy__session_rewind_preview", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
 		{id: "compozy__session_rewind", risk: toolspkg.RiskDestructive,
@@ -3623,6 +3625,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			!slices.Contains(sessions, toolspkg.ToolIDSessionCreate) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionPrompt) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionCheckpoints) ||
+			!slices.Contains(sessions, toolspkg.ToolIDSessionCheckpointsRecover) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionRewindPreview) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionRewind) ||
 			!slices.Contains(sessions, toolspkg.ToolIDSessionContinue) ||
@@ -4284,6 +4287,7 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__session_clarify_answer":                 false,
 			"compozy__session_archive_stopped":                false,
 			"compozy__session_cleanup":                        false,
+			"compozy__session_checkpoints_recover":            false,
 			"compozy__session_compact":                        false,
 			"compozy__session_computer_move_cancel":           false,
 			"compozy__session_computer_move_confirm":          false,

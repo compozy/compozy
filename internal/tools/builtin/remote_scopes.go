@@ -24,7 +24,7 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		toolspkg.ToolIDWorktreeInspect,
 		toolspkg.ToolIDLoopDiff:
 		return remoteproto.ScopeFilesR, true
-	case toolspkg.ToolIDWorktreeCreate, toolspkg.ToolIDWorktreeRemove:
+	case toolspkg.ToolIDWorktreeCreate, toolspkg.ToolIDWorktreeRemove, toolspkg.ToolIDSessionCheckpointsRecover:
 		return remoteproto.ScopeFilesW, true
 	case toolspkg.ToolIDToolList, toolspkg.ToolIDToolSearch, toolspkg.ToolIDToolInfo,
 		toolspkg.ToolIDSkillList, toolspkg.ToolIDSkillSearch, toolspkg.ToolIDSkillView,

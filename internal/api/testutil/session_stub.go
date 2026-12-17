@@ -66,7 +66,9 @@ type StubSessionManager struct {
 	DerivePreviewFn         func(context.Context, string, string, string) (session.DerivePreview, error)
 	ListCheckpointsFn       func(context.Context, string, session.ListCheckpointsOptions) (session.CheckpointsResult, error)
 	PreviewRewindFn         func(context.Context, string, session.PreviewRewindOptions) (session.RewindPreview, error)
-	RecoverCheckoutRewindFn func(context.Context, string, string, string, bool) (session.CheckoutRecoveryResult, error)
+	RecoverCheckoutRewindFn func(
+		context.Context, string, string, string, string, bool,
+	) (session.CheckoutRecoveryResult, error)
 	RewindFn                func(
 		context.Context,
 		string,

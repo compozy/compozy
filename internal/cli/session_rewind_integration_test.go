@@ -4,16 +4,20 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
@@ -53,21 +57,22 @@ func rewindDaemonDeps(t *testing.T, handler http.HandlerFunc) commandDeps {
 func TestCheckpointCommands(t *testing.T) {
 	t.Parallel()
 	const path = "/api/workspaces/ws-1/sessions/sess-1"
+	const token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	for _, format := range []string{"json", "human", "toon"} {
 		t.Run("Should distinguish acknowledged records and pending refs in "+format, func(t *testing.T) {
 			t.Parallel()
 			deps := rewindDaemonDeps(t, func(w http.ResponseWriter, r *http.Request) {
 				var req contract.CheckoutRewindRecoverRequest
 				if r.Method != http.MethodPost || r.URL.Path != "/api/workspaces/ws-1/checkpoints/recover" ||
-					json.NewDecoder(r.Body).
-						Decode(&req) !=
-						nil || req.CheckoutRoot != "/workspace" || !req.Acknowledge {
+					json.NewDecoder(r.Body).Decode(&req) != nil || req.CheckoutRoot != "/workspace" ||
+					!req.Acknowledge || req.RecoveryToken != token {
 					t.Errorf("unexpected recovery request = %s %v %+v", r.Method, r.URL, req)
 				}
 				if err := json.NewEncoder(w).Encode(contract.CheckoutRewindRecoverResponse{
 					Recovered:           true,
 					CheckoutRoot:        "/workspace",
 					AcknowledgedRecords: 3,
+					AcknowledgedRecoveryIDs: []string{"rec-a", "rec-b", "rec-c"},
 					UnpinnedRefs:        1,
 					PendingCleanupRefs:  2,
 				}); err != nil {
@@ -75,7 +80,8 @@ func TestCheckpointCommands(t *testing.T) {
 				}
 			})
 			stdout, _, err := executeRootCommand(t, deps, "session", "checkpoints", "recover",
-				"--workspace", "ws-1", "--checkout-root", "/workspace", "--acknowledge", "-o", format)
+				"--workspace", "ws-1", "--checkout-root", "/workspace", "--recovery-token", token,
+				"--acknowledge", "-o", format)
 			if err != nil || !strings.Contains(stdout, "/workspace") {
 				t.Fatalf("recovery = %q, %v", stdout, err)
 			}
@@ -83,9 +89,56 @@ func TestCheckpointCommands(t *testing.T) {
 			if format == "human" {
 				labels = []string{"Acknowledged records", "Released refs", "Refs pending cleanup"}
 			}
-			for _, field := range append(labels, "1", "2", "3") {
+			for _, field := range append(labels, "1", "2", "3", "rec-a", "rec-b", "rec-c") {
 				if !strings.Contains(stdout, field) {
 					t.Fatalf("missing %q in %q", field, stdout)
+				}
+			}
+		})
+		t.Run("Should show the inspected recovery token in "+format, func(t *testing.T) {
+			t.Parallel()
+			deps := rewindDaemonDeps(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case path + "/rewind/preview":
+					if err := json.NewEncoder(w).Encode(contract.SessionRewindPreviewResponse{
+						TargetMessageID: "msg-1", FileRestoreIneligibleReason: "recovery_incomplete",
+						RecoveryCheckoutRoot: "/workspace", RecoveryToken: token,
+					}); err != nil {
+						t.Error(err)
+					}
+					return
+				case path + "/rewind", "/api/workspaces/ws-1/checkpoints/recover":
+					code := "rewind_recovery_incomplete"
+					if r.URL.Path != path+"/rewind" {
+						code = "rewind_plan_changed"
+					}
+					w.WriteHeader(http.StatusConflict)
+					if err := json.NewEncoder(w).Encode(contract.ErrorPayload{
+						Code: code, Error: "Inspect the checkout.",
+						Details: map[string]string{"recovery_checkout_root": "/workspace", "recovery_token": token},
+					}); err != nil {
+						t.Error(err)
+					}
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			})
+			base := []string{"session", "rewind", "sess-1", "--message-id", "msg-1", "-o", format}
+			stdout, _, err := executeRootCommand(t, deps, append(base, "--preview")...)
+			if err != nil || !strings.Contains(stdout, token) || !strings.Contains(stdout, "/workspace") ||
+				(format == "human" && !strings.Contains(stdout, "--recovery-token "+token)) {
+				t.Fatalf("blocked preview = %s, %v", stdout, err)
+			}
+			for _, args := range [][]string{
+				append(base, "--expected-epoch", "0", "--expected-generation", "1", "--expected-max-sequence", "1",
+					"--restore-files", "--restore-plan-digest", "sha256:plan", "--idempotency-key", "retry"),
+				{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace",
+					"--recovery-token", "old", "--acknowledge", "-o", format},
+			} {
+				code, _, stderr := executeRootCommandWithExit(t, deps, args...)
+				if code == 0 || !strings.Contains(stderr, token) || !strings.Contains(stderr, "/workspace") ||
+					(format == "human" && !strings.Contains(stderr, "--recovery-token "+token)) {
+					t.Fatalf("recovery error = %d %q", code, stderr)
 				}
 			}
 		})
@@ -249,7 +302,11 @@ func TestCheckpointCommands(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				requests <- req
+				select {
+				case requests <- req:
+				default:
+					t.Error("unexpected additional rewind")
+				}
 				if err := json.NewEncoder(w).Encode(SessionRewindRecord{
 					Rewind: contract.SessionConversationRewindPayload{FilesRestored: true},
 				}); err != nil {
@@ -270,7 +327,8 @@ func TestCheckpointCommands(t *testing.T) {
 		if err := cmd.ExecuteContext(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(prompt.String(), "--stop-if-running") || !strings.Contains(receipt.String(), "details unavailable") {
+		if strings.Contains(prompt.String(), "--stop-if-running") ||
+			!strings.Contains(receipt.String(), "details unavailable") {
 			t.Fatalf("confirmation = %q, receipt = %q", prompt.String(), receipt.String())
 		}
 		_, flags, found := strings.Cut(prompt.String(), "--expected-epoch")
@@ -330,6 +388,60 @@ func TestCheckpointCommands(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should cancel a pending terminal confirmation without a rewind", func(t *testing.T) {
+		t.Parallel()
+		deps := rewindDaemonDeps(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != path+"/rewind/preview" {
+				t.Errorf("unexpected request %s", r.URL.Path)
+			}
+			if err := json.NewEncoder(w).Encode(contract.SessionRewindPreviewResponse{TargetMessageID: "msg-1"}); err != nil {
+				t.Error(err)
+			}
+		})
+		deps.inputIsTerminal = func(io.Reader) bool { return true }
+		input, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		confirm, prompt := io.Pipe()
+		cmd := newRootCommand(deps)
+		cmd.SetIn(input)
+		cmd.SetErr(prompt)
+		cmd.SetOut(io.Discard)
+		cmd.SetArgs([]string{"session", "rewind", "sess-1", "--message-id", "msg-1", "--stop-if-running"})
+		done := make(chan struct{})
+		result := make(chan error, 1)
+		go func() {
+			defer close(done)
+			execErr := cmd.ExecuteContext(ctx)
+			result <- errors.Join(execErr, prompt.Close())
+		}()
+		t.Cleanup(func() {
+			cancel()
+			if err := errors.Join(writer.Close(), confirm.Close()); err != nil {
+				t.Errorf("close confirmation pipes: %v", err)
+			}
+			<-done
+			if err := input.Close(); err != nil {
+				t.Errorf("close confirmation input: %v", err)
+			}
+		})
+		data := make([]byte, 4096)
+		n, err := confirm.Read(data)
+		if err != nil || !strings.Contains(string(data[:n]), "[y/N]") {
+			t.Fatalf("prompt = %q, %v", data[:n], err)
+		}
+		cancel()
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("confirmation error = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("confirmation did not stop on cancellation")
+		}
+	})
 	t.Run("Should refuse incomplete noninteractive requests before daemon access", func(t *testing.T) {
 		t.Parallel()
 		deps := newTestDeps(t, nil)
@@ -340,7 +452,10 @@ func TestCheckpointCommands(t *testing.T) {
 		deps.inputIsTerminal = func(io.Reader) bool { return false }
 		for _, args := range [][]string{
 			{"session", "checkpoints", "sess-1", "--limit", "0"},
-			{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace"},
+			{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace",
+				"--recovery-token", token},
+			{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace",
+				"--acknowledge"},
 		} {
 			if code, _, stderr := executeRootCommandWithExit(t, deps, args...); code != 65 {
 				t.Fatalf("%v exited with %d: %s", args, code, stderr)
@@ -349,7 +464,8 @@ func TestCheckpointCommands(t *testing.T) {
 		for _, format := range []string{"jsonl", "bogus"} {
 			for _, args := range [][]string{
 				{"session", "checkpoints", "sess-1"},
-				{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace", "--acknowledge"},
+				{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace",
+					"--acknowledge", "--recovery-token", token},
 				{"session", "rewind", "sess-1", "--message-id", "msg-1"},
 			} {
 				_, _, err := executeRootCommand(t, deps, append(args, "-o", format)...)
