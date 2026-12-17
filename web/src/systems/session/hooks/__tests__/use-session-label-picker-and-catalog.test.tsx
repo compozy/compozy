@@ -156,23 +156,32 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
     }
   );
 
-  it.each(["computer.changed", "stream_reset", "reset after disconnect", "cursorless reconnect"])(
+  const recoveryEvents = [
+    "computer.changed",
+    "stream_reset",
+    "reset after disconnect",
+    "cursorless reconnect",
+    "closed stream",
+  ];
+  it.each(recoveryEvents)(
     "Should resume a paused archive on %s even if the registry refresh fails",
     async event => {
       const client = new QueryClient();
       const peer = DEFAULT_COMPUTERS_LIST.computers[0]!;
       client.setQueryData(computerRegistryKeys.list(), DEFAULT_COMPUTERS_LIST);
-      const streams: EventTarget[] = [];
-      vi.stubGlobal(
-        "EventSource",
-        class extends EventTarget {
-          constructor() {
-            super();
-            streams.push(this);
-          }
-          close = vi.fn();
+      class ComputerStream extends EventTarget {
+        static readonly CLOSED = 2;
+        readyState = 0;
+        onerror: ((event: Event) => void) | null = null;
+        onopen: ((event: Event) => void) | null = null;
+        constructor(readonly url: string) {
+          super();
+          streams.push(this);
         }
-      );
+        close = vi.fn();
+      }
+      const streams: ComputerStream[] = [];
+      vi.stubGlobal("EventSource", ComputerStream);
       let activeReads = 0;
       let archiveReads = 0;
       let localReads = 0;
@@ -224,16 +233,29 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       expect(streams).toHaveLength(1);
       const stream = streams[0]!;
       const reconnect = () => {
-        stream.dispatchEvent(new Event("error"));
-        stream.dispatchEvent(new Event("open"));
+        stream.onerror?.(new Event("error"));
+        stream.onopen?.(new Event("open"));
       };
       act(() => {
-        stream.dispatchEvent(new Event("open"));
+        stream.onopen?.(new Event("open"));
       });
       expect(result.current.registry.isRefetchError).toBe(false);
       expect(client.isFetching({ queryKey: computerRegistryKeys.list() })).toBe(0);
       expect(archiveReads).toBe(1);
-      if (event === "cursorless reconnect") {
+      if (event === "closed stream") {
+        vi.useFakeTimers();
+        try {
+          stream.readyState = ComputerStream.CLOSED;
+          stream.onerror?.(new Event("error"));
+          await vi.advanceTimersToNextTimerAsync();
+          expect(streams).toHaveLength(2);
+        } finally {
+          vi.useRealTimers();
+        }
+        act(() => {
+          streams[1]!.onopen?.(new Event("open"));
+        });
+      } else if (event === "cursorless reconnect") {
         act(reconnect);
       } else {
         changed(
