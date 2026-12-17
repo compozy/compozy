@@ -47,6 +47,7 @@ Focused runs overlap. Repeated runs measure stability and do not increase the nu
 | Journey and evidence | Counts |
 | --- | ---: |
 | Théo, returning session user. [Sign-in](../scenarios/RT-sign-in-existing-install.md) with PostgreSQL and a simulated 18-hour interruption | 27 / 0 / 0 |
+| Cloud and daemon, lost response after commit, 18-hour pause, three repetitions with the race detector | 6 / 0 / 0 |
 | Bruno, delivery builder. ACP model, negotiation, streaming and session tests | 120 / 0 / 0 |
 | Adapter installation with a cold npm cache | 50 / 0 / 1 |
 | Hosted bridges and provider startup | 67 / 0 / 2 |
@@ -55,6 +56,7 @@ Focused runs overlap. Repeated runs measure stability and do not increase the nu
 | [Live extension](../scenarios/ET-transcript-components.md) and manager binding tests | 53 / 0 / 0 |
 | [Worktree calls](../scenarios/ET-open-design.md) and extension execution | 48 / 0 / 0 |
 | [Clarification](../scenarios/RT-session-clarification-roundtrip.md) handoff at both race points, 12 repetitions | 156 / 0 / 0 |
+| Handoff with separate or combined chunks on one, four and 16 processors, 100 repetitions each | 1,800 / 0 / 0 |
 | Antigravity CLI and daemon with an ACP fixture | 124 / 0 / 0 |
 | Public image route and access controls | 151 / 0 / 0 |
 | MCP read models and discovery | 115 / 0 / 0 |
@@ -63,15 +65,22 @@ Focused runs overlap. Repeated runs measure stability and do not increase the nu
 | Iris, remote operator. [Palette](../scenarios/ET-palette-sessions-view-switch.md) access changes | 25 / 0 / 0 |
 | [Label reads](../scenarios/ET-session-labels.md), cache and grouping | 123 / 0 / 0 |
 | List, sidebar, modal and head recovery after the duplicate action fix | 309 / 0 / 0 |
+| Kanban, pending and failed reads with earlier denials | 10 / 0 / 0 |
 | Sol, keyboard user. Charts and inline code | 42 / 0 / 0 |
 | Browser sessions, roots, palette, labels, clarification, update and subagent journeys with retries disabled | 11 / 0 / 0 |
 | Packaged macOS [restart and quit](../scenarios/APP-desktop-unsaved-unload-prompt.md) | 3 / 0 / 0 |
+| Web unit suite | 11,301 / 0 / 0 |
+| UI package | 1,270 / 0 / 0 |
+| TypeScript client | 55 / 0 / 0 |
+| Documentation site | 407 / 0 / 0 |
 | Desktop unit suite | 448 / 0 / 1 |
 | Session end notifications, handoff and extension lifecycle | 99 / 0 / 0 |
 
 The Go skips are subprocess entry points. The desktop skip is platform-specific.
 The Windows packages cross-compiled for amd64. The local machine did not run the original Windows 10 build or a live Windows provider account.
-The account test models a lost response. It does not simulate the Mac power controller or change a production sign-in.
+The account test used a real daemon, a local cloud replica and PostgreSQL. The proxy lost the first response after commit.
+The settings route returned 200 during the interruption and after recovery. The device list retained the original device.
+The cloud recorded one rotation across both requests. The clock advanced by 18 hours. It does not simulate the Mac power controller or change a production sign-in.
 The cloud service must deploy the refresh change for long interruptions.
 The original Antigravity configuration was unavailable. The CLI tests cover both standard login and the obsolete command override.
 
@@ -86,6 +95,12 @@ The original Antigravity configuration was unavailable. The CLI tests cover both
   A clean update and ordinary Quit also passed.
 - In the always-on agent journey, the ordinary root appeared in List and Kanban.
   The instance main session stayed outside the ordinary session rows.
+
+## Prior performance measurements
+
+For [#2142], [the paired profile](https://github.com/compozy/compozy/actions/runs/47034118832) used 2,000 historical sessions and 20 live sessions.
+[PR #2143] records 0.0213 cores during lookups and 0.0255 at idle, down from 0.199 and 0.0395.
+The lookup samples spent no CPU time in workspace history. The test used a smaller MCP tool set than the incident.
 
 ## CI retry census
 
@@ -123,6 +138,19 @@ The [December 16 census](https://github.com/compozy/compozy/actions/runs/4973496
 and the [December 17 census](https://github.com/compozy/compozy/actions/runs/49992148236/job/154098302987)
 each recorded five samples without retries. Both medians were 0 ms against the 50 ms limits.
 The [earlier failure](https://github.com/compozy/compozy/actions/runs/49659382779) remains in the history for [#1790].
+
+## Real daemon under SQLite load
+
+The Linux lab used the public API, CLI and runtime with a scripted ACP provider.
+All 30 streams completed. All 30 transcripts survived a clean restart.
+The strict audit found no blockers or warnings. Both lab teardowns recorded `clean: true`.
+The first teardown required `lsof` in the container. A fresh end-to-end run then passed without intervention.
+
+| Operation | Samples | p99 (ms) | Maximum (ms) |
+| --- | ---: | ---: | ---: |
+| Catalog | 200 | 34.19 | 50.27 |
+| Rename | 40 | 110.05 | 118.08 |
+| Transcript | 3,000 | 36.34 | 52.18 |
 
 ## Paired SQLite load
 

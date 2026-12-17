@@ -27,6 +27,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/cli"
+	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/auth"
 	cloudstore "github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/cloudclient"
@@ -956,6 +958,49 @@ func TestRequiredSignInDaemon(t *testing.T) {
 		if err != nil || len(runs) != 0 {
 			t.Fatalf("refused webhook persisted a delivery run: %v, %v", runs, err)
 		}
+	})
+
+	t.Run("Should keep the same device after a refresh reply is lost during sleep", func(t *testing.T) {
+		var interrupted atomic.Bool
+		wrap := func(app *cloud.App) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != refreshPath || !interrupted.CompareAndSwap(false, true) {
+					app.ServeHTTP(w, r)
+					return
+				}
+				// The cloud commits the rotation. The proxy loses the reply.
+				reply := httptest.NewRecorder()
+				app.ServeHTTP(reply, r)
+				if reply.Code != http.StatusOK {
+					t.Errorf("first refresh returned %d", reply.Code)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				if _, err := io.WriteString(w, `{"code":"unavailable","message":"Refresh reply lost."}`); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		f := newAuthFixtureWithReplica(
+			t,
+			func(t *testing.T, cfg cloud.Config, register func(*cloud.App)) *remotetest.Replica {
+				return remotetest.StartLocalReplicaWithHandler(t, cfg, register, wrap)
+			},
+		)
+		d, _ := startConfiguredDaemonAccount(t, f, filepath.Join(root, "wake"), daemonAccountBoot{signInRequired: true})
+		progress := d.stream(t, contract.AccountSignInEventsPath, "")
+		signedIn := signInDaemonAccount(t, f, d, progress, "wake@example.test")
+		progress.cancel()
+
+		f.clock.Advance(remoteproto.DeviceAccessTTL)
+		d.request(t, http.MethodGet, contract.AccountDevicesPath, nil).expect(t, http.StatusServiceUnavailable, "")
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'device_session_refreshed'", 1)
+		d.uds(t, http.MethodGet, "/api/settings/shell", nil).expect(t, http.StatusOK, "")
+
+		f.clock.Advance(18 * time.Hour)
+		d.request(t, http.MethodGet, contract.AccountDevicesPath, nil).expect(t, http.StatusOK, signedIn.Device.ID)
+		d.uds(t, http.MethodGet, "/api/settings/shell", nil).expect(t, http.StatusOK, "")
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'device_session_refreshed'", 1)
 	})
 
 	t.Run("Should keep a signed-in installation working after an offline restart (IT-095)", func(t *testing.T) {
