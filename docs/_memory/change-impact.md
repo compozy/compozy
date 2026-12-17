@@ -43,6 +43,36 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   an interrupted rename keeps it under the previous directory name. The reservation gate for
   new work is unchanged: `Resolve` still rejects a reserved profile for session and agent
   ownership. No SQLite shape, secret, or workspace-boundary change.
+- **Profile layer context and error contract (profile-runtime reviewer round):** the profile
+  layer read observes the caller's context. `ApplyProfileLayer` and `ProfileLayerPresent` take
+  `ctx` as their first parameter, check cancellation before each file read and before
+  returning success, and wrap every failure with the operation that failed (`validate profile
+  name`, `load profile config overlay`, `load profile MCP sidecar`, `normalize profile config
+  paths`), so a canceled request stops the read instead of completing it and reporting a layer
+  nobody asked for. The cached load path propagates the caller's context instead of creating a
+  fresh `context.Background()` mid-path; `Load`, `LoadForHome` and `LoadSkillsForHome` remain
+  the compatibility entry points that own the context of their own read. The Settings read view
+  follows the same rule: a canceled request cannot advance the active generation, and a profile
+  switch checks cancellation before it mutates the cached state. `errors.Is(err,
+  context.Canceled)` still holds for every wrapped cancellation, so the API transport keeps its
+  client-closed classification.
+- **Settings projection split (profile-runtime reviewer round):** a live partial apply projects
+  the read view from the previous view with only the allowed mutation, instead of rebuilding it
+  from the entire current profile file. An unrelated pending profile edit — a provider command
+  waiting for a restart — therefore no longer reaches the published read view before the
+  reconciled snapshot holds it. A profile name change still applies the new profile's whole
+  overlay. A projected configuration that fails validation is a pending change, not a broken
+  file: the reload reports it with a warning and keeps the change pending, while an unreadable
+  profile layer and other operational failures still reach the caller as errors. The projected
+  global base is validated on the same path, because the base is what a later profile switch
+  rebuilds the read view from, and a profile switch validates that base before publishing a view.
+- **Shared skills registry scope (profile-runtime reviewer round):** the shared registry is
+  created whenever any scope can have skills enabled, not only when the profile-free base
+  enables them. A profile that turns skills on while the global base keeps them off now gets its
+  skills, and the registry is still built from the profile-free base, so the per-scope switch
+  keeps landing in each scope's own projection and one profile never strips another profile's
+  skills. A live change that would turn skills on while no registry is running is reported as an
+  apply failure instead of being dropped silently.
 - **Rename window (profile-runtime rename name lock):** the remembered profile's name and the
   directory that carries its config layer now move together. The name lookup takes the read side
   of a read-write lock, and a rename takes the write side across the database update and the
@@ -117,6 +147,16 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   `internal/skills/registry_profile_scope_test.go` proves the switch reaches the bundled
   runtime skill on the agent projection, on the workspace projection, and on the slash-command
   candidate projection, and that one profile's switch never reaches another profile's skills.
+- **Reviewer round suites (profile-runtime):** `internal/config/profile_layer_context_test.go`
+  proves the profile layer read stops on a canceled context, that each boundary reports the
+  operation it stopped at, and that a live context still applies the layer.
+  `internal/settings/config_apply_state_context_test.go` proves a canceled read leaves the active
+  generation untouched and never initializes the cache. `internal/settings/provider_enabled_projection_test.go`
+  proves a pending profile edit stays out of the live read view, that a profile switch still
+  applies the whole new layer, that an invalid projection warns and keeps the reload pending,
+  that an unreadable profile layer still fails the reload, and that the global base is validated
+  before it is published. `internal/daemon/boot_skills_enabled_scope_test.go` proves the shared
+  registry is created when only a profile enables skills and stays absent when no scope does.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 
