@@ -129,7 +129,7 @@ and attribution. The integrated QA walk verifies this scenario with a live provi
    Disconnect the link, then restore it while the card remains visible. Confirm the snapshot
    appears quietly during the interruption and the live updates resume after reconnection.
 6. Bind the test value `children` to a fixture that echoes it in its live card and a copy effect.
-   Reload the development extension so its subprocess starts with the binding. Confirm the card
+   Open the live card without a manual reload. Confirm the card
    opens with its child nodes and that the initial card, updated card, and clipboard show
    `[REDACTED]` in place of the echoed value. Reconnect and confirm the latest card still shows
    the redacted text.
