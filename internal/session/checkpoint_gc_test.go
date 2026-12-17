@@ -376,6 +376,28 @@ func TestCheckpointPlanDrift(t *testing.T) {
 	})
 }
 
+func requireActiveTurnCheckpoint(t *testing.T, s *Session) *turnCheckpoint {
+	t.Helper()
+	s.mu.RLock()
+	capture, turn := s.currentCheckpoint, s.currentTurnID
+	s.mu.RUnlock()
+	repo, ok := s.recorderHandle().(store.CheckpointRepository)
+	if !ok {
+		t.Fatal("missing checkpoint repository")
+	}
+	row, found, err := repo.CheckpointForTurn(t.Context(), turn)
+	if err != nil || !found {
+		t.Fatalf("read checkpoint for turn %q: found=%t, err=%v", turn, found, err)
+	}
+	if row.BaselineTreeOID == "" || row.FileState != checkpointFileReady {
+		t.Fatalf("turn %q baseline: state=%q, reason=%q", turn, row.FileState, row.UnavailableReason)
+	}
+	if capture == nil || capture.turnID != turn {
+		t.Fatalf("missing active checkpoint for turn %q", turn)
+	}
+	return capture
+}
+
 func TestCheckpointQueueOrdering(t *testing.T) {
 	t.Parallel()
 	t.Run("Should finish the first capture before the queued provider dispatch", func(t *testing.T) {
@@ -393,26 +415,24 @@ func TestCheckpointQueueOrdering(t *testing.T) {
 		registerManagerInputQueueSession(t, db, h, s)
 		stopCheckpointHarness(t, h, s.ID)
 		first := make(chan acp.AgentEvent, 2)
-		second := make(chan store.SessionCheckpoint, 1)
+		type dispatchSnapshot struct {
+			rows []store.SessionCheckpoint
+			err  error
+		}
+		second := make(chan dispatchSnapshot, 1)
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			if req.Message == "first" {
 				return first, nil
 			}
-			repo, ok := s.recorderHandle().(store.CheckpointRepository)
-			if !ok {
-				return nil, errors.New("missing checkpoint repository")
-			}
-			rows, err := repo.CheckpointRefs(t.Context())
-			if err != nil || len(rows) != 2 {
-				return nil, fmt.Errorf("read checkpoint refs: %d rows, %v", len(rows), err)
-			}
-			second <- rows[1]
+			rows, err := h.manager.checkpointRefs(t.Context(), s.ID)
+			second <- dispatchSnapshot{rows: rows, err: err}
 			return completedSyntheticPromptEvents(req.TurnID), nil
 		}
 		stream, err := h.manager.Prompt(t.Context(), s.ID, "first")
 		if err != nil {
 			t.Fatal(err)
 		}
+		requireActiveTurnCheckpoint(t, s)
 		checkpointWrite(t, h.workspace, "tracked.txt", "queued\n")
 		if _, _, err := db.EnqueueSessionInput(
 			t.Context(),
@@ -431,8 +451,11 @@ func TestCheckpointQueueOrdering(t *testing.T) {
 		collectEvents(t, stream)
 		select {
 		case observed := <-second:
-			if observed.AfterTreeOID == "" || observed.FilesChanged != 1 {
-				t.Fatalf("first turn at queued dispatch = %+v", observed)
+			if observed.err != nil || len(observed.rows) != 2 {
+				t.Fatalf("checkpoint refs at queued dispatch = %d, %v", len(observed.rows), observed.err)
+			}
+			if prior := observed.rows[1]; prior.AfterTreeOID == "" || prior.FilesChanged != 1 {
+				t.Fatalf("first turn at queued dispatch = %+v", prior)
 			}
 		case <-time.After(15 * time.Second):
 			t.Fatal("queued provider did not receive the prompt")
@@ -457,12 +480,8 @@ func TestCheckpointQueueOrdering(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.mu.RLock()
-		capture, turn := s.currentCheckpoint, s.currentTurnID
-		s.mu.RUnlock()
-		if capture == nil {
-			t.Fatal("missing active checkpoint")
-		}
+		capture := requireActiveTurnCheckpoint(t, s)
+		turn := capture.turnID
 		checkpointWrite(t, root, "tracked.txt", "during")
 		if err := h.manager.CancelTurn(t.Context(), s.ID, turn, CauseUserRequested); err != nil {
 			t.Fatal(err)
