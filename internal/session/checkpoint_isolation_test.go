@@ -30,6 +30,19 @@ func newIsolationHarness(t *testing.T) *profileMoveHarness {
 	return h
 }
 
+func archiveCheckoutSubagent(t *testing.T, h *profileMoveHarness, child *Info) {
+	t.Helper()
+	registerSubagentDeleteTree(t, h, child)
+	if _, _, err := h.db.FinalizeSubagent(t.Context(), store.SubagentFinalize{
+		ID: child.ID, Status: store.SubagentStatusCompleted, SettledAt: child.UpdatedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.manager.Archive(t.Context(), h.workspaceID, child.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func initIsolationCheckout(t *testing.T, root string) {
 	t.Helper()
 	checkpointGit(t, root, "init", "--quiet")
@@ -116,9 +129,7 @@ func TestCheckpointIsolation(t *testing.T) {
 		parent := createSession(t, h.harness)
 		writer := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
 		requireCheckoutConflict(t, h.manager, parent.ID, parent.CWD, parent.CreatedAt, writer.ID)
-		if _, err := h.manager.Archive(t.Context(), h.workspaceID, writer.ID); err != nil {
-			t.Fatal(err)
-		}
+		archiveCheckoutSubagent(t, h, writer)
 		requireCheckoutConflict(t, h.manager, parent.ID, parent.CWD, parent.CreatedAt, writer.ID)
 		later := h.manager.now().Add(time.Second)
 		requireCheckoutConflict(t, h.manager, parent.ID, parent.CWD, later, "")

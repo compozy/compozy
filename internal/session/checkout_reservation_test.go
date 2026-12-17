@@ -87,9 +87,7 @@ func TestCheckoutReservationRegistry(t *testing.T) {
 		h := newIsolationHarness(t)
 		root := h.stoppedSource(t, "", "")
 		earlier := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), root.ID, store.SubagentSpawnRole)
-		if _, err := h.manager.Archive(t.Context(), h.workspaceID, earlier.ID); err != nil {
-			t.Fatal(err)
-		}
+		archiveCheckoutSubagent(t, h, earlier)
 		child := h.stoppedSource(t, "", root.ID, store.SubagentSpawnRole)
 		if _, err := h.manager.Archive(t.Context(), h.workspaceID, root.ID); err != nil {
 			t.Fatal(err)
@@ -106,7 +104,7 @@ func TestCheckoutReservationRegistry(t *testing.T) {
 			t.Fatal("only the independently archived child must remain archived")
 		}
 	})
-	
+
 	t.Run("Should cancel a blocked alias without leaking a reservation", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()

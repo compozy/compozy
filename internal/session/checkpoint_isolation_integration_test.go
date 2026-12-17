@@ -76,7 +76,9 @@ func (p pausedCheckoutJournal) SaveCheckoutRecovery(ctx context.Context, row sto
 	return nil
 }
 
-func newCheckoutPause(t *testing.T, operations *sync.WaitGroup) (func(context.Context) error, <-chan struct{}, func()) {
+func newCheckoutPause(
+	t *testing.T, operations *sync.WaitGroup,
+) (func(context.Context) error, <-chan struct{}, func()) {
 	t.Helper()
 	entered, resume := make(chan struct{}), make(chan struct{})
 	release := sync.OnceFunc(func() { close(resume) })
@@ -356,9 +358,7 @@ func TestCheckpointInterruptedWriter(t *testing.T) {
 			h.manager.checkpoints.history = lostCheckoutWriterClose{h.db}
 			child := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
 			h.manager.checkpoints.history = h.db
-			if _, err := h.manager.Archive(ctx, h.workspaceID, child.ID); err != nil {
-				t.Fatal(err)
-			}
+			archiveCheckoutSubagent(t, h, child)
 			checkpointPrompts(t, h.harness, parent.ID, "before termination was verified")
 			older := checkpointPage(t, h.manager, parent.ID, 1).Checkpoints[0]
 			if err := h.manager.Stop(ctx, parent.ID); err != nil {
