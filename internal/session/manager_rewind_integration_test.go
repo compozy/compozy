@@ -241,3 +241,41 @@ func TestManagerCheckpointCommitRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestRewindPreparedJournalRecovery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, applied, phase string }{
+		{"Should preserve a manual edit after preparation and before any write", "[]", "rolled_back"},
+		{"Should keep the safety ref when compensation would overwrite a manual edit", `["tracked.txt"]`, "recovery_incomplete"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, s, root := newCheckpointHarness(t)
+			stopCheckpointHarness(t, h, s.ID)
+			checkpointPrompts(t, h, s.ID, "before recovery")
+			row := checkpointJournalFixture(t, h, s, "prepared")
+			row.AppliedPathsJSON = tc.applied
+			if err := h.manager.persistRecovery(t.Context(), &row); err != nil {
+				t.Fatal(err)
+			}
+			checkpointWrite(t, root, "tracked.txt", "manual after crash")
+			if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			repo := h.manager.checkpoints.recovery
+			h.manager = newManagerWithHarness(t, h, WithSessionCheckpoints(CheckpointDependencies{Config: config.DefaultSessionCheckpointsConfig(), History: h.manager.checkpoints.history, Recovery: repo, LiveProcesses: emptyCheckoutProcesses}))
+			err := h.manager.RecoverCheckpointRewinds(t.Context())
+			if tc.phase == "rolled_back" && err != nil || tc.phase == "recovery_incomplete" && !errors.Is(err, ErrRewindRecoveryIncomplete) {
+				t.Fatalf("reconciliation = %v", err)
+			}
+			got, found, err := repo.CheckoutRecovery(t.Context(), row.IdempotencyKey)
+			if err != nil || !found || got.Phase != tc.phase {
+				t.Fatalf("recovery = %+v, %v", got, err)
+			}
+			requireCheckpointFile(t, root, "tracked.txt", "manual after crash")
+			if strings.Contains(checkpointShadowRefs(t, h), row.SafetyRef) != (tc.phase == "recovery_incomplete") {
+				t.Fatal("safety pin disagrees with journal")
+			}
+		})
+	}
+}
