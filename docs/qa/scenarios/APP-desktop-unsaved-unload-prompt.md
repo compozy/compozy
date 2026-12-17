@@ -27,9 +27,9 @@ Quit (#2205) uses the same prompt. Repeat the walk with Command-Q and with the m
 ## App update restart
 
 1. Keep an unsaved edit in the agent editor and start an app update.
-2. Leave the prompt open for more than 30 seconds. Select Stay.
+2. Leave the prompt open for more than five minutes. Select Stay.
 3. Check that the edit and daemon connection remain. The journal records a deferred restart with no extra installer failure.
-4. Retry the update. Select Leave. Verify that the new app starts.
+4. Retry the update. Wait six minutes. Select Leave. Check the new five-minute restart deadline and the app version.
 5. Repeat with a clean editor. The app must restart without a prompt.
 
-The desktop E2E suite covers both answers with a staged app update. The consumer test checks a 125-second decision.
+The desktop E2E suite covers both answers with a staged app update. The consumer test checks a 365-second decision and a second journal read.

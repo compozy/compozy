@@ -194,6 +194,14 @@ export class AppUpdateConsumer {
         });
         return;
       }
+      if (this.#confirmRestart) {
+        // The operation watcher reads the journal again before Electron exits.
+        // Persist a full restart window after the operator accepts.
+        current = await this.#transitions.renew(
+          identity(current, this.#executorGeneration),
+          new Date(this.#now().getTime() + INSTALLER_WATCHDOG_MS)
+        );
+      }
       await this.#transitions.fence(identity(current, this.#executorGeneration));
       await withInstallerDeadline(
         QUIT_WATCHDOG_MS,

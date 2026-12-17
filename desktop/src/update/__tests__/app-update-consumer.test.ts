@@ -65,15 +65,26 @@ describe("app update consumer", () => {
   afterEach(() => vi.useRealTimers());
   it.each([true, false])("Should renew the lease until the restart answer is %s", async leave => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-16T00:00:00Z"));
     const answer = Promise.withResolvers<boolean>();
     const confirmRestart = vi.fn(() => answer.promise);
     let current = stagedOperation();
     const next = () => (current = nextOperation(current));
     const phase = vi.fn(
       async (transition: Parameters<AppUpdateTransitions["phase"]>[0]) =>
-        (current = nextOperation(current, transition.phase, transition.percent))
+        (current = nextOperation(
+          current,
+          transition.phase,
+          transition.percent,
+          transition.watchdogDeadline instanceof Date
+            ? transition.watchdogDeadline.toISOString()
+            : undefined
+        ))
     );
-    const renew = vi.fn(async () => next());
+    const renew = vi.fn(
+      async (_identity: Parameters<AppUpdateTransitions["renew"]>[0], deadline?: Date) =>
+        (current = nextOperation(current, undefined, undefined, deadline?.toISOString()))
+    );
     const fence = vi.fn(async () => current);
     const quitAndInstall = vi.fn(async () => {});
     const onError = vi.fn();
@@ -98,20 +109,35 @@ describe("app update consumer", () => {
     });
     const handling = consumer.handle(current);
 
-    await vi.advanceTimersByTimeAsync(125_000);
+    await vi.advanceTimersByTimeAsync(365_000);
     expect(confirmRestart).toHaveBeenCalledOnce();
     expect(fence).toHaveBeenCalledOnce();
-    expect(renew).toHaveBeenCalledTimes(4);
+    expect(renew).toHaveBeenCalledTimes(12);
     expect(quitAndInstall).not.toHaveBeenCalled();
     expect(current.app?.phase).toBe("installer-handoff");
     const renewed = current.revision;
     answer.resolve(leave);
     expect(await handling).toBe(true);
-    consumer.stop();
     expect(onError).not.toHaveBeenCalled();
     if (leave) {
-      expect(fence).toHaveBeenLastCalledWith(expect.objectContaining({ revision: renewed }));
       expect(quitAndInstall).toHaveBeenCalledOnce();
+      // The operation watcher can read the journal again before Electron exits.
+      await consumer.handle(current);
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(current.app?.phase).toBe("installer-handoff");
+      expect(current.app?.watchdog_deadline).toBe("2026-08-16T00:11:05.000Z");
+      expect(fence).toHaveBeenLastCalledWith(
+        expect.objectContaining({ revision: current.revision })
+      );
+      expect(renew).toHaveBeenLastCalledWith(
+        expect.objectContaining({ revision: renewed }),
+        new Date("2026-08-16T00:11:05Z")
+      );
+      await vi.advanceTimersByTimeAsync(30);
+      expect(phase.mock.calls.at(-1)?.[0]).toMatchObject({
+        phase: "failed",
+        incrementFailures: true,
+      });
     } else {
       expect(quitAndInstall).not.toHaveBeenCalled();
       const last = phase.mock.calls.at(-1)?.[0];
@@ -123,6 +149,7 @@ describe("app update consumer", () => {
       });
       expect(last?.incrementFailures).not.toBe(true);
     }
+    consumer.stop();
   });
 
   it("Should journal applying and verify the artifact before installer handoff", async () => {
