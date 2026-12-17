@@ -2,7 +2,10 @@ import { withSessionComputer } from "../lib/session-row-ref";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useRef } from "react";
-import type { SessionRewindRequest } from "../adapters/session-rewind-api";
+import {
+  isAuthoritativeRewindRefusal,
+  type SessionRewindRequest,
+} from "../adapters/session-rewind-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { rewindSession, SessionApiError, type SessionRewindResult } from "../adapters/session-api";
@@ -16,6 +19,12 @@ export interface SessionRewindVariables {
   messageId: string;
   sessionId: string;
   signal: AbortSignal;
+  /**
+   * Explicit preview-locked request for `SessionRewindDialog`. When supplied, submit never
+   * silently re-reads the transcript cache; the dialog owns attempt release via
+   * `isAuthoritativeRewindRefusal`.
+   */
+  lockedRequest?: SessionRewindRequest;
 }
 
 function rewindFence(
@@ -43,6 +52,18 @@ function rewindFence(
   };
 }
 
+function shouldReleaseEditAttempt(error: unknown): boolean {
+  if (isAuthoritativeRewindRefusal(error)) return true;
+  return (
+    error instanceof SessionApiError &&
+    error.code === null &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 429
+  );
+}
+
 /**
  * Rewinds one workspace-scoped session from a durable transcript message. The
  * returned transcript fence is daemon-owned; the client never derives it from
@@ -57,26 +78,31 @@ export function useSessionRewind(workspaceId: string) {
 
   return useMutation<SessionRewindResult, Error, SessionRewindVariables>({
     mutationKey: keys.rewindConversation(workspaceId),
-    mutationFn: async ({ idempotencyKey, messageId, sessionId, signal }) => {
-      const identity = JSON.stringify([
-        computerId,
-        workspaceId,
-        sessionId,
-        messageId,
-        idempotencyKey,
-      ]);
-      if (attempt.current?.identity !== identity) {
-        attempt.current = {
-          identity,
-          request: {
-            ...rewindFence(queryClient, workspaceId, sessionId, computerId),
-            idempotency_key: idempotencyKey,
-            message_id: messageId,
-          },
-        };
+    mutationFn: async ({ idempotencyKey, lockedRequest, messageId, sessionId, signal }) => {
+      let request: SessionRewindRequest;
+      if (lockedRequest) {
+        request = lockedRequest;
+      } else {
+        const identity = JSON.stringify([
+          computerId,
+          workspaceId,
+          sessionId,
+          messageId,
+          idempotencyKey,
+        ]);
+        if (attempt.current?.identity !== identity) {
+          attempt.current = {
+            identity,
+            request: {
+              ...rewindFence(queryClient, workspaceId, sessionId, computerId),
+              idempotency_key: idempotencyKey,
+              message_id: messageId,
+            },
+          };
+        }
+        // A receipt replays only the original key AND fence, even after cache removal.
+        request = attempt.current.request;
       }
-      // A receipt replays only the original key AND fence, even after cache removal.
-      const request = attempt.current.request;
       const parent = await queryClient.fetchQuery({
         ...sessionDetailOptions(workspaceId, sessionId, computerId),
         staleTime: 0,
@@ -86,15 +112,7 @@ export function useSessionRewind(workspaceId: string) {
           ? rewindSession(workspaceId, sessionId, parent.profile_name, request, signal, computerId)
           : rewindSession(workspaceId, sessionId, parent.profile_name, request, signal));
       } catch (error) {
-        // A definite refusal recorded nothing, so the next attempt reads a fresh
-        // fence; an unknown outcome (5xx, timeout, transport) replays exactly.
-        if (
-          error instanceof SessionApiError &&
-          error.status >= 400 &&
-          error.status < 500 &&
-          error.status !== 408 &&
-          error.status !== 429
-        ) {
+        if (!lockedRequest && shouldReleaseEditAttempt(error)) {
           attempt.current = null;
         }
         throw error;
@@ -111,6 +129,12 @@ export function useSessionRewind(workspaceId: string) {
       });
       await Promise.all([
         invalidateSessionLiveQueries(queryClient, workspaceId, sessionId, computerId),
+        queryClient.invalidateQueries({
+          queryKey: keys.checkpointsRoot(workspaceId, sessionId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: keys.rewindPreviewRoot(workspaceId, sessionId),
+        }),
         queryClient.fetchInfiniteQuery(
           sessionTranscriptOptions(workspaceId, sessionId, computerId)
         ),

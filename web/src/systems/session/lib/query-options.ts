@@ -359,6 +359,12 @@ export {
   sessionTranscriptOutlineOptions,
   sessionTranscriptSearchOptions,
 } from "./session-transcript-options";
+export {
+  DEFAULT_CHECKPOINTS_PAGE_LIMIT,
+  DEFAULT_PREVIEW_FILES_LIMIT,
+  sessionCheckpointsOptions,
+  sessionRewindPreviewOptions,
+} from "./session-checkpoints-options";
 export { sessionInheritedTranscriptOptions } from "./session-inherited-transcript";
 export { sessionToolArtifactOptions } from "./session-cache-bounds";
 

@@ -3,7 +3,105 @@ import { computerApiPath, daemonFetch } from "@/lib/api-client";
 
 import type { SessionPayload } from "../types";
 import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
+import {
+  isRecoverResponse,
+  isSessionRewindResult,
+  parseCheckpointsResponse,
+  parsePreviewResponse,
+} from "./session-rewind-parsers";
 import { sessionWorkspacePath } from "./session-workspace-path";
+
+export type SessionRewindFileAction = "modified" | "deleted" | "created";
+export type SessionCheckpointFileState = "ready" | "unavailable" | "failed" | "pruned";
+
+export interface SessionRewindRestoredFile {
+  path: string;
+  action: SessionRewindFileAction;
+  mode?: string;
+  insertions?: number;
+  deletions?: number;
+}
+
+export interface SessionRewindConflictingSession {
+  session_id: string;
+  title: string;
+  state: string;
+}
+
+export interface SessionCheckpointPayload {
+  message_id: string;
+  turn_id: string;
+  checkpoint_index: number;
+  sequence: number;
+  created_at: string;
+  prompt_preview: string;
+  attachment_count: number;
+  file_state: SessionCheckpointFileState;
+  unavailable_reason: string;
+  files_changed: number;
+  insertions: number;
+  deletions: number;
+  checkout_root?: string;
+  head_sha?: string;
+}
+
+export interface ListSessionCheckpointsParams {
+  q?: string;
+  limit?: number;
+  cursor?: string;
+  profile?: string;
+}
+
+export interface SessionCheckpointsResponse {
+  session_id: string;
+  transcript_epoch: number;
+  generation: number;
+  max_sequence: number;
+  rewind_eligible: boolean;
+  rewind_ineligible_reason: string;
+  file_restore_supported: boolean;
+  file_restore_eligible: boolean;
+  file_restore_ineligible_reason: string;
+  has_hidden_conflicts: boolean;
+  conflicting_sessions: SessionRewindConflictingSession[];
+  checkpoints: SessionCheckpointPayload[];
+  next_cursor: string;
+}
+
+export interface SessionRewindPreviewRequest {
+  message_id: string;
+  files_limit?: number;
+  files_cursor?: string;
+}
+
+export interface SessionRewindPreviewResponse {
+  target_message_id: string;
+  target_prompt_preview: string;
+  target_attachment_count: number;
+  transcript_epoch: number;
+  generation: number;
+  max_sequence: number;
+  discarded_turns: number;
+  discarded_messages: number;
+  active_turn_running: boolean;
+  active_turn_id: string;
+  has_open_decision: boolean;
+  pending_inputs: number;
+  file_restore_eligible: boolean;
+  file_restore_ineligible_reason: string;
+  has_hidden_conflicts: boolean;
+  conflicting_sessions: SessionRewindConflictingSession[];
+  head_moved: boolean;
+  checkpoint_head_sha?: string;
+  current_head_sha?: string;
+  restore_plan_digest?: string;
+  files_to_restore: SessionRewindRestoredFile[];
+  files_next_cursor: string;
+  files_truncated: boolean;
+  total_files_to_restore: number;
+  skipped_paths?: string[];
+  checkout_root?: string;
+}
 
 export interface SessionRewindRequest {
   expected_epoch: number;
@@ -11,24 +109,166 @@ export interface SessionRewindRequest {
   expected_max_sequence: number;
   idempotency_key: string;
   message_id: string;
+  restore_files?: boolean;
+  expected_restore_plan_digest?: string;
+  stop_if_running?: boolean;
+  expected_turn_id?: string;
 }
 
 export interface SessionRewindResult {
   rewind: {
     draft_text: string;
+    transcript_epoch?: number;
+    target_message_id?: string;
+    archived_from_sequence?: number;
+    archived_through_sequence?: number;
+    archived_event_count?: number;
+    discarded_turns?: number;
+    discarded_messages?: number;
+    generation?: number;
+    max_sequence?: number;
+    replayed?: boolean;
+    stopped_active_turn?: boolean;
+    files_restored?: boolean;
+    restore_plan_digest?: string;
+    restored_files?: SessionRewindRestoredFile[];
   };
   session: SessionPayload;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+export interface RecoverCheckoutRewindRequest {
+  checkout_root: string;
+  acknowledge: true;
 }
 
-function isSessionRewindResult(value: unknown): value is SessionRewindResult {
-  if (!isRecord(value) || !isRecord(value.session) || !isRecord(value.rewind)) {
-    return false;
+export interface RecoverCheckoutRewindResponse {
+  recovered: boolean;
+  checkout_root: string;
+  unpinned_refs: number;
+}
+
+/**
+ * Authoritative refusal codes that guarantee the daemon committed nothing, so a locked rewind
+ * attempt may safely be released and retried with fresh options/key (`_uiux.md` S2).
+ */
+export const AUTHORITATIVE_REWIND_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "rewind_target_not_found",
+  "rewind_target_invalid",
+  "rewind_plan_digest_required",
+  "rewind_expected_turn_required",
+  "remote_scope_required",
+  "rewind_managed_session",
+  "session_archived",
+  "session_moved",
+  "rewind_session_busy",
+  "rewind_stop_timeout",
+  "rewind_pending_inputs",
+  "rewind_fence_conflict",
+  "rewind_plan_changed",
+  "rewind_skipped_path_conflict",
+  "rewind_recovery_incomplete",
+  "rewind_shared_workspace",
+  "rewind_files_unavailable",
+  "rewind_checkout_mismatch",
+  "rewind_checkout_unavailable",
+  "rewind_idempotency_conflict",
+]);
+
+/**
+ * True only when the daemon authoritatively proved nothing committed (explicit allowlist or
+ * `rewind_file_restore_failed` with `details.rolled_back === "true"`). Ambiguous failures (408,
+ * 429, network disconnect, or 5xx without confirmed rollback) return false so the caller preserves
+ * the immutable attempt and `idempotency_key`.
+ */
+export function isAuthoritativeRewindRefusal(error: unknown): boolean {
+  if (!(error instanceof SessionApiError)) return false;
+  if (error.status === 408 || error.status === 429) return false;
+  if (error.code === "rewind_file_restore_failed") {
+    return error.details?.rolled_back === "true";
   }
-  return typeof value.session.id === "string" && typeof value.rewind.draft_text === "string";
+  return error.code !== null && AUTHORITATIVE_REWIND_REFUSAL_CODES.has(error.code);
+}
+
+function apiUrl(computerId: ComputerId | undefined, path: string): URL {
+  return new URL(
+    computerApiPath(computerId, path),
+    typeof window === "undefined" ? "http://localhost" : window.location.origin
+  );
+}
+
+/** Lists active durable user checkpoints in reverse chronological order with server-side search. */
+export async function listSessionCheckpoints(
+  workspaceId: string,
+  id: string,
+  params: ListSessionCheckpointsParams = {},
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<SessionCheckpointsResponse> {
+  const query = new URLSearchParams();
+  if (params.q && params.q.trim() !== "") query.set("q", params.q.trim());
+  if (params.limit !== undefined) query.set("limit", String(params.limit));
+  if (params.cursor && params.cursor.trim() !== "") query.set("cursor", params.cursor.trim());
+  if (params.profile && params.profile.trim() !== "") query.set("profile", params.profile.trim());
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  const request = new Request(
+    apiUrl(
+      computerId,
+      `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/sessions/${encodeURIComponent(id)}/checkpoints${suffix}`
+    ),
+    { method: "GET", signal }
+  );
+  const response = await daemonFetch(request);
+  if (!response.ok) {
+    const error: unknown = await response.json().catch(() => null);
+    throwSessionRequestError(response, error, "Couldn't load checkpoints for this session", id);
+  }
+  const payload = parseCheckpointsResponse(await response.json());
+  if (!payload) {
+    throw new SessionApiError(
+      `Failed to list checkpoints for session "${id}": invalid response payload`,
+      response.status,
+      id
+    );
+  }
+  return payload;
+}
+
+/** Previews exact conversation and file impact for rewinding to before `message_id`. */
+export async function previewSessionRewind(
+  workspaceId: string,
+  id: string,
+  params: SessionRewindPreviewRequest,
+  signal?: AbortSignal,
+  computerId?: ComputerId,
+  profile?: string
+): Promise<SessionRewindPreviewResponse> {
+  const suffix = profile?.trim() ? `?${new URLSearchParams({ profile: profile.trim() })}` : "";
+  const request = new Request(
+    apiUrl(
+      computerId,
+      `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/sessions/${encodeURIComponent(id)}/rewind/preview${suffix}`
+    ),
+    {
+      body: JSON.stringify(params),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+      signal,
+    }
+  );
+  const response = await daemonFetch(request);
+  if (!response.ok) {
+    const error: unknown = await response.json().catch(() => null);
+    throwSessionRequestError(response, error, "Couldn't preview rewind for this session", id);
+  }
+  const payload = parsePreviewResponse(await response.json());
+  if (!payload) {
+    throw new SessionApiError(
+      `Failed to preview rewind for session "${id}": invalid response payload`,
+      response.status,
+      id
+    );
+  }
+  return payload;
 }
 
 /** Rewinds an owner-scoped session using a daemon-issued transcript fence. */
@@ -41,12 +281,9 @@ export async function rewindSession(
   computerId?: ComputerId
 ): Promise<SessionRewindResult> {
   const request = new Request(
-    new URL(
-      computerApiPath(
-        computerId,
-        `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/sessions/${encodeURIComponent(id)}/rewind?${new URLSearchParams({ profile })}`
-      ),
-      typeof window === "undefined" ? "http://localhost" : window.location.origin
+    apiUrl(
+      computerId,
+      `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/sessions/${encodeURIComponent(id)}/rewind?${new URLSearchParams({ profile })}`
     ),
     {
       body: JSON.stringify(params),
@@ -70,5 +307,40 @@ export async function rewindSession(
     );
   }
 
+  return payload;
+}
+
+/** Acknowledges and clears an incomplete checkout rewind recovery block (`_dx.md` §4). */
+export async function recoverCheckoutRewind(
+  workspaceId: string,
+  params: RecoverCheckoutRewindRequest,
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<RecoverCheckoutRewindResponse> {
+  const request = new Request(
+    apiUrl(
+      computerId,
+      `/api/workspaces/${encodeURIComponent(sessionWorkspacePath(workspaceId))}/checkpoints/recover`
+    ),
+    {
+      body: JSON.stringify(params),
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+      signal,
+    }
+  );
+  const response = await daemonFetch(request);
+  if (!response.ok) {
+    const error: unknown = await response.json().catch(() => null);
+    throwSessionRequestError(response, error, "Couldn't recover this checkout");
+  }
+
+  const payload: unknown = await response.json();
+  if (!isRecoverResponse(payload)) {
+    throw new SessionApiError(
+      "Failed to recover checkout rewind: invalid response payload",
+      response.status
+    );
+  }
   return payload;
 }

@@ -5,7 +5,12 @@ import {
   formatMessageTimestamp,
   formatMessageTimestampFull,
 } from "@/systems/session/lib/format-timestamp";
-import { SessionForkMessageAction, SessionRewindMessageAction } from "@/systems/session";
+import {
+  SessionForkMessageAction,
+  SessionRewindMessageAction,
+  SessionRewindToHereAction,
+  useSessionMessageActionGate,
+} from "@/systems/session";
 import { CopyIconButton } from "@compozy/ui";
 import { deriveMessageActions } from "./message-actions.logic";
 import { useSessionThreadReadOnly } from "./hooks/use-session-thread-read-only";
@@ -26,8 +31,12 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
   );
   const { source, timestampMs, streaming, visible } = deriveMessageActions(message);
   const readOnly = useSessionThreadReadOnly();
+  const gate = useSessionMessageActionGate();
+  const hasCopy = source.length > 0;
+  // Attachment-only durable user messages have empty text but still expose Fork and Rewind to here.
+  const hasDurableUserActions = align === "end" && !readOnly && gate.durable;
 
-  if (!visible) {
+  if (!visible && !hasDurableUserActions) {
     return null;
   }
 
@@ -43,7 +52,7 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
       </time>
     ) : null;
 
-  const copy = (
+  const copy = hasCopy ? (
     <CopyIconButton
       value={source}
       copyLabel={copyLabel}
@@ -54,7 +63,7 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
       variant="quiet"
       data-testid={`${testId}-copy`}
     />
-  );
+  ) : null;
   return (
     <div
       data-testid={testId}
@@ -68,6 +77,7 @@ export function MessageActions({ align, copyLabel, testId }: MessageActionsProps
             <>
               <SessionForkMessageAction />
               <SessionRewindMessageAction />
+              <SessionRewindToHereAction />
             </>
           )}
         </>
