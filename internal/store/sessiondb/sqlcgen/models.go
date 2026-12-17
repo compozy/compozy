@@ -44,6 +44,12 @@ type ConversationRewindReceipt struct {
 	TranscriptEpoch      int64  `json:"transcript_epoch"`
 	DraftText            string `json:"draft_text"`
 	CreatedAt            string `json:"created_at"`
+	DiscardedTurns       int64  `json:"discarded_turns"`
+	DiscardedMessages    int64  `json:"discarded_messages"`
+	StoppedActiveTurn    int64  `json:"stopped_active_turn"`
+	Finalized            int64  `json:"finalized"`
+	FinalGeneration      int64  `json:"final_generation"`
+	FinalMaxSequence     int64  `json:"final_max_sequence"`
 }
 
 type ConversationRewindState struct {

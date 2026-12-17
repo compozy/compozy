@@ -21,7 +21,7 @@ func (s *SessionDB) ConversationRewindTarget(
 	if s == nil {
 		return store.ConversationRewindTarget{}, errors.New("store: session database is required")
 	}
-	return conversationRewindTarget(ctx, s.readDB, messageID)
+	return readConversationRewindTarget(ctx, s.readDB, messageID)
 }
 
 func (s *SessionDB) ConversationRewindState(
@@ -125,11 +125,11 @@ func (s *SessionDB) applyConversationRewind(
 		return store.ConversationRewindResult{}, store.ErrConversationRewindFenceConflict
 	}
 
-	target, err := conversationRewindTarget(ctx, tx, request.MessageID)
+	target, err := conversationRewindTarget(ctx, queries, request.MessageID)
 	if err != nil {
 		return store.ConversationRewindResult{}, err
 	}
-	archive, err := archiveConversationRewindSuffix(ctx, queries, target)
+	archive, err := s.archiveConversationRewindSuffix(ctx, tx, target)
 	if err != nil {
 		return store.ConversationRewindResult{}, err
 	}
@@ -149,6 +149,8 @@ func (s *SessionDB) applyConversationRewind(
 		ArchivedEventCount: archive.eventCount, Generation: archive.generation,
 		MaxSequence: archive.maxSequence, TranscriptEpoch: request.TranscriptEpoch,
 		DraftText: target.DraftText, CreatedAt: nowTime,
+		DiscardedTurns: target.DiscardedTurns, DiscardedMessages: target.DiscardedMessages,
+		StoppedActiveTurn: request.StoppedActiveTurn,
 	}
 	if err := queries.InsertConversationRewindReceipt(ctx, sqlcgen.InsertConversationRewindReceiptParams{
 		IdempotencyKey: request.IdempotencyKey, RequestHash: request.RequestHash,
@@ -157,6 +159,8 @@ func (s *SessionDB) applyConversationRewind(
 		Generation: archive.generation, MaxSequence: archive.maxSequence,
 		TranscriptEpoch: request.TranscriptEpoch,
 		DraftText:       target.DraftText, CreatedAt: now,
+		DiscardedTurns: result.DiscardedTurns, DiscardedMessages: result.DiscardedMessages,
+		StoppedActiveTurn: boolToSQLite(result.StoppedActiveTurn),
 	}); err != nil {
 		return store.ConversationRewindResult{}, fmt.Errorf("store: persist conversation rewind receipt: %w", err)
 	}
@@ -170,11 +174,12 @@ type conversationRewindArchive struct {
 	maxSequence int64
 }
 
-func archiveConversationRewindSuffix(
+func (s *SessionDB) archiveConversationRewindSuffix(
 	ctx context.Context,
-	queries *sqlcgen.Queries,
+	tx *store.WriteTx,
 	target store.ConversationRewindTarget,
 ) (conversationRewindArchive, error) {
+	queries := sqlcgen.New(tx)
 	toSequence, err := queries.MaxActiveEventSequence(ctx)
 	if err != nil {
 		return conversationRewindArchive{}, fmt.Errorf(
@@ -185,7 +190,7 @@ func archiveConversationRewindSuffix(
 	if toSequence < target.StartSequence {
 		return conversationRewindArchive{}, store.ErrConversationRewindTargetInvalid
 	}
-	archived, err := archiveTranscriptRange(ctx, queries, store.EventArchiveRequest{
+	archived, err := s.archiveRewindRange(ctx, tx, store.EventArchiveRequest{
 		FromSequence: target.StartSequence, ToSequence: toSequence,
 	})
 	if err != nil {
@@ -247,19 +252,26 @@ func readConversationRewindReceipt(
 	return result, true, nil
 }
 
+func readConversationRewindTarget(
+	ctx context.Context, db *sql.DB, messageID string,
+) (target store.ConversationRewindTarget, err error) {
+	err = readTranscriptNavigation(ctx, db, func(queries *sqlcgen.Queries) error {
+		var readErr error
+		target, readErr = conversationRewindTarget(ctx, queries, messageID)
+		return readErr
+	})
+	return target, err
+}
+
 func conversationRewindTarget(
 	ctx context.Context,
-	db projectionDB,
+	queries *sqlcgen.Queries,
 	messageID string,
 ) (store.ConversationRewindTarget, error) {
-	if ctx == nil {
-		return store.ConversationRewindTarget{}, errors.New("store: conversation rewind target context is required")
-	}
 	target := strings.TrimSpace(messageID)
 	if target == "" {
 		return store.ConversationRewindTarget{}, errors.New("store: conversation rewind message id is required")
 	}
-	queries := sqlcgen.New(db)
 	row, err := queries.GetConversationRewindTarget(ctx, sql.NullString{
 		String: target,
 		Valid:  true,
@@ -273,25 +285,13 @@ func conversationRewindTarget(
 	if row.Kind != string(transcript.EntryKindUser) || row.Complete == 0 || !row.MessageJson.Valid {
 		return store.ConversationRewindTarget{}, store.ErrConversationRewindTargetInvalid
 	}
-	archivedPrefixEvents, err := queries.CountArchivedTranscriptEventsBeforeSequence(ctx, row.StartSequence)
-	if err != nil {
-		return store.ConversationRewindTarget{}, fmt.Errorf(
-			"store: query archived conversation rewind prefix: %w",
-			err,
-		)
-	}
-	if archivedPrefixEvents > 0 {
-		return store.ConversationRewindTarget{}, store.ErrConversationRewindTargetInvalid
-	}
 	var message transcript.UIMessage
 	if err := json.Unmarshal([]byte(row.MessageJson.String), &message); err != nil {
 		return store.ConversationRewindTarget{}, fmt.Errorf("store: decode conversation rewind target: %w", err)
 	}
-	parts := make([]string, 0, len(message.Parts))
-	for _, part := range message.Parts {
-		if part.Type == "text" && strings.TrimSpace(part.Text) != "" {
-			parts = append(parts, part.Text)
-		}
+	impact, err := queries.CountRewindImpact(ctx, row.StartSequence)
+	if err != nil {
+		return store.ConversationRewindTarget{}, fmt.Errorf("store: count discarded messages and turns: %w", err)
 	}
 	state, err := queries.GetTranscriptProjectionState(ctx)
 	if err != nil {
@@ -303,7 +303,8 @@ func conversationRewindTarget(
 	}
 	return store.ConversationRewindTarget{
 		MessageID: row.MessageID.String, StartSequence: row.StartSequence,
-		DraftText: strings.Join(parts, "\n"), Generation: state.Generation,
+		DraftText: transcript.UIMessageText(message), Generation: state.Generation,
+		DiscardedTurns: impact.DiscardedTurns, DiscardedMessages: impact.DiscardedMessages,
 		MaxSequence: maxSequence,
 	}, nil
 }
@@ -365,11 +366,16 @@ func conversationRewindResultFromReceipt(
 			err,
 		)
 	}
+	if row.Finalized != 0 {
+		row.Generation, row.MaxSequence = row.FinalGeneration, row.FinalMaxSequence
+	}
 	return store.ConversationRewindResult{
 		IdempotencyKey: row.IdempotencyKey, TargetMessageID: row.TargetMessageID,
 		ArchivedFromSequence: row.ArchivedFromSequence, ArchivedToSequence: row.ArchivedToSequence,
 		ArchivedEventCount: row.ArchivedEventCount, Generation: row.Generation,
 		MaxSequence: row.MaxSequence, TranscriptEpoch: row.TranscriptEpoch,
 		DraftText: row.DraftText, CreatedAt: createdAt,
+		DiscardedTurns: row.DiscardedTurns, DiscardedMessages: row.DiscardedMessages,
+		StoppedActiveTurn: row.StoppedActiveTurn != 0, Finalized: row.Finalized != 0,
 	}, nil
 }

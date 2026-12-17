@@ -26,6 +26,8 @@ import (
 func TestSessionDBLifecyclePersistsAcrossReopen(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should finalize only legacy rewinds with audit evidence during migration", testLegacyRewindMigration)
+
 	t.Run("Should persist events and usage across reopen", func(t *testing.T) {
 		t.Parallel()
 
@@ -3345,5 +3347,90 @@ func TestSessionDBUnarchiveCompactionSpans(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func testLegacyRewindMigration(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), SessionDatabaseName)
+	owner := testSessionDBOwner("sess-rewind-upgrade")
+	prefix := sessionMigrationPrefixBefore(t, "00014_schema.sql")
+	before, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
+		return store.Apply(ctx, db, prefix)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeBefore := registerTestSQLDBCleanup(t, "rewind predecessor", before)
+	for _, statement := range []string{
+		`INSERT INTO session_db_owner VALUES (1,'sess-rewind-upgrade','ws-sessiondb-test')`,
+		`INSERT INTO events(id,sequence,turn_id,type,agent_name,content,archived,timestamp,transcript_entry_key) VALUES
+            ('old',1,'t1','user_message','coder','{"text":"first"}',1,'2026-12-01T10:00:00Z','g0:s1'),
+            ('rewind:completed',2,'t1','session.conversation_rewound','coder','{}',1,'2026-12-01T10:01:00Z',''),
+            ('later',3,'t2','user_message','coder','{"text":"second"}',1,'2026-12-01T10:02:00Z','g1:s3')`,
+		`INSERT INTO conversation_rewind_state(singleton,target_message_id,covered_through_sequence,messages_json,updated_at)
+            VALUES (1,'later',2,'[]','2026-12-01T10:03:00Z')`,
+		`INSERT INTO conversation_rewind_receipts VALUES
+            ('completed','legacy-1','old',1,1,1,1,0,2,'first','2026-12-01T10:01:00Z'),
+            ('interrupted','legacy-2','later',3,3,1,2,0,3,'second','2026-12-01T10:03:00Z')`,
+	} {
+		if _, err := before.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := initializeTranscriptProjectionState(ctx, before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := before.ExecContext(ctx, "UPDATE transcript_projection_state SET generation = 2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := closeBefore(); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := range 2 {
+		db, err := OpenSessionDB(ctx, owner, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		status, err := store.Status(ctx, db.db, MigrationStream())
+		if err != nil || status.Version != testSessionMigrationHead || status.AppliedCount != testSessionMigrationHead {
+			t.Fatalf("status = %+v, %v", status, err)
+		}
+		completed, found, err := db.ConversationRewindReceipt(ctx, "completed", "legacy-1")
+		if err != nil || !found || !completed.Finalized || !completed.Replayed || completed.Generation != 1 ||
+			completed.MaxSequence != 0 || completed.DraftText != "first" || completed.TranscriptEpoch != 2 {
+			t.Fatalf("completed = %+v, %v, %v", completed, found, err)
+		}
+		state, found, err := db.ConversationRewindState(ctx)
+		if err != nil || !found || state.TargetMessageID != "later" || state.MessagesJSON != "[]" || state.CoveredThroughSequence != 2 {
+			t.Fatalf("state = %+v, %v, %v", state, found, err)
+		}
+		archived, err := db.Query(ctx, store.EventQuery{Archive: store.EventArchiveArchived})
+		if err != nil || len(archived) != 3 || archived[1].ID != "rewind:completed" {
+			t.Fatalf("archive = %+v, %v", archived, err)
+		}
+		pending, found, err := db.PendingRewind(ctx)
+		if err != nil || !found || pending.Finalized || pending.IdempotencyKey != "interrupted" || pending.Generation != 2 ||
+			pending.DraftText != "second" || pending.TranscriptEpoch != 3 {
+			t.Fatalf("pending = %+v, %v, %v", pending, found, err)
+		}
+		if attempt == 1 {
+			if err := db.FinalizeRewind(ctx, pending.IdempotencyKey, 2, 0); err != nil {
+				t.Fatal(err)
+			}
+			recordRewindPrompt(t, db, "t3", "next", "after upgrade")
+			if _, err := db.RewindConversation(ctx, rewindRequest(t, db, "next")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

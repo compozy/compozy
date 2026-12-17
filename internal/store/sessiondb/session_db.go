@@ -33,6 +33,7 @@ type sessionWriteRequest struct {
 	hook     hookspkg.HookRunRecord
 	archive  store.EventArchiveRequest
 	rewind   *store.ConversationRewindRequest
+	finalize *rewindFinalization
 	baseline *conversationRewindBaselineRefresh
 	result   chan sessionWriteResult
 

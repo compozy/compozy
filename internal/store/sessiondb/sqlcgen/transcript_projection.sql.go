@@ -229,7 +229,7 @@ func (q *Queries) GetTranscriptWriteHead(ctx context.Context) (GetTranscriptWrit
 const listEventsForTranscriptEntry = `-- name: ListEventsForTranscriptEntry :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = ?1
+WHERE archived = 0 AND transcript_entry_key = ?1
 ORDER BY sequence ASC
 `
 
@@ -279,7 +279,7 @@ func (q *Queries) ListEventsForTranscriptEntry(ctx context.Context, transcriptEn
 const listEventsForTranscriptEntryAfter = `-- name: ListEventsForTranscriptEntryAfter :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = ?1 AND sequence > ?2
+WHERE archived = 0 AND transcript_entry_key = ?1 AND sequence > ?2
 ORDER BY sequence ASC
 `
 
@@ -688,7 +688,7 @@ func (q *Queries) ListTranscriptEntriesThrough(ctx context.Context, arg ListTran
 const listTranscriptEntryEventsThrough = `-- name: ListTranscriptEntryEventsThrough :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = ?1 AND sequence <= ?2
+WHERE archived = 0 AND transcript_entry_key = ?1 AND sequence <= ?2
 ORDER BY sequence ASC
 `
 

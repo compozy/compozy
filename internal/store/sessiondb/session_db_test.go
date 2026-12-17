@@ -41,7 +41,7 @@ type EventQuery = store.EventQuery
 const SessionDatabaseName = store.SessionDatabaseName
 
 const testSessionDBWorkspaceID = "ws-sessiondb-test"
-const testSessionMigrationHead = 13
+const testSessionMigrationHead = 14
 
 const testSessionDBOwnerTableDDL = `CREATE TABLE session_db_owner (
 	singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -4286,47 +4286,10 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 	})
 
-	t.Run("Should reject rewind when compaction archived a visible retained prefix", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t)
-		sessionDB := openTestSessionDB(t, "sess-transcript-rewind-compacted")
-		input := []SessionEvent{
-			canonicalStoreEvent(t, acp.AgentEvent{
-				Type: acp.EventTypeUserMessage, SessionID: sessionDB.owner.SessionID,
-				TurnID: "turn-1", Text: "compacted",
-			}, "coder"),
-			canonicalStoreEvent(t, acp.AgentEvent{
-				Type: acp.EventTypeAgentMessage, SessionID: sessionDB.owner.SessionID,
-				TurnID: "turn-1", Text: "old answer",
-			}, "coder"),
-			canonicalStoreEvent(t, acp.AgentEvent{
-				Type: acp.EventTypeUserMessage, SessionID: sessionDB.owner.SessionID,
-				TurnID: "turn-2", Text: "visible target",
-			}, "coder"),
-		}
-		persisted, err := sessionDB.RecordPersistedBatch(ctx, input)
-		if err != nil {
-			t.Fatalf("RecordPersistedBatch() error = %v", err)
-		}
-		if _, err := sessionDB.ArchiveEvents(ctx, store.EventArchiveRequest{
-			FromSequence: persisted[0].Sequence,
-			ToSequence:   persisted[1].Sequence,
-		}); err != nil {
-			t.Fatalf("ArchiveEvents(compacted prefix) error = %v", err)
-		}
-		page, err := sessionDB.TranscriptPage(ctx, transcript.PageQuery{Limit: 10})
-		if err != nil {
-			t.Fatalf("TranscriptPage() error = %v", err)
-		}
-		if got, want := len(page.Entries), 1; got != want {
-			t.Fatalf("len(visible entries) = %d, want %d", got, want)
-		}
-		_, err = sessionDB.ConversationRewindTarget(ctx, page.Entries[0].Message.ID)
-		if !errors.Is(err, store.ErrConversationRewindTargetInvalid) {
-			t.Fatalf("ConversationRewindTarget(compacted prefix) error = %v, want target invalid", err)
-		}
-	})
+	t.Run("Should rewind new prompts after an archived gap and retain earlier anchors", testRepeatedRewind)
+	t.Run("Should distinguish absent and invalid rewind targets", testRewindTargetErrors)
+	t.Run("Should rebuild a tool call split by a steer without its discarded output", testSteerRewind)
+	t.Run("Should search complete prompts before pagination and retain active indices", testCheckpointSearch)
 
 	t.Run("Should reload cached assistant folds after interleaved writes from another handle", func(t *testing.T) {
 		t.Parallel()

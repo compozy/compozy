@@ -96,13 +96,13 @@ WHERE message_id = CAST(sqlc.arg(message_id) AS TEXT) AND entry_key <> sqlc.arg(
 -- name: ListEventsForTranscriptEntry :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = sqlc.arg(transcript_entry_key)
+WHERE archived = 0 AND transcript_entry_key = sqlc.arg(transcript_entry_key)
 ORDER BY sequence ASC;
 
 -- name: ListEventsForTranscriptEntryAfter :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = sqlc.arg(transcript_entry_key) AND sequence > sqlc.arg(after_sequence)
+WHERE archived = 0 AND transcript_entry_key = sqlc.arg(transcript_entry_key) AND sequence > sqlc.arg(after_sequence)
 ORDER BY sequence ASC;
 
 -- name: ListTranscriptTextEventsForUpgrade :many
@@ -208,7 +208,7 @@ LIMIT sqlc.arg(row_limit);
 -- name: ListTranscriptEntryEventsThrough :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
-WHERE transcript_entry_key = sqlc.arg(entry_key) AND sequence <= sqlc.arg(through_sequence)
+WHERE archived = 0 AND transcript_entry_key = sqlc.arg(entry_key) AND sequence <= sqlc.arg(through_sequence)
 ORDER BY sequence ASC;
 
 -- name: CountTranscriptEntriesThrough :one
