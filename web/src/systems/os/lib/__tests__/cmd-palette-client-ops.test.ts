@@ -5,10 +5,7 @@
 // Canonical suite: this file (split from the dispatch seam suite).
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  subscribeSessionSideToggle,
-  subscribeWindowSessionRewindPicker,
-} from "@/systems/session";
+import { subscribeSessionSideToggle, subscribeWindowSessionRewindPicker } from "@/systems/session";
 import { subscribeSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import { paletteClientOp } from "../cmd-palette-client-ops";

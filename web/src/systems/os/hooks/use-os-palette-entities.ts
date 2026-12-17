@@ -1,7 +1,4 @@
-import {
-  sessionIdOfWindowInstanceKey,
-  sessionWindowRouteComputer,
-} from "../lib/session-window-identity";
+import { sessionWindowRouteComputer } from "../lib/session-window-identity";
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { shallowEqual } from "@xstate/store";
 import { useEffect, useSyncExternalStore } from "react";
@@ -14,9 +11,6 @@ import {
   linkNumber,
   useRemoteSessionsFanout,
   useSessionCatalog,
-  useSessionMoveToComputerOffered,
-  useSessionRewindOffered,
-  useSessionSameSetupOffered,
   type SessionPayload,
 } from "@/systems/session";
 import { type ProfileOwner, useProfileReadScope } from "@/systems/profiles";
@@ -40,13 +34,7 @@ import {
   windowSlotSnapshot,
 } from "../lib/window-slot-registry";
 import { composePaletteSessionPage, keepServerSessions } from "../lib/palette-session-filters";
-import {
-  LINK_COMMAND,
-  MOVE_TO_COMPUTER_COMMAND,
-  MOVE_UNDER_COMMAND,
-  REWIND_COMMAND,
-  SAME_SETUP_COMMAND,
-} from "../lib/palette-session-commands";
+import { usePaletteFocusedSessionCommands } from "./use-os-palette-focused-session-commands";
 import {
   groupWorktreeAggregate,
   mergeRemotePaletteSessions,
@@ -269,25 +257,19 @@ export function useOsPaletteEntities({
     }),
     remoteSessions.remoteSessions
   );
-  const focusedCommand = (command: { label: string; keywords: string[] }) =>
-    paletteFocusedSessionCommand(focus?.sessionId ?? null, command, query, destination, signals);
-  const linkSessionId = focusedCommand(LINK_COMMAND);
-  const moveSessionId = focus?.remote ? null : focusedCommand(MOVE_UNDER_COMMAND);
-  // Only a focused window that can start it listens (a live, local user session).
-  const sameSetupCandidate = focus?.remote ? null : focusedCommand(SAME_SETUP_COMMAND);
-  const sameSetupOffered = useSessionSameSetupOffered(sameSetupCandidate);
-  const sameSetupSessionId = sameSetupOffered ? sameSetupCandidate : null;
-  const moveToComputerCandidate = sessionIdOfWindowInstanceKey(
-    focusedCommand(MOVE_TO_COMPUTER_COMMAND),
-    focus?.computerId
-  );
-  const moveToComputerOffered = useSessionMoveToComputerOffered(moveToComputerCandidate);
-  const moveToComputerSessionId = moveToComputerOffered ? moveToComputerCandidate : null;
-  const rewindCandidate = sessionIdOfWindowInstanceKey(
-    focusedCommand(REWIND_COMMAND),
-    focus?.computerId
-  );
-  const rewindSessionId = useSessionRewindOffered(rewindCandidate) ? rewindCandidate : null;
+  const {
+    linkSessionId,
+    moveSessionId,
+    sameSetupSessionId,
+    moveToComputerSessionId,
+    rewindSessionId,
+  } = usePaletteFocusedSessionCommands({
+    focus,
+    query,
+    destination,
+    signals,
+    matchFocusedCommand: paletteFocusedSessionCommand,
+  });
   const tabs = usePaletteTabs(open, destinationWindowId, sessions.sessions);
 
   const worktrees = projectPaletteWorktrees(

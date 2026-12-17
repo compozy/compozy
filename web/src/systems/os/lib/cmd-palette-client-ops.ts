@@ -1,7 +1,4 @@
-import {
-  requestSessionSideToggle,
-  requestWindowSessionRewindPicker,
-} from "@/systems/session";
+import { requestSessionSideToggle, requestWindowSessionRewindPicker } from "@/systems/session";
 import { requestSessionPanelToggle } from "@/systems/session-panels/right-region";
 
 import type { PaletteClientOpHandler } from "./cmd-palette-client-op-context";

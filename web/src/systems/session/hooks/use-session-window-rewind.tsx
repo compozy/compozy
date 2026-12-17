@@ -1,13 +1,11 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useSelector, useStore } from "@xstate/store-react";
+import { useEffect, useEffectEvent } from "react";
 import { toast } from "@compozy/ui";
 
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
 
 import { SessionCheckpointPickerDialog } from "../components/session-checkpoint-picker-dialog";
-import {
-  SessionRewindDialog,
-  type UnresolvedRewindAttempt,
-} from "../components/session-rewind-dialog";
+import { SessionRewindDialog } from "../components/session-rewind-dialog";
 import type { SessionRewindTarget } from "../contexts/session-rewind-context-value";
 import {
   canRewindSession,
@@ -18,8 +16,13 @@ import {
   subscribeSessionRewindPicker,
   subscribeWindowSessionRewindPicker,
 } from "../lib/session-rewind-request";
+import { sessionWindowRewindStoreLogic } from "../stores/session-rewind-store";
 import type { SessionPayload } from "../types";
-import type { SessionCommandMenuCatalog, SessionCommandMenuItem } from "./use-session-commands";
+import type {
+  SessionCommandMenuCatalog,
+  SessionCommandMenuItem,
+  SessionCommandMenuSection,
+} from "./use-session-commands";
 
 const REWIND_SLASH_COMMAND: SessionCommandMenuItem = {
   id: "builtin:rewind",
@@ -45,22 +48,27 @@ export function withRewindCommandCatalog(
       inlineSkills: [],
     };
   }
+  const sections: readonly SessionCommandMenuSection[] = catalog.standaloneSections;
   if (!eligible) {
-    const standaloneSections = catalog.standaloneSections
-      .map(section => ({
+    const standaloneSections = sections
+      .map((section: SessionCommandMenuSection) => ({
         ...section,
-        commands: section.commands.filter(command => command.token !== "/rewind"),
+        commands: section.commands.filter(
+          (command: SessionCommandMenuItem) => command.token !== "/rewind"
+        ),
       }))
-      .filter(section => section.commands.length > 0);
+      .filter((section: SessionCommandMenuSection) => section.commands.length > 0);
     return { ...catalog, standaloneSections };
   }
-  const alreadyPresent = catalog.standaloneSections.some(section =>
-    section.commands.some(command => command.token === "/rewind")
+  const alreadyPresent = sections.some((section: SessionCommandMenuSection) =>
+    section.commands.some((command: SessionCommandMenuItem) => command.token === "/rewind")
   );
   if (alreadyPresent) return catalog;
-  const builtinIndex = catalog.standaloneSections.findIndex(section => section.id === "builtin");
+  const builtinIndex = sections.findIndex(
+    (section: SessionCommandMenuSection) => section.id === "builtin"
+  );
   if (builtinIndex >= 0) {
-    const standaloneSections = catalog.standaloneSections.map((section, index) =>
+    const standaloneSections = sections.map((section: SessionCommandMenuSection, index: number) =>
       index === builtinIndex
         ? { ...section, commands: [REWIND_SLASH_COMMAND, ...section.commands] }
         : section
@@ -71,19 +79,13 @@ export function withRewindCommandCatalog(
     ...catalog,
     standaloneSections: [
       { id: "builtin", label: "Built-in", commands: [REWIND_SLASH_COMMAND] },
-      ...catalog.standaloneSections,
+      ...sections,
     ],
   };
 }
 
-interface RewindDialogState {
-  target: SessionRewindTarget;
-  fromPicker: boolean;
-  nonce: number;
-}
-
 /**
- * Coordinates S1–S4 rewind flows for one session window:
+ * Coordinates S1–S4 rewind flows for one session window using XState Store:
  * - Message action "Rewind to here" → `SessionRewindDialog`
  * - Composer `/rewind` slash command & command palette `session.rewind` →
  *   `SessionCheckpointPickerDialog` → `SessionRewindDialog` (with Back to Checkpoints).
@@ -104,39 +106,21 @@ export function useSessionWindowRewind({
   readOnly?: boolean;
 }) {
   const refusal = readOnly
-    ? sessionRewindRefusal(session, { hasLiveGoal }) ?? "This session is read-only."
+    ? (sessionRewindRefusal(session, { hasLiveGoal }) ?? "This session is read-only.")
     : sessionRewindRefusal(session, { hasLiveGoal });
   const eligible = !readOnly && canRewindSession(session, { hasLiveGoal });
 
-  const [pickerState, setPickerState] = useState<{
-    open: boolean;
-    initialQuery: string;
-    nonce: number;
-  }>({ open: false, initialQuery: "", nonce: 0 });
-  const [dialogState, setDialogState] = useState<RewindDialogState | null>(null);
-  const [unresolvedAttempt, setUnresolvedAttempt] = useState<UnresolvedRewindAttempt | null>(null);
+  const store = useStore(sessionWindowRewindStoreLogic);
+  const picker = useSelector(store, state => state.context.picker);
+  const dialog = useSelector(store, state => state.context.dialog);
+  const unresolvedAttempt = useSelector(store, state => state.context.unresolvedAttempt);
 
   const openPicker = (initialQuery = "") => {
     if (!eligible) {
       if (refusal) toast.error(refusal);
       return;
     }
-    // Keep any unresolved rewind attempt locked across close/reopen (`CR-005`).
-    if (unresolvedAttempt !== null) {
-      setPickerState(current => ({ ...current, open: false }));
-      setDialogState(current => ({
-        target: unresolvedAttempt.target,
-        fromPicker: false,
-        nonce: (current?.nonce ?? 0) + 1,
-      }));
-      return;
-    }
-    setDialogState(null);
-    setPickerState(current => ({
-      open: true,
-      initialQuery,
-      nonce: current.nonce + 1,
-    }));
+    store.trigger.pickerOpened({ initialQuery });
   };
 
   const openForMessage = (target: SessionRewindTarget, fromPicker = false) => {
@@ -144,21 +128,7 @@ export function useSessionWindowRewind({
       if (refusal) toast.error(refusal);
       return;
     }
-    if (unresolvedAttempt !== null) {
-      setPickerState(current => ({ ...current, open: false }));
-      setDialogState(current => ({
-        target: unresolvedAttempt.target,
-        fromPicker: false,
-        nonce: (current?.nonce ?? 0) + 1,
-      }));
-      return;
-    }
-    setPickerState(current => ({ ...current, open: false }));
-    setDialogState(current => ({
-      target,
-      fromPicker,
-      nonce: (current?.nonce ?? 0) + 1,
-    }));
+    store.trigger.dialogOpened({ target, fromPicker });
   };
 
   const onPaletteOpen = useEffectEvent(() => openPicker(""));
@@ -196,40 +166,37 @@ export function useSessionWindowRewind({
 
   const dialogs = (
     <>
-      {pickerState.open ? (
+      {picker.open ? (
         <SessionCheckpointPickerDialog
-          initialQuery={pickerState.initialQuery}
-          key={pickerState.nonce}
+          initialQuery={picker.initialQuery}
+          key={picker.nonce}
           onOpenChange={open => {
-            if (!open) setPickerState(current => ({ ...current, open: false }));
+            if (!open) store.trigger.pickerClosed();
           }}
           onSelect={target => openForMessage(target, true)}
-          open={pickerState.open}
+          open={picker.open}
           profileName={session.profile_name}
           sessionId={session.id}
           workspaceId={workspaceId}
         />
       ) : null}
 
-      {dialogState ? (
+      {dialog ? (
         <SessionRewindDialog
-          key={dialogState.nonce}
+          key={dialog.nonce}
           onBack={
-            dialogState.fromPicker && unresolvedAttempt === null
-              ? () => {
-                  setDialogState(null);
-                  setPickerState(current => ({ ...current, open: true }));
-                }
+            dialog.fromPicker && unresolvedAttempt === null
+              ? () => store.trigger.returnedToPicker()
               : undefined
           }
           onOpenChange={open => {
-            if (!open) setDialogState(null);
+            if (!open) store.trigger.dialogClosed();
           }}
-          onUnresolvedAttemptChange={setUnresolvedAttempt}
+          onUnresolvedAttemptChange={attempt => store.trigger.unresolvedAttemptUpdated({ attempt })}
           open
           profileName={session.profile_name}
           sessionId={session.id}
-          target={unresolvedAttempt?.target ?? dialogState.target}
+          target={unresolvedAttempt?.target ?? dialog.target}
           unresolvedAttempt={unresolvedAttempt}
           workspaceId={workspaceId}
         />

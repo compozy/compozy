@@ -132,7 +132,17 @@ describe("SessionRewindDialog [UT-026]", () => {
 
     // Seed transcript cache with newer fences than the preview so we prove submit uses preview fences.
     queryClient.setQueryData(sessionKeys.transcript(WORKSPACE_ID, SESSION_ID), {
-      pages: [{ epoch: 9, generation: 99, max_sequence: 999, entries: [], has_older: false, limit: 50, cursor: 999 }],
+      pages: [
+        {
+          epoch: 9,
+          generation: 99,
+          max_sequence: 999,
+          entries: [],
+          has_older: false,
+          limit: 50,
+          cursor: 999,
+        },
+      ],
       pageParams: [undefined],
     });
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
@@ -454,7 +464,10 @@ describe("SessionRewindDialog [UT-026]", () => {
       "fetch",
       vi.fn(async () =>
         jsonResponse(
-          { error: "Checkpoint message not found in this session.", code: "rewind_target_not_found" },
+          {
+            error: "Checkpoint message not found in this session.",
+            code: "rewind_target_not_found",
+          },
           404
         )
       )
@@ -482,7 +495,9 @@ describe("SessionRewindDialog [UT-026]", () => {
     const queryClient2 = createQueryClient();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => jsonResponse({ error: "Session not found.", code: "session_not_found" }, 404))
+      vi.fn(async () =>
+        jsonResponse({ error: "Session not found.", code: "session_not_found" }, 404)
+      )
     );
 
     render(
@@ -693,9 +708,7 @@ describe("SessionRewindDialog [UT-026]", () => {
     });
 
     // Plan A's extra page is gone and Confirm is blocked again until Plan B's page 2 is loaded.
-    await waitFor(() =>
-      expect(screen.getByTestId("session-rewind-confirm")).toBeDisabled()
-    );
+    await waitFor(() => expect(screen.getByTestId("session-rewind-confirm")).toBeDisabled());
     expect(screen.getByTestId("rewind-files-list")).not.toHaveTextContent("plan-a-last.ts");
 
     fireEvent.click(screen.getByTestId("rewind-load-remaining-files"));
@@ -861,7 +874,9 @@ describe("SessionRewindDialog [UT-026]", () => {
       </UIProvider>
     );
 
-    expect(await screen.findByTestId("rewind-recovery-checkout-root")).toHaveTextContent("/repo/wt");
+    expect(await screen.findByTestId("rewind-recovery-checkout-root")).toHaveTextContent(
+      "/repo/wt"
+    );
     expect(screen.getByTestId("rewind-recover-checkout")).toBeDisabled();
     fireEvent.click(screen.getByTestId("rewind-recovery-acknowledge-checkbox"));
     fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
@@ -967,7 +982,11 @@ describe("SessionRewindDialog [UT-026]", () => {
             onOpenChange={vi.fn()}
             open
             sessionId={SESSION_ID}
-            target={{ messageId: "msg-003", promptPreview: "Space path preview", attachmentCount: 0 }}
+            target={{
+              messageId: "msg-003",
+              promptPreview: "Space path preview",
+              attachmentCount: 0,
+            }}
             workspaceId={WORKSPACE_ID}
           />
         </QueryClientProvider>
@@ -1145,44 +1164,49 @@ describe("SessionRewindDialog [UT-026]", () => {
   it.each([
     {
       reason: "capture_failed",
-      expected: "No file snapshot was saved before this turn. You can still rewind the conversation.",
+      expected:
+        "No file snapshot was saved before this turn. You can still rewind the conversation.",
     },
     {
       reason: "disabled",
-      expected: "File checkpoints are turned off in settings. You can still rewind the conversation.",
+      expected:
+        "File checkpoints are turned off in settings. You can still rewind the conversation.",
     },
-  ])("CR-015: displays specific explanation for daemon reason $reason", async ({ reason, expected }) => {
-    const queryClient = createQueryClient();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        jsonResponse(
-          previewFixture({
-            file_restore_eligible: false,
-            file_restore_ineligible_reason: reason,
-            files_to_restore: [],
-            total_files_to_restore: 0,
-          })
+  ])(
+    "CR-015: displays specific explanation for daemon reason $reason",
+    async ({ reason, expected }) => {
+      const queryClient = createQueryClient();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          jsonResponse(
+            previewFixture({
+              file_restore_eligible: false,
+              file_restore_ineligible_reason: reason,
+              files_to_restore: [],
+              total_files_to_restore: 0,
+            })
+          )
         )
-      )
-    );
+      );
 
-    render(
-      <UIProvider>
-        <QueryClientProvider client={queryClient}>
-          <SessionRewindDialog
-            onOpenChange={vi.fn()}
-            open
-            sessionId={SESSION_ID}
-            target={{ messageId: "msg-003", promptPreview: "Reason check", attachmentCount: 0 }}
-            workspaceId={WORKSPACE_ID}
-          />
-        </QueryClientProvider>
-      </UIProvider>
-    );
+      render(
+        <UIProvider>
+          <QueryClientProvider client={queryClient}>
+            <SessionRewindDialog
+              onOpenChange={vi.fn()}
+              open
+              sessionId={SESSION_ID}
+              target={{ messageId: "msg-003", promptPreview: "Reason check", attachmentCount: 0 }}
+              workspaceId={WORKSPACE_ID}
+            />
+          </QueryClientProvider>
+        </UIProvider>
+      );
 
-    expect(await screen.findByTestId("rewind-file-ineligible-alert")).toHaveTextContent(expected);
-  });
+      expect(await screen.findByTestId("rewind-file-ineligible-alert")).toHaveTextContent(expected);
+    }
+  );
 
   // CR-019: awaiting clipboard.writeText reports error with retry on rejection and success only on resolve.
   it("CR-019: awaits clipboard write and shows retryable error when clipboard access is rejected", async () => {

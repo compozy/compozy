@@ -635,7 +635,11 @@ function threadStateElement(
           <SessionOriginContext value={origin}>
             <SessionForkContext value={forkRequest}>
               <SessionRewindContext value={rewindRequest}>
-                {sideChat ? <SessionSideThreadBoundary>{thread}</SessionSideThreadBoundary> : thread}
+                {sideChat ? (
+                  <SessionSideThreadBoundary>{thread}</SessionSideThreadBoundary>
+                ) : (
+                  thread
+                )}
               </SessionRewindContext>
             </SessionForkContext>
           </SessionOriginContext>
@@ -2994,7 +2998,9 @@ describe("SessionThread transcript states", () => {
     expect(actionRows).toHaveLength(2);
     expect(within(actionRows[0]!).getByTestId("user-message-actions-copy")).toBeInTheDocument();
     expect(within(actionRows[0]!).getByTestId("user-message-rewind")).toBeInTheDocument();
-    expect(within(actionRows[1]!).queryByTestId("user-message-actions-copy")).not.toBeInTheDocument();
+    expect(
+      within(actionRows[1]!).queryByTestId("user-message-actions-copy")
+    ).not.toBeInTheDocument();
     expect(within(actionRows[1]!).queryByTestId("user-message-rewind")).not.toBeInTheDocument();
     expect(within(actionRows[1]!).getByTestId("user-message-fork")).toBeInTheDocument();
     expect(within(actionRows[1]!).getByTestId("user-message-rewind-to-here")).toBeInTheDocument();

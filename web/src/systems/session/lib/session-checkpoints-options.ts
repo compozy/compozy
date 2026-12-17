@@ -2,10 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
-import {
-  listSessionCheckpoints,
-  previewSessionRewind,
-} from "../adapters/session-rewind-api";
+import { listSessionCheckpoints, previewSessionRewind } from "../adapters/session-rewind-api";
 import { sessionKeys } from "./query-keys";
 
 export const DEFAULT_CHECKPOINTS_PAGE_LIMIT = 50;

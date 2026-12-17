@@ -8,10 +8,7 @@ import {
   type RecoverCheckoutRewindResponse,
 } from "../adapters/session-rewind-api";
 import { sessionKeys } from "../lib/query-keys";
-import {
-  sessionCheckpointsOptions,
-  sessionRewindPreviewOptions,
-} from "../lib/query-options";
+import { sessionCheckpointsOptions, sessionRewindPreviewOptions } from "../lib/query-options";
 
 export interface UseSessionCheckpointsOptions {
   query?: string;
@@ -65,11 +62,7 @@ export function useSessionRewindPreview(
 /**
  * Acknowledges an interrupted checkout recovery block so file restores can resume.
  */
-export function useRecoverCheckoutRewind(
-  workspaceId: string,
-  sessionId: string,
-  profile?: string
-) {
+export function useRecoverCheckoutRewind(workspaceId: string, sessionId: string, profile?: string) {
   const computerId = useCurrentComputerId();
   const keys = sessionKeys.forComputer(computerId);
   const queryClient = useQueryClient();
