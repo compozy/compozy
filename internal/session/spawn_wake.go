@@ -215,8 +215,16 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 }
 
 func (m *Manager) deliverCreatorWake(ctx context.Context, creatorSessionID string, info *Info, event SpawnWakeEvent) {
-	if err := m.spawnWakeNotifier.WakeSpawnCreator(context.WithoutCancel(ctx), creatorSessionID, event); err != nil {
-		if spawnWakeCanRetry(err, info.StopReason == store.StopShutdown) || event.Automatic {
+	err := m.spawnWakeNotifier.WakeSpawnCreator(context.WithoutCancel(ctx), creatorSessionID, event)
+	retry := spawnWakeCanRetry(err, info.StopReason == store.StopShutdown) || event.Automatic
+	if event.EndedEarly {
+		// The bridge checks the durable admission ID before each attempt.
+		retry = err != nil && !errors.Is(err, ErrSpawnWakeValidation) &&
+			(!errors.Is(err, ErrSpawnWakeSessionNotLive) || m.earlyStopCreatorWaiting(ctx, creatorSessionID))
+		m.setEarlyStopAlarmPending(info, creatorSessionID, retry)
+	}
+	if err != nil {
+		if retry {
 			m.releaseSpawnWakeEvent(event.WakeEventID)
 		}
 		if errors.Is(err, ErrSpawnWakeSessionNotLive) {

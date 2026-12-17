@@ -93,6 +93,7 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	if m.retryEarlyStopClassification(ctx, target) || changed {
 		m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(), true, "")
 	}
+	m.flushEarlyStopRetry(ctx, target)
 	target.supervisionInspectMu.Unlock()
 	if attentionChanged {
 		if err := m.recordSupervisionEvent(ctx, target, events.SessionSupervisionSourceError, state); err != nil {

@@ -36,78 +36,6 @@ const (
 	endedEarlyLookupProviderDisabled  = "provider_disabled"
 )
 
-type pendingEarlyStop struct {
-	child, creator string
-}
-
-func (m *Manager) prepareEarlyStopAlarm(
-	ctx context.Context, creator string, info *Info, event *SpawnWakeEvent,
-) bool {
-	if err := m.checkEarlyStopQueue(ctx, info.ID); err != nil {
-		m.releaseSpawnWakeEvent(event.WakeEventID)
-		if errors.Is(err, errSpawnWakeLookup) {
-			m.earlyStopPending.Store(event.WakeEventID, pendingEarlyStop{child: info.ID, creator: creator})
-		}
-		m.logSpawnWakeSuppressed(ctx, creator, *event, "early_stop_queue", err)
-		return false
-	}
-	if m.spawnWakeCovered(creator, info, event.Badge) {
-		m.logSpawnWakeSuppressed(ctx, creator, *event, "session_monitor_covers", nil)
-		return false
-	}
-	// A shutdown-stopped provenance parent can resume independently. Retain
-	// the alarm and revalidate it on supervision without starting that parent.
-	if provenanceWakeCandidate(info) && m.earlyStopCreatorWaiting(ctx, creator) {
-		m.releaseSpawnWakeEvent(event.WakeEventID)
-		m.earlyStopPending.Store(event.WakeEventID, pendingEarlyStop{child: info.ID, creator: creator})
-		return false
-	}
-	event.EndedEarly = true
-	event.FinalAnswer = sanitizeSpawnWakeAnswer(m.endedEarlyAnswer(ctx, info))
-	return true
-}
-
-func (m *Manager) earlyStopCreatorWaiting(ctx context.Context, creator string) bool {
-	if parent, ok := m.Get(creator); ok {
-		return parent.Info().State == StateStarting
-	}
-	parent, err := m.StoredStatus(ctx, creator)
-	if err != nil {
-		return !errors.Is(err, ErrSessionNotFound)
-	}
-	return parent.State == StateStopped && parent.StopReason == store.StopShutdown &&
-		parent.ArchivedAt == nil && parent.ReplacedBySessionID == ""
-}
-
-// retryEarlyStopWakes revalidates the original occurrence on the supervision
-// cadence. A newer turn or a confirmed input invalidates the old alarm.
-func (m *Manager) retryEarlyStopWakes(ctx context.Context) {
-	m.earlyStopPending.Range(func(key, value any) bool {
-		eventID, ok := key.(string)
-		item, valid := value.(pendingEarlyStop)
-		if !ok || !valid || ctx.Err() != nil {
-			return ctx.Err() == nil
-		}
-		info, err := m.StoredStatus(ctx, item.child)
-		if err != nil && !errors.Is(err, ErrSessionNotFound) {
-			return true
-		}
-		if err == nil {
-			err = m.validateSpawnWake(ctx, item.creator, &acp.PromptSyntheticMeta{
-				Kind: SpawnWakeKindEndedEarly, ChildSessionID: item.child,
-				WakeEventID: eventID, Reason: string(SpawnWakeReasonNeedsAttention),
-			})
-		}
-		if errors.Is(err, errSpawnWakeLookup) || !m.earlyStopPending.CompareAndDelete(key, item) {
-			return true
-		}
-		if err == nil && spawnWakeEventID(info, SpawnWakeReasonNeedsAttention) == eventID {
-			m.dispatchSpawnWake(ctx, info, BadgeNeedsAttention)
-		}
-		return true
-	})
-}
-
 // recordTurnEndedEarly marks a settled child turn that stopped on its own without
 // delivering. The mark is part of the durable attention projection, so the badge
 // survives idle runtime release and daemon restarts until the next prompt clears it.
@@ -167,16 +95,29 @@ func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID str
 	return true
 }
 
-// The settlement and supervision paths hold supervisionInspectMu. Keep an unanswered
-// turn eligible until the queue confirms input or the attention store records the mark.
+// The settlement and supervision paths hold supervisionInspectMu. Keep a deferred
+// decision through publication so a restart cannot lose the alarm after the mark commits.
 func (m *Manager) classifyEarlyStopQueue(ctx context.Context, target *Session, turnID string) bool {
 	err := m.checkEarlyStopQueue(ctx, target.ID)
 	if errors.Is(err, errSpawnWakeLookup) || (err == nil && !m.setEndedEarly(ctx, target, turnID)) {
 		m.updateEarlyStopRetry(ctx, target, turnID)
 		return false
 	}
-	m.updateEarlyStopRetry(ctx, target, "")
-	return err == nil
+	if err != nil {
+		m.updateEarlyStopRetry(ctx, target, "")
+		return false
+	}
+	// Save the alarm before dispatch. The notifier can race a daemon shutdown.
+	info := target.Info()
+	lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
+	if info.EndedEarlyTurnID != turnID || m.spawnWakeNotifier == nil ||
+		info.Type == SessionTypeTriage || lineage.Kind == store.LineageKindSide {
+		m.updateEarlyStopRetry(ctx, target, "")
+		return true
+	}
+	m.setEarlyStopAlarmPending(info, lineage.ParentSessionID, true)
+	m.flushEarlyStopRetry(ctx, target)
+	return true
 }
 
 // An async answer can start a new turn under the preceding prompt's binding.
@@ -190,14 +131,31 @@ func (m *Manager) updateEarlyStopRetry(ctx context.Context, target *Session, tur
 			TranscriptEpoch: target.TranscriptEpoch,
 		}
 	}
-	if retry == target.earlyStopRetry && !target.earlyStopRetryDirty {
-		target.mu.Unlock()
-		return
-	}
-	target.earlyStopRetry = retry
-	target.earlyStopRetryDirty = true
+	changed := target.setEarlyStopRetryLocked(retry)
 	target.mu.Unlock()
-	m.persistEarlyStopRetry(ctx, target, turnID)
+	if changed {
+		m.persistEarlyStopRetry(ctx, target, turnID)
+	}
+}
+
+func (s *Session) setEarlyStopRetryLocked(retry store.SessionEarlyStopRetry) bool {
+	if retry == s.earlyStopRetry && !s.earlyStopRetryDirty {
+		return false
+	}
+	s.earlyStopRetry = retry
+	s.earlyStopRetryDirty = true
+	return true
+}
+
+// Lifecycle publication can hold persistMu. Flush notifier results only after
+// publication, while settlement or supervision still owns supervisionInspectMu.
+func (m *Manager) flushEarlyStopRetry(ctx context.Context, target *Session) {
+	target.mu.RLock()
+	dirty, turnID := target.earlyStopRetryDirty, target.earlyStopRetry.TurnID
+	target.mu.RUnlock()
+	if dirty {
+		m.persistEarlyStopRetry(ctx, target, turnID)
+	}
 }
 
 func (m *Manager) persistEarlyStopRetry(ctx context.Context, target *Session, turnID string) {
@@ -210,13 +168,8 @@ func (m *Manager) persistEarlyStopRetry(ctx context.Context, target *Session, tu
 func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Session) bool {
 	target.mu.RLock()
 	pending := target.earlyStopRetry
-	dirty := target.earlyStopRetryDirty
 	busy := target.currentTurnID != ""
 	target.mu.RUnlock()
-	// Retry a failed write even when no decision remains or supervision cannot classify it yet.
-	if dirty {
-		m.persistEarlyStopRetry(ctx, target, pending.TurnID)
-	}
 	if pending.TurnID == "" || busy {
 		return false
 	}
@@ -230,12 +183,21 @@ func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Sess
 		m.updateEarlyStopRetry(ctx, target, "")
 		return false
 	}
+	// The mark can commit before the delivery phase reaches the metadata file.
+	// Retry the original occurrence directly. Its badge need not change again.
+	if info.EndedEarlyTurnID == pending.TurnID {
+		if EndedEarlyAttention(info, BadgeForInfo(info)) {
+			m.dispatchSpawnWake(ctx, info, BadgeNeedsAttention)
+		}
+		return false
+	}
 	return m.classifyEarlyStopQueue(ctx, target, pending.TurnID)
 }
 
 func earlyStopRetryMatches(info *Info, retry store.SessionEarlyStopRetry) bool {
 	return retry.TurnID != "" && retry.CreatorID != "" && retry.CreatorID == restartResumeParent(info) &&
-		retry.TranscriptEpoch == info.TranscriptEpoch && info.EndedEarlyTurnID == ""
+		retry.TranscriptEpoch == info.TranscriptEpoch &&
+		(info.EndedEarlyTurnID == retry.TurnID || (!retry.AlarmPending && info.EndedEarlyTurnID == ""))
 }
 
 // turnEndedEarly applies the early-stop trigger: a child or orchestrated session ended

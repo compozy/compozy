@@ -114,6 +114,8 @@ type SessionMeta struct {
 // SessionEarlyStopRetry identifies an unanswered settlement independently of the
 // last dispatched prompt. An async clarification can start a turn without a dispatch.
 type SessionEarlyStopRetry struct {
+	// AlarmPending separates delivery from classification. A dismissed alarm must stay dismissed.
+	AlarmPending    bool   `json:"alarm_pending,omitempty"`
 	TurnID          string `json:"turn_id"`
 	CreatorID       string `json:"creator_id"`
 	TranscriptEpoch int64  `json:"transcript_epoch"`

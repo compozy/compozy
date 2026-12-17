@@ -393,5 +393,9 @@ independently of whether the stop caller or process watcher finalizes it.
 5. Repeat with a completion monitor that fires before the retry. Verify the monitor supplies the only wake.
 6. Clear the conversation before the initial prompt. Verify the child retains its transcript epoch after restart.
 7. Leave the provenance parent idle at shutdown. Verify recovery starts only the child.
-8. Resume the parent independently. Verify it receives the pending warning once.
-9. Repeat with a worker that requires its parent. Verify both sessions resume without replaying prompts.
+8. Restart the daemon again after the child shows the warning. Verify the parent stays idle.
+9. Resume the parent independently. Verify it receives the pending warning once.
+10. Repeat and dismiss the warning before the parent resumes. Verify the parent receives no warning.
+11. Repeat with a worker that requires its parent. Verify both sessions resume without replaying prompts.
+12. Make delivery setup fail for a replacement prompt before the provider receives it.
+13. Verify that the creator still receives one warning for the original turn.

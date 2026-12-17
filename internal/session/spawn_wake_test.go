@@ -1787,8 +1787,8 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 
 	for _, outcome := range []string{
 		"recovery", "settled monitor", "restart", "restart with monitor", "queued input", "new turn",
-		"restart after clear", "restart with required parent",
-		"async answer", "restart after async answer",
+		"restart after clear", "restart with required parent", "restart twice",
+		"async answer", "restart after async answer", "restart then dismiss", "failed setup",
 	} {
 		t.Run("Should recheck an unanswered settlement after queue failure and "+outcome, func(t *testing.T) {
 			t.Parallel()
@@ -1890,9 +1890,10 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 				)
 			}
 			queue.unavailable.Store(false)
-			if restart {
+			restartManager := func(ids ...string) {
+				t.Helper()
 				calls := len(managerPromptCalls(h))
-				for _, id := range []string{child.ID, parent.ID} {
+				for _, id := range ids {
 					if err := h.manager.StopWithCause(t.Context(), id, CauseShutdown, "restart"); err != nil {
 						t.Fatal(err)
 					}
@@ -1920,6 +1921,9 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					t.Fatalf("restored transcript epoch = %d, want %d", got, settled.TranscriptEpoch)
 				}
 			}
+			if restart {
+				restartManager(child.ID, parent.ID)
+			}
 			want := 0
 			switch outcome {
 			case "settled monitor", "restart with monitor":
@@ -1929,8 +1933,25 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 						info.LastSettledRevision == settled.LastSettledRevision
 				})
 			case "recovery", "restart", "async answer", "restart after async answer",
-				"restart after clear", "restart with required parent":
+				"restart after clear", "restart with required parent", "restart twice":
 				want = 1
+			case "failed setup":
+				want = 1
+				calls := len(managerPromptCalls(h))
+				recorder := child.recorderHandle()
+				readErr := errors.New("cannot open prompt delivery")
+				child.setRecorder(&promptDeliveryQueryRecorder{EventRecorder: recorder, maxReadError: readErr})
+				_, err := h.manager.Prompt(t.Context(), child.ID, "replacement")
+				child.setRecorder(recorder)
+				if !errors.Is(err, readErr) || len(managerPromptCalls(h)) != calls {
+					t.Fatalf("expected delivery setup failure before provider dispatch, got %v", err)
+				}
+				attempt := readMeta(t, child.MetaPath())
+				if attempt.RestartBoundary == nil || attempt.RestartBoundary.TurnID == dispatched.TurnID ||
+					attempt.EarlyStopRetry != meta.EarlyStopRetry {
+					t.Fatalf("replacement changed the pending warning: %+v", attempt.EarlyStopRetry)
+				}
+				dispatched = attempt.RestartBoundary
 			case "queued input":
 				if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
 					ID: "later", SessionID: child.ID, Text: "more work", QueueCap: 8, Now: h.manager.now(),
@@ -1953,6 +1974,25 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 			}
 			if restart && outcome != "restart with required parent" {
 				supervise()
+				if outcome == "restart then dismiss" {
+					if child.Info().EndedEarlyTurnID != turnID {
+						t.Fatal("missing alarm before dismissal")
+					}
+					if _, err := h.manager.MarkAttentionSeen(t.Context(), child.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if outcome == "restart twice" {
+					if got := child.Info().EndedEarlyTurnID; got != turnID {
+						t.Fatalf("mark before second restart = %q, want %q", got, turnID)
+					}
+					retry := readMeta(t, child.MetaPath()).EarlyStopRetry
+					if !retry.AlarmPending || retry.TurnID != turnID || retry.CreatorID != parent.ID {
+						t.Fatalf("missing durable warning before second restart: %+v", retry)
+					}
+					restartManager(child.ID)
+					supervise()
+				}
 				if _, wakes := notifier.calls(); len(wakes) != 0 {
 					t.Fatalf("wake sent to a dormant provenance parent: %+v", wakes)
 				}
@@ -1981,6 +2021,35 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		})
 	}
 
+	t.Run("Should retry an early stop until the creator accepts the same alarm", func(t *testing.T) {
+		t.Parallel()
+		h, _, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+		notifier.mu.Lock()
+		notifier.err = ErrSpawnWakeRetryable
+		notifier.mu.Unlock()
+		promptChild(t, h, child)
+		pending := readMeta(t, child.MetaPath()).EarlyStopRetry
+		if !pending.AlarmPending || pending.TurnID == "" || pending.TurnID != child.Info().EndedEarlyTurnID ||
+			pending.CreatorID != parent.ID {
+			t.Fatalf("missing pending alarm after failed admission: %+v", pending)
+		}
+		notifier.mu.Lock()
+		notifier.err = nil
+		notifier.mu.Unlock()
+		for range 2 {
+			if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 2 || !wakes[0].EndedEarly || !wakes[1].EndedEarly ||
+			wakes[0].WakeEventID != wakes[1].WakeEventID {
+			t.Fatalf("expected one failed attempt and one admission of the same warning, got %+v", wakes)
+		}
+		if retry := readMeta(t, child.MetaPath()).EarlyStopRetry; retry != (store.SessionEarlyStopRetry{}) {
+			t.Fatalf("admitted alarm still pending: %+v", retry)
+		}
+	})
+
 	for _, stale := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Should retry an early stop lookup with stale occurrence %t", stale), func(t *testing.T) {
 			t.Parallel()
@@ -2002,7 +2071,9 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 				want = 0
 			}
 			for range 2 {
-				h.manager.retryChildSettleWakes(t.Context())
+				if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if _, wakes := notifier.calls(); len(wakes) != want {
 				t.Fatalf("retried alarms = %+v, want %d", wakes, want)
