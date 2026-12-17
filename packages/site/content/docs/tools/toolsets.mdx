@@ -81,11 +81,11 @@ fails with the structural error code `session_busy` or `compaction_unsupported`.
 The `compozy__sessions` toolset exposes three operations for
 [session rewind](/docs/sessions/checkpoints).
 
-| Tool | Risk | Inputs |
-| --- | --- | --- |
-| `compozy__session_checkpoints` | `read` | Supply `session_id`. Use `q`, `limit` and `cursor` to search active user messages. |
-| `compozy__session_rewind_preview` | `read` | Supply `session_id` and `message_id`. Use `files_limit` and `files_cursor` for additional pages. |
-| `compozy__session_rewind` | `destructive` | Add `session_id` to the [confirmed rewind body](/docs/api#preview-and-confirm-a-session-rewind). Use the same key for retries. |
+| Tool                              | Risk          | Inputs                                                                                                                         |
+| --------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `compozy__session_checkpoints`    | `read`        | Supply `session_id`. Use `q`, `limit` and `cursor` to search active user messages.                                             |
+| `compozy__session_rewind_preview` | `read`        | Supply `session_id` and `message_id`. Use `files_limit` and `files_cursor` for additional pages.                               |
+| `compozy__session_rewind`         | `destructive` | Add `session_id` to the [confirmed rewind body](/docs/api#preview-and-confirm-a-session-rewind). Use the same key for retries. |
 
 Resolve each live descriptor before calling the tool. Confirm the selected message, stop option
 and affected files before requesting the destructive operation. Without explicit options, the tool

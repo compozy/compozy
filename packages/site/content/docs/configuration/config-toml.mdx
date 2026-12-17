@@ -50,7 +50,7 @@ CompozyOS archives them on load instead of failing; see
 | `[session.auth_recovery]`            | How long a turn waits for a lost provider sign-in before it fails.                     | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                          | OpenUI authoring catalog in the startup prompt.                                        | `component_catalog = true`                                                                            |
 | `[session.derive]`                   | Size bounds of every transcript replay into a new agent session.                       | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
-| `[session.checkpoints]`              | Working tree capture and retention for session rewind.                                 | Enabled, 5 seconds, 2 MiB per untracked file, 100 checkpoints per session, 14 days                   |
+| `[session.checkpoints]`              | Working tree capture and retention for session rewind.                                 | Enabled, 5 seconds, 2 MiB per untracked file, 100 checkpoints per session, 14 days                    |
 | `[session.move]`                     | Limits and time-outs for moving a session to another computer.                         | 200 MiB bundle, 8 MiB transcript, 14-day retention, 10m phase timeout                                 |
 | `[subagents]`                        | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
 | `[agents.soul]`                      | Optional `SOUL.md` parsing, body limits, and compact projection budget.                | enabled, 32 KiB body, 2 KiB compact projection                                                        |
@@ -1529,13 +1529,13 @@ overrides and values outside the allowed ranges. They control file snapshots for
 [session checkpoints](/docs/sessions/checkpoints). Conversation rewind remains available when
 file capture is disabled.
 
-| Key | Default | Valid values | Effect |
-| --- | --- | --- | --- |
-| `enabled` | `true` | `true` or `false` | Capture files before and after a turn in an eligible Git checkout. |
-| `capture_timeout` | `"5s"` | `500ms` to `30s` | Limit the total wait for the checkout lock and the initial snapshot. |
-| `max_untracked_file_bytes` | `2097152` | `65536` to `67108864` bytes | Skip larger untracked files and protect them during restore. |
-| `max_checkpoints_per_session` | `100` | `10` to `1000` | Prune older file snapshots above the per-session limit. |
-| `retention` | `"336h"` | `1h` to `2160h` | Set how long the daemon retains unpinned snapshots. |
+| Key                           | Default   | Valid values                | Effect                                                               |
+| ----------------------------- | --------- | --------------------------- | -------------------------------------------------------------------- |
+| `enabled`                     | `true`    | `true` or `false`           | Capture files before and after a turn in an eligible Git checkout.   |
+| `capture_timeout`             | `"5s"`    | `500ms` to `30s`            | Limit the total wait for the checkout lock and the initial snapshot. |
+| `max_untracked_file_bytes`    | `2097152` | `65536` to `67108864` bytes | Skip larger untracked files and protect them during restore.         |
+| `max_checkpoints_per_session` | `100`     | `10` to `1000`              | Prune older file snapshots above the per-session limit.              |
+| `retention`                   | `"336h"`  | `1h` to `2160h`             | Set how long the daemon retains unpinned snapshots.                  |
 
 A timeout records `file_state: "failed"` and `unavailable_reason: "capture_timeout"`. The daemon
 dispatches the prompt without further delay. A pruned snapshot has `file_state: "pruned"`.

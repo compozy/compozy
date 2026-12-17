@@ -42,11 +42,11 @@ Pass `next_cursor` as `--cursor` with the same query to read more checkpoints. T
 changes **during each turn**. The preview compares the selected snapshot with the **current files**.
 It includes later turns and changes made outside the session. Preview does not stop a turn or write files.
 
-| Preview action | Effect on the working tree |
-| --- | --- |
-| `modified` | Restore the earlier content or file mode. |
-| `deleted` | Remove a file created after the checkpoint. |
-| `created` | Recreate a file that was present at the checkpoint. |
+| Preview action | Effect on the working tree                          |
+| -------------- | --------------------------------------------------- |
+| `modified`     | Restore the earlier content or file mode.           |
+| `deleted`      | Remove a file created after the checkpoint.         |
+| `created`      | Recreate a file that was present at the checkpoint. |
 
 Check `total_files_to_restore`. Use `--files-limit` and pass `files_next_cursor` as `--files-cursor`
 on the next preview until the cursor is empty. The digest covers the complete plan across all pages.
@@ -123,14 +123,14 @@ turn or apply the files twice. Changing the request under the same key returns `
 
 After a definite refusal, follow the reason before confirming a new request with a new key.
 
-| Reason | What to do |
-| --- | --- |
-| `rewind_fence_conflict` | Refresh the conversation and preview again. A newer turn needs its own confirmation. |
-| `rewind_plan_changed` | Discard all pages. Preview the current files and confirm the new plan. The daemon checks again after stopping the turn. |
-| `rewind_pending_inputs` | Resolve queued messages, then preview again. |
-| `rewind_session_busy` or `rewind_stop_timeout` | Wait for the turn to settle or preview the active turn again. |
-| `rewind_shared_workspace`, `rewind_files_unavailable` or `rewind_skipped_path_conflict` | Review the reason and consider a conversation-only rewind. |
-| `rewind_checkout_mismatch` or `rewind_checkout_unavailable` | Inspect the original checkout. If it is missing, conversation rewind can leave the session stopped until the checkout is available. |
+| Reason                                                                                  | What to do                                                                                                                          |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `rewind_fence_conflict`                                                                 | Refresh the conversation and preview again. A newer turn needs its own confirmation.                                                |
+| `rewind_plan_changed`                                                                   | Discard all pages. Preview the current files and confirm the new plan. The daemon checks again after stopping the turn.             |
+| `rewind_pending_inputs`                                                                 | Resolve queued messages, then preview again.                                                                                        |
+| `rewind_session_busy` or `rewind_stop_timeout`                                          | Wait for the turn to settle or preview the active turn again.                                                                       |
+| `rewind_shared_workspace`, `rewind_files_unavailable` or `rewind_skipped_path_conflict` | Review the reason and consider a conversation-only rewind.                                                                          |
+| `rewind_checkout_mismatch` or `rewind_checkout_unavailable`                             | Inspect the original checkout. If it is missing, conversation rewind can leave the session stopped until the checkout is available. |
 
 ## Recover an incomplete restore
 

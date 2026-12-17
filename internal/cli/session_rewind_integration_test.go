@@ -167,7 +167,9 @@ func TestCheckpointCommands(t *testing.T) {
 					}
 					return
 				}
-				if !req.RestoreFiles || !req.StopIfRunning || req.ExpectedTurnID != "turn-1" || req.ExpectedRestorePlanDigest != "sha256:abc" || req.IdempotencyKey != "key-1" ||
+				if !req.RestoreFiles || !req.StopIfRunning || req.ExpectedTurnID != "turn-1" ||
+					req.ExpectedRestorePlanDigest != "sha256:abc" ||
+					req.IdempotencyKey != "key-1" ||
 					req.ExpectedEpoch == nil ||
 					*req.ExpectedEpoch != 0 ||
 					req.ExpectedGeneration == nil ||

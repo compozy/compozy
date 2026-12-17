@@ -85,7 +85,8 @@ func testNativeCheckpointTools(t *testing.T) {
 			}
 			sessions.PreviewRewindFn = func(_ context.Context, id string, opts session.PreviewRewindOptions) (session.RewindPreview, error) {
 				reads++
-				if id != "sess-1" || opts.MessageID != "msg" || opts.FilesLimit != 1 || opts.FilesCursor != "page" || opts.Access.DenyFileRead == tc.read ||
+				if id != "sess-1" || opts.MessageID != "msg" || opts.FilesLimit != 1 || opts.FilesCursor != "page" ||
+					opts.Access.DenyFileRead == tc.read ||
 					!opts.Access.CanReadSession("visible") ||
 					opts.Access.CanReadSession("hidden") ||
 					opts.Access.CanReadSession("foreign") {
@@ -204,7 +205,8 @@ func requireNativeCheckpointReads(t *testing.T, list, preview toolspkg.ToolResul
 		t.Fatal(err)
 	}
 	if plan.TargetMessageID != "msg" || plan.MaxSequence != 7 || !plan.HasHiddenConflicts || len(plan.ConflictingSessions) != 1 ||
-		plan.ConflictingSessions[0].SessionID != "visible" || plan.FileRestoreEligible != read ||
+		plan.ConflictingSessions[0].SessionID != "visible" ||
+		plan.FileRestoreEligible != read ||
 		(plan.RestorePlanDigest != "") != read ||
 		(len(plan.FilesToRestore) == 1) != read ||
 		(!read && plan.FileRestoreIneligibleReason != "files_read_scope_required") {
