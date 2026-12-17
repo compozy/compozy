@@ -59,7 +59,7 @@ jobs:
           cp scripts/sqlite-contention/*.go baseline/scripts/sqlite-contention/
           go build -p 2 -o "$RUNNER_TEMP/contention-head" ./scripts/sqlite-contention
           cd baseline
-          go build -p 2 -o "$RUNNER_TEMP/contention-baseline" ./scripts/sqlite-contention
+          go build -tags sqlite_contention_baseline -p 2 -o "$RUNNER_TEMP/contention-baseline" ./scripts/sqlite-contention
       - name: Measure on the same runner, sequentially
         env:
           EXPERIMENT_HEAD: ${{ github.sha }}

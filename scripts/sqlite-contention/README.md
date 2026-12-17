@@ -55,6 +55,12 @@ on one Linux runner. It never reads an operator runtime home. The experiment is
 not a pull-request check: shared-runner noise failed it on unrelated changes
 (#1433), so dispatch it for a change to the store, session or telemetry write path.
 
+The fixed baseline predates the daemon upgrade gate. Build it with
+`-tags sqlite_contention_baseline` to exclude that API. Only the first head
+open uses `upgrade` on the copied fixture. It holds the daemon lock and
+includes the verified copy and publication in the open time. The reopen
+and load trials use ordinary store access. A pending upgrade fails them.
+
 `seed` uses the production stores to create 30 sessions with 1,000 completed
 turns each. `data.py` grows the baseline's retained summary ledger to at least
 1 GiB using synthetic rows, all original indexes and enforced constraints. It

@@ -40,7 +40,7 @@ type options struct {
 
 func main() {
 	var opts options
-	flag.StringVar(&opts.mode, "mode", "load", "seed, inspect, or load")
+	flag.StringVar(&opts.mode, "mode", "load", "seed, upgrade, inspect, or load")
 	flag.StringVar(&opts.root, "root", "", "isolated database family root")
 	flag.StringVar(&opts.runtimeTrace, "runtime-trace", "", "optional diagnostic Go execution trace")
 	flag.IntVar(&opts.sessions, "sessions", 30, "number of streaming sessions")
@@ -67,12 +67,20 @@ func run(opts options) error {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	metrics := newMeasurements(filepath.Join(root, "compozy.db"))
+	if opts.mode == "upgrade" {
+		return upgradeFixture(opts)
+	}
+	return measure(opts)
+}
+
+func measure(opts options, openOptions ...globaldb.OpenOption) error {
+	path := filepath.Join(opts.root, "compozy.db")
+	metrics := newMeasurements(path)
 	if err := metrics.install(); err != nil {
 		return err
 	}
 	started := time.Now()
-	g, err := globaldb.OpenGlobalDB(context.Background(), filepath.Join(root, "compozy.db"))
+	g, err := globaldb.OpenGlobalDB(context.Background(), path, openOptions...)
 	if err != nil {
 		return err
 	}
@@ -82,7 +90,7 @@ func run(opts options) error {
 	case "seed":
 		err = seed(context.Background(), g, opts)
 		result = map[string]any{openMetric: openMS, "sessions": opts.sessions, "turns": opts.turns}
-	case "inspect":
+	case "inspect", "upgrade":
 		result, err = inspect(context.Background(), g, openMS)
 	case "load":
 		return traceLoad(g, opts, metrics, openMS)
