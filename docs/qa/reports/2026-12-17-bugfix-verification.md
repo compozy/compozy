@@ -48,13 +48,17 @@ Focused runs overlap. Repeated runs measure stability and do not increase the nu
 | --- | ---: |
 | Théo, returning session user. [Sign-in](../scenarios/RT-sign-in-existing-install.md) with PostgreSQL and a simulated 18-hour interruption | 27 / 0 / 0 |
 | Cloud and daemon, lost response after commit, 18-hour pause, three repetitions with the race detector | 6 / 0 / 0 |
+| Cloud device sessions, daemon account and required sign-in suites | 23 / 0 / 0 |
 | Bruno, delivery builder. ACP model, negotiation, streaming and session tests | 120 / 0 / 0 |
 | Adapter installation with a cold npm cache | 50 / 0 / 1 |
+| Claude with an expired caller, then with a missing SDK in a separate npm cache | 4 / 0 / 0 |
 | Hosted bridges and provider startup | 67 / 0 / 2 |
 | Bridge deadline, Node entry point and MCP transport cases selected for Windows, on macOS | 23 / 0 / 0 |
 | Source lineage and worker projection | 9 / 0 / 0 |
+| Fork after a computer move with real Git worktree capture, three repetitions | 18 / 0 / 0 |
 | [Live extension](../scenarios/ET-transcript-components.md) and manager binding tests | 53 / 0 / 0 |
 | [Worktree calls](../scenarios/ET-open-design.md) and extension execution | 48 / 0 / 0 |
+| Bundled Open Design subprocess with a managed worktree and a workspace subdirectory | 2 / 0 / 0 |
 | [Clarification](../scenarios/RT-session-clarification-roundtrip.md) handoff at both race points, 12 repetitions | 156 / 0 / 0 |
 | Handoff with separate or combined chunks on one, four and 16 processors, 100 repetitions each | 1,800 / 0 / 0 |
 | Antigravity CLI and daemon with an ACP fixture | 124 / 0 / 0 |
@@ -84,6 +88,25 @@ The cloud recorded one rotation across both requests. The clock advanced by 18 h
 The cloud service must deploy the refresh change for long interruptions.
 The original Antigravity configuration was unavailable. The CLI tests cover both standard login and the obsolete command override.
 
+### Adapter installation
+
+Two additional macOS checks used the ACP integration launcher with Node 26.14.0 and npm 11.21.3.
+Each used a temporary home and cache. Neither required provider sign-in.
+
+- The first Claude caller timed out after two seconds. The npm lock remained in place.
+  The next launch completed in 11.18 seconds. ACP initialization completed in 2.73 seconds.
+- The second check moved the installed Claude SDK into a temporary npm staging directory to model an incomplete install.
+  npm restored the SDK. Launch took 5.31 seconds. ACP initialization took 4.98 seconds.
+
+### Open Design execution paths
+
+[PR #2331] covers generic JSON-RPC failures. The Open Design extension now returns a typed error, including when the design directory is missing.
+A separate run of the Git integration fixture used the bundled Open Design subprocess and Node.
+The two directories contained different versions of `docs/design/example/index.html`. The registered checkout had no copy at that path.
+The Loop action returned each directory's expected digest. The hosted session call returned the worktree digest.
+Missing files and missing design directories returned `tool_invalid_input` in both locations. All four cases had `retry=false`.
+This check exercised the lint node and direct dispatch. It did not start a paid designer or critic session.
+
 ### Browser and desktop observations
 
 - Chrome used an isolated daemon with two real label groups. The browser intercepted the denial, delayed read and 503.
@@ -106,6 +129,9 @@ The lookup samples spent no CPU time in workspace history. The test used a small
 
 The seven-day [ledger][#1813] contained 89 entries. Of these, 34 Go tests and four browser tests had more than one recovery.
 A recovered retry remains evidence of an earlier failure. The ledger stays open for the next census.
+
+[PR #2307] addressed catalog polling and hosted tool list invalidation. Its consent test had 54 recoveries in the ledger.
+[PR #2318] addressed Swarm wake ordering and other integration fixtures. The current runs include these changes.
 
 The 76 Go entries include 64 exact names and nine tests that moved to another parent. All 73 passed.
 The current Swarm and prompt-origin tests also passed. They cover the two earlier names for queued input and the ninth hop.
@@ -194,6 +220,7 @@ Neither that measurement nor the new controls explain the historical core delay.
 [#2325]: https://github.com/compozy/compozy/issues/2325
 [#2319]: https://github.com/compozy/compozy/issues/2319
 [PR #519]: https://github.com/compozy/compozy/pull/519
+[PR #2331]: https://github.com/compozy/compozy/pull/2331
 [#2298]: https://github.com/compozy/compozy/issues/2298
 [#2297]: https://github.com/compozy/compozy/issues/2297
 [#2294]: https://github.com/compozy/compozy/issues/2294
@@ -221,6 +248,8 @@ Neither that measurement nor the new controls explain the historical core delay.
 [PR #2299]: https://github.com/compozy/compozy/pull/2299
 [#2012]: https://github.com/compozy/compozy/issues/2012
 [#1813]: https://github.com/compozy/compozy/issues/1813
+[PR #2307]: https://github.com/compozy/compozy/pull/2307
+[PR #2318]: https://github.com/compozy/compozy/pull/2318
 [#1790]: https://github.com/compozy/compozy/issues/1790
 [PR #2304]: https://github.com/compozy/compozy/pull/2304
 [#1433]: https://github.com/compozy/compozy/issues/1433

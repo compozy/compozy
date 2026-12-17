@@ -449,8 +449,6 @@ func relaxTriggerCreatePrompt(t *testing.T, baseline map[string]any) {
 	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool { return value == "prompt" })
 }
 
-// TestAgentKindRequestSchemas owns the UT-023 schema rows: request kinds accept the deprecated
-// stays_on alias through v0.5.1, while response kinds stay a plain string.
 // The compatibility walker copies approved fields, including required membership.
 // Check the original schema independently before that normalization.
 func TestSourceReplacementSchemas(t *testing.T) {
@@ -479,6 +477,7 @@ func TestSourceReplacementSchemas(t *testing.T) {
 	}
 }
 
+// UT-023 requires two canonical request kinds and a plain string in responses.
 func TestAgentKindRequestSchemas(t *testing.T) {
 	t.Parallel()
 
