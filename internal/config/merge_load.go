@@ -62,6 +62,7 @@ func applyConfigOverlayTracked(
 		overlay.Remote = remoteOverlay{}
 		overlay.Computers = computersOverlay{}
 		overlay.Session.Move = sessionMoveOverlay{}
+		overlay.Session.Checkpoints = sessionCheckpointsOverlay{}
 	}
 	if roleSource == RoleFieldSourceWorkspace || roleSource == RoleFieldSourceWorkspaceProfile {
 		overlay.Tools.Policy.restrictTo(dst.Tools.Policy)
