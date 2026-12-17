@@ -142,7 +142,8 @@ Observe cross-client changes through `cmd_palette.pin.changed`,
 ## Runtime And Workspace Tools
 
 Session tools: `compozy__session_list`, `compozy__session_create`, `compozy__session_prompt`,
-`compozy__session_rewind`, `compozy__session_continue`, `compozy__session_fork`,
+`compozy__session_checkpoints`, `compozy__session_rewind_preview`, `compozy__session_rewind`,
+`compozy__session_continue`, `compozy__session_fork`,
 `compozy__session_compact`, `compozy__session_status`, `compozy__session_history`,
 `compozy__session_events`, `compozy__session_describe`, `compozy__session_health`, `compozy__session_runtime_set`,
 `compozy__session_runtime_clear`, `compozy__session_archive`,
@@ -555,12 +556,34 @@ refused with an explicit terminal-state message and never execute the operation.
 Read `compozy session interactions` or
 `compozy__session_status` for the durable request IDs instead of matching display text.
 
-`compozy__session_rewind` is a destructive conversation-only mutation. Pass the durable user
-`message_id`, an idempotency key, and the transcript epoch, generation, and maximum sequence returned
-by the read API. The tool cuts before that message, restarts a fresh ACP context under the same
-CompozyOS session ID, and returns the selected text as `draft_text`. It never rolls back files, tool or
-network effects, or external provider actions. Resolve its descriptor and obtain approval
-before calling it.
+Use the `sessions` tools in this order for a checkpoint rewind. Resolve each live descriptor first.
+
+1. Call `compozy__session_checkpoints` (read) with `session_id`. Optional `q` searches the full prompt
+   before pagination. Use `limit` (default 50, maximum 200) and pass `next_cursor` as `cursor`.
+   Restart the search on `checkpoint_cursor_stale`. Check `rewind_eligible` and its reason.
+   Select the first unwanted active user message, including one with only attachments.
+2. Call `compozy__session_rewind_preview` (read) with `session_id` and `message_id`. Report
+   `discarded_turns` and `discarded_messages`. Queued inputs block rewind. Check `active_turn_id`
+   and `has_open_decision`. A stop cancels that turn and its open approval or clarification.
+3. For file restoration, require `file_restore_eligible`. Collect every page of `files_to_restore`
+   with `files_limit` (default 200, maximum 500) and `files_next_cursor` as `files_cursor`.
+   Confirm the complete list, including deletions and manual edits. Report `head_moved`.
+   On `rewind_plan_changed`, discard all pages, preview again, and obtain a new confirmation.
+   Report visible `conflicting_sessions` only. Do not infer identities from `has_hidden_conflicts`.
+4. Obtain approval for `compozy__session_rewind` (destructive). Send `session_id`, `message_id`,
+   one stable `idempotency_key` and the preview's `transcript_epoch`, `generation` and `max_sequence`
+   as `expected_epoch`, `expected_generation` and `expected_max_sequence`. Both options default to false.
+   To stop the observed turn, set `stop_if_running: true` and copy `active_turn_id` to `expected_turn_id`.
+   To restore files, set `restore_files: true` and copy the complete `restore_plan_digest` to
+   `expected_restore_plan_digest`. Never select a different mode or turn without confirmation.
+5. After a lost response, retry the identical input with the same key. A finalized receipt returns
+   `rewind.replayed: true`. Verify `rewind.stopped_active_turn`, `rewind.files_restored` and
+   `rewind.restored_files`. Read the active history. Do not send `draft_text` as a new prompt.
+
+Remote devices need `sessions:operate`. Without `files:read`, preview returns conversation impact
+and `files_read_scope_required` without paths or digest. File restoration also requires `files:write`.
+For `rewind_recovery_incomplete`, inform the operator. Only the operator can acknowledge recovery.
+See `references/runtime-operations.md` for the file boundary and recovery procedure.
 
 `compozy__session_continue` (risk `mutating`, same permission as `compozy__session_create`) starts a
 new user session for `agent` and carries the source conversation. Set `replace_source: true` to
