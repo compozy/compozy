@@ -195,9 +195,6 @@ func (f *labelFilter) validateGrouping(ctx context.Context) error {
 		if !ok {
 			return labelMissing()
 		}
-		if g.Mode != labelGroupSingle {
-			return store.InvalidLabel("label_group_by", "single group required")
-		}
 		if q.Bucket != "" && q.Bucket != store.LabelNone {
 			l, err := c.label(ctx, q.Bucket)
 			if err != nil {

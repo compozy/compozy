@@ -24,7 +24,7 @@ import {
   SessionListComputerContext,
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
-import { sessionComputerOf } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 
 import type { SessionRuntimeLabel } from "../../types";
 import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
@@ -271,6 +271,7 @@ export function SessionBoardCardView({
       data-computer-offline={computer?.offline ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
       data-session-id={session.id}
+      data-session-row-key={sessionRowKeyFor(session, effectiveComputerId)}
       data-testid={`session-board-card-${session.id}`}
       data-workspace-id={session.workspace_id ?? ""}
       onClick={event => (onActivate ? onActivate(event) : onOpen(session))}

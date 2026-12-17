@@ -409,26 +409,27 @@ export function buildOfflineGroupedLabelBuckets(options: {
         appendBucketThreadRows(noneRows, session, rowsById);
         continue;
       }
-      const assigned = inGroup[0]!;
-      const choice = choiceBySourceLabel.get(`${entry.sourceKey}::${assigned.id}`);
-      if (choice && !choice.archived) {
-        const key = sharedChoiceKey(choice);
-        let acc = activeRows.get(key);
+      for (const assigned of inGroup) {
+        const choice = choiceBySourceLabel.get(`${entry.sourceKey}::${assigned.id}`);
+        if (choice && !choice.archived) {
+          const key = sharedChoiceKey(choice);
+          let acc = activeRows.get(key);
+          if (!acc) {
+            const singleLabelId = choice.bySource.size === 1 ? assigned.id : null;
+            acc = { choice, singleLabelId, rows: new Map() };
+            activeRows.set(key, acc);
+          }
+          appendBucketThreadRows(acc.rows, session, rowsById);
+          continue;
+        }
+        const archivedKey = `archived:${entry.sourceKey}:${assigned.id}`;
+        let acc = archivedRows.get(archivedKey);
         if (!acc) {
-          const singleLabelId = choice.bySource.size === 1 ? assigned.id : null;
-          acc = { choice, singleLabelId, rows: new Map() };
-          activeRows.set(key, acc);
+          acc = { labelId: assigned.id, label: choice?.label ?? assigned, rows: new Map() };
+          archivedRows.set(archivedKey, acc);
         }
         appendBucketThreadRows(acc.rows, session, rowsById);
-        continue;
       }
-      const archivedKey = `archived:${entry.sourceKey}:${assigned.id}`;
-      let acc = archivedRows.get(archivedKey);
-      if (!acc) {
-        acc = { labelId: assigned.id, label: choice?.label ?? assigned, rows: new Map() };
-        archivedRows.set(archivedKey, acc);
-      }
-      appendBucketThreadRows(acc.rows, session, rowsById);
     }
   }
 

@@ -102,7 +102,7 @@ export interface MultiComputerBoardModel {
   localBoardSource: ComputerSessionsSource;
   /** Combined multi-computer or local label catalogs. */
   labelSources: SessionLabelSourcesModel;
-  /** True when a valid Single-select label group owns Status swimlanes (`_uiux.md` §F). */
+  /** True when a valid label group owns Status swimlanes (`_uiux.md` §F). */
   labelGroupByActive: boolean;
   /** True when local `All profiles` routes through per-profile board readers for active label constraints. */
   multiProfileLocalActive: boolean;

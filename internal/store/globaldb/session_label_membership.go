@@ -106,7 +106,7 @@ func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []
 	if f.projectRows {
 		// A projected row keeps its own placement even without a visible owner.
 		return relation + `, membership AS MATERIALIZED (
- SELECT id AS mid,id AS owner,'' AS bucket FROM edges WHERE receipt=0 AND successor='')`, args, nil
+ SELECT id AS mid,id AS owner FROM edges WHERE receipt=0 AND successor='')`, args, nil
 	}
 	// Pages and facets read the cycle marker separately. Repeating its recursive
 	// walk here exceeds SQLite's subquery limit on sorted bucket continuations.
@@ -164,11 +164,6 @@ func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []
 // Display labels (including archived metadata) are fetched only for selected
 // paths and nonempty buckets.
 func (f *labelFilter) rankOwners(relation string, args []any) (string, []any, error) {
-	bucket := "''"
-	if f.query.GroupBy != "" {
-		bucket = `COALESCE((SELECT l.id FROM session_label_assignments a JOIN session_labels l ON a.label_id=l.id
-   WHERE a.session_id=roots.id AND l.group_id=? ORDER BY l.archived_at IS NOT NULL,l.position,l.id LIMIT 1),'none')`
-	}
 	rank := "0 AS class,0 AS rank,'' AS tie"
 	join := ""
 	if f.query.SortGroup != "" {
@@ -187,15 +182,18 @@ func (f *labelFilter) rankOwners(relation string, args []any) (string, []any, er
 		 WHERE a.session_id=roots.id AND l.group_id=?
 		 ORDER BY l.archived_at IS NOT NULL,CASE WHEN l.archived_at IS NOT NULL THEN l.position ELSE p.pos END,l.id LIMIT 1
 		) LEFT JOIN positions ON positions.lid=winner.id`
-	}
-	if f.query.GroupBy != "" {
-		args = append(args, f.query.GroupBy)
-	}
-	if join != "" {
 		args = append(args, f.query.SortGroup)
 	}
-	relation += ", owner_keys(owner,bucket,class,rank,tie) AS MATERIALIZED (SELECT roots.id," +
-		bucket + "," + rank + " FROM roots" + join + `),
- membership AS MATERIALIZED (SELECT mid,owner,bucket,class,rank,tie FROM owned JOIN owner_keys USING(owner))`
+	relation += ", owner_keys(owner,class,rank,tie) AS MATERIALIZED (SELECT roots.id," +
+		rank + " FROM roots" + join + `),
+ membership AS MATERIALIZED (SELECT mid,owner,class,rank,tie FROM owned JOIN owner_keys USING(owner))`
+	// Only the aggregate expands a root into all its buckets. Paging ranks it once.
+	if f.query.GroupBy != "" {
+		relation += `, owner_buckets AS MATERIALIZED (
+ SELECT roots.id AS owner,COALESCE(a.label_id,'none') AS bucket FROM roots
+ LEFT JOIN session_label_assignments a ON a.session_id=roots.id
+ AND a.label_id IN (SELECT id FROM session_labels WHERE group_id=?))`
+		args = append(args, f.query.GroupBy)
+	}
 	return relation, args, nil
 }

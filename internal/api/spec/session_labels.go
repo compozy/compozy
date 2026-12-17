@@ -73,7 +73,7 @@ func sessionLabelParameters() []ParameterSpec {
 		repeated("label_sort_order", "Ordered active IDs for this read"),
 		queryParam("label_catalog_revision", "Guard the source catalog revision", false),
 		enumQueryParam("label_view", "Page rows or whole threads", []string{"rows", "threads"}),
-		queryParam("label_group_by", "Count distinct roots by single group", false),
+		queryParam("label_group_by", "Count distinct roots per label in a Single or Multiple group", false),
 		queryParam("label_bucket", "Restrict to one value or none", false),
 	}
 }

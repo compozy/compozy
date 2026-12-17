@@ -6,17 +6,9 @@ import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sour
 import type { SessionLabelSourcesModel } from "../hooks/use-session-label-sources";
 import type { SessionsBoardColumnView, SessionsBoardShelf } from "../hooks/use-sessions-board";
 import { SESSION_BOARD_COLUMNS } from "./session-board-contract";
-import { findFacetByGroupRef, sourceCatalogKey } from "./session-labels-model";
-import {
-  compileLabelReadForSource,
-  stripLabelQueryParams,
-  type LabelSourcesLookup,
-} from "./session-labels-query-model";
-import type {
-  SessionLabelRef,
-  SessionLabelSourceCatalog,
-  SessionLabelViewState,
-} from "./session-labels-types";
+import { sourceCatalogKey } from "./session-labels-model";
+import { compileLabelReadForSource, stripLabelQueryParams } from "./session-labels-query-model";
+import type { SessionLabelSourceCatalog, SessionLabelViewState } from "./session-labels-types";
 import { hasActiveLabelFilters } from "./session-labels-view-state";
 import type { SessionListGroupSpec } from "./session-list-groups";
 import { sessionBoardSort, type SessionListSort } from "./session-list-preferences";
@@ -46,24 +38,6 @@ const NOOP = () => undefined;
 
 export function hasStatusBoardLabelConstraints(labelView?: SessionLabelViewState): boolean {
   return Boolean(labelView && (hasActiveLabelFilters(labelView) || labelView.sortGroup !== null));
-}
-
-/**
- * Kanban Status swimlanes and Label Columns only accept Single-select label groups
- * (`_uiux.md` §F). Returns `false` for `null` or any Multiple group (either by cached fallback
- * mode or by the resolved facet's mode).
- */
-export function isBoardSingleLabelGroup(
-  groupRef: SessionLabelRef | null | undefined,
-  labelSources?: LabelSourcesLookup
-): boolean {
-  if (!groupRef) return false;
-  if (groupRef.fallbackGroupMode === "multiple") return false;
-  if (labelSources) {
-    const facet = findFacetByGroupRef(labelSources.facets, groupRef);
-    if (facet && facet.mode === "multiple") return false;
-  }
-  return true;
 }
 
 export function emptyBoardShelf(): SessionsBoardShelf {

@@ -446,6 +446,7 @@ export async function runRemoteCreateConfirmation(options: {
 export function planBoardLabelDropForCard(options: {
   card: SessionPayload;
   column: SessionBoardLabelColumnIdentity;
+  sourceColumn?: SessionBoardLabelColumnIdentity;
   normalizedComputer: ComputerId;
   bandComputerId?: ComputerId;
   facet: SharedLabelFacet | undefined;
@@ -457,6 +458,7 @@ export function planBoardLabelDropForCard(options: {
   const {
     card,
     column,
+    sourceColumn,
     normalizedComputer,
     bandComputerId,
     facet,
@@ -483,6 +485,7 @@ export function planBoardLabelDropForCard(options: {
     sourceCatalog: inScope ? cardCatalog : undefined,
     destinationGroupFacet: facet,
     targetColumn: column,
+    sourceColumn,
     targetBandComputerId: bandComputerId,
     offline: offline || cardCatalog?.status === "offline",
     canOperate: canOperate && cardCatalog?.canManage !== false,

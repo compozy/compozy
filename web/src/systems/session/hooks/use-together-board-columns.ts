@@ -412,7 +412,7 @@ export function useTogetherBoardColumns(options: {
 
 /**
  * Per-lane Status reader for Kanban horizontal label swimlanes (`_uiux.md` §F):
- * reads the 5 runtime status columns for one Single-group bucket (or `No <Group>`) across
+ * reads the 5 runtime status columns for one label bucket (or `No <Group>`) across
  * authorized profiles using `label_view: "rows"`, exact filtered per-status totals, independent
  * per-profile cursors, and healthy-only failure/denial reporting (no local slicing).
  */

@@ -1,3 +1,4 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { Ban, TriangleAlert } from "@compozy/ui/icons";
 import { useContext } from "react";
@@ -11,7 +12,6 @@ import { isDeniedLabelQueryError } from "../../hooks/use-multi-profile-cursor-pa
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import {
   computerProfileCatalogs,
-  useMultiProfileLabelCatalog,
   type MultiProfileLabelSourceIssue,
 } from "../../hooks/use-session-list-multi-profile-labels";
 import { validateSourceGroupedHeadPage } from "../../lib/session-catalog-label-contract";
@@ -26,7 +26,6 @@ import {
   aggregateMultiProfileLabelBuckets,
   buildOfflineGroupedLabelBuckets,
   missingGroupDisplayName,
-  type LabelBucketSpec,
   type MultiProfileHeadEntry,
 } from "../../lib/session-list-label-buckets";
 import {
@@ -34,67 +33,17 @@ import {
   collectOfflineDeniedMultiProfiles,
   resolveMultiProfileComputerFacet,
   type MultiProfileHeadSpec,
-  sessionListLabelFold,
 } from "../../lib/session-list-label-sections-helpers";
+import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
 import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
 import type { SessionCatalogPageResponse } from "../../types";
 import type { SessionListSingleBodyProps } from "./session-list-body";
 import { SessionListComputerNote } from "./session-list-computer-note";
 import { GroupLoadFailure } from "./session-list-group-note";
-import {
-  OfflineLabelSectionList,
-  SessionListLabelSectionFrame,
-} from "./session-list-label-section-frame";
+import { OfflineLabelSectionList } from "./session-list-label-section-frame";
+import { MultiProfileLabelSection } from "./session-list-multi-profile-label-section";
 import { SessionListSkeleton } from "./session-list-skeleton";
-
-function MultiProfileLabelSection({
-  bucket,
-  groupRef,
-  dataScope,
-  computerId,
-  labelSources,
-  props,
-}: {
-  bucket: LabelBucketSpec;
-  groupRef: SessionLabelRef;
-  dataScope: DataScope | null;
-  computerId: ComputerId;
-  labelSources: SessionLabelSourcesModel;
-  props: SessionListSingleBodyProps;
-}) {
-  const { view } = props;
-  const { foldKey, collapsed } = sessionListLabelFold(view, groupRef, bucket.foldBucketId);
-
-  const catalog = useMultiProfileLabelCatalog({
-    scope: dataScope,
-    computerId,
-    matchedWorkspaceIds: view.matchedWorkspaceIds,
-    baseFilters: view.groupFilters,
-    sort: view.sort,
-    shelf: view.shelf,
-    labelView: view.labelView,
-    labelSources,
-    enabled: !collapsed,
-    bucketIdBySource: bucket.bucketIdBySource,
-    skipTotal: false,
-  });
-
-  return (
-    <SessionListLabelSectionFrame
-      bucket={bucket}
-      foldKey={foldKey}
-      collapsed={collapsed}
-      catalog={catalog}
-      healthyTotal={catalog.healthyTotal}
-      partialTotal={catalog.partialTotal}
-      failedProfiles={catalog.failedProfiles}
-      deniedProfiles={catalog.deniedProfiles}
-      unavailableSpecKeys={catalog.unavailableSpecKeys}
-      props={props}
-    />
-  );
-}
 
 function evaluateMultiProfileHeadQueries(input: {
   isOffline: boolean;
@@ -480,10 +429,15 @@ export function MultiProfileLabelSectionsBody({
           No matching sessions in {groupTitle}.
         </p>
       ) : (
-        buckets.map(bucket => (
+        buckets.map((bucket, index) => (
           <MultiProfileLabelSection
             key={bucket.key}
             bucket={bucket}
+            sectionIndex={index}
+            occurrenceKey={labelSectionOccurrenceKey(
+              isMultipleLabelGrouping(groupRef, facet),
+              bucket.key
+            )}
             groupRef={groupRef}
             dataScope={dataScope}
             computerId={computerId}

@@ -4,8 +4,11 @@ The session-labels specification's impact table owns the design. Delivery adds t
 cross-surface details.
 
 - HTTP and UDS share profile catalog and root assignment routes. The CLI, generated clients
-  and OpenAPI expose guarded revisions, thread paging and Single group buckets. Existing
-  session list calls retain their page unit and cursor fields.
+  and OpenAPI expose guarded revisions, thread paging and Single or Multiple group buckets.
+  On 2026-12-17, Q11 changed for Multiple groups. List sections, Kanban swimlanes and columns
+  count each root once per assigned value. Missing roots count only in the last bucket.
+  Thread totals and cursors still count each root once. Moves use the existing revision checks
+  to remove the source and add an unassigned target. The change needs no migration.
 - Label-aware lists sorted by last activity add optional `label_last_activity_at` to each
   ranked row or thread owner, including owners returned only as ancestors. SQLite and
   live sessions supply the exact timestamp used for the page cut. Web uses it to merge

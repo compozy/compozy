@@ -42,7 +42,7 @@ import {
   type SessionListGroupBy,
   type SessionListSort,
 } from "../lib/session-list-preferences";
-import { singleLabelGroupFacets } from "../lib/session-labels-model";
+import { namedLabelGroupFacets } from "../lib/session-labels-model";
 import { SESSION_MENU_CHOICE_ITEM } from "../lib/session-menu-choice-class";
 import {
   LabelColumnsSection,
@@ -190,12 +190,12 @@ function deriveViewOptionsState({
   const hasLabelSort = Boolean(labelOptions?.sortGroup);
   const hasLabelGroupBy = Boolean(labelOptions?.groupByGroup);
   const hasLabelColumns = Boolean(labelOptions?.columnGroup);
-  const singleLabelGroups = labelOptions ? singleLabelGroupFacets(labelOptions.facets) : [];
+  const labelGroups = labelOptions ? namedLabelGroupFacets(labelOptions.facets) : [];
   const showGroupBySection =
     !hasLabelColumns &&
     (groupByOptions.length > 1 ||
       (labelOptions?.onGroupByGroupChange !== undefined &&
-        (singleLabelGroups.length > 0 || hasLabelGroupBy)));
+        (labelGroups.length > 0 || hasLabelGroupBy)));
   const marked =
     groupBy !== defaultGroupBy ||
     showsChildren ||
