@@ -105,7 +105,7 @@ func (p *AgentProcess) handleCreateElicitation(
 	// orphaned resume sink/bind behind. This still runs before the Accept
 	// response is written, so the sink exists before the adapter steers.
 	if elicitationIsAsync(request.Meta) {
-		p.notifyAsyncElicitationResolved(ctx, asyncClarifyAnswerText(questions, answers))
+		p.notifyAsyncElicitationResolved(ctx, asyncClarifyAnswerText(questions, answers), p.asyncElicitationResolved)
 	}
 	return acpsdk.UnstableCreateElicitationResponse{
 		Accept: &acpsdk.UnstableCreateElicitationAccept{Action: elicitationOutcomeAccept, Content: content},
@@ -322,11 +322,15 @@ func asyncClarifyAnswerText(questions []elicitationQuestion, answers []toolspkg.
 // from the elicitation response). The hook runs before the response is sent.
 // A hook failure is logged but never blocks the answer: dropping the answer
 // would regress the delivery the async elicitation contract exists to preserve.
-func (p *AgentProcess) notifyAsyncElicitationResolved(ctx context.Context, answerText string) {
-	if p.asyncElicitationResolved == nil {
-		return
+func (p *AgentProcess) notifyAsyncElicitationResolved(
+	ctx context.Context,
+	answerText string,
+	attach asyncResumeHandler,
+) bool {
+	if attach == nil {
+		return false
 	}
-	if err := p.asyncElicitationResolved(ctx, p, answerText); err != nil {
+	if err := attach(ctx, p, answerText); err != nil {
 		logger := p.logger
 		if logger == nil {
 			logger = slog.Default()
@@ -336,5 +340,7 @@ func (p *AgentProcess) notifyAsyncElicitationResolved(ctx context.Context, answe
 			"acp_session_id", string(p.boundSessionRoute()),
 			"error", err.Error(),
 		)
+		return false
 	}
+	return true
 }

@@ -48,8 +48,20 @@ func (m *Manager) prepareAsyncResumeAdmission(
 	ctx context.Context,
 	sess *Session,
 	starter externalTurnStarter,
-	answerText string,
+	answerText, predecessor string,
 ) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
+	if predecessor != "" {
+		// The pump can finish before its submitter releases setup. Wait for
+		// that setup only. This pump still owns the turn until the transfer.
+		if _, _, count, done := sess.asyncSlotSnapshot(); count > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, nil, nil, func() {}, ctx.Err()
+			case <-done:
+			}
+		}
+		return m.prepareAsyncResumeTurn(sess, answerText, predecessor)
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, nil, func() {}, err
@@ -57,7 +69,7 @@ func (m *Manager) prepareAsyncResumeAdmission(
 		if watchAsyncResume(starter, answerText) {
 			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 		}
-		turnState, lifeCtx, cancelExecution, finishSetup, prepErr := m.prepareAsyncResumeTurn(sess, answerText)
+		turnState, lifeCtx, cancelExecution, finishSetup, prepErr := m.prepareAsyncResumeTurn(sess, answerText, "")
 		if prepErr == nil {
 			return turnState, lifeCtx, cancelExecution, finishSetup, nil
 		}
@@ -125,8 +137,17 @@ func (m *Manager) handleAsyncClarifyResume(
 		return fmt.Errorf("session: lookup async clarify session: %w", err)
 	}
 
+	return m.attachAsyncResume(ctx, sess, starter, answerText, "")
+}
+
+func (m *Manager) attachAsyncResume(
+	ctx context.Context,
+	sess *Session,
+	starter externalTurnStarter,
+	answerText, predecessor string,
+) error {
 	turnState, lifeCtx, cancelExecution, finishSetup, err := m.prepareAsyncResumeAdmission(
-		ctx, sess, starter, answerText,
+		ctx, sess, starter, answerText, predecessor,
 	)
 	if errors.Is(err, errAsyncResumeLiveTurn) {
 		return nil
@@ -220,7 +241,7 @@ func (m *Manager) handleAsyncClarifyResume(
 // is canceled by the pump finalizer or the rollback path.
 func (m *Manager) prepareAsyncResumeTurn(
 	sess *Session,
-	answerText string,
+	answerText, predecessor string,
 ) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
 	turnID, err := m.newPromptTurnID()
 	if err != nil {
@@ -244,7 +265,7 @@ func (m *Manager) prepareAsyncResumeTurn(
 		turnSource: TurnSourceSynthetic,
 		delivery:   PromptDeliveryNormal,
 	}
-	if _, err := sess.beginExclusivePromptSetupForRequest(req, cancelExecution); err != nil {
+	if _, err := sess.beginPromptSetupAfter(req, cancelExecution, predecessor); err != nil {
 		cancelExecution()
 		return nil, nil, nil, func() {}, err
 	}

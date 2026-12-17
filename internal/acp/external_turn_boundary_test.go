@@ -904,8 +904,13 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 	for _, tc := range []struct {
 		name                                        string
 		beforeDetach, beforeSettle, steer, noStatus bool
+		nextAnswer                                  string
+		overflow, oversized                         bool
 	}{
 		{name: "Should keep a live steer on the original run", steer: true},
+		{name: "Should recover with the last answer without losing staged output", beforeDetach: true, beforeSettle: true, nextAnswer: "again"},
+		{name: "Should report overflow after draining admitted output", beforeSettle: true, overflow: true},
+		{name: "Should report an oversized first notification without any admitted output", beforeSettle: true, oversized: true},
 		{name: "Should stage new turn activity before the old sink detaches", beforeDetach: true, beforeSettle: true},
 		{name: "Should stage the new turn while the old run drains", beforeSettle: true},
 		{name: "Should attach when the adapter starts after prompt cleanup"},
@@ -933,9 +938,10 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 			}()
 			calls := 0
 			var resumed <-chan AgentEvent
+			wantAnswer := "continue"
 			proc.asyncElicitationResolved = func(ctx context.Context, p *AgentProcess, answer string) error {
 				calls++
-				if answer != "continue" {
+				if answer != wantAnswer {
 					t.Fatalf("unexpected recovery answer %q", answer)
 				}
 				events, finish, err := p.BeginExternalTurn(ctx, "resumed", "resumed-run", 1)
@@ -978,30 +984,64 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 			}
 			if tc.beforeDetach {
 				progress()
+				if tc.nextAnswer != "" {
+					wantAnswer = tc.nextAnswer
+					if !proc.WatchAsyncResume("origin", wantAnswer) {
+						t.Fatal("second answer lost the original handoff")
+					}
+				}
 			}
 			if calls != 0 {
 				t.Fatal("attached before the original turn ended")
 			}
 			proc.endPrompt(old)
-			if !tc.beforeDetach && tc.beforeSettle {
+			if !tc.beforeDetach && tc.beforeSettle && !tc.oversized {
 				progress()
 			}
-			proc.SettleAsyncResume("stale-turn")
+			if tc.overflow || tc.oversized {
+				update := codexThreadIdleUpdate(t, "active")
+				if tc.oversized {
+					update = append(update, strings.Repeat(" ", defaultIngestMaxBytes)...)
+				} else {
+					for i := 3; i < defaultIngestCapacity; i++ {
+						sendText("x")
+					}
+				}
+				for _, params := range [][]byte{update, codexThreadIdleUpdate(t, "idle")} {
+					if err := proc.handleSessionUpdate(params); !errors.Is(err, ErrIngestSaturated) {
+						t.Errorf("overflow notification returned %v, want saturation", err)
+					}
+				}
+			}
+			reserved := false
+			settle := func(ctx context.Context, p *AgentProcess, answer string) error {
+				reserved = true
+				return proc.asyncElicitationResolved(ctx, p, answer)
+			}
+			proc.SettleAsyncResume("stale-turn", settle)
 			if calls != 0 {
 				t.Fatal("attached while the original hosted run was still present")
 			}
-			proc.SettleAsyncResume("origin")
+			proc.SettleAsyncResume("origin", settle)
 			if !tc.beforeSettle && !tc.steer {
 				progress()
 			}
-			proc.SettleAsyncResume("origin")
-			if tc.steer {
+			proc.SettleAsyncResume("origin", settle)
+			switch {
+			case tc.steer:
 				if calls != 0 || proc.currentPrompt() != nil {
 					t.Fatal("live steer created another run")
 				}
 				resumed = old.events
-			} else if calls != 1 || proc.currentPrompt() == nil || proc.currentPrompt().runID != "resumed-run" {
-				t.Fatalf("expected one live external run, got %d attachments", calls)
+			case calls != 1 || resumed == nil:
+				t.Fatalf("expected one external run, got %d attachments", calls)
+			case !tc.overflow && !tc.oversized:
+				if current := proc.currentPrompt(); current == nil || current.runID != "resumed-run" {
+					t.Fatal("resumed sink lost ownership")
+				}
+			}
+			if reserved != tc.beforeSettle {
+				t.Fatalf("used reserved admission = %v, want %v", reserved, tc.beforeSettle)
 			}
 			wantTurn := "resumed"
 			if tc.steer {
@@ -1018,7 +1058,19 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 				}
 			}
 			var text strings.Builder
+			var failed bool
 			for _, event := range collectEvents(t, resumed) {
+				if failed || event.Type == EventTypeDone {
+					t.Fatalf("unexpected terminal sequence in resumed stream: %s", event.Type)
+				}
+				if event.Type == EventTypeError {
+					if event.TurnID != wantTurn || event.Failure == nil ||
+						event.Failure.Kind != store.FailureTransport ||
+						event.Error != ErrIngestSaturated.Error() {
+						t.Fatalf("unexpected resumed failure: %+v", event)
+					}
+					failed = true
+				}
 				if event.Type != EventTypeAgentMessage {
 					continue
 				}
@@ -1027,8 +1079,15 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 				}
 				text.WriteString(event.Text)
 			}
-			if got := text.String(); got != "firstsecond" {
-				t.Fatalf("got %q, want both messages in order exactly once", got)
+			wantText := "firstsecond"
+			if tc.overflow {
+				wantText += strings.Repeat("x", defaultIngestCapacity-3)
+			} else if tc.oversized {
+				wantText = ""
+			}
+			if got := text.String(); got != wantText || failed != (tc.overflow || tc.oversized) {
+				t.Fatalf("resumed stream contains %d bytes and failure=%t, want %d bytes and failure=%t",
+					len(got), failed, len(wantText), tc.overflow || tc.oversized)
 			}
 			if proc.idleUpdatesDropped.Load() != 0 {
 				t.Fatal("dropped an update at the boundary")

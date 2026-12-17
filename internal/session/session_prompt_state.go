@@ -15,6 +15,16 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 	req promptRequest,
 	cancel context.CancelFunc,
 ) (*AgentProcess, error) {
+	return s.beginPromptSetupAfter(req, cancel, "")
+}
+
+// beginPromptSetupAfter retires the predecessor and publishes the new owner
+// under one lock. A stale handoff must never displace a newer user prompt.
+func (s *Session) beginPromptSetupAfter(
+	req promptRequest,
+	cancel context.CancelFunc,
+	predecessor string,
+) (*AgentProcess, error) {
 	if s == nil {
 		return nil, errors.New("session: session is required")
 	}
@@ -29,6 +39,9 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 	defer s.mu.Unlock()
 	if err := checkStopActor(s.State, s.stopActor, s.pendingStopActor, req.refuseIfStoppedBy); err != nil {
 		return nil, err
+	}
+	if predecessor != "" && !s.clearPromptStateLocked(predecessor) {
+		return nil, ErrPromptInProgress
 	}
 	proc, err := s.beginExclusivePromptSetupLocked()
 	if err != nil {

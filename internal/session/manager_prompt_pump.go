@@ -235,15 +235,20 @@ func (m *Manager) releasePromptSlot(
 		return
 	}
 	m.releaseTurnEventSinks(turnState)
+	if proc := session.nativeACPProcess(); proc != nil && failure == nil {
+		// Keep the old slot through setup. Buffered output already belongs to
+		// an adapter turn, so a concurrent prompt must not claim the session.
+		proc.SettleAsyncResume(
+			turnState.turnID,
+			func(ctx context.Context, owner *acp.AgentProcess, answer string) error {
+				return m.attachAsyncResume(ctx, session, owner, answer, turnState.turnID)
+			},
+		)
+	}
 	if clearPromptState(session, turnState.turnID) && failure == nil {
 		// The terminal event and attention wake can reach a fast observer while
 		// the slot still reports a running turn. Publish the released state too.
 		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
-	}
-	// The adapter may already have started the accepted answer. Give its
-	// buffered updates a run before the next queued prompt takes the slot.
-	if proc := session.nativeACPProcess(); proc != nil {
-		proc.SettleAsyncResume(turnState.turnID)
 	}
 }
 

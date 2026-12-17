@@ -2,6 +2,7 @@ package acp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -21,6 +22,11 @@ type asyncResumeHandoff struct {
 	continued  bool
 	updates    []json.RawMessage
 	size       int
+	failure    error
+}
+
+func (h *asyncResumeHandoff) hasOutput() bool {
+	return len(h.updates) > 0 || h.failure != nil
 }
 
 // WatchAsyncResume registers the answer on the exact sink the session probed.
@@ -37,8 +43,14 @@ func (p *AgentProcess) WatchAsyncResume(turnID, answer string) bool {
 	if active.closed || active.finishing.Load() {
 		return false
 	}
-	if pending := p.asyncResume; pending != nil && pending.turnID == turnID && len(pending.updates) != 0 {
-		return true
+	if pending := p.asyncResume; pending != nil {
+		if pending.delivering {
+			return false
+		}
+		if pending.turnID == turnID && pending.hasOutput() {
+			pending.answer = answer
+			return true
+		}
 	}
 	p.clearAsyncResumeLocked()
 	pending := &asyncResumeHandoff{turnID: turnID, answer: answer}
@@ -46,7 +58,7 @@ func (p *AgentProcess) WatchAsyncResume(turnID, answer string) bool {
 	pending.expiry = time.AfterFunc(externalTurnStartTimeout, func() {
 		p.promptMu.Lock()
 		defer p.promptMu.Unlock()
-		if p.asyncResume == pending && len(pending.updates) == 0 && !pending.delivering {
+		if p.asyncResume == pending && !pending.hasOutput() && !pending.delivering {
 			p.clearAsyncResumeLocked()
 		}
 	})
@@ -58,6 +70,19 @@ func (p *AgentProcess) clearAsyncResumeLocked() {
 		pending.expiry.Stop()
 		p.asyncResume = nil
 	}
+}
+
+// startsTurn distinguishes a live steer from the first update of a new run.
+// The caller holds promptMu.
+func (h *asyncResumeHandoff) startsTurn(owner *activePromptState, status, kind string) bool {
+	if status == codexThreadActive && (owner == nil || owner.codexIdle || owner.finishing.Load()) {
+		return true
+	}
+	progress := kind == sessionUpdateAgentMessage || kind == sessionUpdateAgentThought || kind == EventTypeToolCall
+	if owner != nil && progress {
+		h.continued = true
+	}
+	return owner == nil && progress && !h.continued
 }
 
 // stageAsyncResume holds only the new turn's bound notifications. Never block
@@ -79,15 +104,12 @@ func (p *AgentProcess) stageAsyncResume(params, raw json.RawMessage, kind string
 		p.promptMu.Unlock()
 		return false, nil
 	}
-	if len(pending.updates) == 0 && !pending.delivering {
-		owner := p.activePrompt
-		progress := kind == sessionUpdateAgentMessage || kind == sessionUpdateAgentThought || kind == EventTypeToolCall
-		next := status == codexThreadActive && (owner == nil || owner.codexIdle || owner.finishing.Load())
-		startAfterDetach := owner == nil && progress && !pending.continued
-		if !next && !startAfterDetach {
-			if owner != nil && progress {
-				pending.continued = true
-			}
+	if pending.failure != nil {
+		p.promptMu.Unlock()
+		return true, pending.failure
+	}
+	if !pending.hasOutput() && !pending.delivering {
+		if !pending.startsTurn(p.activePrompt, status, kind) {
 			p.promptMu.Unlock()
 			return false, nil
 		}
@@ -99,46 +121,73 @@ func (p *AgentProcess) stageAsyncResume(params, raw json.RawMessage, kind string
 		}
 	}
 	if len(pending.updates) >= defaultIngestCapacity || len(params) > defaultIngestMaxBytes-pending.size {
+		// Notification errors do not terminate the SDK stream. Preserve the
+		// failure even if the first update exceeds the entire byte budget.
+		pending.failure = ErrIngestSaturated
 		p.promptMu.Unlock()
-		return false, ErrIngestSaturated
+		p.deliverAsyncResume(pending.turnID, nil)
+		return true, ErrIngestSaturated
 	}
 	pending.updates = append(pending.updates, bytes.Clone(params))
 	pending.size += len(params)
 	p.promptMu.Unlock()
-	p.deliverAsyncResume(pending.turnID)
+	p.deliverAsyncResume(pending.turnID, nil)
 	return true, nil
 }
 
-// SettleAsyncResume releases the session side of the handoff only after the
-// old hosted binding and exclusive prompt slot have both been released.
-func (p *AgentProcess) SettleAsyncResume(turnID string) {
+type asyncResumeHandler func(context.Context, *AgentProcess, string) error
+
+// SettleAsyncResume gives buffered output priority while the completed turn
+// still owns the session. Later activity uses the normal admission path.
+func (p *AgentProcess) SettleAsyncResume(turnID string, attach asyncResumeHandler) {
+	p.deliverAsyncResume(turnID, attach)
+}
+
+// A non-nil handler marks the session settlement boundary. Only the pump
+// can wait for detach. A notification must never block the RPC it precedes.
+func (p *AgentProcess) deliverAsyncResume(turnID string, attach asyncResumeHandler) {
 	p.promptMu.Lock()
 	pending := p.asyncResume
-	if pending == nil || pending.turnID != turnID {
+	if pending == nil || pending.turnID != turnID || pending.delivering {
 		p.promptMu.Unlock()
 		return
 	}
-	pending.settled = true
-	p.promptMu.Unlock()
-	p.deliverAsyncResume(turnID)
-}
-
-// The last of sink detach, prompt settlement, and new-turn activity owns
-// attachment. Keep staging during setup and replay so updates stay in order.
-func (p *AgentProcess) deliverAsyncResume(turnID string) {
-	p.promptMu.Lock()
-	pending := p.asyncResume
-	if pending == nil || pending.turnID != turnID || !pending.settled ||
-		pending.delivering || len(pending.updates) == 0 || p.activePrompt != nil {
+	if attach != nil {
+		pending.settled = true
+	}
+	owner := p.activePrompt
+	if !pending.settled || !pending.hasOutput() || (owner != nil && (attach == nil || owner.turnID != turnID)) {
 		p.promptMu.Unlock()
 		return
 	}
 	pending.delivering = true
 	p.promptMu.Unlock()
 
-	if p.processCtx != nil && p.processCtx.Err() == nil {
-		p.notifyAsyncElicitationResolved(p.processCtx, pending.answer)
+	if ctx := p.processCtx; ctx != nil {
+		if owner != nil {
+			select {
+			case <-owner.detached:
+			case <-ctx.Done():
+			}
+		}
+		if attach == nil {
+			attach = p.asyncElicitationResolved
+		}
+		if ctx.Err() == nil && p.notifyAsyncElicitationResolved(ctx, pending.answer, attach) {
+			p.replayAsyncResume(pending)
+			return
+		}
 	}
+	// Rollback can already have admitted another prompt. Never replay into it.
+	p.promptMu.Lock()
+	if p.asyncResume == pending {
+		p.clearAsyncResumeLocked()
+	}
+	p.promptMu.Unlock()
+}
+
+// Keep staging during setup and replay so notifications stay in order.
+func (p *AgentProcess) replayAsyncResume(pending *asyncResumeHandoff) {
 	for {
 		p.promptMu.Lock()
 		if p.asyncResume != pending {
@@ -146,6 +195,9 @@ func (p *AgentProcess) deliverAsyncResume(turnID string) {
 			return
 		}
 		if p.activePrompt == nil || len(pending.updates) == 0 {
+			if p.activePrompt != nil && pending.failure != nil {
+				p.activePrompt.failIngest(pending.failure)
+			}
 			p.clearAsyncResumeLocked()
 			p.promptMu.Unlock()
 			return

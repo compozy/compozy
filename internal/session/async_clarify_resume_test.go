@@ -1445,3 +1445,89 @@ func TestHandleAsyncClarifyResumeProbeTeardown(t *testing.T) {
 		})
 	}
 }
+
+// A second submission can observe the old turn's completion synchronously.
+// It must never observe an idle slot while the adapter already has output.
+func TestHandleAsyncClarifyResumeBufferedAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		stale    bool
+		failOpen bool
+	}{
+		{name: "Should transfer the completed turn directly to the buffered resume"},
+		{name: "Should preserve the current user turn when settlement is stale", stale: true},
+		{name: "Should release the reservation if the resumed sink fails", failOpen: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			sess := resumeTestSession(t, h)
+			starter := &resumeFakeStarter{}
+			t.Cleanup(func() {
+				starter.closeEvents()
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+			claim := func(turn string) error {
+				_, err := sess.beginExclusivePromptSetupForRequest(promptRequest{
+					target: sess.ID, turnID: turn, turnSource: TurnSourceUser,
+				}, func() {})
+				if err == nil {
+					sess.finishPromptSetup()
+				}
+				return err
+			}
+			if err := claim("original"); err != nil {
+				t.Fatal(err)
+			}
+			defer clearPromptState(sess, "original")
+			_, done, _, _ := sess.asyncSlotSnapshot()
+			newTurnID := h.manager.newTurnID
+			var compete sync.Once
+			h.manager.newTurnID = func() (string, error) {
+				compete.Do(func() {
+					if err := claim("competitor"); !errors.Is(err, ErrPromptInProgress) {
+						t.Errorf("competing admission during setup returned %v", err)
+					}
+				})
+				return newTurnID()
+			}
+			predecessor := "original"
+			if tc.stale {
+				predecessor = "older"
+			}
+			if tc.failOpen {
+				starter.err = errors.New("cannot open test sink")
+			}
+			err := h.manager.attachAsyncResume(t.Context(), sess, starter, "Continue", predecessor)
+			if tc.stale {
+				if !errors.Is(err, ErrPromptInProgress) || sess.CurrentTurnID() != "original" ||
+					starter.beginCount() != 0 {
+					t.Fatalf("stale handoff changed the current turn: %v", err)
+				}
+				return
+			}
+			select {
+			case <-done:
+			default:
+				t.Fatal("the completed turn retained its waiters")
+			}
+			if tc.failOpen {
+				if !errors.Is(err, starter.err) || sess.IsPrompting() {
+					t.Fatalf("sink error = %v, busy = %t", err, sess.IsPrompting())
+				}
+				return
+			}
+			if err != nil || starter.beginCount() != 1 || sess.CurrentTurnID() != starter.begun[0].turnID {
+				t.Fatalf("buffered admission returned %v on turn %q", err, sess.CurrentTurnID())
+			}
+			if clearPromptState(sess, "original") || !errors.Is(claim("competitor"), ErrPromptInProgress) {
+				t.Fatal("late cleanup exposed the slot to a competing submission")
+			}
+		})
+	}
+}

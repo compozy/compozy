@@ -227,4 +227,7 @@ In a narrow pane, focus an expanded multi-line question, scroll its full text wi
 1. Answer an asynchronous question while its prompt still runs. Check that the answer uses the current run.
 2. Repeat with the original prompt ending before the adapter applies the answer.
 3. Check the first text chunk and a hosted tool call on the new turn. Check that each occurs once.
-4. Wait for idle. Confirm that the session releases the run and admits the next prompt.
+4. Submit another prompt while the new output waits for the old run to end. Check that the resumed run goes first.
+5. Submit two answers before the original sink closes. Verify that recovery retains the latest answer and all admitted text.
+6. Exceed the staging limit. Verify one terminal transport error after all admitted text, including when the first update exceeds the limit.
+7. Wait for idle. Confirm that the session releases the run and admits the next prompt.

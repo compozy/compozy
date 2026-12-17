@@ -98,6 +98,10 @@ func clearPromptState(session *Session, turnID string) bool {
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
+	return session.clearPromptStateLocked(turnID)
+}
+
+func (session *Session) clearPromptStateLocked(turnID string) bool {
 	// A late completion must not clear a newer prompt's ownership or draft metadata.
 	if turnID != "" && session.currentTurnID != turnID {
 		return false
