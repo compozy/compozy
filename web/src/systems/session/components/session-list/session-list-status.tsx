@@ -12,6 +12,8 @@ export function SessionListStatus({
   disconnected: boolean;
   view: SessionListViewModel;
 }) {
+  // Label sections report the failed group and own its retry action.
+  const flatCatalog = view.labelView?.groupBy ? undefined : view.catalog;
   return (
     <>
       {disconnected ? (
@@ -22,12 +24,12 @@ export function SessionListStatus({
           </AlertDescription>
         </Alert>
       ) : null}
-      {!view.partitions && view.catalog?.failed && (view.catalog.sessions.length ?? 0) === 0 ? (
+      {!view.partitions && flatCatalog?.failed && flatCatalog.sessions.length === 0 ? (
         <Alert className="mx-3 my-1 w-auto px-2.5 py-2" role="status" variant="warning">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>Couldn&rsquo;t load sessions.</AlertDescription>
           <AlertActions>
-            <Button size="xs" type="button" variant="secondary" onClick={view.catalog.retry}>
+            <Button size="xs" type="button" variant="secondary" onClick={flatCatalog.retry}>
               Retry
             </Button>
           </AlertActions>

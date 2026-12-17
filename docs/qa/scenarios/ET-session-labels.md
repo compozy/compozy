@@ -122,4 +122,5 @@ the picker jumped to `(8, 0)` after the first change. With the fix it stayed at
 4. Check that offline counts exclude rows from before the denial.
 5. Reconnect and refresh the full list. Open another group while its first page loads.
 6. Check that List, Together, and Kanban show loading until that request completes.
-7. Fail that request once. Check that the group offers a retry. A new denial must hide its rows again.
+7. Fail that request once. Check that the group shows one Retry action without a stream warning.
+8. Retry the request. A new denial must hide the rows again.

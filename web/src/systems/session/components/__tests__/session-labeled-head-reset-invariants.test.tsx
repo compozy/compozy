@@ -65,6 +65,7 @@ import type {
 } from "../../types";
 import { SessionsBoardLabelColumns } from "../session-board/sessions-board-label-columns";
 import type { SessionListSingleBodyProps } from "../session-list/session-list-body";
+import { SessionListStatus } from "../session-list/session-list-status";
 import { SessionListLabelSectionsBody } from "../session-list/session-list-label-sections";
 import { SessionListTogetherLabelSectionsBody } from "../session-list/session-list-together-label-sections";
 
@@ -436,7 +437,12 @@ function SingleProfileListWithGroupCatalogHarness({
     sessionActions: sessionLifecycleActionsFixture(),
     testIdPrefix,
   };
-  return <SessionListLabelSectionsBody {...props} />;
+  return (
+    <>
+      <SessionListStatus disconnected={false} view={props.view} />
+      <SessionListLabelSectionsBody {...props} />
+    </>
+  );
 }
 
 describe("Head-403 cancel+reset invariants, explicit head markers, late-success drop, and local recovery (#819–#838)", () => {
@@ -2719,6 +2725,7 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
       rejectScope(new SessionApiError("Unavailable", 503));
     });
     const button = await screen.findByTestId(retry);
+    expect(screen.getAllByRole("button", { name: /Retry/ })).toEqual([button]);
     expect(screen.queryByTestId(note)).toBeNull();
     fireEvent.click(button);
     await waitFor(() => expect(scopeReads).toBe(2));
