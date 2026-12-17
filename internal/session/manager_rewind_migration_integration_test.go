@@ -1,0 +1,197 @@
+//go:build integration
+
+package session
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"fmt"
+	"testing"
+
+	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/transcript"
+)
+
+// Invariant: legacy retries preserve the audited cut, and resume finishes a separate interrupted cut.
+// Owner: session manager. Each entry point needs its own pending receipt because both reconcile it.
+func TestManagerRewindMigration(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should replay the original five-field request after migration [IT-004]", func(t *testing.T) {
+		t.Parallel()
+		h, id := migratedRewindHarness(t)
+		requireLegacyRewindReplay(t, h, id)
+		requireLegacyRewindRecovered(t, h, id)
+
+		if err := h.manager.Stop(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		starts := len(h.driver.startCalls)
+		requireLegacyRewindReplay(t, h, id)
+		if _, active := h.manager.Get(id); active || len(h.driver.startCalls) != starts {
+			t.Fatal("a finalized retry restarted the stopped session")
+		}
+		requireRewindAudits(t, h, id, "completed", "interrupted")
+	})
+
+	t.Run("Should finish the interrupted cut on resume and rewind after the archived gap [IT-004]", func(t *testing.T) {
+		t.Parallel()
+		h, id := migratedRewindHarness(t)
+		resumed, err := h.manager.Resume(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resumed.ID != id || resumed.Info().TranscriptEpoch != 2 {
+			t.Fatalf("resumed session = %+v", resumed.Info())
+		}
+		requireLegacyRewindRecovered(t, h, id)
+		checkpointPrompts(t, h, id, "after migration")
+		cp := checkpointPage(t, h.manager, id, 1).Checkpoints[0]
+		if cp.Sequence <= 3 {
+			t.Fatalf("new prompt sequence = %d, want a sequence after the archived span", cp.Sequence)
+		}
+		preview := checkpointPreviewFor(t, h.manager, id, cp.MessageID)
+		result, err := h.manager.RewindConversation(t.Context(), id, checkpointRequest(preview, "new-cut"))
+		if err != nil || result.Replayed || result.TranscriptEpoch != 3 || result.DraftText != "after migration" ||
+			result.ArchivedFrom != cp.Sequence || result.DiscardedTurns != 1 {
+			t.Fatalf("new rewind = %+v, %v", result, err)
+		}
+		checkpointPage(t, h.manager, id, 0)
+		requireLegacyRewindReplay(t, h, id)
+		requireRewindAudits(t, h, id, "completed", "interrupted", "new-cut")
+	})
+}
+
+func migratedRewindHarness(t *testing.T) (*harness, string) {
+	t.Helper()
+	ctx := t.Context()
+	epochs := newFakeTranscriptEpochStore()
+	h := newHarness(t, WithTranscriptEpochStore(epochs))
+	s := createSession(t, h)
+	stopCheckpointHarness(t, h, s.ID)
+	if err := h.manager.Stop(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := epochs.EnsureSessionTranscriptEpoch(ctx, store.SessionTranscriptEpochUpdate{
+		SessionID: s.ID, Minimum: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	path := store.SessionDBFile(t.TempDir())
+	seedRewindVersion13(t, path, s.ID, s.WorkspaceID)
+	substituteManagerSessionDBFamily(t, s.DBPath(), path)
+	h.manager = newManagerWithHarness(t, h, WithTranscriptEpochStore(epochs))
+	if err := h.manager.UpgradeSessionDatabase(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	pending, found, err := h.manager.pendingRewind(ctx, s.ID)
+	if err != nil || !found || pending.IdempotencyKey != "interrupted" || pending.Finalized {
+		t.Fatalf("pending receipt after migration = %+v, %t, %v", pending, found, err)
+	}
+	requireRewindAudits(t, h, s.ID, "completed")
+	return h, s.ID
+}
+
+func requireLegacyRewindReplay(t *testing.T, h *harness, id string) {
+	t.Helper()
+	for _, opts := range []ConversationRewindOptions{
+		{MessageID: "old", IdempotencyKey: "completed", ExpectedMaxSequence: 1},
+		{MessageID: "old", IdempotencyKey: "completed", ExpectedMaxSequence: 1, RestoreFiles: false, StopIfRunning: false},
+	} {
+		got, err := h.manager.RewindConversation(t.Context(), id, opts)
+		if err != nil || !got.Replayed || got.Generation != 1 || got.MaxSequence != 0 || got.TranscriptEpoch != 1 ||
+			got.TargetMessageID != "old" || got.DraftText != "first" || got.FilesRestored || got.StoppedActiveTurn {
+			t.Fatalf("legacy retry = %+v, %v", got, err)
+		}
+	}
+}
+
+func requireLegacyRewindRecovered(t *testing.T, h *harness, id string) {
+	t.Helper()
+	if pending, found, err := h.manager.pendingRewind(t.Context(), id); err != nil || found {
+		t.Fatalf("pending after recovery = %+v, %t, %v", pending, found, err)
+	}
+	page := checkpointPage(t, h.manager, id, 0)
+	hash := version13RewindHash(id, "later", 1, 1, 3)
+	receipt, found, err := h.manager.rewindReceipt(t.Context(), id, "interrupted", hash)
+	if err != nil || !found || !receipt.Finalized || receipt.TranscriptEpoch != 2 ||
+		receipt.Generation != page.Generation || receipt.MaxSequence != page.MaxSequence {
+		t.Fatalf("recovered receipt = %+v, %t, %v", receipt, found, err)
+	}
+	requireRewindAudits(t, h, id, "completed", "interrupted")
+}
+
+func requireRewindAudits(t *testing.T, h *harness, id string, keys ...string) {
+	t.Helper()
+	audits, err := h.manager.Events(t.Context(), id, store.EventQuery{
+		Type: eventspkg.SessionConversationRewound, Archive: store.EventArchiveArchived,
+	})
+	if err != nil || len(audits) != len(keys) {
+		t.Fatalf("rewind audits = %v, %v", audits, err)
+	}
+	for i, key := range keys {
+		if audits[i].ID != "rewind:"+key {
+			t.Fatalf("audit %d = %q, want rewind:%s", i, audits[i].ID, key)
+		}
+	}
+}
+
+// Freeze the pre-upgrade JSON bytes independently of the current request encoder.
+func version13RewindHash(id, message string, epoch, generation, sequence int64) string {
+	payload := fmt.Sprintf(
+		`{"session_id":%q,"message_id":%q,"expected_epoch":%d,"expected_generation":%d,"expected_max_sequence":%d}`,
+		id, message, epoch, generation, sequence,
+	)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
+}
+
+func seedRewindVersion13(t *testing.T, path, id, workspaceID string) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
+		stepper, err := store.NewMigrationStepper(ctx, db, sessiondb.MigrationStream())
+		if err != nil {
+			return err
+		}
+		_, err = stepper.UpTo(ctx, 13)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	status, err := store.Status(ctx, db, sessiondb.MigrationStream())
+	if err != nil || status.Version != 13 {
+		t.Fatalf("legacy schema = %+v, %v", status, err)
+	}
+	insert := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(`INSERT INTO session_db_owner (singleton,session_id,workspace_id) VALUES (1,?,?)`, id, workspaceID)
+	insert(`INSERT INTO transcript_projection_state (singleton,projection_version,generation)
+		VALUES (1,?,2)`, transcript.ProjectionVersion)
+	insert(`INSERT INTO events (id,sequence,turn_id,type,agent_name,content,archived,timestamp,transcript_entry_key)
+		VALUES ('old',1,'t1','user_message','coder','{"text":"first"}',1,'2026-12-01T10:00:00Z','g0:s1'),
+		       ('rewind:completed',2,'t1',?,'coder','{}',1,'2026-12-01T10:01:00Z',''),
+		       ('later',3,'t2','user_message','coder','{"text":"second"}',1,'2026-12-01T10:02:00Z','g1:s3')`,
+		eventspkg.SessionConversationRewound)
+	insert(`INSERT INTO conversation_rewind_state
+		(singleton,target_message_id,covered_through_sequence,messages_json,updated_at)
+		VALUES (1,'later',2,'[]','2026-12-01T10:03:00Z')`)
+	insert(`INSERT INTO conversation_rewind_receipts
+		(idempotency_key,request_hash,target_message_id,archived_from_sequence,archived_to_sequence,
+		 archived_event_count,generation,max_sequence,transcript_epoch,draft_text,created_at)
+		VALUES ('completed',?,'old',1,1,1,1,0,1,'first','2026-12-01T10:01:00Z'),
+		       ('interrupted',?,'later',3,3,1,2,0,2,'second','2026-12-01T10:03:00Z')`,
+		version13RewindHash(id, "old", 0, 0, 1), version13RewindHash(id, "later", 1, 1, 3))
+}
