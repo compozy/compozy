@@ -74,6 +74,7 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionStop, toolspkg.ToolIDSessionApprove, toolspkg.ToolIDSessionCompact,
 		toolspkg.ToolIDSessionPromptCancel, toolspkg.ToolIDSessionPendingInteractions,
 		toolspkg.ToolIDSessionInputsList, toolspkg.ToolIDSessionInputsClear, toolspkg.ToolIDSessionInputReplace,
+		toolspkg.ToolIDSessionCheckpoints, toolspkg.ToolIDSessionRewindPreview,
 		toolspkg.ToolIDSessionInputCancel, toolspkg.ToolIDSessionInputPromote, toolspkg.ToolIDSessionRewind,
 		toolspkg.ToolIDSessionProcessesList, toolspkg.ToolIDSessionProcessesTerminate, toolspkg.ToolIDSessionHealth,
 		toolspkg.ToolIDSessionRuntimeSet, toolspkg.ToolIDSessionRuntimeClear,

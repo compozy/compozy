@@ -196,6 +196,9 @@ func ToolErrorResponseForError(err error, status int, maskInternal bool) contrac
 	if maskInternal && status >= http.StatusInternalServerError &&
 		payload.Code != toolspkg.ErrorCodeResultPersistenceFailed {
 		payload.Message = http.StatusText(status)
+		if payload.Code == rewindRestoreFailed {
+			payload.Message = rewindRefusals[rewindRestoreFailed].message
+		}
 	}
 	if strings.TrimSpace(payload.Message) == "" {
 		payload.Message = http.StatusText(status)

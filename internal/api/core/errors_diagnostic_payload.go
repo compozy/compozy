@@ -26,6 +26,9 @@ const successorSessionIDKey = "successor_session_id"
 func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
 	payload := contract.ErrorPayload{Error: message}
+	if enrichConversationRewindError(&payload, err) {
+		return payload
+	}
 	if code := session.MoveErrorCode(err); code != "" {
 		payload.Code = code
 		return payload

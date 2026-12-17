@@ -83,6 +83,8 @@ func (n *daemonNativeTools) sessionToolBindings(
 			call:         n.sessionPrompt,
 			availability: availability,
 		},
+		toolspkg.ToolIDSessionCheckpoints:   {call: n.sessionCheckpoints, availability: availability},
+		toolspkg.ToolIDSessionRewindPreview: {call: n.sessionRewindPreview, availability: availability},
 		toolspkg.ToolIDSessionRewind: {
 			call:         n.sessionRewind,
 			availability: availability,

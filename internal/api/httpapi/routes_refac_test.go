@@ -66,14 +66,18 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		}
 	})
 
-	t.Run("Should gate session panel view controls on the session scope", func(t *testing.T) {
+	t.Run("Should gate session controls and checkpoint recovery on their declared scopes", func(t *testing.T) {
 		t.Parallel()
 		router := newRemoteOperatorRouter(newHandlers(nil), false)
 		routes := map[string]remoteproto.Scope{
-			http.MethodGet + " /api/cmd-palette/view-sessions/fixture/stream":  remoteproto.ScopeSessions,
-			http.MethodPost + " /api/cmd-palette/view-sessions/fixture/events": remoteproto.ScopeSessions,
-			http.MethodDelete + " /api/cmd-palette/view-sessions/fixture":      remoteproto.ScopeSessions,
-			http.MethodPost + " /api/cmd-palette/views/fixture/open":           remoteproto.ScopeSettings,
+			http.MethodGet + " /api/workspaces/ws/sessions/sess/checkpoints":     remoteproto.ScopeSessions,
+			http.MethodPost + " /api/workspaces/ws/sessions/sess/rewind/preview": remoteproto.ScopeSessions,
+			http.MethodPost + " /api/workspaces/ws/sessions/sess/rewind":         remoteproto.ScopeSessions,
+			http.MethodPost + " /api/workspaces/ws/checkpoints/recover":          remoteproto.ScopeFilesW,
+			http.MethodGet + " /api/cmd-palette/view-sessions/fixture/stream":    remoteproto.ScopeSessions,
+			http.MethodPost + " /api/cmd-palette/view-sessions/fixture/events":   remoteproto.ScopeSessions,
+			http.MethodDelete + " /api/cmd-palette/view-sessions/fixture":        remoteproto.ScopeSessions,
+			http.MethodPost + " /api/cmd-palette/views/fixture/open":             remoteproto.ScopeSettings,
 		}
 		for route, want := range routes {
 			method, path, _ := strings.Cut(route, " ")

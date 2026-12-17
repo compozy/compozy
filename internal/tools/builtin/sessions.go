@@ -54,6 +54,8 @@ var sessionTools = []toolspkg.Descriptor{
 	sessionReorderDescriptor(),
 	sessionCreateDescriptor(),
 	sessionPromptDescriptor(),
+	sessionCheckpointsDescriptor(),
+	sessionRewindPreviewDescriptor(),
 	sessionRewindDescriptor(),
 	sessionContinueDescriptor(),
 	sessionForkDescriptor(),

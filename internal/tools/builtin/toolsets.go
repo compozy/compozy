@@ -86,6 +86,8 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDSessionReorder.String(),
 			toolspkg.ToolIDSessionCreate.String(),
 			toolspkg.ToolIDSessionPrompt.String(),
+			toolspkg.ToolIDSessionCheckpoints.String(),
+			toolspkg.ToolIDSessionRewindPreview.String(),
 			toolspkg.ToolIDSessionRewind.String(),
 			toolspkg.ToolIDSessionContinue.String(),
 			toolspkg.ToolIDSessionFork.String(),

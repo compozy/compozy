@@ -1,0 +1,87 @@
+package testutil
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"net/http"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store/globaldb"
+)
+
+// RemoteRequestContext admits a device through the same scope checks as the remote router.
+func RemoteRequestContext(t *testing.T, scopes ...remoteproto.Scope) context.Context {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("admit remote device: %v", err)
+		}
+	}
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
+	must(err)
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Errorf("close remote database: %v", err)
+		}
+	})
+	identity := remotehost.Identity{ComputerID: "cmp_fixture", AccountID: "acc_fixture", LinkedAt: now, TLSLeafNotAfter: now.Add(time.Hour)}
+	must(db.SaveRemoteIdentity(ctx, identity))
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	must(err)
+	signer, err := remoteproto.NewSigner("fixture", key)
+	must(err)
+	verifier, err := remoteproto.NewJWSVerifier(remoteproto.CloudIssuer, remoteproto.JWKS{
+		Keys: []remoteproto.JWK{signer.PublicJWK()},
+	}, nil)
+	must(err)
+	sessions, err := remotehost.NewSessions(ctx, db, identity, verifier, remotehost.SessionOptions{Now: func() time.Time { return now }})
+	must(err)
+	device, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(err)
+	jwk, err := remoteproto.NewPublicJWK(device.Public())
+	must(err)
+	jkt, err := jwk.Thumbprint()
+	must(err)
+	const deviceID = "dev_member"
+	_, err = sessions.ApplySnapshot(ctx, remoteproto.SecuritySnapshot{
+		AccountID: identity.AccountID, SecurityEpoch: 7, Linked: true,
+		Devices: []remoteproto.SnapshotDevice{{DeviceID: deviceID, JKTs: []string{jkt}, Scopes: scopes}},
+	})
+	must(err)
+	must(sessions.ApplyLease(ctx, remoteproto.EntitlementLease{
+		ComputerID: identity.ComputerID, AccountID: identity.AccountID, Plan: "free", Sequence: 1,
+		AllowedRoutes: []remoteproto.RouteKind{remoteproto.RouteDirect, remoteproto.RouteSSH},
+		ValidUntil:    now.Add(remoteproto.LeaseTTL).Unix(), SecurityEpoch: 7,
+	}))
+	grant, err := signer.SignGrant(remoteproto.GrantClaims{
+		Issuer: remoteproto.CloudIssuer, AccountID: identity.AccountID, Audience: identity.ComputerID,
+		Subject: deviceID, Cnf: remoteproto.Confirmation{JKT: jkt}, JTI: rand.Text(), SecurityEpoch: 7,
+		IssuedAt: now.Unix(), ExpiresAt: now.Add(remoteproto.GrantTTL).Unix(), Route: remoteproto.RouteSSH, Scopes: scopes,
+	})
+	must(err)
+	proof := func(method, path, credential string) remotehost.DPoPProof {
+		t.Helper()
+		url := "https://compozy-remote" + path
+		token, err := remoteproto.BuildDPoP(device, method, url, credential, now)
+		must(err)
+		return remotehost.DPoPProof{Token: token, Method: method, URL: url, Listener: remotehost.ListenerTunnel}
+	}
+	mint, err := sessions.Mint(ctx, remotehost.MintInput{Grant: grant, Proof: proof(http.MethodPost, remotehost.SessionPath, "")})
+	must(err)
+	principal, err := sessions.Authenticate(ctx, mint.Credential, proof(http.MethodGet, "/api/sessions", mint.Credential), now)
+	must(err)
+	requestCtx, release, err := sessions.BeginRequest(ctx, principal, false)
+	must(err)
+	t.Cleanup(release)
+	return requestCtx
+}
