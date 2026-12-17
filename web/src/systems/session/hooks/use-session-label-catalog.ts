@@ -94,7 +94,7 @@ function deriveLabelCatalogView(
 
 type LabelCatalogComputer = Pick<
   ComputerPayload,
-  "id" | "status" | "version" | "last_connected_at"
+  "id" | "status" | "version" | "last_connected_at" | "route_in_use"
 >;
 
 /** The shell receives registry updates even when the local session stream stays connected. */
@@ -103,24 +103,44 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
   const previous = useRef<Map<string, LabelCatalogComputer> | null>(null);
   useEffect(() => {
     const before = previous.current;
-    previous.current = new Map(computers.map(computer => [computer.id, computer]));
-    if (!before) return;
+    const reachable = new Map<string, LabelCatalogComputer>();
     for (const computer of computers) {
-      if (!isRemoteComputerId(computer.id) || computer.status !== "connected") continue;
-      const last = before.get(computer.id);
+      if (!isRemoteComputerId(computer.id)) continue;
+      // SSH warnings can leave the route open. Other warnings have no usable link.
       if (
-        last?.status === "connected" &&
+        computer.status === "connected" ||
+        (computer.status === "needs_attention" && computer.route_in_use)
+      ) {
+        reachable.set(computer.id, computer);
+      }
+    }
+    previous.current = reachable;
+    if (!before) return;
+    for (const [id, computer] of reachable) {
+      const last = before.get(id);
+      if (
+        last &&
         last.version === computer.version &&
         last.last_connected_at === computer.last_connected_at
       )
         continue;
-      void queryClient.invalidateQueries(
-        {
-          queryKey: sessionKeys.forComputer(computer.id).labelCatalogs(),
-          predicate: query => isRemoteLabelCatalogPaused(query.state.error),
-        },
-        { cancelRefetch: false }
-      );
+      const queryKey = sessionKeys.forComputer(id).labelCatalogs();
+      for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
+        const resume = (error: unknown) => {
+          if (!isRemoteLabelCatalogPaused(error) || !previous.current?.has(id)) return;
+          void queryClient.invalidateQueries(
+            {
+              queryKey: query.queryKey,
+              exact: true,
+              predicate: current => current === query && current.state.error === error,
+            },
+            { cancelRefetch: false }
+          );
+        };
+        // A read from the old connection can fail after the registry reports the upgrade.
+        if (query.promise) void query.promise.catch(resume);
+        else resume(query.state.error);
+      }
     }
   }, [computers, queryClient]);
 }

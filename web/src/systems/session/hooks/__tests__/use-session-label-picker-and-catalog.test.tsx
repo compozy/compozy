@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+import { createDeferred } from "@/test/event-recorder";
 
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionRootLabelsOptions } from "../../lib/session-labels-query-options";
@@ -101,6 +102,7 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
         version: "0.8.0",
         status: "connected",
         last_connected_at: null,
+        route_in_use: null,
       };
       const other = { ...peer, id: "cmp_other" };
       const reads: string[] = [];
@@ -148,6 +150,51 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
         unavailable === "both" ? 2 : 1
       );
       expect(reads.filter(read => read === "remote-archived")).toHaveLength(2);
+    }
+  );
+
+  it.each(["active", "archived"])(
+    "Should recover a late %s 404 once when an SSH route returns with a warning",
+    async pending => {
+      const client = new QueryClient();
+      const late = createDeferred<Response>();
+      const reads = { active: 0, archived: 0 };
+      vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const archived = new URL(String(input), "http://localhost").searchParams.has("archived");
+        const kind = archived ? "archived" : "active";
+        reads[kind] += 1;
+        if (kind === pending && reads[kind] === 1) return late.promise;
+        return jsonResp(
+          archived ? { ...CATALOG, labels: [{ ...URGENT, archived: true }] } : CATALOG
+        );
+      });
+      const peer = {
+        id: "cmp_remote",
+        status: "needs_attention",
+        version: "0.9.0",
+        last_connected_at: null,
+      };
+      const route = { id: "rt_ssh", kind: "ssh", label: "SSH" };
+      const { result, rerender } = renderHook(
+        ({ connected }) => {
+          useSessionLabelCatalogRecovery([{ ...peer, route_in_use: connected ? route : null }]);
+          return useSessionLabelCatalog({ computerId: peer.id, includeArchived: true });
+        },
+        { wrapper: makeWrapper(client), initialProps: { connected: false } }
+      );
+      await waitFor(() => expect(reads).toEqual({ active: 1, archived: 1 }));
+      rerender({ connected: true });
+      rerender({ connected: true });
+      expect(reads).toEqual({ active: 1, archived: 1 });
+      late.resolve(jsonResp({ code: "route_not_found" }, 404));
+      await waitFor(() => {
+        expect(result.current.catalog?.revision).toBe(CATALOG.revision);
+        expect(result.current.archivedLabels).toHaveLength(1);
+      });
+      expect(reads).toEqual({
+        active: pending === "active" ? 2 : 1,
+        archived: pending === "archived" ? 2 : 1,
+      });
     }
   );
 

@@ -63,3 +63,6 @@ observe two refresh intervals. The client must stop periodic label requests to t
 Check that healthy peers still refresh. Keep Label Settings open on the archived view.
 Upgrade the affected peer without a manual refresh. Check that the version change restores both catalogs.
 Repeat with only the archived route unavailable. Check that the other computer receives no additional request.
+Keep a label picker open during an SSH reconnect with a service warning and an active route.
+Delay the old catalog response until the connection returns. Confirm a late 404 causes one retry.
+Repeat with an archived read in Label Settings on a connected peer. Confirm successful reads do not repeat.
