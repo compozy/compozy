@@ -68,9 +68,15 @@ type Manager struct {
 	opMu          sync.Mutex
 	// nameMu coordinates the remembered profile's name with the directory a rename moves.
 	// The profile's config layer lives in that directory, so a read that saw the new name
-	// before the move would read an empty layer and keep it. The name lookup takes the read
-	// side, so concurrent reads stay parallel, and a rename takes the write side across the
-	// database update and the move, so no read observes the window between them.
+	// before the move would read an empty layer and keep it. The read side spans the whole
+	// resolution — the name, the reserving operation and the layer's location — so a read
+	// never pairs a new name with a stale operation or a missing directory. The name lookup
+	// takes the read side, so concurrent reads stay parallel, and a rename takes the write
+	// side across the database update and the move, so no read observes the window between
+	// them.
+	//
+	// The lock order is opMu then nameMu. A reader holds nameMu alone: taking opMu under
+	// nameMu would invert the order and deadlock against Rename.
 	nameMu sync.RWMutex
 	// renameWindowHook runs inside the rename's locked window, after the database carries the
 	// new name and before the directory moves. It exists so a test can observe that exact

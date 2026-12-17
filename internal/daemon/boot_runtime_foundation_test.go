@@ -9,6 +9,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/redact"
 )
 
@@ -16,26 +17,35 @@ const bootProfileRedactionHelperEnv = "COMPOZY_TEST_BOOT_PROFILE_REDACTION_HELPE
 
 type staticBootProfileResolver string
 
-func (r staticBootProfileResolver) ActiveProfileName(context.Context) (string, error) {
-	return string(r), nil
+func (r staticBootProfileResolver) ActiveProfileLayer(context.Context) (profilepkg.ActiveLayer, error) {
+	return profilepkg.ActiveLayer{ProfileName: string(r)}, nil
 }
 
 // Invariant: the active profile layer is applied before redaction is frozen, so a profile's
 // redact.enabled reaches both the reconciled config and the process snapshot. Owner: daemon boot.
 func TestApplyBootRuntimeProfileFreezesProfileRedaction(t *testing.T) {
 	if os.Getenv(bootProfileRedactionHelperEnv) == "1" {
-		testApplyBootRuntimeProfileFreezesProfileRedaction(t)
+		t.Run("Should freeze the profile's redaction value", func(t *testing.T) {
+			testApplyBootRuntimeProfileFreezesProfileRedaction(t)
+		})
 		return
 	}
 
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestApplyBootRuntimeProfileFreezesProfileRedaction$")
-	cmd.Env = append(os.Environ(), bootProfileRedactionHelperEnv+"=1")
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("boot profile redaction helper error = %v\n%s", err, output)
-	}
+	t.Run("Should freeze the profile's redaction value in an isolated process", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(
+			ctx,
+			os.Args[0],
+			"-test.run=^TestApplyBootRuntimeProfileFreezesProfileRedaction$",
+		)
+		cmd.Env = append(os.Environ(), bootProfileRedactionHelperEnv+"=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("boot profile redaction helper error = %v\n%s", err, output)
+		}
+	})
 }
 
 func testApplyBootRuntimeProfileFreezesProfileRedaction(t *testing.T) {

@@ -23,8 +23,8 @@ import (
 
 type activeProfileNameStub struct{ name string }
 
-func (s activeProfileNameStub) ActiveProfileName(context.Context) (string, error) {
-	return s.name, nil
+func (s activeProfileNameStub) ActiveProfileLayer(context.Context) (profilepkg.ActiveLayer, error) {
+	return profilepkg.ActiveLayer{ProfileName: s.name}, nil
 }
 
 type settingsProfileResolverStub struct{}

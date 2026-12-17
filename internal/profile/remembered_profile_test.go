@@ -18,48 +18,52 @@ import (
 func TestSettleRememberedProfileCompletesInterruptedRename(t *testing.T) {
 	t.Parallel()
 
-	manager, database, home := newTestManager(t)
-	ctx := t.Context()
+	t.Run("Should complete the interrupted rename of the remembered profile", func(t *testing.T) {
+		t.Parallel()
 
-	created, err := manager.Create(ctx, CreateInput{Name: "growth"})
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-	if err := manager.PutSelection(ctx, Selection{
-		Lens: SelectionLensGlobal, ProfileID: created.ID,
-	}); err != nil {
-		t.Fatalf("PutSelection() error = %v", err)
-	}
-	plan, err := manager.PrepareRename(ctx, created.Name, "expansion")
-	if err != nil {
-		t.Fatalf("PrepareRename() error = %v", err)
-	}
-	if _, err := manager.Rename(ctx, created.Name, RenameOptions{
-		NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
-	}); err != nil {
-		t.Fatalf("Rename() error = %v", err)
-	}
+		manager, database, home := newTestManager(t)
+		ctx := t.Context()
 
-	// Reproduce the crash window: the remembered profile is renamed in the database, but
-	// the profile directory still carries the previous name and the operation is unfinished.
-	interruptRenameAfterDatabaseUpdate(t, database, home, created.ID)
+		created, err := manager.Create(ctx, CreateInput{Name: "growth"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if err := manager.PutSelection(ctx, Selection{
+			Lens: SelectionLensGlobal, ProfileID: created.ID,
+		}); err != nil {
+			t.Fatalf("PutSelection() error = %v", err)
+		}
+		plan, err := manager.PrepareRename(ctx, created.Name, "expansion")
+		if err != nil {
+			t.Fatalf("PrepareRename() error = %v", err)
+		}
+		if _, err := manager.Rename(ctx, created.Name, RenameOptions{
+			NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
+		}); err != nil {
+			t.Fatalf("Rename() error = %v", err)
+		}
 
-	if err := manager.SettleRememberedProfile(ctx); err != nil {
-		t.Fatalf("SettleRememberedProfile() error = %v", err)
-	}
-	name, err := manager.ActiveProfileName(ctx)
-	if err != nil {
-		t.Fatalf("ActiveProfileName() error = %v", err)
-	}
-	if name != "expansion" {
-		t.Fatalf("ActiveProfileName() = %q, want the renamed profile", name)
-	}
-	if _, err := os.Stat(filepath.Join(home.ProfilesDir, "expansion")); err != nil {
-		t.Fatalf("Stat(renamed profile directory) error = %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(home.ProfilesDir, "growth")); !os.IsNotExist(err) {
-		t.Fatalf("Stat(previous profile directory) error = %v, want the directory gone", err)
-	}
+		// Reproduce the crash window: the remembered profile is renamed in the database, but
+		// the profile directory still carries the previous name and the operation is unfinished.
+		interruptRenameAfterDatabaseUpdate(t, database, home, created.ID)
+
+		if err := manager.SettleRememberedProfile(ctx); err != nil {
+			t.Fatalf("SettleRememberedProfile() error = %v", err)
+		}
+		name, err := manager.ActiveProfileName(ctx)
+		if err != nil {
+			t.Fatalf("ActiveProfileName() error = %v", err)
+		}
+		if name != "expansion" {
+			t.Fatalf("ActiveProfileName() = %q, want the renamed profile", name)
+		}
+		if _, err := os.Stat(filepath.Join(home.ProfilesDir, "expansion")); err != nil {
+			t.Fatalf("Stat(renamed profile directory) error = %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(home.ProfilesDir, "growth")); !os.IsNotExist(err) {
+			t.Fatalf("Stat(previous profile directory) error = %v, want the directory gone", err)
+		}
+	})
 }
 
 // Invariant: the remembered profile keeps its config layer while an operation still
@@ -70,43 +74,47 @@ func TestSettleRememberedProfileCompletesInterruptedRename(t *testing.T) {
 func TestActiveProfileNameKeepsReservedProfileLayer(t *testing.T) {
 	t.Parallel()
 
-	manager, database, home := newTestManager(t)
-	ctx := t.Context()
+	t.Run("Should keep the reserved profile's config layer", func(t *testing.T) {
+		t.Parallel()
 
-	created, err := manager.Create(ctx, CreateInput{Name: "growth"})
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-	if err := manager.PutSelection(ctx, Selection{
-		Lens: SelectionLensGlobal, ProfileID: created.ID,
-	}); err != nil {
-		t.Fatalf("PutSelection() error = %v", err)
-	}
-	plan, err := manager.PrepareRename(ctx, created.Name, "expansion")
-	if err != nil {
-		t.Fatalf("PrepareRename() error = %v", err)
-	}
-	if _, err := manager.Rename(ctx, created.Name, RenameOptions{
-		NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
-	}); err != nil {
-		t.Fatalf("Rename() error = %v", err)
-	}
-	interruptRenameAfterDatabaseUpdate(t, database, home, created.ID)
+		manager, database, home := newTestManager(t)
+		ctx := t.Context()
 
-	// The reserved profile still cannot own new work: that gate is unchanged.
-	if _, err := manager.Resolve(ctx, ResolveInput{Lens: Lens{Kind: SelectionLensGlobal}}); !errors.Is(
-		err, ErrUnavailable,
-	) {
-		t.Fatalf("Resolve() error = %v, want ErrUnavailable while the operation is unfinished", err)
-	}
-	// The config layer read answers with the profile, so the boot can apply it.
-	name, err := manager.ActiveProfileName(ctx)
-	if err != nil {
-		t.Fatalf("ActiveProfileName() error = %v, want the reserved profile's layer", err)
-	}
-	if name != "expansion" {
-		t.Fatalf("ActiveProfileName() = %q, want the reserved profile's name", name)
-	}
+		created, err := manager.Create(ctx, CreateInput{Name: "growth"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if err := manager.PutSelection(ctx, Selection{
+			Lens: SelectionLensGlobal, ProfileID: created.ID,
+		}); err != nil {
+			t.Fatalf("PutSelection() error = %v", err)
+		}
+		plan, err := manager.PrepareRename(ctx, created.Name, "expansion")
+		if err != nil {
+			t.Fatalf("PrepareRename() error = %v", err)
+		}
+		if _, err := manager.Rename(ctx, created.Name, RenameOptions{
+			NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
+		}); err != nil {
+			t.Fatalf("Rename() error = %v", err)
+		}
+		interruptRenameAfterDatabaseUpdate(t, database, home, created.ID)
+
+		// The reserved profile still cannot own new work: that gate is unchanged.
+		if _, err := manager.Resolve(ctx, ResolveInput{Lens: Lens{Kind: SelectionLensGlobal}}); !errors.Is(
+			err, ErrUnavailable,
+		) {
+			t.Fatalf("Resolve() error = %v, want ErrUnavailable while the operation is unfinished", err)
+		}
+		// The config layer read answers with the profile, so the boot can apply it.
+		name, err := manager.ActiveProfileName(ctx)
+		if err != nil {
+			t.Fatalf("ActiveProfileName() error = %v, want the reserved profile's layer", err)
+		}
+		if name != "expansion" {
+			t.Fatalf("ActiveProfileName() = %q, want the reserved profile's name", name)
+		}
+	})
 }
 
 // Invariant: an operation that needs the runtime the daemon wires after boot stays with
@@ -115,33 +123,37 @@ func TestActiveProfileNameKeepsReservedProfileLayer(t *testing.T) {
 func TestSettleRememberedProfileLeavesRuntimeBoundOperations(t *testing.T) {
 	t.Parallel()
 
-	manager, database, _ := newTestManager(t)
-	ctx := t.Context()
+	t.Run("Should leave a runtime-bound operation for the later recovery", func(t *testing.T) {
+		t.Parallel()
 
-	created, err := manager.Create(ctx, CreateInput{Name: "archive-owner"})
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-	if err := manager.PutSelection(ctx, Selection{
-		Lens: SelectionLensGlobal, ProfileID: created.ID,
-	}); err != nil {
-		t.Fatalf("PutSelection() error = %v", err)
-	}
-	plan, err := manager.PrepareArchive(ctx, created.Name)
-	if err != nil {
-		t.Fatalf("PrepareArchive() error = %v", err)
-	}
-	if _, err := manager.Archive(ctx, created.Name, plan.Revision); err != nil {
-		t.Fatalf("Archive() error = %v", err)
-	}
-	interruptArchiveAfterDatabaseUpdate(t, database, created.ID)
+		manager, database, _ := newTestManager(t)
+		ctx := t.Context()
 
-	if err := manager.SettleRememberedProfile(ctx); err != nil {
-		t.Fatalf("SettleRememberedProfile() error = %v", err)
-	}
-	if status := lifecycleOperationStatus(t, database, created.ID); status != opStatusApplied {
-		t.Fatalf("lifecycle operation status = %q, want the operation left for the later recovery", status)
-	}
+		created, err := manager.Create(ctx, CreateInput{Name: "archive-owner"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if err := manager.PutSelection(ctx, Selection{
+			Lens: SelectionLensGlobal, ProfileID: created.ID,
+		}); err != nil {
+			t.Fatalf("PutSelection() error = %v", err)
+		}
+		plan, err := manager.PrepareArchive(ctx, created.Name)
+		if err != nil {
+			t.Fatalf("PrepareArchive() error = %v", err)
+		}
+		if _, err := manager.Archive(ctx, created.Name, plan.Revision); err != nil {
+			t.Fatalf("Archive() error = %v", err)
+		}
+		interruptArchiveAfterDatabaseUpdate(t, database, created.ID)
+
+		if err := manager.SettleRememberedProfile(ctx); err != nil {
+			t.Fatalf("SettleRememberedProfile() error = %v", err)
+		}
+		if status := lifecycleOperationStatus(t, database, created.ID); status != opStatusApplied {
+			t.Fatalf("lifecycle operation status = %q, want the operation left for the later recovery", status)
+		}
+	})
 }
 
 // Invariant: a failed operation needs an explicit retry, not a boot that settles it. The
@@ -150,26 +162,30 @@ func TestSettleRememberedProfileLeavesRuntimeBoundOperations(t *testing.T) {
 func TestSettleRememberedProfileLeavesFailedOperations(t *testing.T) {
 	t.Parallel()
 
-	manager, database, home := newTestManager(t)
-	ctx := t.Context()
+	t.Run("Should leave a failed operation for the operator", func(t *testing.T) {
+		t.Parallel()
 
-	created, err := manager.Create(ctx, CreateInput{Name: "failed-owner"})
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-	if err := manager.PutSelection(ctx, Selection{
-		Lens: SelectionLensGlobal, ProfileID: created.ID,
-	}); err != nil {
-		t.Fatalf("PutSelection() error = %v", err)
-	}
-	failRename(t, database, home, created.ID, "failed-owner", "abandoned")
+		manager, database, home := newTestManager(t)
+		ctx := t.Context()
 
-	if err := manager.SettleRememberedProfile(ctx); err != nil {
-		t.Fatalf("SettleRememberedProfile() error = %v", err)
-	}
-	if status := lifecycleOperationStatus(t, database, created.ID); status != opStatusFailed {
-		t.Fatalf("lifecycle operation status = %q, want the failure left for the operator", status)
-	}
+		created, err := manager.Create(ctx, CreateInput{Name: "failed-owner"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if err := manager.PutSelection(ctx, Selection{
+			Lens: SelectionLensGlobal, ProfileID: created.ID,
+		}); err != nil {
+			t.Fatalf("PutSelection() error = %v", err)
+		}
+		failRename(t, database, home, created.ID, "failed-owner", "abandoned")
+
+		if err := manager.SettleRememberedProfile(ctx); err != nil {
+			t.Fatalf("SettleRememberedProfile() error = %v", err)
+		}
+		if status := lifecycleOperationStatus(t, database, created.ID); status != opStatusFailed {
+			t.Fatalf("lifecycle operation status = %q, want the failure left for the operator", status)
+		}
+	})
 }
 
 // interruptRenameAfterDatabaseUpdate rewinds a completed rename to the crash window: the

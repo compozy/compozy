@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,51 +22,55 @@ import (
 func TestBootAppliesProfileLayerAfterSettlingInterruptedRename(t *testing.T) {
 	t.Parallel()
 
-	homePaths := testHomePaths(t)
-	writeDaemonFile(
-		t,
-		filepath.Join(homePaths.ProfilesDir, "growth", compozyconfig.ConfigName),
-		"[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n",
-	)
-	database := openDaemonTestGlobalDBAt(t, homePaths.DatabaseFile)
-	manager, err := profilepkg.NewManager(
-		profilepkg.WithStore(database), profilepkg.WithHomePaths(homePaths),
-	)
-	if err != nil {
-		t.Fatalf("profile.NewManager() error = %v", err)
-	}
-	created, err := manager.Create(t.Context(), profilepkg.CreateInput{Name: "growth"})
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-	if err := manager.PutSelection(t.Context(), profilepkg.Selection{
-		Lens: profilepkg.SelectionLensGlobal, ProfileID: created.ID,
-	}); err != nil {
-		t.Fatalf("PutSelection() error = %v", err)
-	}
-	plan, err := manager.PrepareRename(t.Context(), created.Name, "expansion")
-	if err != nil {
-		t.Fatalf("PrepareRename() error = %v", err)
-	}
-	if _, err := manager.Rename(t.Context(), created.Name, profilepkg.RenameOptions{
-		NewName: "expansion", PlanRevision: plan.Revision, Repos: profilepkg.RepoChoice{None: true},
-	}); err != nil {
-		t.Fatalf("Rename() error = %v", err)
-	}
-	interruptDaemonRename(t, database, homePaths, created.ID)
+	t.Run("Should apply the remembered profile layer after settling the interrupted rename", func(t *testing.T) {
+		t.Parallel()
 
-	state := &bootState{cfg: compozyconfig.DefaultWithHome(homePaths), profiles: manager}
-	settleBootRememberedProfile(t.Context(), state)
-	if err := applyBootRuntimeProfile(t.Context(), homePaths, manager, &state.cfg); err != nil {
-		t.Fatalf("applyBootRuntimeProfile() error = %v", err)
-	}
-	override, ok := state.cfg.Agents.Overrides["librarian"]
-	if !ok {
-		t.Fatalf("boot config overrides = %#v, want the remembered profile layer", state.cfg.Agents.Overrides)
-	}
-	if override.Model != "PROFILE-MODEL" {
-		t.Fatalf("boot config librarian model = %q, want the profile layer value", override.Model)
-	}
+		homePaths := testHomePaths(t)
+		writeDaemonFile(
+			t,
+			filepath.Join(homePaths.ProfilesDir, "growth", compozyconfig.ConfigName),
+			"[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n",
+		)
+		database := openDaemonTestGlobalDBAt(t, homePaths.DatabaseFile)
+		manager, err := profilepkg.NewManager(
+			profilepkg.WithStore(database), profilepkg.WithHomePaths(homePaths),
+		)
+		if err != nil {
+			t.Fatalf("profile.NewManager() error = %v", err)
+		}
+		created, err := manager.Create(t.Context(), profilepkg.CreateInput{Name: "growth"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if err := manager.PutSelection(t.Context(), profilepkg.Selection{
+			Lens: profilepkg.SelectionLensGlobal, ProfileID: created.ID,
+		}); err != nil {
+			t.Fatalf("PutSelection() error = %v", err)
+		}
+		plan, err := manager.PrepareRename(t.Context(), created.Name, "expansion")
+		if err != nil {
+			t.Fatalf("PrepareRename() error = %v", err)
+		}
+		if _, err := manager.Rename(t.Context(), created.Name, profilepkg.RenameOptions{
+			NewName: "expansion", PlanRevision: plan.Revision, Repos: profilepkg.RepoChoice{None: true},
+		}); err != nil {
+			t.Fatalf("Rename() error = %v", err)
+		}
+		interruptDaemonRename(t, database, homePaths, created.ID)
+
+		state := &bootState{cfg: compozyconfig.DefaultWithHome(homePaths), profiles: manager}
+		settleBootRememberedProfile(t.Context(), state)
+		if err := applyBootRuntimeProfile(t.Context(), homePaths, manager, &state.cfg); err != nil {
+			t.Fatalf("applyBootRuntimeProfile() error = %v", err)
+		}
+		override, ok := state.cfg.Agents.Overrides["librarian"]
+		if !ok {
+			t.Fatalf("boot config overrides = %#v, want the remembered profile layer", state.cfg.Agents.Overrides)
+		}
+		if override.Model != "PROFILE-MODEL" {
+			t.Fatalf("boot config librarian model = %q, want the profile layer value", override.Model)
+		}
+	})
 }
 
 // Invariant: the remembered profile keeps its config layer while a lifecycle operation
@@ -75,41 +80,45 @@ func TestBootAppliesProfileLayerAfterSettlingInterruptedRename(t *testing.T) {
 func TestBootAppliesProfileLayerWhileProfileIsReserved(t *testing.T) {
 	t.Parallel()
 
-	homePaths := testHomePaths(t)
-	writeDaemonFile(
-		t,
-		filepath.Join(homePaths.ProfilesDir, "growth", compozyconfig.ConfigName),
-		"[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n",
-	)
-	database := openDaemonTestGlobalDBAt(t, homePaths.DatabaseFile)
-	manager, err := profilepkg.NewManager(
-		profilepkg.WithStore(database), profilepkg.WithHomePaths(homePaths),
-	)
-	if err != nil {
-		t.Fatalf("profile.NewManager() error = %v", err)
-	}
-	created, err := manager.Create(t.Context(), profilepkg.CreateInput{Name: "growth"})
-	if err != nil {
-		t.Fatalf("Create() error = %v", err)
-	}
-	if err := manager.PutSelection(t.Context(), profilepkg.Selection{
-		Lens: profilepkg.SelectionLensGlobal, ProfileID: created.ID,
-	}); err != nil {
-		t.Fatalf("PutSelection() error = %v", err)
-	}
-	reserveProfile(t, database, created.ID)
+	t.Run("Should apply the remembered profile layer while the profile is reserved", func(t *testing.T) {
+		t.Parallel()
 
-	cfg := compozyconfig.DefaultWithHome(homePaths)
-	if err := applyBootRuntimeProfile(t.Context(), homePaths, manager, &cfg); err != nil {
-		t.Fatalf("applyBootRuntimeProfile() error = %v, want the boot to apply the reserved profile layer", err)
-	}
-	override, ok := cfg.Agents.Overrides["librarian"]
-	if !ok {
-		t.Fatalf("boot config overrides = %#v, want the remembered profile layer", cfg.Agents.Overrides)
-	}
-	if override.Model != "PROFILE-MODEL" {
-		t.Fatalf("boot config librarian model = %q, want the profile layer value", override.Model)
-	}
+		homePaths := testHomePaths(t)
+		writeDaemonFile(
+			t,
+			filepath.Join(homePaths.ProfilesDir, "growth", compozyconfig.ConfigName),
+			"[agents.overrides.librarian]\nmodel = \"PROFILE-MODEL\"\n",
+		)
+		database := openDaemonTestGlobalDBAt(t, homePaths.DatabaseFile)
+		manager, err := profilepkg.NewManager(
+			profilepkg.WithStore(database), profilepkg.WithHomePaths(homePaths),
+		)
+		if err != nil {
+			t.Fatalf("profile.NewManager() error = %v", err)
+		}
+		created, err := manager.Create(t.Context(), profilepkg.CreateInput{Name: "growth"})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		if err := manager.PutSelection(t.Context(), profilepkg.Selection{
+			Lens: profilepkg.SelectionLensGlobal, ProfileID: created.ID,
+		}); err != nil {
+			t.Fatalf("PutSelection() error = %v", err)
+		}
+		reserveProfile(t, database, created.ID)
+
+		cfg := compozyconfig.DefaultWithHome(homePaths)
+		if err := applyBootRuntimeProfile(t.Context(), homePaths, manager, &cfg); err != nil {
+			t.Fatalf("applyBootRuntimeProfile() error = %v, want the boot to apply the reserved profile layer", err)
+		}
+		override, ok := cfg.Agents.Overrides["librarian"]
+		if !ok {
+			t.Fatalf("boot config overrides = %#v, want the remembered profile layer", cfg.Agents.Overrides)
+		}
+		if override.Model != "PROFILE-MODEL" {
+			t.Fatalf("boot config librarian model = %q, want the profile layer value", override.Model)
+		}
+	})
 }
 
 // Invariant: a profile that cannot be resolved for a reason other than a pending
@@ -118,28 +127,38 @@ func TestBootAppliesProfileLayerWhileProfileIsReserved(t *testing.T) {
 func TestBootFailsWhenActiveProfileResolutionFails(t *testing.T) {
 	t.Parallel()
 
-	homePaths := testHomePaths(t)
-	cfg := compozyconfig.DefaultWithHome(homePaths)
-	err := applyBootRuntimeProfile(
-		t.Context(),
-		homePaths,
-		failingBootProfileResolver{err: errors.New("profile database unavailable")},
-		&cfg,
-	)
-	if err == nil {
-		t.Fatal("applyBootRuntimeProfile() error = nil, want the boot to fail")
-	}
-	if err.Error() != "daemon: resolve active profile at boot: profile database unavailable" {
-		t.Fatalf("applyBootRuntimeProfile() error = %v, want the resolution failure", err)
-	}
+	t.Run("Should stop the boot with the injected resolution failure", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		cfg := compozyconfig.DefaultWithHome(homePaths)
+		// The injected error keeps its identity: a wrapper that reconstructs the text
+		// instead of wrapping the cause must fail this assertion.
+		injectedErr := errors.New("profile database unavailable")
+		err := applyBootRuntimeProfile(
+			t.Context(),
+			homePaths,
+			failingBootProfileResolver{err: injectedErr},
+			&cfg,
+		)
+		if err == nil {
+			t.Fatal("applyBootRuntimeProfile() error = nil, want the boot to fail")
+		}
+		if !errors.Is(err, injectedErr) {
+			t.Fatalf("applyBootRuntimeProfile() error = %v, want the injected resolution failure", err)
+		}
+		if !strings.Contains(err.Error(), "daemon: resolve active profile at boot") {
+			t.Fatalf("applyBootRuntimeProfile() error = %v, want the boot stage in the message", err)
+		}
+	})
 }
 
 // failingBootProfileResolver answers a resolution that fails for a reason other than a
 // pending lifecycle operation.
 type failingBootProfileResolver struct{ err error }
 
-func (r failingBootProfileResolver) ActiveProfileName(context.Context) (string, error) {
-	return "", r.err
+func (r failingBootProfileResolver) ActiveProfileLayer(context.Context) (profilepkg.ActiveLayer, error) {
+	return profilepkg.ActiveLayer{}, r.err
 }
 
 // openDaemonTestGlobalDBAt opens the global database of one home, seeding it when the

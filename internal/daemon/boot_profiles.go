@@ -79,18 +79,14 @@ func recoverProfiles(ctx context.Context, state *bootState) error {
 // after those dependencies exist, and an operation that already failed stays for the
 // operator to retry.
 //
-// A settle that fails does not stop the boot: the operation stays unfinished, the
-// recovery that runs later retries it, and the daemon stays up.
-func settleBootRememberedProfile(ctx context.Context, state *bootState) {
+// A settle that fails is reported to the caller instead of being swallowed, and the caller
+// decides what to do with it: the boot continues, because the operator's recovery path is
+// `compozy profile ops retry`, and that command needs a running daemon.
+func settleBootRememberedProfile(ctx context.Context, state *bootState) error {
 	if state == nil || state.profiles == nil {
-		return
+		return nil
 	}
-	if err := state.profiles.SettleRememberedProfile(ctx); err != nil && state.logger != nil {
-		state.logger.Warn(
-			"daemon: settling the remembered profile's lifecycle operation failed",
-			"error", err,
-		)
-	}
+	return state.profiles.SettleRememberedProfile(ctx)
 }
 
 // profileDesktopPartitions bridges profile deletion to the per-profile window

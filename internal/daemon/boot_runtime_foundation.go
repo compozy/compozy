@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	looppkg "github.com/compozy/compozy/internal/loop"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -114,8 +116,20 @@ func (d *Daemon) bootRegistryState(
 	// profile's directory under its final name; a rename a crash left between the
 	// database update and the filesystem move keeps the layer under the previous
 	// directory name, and the layer would then load from the wrong directory.
-	settleBootRememberedProfile(ctx, state)
-	if err := applyBootRuntimeProfile(ctx, d.homePaths, profileResolver, &state.cfg); err != nil {
+	//
+	// A settlement that fails does not stop the boot: the operator's recovery path is
+	// `compozy profile ops retry`, and that command needs a running daemon. The failure
+	// is reported and the layer resolution below decides what the boot applies.
+	if err := settleBootRememberedProfile(ctx, state); err != nil {
+		if state.logger != nil {
+			state.logger.WarnContext(
+				ctx,
+				"daemon: settling the remembered profile's lifecycle operation failed",
+				"error", err,
+			)
+		}
+	}
+	if err := applyBootRuntimeProfileWithLogger(ctx, d.homePaths, profileResolver, &state.cfg, state.logger); err != nil {
 		return err
 	}
 	workspaceResolver, err := d.newBootWorkspaceResolver(state, registry)
@@ -154,7 +168,7 @@ func (d *Daemon) bootRegistryState(
 // activeBootProfileResolver resolves the installation-wide profile whose config layer applies at
 // boot without forcing the caller to depend on the concrete profile manager.
 type activeBootProfileResolver interface {
-	ActiveProfileName(context.Context) (string, error)
+	ActiveProfileLayer(ctx context.Context) (profilepkg.ActiveLayer, error)
 }
 
 // applyBootRuntimeProfile layers the active installation profile onto the boot config and only
@@ -173,14 +187,50 @@ func applyBootRuntimeProfile(
 	resolver activeBootProfileResolver,
 	cfg *compozyconfig.Config,
 ) error {
+	return applyBootRuntimeProfileWithLogger(ctx, homePaths, resolver, cfg, nil)
+}
+
+// applyBootRuntimeProfileWithLogger layers the active installation profile onto the boot config
+// and freezes process redaction from the snapshot the boot actually applied.
+//
+// An unresolved layer never becomes a silent global layer. The boot applies the layer that is
+// actually readable — the directory the journaled step says the layer still lives at — and
+// reports the operation that reserves the profile. When even that directory is unreadable the
+// boot continues with the global layer and the warning, because the operator's only recovery
+// is `compozy profile ops retry`, and that command needs a running daemon.
+//
+// The redaction snapshot always reflects the config the boot applied: the profile layer when
+// it was applied, the global value otherwise.
+func applyBootRuntimeProfileWithLogger(
+	ctx context.Context,
+	homePaths compozyconfig.HomePaths,
+	resolver activeBootProfileResolver,
+	cfg *compozyconfig.Config,
+	logger *slog.Logger,
+) error {
 	if resolver != nil {
-		profileName, err := resolver.ActiveProfileName(ctx)
+		layer, err := resolver.ActiveProfileLayer(ctx)
 		if err != nil {
 			return fmt.Errorf("daemon: resolve active profile at boot: %w", err)
 		}
-		if profileName != "" {
-			if err := compozyconfig.ApplyProfileLayer(homePaths, profileName, cfg); err != nil {
+		if layer.Unresolved {
+			applyUnresolvedBootProfileLayer(ctx, layer, cfg, logger)
+		} else if layer.ProfileName != "" {
+			result, err := compozyconfig.ApplyProfileLayerWithPresence(ctx, homePaths, layer.ProfileName, cfg)
+			if err != nil {
 				return fmt.Errorf("daemon: load active profile at boot: %w", err)
+			}
+			if !result.Present {
+				// The profile's directory disappeared between the resolution and the read,
+				// so the layer is empty. The boot does not stop: the operator's recovery
+				// path needs a running daemon. The loss is reported instead of staying
+				// silent.
+				warnUnresolvedBootProfile(
+					ctx,
+					logger,
+					layer,
+					"the profile's config layer directory is gone; the boot continues with the global layer",
+				)
 			}
 			if err := cfg.Validate(); err != nil {
 				return fmt.Errorf("daemon: validate active profile at boot: %w", err)
@@ -189,6 +239,83 @@ func applyBootRuntimeProfile(
 	}
 	redact.SnapshotEnabled(cfg.Redact.Enabled)
 	return nil
+}
+
+// applyUnresolvedBootProfileLayer applies the layer an unresolved profile still owns and
+// reports the operation that reserves it.
+//
+// A rename that failed after the database carried the new name leaves the layer under the
+// previous directory. The journaled step names that directory, so the boot applies the
+// layer the profile actually owns instead of the global layer alone — and the operator sees
+// the operation that needs a retry.
+//
+// The overlay is applied to a copy, so a layer that cannot be read leaves the boot config
+// untouched: the boot continues with the global layer instead of a half-applied profile.
+func applyUnresolvedBootProfileLayer(
+	ctx context.Context,
+	layer profilepkg.ActiveLayer,
+	cfg *compozyconfig.Config,
+	logger *slog.Logger,
+) {
+	directory := strings.TrimSpace(layer.LayerDirectory)
+	if directory == "" {
+		warnUnresolvedBootProfile(
+			ctx,
+			logger,
+			layer,
+			"the profile's layer directory is unknown; the boot continues with the global layer",
+		)
+		return
+	}
+	resolved := compozyconfig.CloneConfig(cfg)
+	if err := compozyconfig.ApplyProfileLayerFromDirectory(ctx, directory, &resolved); err != nil {
+		warnUnresolvedBootProfile(
+			ctx,
+			logger,
+			layer,
+			"the profile's layer could not be read from its previous directory",
+		)
+		return
+	}
+	if err := resolved.Validate(); err != nil {
+		warnUnresolvedBootProfile(
+			ctx,
+			logger,
+			layer,
+			"the profile's layer read from its previous directory does not validate",
+		)
+		return
+	}
+	*cfg = resolved
+	warnUnresolvedBootProfile(
+		ctx,
+		logger,
+		layer,
+		"the boot applied the profile's layer from the directory the operation left it in",
+	)
+}
+
+// warnUnresolvedBootProfile reports the operation that reserves the remembered profile, so
+// the operator knows a retry is due.
+func warnUnresolvedBootProfile(
+	ctx context.Context,
+	logger *slog.Logger,
+	layer profilepkg.ActiveLayer,
+	detail string,
+) {
+	if logger == nil {
+		return
+	}
+	logger.WarnContext(
+		ctx,
+		"daemon: the remembered profile's config layer could not be resolved",
+		"profile", layer.ProfileName,
+		"operation_id", layer.OperationID,
+		"operation_kind", layer.OperationKind,
+		"operation_status", layer.OperationStatus,
+		"operation_error", layer.OperationError,
+		"detail", detail,
+	)
 }
 
 const agentConfigMaxStaleness = 3 * time.Second
