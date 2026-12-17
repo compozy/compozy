@@ -83,6 +83,9 @@ func (m *Manager) buildResumeReplay(
 	if err != nil {
 		return "", 0, err
 	}
+	if hasRewindBaseline && len(messages) == 0 && len(importedMessages) == 0 {
+		return "", 0, nil
+	}
 	if len(importedMessages) > 0 {
 		messages = append(importedMessages, messages...)
 	}

@@ -3,7 +3,10 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/compozy/compozy/internal/sessioncheckpoint"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -35,7 +38,11 @@ func (m *Manager) resumeCommittedConversationRewind(
 		if err := m.persistSessionCatalogFromMeta(ctx, &sanitized); err != nil {
 			return ConversationRewindResult{}, err
 		}
-		resumed, err = m.restartRewoundConversation(ctx, &sanitized)
+		if missingRewindWorktree(&sanitized) && !stored.FilesRestored {
+			resumed, err = m.rewindSessionView(ctx, sessionID)
+		} else {
+			resumed, err = m.restartRewoundConversation(ctx, &sanitized)
+		}
 		if err != nil {
 			return ConversationRewindResult{}, fmt.Errorf(
 				"session: restart rewound session %q: %w",
@@ -57,7 +64,13 @@ func (m *Manager) resumeCommittedConversationRewind(
 	}
 	stored.Generation = page.Generation
 	stored.MaxSequence = page.MaxSequence
-	return conversationRewindResult(resumed, stored, epoch), nil
+	if err := m.finalizeReceipt(ctx, sessionID, stored); err != nil {
+		return ConversationRewindResult{}, err
+	}
+	m.logger.InfoContext(ctx, "session.rewind.committed", "session_id", sessionID, "target_message_id", stored.TargetMessageID,
+		"discarded_turns", stored.DiscardedTurns, "discarded_messages", stored.DiscardedMessages, "archived_events", stored.ArchivedEventCount,
+		"stopped_active_turn", stored.StoppedActiveTurn, "files_restored", stored.FilesRestored, "transcript_epoch", epoch)
+	return conversationRewindResult(resumed, stored, stored.TranscriptEpoch)
 }
 
 // rewoundConversationMeta resets the runtime binding like a clear but keeps a derived
@@ -91,13 +104,22 @@ func conversationRewindResult(
 	resumed *Session,
 	stored store.ConversationRewindResult,
 	epoch int64,
-) ConversationRewindResult {
+) (ConversationRewindResult, error) {
+	files := []sessioncheckpoint.FileChange{}
+	if stored.RestoredFilesJSON != "" {
+		if err := json.Unmarshal([]byte(stored.RestoredFilesJSON), &files); err != nil {
+			return ConversationRewindResult{}, fmt.Errorf("session: decode restored files: %w", err)
+		}
+	}
 	return ConversationRewindResult{
 		Session: resumed, TranscriptEpoch: epoch, TargetMessageID: stored.TargetMessageID,
 		ArchivedFrom: stored.ArchivedFromSequence, ArchivedThrough: stored.ArchivedToSequence,
 		ArchivedEvents: stored.ArchivedEventCount, Generation: stored.Generation,
 		MaxSequence: stored.MaxSequence, DraftText: stored.DraftText, Replayed: stored.Replayed,
-	}
+		DiscardedTurns: stored.DiscardedTurns, DiscardedMessages: stored.DiscardedMessages,
+		StoppedActiveTurn: stored.StoppedActiveTurn, FilesRestored: stored.FilesRestored,
+		RestorePlanDigest: stored.RestorePlanDigest, RestoredFiles: files,
+	}, nil
 }
 
 func (m *Manager) recordConversationRewindEvent(
@@ -106,7 +128,16 @@ func (m *Manager) recordConversationRewindEvent(
 	result store.ConversationRewindResult,
 	transcriptEpoch int64,
 ) error {
+	var files []json.RawMessage
+	if result.RestoredFilesJSON != "" {
+		if err := json.Unmarshal([]byte(result.RestoredFilesJSON), &files); err != nil {
+			return err
+		}
+	}
 	payload, err := json.Marshal(map[string]any{
+		"discarded_turns": result.DiscardedTurns, "discarded_messages": result.DiscardedMessages,
+		"stopped_active_turn": result.StoppedActiveTurn, "files_restored": result.FilesRestored,
+		"restore_plan_digest": result.RestorePlanDigest, "restored_file_count": len(files),
 		"target_message_id":         result.TargetMessageID,
 		"archived_from_sequence":    result.ArchivedFromSequence,
 		"archived_through_sequence": result.ArchivedToSequence,
@@ -127,4 +158,91 @@ func (m *Manager) recordConversationRewindEvent(
 		return fmt.Errorf("session: persist conversation rewind event: %w", err)
 	}
 	return nil
+}
+
+// An empty ACP binding makes normal resume rebuild the retained prefix from SQLite.
+func missingRewindWorktree(meta *store.SessionMeta) bool {
+	if meta.WorktreeIDValue() == "" || meta.CWDValue() == "" {
+		return false
+	}
+	_, err := os.Stat(meta.CWDValue())
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func (m *Manager) rewindSessionView(ctx context.Context, id string) (*Session, error) {
+	if active, ok := m.Get(id); ok {
+		return active, nil
+	}
+	info, err := m.Status(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	view := NotificationSessionFromInfo(info)
+	view.setTranscriptEpoch(info.TranscriptEpoch)
+	return view, nil
+}
+
+func (m *Manager) finalizeReceipt(ctx context.Context, id string, receipt store.ConversationRewindResult) (retErr error) {
+	r, cleanup, err := m.openMutationRecorder(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = errors.Join(retErr, cleanup()) }()
+	repo, ok := r.(store.CheckpointRepository)
+	if !ok {
+		return errTranscriptProjectionUnavailable
+	}
+	return repo.FinalizeRewind(ctx, receipt.IdempotencyKey, receipt.Generation, receipt.MaxSequence)
+}
+
+type pendingRewindReader interface {
+	PendingRewind(context.Context) (store.ConversationRewindResult, bool, error)
+}
+
+func (m *Manager) pendingRewind(ctx context.Context, id string) (receipt store.ConversationRewindResult, found bool, retErr error) {
+	r, cleanup, err := m.openQueryRecorder(ctx, id)
+	if err != nil {
+		return receipt, false, err
+	}
+	defer func() { retErr = errors.Join(retErr, cleanup()) }()
+	reader, ok := r.(pendingRewindReader)
+	if !ok {
+		return receipt, false, nil
+	}
+	return reader.PendingRewind(ctx)
+}
+
+func (m *Manager) reconcilePendingRewind(ctx context.Context, id string) (*Session, error) {
+	receipt, found, err := m.pendingRewind(ctx, id)
+	if err != nil || !found {
+		return nil, err
+	}
+	if err := m.beginConversationFinalization(id); err != nil {
+		return nil, err
+	}
+	defer m.endConversationFinalization(id)
+	result, err := m.resumeCommittedConversationRewind(ctx, id, receipt)
+	return result.Session, err
+}
+
+// A failed final receipt write can leave a live replacement runtime.
+func (m *Manager) reconcilePromptRewind(ctx context.Context, s *Session) error {
+	reader, ok := s.recorderHandle().(pendingRewindReader)
+	if !ok {
+		return nil
+	}
+	_, pending, err := reader.PendingRewind(ctx)
+	if err != nil || !pending {
+		return err
+	}
+	if !ownsConversationOperation(ctx, s.ID) {
+		locked, unlock, lockErr := m.lockConversationOperation(ctx, s.ID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer unlock()
+		ctx = locked
+	}
+	_, err = m.reconcilePendingRewind(ctx, s.ID)
+	return err
 }

@@ -90,6 +90,10 @@ func (s *Session) beginExclusivePromptSetupLocked() (*AgentProcess, error) {
 }
 
 func (s *Session) reserveConversationRewind() error {
+	return s.reserveConversationRewindWithStop("")
+}
+
+func (s *Session) reserveConversationRewindWithStop(expected string) error {
 	if s == nil {
 		return errors.New("session: session is required")
 	}
@@ -98,13 +102,15 @@ func (s *Session) reserveConversationRewind() error {
 	if s.State != StateActive {
 		return fmt.Errorf("%w: %s", ErrSessionNotActive, s.ID)
 	}
-	if s.turnStopPending || s.conversationRewindReserved || s.worktreeForkReserved || s.worktreeBindingReserved ||
+	if expected != "" && s.currentTurnID != expected {
+		return ErrConversationRewindFenceConflict
+	}
+	if s.turnStopPending || s.replacementReserved || s.conversationRewindReserved || s.worktreeForkReserved || s.worktreeBindingReserved ||
 		s.promptSetupCount > 0 ||
-		s.currentTurnSource != "" ||
-		s.currentTurnID != "" {
+		expected == "" && (s.currentTurnSource != "" || s.currentTurnID != "") {
 		return fmt.Errorf("%w: %s", ErrConversationRewindBusy, s.ID)
 	}
-	if s.process != nil && s.process.HasPendingPermission() {
+	if expected == "" && s.process != nil && s.process.HasPendingPermission() {
 		return fmt.Errorf("%w: %s", ErrConversationRewindBusy, s.ID)
 	}
 	s.conversationRewindReserved = true

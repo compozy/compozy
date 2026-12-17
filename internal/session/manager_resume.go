@@ -110,6 +110,11 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	if err := m.rejectDeadSessionAttachment(ctx, target, &meta); err != nil {
 		return nil, err
 	}
+	if recovered, err := m.reconcilePendingRewind(ctx, target); err != nil {
+		return nil, err
+	} else if recovered != nil && recovered.Info().State == StateActive {
+		return recovered, nil
+	}
 	return m.resumeSession(ctx, target, mode)
 }
 

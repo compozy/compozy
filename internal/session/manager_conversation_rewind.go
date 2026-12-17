@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
+
 	"strings"
 
-	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -35,14 +35,17 @@ func (m *Manager) RewindConversation(
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
+	if opts.StopIfRunning && strings.TrimSpace(opts.ExpectedTurnID) == "" {
+		if active, ok := m.Get(request.sessionID); ok && active.CurrentTurnID() != "" {
+			return ConversationRewindResult{}, ErrRewindExpectedTurnRequired
+		}
+	}
 	ctx, releaseMove, err := m.guardMove(ctx, request.sessionID, moveWrite)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
 	defer releaseMove()
-	if m.isPending(request.sessionID) {
-		return ConversationRewindResult{}, fmt.Errorf("%w: %s", ErrConversationRewindBusy, request.sessionID)
-	}
+
 	ctx, unlockConversation, err := m.lockConversationOperation(ctx, request.sessionID)
 	if err != nil {
 		return ConversationRewindResult{}, err
@@ -83,216 +86,187 @@ func normalizeConversationRewindRequest(
 			ErrValidation,
 		)
 	}
+	if options.RestoreFiles && strings.TrimSpace(options.ExpectedRestorePlanDigest) == "" {
+		return conversationRewindRequest{}, ErrRewindPlanDigestRequired
+	}
 	return request, nil
 }
 
-func (m *Manager) rewindConversationLocked(
-	ctx context.Context,
-	request conversationRewindRequest,
-) (ConversationRewindResult, error) {
-	receipt, found, preflightTarget, err := m.readConversationRewindPreflight(
-		ctx, request.sessionID, request.idempotencyKey, request.requestHash, request.messageID,
-	)
+func (m *Manager) rewindConversationLocked(ctx context.Context, request conversationRewindRequest) (ConversationRewindResult, error) {
+	id, opts := request.sessionID, request.options
+	if _, err := m.reconcilePendingRewind(ctx, id); err != nil {
+		return ConversationRewindResult{}, err
+	}
+	receipt, found, err := m.rewindReceipt(ctx, id, request.idempotencyKey, request.requestHash)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
 	if found {
-		return m.resumeKnownConversationRewind(ctx, request.sessionID, receipt)
+		if !receipt.Finalized {
+			return ConversationRewindResult{}, ErrRecoveryPersistence
+		}
+		current, err := m.rewindSessionView(ctx, id)
+		if err != nil {
+			return ConversationRewindResult{}, err
+		}
+		return conversationRewindResult(current, receipt, receipt.TranscriptEpoch)
 	}
-	info, err := m.Status(ctx, request.sessionID)
+	info, err := m.Status(ctx, id)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
-	if info.Type != SessionTypeUser || (info.Lineage != nil && info.Lineage.Kind == store.LineageKindSpawn) {
-		return ConversationRewindResult{}, fmt.Errorf(
-			"%w: %s",
-			ErrConversationRewindManaged,
-			request.sessionID,
-		)
+	if err := m.rewindEligibility(ctx, info); err != nil {
+		return ConversationRewindResult{}, err
 	}
-	if info.TranscriptEpoch != request.options.ExpectedEpoch ||
-		preflightTarget.Generation != request.options.ExpectedGeneration ||
-		preflightTarget.MaxSequence != request.options.ExpectedMaxSequence {
-		return ConversationRewindResult{}, fmt.Errorf(
-			"%w: %s",
-			ErrConversationRewindFenceConflict,
-			request.sessionID,
-		)
+	active, live := m.Get(id)
+	turn := active.CurrentTurnID()
+	if turn != "" && opts.StopIfRunning && strings.TrimSpace(opts.ExpectedTurnID) == "" {
+		return ConversationRewindResult{}, ErrRewindExpectedTurnRequired
 	}
-	active, activeBefore := m.Get(request.sessionID)
-	return m.executeConversationRewind(ctx, request, active, activeBefore)
-}
-
-func (m *Manager) resumeKnownConversationRewind(
-	ctx context.Context,
-	sessionID string,
-	receipt store.ConversationRewindResult,
-) (ConversationRewindResult, error) {
-	if _, active := m.Get(sessionID); !active {
-		if err := m.beginConversationFinalization(sessionID); err != nil {
-			return ConversationRewindResult{}, err
-		}
-		defer m.endConversationFinalization(sessionID)
+	if err := m.checkRewindFences(ctx, info, turn, opts); err != nil {
+		return ConversationRewindResult{}, err
 	}
-	return m.resumeCommittedConversationRewind(ctx, sessionID, receipt)
-}
-
-func (m *Manager) executeConversationRewind(
-	ctx context.Context,
-	request conversationRewindRequest,
-	active *Session,
-	activeBefore bool,
-) (ConversationRewindResult, error) {
-	if activeBefore {
-		if err := active.reserveConversationRewind(); err != nil {
-			return ConversationRewindResult{}, err
-		}
-		defer active.releaseConversationRewind()
+	target, err := m.rewindTarget(ctx, id, request.messageID)
+	if err != nil {
+		return ConversationRewindResult{}, err
 	}
-	queue, err := m.InputQueueSummary(ctx, request.sessionID)
+	if target.StartSequence > opts.ExpectedMaxSequence {
+		return ConversationRewindResult{}, ErrConversationRewindFenceConflict
+	}
+	queue, err := m.InputQueueSummary(ctx, id)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
 	if queue.PendingInputs > 0 {
-		return ConversationRewindResult{}, fmt.Errorf(
-			"%w: %s",
-			ErrConversationRewindBusy,
-			request.sessionID,
-		)
+		return ConversationRewindResult{}, ErrConversationRewindPendingInputs
 	}
-	_, replayedAfterReservation, quiescedTarget, err := m.readConversationRewindPreflight(
-		ctx, request.sessionID, request.idempotencyKey, request.requestHash, request.messageID,
-	)
-	if err != nil {
-		return ConversationRewindResult{}, err
+	if opts.RestoreFiles {
+		if err := m.preflightRestore(ctx, id, request.messageID, opts.Access); err != nil {
+			return ConversationRewindResult{}, err
+		}
+		if err := sessioncheckpoint.ValidateRef(ctx, sessioncheckpoint.RecoveryRef(id, request.idempotencyKey)); err != nil {
+			return ConversationRewindResult{}, ErrRewindFilesUnavailable
+		}
 	}
-	if replayedAfterReservation ||
-		quiescedTarget.Generation != request.options.ExpectedGeneration ||
-		quiescedTarget.MaxSequence != request.options.ExpectedMaxSequence {
-		return ConversationRewindResult{}, fmt.Errorf(
-			"%w: %s",
-			ErrConversationRewindFenceConflict,
-			request.sessionID,
-		)
-	}
-	prefixDigest, err := m.conversationActivePrefixDigest(
-		ctx,
-		request.sessionID,
-		request.options.ExpectedMaxSequence,
-	)
-	if err != nil {
-		return ConversationRewindResult{}, err
-	}
-	if activeBefore {
-		if err := m.StopWithCause(
-			ctx,
-			request.sessionID,
-			CauseConversationRewind,
-			"conversation rewound",
-		); err != nil {
+	if live {
+		if err := active.reserveConversationRewindWithStop(turn); err != nil {
+			return ConversationRewindResult{}, err
+		}
+		defer active.releaseConversationRewind()
+		if err := m.checkRewindFences(ctx, info, turn, opts); err != nil {
 			return ConversationRewindResult{}, err
 		}
 	}
-	if err := m.beginConversationFinalization(request.sessionID); err != nil {
-		return ConversationRewindResult{}, err
-	}
-	defer m.endConversationFinalization(request.sessionID)
-	return m.commitStoppedConversationRewind(ctx, request, active, activeBefore, prefixDigest)
-}
-
-func (m *Manager) commitStoppedConversationRewind(
-	ctx context.Context,
-	request conversationRewindRequest,
-	active *Session,
-	activeBefore bool,
-	prefixDigest [sha256.Size]byte,
-) (ConversationRewindResult, error) {
-	_, replayedAfterStop, stoppedTarget, err := m.readConversationRewindPreflight(
-		ctx, request.sessionID, request.idempotencyKey, request.requestHash, request.messageID,
-	)
+	prefix, err := m.conversationActivePrefixDigest(ctx, id, target.StartSequence-1)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
-	if replayedAfterStop || stoppedTarget.Generation != request.options.ExpectedGeneration ||
-		(!activeBefore && stoppedTarget.MaxSequence != request.options.ExpectedMaxSequence) {
-		return ConversationRewindResult{}, fmt.Errorf(
-			"%w: %s",
-			ErrConversationRewindFenceConflict,
-			request.sessionID,
-		)
-	}
-	stoppedPrefixDigest, err := m.conversationActivePrefixDigest(
-		ctx,
-		request.sessionID,
-		request.options.ExpectedMaxSequence,
-	)
-	if err != nil {
-		return ConversationRewindResult{}, err
-	}
-	if prefixDigest != stoppedPrefixDigest {
-		return ConversationRewindResult{}, fmt.Errorf(
-			"%w: %s",
-			ErrConversationRewindFenceConflict,
-			request.sessionID,
-		)
-	}
-	if activeBefore {
-		if err := m.validateConversationRewindStopTail(
-			ctx,
-			request.sessionID,
-			request.options.ExpectedMaxSequence,
-		); err != nil {
+	if turn != "" {
+		if err := m.stopRewindTurn(ctx, id, turn); err != nil {
 			return ConversationRewindResult{}, err
 		}
 	}
-	targetEpoch, err := m.nextTranscriptEpoch(ctx, active, request.sessionID)
+	if live {
+		if err := m.StopWithCause(ctx, id, CauseConversationRewind, "conversation rewound"); err != nil {
+			return ConversationRewindResult{}, err
+		}
+	}
+	if err := m.beginConversationFinalization(id); err != nil {
+		return ConversationRewindResult{}, err
+	}
+	defer m.endConversationFinalization(id)
+	after, err := m.InputQueueSummary(ctx, id)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
-	storedResult, err := m.commitConversationRewind(
-		ctx, request.sessionID, request.messageID, request.idempotencyKey, request.requestHash, targetEpoch,
-		stoppedTarget.Generation, stoppedTarget.MaxSequence,
-	)
+	if after.PendingInputs != 0 || after.QueueGeneration != queue.QueueGeneration {
+		return ConversationRewindResult{}, ErrConversationRewindFenceConflict
+	}
+	settled, err := m.rewindTarget(ctx, id, request.messageID)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
-	return m.resumeCommittedConversationRewind(ctx, request.sessionID, storedResult)
+	digest, err := m.conversationActivePrefixDigest(ctx, id, target.StartSequence-1)
+	if err != nil {
+		return ConversationRewindResult{}, err
+	}
+	if digest != prefix || settled.StartSequence != target.StartSequence ||
+		settled.Generation != opts.ExpectedGeneration || (!live && settled.MaxSequence != opts.ExpectedMaxSequence) {
+		return ConversationRewindResult{}, ErrConversationRewindFenceConflict
+	}
+	if live {
+		if err := m.validateRewindTail(ctx, id, opts.ExpectedMaxSequence, turn, true); err != nil {
+			return ConversationRewindResult{}, err
+		}
+	}
+	epoch, err := m.nextTranscriptEpoch(ctx, active, id)
+	if err != nil {
+		return ConversationRewindResult{}, err
+	}
+	if epoch != opts.ExpectedEpoch+1 {
+		return ConversationRewindResult{}, ErrConversationRewindFenceConflict
+	}
+	cut := store.ConversationRewindRequest{MessageID: request.messageID, IdempotencyKey: request.idempotencyKey,
+		RequestHash: request.requestHash, ExpectedGeneration: settled.Generation, ExpectedMaxSequence: settled.MaxSequence,
+		TranscriptEpoch: epoch, StoppedActiveTurn: turn != "", RestoredFilesJSON: "[]"}
+	result, err := m.commitCheckpointRewind(ctx, id, cut, opts)
+	if err != nil {
+		return ConversationRewindResult{}, err
+	}
+	return m.resumeCommittedConversationRewind(ctx, id, result)
 }
 
-func (m *Manager) readConversationRewindPreflight(
-	ctx context.Context,
-	sessionID string,
-	idempotencyKey string,
-	requestHash string,
-	messageID string,
-) (_ store.ConversationRewindResult, _ bool, _ store.ConversationRewindTarget, retErr error) {
-	recorder, cleanup, err := m.openQueryRecorder(ctx, sessionID)
+func (m *Manager) rewindEligibility(ctx context.Context, info *Info) error {
+	if info.ArchivedAt != nil {
+		return ErrSessionArchived
+	}
+	if err := m.requireSessionUnarchived(ctx, info.WorkspaceID, info.ID); err != nil {
+		return err
+	}
+	move, err := m.sessionMove(ctx, info.ID)
 	if err != nil {
-		return store.ConversationRewindResult{}, false, store.ConversationRewindTarget{}, err
+		return err
 	}
-	defer func() { retErr = errors.Join(retErr, cleanup()) }()
-	reader, ok := recorder.(store.ConversationRewindReader)
-	if !ok {
-		return store.ConversationRewindResult{}, false, store.ConversationRewindTarget{},
-			errors.New("session: event recorder does not support conversation rewind")
+	if err := checkMoveOperation(&move, moveWrite); err != nil {
+		return err
 	}
-	receipt, found, err := reader.ConversationRewindReceipt(ctx, idempotencyKey, requestHash)
-	if err != nil || found {
-		return receipt, found, store.ConversationRewindTarget{}, err
+	if info.Type != SessionTypeUser || info.Lineage != nil && info.Lineage.Kind == store.LineageKindSpawn {
+		return ErrConversationRewindManaged
 	}
-	managed, err := recorder.Query(ctx, store.EventQuery{
-		Type: EventTypeGoalSnapshotChanged, Limit: 1, Archive: store.EventArchiveUnarchived,
-	})
+	managed, err := m.Events(ctx, info.ID, store.EventQuery{Type: EventTypeGoalSnapshotChanged, Limit: 1, Archive: store.EventArchiveUnarchived})
 	if err != nil {
-		return store.ConversationRewindResult{}, false, store.ConversationRewindTarget{},
-			fmt.Errorf("session: query managed conversation state for %q: %w", sessionID, err)
+		return err
 	}
 	if conversationHasManagedGoal(managed) {
-		return store.ConversationRewindResult{}, false, store.ConversationRewindTarget{},
-			fmt.Errorf("%w: %s", ErrConversationRewindManaged, sessionID)
+		return ErrConversationRewindManaged
 	}
-	target, err := reader.ConversationRewindTarget(ctx, messageID)
-	return store.ConversationRewindResult{}, false, target, err
+	return nil
+}
+
+func (m *Manager) rewindTarget(ctx context.Context, id, mid string) (target store.ConversationRewindTarget, retErr error) {
+	r, cleanup, err := m.openQueryRecorder(ctx, id)
+	if err != nil {
+		return target, err
+	}
+	defer func() { retErr = errors.Join(retErr, cleanup()) }()
+	reader, ok := r.(store.ConversationRewindReader)
+	if !ok {
+		return target, errTranscriptProjectionUnavailable
+	}
+	return reader.ConversationRewindTarget(ctx, mid)
+}
+
+func (m *Manager) rewindReceipt(ctx context.Context, id, key, hash string) (receipt store.ConversationRewindResult, found bool, retErr error) {
+	r, cleanup, err := m.openQueryRecorder(ctx, id)
+	if err != nil {
+		return receipt, false, err
+	}
+	defer func() { retErr = errors.Join(retErr, cleanup()) }()
+	reader, ok := r.(store.ConversationRewindReader)
+	if !ok {
+		return receipt, false, errTranscriptProjectionUnavailable
+	}
+	return reader.ConversationRewindReceipt(ctx, key, hash)
 }
 
 func conversationHasManagedGoal(events []store.SessionEvent) bool {
@@ -310,16 +284,7 @@ func conversationHasManagedGoal(events []store.SessionEvent) bool {
 	return false
 }
 
-func (m *Manager) commitConversationRewind(
-	ctx context.Context,
-	sessionID string,
-	messageID string,
-	idempotencyKey string,
-	requestHash string,
-	transcriptEpoch int64,
-	expectedGeneration int64,
-	expectedMaxSequence int64,
-) (_ store.ConversationRewindResult, retErr error) {
+func (m *Manager) commitConversationRewind(ctx context.Context, sessionID string, cut store.ConversationRewindRequest) (_ store.ConversationRewindResult, retErr error) {
 	recorder, cleanup, err := m.openMutationRecorder(ctx, sessionID)
 	if err != nil {
 		return store.ConversationRewindResult{}, err
@@ -331,7 +296,7 @@ func (m *Manager) commitConversationRewind(
 			"session: event recorder does not support conversation rewind",
 		)
 	}
-	target, err := rewinder.ConversationRewindTarget(ctx, messageID)
+	target, err := rewinder.ConversationRewindTarget(ctx, cut.MessageID)
 	if err != nil {
 		return store.ConversationRewindResult{}, err
 	}
@@ -351,11 +316,8 @@ func (m *Manager) commitConversationRewind(
 	if err != nil {
 		return store.ConversationRewindResult{}, fmt.Errorf("session: marshal retained conversation prefix: %w", err)
 	}
-	result, err := rewinder.RewindConversation(ctx, store.ConversationRewindRequest{
-		MessageID: messageID, IdempotencyKey: idempotencyKey, RequestHash: requestHash,
-		ExpectedGeneration: expectedGeneration, ExpectedMaxSequence: expectedMaxSequence,
-		TranscriptEpoch: transcriptEpoch, BaselineJSON: string(baseline),
-	})
+	cut.BaselineJSON = string(baseline)
+	result, err := rewinder.RewindConversation(ctx, cut)
 	if err != nil {
 		if errors.Is(err, store.ErrConversationRewindFenceConflict) {
 			return store.ConversationRewindResult{}, ErrConversationRewindFenceConflict
@@ -363,45 +325,6 @@ func (m *Manager) commitConversationRewind(
 		return store.ConversationRewindResult{}, err
 	}
 	return result, nil
-}
-
-func (m *Manager) validateConversationRewindStopTail(
-	ctx context.Context,
-	sessionID string,
-	expectedMaxSequence int64,
-) (retErr error) {
-	recorder, cleanup, err := m.openQueryRecorder(ctx, sessionID)
-	if err != nil {
-		return err
-	}
-	defer func() { retErr = errors.Join(retErr, cleanup()) }()
-	events, err := recorder.Query(ctx, store.EventQuery{
-		AfterSequence: expectedMaxSequence,
-		Archive:       store.EventArchiveUnarchived,
-	})
-	if err != nil {
-		return fmt.Errorf("session: query conversation rewind stop tail: %w", err)
-	}
-	// The rewind's own stop rides the shared ladder, whose escalation records are
-	// part of that stop's footprint rather than a transcript change.
-	events = slices.DeleteFunc(events, func(event store.SessionEvent) bool {
-		return event.Type == eventspkg.SessionStopEscalated
-	})
-	if len(events) != 1 {
-		return fmt.Errorf("%w: %s", ErrConversationRewindFenceConflict, sessionID)
-	}
-	event := events[0]
-	if event.Type != EventTypeSessionStopped {
-		return fmt.Errorf("%w: %s", ErrConversationRewindFenceConflict, sessionID)
-	}
-	var payload struct {
-		StopReason string `json:"stop_reason"`
-	}
-	if err := json.Unmarshal([]byte(event.Content), &payload); err != nil ||
-		payload.StopReason != string(store.StopCompleted) {
-		return fmt.Errorf("%w: %s", ErrConversationRewindFenceConflict, sessionID)
-	}
-	return nil
 }
 
 func (m *Manager) conversationActivePrefixDigest(

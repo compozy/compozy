@@ -3504,11 +3504,6 @@ func TestForkSession(t *testing.T) {
 			t.Fatalf("ArchiveEvents(prefix) error = %v", err)
 		}
 		third := h.rewindOpts(t, source.ID, "Third step", "idem_rewind_compacted")
-		if _, err := h.manager.RewindConversation(testutil.Context(t), source.ID, third); !errors.Is(
-			err, store.ErrConversationRewindTargetInvalid,
-		) {
-			t.Fatalf("RewindConversation(after compaction) error = %v, want ErrConversationRewindTargetInvalid", err)
-		}
 		opts := h.forkOpts(source, "idem_fork_compacted")
 		opts.MessageID = third.MessageID
 		result, err := h.manager.ForkSession(testutil.Context(t), opts)
@@ -3516,6 +3511,10 @@ func TestForkSession(t *testing.T) {
 			t.Fatalf("ForkSession(after compaction) = %+v, %v, want the anchor accepted", result, err)
 		}
 
+		third = h.rewindOpts(t, source.ID, "Third step", "idem_rewind_compacted")
+		if _, err := h.manager.RewindConversation(testutil.Context(t), source.ID, third); err != nil {
+			t.Fatalf("RewindConversation(after archived prefix) error = %v", err)
+		}
 		h2 := newDeriveHarness(t)
 		rewound := h2.newDeriveSource(t)
 		rewind := h2.rewindOpts(t, rewound.ID, "Now run the tests", "idem_rewind_then_turns")

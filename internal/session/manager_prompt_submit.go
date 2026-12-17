@@ -50,6 +50,9 @@ func (m *Manager) submitPromptRequest(ctx context.Context, req promptRequest) (<
 	if err != nil {
 		return nil, err
 	}
+	if err := m.reconcilePromptRewind(ctx, session); err != nil {
+		return nil, err
+	}
 	if req.deliveryCtx == nil {
 		req.deliveryCtx = ctx
 	}
@@ -193,6 +196,15 @@ func (m *Manager) submitPromptInReservedSlot(
 	cancelPromptExecution context.CancelFunc,
 ) (<-chan acp.AgentEvent, error) {
 	req.message = message
+	if err := m.reserveTurnCheckout(ctx, session, turnState); err != nil {
+		return nil, err
+	}
+	pumpStarted := false
+	defer func() {
+		if !pumpStarted {
+			m.finalizeTurnCheckpoint(turnState.checkpoint)
+		}
+	}()
 	if err := m.validateSpawnWake(ctx, session.ID, req.meta.Synthetic); err != nil {
 		return nil, err
 	}
@@ -203,6 +215,7 @@ func (m *Manager) submitPromptInReservedSlot(
 	if err != nil {
 		return nil, err
 	}
+	m.captureTurnCheckpoint(ctx, turnState, &req)
 	if _, err := m.persistSessionPromptActivity(ctx, session, m.now()); err != nil {
 		return nil, err
 	}
@@ -211,7 +224,6 @@ func (m *Manager) submitPromptInReservedSlot(
 		return nil, fmt.Errorf("session: open durable prompt delivery for %q: %w", req.target, err)
 	}
 	activity, running := m.startPromptActivity(ctx, session, turnState)
-	pumpStarted := false
 	defer func() {
 		if !pumpStarted {
 			m.publishLifecycleAttentionTransition(ctx, running, session.Info())

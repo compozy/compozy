@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+
+	"github.com/compozy/compozy/internal/sessioncheckpoint"
 )
 
 type CheckpointAccess struct {
@@ -36,16 +38,22 @@ type ConversationRewindOptions struct {
 // ConversationRewindResult describes the committed transcript cut and the
 // fresh runtime session that now owns the retained conversation prefix.
 type ConversationRewindResult struct {
-	Session         *Session
-	TranscriptEpoch int64
-	TargetMessageID string
-	ArchivedFrom    int64
-	ArchivedThrough int64
-	ArchivedEvents  int64
-	Generation      int64
-	MaxSequence     int64
-	DraftText       string
-	Replayed        bool
+	Session           *Session
+	TranscriptEpoch   int64
+	TargetMessageID   string
+	ArchivedFrom      int64
+	ArchivedThrough   int64
+	ArchivedEvents    int64
+	Generation        int64
+	MaxSequence       int64
+	DraftText         string
+	Replayed          bool
+	DiscardedTurns    int64
+	DiscardedMessages int64
+	StoppedActiveTurn bool
+	FilesRestored     bool
+	RestorePlanDigest string
+	RestoredFiles     []sessioncheckpoint.FileChange
 }
 
 type conversationRewindIdentity struct {
