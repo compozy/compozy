@@ -239,7 +239,7 @@ function RewindAgentTurnRow({ turn }: { turn: Extract<RewindThreadTurn, { role: 
           onToggle={() => setFilesExpanded(value => !value)}
           row={{
             id: `${turn.id}-files`,
-            kind: "changed_files",
+            kind: "changed-files",
             files: [...turn.changedFiles.files],
             additions: turn.changedFiles.additions,
             deletions: turn.changedFiles.deletions,

@@ -112,7 +112,7 @@ export function rewindSidebarSessions(
       agent: "general",
       model: "Opus 5.5",
       state: shared ? "running" : "idle",
-      column: shared ? "in_progress" : "backlog",
+      column: shared ? "in_progress" : "done",
       updatedLabel: shared ? "now" : "18m ago",
       iconKind: "laptop",
       platform: "darwin_arm64",
@@ -149,7 +149,7 @@ export function rewindSidebarSessions(
       agent: "general",
       model: "GPT-6 Astra",
       state: "idle",
-      column: "backlog",
+      column: "done",
       updatedLabel: "2h ago",
       iconKind: "laptop",
       platform: "darwin_arm64",
@@ -316,17 +316,17 @@ export const REWIND_TURNS_AFTER_CUT: readonly RewindThreadTurn[] = [
 ];
 
 export const REWIND_OPEN_PERMISSION: PermissionRequest = {
-  id: "perm-rewind-git-commit",
-  sessionId: REWIND_SESSION_ID,
+  requestId: "perm-rewind-git-commit",
   toolCallId: "tc-git-commit",
   toolName: "compozy__terminal_exec",
   toolId: "compozy__terminal_exec",
   action: "terminal_exec",
+  resource: "git commit",
   toolInput: {
     command: "git",
     args: ["commit", "-m", "feat: dark token overrides and auth middleware"],
   },
-  createdAt: "2026-12-17T19:46:30Z",
+  timestamp: "2026-12-17T19:46:30Z",
 };
 
 export const REWIND_OPEN_PERMISSION_DETAIL: TerminalExecPermission = {

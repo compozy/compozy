@@ -330,7 +330,9 @@ func testCheckpointLifecycle(t *testing.T) {
 	current, found, err := repo.CheckpointForTurn(ctx, third.TurnID)
 	if err != nil || !found || current.MessageID != third.MessageID || current.BaselineIgnoreRulesJSON != third.BaselineIgnoreRulesJSON ||
 		current.SkippedPathsJSON != third.SkippedPathsJSON || current.ChangedFilesJSON != third.ChangedFilesJSON ||
-		current.CreatedAt != third.CreatedAt || current.UpdatedAt != third.UpdatedAt || current.FilesChanged != 1 ||
+		current.CreatedAt != third.CreatedAt ||
+		current.UpdatedAt != third.UpdatedAt ||
+		current.FilesChanged != 1 ||
 		current.Insertions != 7 ||
 		current.Deletions != 3 ||
 		current.AfterRef != third.AfterRef {

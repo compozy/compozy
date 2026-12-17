@@ -235,47 +235,39 @@ function turnsForState(state: string, streaming: boolean): readonly RewindThread
   return REWIND_TURNS_IDLE;
 }
 
-export default function SessionCheckpointRewindPrototype({ state, role }: PrototypeProps) {
-  const [editingTurn, setEditingTurn] = useState<Extract<
-    RewindThreadTurn,
-    { role: "user" }
-  > | null>(null);
+function resolveActiveSessionState(
+  isStreaming: boolean,
+  isQueued: boolean,
+  isEmpty: boolean
+): "running" | "attention" | "idle" | "done" {
+  if (isStreaming) return isQueued ? "running" : "attention";
+  return isEmpty ? "idle" : "done";
+}
 
-  const readOnly = role === "viewer";
-  const confirmScene = CONFIRM_SCENES[state];
-  const isStreaming = state === "streaming-active" || confirmScene?.streaming === true;
-  const isQueued = confirmScene?.queued === true;
-  const isEmpty = state === "picker-empty";
-  const isRewoundToast = state === "rewound-toast";
+function renderPrototypeOverlay(state: string, confirmScene: ConfirmScene | undefined): ReactNode {
+  if (confirmScene) return <ConfirmOverlay key={state} scene={confirmScene} />;
+  if (state === "picker-rewind") return <PickerOverlay empty={false} key={state} />;
+  if (state === "picker-empty") return <PickerOverlay empty key={state} />;
+  return null;
+}
 
-  const activeSession = rewindSessionRow(
-    isStreaming ? (isQueued ? "running" : "attention") : isEmpty ? "idle" : "done"
-  );
-  const sidebarSessions = rewindSidebarSessions(activeSession, {
-    sharedConflict: confirmScene?.sharedConflict,
-  });
-
-  const turns = turnsForState(state, isStreaming);
-
-  let overlay: ReactNode = null;
-  if (confirmScene) {
-    overlay = <ConfirmOverlay key={state} scene={confirmScene} />;
-  } else if (state === "picker-rewind") {
-    overlay = <PickerOverlay empty={false} key={state} />;
-  } else if (state === "picker-empty") {
-    overlay = <PickerOverlay empty key={state} />;
-  }
-
-  let composer: RewindComposerConfig = {
-    placeholder: readOnly
-      ? "Read-only session"
-      : "Send a message — type / for commands, @ to mention",
-    disabled: readOnly,
-    isRunning: isStreaming,
-  };
-
+function resolvePrototypeComposer({
+  state,
+  readOnly,
+  isStreaming,
+  isQueued,
+  editingTurn,
+  onClearEditing,
+}: {
+  state: string;
+  readOnly: boolean;
+  isStreaming: boolean;
+  isQueued: boolean;
+  editingTurn: Extract<RewindThreadTurn, { role: "user" }> | null;
+  onClearEditing: () => void;
+}): RewindComposerConfig {
   if (state === "composer-slash-rewind" && !readOnly) {
-    composer = {
+    return {
       replace: (
         <RewindSlashComposer
           onDismiss={() => goToState("populated-idle")}
@@ -283,24 +275,27 @@ export default function SessionCheckpointRewindPrototype({ state, role }: Protot
         />
       ),
     };
-  } else if (editingTurn && state === "populated-idle" && !readOnly) {
-    composer = {
+  }
+  if (editingTurn && state === "populated-idle" && !readOnly) {
+    return {
       replace: (
         <RewindEditModeComposer
           editingText={editingTurn.text}
-          onCancelEdit={() => setEditingTurn(null)}
-          onSubmitEdit={() => setEditingTurn(null)}
+          onCancelEdit={onClearEditing}
+          onSubmitEdit={onClearEditing}
         />
       ),
     };
-  } else if (isQueued) {
-    composer = {
+  }
+  if (isQueued) {
+    return {
       above: <RewindQueuePreviewStrip items={REWIND_QUEUED_MESSAGES} />,
       placeholder: "Send a message — type / for commands, @ to mention",
       isRunning: true,
     };
-  } else if (state === "streaming-active") {
-    composer = {
+  }
+  if (state === "streaming-active") {
+    return {
       above: (
         <PermissionDockView
           agentName="Claude"
@@ -317,10 +312,45 @@ export default function SessionCheckpointRewindPrototype({ state, role }: Protot
       isRunning: true,
     };
   }
+  return {
+    placeholder: readOnly
+      ? "Read-only session"
+      : "Send a message — type / for commands, @ to mention",
+    disabled: readOnly,
+    isRunning: isStreaming,
+  };
+}
+
+export default function SessionCheckpointRewindPrototype({ state, role }: PrototypeProps) {
+  const [editingTurn, setEditingTurn] = useState<Extract<
+    RewindThreadTurn,
+    { role: "user" }
+  > | null>(null);
+
+  const readOnly = role === "viewer";
+  const confirmScene = CONFIRM_SCENES[state];
+  const isStreaming = state === "streaming-active" || confirmScene?.streaming === true;
+  const isQueued = confirmScene?.queued === true;
+  const isEmpty = state === "picker-empty";
+
+  const activeSession = rewindSessionRow(resolveActiveSessionState(isStreaming, isQueued, isEmpty));
+  const sidebarSessions = rewindSidebarSessions(activeSession, {
+    sharedConflict: confirmScene?.sharedConflict,
+  });
+
+  const overlay = renderPrototypeOverlay(state, confirmScene);
+  const composer = resolvePrototypeComposer({
+    state,
+    readOnly,
+    isStreaming,
+    isQueued,
+    editingTurn,
+    onClearEditing: () => setEditingTurn(null),
+  });
 
   return (
     <>
-      <RewoundReceiptEffect active={isRewoundToast} />
+      <RewoundReceiptEffect active={state === "rewound-toast"} />
       <RewindSessionWindow
         activeSession={activeSession}
         composer={composer}
@@ -338,7 +368,7 @@ export default function SessionCheckpointRewindPrototype({ state, role }: Protot
             }
             pinToBottom
             readOnly={readOnly}
-            turns={turns}
+            turns={turnsForState(state, isStreaming)}
             workingLabel={isStreaming ? "Claude" : null}
           />
         }

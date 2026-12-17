@@ -136,7 +136,7 @@ function RewindSidebar({
       <div className="px-2.5 pt-2.5 pb-1.5">
         <SearchInput
           aria-label="Search sessions"
-          onChange={event => setQuery(event.target.value)}
+          onChange={value => setQuery(value)}
           placeholder="Search sessions…"
           value={query}
         />
@@ -152,14 +152,14 @@ function RewindSidebar({
         onSortChange={() => undefined}
         shelf="active"
         showEmptyProjects={false}
-        sort="recent"
+        sort="last_activity"
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 py-2">
         {[...grouped.entries()].map(([project, rows]) => (
           <div className="flex flex-col gap-0.5" key={project}>
             <div className="flex items-center gap-1.5 px-2 py-1 text-eyebrow font-medium text-subtle">
-              <WorkspaceBadge identity={{ kind: "project", name: project }} variant="inline" />
+              <WorkspaceBadge identity={{ kind: "project", name: project }} variant="meta" />
               <span className="ms-auto tabular-nums text-faint">{rows.length}</span>
             </div>
             {rows.map(entry => (
@@ -176,10 +176,12 @@ function RewindSidebar({
       </div>
 
       <SessionListTotals
-        activeCount={sessions.length}
-        archivedCount={6}
-        className="border-t border-line-soft px-3 py-2"
-        shelf="active"
+        testIdPrefix="rewind-sidebar"
+        totals={{
+          idle: sessions.filter(s => s.state === "idle" || s.state === "done").length,
+          needsYou: sessions.filter(s => s.state === "attention").length,
+          working: sessions.filter(s => s.state === "running").length,
+        }}
       />
     </aside>
   );
