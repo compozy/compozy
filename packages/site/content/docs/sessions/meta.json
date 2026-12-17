@@ -3,6 +3,7 @@
     "icon": "Activity",
     "pages": [
         "lifecycle",
+        "checkpoints",
         "board",
         "linked-work",
         "mentions",

@@ -22,6 +22,21 @@ import (
 // Canonical suite: removal fencing, authoritative safety checks, and boot recovery.
 func TestServiceRemoveAndRecover(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should preserve the checkout and removal state when reservation fails", func(t *testing.T) {
+		t.Parallel()
+		f := newRemovalTestFixture(t)
+		WithCheckoutReservations(refuseCheckout{path: f.item.Path})(f.service)
+		if _, err := f.service.Remove(t.Context(), f.workspace.ID, f.item.ID, true); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Remove returned %v", err)
+		}
+		if f.mustItem(t).State != StateReady || f.removeCalls.Load() != 0 {
+			t.Fatal("the removal fence changed without a reservation")
+		}
+		if _, err := os.Stat(f.item.Path); err != nil {
+			t.Fatalf("the checkout changed without a reservation: %v", err)
+		}
+	})
 	// Invariant UT-089: bound-side refusals identify both the side and its source; owner: removal safety.
 	t.Run("Should name a side and its source when refusing worktree removal", func(t *testing.T) {
 		t.Parallel()
@@ -1837,4 +1852,13 @@ type sideRemovalGuard struct{ fixedSessionGuard }
 
 func (sideRemovalGuard) SideSessionWorktreeBinding(context.Context, string, string, bool) (string, string, error) {
 	return "side-id", "source-id", nil
+}
+
+type refuseCheckout struct{ path string }
+
+func (r refuseCheckout) EnterShared(_ context.Context, path string) (func(), error) {
+	if path != r.path {
+		return nil, fmt.Errorf("unexpected checkout %q", path)
+	}
+	return nil, context.Canceled
 }

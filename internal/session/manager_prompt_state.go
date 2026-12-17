@@ -11,6 +11,7 @@ import (
 )
 
 type promptTurnDispatchState struct {
+	checkpoint       *turnCheckpoint
 	reportMessageIDs []string
 	reportBlock      string
 	session          *Session

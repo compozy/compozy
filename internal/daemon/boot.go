@@ -59,41 +59,42 @@ const (
 )
 
 type bootState struct {
-	approvalProjection  mcpProjectionGrantReader
-	mcpDigestKeys       vault.KeyProvider
-	runtimeMCPInventory *runtimeMCPInventory
-	sessionMCPReadModel *sessionMCPReadModel
-	agentInstances      *core.AgentInstanceAPI
-	subagents           session.SubagentService
-	cfg                 compozyconfig.Config
-	logger              *slog.Logger
-	closeLogger         func() error
-	lock                *Lock
-	harnessResolver     *HarnessContextResolver
-	harnessRecorder     *harnessLifecycleRecorder
-	runtimeWorkers      daemonRuntimeWorkers
-	accountToken        string
-	signInDeferred      []func(context.Context) error
-	remoteOperator      *remoteOperatorHandler
-	proactiveChecksMu   sync.RWMutex
-	skillsRegistry      *skills.Registry
-	mcpResolver         *skills.MCPResolver
-	situationContext    *situation.Service
-	standingContext     *standingContextAugmenter
-	promptAssembler     session.PromptAssembler
-	startupOverlay      session.StartupPromptOverlay
-	promptAugmenter     session.PromptInputAugmenter
-	commandService      session.CommandService
-	notifier            *hooksNotifier
-	registry            Registry
-	profiles            *profile.Manager
-	deadEntities        *deadentity.Service
-	loopTargetHealth    *loopTargetHealthSlot
-	processRegistry     *toolruntime.Registry
-	terminals           *terminalpkg.Service
-	terminalPermissions *terminalPermissionBridge
-	workspaceResolver   *workspacepkg.Resolver
-	worktrees           *worktree.Service
+	checkoutReservations session.CheckoutReservationRegistry
+	approvalProjection   mcpProjectionGrantReader
+	mcpDigestKeys        vault.KeyProvider
+	runtimeMCPInventory  *runtimeMCPInventory
+	sessionMCPReadModel  *sessionMCPReadModel
+	agentInstances       *core.AgentInstanceAPI
+	subagents            session.SubagentService
+	cfg                  compozyconfig.Config
+	logger               *slog.Logger
+	closeLogger          func() error
+	lock                 *Lock
+	harnessResolver      *HarnessContextResolver
+	harnessRecorder      *harnessLifecycleRecorder
+	runtimeWorkers       daemonRuntimeWorkers
+	accountToken         string
+	signInDeferred       []func(context.Context) error
+	remoteOperator       *remoteOperatorHandler
+	proactiveChecksMu    sync.RWMutex
+	skillsRegistry       *skills.Registry
+	mcpResolver          *skills.MCPResolver
+	situationContext     *situation.Service
+	standingContext      *standingContextAugmenter
+	promptAssembler      session.PromptAssembler
+	startupOverlay       session.StartupPromptOverlay
+	promptAugmenter      session.PromptInputAugmenter
+	commandService       session.CommandService
+	notifier             *hooksNotifier
+	registry             Registry
+	profiles             *profile.Manager
+	deadEntities         *deadentity.Service
+	loopTargetHealth     *loopTargetHealthSlot
+	processRegistry      *toolruntime.Registry
+	terminals            *terminalpkg.Service
+	terminalPermissions  *terminalPermissionBridge
+	workspaceResolver    *workspacepkg.Resolver
+	worktrees            *worktree.Service
 	windowManagerBootState
 	sessions              SessionManager
 	sessionWakeBridge     *sessionWakeBridge
@@ -204,10 +205,11 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	bootStarted := time.Now()
 
 	state := &bootState{
-		mcpDigestKeys:       vault.NewMCPDigestKeyProvider(d.homePaths.HomeDir),
-		mcpAuthGeneration:   mcpauth.NewMutationGeneration(),
-		mcpAuthRenewal:      newMCPAuthRenewalQueue(),
-		toolProjectionEpoch: mcppkg.NewProjectionEpoch(),
+		checkoutReservations: session.NewCheckoutReservationRegistry(),
+		mcpDigestKeys:        vault.NewMCPDigestKeyProvider(d.homePaths.HomeDir),
+		mcpAuthGeneration:    mcpauth.NewMutationGeneration(),
+		mcpAuthRenewal:       newMCPAuthRenewalQueue(),
+		toolProjectionEpoch:  mcppkg.NewProjectionEpoch(),
 	}
 	state.mcpAuthGeneration.SetGrantRejectionNotifier(state.publishMCPAuthGrantRejected)
 	cleanup := &bootCleanup{}

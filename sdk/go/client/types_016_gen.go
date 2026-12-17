@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+// MovePreparedReceipt is a daemon API value.
+type MovePreparedReceipt struct {
+	MoveID           string `json:"move_id"`
+	ComputerID       string `json:"computer_id"`
+	SessionID        string `json:"session_id"`
+	Attempt          int64  `json:"attempt"`
+	ManifestDigest   string `json:"manifest_digest"`
+	SourceSigningKID string `json:"source_signing_kid"`
+	ProfileID        string `json:"profile_id"`
+	PolicyDigest     string `json:"policy_digest"`
+}
+
+// MovePrerequisites is a daemon API value.
+type MovePrerequisites struct {
+	KnownCommits []string
+	Fetch        string
+	FetchError   string
+}
+
+// MoveReleaseRetained is a daemon API value.
+type MoveReleaseRetained struct {
+	WorktreeID    string `json:"worktree_id"`
+	PreviewDigest string `json:"preview_digest"`
+}
+
 // MoveRuntime is a daemon API value.
 type MoveRuntime struct {
 	Provider        string `json:"provider"`
@@ -419,30 +444,4 @@ type OverviewFreshnessPayload struct {
 	HasLiveWork      bool      `json:"has_live_work"`
 	Status           string    `json:"status"`
 	Stale            bool      `json:"stale"`
-}
-
-// OverviewLongestSessionPayload is a daemon API value.
-type OverviewLongestSessionPayload struct {
-	SessionID       string `json:"session_id"`
-	AgentName       string `json:"agent_name"`
-	DurationSeconds int64  `json:"duration_seconds"`
-	Date            string `json:"date"`
-}
-
-// OverviewOutcomeDayPayload is a daemon API value.
-type OverviewOutcomeDayPayload struct {
-	Date      string `json:"date"`
-	Completed int    `json:"completed"`
-	Failed    int    `json:"failed"`
-	Canceled  int    `json:"canceled"`
-}
-
-// OverviewOutcomesPayload is a daemon API value.
-type OverviewOutcomesPayload struct {
-	WindowDays int                         `json:"window_days"`
-	Days       []OverviewOutcomeDayPayload `json:"days"`
-	Completed  int                         `json:"completed"`
-	Failed     int                         `json:"failed"`
-	Canceled   int                         `json:"canceled"`
-	SuccessPct float64                     `json:"success_pct"`
 }

@@ -64,6 +64,16 @@ func NativeToolError(id toolspkg.ToolID, err error) error {
 		mapped.Retryable = payload.Retryable
 		mapped.ClientMessageID = payload.ClientMessageID
 		mapped.ProviderError = payload.ProviderError
+		if rewindCode(cause) != "" && len(payload.Details) != 0 {
+			mapped.RemoteDetails = make(map[string]json.RawMessage, len(payload.Details))
+			for key, value := range payload.Details {
+				encoded, encodeErr := json.Marshal(value)
+				if encodeErr != nil {
+					return encodeErr
+				}
+				mapped.RemoteDetails[key] = encoded
+			}
+		}
 	}
 	if mapped.ToolID == "" {
 		mapped.ToolID = id

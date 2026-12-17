@@ -1,0 +1,330 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/sessioncheckpoint"
+	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/store"
+)
+
+const (
+	checkpointFileReady        = "ready"
+	checkpointFilesUnavailable = "files_unavailable"
+	checkpointCaptureDegraded  = "session.checkpoint.capture_degraded"
+)
+
+type CheckpointDependencies struct {
+	Config        config.SessionCheckpointsConfig
+	Reservations  CheckoutReservationRegistry
+	History       store.CheckoutHistory
+	Recovery      store.CheckoutRecoveryRepository
+	LiveProcesses func(context.Context) (sessionprocess.Snapshot, error)
+}
+
+type checkpointServices struct {
+	settings      atomic.Pointer[config.SessionCheckpointsConfig]
+	shadow        *sessioncheckpoint.Store
+	reservations  CheckoutReservationRegistry
+	history       store.CheckoutHistory
+	recovery      store.CheckoutRecoveryRepository
+	liveProcesses func(context.Context) (sessionprocess.Snapshot, error)
+}
+
+func WithSessionCheckpoints(d CheckpointDependencies) Option {
+	return func(m *Manager) {
+		if d.Reservations == nil {
+			d.Reservations = NewCheckoutReservationRegistry()
+		}
+		m.checkpoints = &checkpointServices{shadow: sessioncheckpoint.NewStore(m.homePaths.CheckpointsDir),
+			reservations: d.Reservations, history: d.History, recovery: d.Recovery, liveProcesses: d.LiveProcesses}
+		m.checkpoints.settings.Store(&d.Config)
+	}
+}
+
+func (m *Manager) SetSessionCheckpoints(cfg config.SessionCheckpointsConfig) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if m.checkpoints == nil {
+		return errors.New("session: checkpoint storage is unavailable")
+	}
+	m.checkpoints.settings.Store(&cfg)
+	return nil
+}
+
+func checkpointOptions(cfg *config.SessionCheckpointsConfig) sessioncheckpoint.CaptureOptions {
+	return sessioncheckpoint.CaptureOptions{
+		Timeout:               cfg.CaptureTimeout,
+		MaxUntrackedFileBytes: cfg.MaxUntrackedFileBytes,
+	}
+}
+
+type turnCheckpoint struct {
+	once    sync.Once
+	release func()
+	session *Session
+	turnID  string
+	row     store.SessionCheckpoint
+	options sessioncheckpoint.CaptureOptions
+}
+
+func (m *Manager) reserveTurnCheckout(ctx context.Context, s *Session, turn *promptTurnDispatchState) error {
+	if m.checkpoints == nil {
+		return nil
+	}
+	meta := s.Meta()
+	cwd := meta.CWDValue()
+	if cwd == "" {
+		return nil
+	}
+	release, err := m.enterCheckout(ctx, cwd)
+	if err != nil {
+		return err
+	}
+	if err := m.recordCheckoutTurn(ctx, s.ID, cwd); err != nil {
+		release()
+		return err
+	}
+	turn.checkpoint = &turnCheckpoint{
+		release: release,
+		session: s,
+		turnID:  turn.turnID,
+		options: checkpointOptions(m.checkpoints.settings.Load()),
+	}
+	return nil
+}
+
+func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDispatchState, req *promptRequest) {
+	c := turn.checkpoint
+	if c == nil || turn.managed != nil || req.turnSource == TurnSourceSynthetic ||
+		req.delivery != PromptDeliveryNormal {
+		return
+	}
+	s := c.session
+	repo, ok := s.recorderHandle().(store.CheckpointRepository)
+	if !ok {
+		return
+	}
+	start := time.Now()
+	capture, cancel := context.WithTimeout(ctx, c.options.Timeout)
+	defer cancel()
+	row, found, err := repo.CheckpointForTurn(capture, c.turnID)
+	if err != nil || !found {
+		m.logger.WarnContext(
+			ctx,
+			checkpointCaptureDegraded,
+			"session_id",
+			s.ID,
+			"turn_id",
+			c.turnID,
+			"phase",
+			"baseline",
+			"reason",
+			"projection_unavailable",
+		)
+		return
+	}
+	if row.BaselineTreeOID != "" || row.FileState == "pruned" {
+		return
+	}
+	m.captureBaseline(capture, c, &row)
+	persist, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer stop()
+	if err := repo.SaveCheckpoint(persist, row); err != nil {
+		m.logger.WarnContext(
+			ctx,
+			checkpointCaptureDegraded,
+			"session_id",
+			s.ID,
+			"message_id",
+			row.MessageID,
+			"phase",
+			"baseline",
+			"reason",
+			"storage_failed",
+		)
+		return
+	}
+	c.row = row
+	m.logCapture(ctx, s.ID, row, "baseline", start, row.UnavailableReason)
+	s.mu.Lock()
+	s.currentCheckpoint = c
+	s.mu.Unlock()
+}
+
+func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, row *store.SessionCheckpoint) {
+	s := c.session
+	meta := s.Meta()
+	row.FileState, row.UnavailableReason = "unavailable", ""
+	row.SkippedPathsJSON, row.BaselineIgnoreRulesJSON, row.ChangedFilesJSON = "[]", "[]", "[]"
+	row.CreatedAt = m.now().UTC()
+	switch {
+	case !m.checkpoints.settings.Load().Enabled:
+		row.UnavailableReason = "disabled"
+	case meta.WorkspaceID == "":
+		row.UnavailableReason = "user_scope"
+	case s.Info().Type != SessionTypeUser:
+		row.UnavailableReason = "managed_session"
+	default:
+		result, captureErr := m.checkpoints.shadow.CaptureBaseline(
+			capture,
+			meta.CWDValue(),
+			sessioncheckpoint.BaselineRef(s.ID, row.MessageID),
+			c.options,
+		)
+		switch {
+		case captureErr != nil:
+			row.FileState, row.UnavailableReason = "failed", checkpointFailure(capture, captureErr)
+		case result.UnavailableReason != "":
+			row.UnavailableReason = result.UnavailableReason
+		default:
+			row.FileState = checkpointFileReady
+			row.CheckoutRoot, row.HeadSHA = result.CheckoutRoot, result.HeadSHA
+			row.BaselineTreeOID, row.BaselineRef = result.TreeOID, result.RefName
+			row.SkippedPathsJSON = checkpointStrings(result.SkippedPaths)
+			row.BaselineIgnoreRulesJSON = checkpointStrings(result.BaselineIgnoreRules)
+		}
+	}
+	row.UpdatedAt = m.now().UTC()
+}
+
+func checkpointFailure(ctx context.Context, err error) string {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "capture_timeout"
+	}
+	return "capture_failed"
+}
+
+func checkpointStrings(values []string) string {
+	if len(values) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(values)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func (m *Manager) logCapture(
+	ctx context.Context,
+	id string,
+	row store.SessionCheckpoint,
+	phase string,
+	start time.Time,
+	reason string,
+) {
+	if reason != "" {
+		m.logger.InfoContext(
+			ctx,
+			checkpointCaptureDegraded,
+			"session_id",
+			id,
+			"message_id",
+			row.MessageID,
+			"phase",
+			phase,
+			"reason",
+			reason,
+			"duration_ms",
+			time.Since(start).Milliseconds(),
+		)
+		return
+	}
+	var skipped []string
+	if err := json.Unmarshal([]byte(row.SkippedPathsJSON), &skipped); err != nil {
+		return
+	}
+	m.logger.InfoContext(
+		ctx,
+		"session.checkpoint.captured",
+		"session_id",
+		id,
+		"message_id",
+		row.MessageID,
+		"phase",
+		phase,
+		"duration_ms",
+		time.Since(start).Milliseconds(),
+		"files_changed",
+		row.FilesChanged,
+		"skipped_count",
+		len(skipped),
+	)
+}
+
+func (m *Manager) finalizeTurnCheckpoint(c *turnCheckpoint) {
+	if c == nil {
+		return
+	}
+	c.once.Do(func() {
+		defer c.release()
+		s := c.session
+		s.mu.Lock()
+		if s.currentCheckpoint == c {
+			s.currentCheckpoint = nil
+		}
+		s.mu.Unlock()
+		if c.row.FileState != checkpointFileReady {
+			return
+		}
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.fallbackLifecycleContext()), c.options.Timeout)
+		defer cancel()
+		err := m.captureAfter(ctx, c)
+		reason := ""
+		if err != nil {
+			reason = checkpointFailure(ctx, err)
+		}
+		m.logCapture(ctx, s.ID, c.row, "after", start, reason)
+	})
+}
+
+func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
+	row := &c.row
+	repo, ok := c.session.recorderHandle().(store.CheckpointRepository)
+	if !ok {
+		return errTranscriptProjectionUnavailable
+	}
+	shadow := m.checkpoints.shadow
+	result, err := shadow.CaptureAfter(
+		ctx,
+		row.CheckoutRoot,
+		sessioncheckpoint.AfterRef(c.session.ID, row.MessageID),
+		c.options,
+	)
+	if err != nil {
+		return err
+	}
+	if result.TreeOID == "" || result.CheckoutRoot != row.CheckoutRoot {
+		return ErrRewindCheckoutMismatch
+	}
+	row.AfterTreeOID, row.AfterRef = result.TreeOID, result.RefName
+	row.UpdatedAt = m.now().UTC()
+	if err := repo.SaveCheckpoint(ctx, *row); err != nil {
+		return err
+	}
+	stats, err := shadow.DiffTrees(ctx, row.CheckoutRoot, row.BaselineTreeOID, row.AfterTreeOID)
+	if err != nil {
+		return err
+	}
+	files, err := json.Marshal(stats.Files)
+	if err != nil {
+		return err
+	}
+	row.FilesChanged = int64(stats.FilesChanged)
+	row.Insertions = int64(stats.Insertions)
+	row.Deletions = int64(stats.Deletions)
+	if len(stats.Files) > 0 {
+		row.ChangedFilesJSON = string(files)
+	}
+	row.UpdatedAt = m.now().UTC()
+	return repo.SaveCheckpoint(ctx, *row)
+}

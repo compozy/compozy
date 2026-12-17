@@ -1,0 +1,58 @@
+-- name: SaveCheckoutRecovery :execrows
+INSERT INTO checkout_rewind_recovery (
+    idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root,
+    baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json,
+    applied_paths_json, pending_path, phase, last_error, created_at, updated_at
+) VALUES (
+    sqlc.arg(idempotency_key), sqlc.arg(session_id), sqlc.arg(workspace_id), sqlc.arg(profile),
+    sqlc.arg(request_hash), sqlc.arg(checkout_root), sqlc.arg(baseline_tree_oid), sqlc.arg(pre_restore_tree_oid),
+    sqlc.arg(safety_ref), sqlc.arg(planned_paths_json), sqlc.arg(applied_paths_json), sqlc.arg(pending_path),
+    sqlc.arg(phase), sqlc.arg(last_error), sqlc.arg(created_at), sqlc.arg(updated_at)
+)
+ON CONFLICT(idempotency_key) DO UPDATE SET
+    pre_restore_tree_oid = excluded.pre_restore_tree_oid,
+    planned_paths_json = excluded.planned_paths_json,
+    applied_paths_json = excluded.applied_paths_json,
+    pending_path = excluded.pending_path,
+    phase = excluded.phase,
+    last_error = excluded.last_error,
+    updated_at = excluded.updated_at
+WHERE checkout_rewind_recovery.session_id = excluded.session_id
+  AND checkout_rewind_recovery.workspace_id = excluded.workspace_id
+  AND checkout_rewind_recovery.profile = excluded.profile
+  AND checkout_rewind_recovery.request_hash = excluded.request_hash
+  AND checkout_rewind_recovery.checkout_root = excluded.checkout_root
+  AND checkout_rewind_recovery.baseline_tree_oid = excluded.baseline_tree_oid
+  AND checkout_rewind_recovery.safety_ref = excluded.safety_ref
+  AND (checkout_rewind_recovery.phase = 'rolled_back' AND excluded.phase = 'prepared'
+       OR (checkout_rewind_recovery.pre_restore_tree_oid = excluded.pre_restore_tree_oid
+           AND checkout_rewind_recovery.planned_paths_json = excluded.planned_paths_json
+           AND (checkout_rewind_recovery.phase NOT IN ('committed', 'rolled_back')
+                OR checkout_rewind_recovery.phase = excluded.phase)));
+
+-- name: GetCheckoutRecovery :one
+SELECT * FROM checkout_rewind_recovery WHERE idempotency_key = sqlc.arg(idempotency_key);
+
+-- name: ListPendingCheckoutRecoveries :many
+SELECT * FROM checkout_rewind_recovery WHERE phase NOT IN ('committed', 'rolled_back')
+ORDER BY checkout_root, idempotency_key;
+
+-- name: RecordCheckoutActivity :exec
+INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven)
+VALUES (sqlc.arg(session_id), sqlc.arg(checkout_root), sqlc.arg(last_turn_at),
+        sqlc.arg(last_write_at), sqlc.arg(read_only_proven))
+ON CONFLICT(session_id, checkout_root) DO UPDATE SET
+    last_turn_at = MAX(session_checkout_activity.last_turn_at, excluded.last_turn_at),
+    last_write_at = MAX(session_checkout_activity.last_write_at, excluded.last_write_at),
+    read_only_proven = CASE WHEN excluded.last_turn_at > session_checkout_activity.last_turn_at
+                            THEN excluded.read_only_proven
+                            WHEN excluded.last_turn_at = session_checkout_activity.last_turn_at
+                            THEN MIN(session_checkout_activity.read_only_proven, excluded.read_only_proven)
+                            ELSE session_checkout_activity.read_only_proven END;
+
+-- name: ListCheckoutActivity :many
+SELECT session_id, checkout_root, last_turn_at,
+       CAST(read_only_proven = 1 AND last_write_at < sqlc.arg(since_time) AS INTEGER) AS interval_read_only
+FROM session_checkout_activity
+WHERE last_turn_at >= sqlc.arg(since_time)
+ORDER BY session_id, checkout_root;

@@ -4,6 +4,33 @@ package client
 
 import "time"
 
+// ConfigLayerDiagnosticPayload is a daemon API value.
+type ConfigLayerDiagnosticPayload struct {
+	Code    string `json:"code"`
+	Layer   string `json:"layer"`
+	Profile string `json:"profile"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// ConfigRuntimeStatusPayload is a daemon API value.
+type ConfigRuntimeStatusPayload struct {
+	Status          string                         `json:"status"`
+	Validated       bool                           `json:"validated"`
+	ValidationError string                         `json:"validation_error,omitempty"`
+	HomeDir         string                         `json:"home_dir,omitempty"`
+	ConfigFile      string                         `json:"config_file,omitempty"`
+	RestartRequired bool                           `json:"restart_required"`
+	ApplyState      string                         `json:"apply_state"`
+	Diagnostics     []ConfigLayerDiagnosticPayload `json:"diagnostics,omitempty"`
+}
+
+// ConfirmComputerMoveRequest is a daemon API value.
+type ConfirmComputerMoveRequest struct {
+	WritersRevision  int64    `json:"writers_revision"`
+	ConfirmedWriters []string `json:"confirmed_writers"`
+}
+
 // Confirmation is a daemon API value.
 type Confirmation struct {
 	Title   string `json:"title"`
@@ -417,33 +444,4 @@ type DiagnosticItem struct {
 	DocURL           string         `json:"doc_url,omitempty"`
 	DataFreshness    string         `json:"data_freshness"`
 	Evidence         map[string]any `json:"evidence,omitempty"`
-}
-
-// DirectStatus is a daemon API value.
-type DirectStatus struct {
-	Enabled   bool     `json:"enabled"`
-	Addresses []string `json:"addresses,omitempty"`
-}
-
-// DiscoveredWorktreePayload is a daemon API value.
-type DiscoveredWorktreePayload struct {
-	Name        string `json:"name"`
-	Branch      string `json:"branch"`
-	Path        string `json:"path"`
-	Detached    bool   `json:"detached"`
-	Stale       bool   `json:"stale"`
-	Selectable  bool   `json:"selectable"`
-	Unavailable bool   `json:"unavailable"`
-	Reason      string `json:"reason,omitempty"`
-}
-
-// DismissComputerMoveRequest is a daemon API value.
-type DismissComputerMoveRequest struct {
-	Computer  string `json:"computer,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// DismissComputerMoveResponse is a daemon API value.
-type DismissComputerMoveResponse struct {
-	Status string `json:"status"`
 }

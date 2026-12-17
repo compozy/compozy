@@ -1,0 +1,196 @@
+package sessioncheckpoint
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/compozy/compozy/internal/fileutil"
+)
+
+var ErrSkippedPathConflict = errors.New("an excluded or unsafe path conflicts with the checkpoint")
+
+// Keep the source scope and each file separate. Git applies directory precedence and negation on replay.
+func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]string, error) {
+	rules := []string{c.scope}
+	if err := c.excludes(ctx, &rules); err != nil {
+		return nil, err
+	}
+	// A directory can contain only ignored files, including its own .gitignore.
+	ignored, err := c.source.run(
+		ctx,
+		"ls-files",
+		"--others",
+		"--ignored",
+		"--directory",
+		"--exclude-standard",
+		"-z",
+		"--",
+		".",
+	)
+	if err != nil {
+		return nil, err
+	}
+	for name := range strings.SplitSeq(string(ignored), "\x00") {
+		if name == "" {
+			continue
+		}
+		for dir := path.Dir(strings.TrimSuffix(name, "/")); !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	locations := make(map[string]bool)
+	for dir := range dirs {
+		locations[path.Join(c.scope, dir)] = true
+	}
+	for dir := c.scope; dir != "."; dir = path.Dir(dir) {
+		locations[path.Dir(dir)] = true
+	}
+	for _, dir := range slices.Sorted(maps.Keys(locations)) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := path.Join(dir, ".gitignore")
+		local, err := localPath(name)
+		if err != nil {
+			return nil, err
+		}
+		if err := appendRule(&rules, name, filepath.Join(c.top, local)); err != nil {
+			return nil, err
+		}
+	}
+	return rules, nil
+}
+
+func (c checkout) excludes(ctx context.Context, rules *[]string) error {
+	exclude, err := c.source.value(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	if err != nil {
+		return err
+	}
+	global, err := c.source.value(ctx, "config", "--path", "--get", "core.excludesFile")
+	if err != nil && !exited(err, 1) {
+		return err
+	}
+	if global == "" {
+		config, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+			config = xdg
+		} else if home, err := os.UserHomeDir(); err == nil {
+			config = filepath.Join(home, ".config")
+		}
+		global = filepath.Join(config, "git", "ignore")
+	} else if !filepath.IsAbs(global) {
+		global = filepath.Join(c.top, global)
+	}
+	for _, file := range []string{global, exclude} {
+		if file == os.DevNull {
+			continue
+		}
+		if err := appendRule(rules, "", file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func appendRule(rules *[]string, name, file string) error {
+	data, _, err := fileutil.ReadRegularFile(file)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, fileutil.ErrSymlink) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	*rules = append(*rules, name, base64.StdEncoding.EncodeToString(data))
+	return nil
+}
+
+func (g gitRepo) ignored(ctx context.Context, names []string) (map[string]bool, error) {
+	found := make(map[string]bool)
+	if len(names) == 0 {
+		return found, nil
+	}
+	input := strings.NewReader("./" + strings.Join(names, "\x00./") + "\x00")
+	data, err := g.input(ctx, input, "check-ignore", "--no-index", "--verbose", "-z", "--stdin")
+	if err != nil && !exited(err, 1) {
+		return nil, err
+	}
+	for record := string(data); record != ""; {
+		_, fields, _ := strings.Cut(record, "\x00")
+		_, fields, _ = strings.Cut(fields, "\x00")
+		pattern, fields, _ := strings.Cut(fields, "\x00")
+		name, tail, ok := strings.Cut(fields, "\x00")
+		if !ok || name == "" {
+			return nil, errors.New("invalid checkpoint ignore match")
+		}
+		if !strings.HasPrefix(pattern, "!") {
+			found[strings.TrimPrefix(name, "./")] = true
+		}
+		record = tail
+	}
+	return found, nil
+}
+
+func (g gitRepo) baselineIgnored(ctx context.Context, rules, names []string) (_ map[string]bool, err error) {
+	if len(rules) == 0 || len(names) == 0 {
+		return nil, nil
+	}
+	if len(rules)%2 != 1 {
+		return nil, ErrSkippedPathConflict
+	}
+	scope := rules[0]
+	if scope != "." {
+		if _, err := localPath(scope); err != nil {
+			return nil, err
+		}
+	}
+	scratch, err := os.MkdirTemp(g.dir, "rules-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
+	g.workTree = filepath.Join(scratch, "source")
+	g.index = filepath.Join(scratch, "index")
+	g.dir = filepath.Join(g.workTree, filepath.FromSlash(scope))
+	if err := os.MkdirAll(g.dir, 0o700); err != nil {
+		return nil, err
+	}
+	var excludes []byte
+	for i := 1; i < len(rules); i += 2 {
+		data, err := base64.StdEncoding.DecodeString(rules[i+1])
+		if err != nil {
+			return nil, err
+		}
+		name := rules[i]
+		if name == "" {
+			excludes = append(excludes, data...)
+			excludes = append(excludes, '\n')
+			continue
+		}
+		local, err := localPath(name)
+		if err != nil || path.Base(name) != ".gitignore" {
+			return nil, ErrSkippedPathConflict
+		}
+		file := filepath.Join(g.workTree, local)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(file, data, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	g.excludes = filepath.Join(scratch, "excludes")
+	if err := os.WriteFile(g.excludes, excludes, 0o600); err != nil {
+		return nil, err
+	}
+	return g.ignored(ctx, names)
+}

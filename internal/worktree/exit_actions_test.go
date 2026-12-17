@@ -18,6 +18,29 @@ import (
 func TestExitActions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should refuse delivery and exit actions before a checkout reservation", func(t *testing.T) {
+		t.Parallel()
+		f := newExitActionFixture(t, false)
+		f.service.root = t.TempDir()
+		caller := &managedFailureSessionBoundary{}
+		WithManagedDeliverySessions(caller)(f.service)
+		WithCheckoutReservations(refuseCheckout{path: f.item.Path})(f.service)
+		_, err := f.service.SubmitManagedDelivery(t.Context(), f.item.WorkspaceID, f.item.ID, "caller",
+			ExitActionRequest{Action: ExitActionDeliver, DeliveryID: "reserved", ExpectedHead: "expected"})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("SubmitManagedDelivery returned %v", err)
+		}
+		_, err = f.service.RunExitAction(t.Context(), f.item.WorkspaceID, f.item.ID,
+			ExitActionRequest{Action: ExitActionCommit})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("RunExitAction returned %v", err)
+		}
+		running, err := f.store.ListRunningExitOperations(t.Context())
+		if err != nil || len(running) != 0 || caller.stops.Load() != 0 || len(f.runner.commands()) != 0 {
+			t.Fatalf("delivery started without a reservation, operations = %+v, error = %v", running, err)
+		}
+	})
+
 	// Invariant: failed inventory preserves running receipts until readable journals can recover them.
 	// Owner: worktree recovery; canonical exit sequencing suite with real filesystem failure.
 	t.Run(

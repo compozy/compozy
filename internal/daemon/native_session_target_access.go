@@ -262,14 +262,20 @@ func (b *nativeWorkspaceInputBinder) authorizeSessionMonitorInput(
 func (b *nativeWorkspaceInputBinder) resolveNativeSessionTargetForTool(
 	ctx context.Context, id toolspkg.ToolID, sessionID string,
 ) (nativeSessionTarget, error) {
-	if id != toolspkg.ToolIDSessionSideOpen {
+	switch id {
+	case toolspkg.ToolIDSessionSideOpen,
+		toolspkg.ToolIDSessionCheckpoints,
+		toolspkg.ToolIDSessionRewindPreview,
+		toolspkg.ToolIDSessionRewind:
+		// Resolve the owner without repairing an inactive session before authorization.
+	default:
 		return b.resolveNativeSessionTarget(ctx, sessionID)
 	}
 	reader, ok := b.sessions.(interface {
 		SessionOwner(context.Context, string) (store.SessionOwner, error)
 	})
 	if !ok {
-		return nativeSessionTarget{}, errors.New("daemon: side source owner reader is unavailable")
+		return nativeSessionTarget{}, errors.New("daemon: session owner reader is unavailable")
 	}
 	owner, err := reader.SessionOwner(ctx, sessionID)
 	target := nativeSessionTarget{sessionID: sessionID}

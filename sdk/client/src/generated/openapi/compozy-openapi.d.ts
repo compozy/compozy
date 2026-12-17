@@ -5921,6 +5921,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/checkpoints/recover": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Acknowledge an incomplete restore after inspection and release its recovery refs */
+    post: operations["recoverCheckoutRewind"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}": {
     parameters: {
       query?: never;
@@ -6953,6 +6970,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List active user checkpoints from newest to oldest */
+    get: operations["listSessionCheckpoints"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications": {
     parameters: {
       query?: never;
@@ -7854,8 +7888,25 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Rewind a conversation before one durable user message */
+    /** Rewind a conversation and optionally restore files with files:write */
     post: operations["rewindSessionConversation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview discarded messages and the file restore plan with files:read */
+    post: operations["previewSessionRewind"];
     delete?: never;
     options?: never;
     head?: never;
@@ -10758,6 +10809,15 @@ export interface components {
       source: components["schemas"]["MoveIdentity"];
       source_signing_kid: string;
       target: components["schemas"]["MoveComputer"];
+    };
+    CheckoutRewindRecoverRequest: {
+      acknowledge: boolean;
+      checkout_root: string;
+    };
+    CheckoutRewindRecoverResponse: {
+      checkout_root: string;
+      recovered: boolean;
+      unpinned_refs: number;
     };
     Chip: {
       count?: number | null;
@@ -18503,6 +18563,52 @@ export interface components {
       totals: components["schemas"]["ChangeTotalsPayload"];
       truncated: boolean;
     };
+    SessionCheckpoint: {
+      /** Format: int64 */
+      attachment_count: number;
+      checkout_root?: string;
+      /** Format: int64 */
+      checkpoint_index: number;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: int64 */
+      deletions: number;
+      file_state: string;
+      /** Format: int64 */
+      files_changed: number;
+      head_sha?: string;
+      /** Format: int64 */
+      insertions: number;
+      message_id: string;
+      prompt_preview: string;
+      /** Format: int64 */
+      sequence: number;
+      turn_id: string;
+      unavailable_reason: string;
+    };
+    SessionCheckpointConflict: {
+      session_id: string;
+      state: string;
+      title: string;
+    };
+    SessionCheckpointsResponse: {
+      checkpoints: components["schemas"]["SessionCheckpoint"][];
+      conflicting_sessions: components["schemas"]["SessionCheckpointConflict"][];
+      file_restore_eligible: boolean;
+      file_restore_ineligible_reason: string;
+      file_restore_supported: boolean;
+      /** Format: int64 */
+      generation: number;
+      has_hidden_conflicts: boolean;
+      /** Format: int64 */
+      max_sequence: number;
+      next_cursor: string;
+      rewind_eligible: boolean;
+      rewind_ineligible_reason: string;
+      session_id: string;
+      /** Format: int64 */
+      transcript_epoch: number;
+    };
     SessionChildrenPayload: {
       done: number;
       in_review: number;
@@ -18753,12 +18859,20 @@ export interface components {
       archived_from_sequence: number;
       /** Format: int64 */
       archived_through_sequence: number;
+      /** Format: int64 */
+      discarded_messages: number;
+      /** Format: int64 */
+      discarded_turns: number;
       draft_text: string;
+      files_restored: boolean;
       /** Format: int64 */
       generation: number;
       /** Format: int64 */
       max_sequence: number;
       replayed: boolean;
+      restore_plan_digest?: string;
+      restored_files?: components["schemas"]["SessionRewindRestoredFile"][];
+      stopped_active_turn: boolean;
       target_message_id: string;
       /** Format: int64 */
       transcript_epoch: number;
@@ -18770,8 +18884,12 @@ export interface components {
       expected_generation: number | null;
       /** Format: int64 */
       expected_max_sequence: number | null;
+      expected_restore_plan_digest?: string;
+      expected_turn_id?: string;
       idempotency_key: string;
       message_id: string;
+      restore_files?: boolean;
+      stop_if_running?: boolean;
     };
     SessionConversationRewindResponse: {
       rewind: components["schemas"]["SessionConversationRewindPayload"];
@@ -19655,6 +19773,55 @@ export interface components {
     SessionResponse: {
       computer_id?: string;
       session: components["schemas"]["SessionPayload"];
+    };
+    SessionRewindFileChange: {
+      action: string;
+      deletions: number;
+      insertions: number;
+      path: string;
+    };
+    SessionRewindPreviewRequest: {
+      files_cursor?: string;
+      files_limit?: number;
+      message_id: string;
+    };
+    SessionRewindPreviewResponse: {
+      active_turn_id: string;
+      active_turn_running: boolean;
+      checkpoint_head_sha?: string;
+      conflicting_sessions: components["schemas"]["SessionCheckpointConflict"][];
+      current_head_sha?: string;
+      /** Format: int64 */
+      discarded_messages: number;
+      /** Format: int64 */
+      discarded_turns: number;
+      file_restore_eligible: boolean;
+      file_restore_ineligible_reason: string;
+      files_next_cursor: string;
+      files_to_restore?: components["schemas"]["SessionRewindFileChange"][];
+      files_truncated: boolean;
+      /** Format: int64 */
+      generation: number;
+      has_hidden_conflicts: boolean;
+      has_open_decision: boolean;
+      head_moved: boolean;
+      /** Format: int64 */
+      max_sequence: number;
+      /** Format: int64 */
+      pending_inputs: number;
+      restore_plan_digest?: string;
+      /** Format: int64 */
+      target_attachment_count: number;
+      target_message_id: string;
+      target_prompt_preview: string;
+      /** Format: int64 */
+      total_files_to_restore: number;
+      /** Format: int64 */
+      transcript_epoch: number;
+    };
+    SessionRewindRestoredFile: {
+      action: string;
+      path: string;
     };
     SessionRuntimeMCP: {
       runtime_mcp: string;
@@ -56943,6 +57110,82 @@ export interface operations {
       };
     };
   };
+  recoverCheckoutRewind: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CheckoutRewindRecoverRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CheckoutRewindRecoverResponse"];
+        };
+      };
+      /** @description Invalid checkout or acknowledgment */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Only an operator with files:write can acknowledge recovery */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Workspace or recovery record not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The checkout cannot release its recovery refs */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   readExtensionAsset: {
     parameters: {
       query?: {
@@ -62962,6 +63205,85 @@ export interface operations {
       };
     };
   };
+  listSessionCheckpoints: {
+    parameters: {
+      query?: {
+        /** @description Search the full prompt before pagination */
+        q?: string;
+        /** @description Checkpoints per page (default 50, maximum 200) */
+        limit?: number;
+        /** @description Cursor from the previous page for the same query */
+        cursor?: string;
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionCheckpointsResponse"];
+        };
+      };
+      /** @description Invalid checkpoint query */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The device lacks a required scope */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The checkpoint cursor expired */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   listSessionClarifications: {
     parameters: {
       query?: {
@@ -67435,6 +67757,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description The device lacks a required scope */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Session not found */
       404: {
         headers: {
@@ -67464,6 +67795,84 @@ export interface operations {
       };
       /** @description New-work admission is unavailable while the daemon is draining */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  previewSessionRewind: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionRewindPreviewRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionRewindPreviewResponse"];
+        };
+      };
+      /** @description Invalid rewind target or file page */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The device lacks a required scope */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or message not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description The session is ineligible or the plan changed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
         headers: {
           [name: string]: unknown;
         };

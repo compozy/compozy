@@ -52,9 +52,6 @@ func (l *readOnlyPoolLease) TranscriptUserAnchor(
 	return reader.TranscriptUserAnchor(ctx, messageID)
 }
 
-// transcriptUserAnchor is the anchor lookup below rewind's eligibility rules: a complete
-// user entry whose start event is active. Unlike conversationRewindTarget it does not
-// reject anchors with an archived prefix (compaction or an earlier rewind).
 func transcriptUserAnchor(
 	ctx context.Context,
 	db projectionDB,

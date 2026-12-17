@@ -44,6 +44,15 @@ type ConversationRewindReceipt struct {
 	TranscriptEpoch      int64  `json:"transcript_epoch"`
 	DraftText            string `json:"draft_text"`
 	CreatedAt            string `json:"created_at"`
+	DiscardedTurns       int64  `json:"discarded_turns"`
+	DiscardedMessages    int64  `json:"discarded_messages"`
+	StoppedActiveTurn    int64  `json:"stopped_active_turn"`
+	Finalized            int64  `json:"finalized"`
+	FinalGeneration      int64  `json:"final_generation"`
+	FinalMaxSequence     int64  `json:"final_max_sequence"`
+	FilesRestored        int64  `json:"files_restored"`
+	RestorePlanDigest    string `json:"restore_plan_digest"`
+	RestoredFilesJson    string `json:"restored_files_json"`
 }
 
 type ConversationRewindState struct {
@@ -80,6 +89,29 @@ type HookRun struct {
 	Error         sql.NullString `json:"error"`
 	Required      int64          `json:"required"`
 	RecordedAt    string         `json:"recorded_at"`
+}
+
+type SessionCheckpoint struct {
+	MessageID               string `json:"message_id"`
+	TurnID                  string `json:"turn_id"`
+	Sequence                int64  `json:"sequence"`
+	CheckoutRoot            string `json:"checkout_root"`
+	HeadSha                 string `json:"head_sha"`
+	BaselineTreeOid         string `json:"baseline_tree_oid"`
+	BaselineRef             string `json:"baseline_ref"`
+	AfterTreeOid            string `json:"after_tree_oid"`
+	AfterRef                string `json:"after_ref"`
+	FileState               string `json:"file_state"`
+	UnavailableReason       string `json:"unavailable_reason"`
+	SkippedPathsJson        string `json:"skipped_paths_json"`
+	BaselineIgnoreRulesJson string `json:"baseline_ignore_rules_json"`
+	FilesChanged            int64  `json:"files_changed"`
+	Insertions              int64  `json:"insertions"`
+	Deletions               int64  `json:"deletions"`
+	ChangedFilesJson        string `json:"changed_files_json"`
+	Rewound                 int64  `json:"rewound"`
+	CreatedAt               string `json:"created_at"`
+	UpdatedAt               string `json:"updated_at"`
 }
 
 type SessionDbIdentity struct {

@@ -808,6 +808,25 @@ type AutomationWatchEvent struct {
 	RetryJson   string         `json:"retry_json"`
 }
 
+type CheckoutRewindRecovery struct {
+	IdempotencyKey    string `json:"idempotency_key"`
+	SessionID         string `json:"session_id"`
+	WorkspaceID       string `json:"workspace_id"`
+	Profile           string `json:"profile"`
+	RequestHash       string `json:"request_hash"`
+	CheckoutRoot      string `json:"checkout_root"`
+	BaselineTreeOid   string `json:"baseline_tree_oid"`
+	PreRestoreTreeOid string `json:"pre_restore_tree_oid"`
+	SafetyRef         string `json:"safety_ref"`
+	PlannedPathsJson  string `json:"planned_paths_json"`
+	AppliedPathsJson  string `json:"applied_paths_json"`
+	PendingPath       string `json:"pending_path"`
+	Phase             string `json:"phase"`
+	LastError         string `json:"last_error"`
+	CreatedAt         string `json:"created_at"`
+	UpdatedAt         string `json:"updated_at"`
+}
+
 type CmdPalettePin struct {
 	WorkspaceID   string `json:"workspace_id"`
 	ProfileLensID string `json:"profile_lens_id"`
@@ -2262,6 +2281,14 @@ type Session struct {
 	AnnotationIntent         sql.NullString `json:"annotation_intent"`
 	StopActor                sql.NullString `json:"stop_actor"`
 	StopSeq                  int64          `json:"stop_seq"`
+}
+
+type SessionCheckoutActivity struct {
+	SessionID      string `json:"session_id"`
+	CheckoutRoot   string `json:"checkout_root"`
+	LastTurnAt     string `json:"last_turn_at"`
+	LastWriteAt    string `json:"last_write_at"`
+	ReadOnlyProven int64  `json:"read_only_proven"`
 }
 
 type SessionCreationProfile struct {

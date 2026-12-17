@@ -629,6 +629,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				}{
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/stop", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/archive", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints", method: http.MethodGet},
+					{
+						path:   "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview",
+						method: http.MethodPost,
+					},
+					{path: "/api/workspaces/{workspace_id}/checkpoints/recover", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/unarchive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}", method: http.MethodPatch},

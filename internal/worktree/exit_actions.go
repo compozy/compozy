@@ -86,7 +86,21 @@ func (s *Service) RunExitAction(
 	if !request.Action.executable() {
 		return "", ErrExitActionInvalid
 	}
-	plan, err := s.exitPlanForPaths(ctx, workspaceID, id, request.IncludePaths, true)
+	item, err := s.Resolve(ctx, workspaceID, id)
+	if err != nil {
+		return "", err
+	}
+	release, err := s.enterCheckout(ctx, item.Path)
+	if err != nil {
+		return "", err
+	}
+	accepted := false
+	defer func() {
+		if !accepted {
+			release()
+		}
+	}()
+	plan, err := s.exitPlanForPaths(ctx, workspaceID, item.ID, request.IncludePaths, true)
 	if err != nil {
 		return "", err
 	}
@@ -98,13 +112,6 @@ func (s *Service) RunExitAction(
 		return "", ErrExitActionInvalid
 	}
 	if err := validateRequestedExitAction(plan, request.Action); err != nil {
-		return "", err
-	}
-	item, err := s.store.Get(ctx, workspaceID, plan.WorktreeID)
-	if err != nil || item == nil {
-		if err == nil {
-			err = ErrNotFound
-		}
 		return "", err
 	}
 	opID, err := s.newID("op")
@@ -133,7 +140,8 @@ func (s *Service) RunExitAction(
 		State:       exitOperationRunning,
 		CommitScope: &plan.CommitScope,
 	})
-	go s.executeExitOperation(executionCtx, control, operation, *item, plan, request)
+	accepted = true
+	go s.executeExitOperation(executionCtx, control, operation, *item, plan, request, release)
 	return opID, nil
 }
 
@@ -179,8 +187,10 @@ func (s *Service) executeExitOperation(
 	item Worktree,
 	plan *ExitPlan,
 	request ExitActionRequest,
+	releaseCheckout func(),
 ) {
 	defer func() {
+		releaseCheckout()
 		control.cancel()
 		s.exitMu.Lock()
 		delete(s.exits, operation.ID)

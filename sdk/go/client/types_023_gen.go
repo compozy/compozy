@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+// SessionCatalogResponse is a daemon API value.
+type SessionCatalogResponse struct {
+	LabelBuckets         []SessionLabelBucket      `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                    `json:"label_catalog_revision,omitempty"`
+	Sessions             []SessionPayload          `json:"sessions"`
+	Page                 SessionCatalogPagePayload `json:"page"`
+	Ancestors            []SessionPayload          `json:"ancestors,omitempty"`
+}
+
+// SessionChangeBasesResponse is a daemon API value.
+type SessionChangeBasesResponse struct {
+	Default    *ChangeBaseRefPayload  `json:"default"`
+	Resolvable bool                   `json:"resolvable"`
+	Refs       []ChangeBaseRefPayload `json:"refs"`
+	Truncated  bool                   `json:"truncated"`
+}
+
+// SessionChangeContentsResponse is a daemon API value.
+type SessionChangeContentsResponse struct {
+	Revision    string             `json:"revision"`
+	Path        string             `json:"path"`
+	OldPath     string             `json:"old_path,omitempty"`
+	Fingerprint string             `json:"fingerprint"`
+	Old         *ChangeSidePayload `json:"old,omitempty"`
+	New         *ChangeSidePayload `json:"new,omitempty"`
+}
+
 // SessionChangePatchesResponse is a daemon API value.
 type SessionChangePatchesResponse struct {
 	Revision string               `json:"revision"`
@@ -24,6 +51,48 @@ type SessionChangesResponse struct {
 	Files       []FileChangePayload        `json:"files"`
 	Truncated   bool                       `json:"truncated"`
 	Revision    string                     `json:"revision"`
+}
+
+// SessionCheckpoint is a daemon API value.
+type SessionCheckpoint struct {
+	MessageID         string    `json:"message_id"`
+	TurnID            string    `json:"turn_id"`
+	CheckpointIndex   int64     `json:"checkpoint_index"`
+	Sequence          int64     `json:"sequence"`
+	CreatedAt         time.Time `json:"created_at"`
+	PromptPreview     string    `json:"prompt_preview"`
+	AttachmentCount   int64     `json:"attachment_count"`
+	FileState         string    `json:"file_state"`
+	UnavailableReason string    `json:"unavailable_reason"`
+	FilesChanged      int64     `json:"files_changed"`
+	Insertions        int64     `json:"insertions"`
+	Deletions         int64     `json:"deletions"`
+	CheckoutRoot      string    `json:"checkout_root,omitempty"`
+	HeadSHA           string    `json:"head_sha,omitempty"`
+}
+
+// SessionCheckpointConflict is a daemon API value.
+type SessionCheckpointConflict struct {
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
+}
+
+// SessionCheckpointsResponse is a daemon API value.
+type SessionCheckpointsResponse struct {
+	SessionID                   string                      `json:"session_id"`
+	TranscriptEpoch             int64                       `json:"transcript_epoch"`
+	Generation                  int64                       `json:"generation"`
+	MaxSequence                 int64                       `json:"max_sequence"`
+	RewindEligible              bool                        `json:"rewind_eligible"`
+	RewindIneligibleReason      string                      `json:"rewind_ineligible_reason"`
+	FileRestoreSupported        bool                        `json:"file_restore_supported"`
+	FileRestoreEligible         bool                        `json:"file_restore_eligible"`
+	FileRestoreIneligibleReason string                      `json:"file_restore_ineligible_reason"`
+	HasHiddenConflicts          bool                        `json:"has_hidden_conflicts"`
+	ConflictingSessions         []SessionCheckpointConflict `json:"conflicting_sessions"`
+	Checkpoints                 []SessionCheckpoint         `json:"checkpoints"`
+	NextCursor                  string                      `json:"next_cursor"`
 }
 
 // SessionChildrenPayload is a daemon API value.
@@ -302,24 +371,34 @@ type SessionContextState string
 
 // SessionConversationRewindPayload is a daemon API value.
 type SessionConversationRewindPayload struct {
-	TranscriptEpoch int64  `json:"transcript_epoch"`
-	TargetMessageID string `json:"target_message_id"`
-	ArchivedFrom    int64  `json:"archived_from_sequence"`
-	ArchivedThrough int64  `json:"archived_through_sequence"`
-	ArchivedEvents  int64  `json:"archived_event_count"`
-	Generation      int64  `json:"generation"`
-	MaxSequence     int64  `json:"max_sequence"`
-	DraftText       string `json:"draft_text"`
-	Replayed        bool   `json:"replayed"`
+	TranscriptEpoch   int64                       `json:"transcript_epoch"`
+	TargetMessageID   string                      `json:"target_message_id"`
+	ArchivedFrom      int64                       `json:"archived_from_sequence"`
+	ArchivedThrough   int64                       `json:"archived_through_sequence"`
+	ArchivedEvents    int64                       `json:"archived_event_count"`
+	Generation        int64                       `json:"generation"`
+	MaxSequence       int64                       `json:"max_sequence"`
+	DraftText         string                      `json:"draft_text"`
+	Replayed          bool                        `json:"replayed"`
+	DiscardedTurns    int64                       `json:"discarded_turns"`
+	DiscardedMessages int64                       `json:"discarded_messages"`
+	StoppedActiveTurn bool                        `json:"stopped_active_turn"`
+	FilesRestored     bool                        `json:"files_restored"`
+	RestorePlanDigest string                      `json:"restore_plan_digest,omitempty"`
+	RestoredFiles     []SessionRewindRestoredFile `json:"restored_files,omitempty"`
 }
 
 // SessionConversationRewindRequest is a daemon API value.
 type SessionConversationRewindRequest struct {
-	MessageID           string `json:"message_id"`
-	IdempotencyKey      string `json:"idempotency_key"`
-	ExpectedEpoch       *int64 `json:"expected_epoch"`
-	ExpectedGeneration  *int64 `json:"expected_generation"`
-	ExpectedMaxSequence *int64 `json:"expected_max_sequence"`
+	MessageID                 string `json:"message_id"`
+	IdempotencyKey            string `json:"idempotency_key"`
+	ExpectedEpoch             *int64 `json:"expected_epoch"`
+	ExpectedGeneration        *int64 `json:"expected_generation"`
+	ExpectedMaxSequence       *int64 `json:"expected_max_sequence"`
+	RestoreFiles              bool   `json:"restore_files,omitempty"`
+	StopIfRunning             bool   `json:"stop_if_running,omitempty"`
+	ExpectedRestorePlanDigest string `json:"expected_restore_plan_digest,omitempty"`
+	ExpectedTurnID            string `json:"expected_turn_id,omitempty"`
 }
 
 // SessionConversationRewindResponse is a daemon API value.
@@ -368,80 +447,4 @@ type SessionDerivePreviewResponse struct {
 	NativeForkRefusalReason string                   `json:"native_fork_refusal_reason,omitempty"`
 	Cut                     *SessionDeriveCutPayload `json:"cut,omitzero"`
 	Transcript              SessionTranscriptFences  `json:"transcript"`
-}
-
-// SessionDeriveResponse is a daemon API value.
-type SessionDeriveResponse struct {
-	Session *SessionPayload       `json:"session,omitzero"`
-	Derived SessionDerivedPayload `json:"derived"`
-}
-
-// SessionDerivedPayload is a daemon API value.
-type SessionDerivedPayload struct {
-	Branch                 string `json:"branch,omitempty"`
-	CodeSource             string `json:"code_source,omitempty"`
-	ForkedFromMoved        bool   `json:"forked_from_moved,omitzero"`
-	UncommittedUnavailable *bool  `json:"uncommitted_unavailable,omitzero"`
-	Kind                   string `json:"kind"`
-	SourceSessionID        string `json:"source_session_id"`
-	OriginAgentName        string `json:"origin_agent_name"`
-	OriginMessageID        string `json:"origin_message_id,omitempty"`
-	ThroughTurnID          string `json:"through_turn_id"`
-	Seed                   string `json:"seed"`
-	NativeState            string `json:"native_state,omitempty"`
-	ACPSessionID           string `json:"acp_session_id,omitempty"`
-	NativeForkError        string `json:"native_fork_error,omitempty"`
-	ReplayMessageCount     *int   `json:"replay_message_count,omitzero"`
-	ReplayBytes            *int   `json:"replay_bytes,omitzero"`
-	Truncated              bool   `json:"truncated"`
-	OmittedCount           int    `json:"omitted_count"`
-	SourceTurnInProgress   bool   `json:"source_turn_in_progress"`
-	FirstPrompt            string `json:"first_prompt"`
-	Replayed               bool   `json:"replayed"`
-	ChildDeleted           bool   `json:"child_deleted,omitzero"`
-	ChildSessionID         string `json:"child_session_id"`
-}
-
-// SessionEnvBindingPayload is a daemon API value.
-type SessionEnvBindingPayload struct {
-	Ref      string `json:"ref"`
-	Required bool   `json:"required"`
-}
-
-// SessionEventPayload is a daemon API value.
-type SessionEventPayload struct {
-	Origin               *PromptOriginMeta        `json:"origin,omitzero"`
-	SyntheticKind        string                   `json:"synthetic_kind,omitempty"`
-	ID                   string                   `json:"id"`
-	SessionID            string                   `json:"session_id"`
-	Sequence             int64                    `json:"sequence"`
-	TurnID               string                   `json:"turn_id"`
-	Type                 string                   `json:"type"`
-	AgentName            string                   `json:"agent_name"`
-	WorkspaceID          string                   `json:"workspace_id,omitempty"`
-	WorkspacePath        string                   `json:"workspace_path,omitempty"`
-	WorktreeID           string                   `json:"worktree_id,omitempty"`
-	TaskID               string                   `json:"task_id,omitempty"`
-	RunID                string                   `json:"run_id,omitempty"`
-	Generation           int64                    `json:"generation,omitzero"`
-	WorkflowID           string                   `json:"workflow_id,omitempty"`
-	ClaimTokenHash       string                   `json:"claim_token_hash,omitempty"`
-	LeaseUntil           *time.Time               `json:"lease_until,omitempty"`
-	CoordinatorSessionID string                   `json:"coordinator_session_id,omitempty"`
-	SchedulerReason      string                   `json:"scheduler_reason,omitempty"`
-	HookEvent            string                   `json:"hook_event,omitempty"`
-	HookName             string                   `json:"hook_name,omitempty"`
-	ActorKind            string                   `json:"actor_kind,omitempty"`
-	ActorID              string                   `json:"actor_id,omitempty"`
-	ReleaseReason        string                   `json:"release_reason,omitempty"`
-	ParentSessionID      string                   `json:"parent_session_id,omitempty"`
-	RootSessionID        string                   `json:"root_session_id,omitempty"`
-	SpawnDepth           int                      `json:"spawn_depth"`
-	Content              json.RawMessage          `json:"content"`
-	Goal                 *GoalPromptMeta          `json:"goal,omitzero"`
-	StopReason           StopReason               `json:"stop_reason,omitempty"`
-	StopDetail           string                   `json:"stop_detail,omitempty"`
-	Failure              *SessionFailurePayload   `json:"failure,omitzero"`
-	ProviderError        *ProviderErrorDiagnostic `json:"provider_error,omitzero"`
-	Timestamp            time.Time                `json:"timestamp"`
 }

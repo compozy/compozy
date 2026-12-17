@@ -71,8 +71,7 @@ func (s *SessionDB) writeArchiveEvents(
 	return result, err
 }
 
-// archiveTranscriptRange is the shared atomic cut for compaction and rewind.
-// It never cuts a live/partially covered entry or changes the surviving active identity.
+// Ordinary archives must preserve complete projection entries.
 func archiveTranscriptRange(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -87,6 +86,12 @@ func archiveTranscriptRange(
 	if crossing != 0 {
 		return 0, errors.New("store: archive range cuts an incomplete transcript entry")
 	}
+	return persistTranscriptArchive(ctx, queries, request)
+}
+
+func persistTranscriptArchive(
+	ctx context.Context, queries *sqlcgen.Queries, request store.EventArchiveRequest,
+) (int64, error) {
 	count, err := queries.ArchiveEventRange(
 		ctx,
 		sqlcgen.ArchiveEventRangeParams{FromSequence: request.FromSequence, ToSequence: request.ToSequence},

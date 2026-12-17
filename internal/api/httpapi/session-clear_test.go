@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
+	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -968,4 +969,18 @@ func TestSessionSideHandlers(t *testing.T) {
 			t.Fatalf("postcommit side prompt=%d %s", response.Code, response.Body)
 		}
 	})
+}
+
+func TestSessionCheckpointTransport(t *testing.T) {
+	apitestutil.RunCheckpointTransportTests(
+		t,
+		func(t *testing.T, manager *stubSessionManager, remote bool) http.Handler {
+			t.Helper()
+			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
+			if remote {
+				return newRemoteOperatorRouter(handlers, false)
+			}
+			return newTestRouter(t, handlers)
+		},
+	)
 }

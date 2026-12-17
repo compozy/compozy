@@ -154,6 +154,7 @@ type sessionResumeRun struct {
 
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
+	checkpoints                   *checkpointServices
 	childWakePending              sync.Map
 	checkInToolsDisabled          bool
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string

@@ -49,6 +49,7 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 		newSessionResumeCommand(deps),
 		newSessionRecapCommand(deps),
 		newSessionRepairCommand(deps),
+		newSessionCheckpointsCommand(deps),
 		newSessionRewindCommand(deps),
 		newSessionApproveCommand(deps),
 		newSessionClarifyCommand(deps),
