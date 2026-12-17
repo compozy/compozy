@@ -5,14 +5,14 @@
  */
 import { ArrowUpRight, Check, CircleAlert, TriangleAlert } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
-import { Avatar, AvatarFallback, AvatarImage } from "../../../avatar";
+import { Avatar, AvatarFallback } from "../../../avatar";
 import { Chart } from "../../chart/chart";
 import { formatNumber, isFiniteNumber, withRealMinus } from "../../chart/chart-format";
 import { Pill } from "../../pill";
+import { BlockAvatarImage } from "../block-image";
 import {
   BADGE_PILL_TONE,
   BLOCK_IMAGE_REQUEST,
-  blockImageSrc,
   blockTone,
   initials,
   isHttpsUrl,
@@ -97,7 +97,7 @@ function PersonCell({ text, image }: { text: string; image?: string }) {
     <span className="inline-flex min-w-0 items-center gap-2">
       <Avatar className="size-5 shrink-0 data-[size=sm]:size-5" size="sm">
         {isHttpsUrl(image) ? (
-          <AvatarImage alt="" {...BLOCK_IMAGE_REQUEST} src={blockImageSrc(image)} />
+          <BlockAvatarImage alt="" {...BLOCK_IMAGE_REQUEST} src={image} />
         ) : null}
         <AvatarFallback className="text-count">{initials(text)}</AvatarFallback>
       </Avatar>

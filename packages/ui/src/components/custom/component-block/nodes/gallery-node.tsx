@@ -11,11 +11,11 @@ import { Pill } from "../../pill";
 import {
   BADGE_PILL_TONE,
   BLOCK_IMAGE_REQUEST,
-  blockImageSrc,
   blockTone,
   isHttpsUrl,
   moreLabel,
 } from "../block-utils";
+import { BlockImage } from "../block-image";
 import type { GalleryItem, GalleryNode } from "../types";
 
 const TILE_CLASS =
@@ -47,13 +47,13 @@ function GalleryTile({ item }: { item: GalleryItem }) {
     <>
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-2">
         {isHttpsUrl(item.image) ? (
-          <img
+          <BlockImage
             alt={item.title}
             className="size-full object-cover"
             decoding="async"
             loading="lazy"
             {...BLOCK_IMAGE_REQUEST}
-            src={blockImageSrc(item.image)}
+            src={item.image}
           />
         ) : null}
         {item.badge ? (

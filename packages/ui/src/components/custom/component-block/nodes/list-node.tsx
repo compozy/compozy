@@ -12,11 +12,11 @@ import { Avatar, AvatarFallback } from "../../../avatar";
 import { signedDelta } from "../../chart/chart-format";
 import { PillDot } from "../../pill";
 import { BlockIcon } from "../block-icon";
+import { BlockImage } from "../block-image";
 import {
   BADGE_PILL_TONE,
   BLOCK_IMAGE_REQUEST,
   TONE_TEXT_CLASS,
-  blockImageSrc,
   blockTone,
   formatBlockValue,
   initials,
@@ -76,13 +76,13 @@ function LeadSlot({ lead, check }: { lead?: ListLead; check: boolean }) {
       );
     case "image":
       return isHttpsUrl(text) ? (
-        <img
+        <BlockImage
           alt=""
           className="size-10 shrink-0 rounded-sm bg-surface-2 object-cover shadow-hairline"
           decoding="async"
           loading="lazy"
           {...BLOCK_IMAGE_REQUEST}
-          src={blockImageSrc(text)}
+          src={text}
         />
       ) : (
         <span aria-hidden="true" className="size-10 shrink-0 rounded-sm bg-surface-2" />
