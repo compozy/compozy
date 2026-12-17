@@ -145,7 +145,9 @@ func TestBootCreatesSharedRegistryWhenRememberedProfileDisablesSkills(t *testing
 			t.Fatalf("bootPromptProviders() error = %v", err)
 		}
 		if state.skillsRegistry == nil {
-			t.Fatal("bootPromptProviders() left the skills registry nil: the remembered profile disabled everyone's skills")
+			t.Fatal(
+				"bootPromptProviders() left the skills registry nil: the remembered profile disabled everyone's skills",
+			)
 		}
 		if _, ok := state.skillsRegistry.Get("shared-skill"); !ok {
 			t.Fatal("the shared registry does not carry the shared skill")
@@ -236,7 +238,9 @@ func TestProfileDisablingSkillsKeepsTheBundledRuntimeSkillOutOfTheAgentPrompt(t 
 			t.Fatalf("ForAgentDef(pv1) error = %v", err)
 		}
 		if skill := mustFindDaemonSkill(t, pv1AgentSkills, bundledCompozySkillName); skill.Enabled {
-			t.Fatal("pv1 kept the bundled runtime skill enabled in the agent prompt, want its profile layer to disable it")
+			t.Fatal(
+				"pv1 kept the bundled runtime skill enabled in the agent prompt, want its profile layer to disable it",
+			)
 		}
 		if catalog := skillspkg.BuildCatalog(pv1AgentSkills); strings.Contains(catalog, bundledCompozySkillName) {
 			t.Fatalf("pv1 agent catalog = %q, want no bundled runtime skill for a skills-off profile", catalog)

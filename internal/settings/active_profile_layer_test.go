@@ -49,39 +49,42 @@ agent = "profile-agent"
 		}
 	})
 
-	t.Run("Should not serve a cached resolved view while the remembered profile layer is unresolved", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"Should not serve a cached resolved view while the remembered profile layer is unresolved",
+		func(t *testing.T) {
+			t.Parallel()
 
-		homePaths := testHomePaths(t)
-		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
-		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+			writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
 [defaults]
 agent = "profile-agent"
 `)
-		resolver := &activeProfileStub{name: "pv1"}
-		service := testService(t, homePaths, Dependencies{ActiveProfileResolver: resolver}).(*service)
+			resolver := &activeProfileStub{name: "pv1"}
+			service := testService(t, homePaths, Dependencies{ActiveProfileResolver: resolver}).(*service)
 
-		active, err := service.ActiveConfig(t.Context())
-		if err != nil {
-			t.Fatalf("ActiveConfig() error = %v", err)
-		}
-		if got, want := active.Defaults.Agent, "profile-agent"; got != want {
-			t.Fatalf("ActiveConfig().Defaults.Agent = %q, want the profile layer %q", got, want)
-		}
+			active, err := service.ActiveConfig(t.Context())
+			if err != nil {
+				t.Fatalf("ActiveConfig() error = %v", err)
+			}
+			if got, want := active.Defaults.Agent, "profile-agent"; got != want {
+				t.Fatalf("ActiveConfig().Defaults.Agent = %q, want the profile layer %q", got, want)
+			}
 
-		// The profile's layer becomes unresolved: the cached view would keep serving the
-		// profile's overrides as if they were still final.
-		resolver.setLayer(profilepkg.ActiveLayer{
-			ProfileName:     "pv1",
-			Unresolved:      true,
-			OperationID:     "op_failed_rename",
-			OperationKind:   "rename",
-			OperationStatus: "failed",
-			OperationError:  "rename failed",
-		})
+			// The profile's layer becomes unresolved: the cached view would keep serving the
+			// profile's overrides as if they were still final.
+			resolver.setLayer(profilepkg.ActiveLayer{
+				ProfileName:     "pv1",
+				Unresolved:      true,
+				OperationID:     "op_failed_rename",
+				OperationKind:   "rename",
+				OperationStatus: "failed",
+				OperationError:  "rename failed",
+			})
 
-		if _, err := service.ActiveConfig(t.Context()); !errors.Is(err, profilepkg.ErrLayerUnresolved) {
-			t.Fatalf("ActiveConfig() error = %v, want ErrLayerUnresolved instead of the cached view", err)
-		}
-	})
+			if _, err := service.ActiveConfig(t.Context()); !errors.Is(err, profilepkg.ErrLayerUnresolved) {
+				t.Fatalf("ActiveConfig() error = %v, want ErrLayerUnresolved instead of the cached view", err)
+			}
+		},
+	)
 }

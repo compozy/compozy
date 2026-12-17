@@ -43,7 +43,12 @@ func ApplyProfileLayer(ctx context.Context, home HomePaths, profileName string, 
 	if err := ValidateResourceProfileName(profileName); err != nil {
 		return fmt.Errorf("validate profile name: %w", err)
 	}
-	return applyProfileLayerOverlay(ctx, profileConfigFile(home, profileName), profileMCPJSONFile(home, profileName), cfg)
+	return applyProfileLayerOverlay(
+		ctx,
+		profileConfigFile(home, profileName),
+		profileMCPJSONFile(home, profileName),
+		cfg,
+	)
 }
 
 // ProfileLayerResult reports what one profile layer read produced.

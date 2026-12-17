@@ -129,7 +129,13 @@ func (d *Daemon) bootRegistryState(
 			)
 		}
 	}
-	if err := applyBootRuntimeProfileWithLogger(ctx, d.homePaths, profileResolver, &state.cfg, state.logger); err != nil {
+	if err := applyBootRuntimeProfileWithLogger(
+		ctx,
+		d.homePaths,
+		profileResolver,
+		&state.cfg,
+		state.logger,
+	); err != nil {
 		return err
 	}
 	workspaceResolver, err := d.newBootWorkspaceResolver(state, registry)
