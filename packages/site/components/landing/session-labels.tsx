@@ -39,6 +39,7 @@ function LabelCapture({ view }: { view: (typeof VIEWS)[number]["id"] }) {
         <div
           role="region"
           aria-label="Kanban by priority"
+          tabIndex={0}
           className="overflow-x-auto rounded-[inherit] focus-visible:shadow-focus-inset"
         >
           <Image
@@ -143,7 +144,12 @@ export function SessionLabels() {
           </TabsList>
         </div>
         <div className="relative mx-auto flex w-full min-w-0 max-w-[680px] items-center sm:aspect-[1.48]">
-          <TabsContent key={selected.id} value={selected.id} className="min-w-0">
+          <TabsContent
+            key={selected.id}
+            value={selected.id}
+            tabIndex={selected.id === "kanban" ? -1 : 0}
+            className="min-w-0"
+          >
             <Entrance y={10} blur={0}>
               <LabelCapture view={selected.id} />
             </Entrance>

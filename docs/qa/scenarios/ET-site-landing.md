@@ -32,7 +32,8 @@ QA result 2026-11-10 (comparison table filled, dev server at 1440 and 390, dark)
 
 1. Open `/` at 1440 × 900 and 390 × 844. Find **Session labels** between **Supervise** and **Orchestrate**.
 2. Check that **Kanban** starts with two sessions in **Urgent** and two in **High**.
-3. On mobile, scroll the board to **High**. The page must keep its horizontal position.
+3. At mobile width, press Tab from the **Kanban** tab. Check that the board has visible focus.
+   Press the right arrow key to reach **High**. The page must keep its horizontal position.
 4. Select **List**. Check the priority and area labels on all four sessions.
 5. On desktop, check that the picker shows **Urgent** and **Web** beside the list.
 6. Press the right arrow key. **Filter** must show only the sign-in and payment sessions.

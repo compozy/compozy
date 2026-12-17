@@ -258,9 +258,12 @@ describe("Session labels", () => {
         .map(image => image.getAttribute("src"));
 
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Kanban");
+    expect(screen.getByRole("tabpanel").tabIndex).toBe(-1);
+    expect(screen.getByRole("region", { name: "Kanban by priority" }).tabIndex).toBe(0);
     expect(captures()).toEqual([ASSET.labelsBoard]);
 
     fireEvent.click(screen.getByRole("tab", { name: "List" }));
+    expect(screen.getByRole("tabpanel").tabIndex).toBe(0);
     expect(captures()).toEqual([ASSET.labelsList, ASSET.labelsPicker]);
 
     fireEvent.click(screen.getByRole("tab", { name: "Filter" }));
