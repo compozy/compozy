@@ -823,6 +823,7 @@ type CheckoutRewindRecovery struct {
 	PendingPath       string `json:"pending_path"`
 	Phase             string `json:"phase"`
 	LastError         string `json:"last_error"`
+	ReleasePending    int64  `json:"release_pending"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
 }
@@ -2289,6 +2290,7 @@ type SessionCheckoutActivity struct {
 	LastTurnAt     string `json:"last_turn_at"`
 	LastWriteAt    string `json:"last_write_at"`
 	ReadOnlyProven int64  `json:"read_only_proven"`
+	OpenWriters    int64  `json:"open_writers"`
 }
 
 type SessionCreationProfile struct {

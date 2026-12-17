@@ -15,6 +15,7 @@ CREATE TABLE checkout_rewind_recovery (
     phase                TEXT NOT NULL
                          CHECK(phase IN ('prepared', 'files_restored', 'committed', 'rolled_back', 'recovery_incomplete')),
     last_error           TEXT NOT NULL DEFAULT '',
+    release_pending      INTEGER NOT NULL DEFAULT 0 CHECK(release_pending IN (0, 1)),
     created_at           TEXT NOT NULL,
     updated_at           TEXT NOT NULL
 );
@@ -29,5 +30,6 @@ CREATE TABLE session_checkout_activity (
     last_turn_at         TEXT NOT NULL,
     last_write_at        TEXT NOT NULL DEFAULT '',
     read_only_proven     INTEGER NOT NULL DEFAULT 0 CHECK(read_only_proven IN (0, 1)),
+    open_writers         INTEGER NOT NULL DEFAULT 0 CHECK(open_writers >= 0),
     PRIMARY KEY (session_id, checkout_root)
 );

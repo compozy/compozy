@@ -69,9 +69,9 @@ func (m *Manager) recordInitialCheckout(ctx context.Context, spec *sessionStartS
 	}
 }
 
-func (m *Manager) recordCheckoutTurn(ctx context.Context, sid, cwd string) error {
+func (m *Manager) beginCheckoutTurn(ctx context.Context, sid, cwd string) (func(), error) {
 	if m.checkpoints == nil || m.checkpoints.history == nil {
-		return nil
+		return func() {}, nil
 	}
 	// Approve-reads can still authorize an interactive write.
 	readOnly := false
@@ -79,7 +79,29 @@ func (m *Manager) recordCheckoutTurn(ctx context.Context, sid, cwd string) error
 		info := live.Info()
 		readOnly = !info.PermissionModeDegraded && info.EffectivePermissions == string(config.PermissionModeDenyAll)
 	}
-	return m.recordCheckoutActivity(ctx, sid, cwd, readOnly)
+	root, err := checkoutPath(cwd)
+	if err != nil {
+		return nil, err
+	}
+	history := m.checkpoints.history
+	err = history.RecordCheckoutActivity(ctx, store.CheckoutActivity{
+		SessionID: sid, CheckoutRoot: root, LastTurnAt: m.now().UTC(),
+		ReadOnlyProven: readOnly, WriterOpen: !readOnly,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if readOnly {
+		return func() {}, nil
+	}
+	return func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+		defer cancel()
+		// On a failed close the durable open writer continues to block restores.
+		if err := history.CloseCheckoutWriter(cleanup, sid, root, m.now().UTC()); err != nil {
+			m.logger.ErrorContext(cleanup, "session.checkpoint.writer_close_failed", "session_id", sid, "error", err)
+		}
+	}, nil
 }
 
 func (m *Manager) recordCheckoutActivity(ctx context.Context, sid, cwd string, readOnly bool) error {

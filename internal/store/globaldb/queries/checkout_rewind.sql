@@ -2,12 +2,12 @@
 INSERT INTO checkout_rewind_recovery (
     idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root,
     baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json,
-    applied_paths_json, pending_path, phase, last_error, created_at, updated_at
+    applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at
 ) VALUES (
     sqlc.arg(idempotency_key), sqlc.arg(session_id), sqlc.arg(workspace_id), sqlc.arg(profile),
     sqlc.arg(request_hash), sqlc.arg(checkout_root), sqlc.arg(baseline_tree_oid), sqlc.arg(pre_restore_tree_oid),
     sqlc.arg(safety_ref), sqlc.arg(planned_paths_json), sqlc.arg(applied_paths_json), sqlc.arg(pending_path),
-    sqlc.arg(phase), sqlc.arg(last_error), sqlc.arg(created_at), sqlc.arg(updated_at)
+    sqlc.arg(phase), sqlc.arg(last_error), sqlc.arg(release_pending), sqlc.arg(created_at), sqlc.arg(updated_at)
 )
 ON CONFLICT(idempotency_key) DO UPDATE SET
     pre_restore_tree_oid = excluded.pre_restore_tree_oid,
@@ -16,6 +16,7 @@ ON CONFLICT(idempotency_key) DO UPDATE SET
     pending_path = excluded.pending_path,
     phase = excluded.phase,
     last_error = excluded.last_error,
+    release_pending = excluded.release_pending,
     updated_at = excluded.updated_at
 WHERE checkout_rewind_recovery.session_id = excluded.session_id
   AND checkout_rewind_recovery.workspace_id = excluded.workspace_id
@@ -37,11 +38,16 @@ SELECT * FROM checkout_rewind_recovery WHERE idempotency_key = sqlc.arg(idempote
 SELECT * FROM checkout_rewind_recovery WHERE phase NOT IN ('committed', 'rolled_back')
 ORDER BY checkout_root, idempotency_key;
 
+-- name: ListPendingCheckoutRefReleases :many
+SELECT * FROM checkout_rewind_recovery WHERE phase IN ('committed', 'rolled_back') AND release_pending = 1
+ORDER BY checkout_root, idempotency_key;
+
 -- name: RecordCheckoutActivity :exec
-INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven)
+INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven, open_writers)
 VALUES (sqlc.arg(session_id), sqlc.arg(checkout_root), sqlc.arg(last_turn_at),
-        sqlc.arg(last_write_at), sqlc.arg(read_only_proven))
+        sqlc.arg(last_write_at), sqlc.arg(read_only_proven), sqlc.arg(open_writers))
 ON CONFLICT(session_id, checkout_root) DO UPDATE SET
+    open_writers = session_checkout_activity.open_writers + excluded.open_writers,
     last_turn_at = MAX(session_checkout_activity.last_turn_at, excluded.last_turn_at),
     last_write_at = MAX(session_checkout_activity.last_write_at, excluded.last_write_at),
     read_only_proven = CASE WHEN excluded.last_turn_at > session_checkout_activity.last_turn_at
@@ -50,9 +56,17 @@ ON CONFLICT(session_id, checkout_root) DO UPDATE SET
                             THEN MIN(session_checkout_activity.read_only_proven, excluded.read_only_proven)
                             ELSE session_checkout_activity.read_only_proven END;
 
+-- name: CloseCheckoutWriter :execrows
+UPDATE session_checkout_activity
+SET open_writers = open_writers - 1,
+    last_turn_at = MAX(last_turn_at, CAST(sqlc.arg(finished_at) AS TEXT)),
+    last_write_at = MAX(last_write_at, CAST(sqlc.arg(finished_at) AS TEXT)),
+    read_only_proven = 0
+WHERE session_id = sqlc.arg(session_id) AND checkout_root = sqlc.arg(checkout_root) AND open_writers > 0;
+
 -- name: ListCheckoutActivity :many
-SELECT session_id, checkout_root, last_turn_at,
-       CAST(read_only_proven = 1 AND last_write_at < sqlc.arg(since_time) AS INTEGER) AS interval_read_only
+SELECT session_id, checkout_root, last_turn_at, open_writers,
+       CAST(open_writers = 0 AND read_only_proven = 1 AND last_write_at < sqlc.arg(since_time) AS INTEGER) AS interval_read_only
 FROM session_checkout_activity
-WHERE last_turn_at >= sqlc.arg(since_time)
+WHERE open_writers > 0 OR last_turn_at >= sqlc.arg(since_time)
 ORDER BY session_id, checkout_root;

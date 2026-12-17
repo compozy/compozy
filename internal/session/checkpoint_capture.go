@@ -88,12 +88,16 @@ func (m *Manager) reserveTurnCheckout(ctx context.Context, s *Session, turn *pro
 	if err != nil {
 		return err
 	}
-	if err := m.recordCheckoutTurn(ctx, s.ID, cwd); err != nil {
+	finish, err := m.beginCheckoutTurn(ctx, s.ID, cwd)
+	if err != nil {
 		release()
 		return err
 	}
 	turn.checkpoint = &turnCheckpoint{
-		release: release,
+		release: func() {
+			defer release()
+			finish()
+		},
 		session: s,
 		turnID:  turn.turnID,
 		options: checkpointOptions(m.checkpoints.settings.Load()),

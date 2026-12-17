@@ -32,9 +32,31 @@ func (g *SessionRepo) RecordCheckoutActivity(ctx context.Context, activity store
 	}
 	return g.executeWriteQuery(ctx, "record checkout activity", func(ctx context.Context, q *sqlcgen.Queries) error {
 		return q.RecordCheckoutActivity(ctx, sqlcgen.RecordCheckoutActivityParams{
-			SessionID: activity.SessionID, CheckoutRoot: activity.CheckoutRoot, LastTurnAt: at,
-			LastWriteAt: lastWrite, ReadOnlyProven: boolToInt64(activity.ReadOnlyProven),
+			SessionID:      activity.SessionID,
+			CheckoutRoot:   activity.CheckoutRoot,
+			LastTurnAt:     at,
+			LastWriteAt:    lastWrite,
+			ReadOnlyProven: boolToInt64(activity.ReadOnlyProven),
+			OpenWriters:    boolToInt64(activity.WriterOpen),
 		})
+	})
+}
+
+func (g *SessionRepo) CloseCheckoutWriter(ctx context.Context, sessionID, root string, finishedAt time.Time) error {
+	if err := g.checkReady(ctx, "close checkout writer"); err != nil {
+		return err
+	}
+	return g.executeWriteQuery(ctx, "close checkout writer", func(ctx context.Context, q *sqlcgen.Queries) error {
+		n, err := q.CloseCheckoutWriter(ctx, sqlcgen.CloseCheckoutWriterParams{
+			SessionID: sessionID, CheckoutRoot: root, FinishedAt: store.FormatTimestamp(finishedAt),
+		})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errors.New("store: missing open checkout writer")
+		}
+		return nil
 	})
 }
 
@@ -54,7 +76,7 @@ func (g *SessionRepo) ListCheckoutActivity(ctx context.Context, since time.Time)
 		}
 		items = append(items, store.CheckoutActivity{
 			SessionID: row.SessionID, CheckoutRoot: row.CheckoutRoot,
-			LastTurnAt: at, ReadOnlyProven: row.IntervalReadOnly != 0,
+			LastTurnAt: at, ReadOnlyProven: row.IntervalReadOnly != 0, WriterOpen: row.OpenWriters != 0,
 		})
 	}
 	return items, nil
@@ -76,12 +98,23 @@ func (g *SessionRepo) SaveCheckoutRecovery(ctx context.Context, r store.Checkout
 		r.CreatedAt = r.UpdatedAt
 	}
 	params := sqlcgen.SaveCheckoutRecoveryParams{
-		IdempotencyKey: r.IdempotencyKey, SessionID: r.SessionID, WorkspaceID: r.WorkspaceID, Profile: r.Profile,
-		RequestHash: r.RequestHash, CheckoutRoot: r.CheckoutRoot, BaselineTreeOid: r.BaselineTreeOID,
-		PreRestoreTreeOid: r.PreRestoreTreeOID, SafetyRef: r.SafetyRef,
-		PlannedPathsJson: cmp.Or(r.PlannedPathsJSON, "[]"), AppliedPathsJson: cmp.Or(r.AppliedPathsJSON, "[]"),
-		PendingPath: r.PendingPath, Phase: r.Phase, LastError: r.LastError,
-		CreatedAt: store.FormatTimestamp(r.CreatedAt), UpdatedAt: store.FormatTimestamp(r.UpdatedAt),
+		IdempotencyKey:    r.IdempotencyKey,
+		SessionID:         r.SessionID,
+		WorkspaceID:       r.WorkspaceID,
+		Profile:           r.Profile,
+		RequestHash:       r.RequestHash,
+		CheckoutRoot:      r.CheckoutRoot,
+		BaselineTreeOid:   r.BaselineTreeOID,
+		PreRestoreTreeOid: r.PreRestoreTreeOID,
+		SafetyRef:         r.SafetyRef,
+		PlannedPathsJson:  cmp.Or(r.PlannedPathsJSON, "[]"),
+		AppliedPathsJson:  cmp.Or(r.AppliedPathsJSON, "[]"),
+		PendingPath:       r.PendingPath,
+		Phase:             r.Phase,
+		LastError:         r.LastError,
+		ReleasePending:    boolToInt64(r.ReleasePending),
+		CreatedAt:         store.FormatTimestamp(r.CreatedAt),
+		UpdatedAt:         store.FormatTimestamp(r.UpdatedAt),
 	}
 	return g.executeWriteQuery(ctx, "save checkout recovery", func(ctx context.Context, q *sqlcgen.Queries) error {
 		n, err := q.SaveCheckoutRecovery(ctx, params)
@@ -118,6 +151,21 @@ func (g *SessionRepo) PendingCheckoutRecoveries(ctx context.Context) ([]store.Ch
 	if err != nil {
 		return nil, fmt.Errorf("store: list pending checkout recoveries: %w", err)
 	}
+	return checkoutRecoveriesFromRows(rows)
+}
+
+func (g *SessionRepo) PendingCheckoutRefReleases(ctx context.Context) ([]store.CheckoutRecovery, error) {
+	if err := g.checkReady(ctx, "list checkout ref releases"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListPendingCheckoutRefReleases(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list checkout ref releases: %w", err)
+	}
+	return checkoutRecoveriesFromRows(rows)
+}
+
+func checkoutRecoveriesFromRows(rows []sqlcgen.CheckoutRewindRecovery) ([]store.CheckoutRecovery, error) {
 	result := make([]store.CheckoutRecovery, 0, len(rows))
 	for _, row := range rows {
 		r, err := checkoutRecoveryFromRow(row)
@@ -153,6 +201,7 @@ func checkoutRecoveryFromRow(row sqlcgen.CheckoutRewindRecovery) (store.Checkout
 		PendingPath:       row.PendingPath,
 		Phase:             row.Phase,
 		LastError:         row.LastError,
+		ReleasePending:    row.ReleasePending != 0,
 		CreatedAt:         createdAt,
 		UpdatedAt:         updatedAt,
 	}, nil
