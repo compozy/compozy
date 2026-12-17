@@ -11,6 +11,8 @@ export interface MCPIssuePanelProps {
   summary?: string;
   /** What the server itself said, verbatim. */
   reason?: string | null;
+  /** The daemon classifies the failure before it redacts the diagnostic. */
+  failureClass?: string;
   /**
    * Whether the server is a command on this computer (stdio); a remote server gets no advice
    * about its command. Defaults to `true` for callers that do not know the transport.
@@ -42,11 +44,40 @@ function Suggestion({
   );
 }
 
+function issueSuggestion(failureClass: string | undefined, local: boolean) {
+  switch (failureClass) {
+    case "auth":
+      return <Suggestion icon={KeyRound}>Check that its key is set and still valid.</Suggestion>;
+    case "response_too_large":
+      return (
+        <Suggestion icon={Settings2}>
+          Reduce the number of tools the server returns per page.
+        </Suggestion>
+      );
+    case "schema":
+      return <Suggestion icon={Settings2}>Check the tool schemas on the server.</Suggestion>;
+    case "timeout":
+      return <Suggestion icon={RotateCw}>Check that the server responds in time.</Suggestion>;
+    case "transport":
+      return (
+        <Suggestion icon={Settings2}>Check the server address and network connection.</Suggestion>
+      );
+    case "command":
+    case undefined:
+      return local ? (
+        <Suggestion icon={Terminal}>Make sure its command runs on this computer.</Suggestion>
+      ) : null;
+    default:
+      return null;
+  }
+}
+
 /** Why a server is not working, what to check, and Check again. */
 export function MCPIssuePanel({
   server,
   summary,
   reason,
+  failureClass,
   local = true,
   checking = false,
   stillFailing = false,
@@ -54,6 +85,7 @@ export function MCPIssuePanel({
   onOpenSettings,
   onClose,
 }: MCPIssuePanelProps) {
+  const suggestion = issueSuggestion(failureClass, local);
   return (
     <PopoverPanel
       data-testid="mcp-issue-panel"
@@ -99,12 +131,7 @@ export function MCPIssuePanel({
           Still not working after the check.
         </p>
       ) : null}
-      <ul className="flex flex-col gap-2">
-        <Suggestion icon={KeyRound}>Check that its key is set and still valid.</Suggestion>
-        {local ? (
-          <Suggestion icon={Terminal}>Make sure its command runs on this computer.</Suggestion>
-        ) : null}
-      </ul>
+      {suggestion ? <ul className="flex flex-col gap-2">{suggestion}</ul> : null}
       {reason ? (
         <Disclosure label="What the server said">
           <MCPCommandBlock>{reason}</MCPCommandBlock>

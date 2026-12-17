@@ -191,6 +191,7 @@ type SettingsMCPAuthStatusPayload struct {
 }
 
 type SettingsMCPServerRuntimeStatusPayload struct {
+	FailureClass    string `json:"failure_class,omitempty"`
 	Configured      bool   `json:"configured"`
 	Initialized     bool   `json:"initialized"`
 	State           string `json:"state"`

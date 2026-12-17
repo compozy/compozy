@@ -164,3 +164,10 @@ Repeat with a static-header HTTP server returning HTTP `401` (bad API key) and a
 broken server: both remain `failed` (**Not working** opening `<server> isn't working`).
 
 In a narrow composer, check stale and pending server changes. Read the full update timing note and reach Manage and the final server row in a short window.
+
+### Recovery advice in the composer
+
+1. Keep a server authenticated. Make its tool list exceed the response size limit.
+2. Open Not working. Check that the panel recommends fewer tools per page and omits key advice.
+3. Check again with an unreachable server. Verify that the advice changes with the current failure.
+4. Reject a static key. Check that only the authentication failure shows key advice.

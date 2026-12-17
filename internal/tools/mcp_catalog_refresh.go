@@ -328,6 +328,10 @@ func (p *MCPProvider) sourceDiscoveryFailure(
 
 func catalogDiscoveryFailureMessage(reason ReasonCode) string {
 	switch reason {
+	case ReasonResultBudgetExceeded:
+		return "Tool discovery response exceeds the size limit"
+	case ReasonSchemaInvalid:
+		return "Invalid tool schema"
 	case ReasonCallTimedOut:
 		return "Tool discovery timed out"
 	case ReasonMCPUnreachable:

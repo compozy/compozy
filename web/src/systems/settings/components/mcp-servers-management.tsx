@@ -141,6 +141,7 @@ function MCPServerRowPanels({ management }: MCPServersManagementProps) {
           <MCPIssuePanel
             server={inspecting.entry.name}
             local={inspecting.entry.transport === "stdio"}
+            failureClass={inspecting.entry.runtime_status?.failure_class}
             summary={summarizeMCPStatus(inspecting.entry).label}
             reason={
               inspecting.entry.runtime_status?.diagnostic?.trim() ||

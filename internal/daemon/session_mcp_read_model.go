@@ -108,6 +108,9 @@ func (r *sessionMCPReadModel) listSessionMCP(
 			item := &collection.MCPServers[index]
 			name := cmp.Or(item.RuntimeName, row.Name)
 			code, reason := provider.CatalogDiscoveryStatus(ctx, scope, name)
+			if code != "" {
+				row.FailureClass = mcpFailureClass(code, item.Transport)
+			}
 			if isSessionMCPOAuthCapable(item) && isMCPDiscoveryAuthRequired(code) {
 				row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"
 				continue
@@ -278,13 +281,48 @@ func sessionMCPRow(
 	case !serverAllowed:
 		row.State, row.Reason = "not_available", "Limited by the parent session"
 	case authBlocked:
+		row.FailureClass = mcpFailureAuth
 		row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"
 	case row.CallableCount == 0:
 		row.State, row.Reason = hookAgentEventsFailedKey, "No callable tools available"
+		if item.RuntimeStatus != nil {
+			row.FailureClass = item.RuntimeStatus.FailureClass
+		}
 	case runtime.Pending && (runtime.PendingServers[name] || runtime.BoundServers[name] != row.CallableCount):
 		row.State = "applies_next_message"
 	}
 	return row
+}
+
+const (
+	mcpFailureAuth             = "auth"
+	mcpFailureTransport        = "transport"
+	mcpFailureTimeout          = "timeout"
+	mcpFailureCommand          = "command"
+	mcpFailureSchema           = "schema"
+	mcpFailureResponseTooLarge = "response_too_large"
+)
+
+// Classify only structured reasons. A server controls the text in a diagnostic.
+func mcpFailureClass(reason toolspkg.ReasonCode, transport compozyconfig.MCPServerTransport) string {
+	if isMCPDiscoveryAuthRequired(reason) || reason == toolspkg.ReasonMCPAuthUnconfigured {
+		return mcpFailureAuth
+	}
+	switch reason {
+	case toolspkg.ReasonSchemaInvalid:
+		return mcpFailureSchema
+	case toolspkg.ReasonResultBudgetExceeded:
+		return mcpFailureResponseTooLarge
+	case toolspkg.ReasonCallTimedOut:
+		return mcpFailureTimeout
+	case toolspkg.ReasonMCPUnreachable, toolspkg.ReasonDependencyMissing:
+		if transport == compozyconfig.MCPServerTransportStdio {
+			return mcpFailureCommand
+		}
+		return mcpFailureTransport
+	default:
+		return ""
+	}
 }
 
 func isSessionMCPOAuthCapable(item *settingspkg.MCPServerItem) bool {

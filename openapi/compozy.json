@@ -22448,6 +22448,9 @@
           "command": {
             "type": "string"
           },
+          "failure_class": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -41517,6 +41520,9 @@
             "type": "boolean"
           },
           "diagnostic": {
+            "type": "string"
+          },
+          "failure_class": {
             "type": "string"
           },
           "initialized": {

@@ -193,6 +193,28 @@ func TestMCPCallExecutor(t *testing.T) {
 		}
 	})
 
+	t.Run("Should distinguish an oversized HTTP discovery response from authentication failure", func(t *testing.T) {
+		t.Parallel()
+		peer := newFakeSDKServer(nil)
+		peer.AddTool(&mcpsdk.Tool{
+			Name: "too_large", Description: strings.Repeat("x", int(mcpTransportResponseBodySize)+1),
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+		}, func(context.Context, *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+			return &mcpsdk.CallToolResult{}, nil
+		})
+		remote := newTestMCPHTTPServer(peer)
+		t.Cleanup(remote.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "huge", Transport: compozyconfig.MCPServerTransportHTTP, URL: remote.URL,
+		})
+		_, err := executor.DiscoverTools(t.Context(), toolspkg.SourceRef{
+			Kind: toolspkg.SourceMCP, Owner: "huge", RawServerName: "huge",
+		})
+		if reason, ok := toolspkg.ReasonOf(err); !ok || reason != toolspkg.ReasonResultBudgetExceeded {
+			t.Fatalf("oversized discovery reason = %q, error = %v", reason, err)
+		}
+	})
+
 	// Invariant: one tools/list page above the 1 MiB OAuth response cap still discovers every tool.
 	// Owner: outbound MCP discovery; canonical suite: TestMCPCallExecutor.
 	t.Run("Should discover a catalog whose tools/list response exceeds one MiB", func(t *testing.T) {

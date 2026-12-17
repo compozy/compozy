@@ -6194,6 +6194,7 @@ export type MCPServerRow = {
   args?: Array<string>;
   callable_count: number;
   command?: string;
+  failure_class?: string;
   name: string;
   owner: string;
   profile?: string;
@@ -11389,6 +11390,7 @@ export type SettingsMCPServerResponse = {
 export type SettingsMCPServerRuntimeStatusPayload = {
   configured: boolean;
   diagnostic?: string;
+  failure_class?: string;
   initialized: boolean;
   probe: string;
   protocol_version?: string;

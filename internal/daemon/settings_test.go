@@ -1347,6 +1347,13 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		observation := health.Begin(health.ResolveKey(runtime))
 		health.RecordFailure(observation, errors.New("live discovery failed"))
 		passive(settingspkg.MCPServerRuntimeStateRuntimeUnavailable)
+		health.RecordFailure(health.Begin(health.ResolveKey(runtime)), toolspkg.NewValidationError(
+			"tools", toolspkg.ReasonSchemaInvalid, "invalid tool",
+		))
+		live, err := surface.MCPServerCachedRuntimeStatus(t.Context(), target, definition)
+		if err != nil || live.FailureClass != "schema" || live.Reason != "mcp_unreachable" {
+			t.Fatalf("live status=%+v, %v", live, err)
+		}
 		health.RecordSuccess(health.Begin(health.ResolveKey(runtime)))
 		passive(settingspkg.MCPServerRuntimeStateReady)
 		now = now.Add(defaultSettingsMCPStatusMaxAge)
@@ -1627,6 +1634,7 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		status, err := surface.CheckMCPServerRuntime(t.Context(), globalMCPTestTarget(server.Name), server)
 		if err != nil || status.State != settingspkg.MCPServerRuntimeStateRuntimeUnavailable ||
 			status.Probe != settingspkg.MCPServerProbeFailed || status.Reason != string(toolspkg.ReasonSchemaInvalid) ||
+			status.FailureClass != "schema" ||
 			!strings.Contains(status.Diagnostic, "properties: query") {
 			t.Fatalf("catalog rejection status = %+v, err = %v", status, err)
 		}
@@ -1824,6 +1832,9 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		}
 		if got, want := status.Probe, settingspkg.MCPServerProbeFailed; got != want {
 			t.Fatalf("MCPServerRuntimeStatus(slow).Probe = %q, want %q", got, want)
+		}
+		if status.FailureClass != "timeout" {
+			t.Errorf("timeout class = %q", status.FailureClass)
 		}
 		if got, want := status.Reason, string(toolspkg.ReasonCallTimedOut); got != want {
 			t.Fatalf("MCPServerRuntimeStatus(slow).Reason = %q, want %q", got, want)

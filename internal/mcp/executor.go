@@ -11,12 +11,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/mcp/securehttp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -58,7 +58,7 @@ func (e *CallExecutor) DiscoverTools(
 	}
 	ctx, cancel := e.callContext(ctx)
 	defer cancel()
-	ctx = context.WithValue(ctx, mcpDiscoveryHTTPStatusKey{}, new(atomic.Int32))
+	ctx = context.WithValue(ctx, mcpDiscoveryHTTPStatusKey{}, new(discoveryHTTPObservation))
 	ctx, releaseRedactions := withMCPRequestRedactions(ctx)
 	defer releaseRedactions()
 	defer func() {
@@ -192,7 +192,10 @@ func normalizeMCPErrorWithContext(ctx context.Context, id toolspkg.ToolID, err e
 	if discovery {
 		status := 0
 		if observed := mcpDiscoveryHTTPStatus(ctx); observed != nil {
-			status = int(observed.Load())
+			status = int(observed.status.Load())
+			if observed.tooLarge.Load() {
+				err = securehttp.ErrResponseBodyTooLarge
+			}
 		}
 		return normalizeMCPDiscoveryError(err, status)
 	}
@@ -354,6 +357,12 @@ func normalizeMCPError(id toolspkg.ToolID, err error) error {
 }
 
 func normalizeMCPDiscoveryError(err error, status int) error {
+	if errors.Is(err, securehttp.ErrResponseBodyTooLarge) {
+		return toolspkg.NewToolError(
+			toolspkg.ErrorCodeUnavailable, "", "MCP tool discovery response exceeds the size limit",
+			toolspkg.ErrToolUnavailable, toolspkg.ReasonResultBudgetExceeded,
+		)
+	}
 	normalized := normalizeMCPError("", err)
 	if normalized == nil {
 		return nil

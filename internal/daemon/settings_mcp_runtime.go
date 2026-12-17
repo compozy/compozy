@@ -71,7 +71,7 @@ func (s *settingsRuntimeSurface) probeMCPServerRuntimeStatus(
 
 	executor, err := s.newMCPProbeExecutor(target, server)
 	if err != nil {
-		status = runtimeStatusFromMCPProbeError(err)
+		status = s.mcpRuntimeProbeFailure(target, server, err)
 		return s.recordMCPProbeFailure(ctx, key, tracked, deadentity.FailurePermanent, status)
 	}
 
@@ -112,6 +112,7 @@ func (s *settingsRuntimeSurface) mcpRuntimeProbeFailure(
 	target mcpauth.Target, server compozyconfig.MCPServer, err error,
 ) settingspkg.MCPServerRuntimeStatus {
 	status := runtimeStatusFromMCPProbeError(err)
+	status.FailureClass = mcpFailureClass(toolspkg.ReasonCode(status.Reason), server.EffectiveTransport())
 	if server.EffectiveTransport() == compozyconfig.MCPServerTransportStdio {
 		status.Diagnostic = withMCPStderrTail(status.Diagnostic, s.mcpStdioPool.StderrTail(target))
 	}
@@ -257,7 +258,12 @@ func (s *settingsRuntimeSurface) mcpStatusAfterProbeFailure(
 		return settingspkg.MCPServerRuntimeStatus{}, fmt.Errorf("daemon: read MCP dead status: %w", err)
 	}
 	if deadStatus.Dead {
-		return deadMCPRuntimeStatus(deadStatus.Reason), nil
+		dead := deadMCPRuntimeStatus(deadStatus.Reason)
+		dead.FailureClass = status.FailureClass
+		if dead.FailureClass == "" {
+			dead.FailureClass = mcpFailureClass(toolspkg.ReasonCode(status.Reason), "")
+		}
+		return dead, nil
 	}
 	return status, nil
 }

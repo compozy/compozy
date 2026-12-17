@@ -15445,6 +15445,7 @@ export interface components {
       args?: string[];
       callable_count: number;
       command?: string;
+      failure_class?: string;
       name: string;
       owner: string;
       profile?: string;
@@ -20643,6 +20644,7 @@ export interface components {
     SettingsMCPServerRuntimeStatusPayload: {
       configured: boolean;
       diagnostic?: string;
+      failure_class?: string;
       initialized: boolean;
       probe: string;
       protocol_version?: string;
