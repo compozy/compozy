@@ -583,6 +583,8 @@ Use the `sessions` tools in this order for a checkpoint rewind. Resolve each liv
 Remote devices need `sessions:operate`. Without `files:read`, preview returns conversation impact
 and `files_read_scope_required` without paths or digest. File restoration also requires `files:write`.
 For `rewind_recovery_incomplete`, inform the operator. Only the operator can acknowledge recovery.
+Use the preview's `recovery_checkout_root` or the refusal's `details.recovery_checkout_root` if present.
+Do not infer a recovery path from the session directory.
 See `references/runtime-operations.md` for the file boundary and recovery procedure.
 
 `compozy__session_continue` (risk `mutating`, same permission as `compozy__session_create`) starts a

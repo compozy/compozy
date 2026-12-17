@@ -10815,7 +10815,9 @@ export interface components {
       checkout_root: string;
     };
     CheckoutRewindRecoverResponse: {
+      acknowledged_records: number;
       checkout_root: string;
+      pending_cleanup_refs: number;
       recovered: boolean;
       unpinned_refs: number;
     };
@@ -19809,6 +19811,7 @@ export interface components {
       max_sequence: number;
       /** Format: int64 */
       pending_inputs: number;
+      recovery_checkout_root?: string;
       restore_plan_digest?: string;
       /** Format: int64 */
       target_attachment_count: number;

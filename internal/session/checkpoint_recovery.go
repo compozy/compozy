@@ -26,14 +26,14 @@ func (m *Manager) persistRecovery(ctx context.Context, row *store.CheckoutRecove
 	return m.checkpoints.recovery.SaveCheckoutRecovery(ctx, *row)
 }
 
-func (m *Manager) finishCheckoutRecovery(ctx context.Context, row *store.CheckoutRecovery, phase string) error {
+func (m *Manager) finishCheckoutRecovery(ctx context.Context, row *store.CheckoutRecovery, phase string) (bool, error) {
 	before := row.Phase
 	row.Phase = phase
 	row.PendingPath = ""
 	row.LastError = ""
 	row.ReleasePending = true
 	if err := m.persistRecovery(ctx, row); err != nil {
-		return err
+		return false, err
 	}
 	m.logger.InfoContext(
 		ctx,
@@ -47,10 +47,11 @@ func (m *Manager) finishCheckoutRecovery(ctx context.Context, row *store.Checkou
 	)
 	// Persist the terminal phase first. A failed release is cleanup work,
 	// and cannot change a committed receipt or a confirmed rollback.
-	if err := m.releaseRecoveryPin(ctx, row); err != nil {
+	removed, err := m.releaseRecoveryPin(ctx, row)
+	if err != nil {
 		m.logger.WarnContext(ctx, "session.rewind.pin_release_pending", "session_id", row.SessionID, "error", err)
 	}
-	return nil
+	return removed, nil
 }
 
 func (m *Manager) markRecoveryIncomplete(ctx context.Context, row *store.CheckoutRecovery) error {
@@ -93,7 +94,8 @@ func (m *Manager) compensateRewind(ctx context.Context, row *store.CheckoutRecov
 			return false
 		}
 	}
-	return m.finishCheckoutRecovery(ctx, row, checkoutRecoveryRolledBack) == nil
+	_, err := m.finishCheckoutRecovery(ctx, row, checkoutRecoveryRolledBack)
+	return err == nil
 }
 
 func (m *Manager) confirmRewindCommit(
@@ -156,7 +158,8 @@ func (m *Manager) reconcileCheckoutLocked(ctx context.Context, row store.Checkou
 		return ErrRewindOutcomeUnknown
 	}
 	if committed {
-		return m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryCommitted)
+		_, err = m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryCommitted)
+		return err
 	}
 	releaseGit, err := m.checkpoints.shadow.AcquireCheckoutLock(ctx, row.CheckoutRoot)
 	if err != nil {
@@ -170,49 +173,62 @@ func (m *Manager) reconcileCheckoutLocked(ctx context.Context, row store.Checkou
 	return nil
 }
 
+type CheckoutRecoveryResult struct {
+	AcknowledgedRecords int
+	UnpinnedRefs        int
+	PendingCleanupRefs  int
+}
+
 // RecoverCheckoutRewind acknowledges an operator inspection. It never writes checkout files.
 func (m *Manager) RecoverCheckoutRewind(
 	ctx context.Context,
 	workspaceID, profile, checkoutRoot string,
 	acknowledge bool,
-) (int, error) {
+) (CheckoutRecoveryResult, error) {
+	var result CheckoutRecoveryResult
 	if !acknowledge || !filepath.IsAbs(checkoutRoot) || strings.TrimSpace(workspaceID) == "" {
-		return 0, fmt.Errorf("%w: specify the absolute checkout_root and set acknowledge to true", ErrValidation)
+		return result, fmt.Errorf("%w: specify the absolute checkout_root and set acknowledge to true", ErrValidation)
 	}
 	if m.checkpoints == nil || m.checkpoints.recovery == nil {
-		return 0, ErrRewindFilesUnavailable
+		return result, ErrRewindFilesUnavailable
 	}
 	root, err := checkoutPath(checkoutRoot)
 	if err != nil {
-		return 0, ErrRewindCheckoutUnavailable
+		return result, ErrRewindCheckoutUnavailable
 	}
 	release, err := m.checkpoints.reservations.ReserveExclusive(ctx, root)
 	if err != nil {
-		return 0, err
+		return result, err
 	}
 	defer release()
 	rows, err := m.checkpoints.recovery.PendingCheckoutRecoveries(ctx)
 	if err != nil {
-		return 0, ErrRewindRecoveryIncomplete
+		return result, ErrRewindRecoveryIncomplete
 	}
-	count := 0
 	for _, row := range rows {
 		if row.CheckoutRoot != root || row.Phase != checkoutRecoveryIncomplete || row.WorkspaceID != workspaceID ||
 			row.Profile != profile {
 			continue
 		}
 		if row.SafetyRef != sessioncheckpoint.RecoveryRef(row.SessionID, row.IdempotencyKey) {
-			return 0, ErrRewindRecoveryIncomplete
+			return result, ErrRewindRecoveryIncomplete
 		}
-		if err := m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryRolledBack); err != nil {
-			return 0, ErrRewindRecoveryIncomplete
+		removed, err := m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryRolledBack)
+		if err != nil {
+			return result, ErrRewindRecoveryIncomplete
 		}
-		count++
+		result.AcknowledgedRecords++
+		if removed {
+			result.UnpinnedRefs++
+		}
+		if row.ReleasePending {
+			result.PendingCleanupRefs++
+		}
 	}
-	if count == 0 {
-		return 0, ErrSessionNotFound
+	if result.AcknowledgedRecords == 0 {
+		return result, ErrSessionNotFound
 	}
-	return count, nil
+	return result, nil
 }
 
 // Check the durable receipt before any restore admission check. If the first

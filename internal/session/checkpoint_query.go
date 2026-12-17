@@ -54,6 +54,7 @@ type CheckpointsResult struct {
 }
 
 type RewindPreview struct {
+	RecoveryCheckoutRoot                                            string
 	TargetMessageID, TargetPromptPreview                            string
 	TargetAttachmentCount, TranscriptEpoch, Generation, MaxSequence int64
 	DiscardedTurns, DiscardedMessages                               int64
@@ -381,6 +382,7 @@ func (m *Manager) previewCheckpointFiles(
 	out.ConflictingSessions, out.HasHiddenConflicts = availability.visible, availability.hidden
 	if availability.err != nil {
 		out.FileRestoreIneligibleReason = availability.reason
+		out.RecoveryCheckoutRoot = availability.recoveryRoot
 	} else {
 		plan, planErr := m.previewFilePlan(ctx, cp)
 		switch {

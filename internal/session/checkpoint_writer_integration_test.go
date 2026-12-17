@@ -203,3 +203,48 @@ func requireRestoredCheckout(t *testing.T, root string) {
 		t.Fatalf("restored file deletion was compensated: %v", err)
 	}
 }
+
+func TestCheckpointAcknowledgment(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report a locked safety ref separately and release it on retry", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		checkpointPrompts(t, h, s.ID, "keep the safety ref")
+		row := checkpointJournalFixture(t, h, s, "locked-ref")
+		row.Phase = checkoutRecoveryIncomplete
+		if err := h.manager.persistRecovery(ctx, &row); err != nil {
+			t.Fatal(err)
+		}
+		dirs, err := filepath.Glob(filepath.Join(h.homePaths.CheckpointsDir, "*.git"))
+		if err != nil || len(dirs) != 1 {
+			t.Fatalf("shadow store = %v, %v", dirs, err)
+		}
+		lock := filepath.Join(dirs[0], row.SafetyRef+".lock")
+		if err := os.WriteFile(lock, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := h.manager.RecoverCheckoutRewind(ctx, row.WorkspaceID, row.Profile, root, true)
+		if err != nil || result != (CheckoutRecoveryResult{AcknowledgedRecords: 1, PendingCleanupRefs: 1}) {
+			t.Fatalf("locked acknowledgment = %+v, %v", result, err)
+		}
+		checkPin := func(want bool) {
+			t.Helper()
+			got, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(ctx, row.IdempotencyKey)
+			if err != nil || !found || got.Phase != checkoutRecoveryRolledBack || got.ReleasePending != want ||
+				strings.Contains(checkpointShadowRefs(t, h), row.SafetyRef) != want {
+				t.Fatalf("safety ref pending = %t, journal = %+v, %v", want, got, err)
+			}
+		}
+		checkPin(true)
+		if err := os.Remove(lock); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+			t.Fatal(err)
+		}
+		checkPin(false)
+		requireCheckpointFile(t, root, "tracked.txt", "before restore")
+	})
+}

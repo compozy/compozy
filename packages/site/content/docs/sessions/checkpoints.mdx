@@ -96,6 +96,7 @@ It records the end of each turn before dispatching the next queued turn.
   a database write, a network request or other external effects.
 - Files ignored at capture or at restore stay protected. Nested repositories and skipped paths,
   including oversized untracked files, stay protected even if an ignore rule or file size changes.
+  If the daemon cannot read Git's global ignore rules safely, it skips file capture.
   If the daemon cannot restore safely, choose **Conversation only**.
 - The current directory must match the original checkout. Another session can block restoration
   in the same directory, a parent or a subdirectory. This includes earlier writers and processes
@@ -109,6 +110,10 @@ Check `file_state` and `unavailable_reason` on the checkpoint. Even a `ready` sn
 a current preview. If `file_restore_eligible` is false, read `file_restore_ineligible_reason`.
 A shared checkout returns `shared_workspace`. `conflicting_sessions` lists only sessions you can
 read. `has_hidden_conflicts` signals other conflicts without disclosing their identities.
+
+After an interruption, the daemon checks for active turns and retained processes at startup and during checkpoint cleanup.
+An unverified writer blocks file restoration. Verification records the last possible write time.
+Checkpoints from before that time stay blocked. Later checkpoints can qualify if the checkout is isolated.
 
 ## Retry a rewind
 
@@ -140,6 +145,10 @@ prove failure. The daemon reconciles interrupted operations on startup.
 HTTP 409 with `rewind_recovery_incomplete` blocks overlapping file restores, even after a restart or session
 deletion. Only an operator can release this block.
 
+The preview can include `recovery_checkout_root`. A restore refusal can include `details.recovery_checkout_root`.
+The daemon returns the path only for an exact checkout in the current workspace and profile with an incomplete recovery record.
+If the path is absent, do not infer it from the session directory. A nested checkout or an unfinished operation can block restoration.
+
 1. Inspect the affected checkout and the pinned pre-restore snapshot. Preserve any edits you need.
 2. Reconcile the files and confirm their contents before releasing the snapshot.
 3. Acknowledge recovery once through the CLI, HTTP or UDS. Use the workspace ID and the absolute checkout path.
@@ -158,6 +167,7 @@ Content-Type: application/json
 {"checkout_root":"/Users/dev/project","acknowledge":true}
 ```
 
-Use the affected checkout's exact root. Verify `recovered: true`, `checkout_root` and `unpinned_refs`.
-Acknowledgment releases the block and unpins the safety snapshot. It does not repair files.
+Verify `recovered: true` and `checkout_root`. Acknowledgment releases the block. It does not repair files.
+`acknowledged_records` counts the records you acknowledged. `unpinned_refs` counts only the safety refs Git removed.
+`pending_cleanup_refs` counts refs that still require cleanup. The daemon retries at startup and during checkpoint cleanup.
 Remote recovery requires `files:write`. App tokens and native session tools cannot acknowledge recovery.

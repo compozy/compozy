@@ -92,6 +92,9 @@ func SessionRewindPreviewPayload(
 		response.FileRestoreIneligibleReason = "files_read_scope_required"
 		return response
 	}
+	if checkpointText(result.RecoveryCheckoutRoot) == result.RecoveryCheckoutRoot {
+		response.RecoveryCheckoutRoot = result.RecoveryCheckoutRoot
+	}
 	response.HeadMoved = result.HeadMoved
 	response.CheckpointHeadSHA, response.CurrentHeadSHA = result.CheckpointHeadSHA, result.CurrentHeadSHA
 	response.RestorePlanDigest = result.RestorePlanDigest

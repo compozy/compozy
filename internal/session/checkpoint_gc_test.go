@@ -164,9 +164,11 @@ func TestCheckpointGC(t *testing.T) {
 			) {
 				t.Fatalf("missing acknowledgment = %v", err)
 			}
-			count, err := h.manager.RecoverCheckoutRewind(t.Context(), row.WorkspaceID, row.Profile, root, true)
-			if err != nil || count != 1 || checkpointShadowRefs(t, h) != "" {
-				t.Fatalf("acknowledgment = %d, %v", count, err)
+			result, err := h.manager.RecoverCheckoutRewind(t.Context(), row.WorkspaceID, row.Profile, root, true)
+			if err != nil || result.AcknowledgedRecords != 1 || result.UnpinnedRefs != 1 ||
+				result.PendingCleanupRefs != 0 ||
+				checkpointShadowRefs(t, h) != "" {
+				t.Fatalf("acknowledgment = %+v, %v", result, err)
 			}
 			requireCheckpointFile(t, root, "tracked.txt", "before restore")
 		},

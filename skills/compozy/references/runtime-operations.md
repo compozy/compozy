@@ -685,7 +685,10 @@ the checkout and the pinned safety snapshot. The daemon blocks overlapping file 
 restarts, including after session deletion. Tell the operator to inspect and reconcile the files
 before using `compozy session checkpoints recover` or
 `POST /api/workspaces/{workspace_id}/checkpoints/recover` with `checkout_root` and `acknowledge: true`.
-Acknowledgment releases the block and safety ref. It does not repair files. Remote recovery requires
+Use only the exact affected root. A preview can supply `recovery_checkout_root`.
+A refusal can supply `details.recovery_checkout_root`. Do not infer the path from the session directory.
+Acknowledgment releases the block. It does not repair files. Check `acknowledged_records` and `unpinned_refs` separately.
+The daemon retries removal of `pending_cleanup_refs` at startup and during checkpoint cleanup. Remote recovery requires
 `files:write`. Never acknowledge recovery on the operator's behalf.
 
 `session continue` starts a **new** user session for another agent (optionally with an explicit

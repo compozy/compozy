@@ -1669,7 +1669,9 @@ export type CheckoutRewindRecoverRequest = {
 };
 
 export type CheckoutRewindRecoverResponse = {
+  acknowledged_records: number;
   checkout_root: string;
+  pending_cleanup_refs: number;
   recovered: boolean;
   unpinned_refs: number;
 };
@@ -10513,6 +10515,7 @@ export type SessionRewindPreviewResponse = {
   head_moved: boolean;
   max_sequence: number;
   pending_inputs: number;
+  recovery_checkout_root?: string;
   restore_plan_digest?: string;
   target_attachment_count: number;
   target_message_id: string;

@@ -62,6 +62,7 @@ type SessionRewindPreviewRequest struct {
 
 // SessionRewindPreviewResponse is a daemon API value.
 type SessionRewindPreviewResponse struct {
+	RecoveryCheckoutRoot        string                      `json:"recovery_checkout_root,omitempty"`
 	TargetMessageID             string                      `json:"target_message_id"`
 	TargetPromptPreview         string                      `json:"target_prompt_preview"`
 	TargetAttachmentCount       int64                       `json:"target_attachment_count"`
