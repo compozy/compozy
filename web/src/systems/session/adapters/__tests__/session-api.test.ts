@@ -1804,6 +1804,14 @@ describe("rewindSession", () => {
     ).toBe(false);
     expect(
       isAuthoritativeRewindRefusal(
+        new SessionApiError("outcome unknown", 503, "sess-001", {
+          code: "rewind_outcome_unknown",
+          details: { retryable: "true" },
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
         new SessionApiError("preflight recovery block", 409, "sess-001", {
           code: "rewind_recovery_incomplete",
         })
