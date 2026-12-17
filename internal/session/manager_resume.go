@@ -94,6 +94,10 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	defer func() {
 		m.finishSessionResume(target, run, resumed, err)
 	}()
+	return m.resumeAfterSettlement(ctx, target, mode)
+}
+
+func (m *Manager) resumeAfterSettlement(ctx context.Context, target string, mode resumeMode) (*Session, error) {
 	meta, err := m.reconcileInactiveSession(ctx, target)
 	if err != nil {
 		return nil, err

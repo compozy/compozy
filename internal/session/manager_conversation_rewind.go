@@ -251,7 +251,8 @@ func (m *Manager) settledRewindCut(
 		return store.ConversationRewindRequest{}, err
 	}
 	if digest != boundary.prefix || settled.StartSequence != boundary.start ||
-		settled.Generation != opts.ExpectedGeneration || (boundary.active == nil && settled.MaxSequence != opts.ExpectedMaxSequence) {
+		settled.Generation != opts.ExpectedGeneration ||
+		(boundary.active == nil && settled.MaxSequence != opts.ExpectedMaxSequence) {
 		return store.ConversationRewindRequest{}, ErrConversationRewindFenceConflict
 	}
 	if boundary.active != nil {

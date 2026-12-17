@@ -56,6 +56,15 @@ func (m *Manager) acceptSessionStart(
 			releaseCheckout()
 		}
 	}()
+	return m.acceptReservedSessionStart(acceptCtx, runBaseCtx, spec, runtime, releaseCheckout)
+}
+
+func (m *Manager) acceptReservedSessionStart(
+	acceptCtx, runBaseCtx context.Context,
+	spec *sessionStartSpec,
+	runtime sessionStartRuntime,
+	releaseCheckout func(),
+) (_ *acceptedSessionStart, err error) {
 	releaseLifecycle, err := m.reserveStartLifecycle(acceptCtx, spec.sessionID, spec.workspace.ID)
 	if err != nil {
 		return nil, fmt.Errorf("session: reserve %s session %q: %w", spec.startAction, spec.sessionID, err)
