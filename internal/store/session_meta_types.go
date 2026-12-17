@@ -112,15 +112,18 @@ type SessionMeta struct {
 
 // SessionRestartCheckpoint binds recovery to the policy and route accepted at dispatch.
 type SessionRestartCheckpoint struct {
-	TurnID          string                `json:"turn_id"`
-	RuntimeRevision int64                 `json:"runtime_revision,omitempty"`
-	Delivery        string                `json:"delivery,omitempty"`
-	PolicyDigest    string                `json:"policy_digest,omitempty"`
-	Route           *SessionAcceptedRoute `json:"route,omitzero"`
-	Permissions     string                `json:"permissions,omitempty"`
-	WorktreeID      string                `json:"worktree_id,omitempty"`
-	CWD             string                `json:"cwd,omitempty"`
-	Reason          string                `json:"reason,omitempty"`
+	// An inconclusive input lookup defers classification of this turn until supervision can retry.
+	EarlyStopCreatorID string                `json:"early_stop_creator_id,omitempty"`
+	EarlyStopEpoch     int64                 `json:"early_stop_epoch,omitempty"`
+	TurnID             string                `json:"turn_id"`
+	RuntimeRevision    int64                 `json:"runtime_revision,omitempty"`
+	Delivery           string                `json:"delivery,omitempty"`
+	PolicyDigest       string                `json:"policy_digest,omitempty"`
+	Route              *SessionAcceptedRoute `json:"route,omitzero"`
+	Permissions        string                `json:"permissions,omitempty"`
+	WorktreeID         string                `json:"worktree_id,omitempty"`
+	CWD                string                `json:"cwd,omitempty"`
+	Reason             string                `json:"reason,omitempty"`
 }
 
 // CloneSessionRestartCheckpoint isolates a persisted recovery snapshot from later routing changes.

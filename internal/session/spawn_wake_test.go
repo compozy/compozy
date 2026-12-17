@@ -1706,7 +1706,9 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 	})
 
-	for _, outcome := range []string{"recovery", "queued input", "new turn"} {
+	for _, outcome := range []string{
+		"recovery", "settled monitor", "restart", "restart with monitor", "queued input", "new turn",
+	} {
 		t.Run("Should recheck an unanswered settlement after queue failure and "+outcome, func(t *testing.T) {
 			t.Parallel()
 			queue := &earlyStopQueueStore{}
@@ -1714,7 +1716,11 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 				queue.GlobalDB = db
 				return queue
 			}
-			h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil, override)
+			h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil, override)
+			restart := strings.HasPrefix(outcome, "restart")
+			if restart {
+				promptChild(t, h, parent)
+			}
 			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				queue.unavailable.Store(true)
 				out := make(chan acp.AgentEvent, 1)
@@ -1734,10 +1740,49 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 			if _, wakes := notifier.calls(); len(wakes) != 0 || child.Info().EndedEarlyTurnID != "" {
 				t.Fatalf("premature alarm: %+v", wakes)
 			}
+			settled := child.Info()
+			if settled.LastSettledRevision == 0 {
+				t.Fatal("missing settled revision")
+			}
+			meta, err := h.manager.readMetaWithContext(t.Context(), child.ID)
+			if err != nil || meta.RestartBoundary == nil || meta.RestartBoundary.EarlyStopCreatorID != parent.ID {
+				t.Fatalf("missing deferred classification: %+v, %v", meta.RestartBoundary, err)
+			}
 			queue.unavailable.Store(false)
+			if restart {
+				calls := len(managerPromptCalls(h))
+				for _, id := range []string{child.ID, parent.ID} {
+					if err := h.manager.StopWithCause(t.Context(), id, CauseShutdown, "restart"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := h.manager.Shutdown(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				h.driver.promptHook = nil
+				h.manager = newManagerWithHarness(t, h, WithSessionCatalog(db),
+					WithSessionInputQueueStore(queue), WithSpawnWakeNotifier(notifier))
+				cleanupTestManager(t, h.manager)
+				h.manager.SetWorkSignalSources(earlyStopWorkSources("")...)
+				if err := h.manager.ResumeInterruptedSessions(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				resumed, ok := h.manager.Get(child.ID)
+				_, creatorActive := h.manager.Get(parent.ID)
+				if !ok || !creatorActive || len(managerPromptCalls(h)) != calls {
+					t.Fatal("restart must recover the child and creator without replaying the turn")
+				}
+				child = resumed
+			}
 			want := 0
 			switch outcome {
-			case "recovery":
+			case "settled monitor", "restart with monitor":
+				h.manager.ConfigureSpawnWakeCoverage(func(creator string, info *Info, badge Badge) bool {
+					return creator == parent.ID && info.ID == settled.ID && badge == BadgeDone &&
+						info.TranscriptEpoch == settled.TranscriptEpoch &&
+						info.LastSettledRevision == settled.LastSettledRevision
+				})
+			case "recovery", "restart":
 				want = 1
 			case "queued input":
 				if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
@@ -1763,6 +1808,14 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 			supervise()
 			if _, wakes := notifier.calls(); len(wakes) != want || (want == 1 && !wakes[0].EndedEarly) {
 				t.Fatalf("alarms after %s = %+v, want %d", outcome, wakes, want)
+			}
+			if mark := child.Info().EndedEarlyTurnID; (want == 0 && mark != "") ||
+				(want == 1 && mark != meta.RestartBoundary.TurnID) {
+				t.Fatalf("early-stop turn after %s = %q", outcome, mark)
+			}
+			current, err := h.manager.readMetaWithContext(t.Context(), child.ID)
+			if err != nil || current.RestartBoundary == nil || current.RestartBoundary.EarlyStopCreatorID != "" {
+				t.Fatalf("unresolved classification: %+v, %v", current.RestartBoundary, err)
 			}
 		})
 	}

@@ -100,8 +100,7 @@ func (m *Manager) recordTurnEndedEarly(ctx context.Context, target *Session, tur
 	turnID := strings.TrimSpace(turnState.turnID)
 	m.clearEndedEarly(ctx, target)
 	if turnID != "" && m.turnEndedEarly(ctx, target, turnState) {
-		target.pendingEarlyStopTurnID = turnID
-		m.classifyEarlyStopQueue(ctx, target)
+		m.classifyEarlyStopQueue(ctx, target, turnID)
 	}
 }
 
@@ -110,7 +109,7 @@ func (m *Manager) clearEndedEarly(ctx context.Context, target *Session) {
 	if m == nil || m.attentionStore == nil || target == nil {
 		return
 	}
-	target.pendingEarlyStopTurnID = ""
+	m.updateEarlyStopRetry(ctx, target, "")
 	target.mu.RLock()
 	marked := target.EndedEarlyTurnID != ""
 	target.mu.RUnlock()
@@ -122,8 +121,8 @@ func (m *Manager) clearEndedEarly(ctx context.Context, target *Session) {
 // setEndedEarly retries the durable write so a transient store failure neither hides
 // an early stop nor keeps a stale mark that would alarm the parent on a later turn.
 // Each attempt has its own deadline because the caller holds the supervision lock; a
-// mark that still fails stays unwritten, and the next settle reconciles a stale one.
-func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID string) {
+// failed mark defers classification, and the next settle reconciles a failed clear.
+func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID string) bool {
 	var err error
 	for attempt := range endedEarlyRetryAttempts {
 		if attempt > 0 {
@@ -141,43 +140,81 @@ func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID str
 	if err != nil {
 		m.sessionLogger(target).ErrorContext(ctx, "session: persist early-stop mark failed",
 			"turn_id", turnID, "attempts", endedEarlyRetryAttempts, "error", err)
-		return
+		return false
 	}
 	if turnID != "" {
 		m.sessionLogger(target).InfoContext(ctx, "session.turn.ended_early", "turn_id", turnID)
 	}
-}
-
-// The settlement and supervision paths hold supervisionInspectMu. Keep an unanswered
-// turn eligible until a queue snapshot confirms pending input or permits the mark.
-func (m *Manager) classifyEarlyStopQueue(ctx context.Context, target *Session) bool {
-	err := m.checkEarlyStopQueue(ctx, target.ID)
-	if errors.Is(err, errSpawnWakeLookup) {
-		return false
-	}
-	turnID := target.pendingEarlyStopTurnID
-	target.pendingEarlyStopTurnID = ""
-	if err != nil {
-		return false
-	}
-	m.setEndedEarly(ctx, target, turnID)
 	return true
 }
 
+// The settlement and supervision paths hold supervisionInspectMu. Keep an unanswered
+// turn eligible until the queue confirms input or the attention store records the mark.
+func (m *Manager) classifyEarlyStopQueue(ctx context.Context, target *Session, turnID string) bool {
+	err := m.checkEarlyStopQueue(ctx, target.ID)
+	if errors.Is(err, errSpawnWakeLookup) || (err == nil && !m.setEndedEarly(ctx, target, turnID)) {
+		m.updateEarlyStopRetry(ctx, target, turnID)
+		return false
+	}
+	m.updateEarlyStopRetry(ctx, target, "")
+	return err == nil
+}
+
+// The dispatch checkpoint already identifies the turn. The next prompt replaces it,
+// so a retry cannot outlive the turn or transfer to another creator or transcript.
+func (m *Manager) updateEarlyStopRetry(ctx context.Context, target *Session, turnID string) {
+	target.mu.Lock()
+	boundary := target.restartBoundary
+	if boundary == nil || (turnID != "" && boundary.TurnID != turnID) {
+		target.mu.Unlock()
+		return
+	}
+	var creator string
+	var epoch int64
+	if turnID != "" {
+		creator = store.NormalizeSessionLineage(target.ID, target.Lineage).ParentSessionID
+		epoch = target.TranscriptEpoch
+	}
+	if creator == boundary.EarlyStopCreatorID && epoch == boundary.EarlyStopEpoch {
+		target.mu.Unlock()
+		return
+	}
+	boundary.EarlyStopCreatorID, boundary.EarlyStopEpoch = creator, epoch
+	target.mu.Unlock()
+	if err := m.persistSessionMetadataOnly(target); err != nil {
+		m.sessionLogger(target).ErrorContext(ctx, "session: persist early-stop retry failed",
+			"turn_id", turnID, "error", err)
+	}
+}
+
 func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Session) bool {
-	turnID := target.pendingEarlyStopTurnID
-	if turnID == "" || target.CurrentTurnID() != "" {
+	target.mu.RLock()
+	if target.restartBoundary == nil || target.restartBoundary.EarlyStopCreatorID == "" {
+		target.mu.RUnlock()
+		return false
+	}
+	pending := *target.restartBoundary
+	target.mu.RUnlock()
+	if target.CurrentTurnID() != "" {
 		return false
 	}
 	info := target.Info()
 	if info.Supervision == nil || supervisionSourceUnknown(info.Supervision) {
 		return false
 	}
-	if !m.earlyStopEligible(ctx, info, turnID) {
-		target.pendingEarlyStopTurnID = ""
+	// The completion monitor may have fired since settlement. Match its exact occurrence.
+	if !earlyStopRetryMatches(info, &pending) || !m.earlyStopEligible(ctx, info, pending.TurnID) ||
+		m.spawnWakeCovered(pending.EarlyStopCreatorID, info, BadgeDone) {
+		m.updateEarlyStopRetry(ctx, target, "")
 		return false
 	}
-	return m.classifyEarlyStopQueue(ctx, target)
+	return m.classifyEarlyStopQueue(ctx, target, pending.TurnID)
+}
+
+func earlyStopRetryMatches(info *Info, boundary *store.SessionRestartCheckpoint) bool {
+	return boundary != nil && boundary.TurnID != "" && boundary.EarlyStopCreatorID != "" &&
+		boundary.EarlyStopCreatorID == restartResumeParent(info) && boundary.EarlyStopEpoch == info.TranscriptEpoch &&
+		info.EndedEarlyTurnID == ""
 }
 
 // turnEndedEarly applies the early-stop trigger: a child or orchestrated session ended
@@ -192,6 +229,10 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
+	// Before settlement only an active monitor can cover the upcoming completion.
+	if m.spawnWakeCovered(parentID, &Info{ID: info.ID}, BadgeDone) {
+		return false
+	}
 	answered, err := m.turnAnsweredCreator(ctx, target, parentID, turnState.turnID)
 	if err != nil {
 		m.sessionLogger(target).WarnContext(ctx, "session: creator answer lookup failed",
@@ -214,10 +255,6 @@ func (m *Manager) earlyStopEligible(ctx context.Context, info *Info, turnID stri
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
-	// Before settlement only an active monitor can cover the upcoming completion.
-	if m.spawnWakeCovered(parentID, &Info{ID: info.ID}, BadgeDone) {
-		return false
-	}
 	return !m.creatorReplyCoversTurn(ctx, parentID, info.ID, turnID)
 }
 
