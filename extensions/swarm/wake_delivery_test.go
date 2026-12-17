@@ -700,6 +700,46 @@ func testWakeReceipt(t *testing.T) {
 			t.Fatalf("late admission was lost or repeated: %+v", host.prompts)
 		}
 	})
+	t.Run("Should finalize retired wakes even when notice cleanup fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		c, id, host := messageFixture(t, "api")
+		host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			return contracts.SessionPromptResult{}, context.DeadlineExceeded
+		}
+		requirePost(t, c, postInput{Text: "@api Work", RequestID: "retire-timeout"})
+		if err := refreshWakeStatuses(ctx, c, id, "sess-api"); err != nil {
+			t.Fatal(err)
+		}
+		applySQL(t, c.db, `CREATE TRIGGER fail_notice_delete BEFORE DELETE ON provider_notice_events
+			WHEN OLD.event_key GLOB 'unconfirmed:*' BEGIN SELECT RAISE(ABORT, 'notice delete failed'); END`)
+		if err := c.db.write(ctx, func(tx *sql.Tx) error {
+			return cancelMemberWakes(ctx, tx, id, "api")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'canceled'") != 1 ||
+			number(t, c.db, "SELECT COUNT(*) FROM members WHERE name = 'api' AND outstanding_wake_id IS NULL") != 1 {
+			t.Fatal("failed notice cleanup prevented wake cancellation")
+		}
+		batch := func(tx *sql.Tx) error {
+			events, err := batchNoticeEvents(ctx, tx, id)
+			if len(events) != 0 {
+				return fmt.Errorf("stale retirement notices: %+v", events)
+			}
+			return err
+		}
+		if err := c.db.write(ctx, batch); err == nil || !strings.Contains(err.Error(), "notice delete failed") {
+			t.Fatalf("notice cleanup failure = %v", err)
+		}
+		applySQL(t, c.db, "DROP TRIGGER fail_notice_delete")
+		if err := c.db.write(ctx, batch); err != nil {
+			t.Fatal(err)
+		}
+		if number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE batched = 0") != 0 {
+			t.Fatal("canceled wake still has an unconfirmed notice")
+		}
+	})
 	t.Run("Should bound retries when every timeout has a confirmed missing receipt", func(t *testing.T) {
 		t.Parallel()
 		c, _, host := messageFixture(t, "api")

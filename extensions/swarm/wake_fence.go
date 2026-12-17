@@ -226,11 +226,6 @@ func cancelMemberWakes(ctx context.Context, tx *sql.Tx, id, name string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM provider_notice_events WHERE swarm_id = ? AND batched = 0
-		AND event_key IN (SELECT 'unconfirmed:' || idempotency_key FROM outbox
-			WHERE swarm_id = ? AND (? = '' OR target_name = ?) AND state = 'canceled')`, id, id, name, name); err != nil {
-		return fmt.Errorf("swarm %s: clear canceled wake notices for %s: %w", id, name, err)
-	}
 	_, err = tx.ExecContext(ctx, `UPDATE members SET outstanding_wake_id = NULL
 		WHERE swarm_id = ? AND (? = '' OR name = ?)`, id, name, name)
 	return err

@@ -255,6 +255,7 @@ func (m *Manager) launchConfigFor(
 			ring:           ext.logRing,
 			generationHash: ext.generationHash,
 		},
+		TrackInbound:    m.trackInbound,
 		StderrTransform: diagnostics.Redact,
 		ShutdownTimeout: shutdownTimeout,
 		PostSignalGrace: m.subprocessSignalGrace,

@@ -2133,11 +2133,7 @@ func TestHostAPIHandlerRetiredMethodReturnsMethodNotFound(t *testing.T) {
 		}), nil)
 		installManagerFixture(t, env.registry, fixture, SourceUser, true)
 		hostAPI := NewHostAPIHandler(nil, nil, nil)
-		opts := make([]Option, 0, len(hostAPI.MethodHandlers()))
-		for method, handler := range hostAPI.MethodHandlers() {
-			opts = append(opts, WithHostMethodHandler(method, handler))
-		}
-		manager := NewManager(env.registry, opts...)
+		manager := NewManager(env.registry, WithHostAPIHandlers(hostAPI))
 		if err := manager.Start(t.Context()); err != nil {
 			t.Fatalf("Start() error = %v", err)
 		}

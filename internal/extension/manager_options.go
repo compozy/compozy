@@ -128,6 +128,16 @@ func WithStartupProfileRuntimes(resolve func(context.Context) ([]InstanceKey, ma
 	return func(m *Manager) { m.startupProfileRuntimes = resolve }
 }
 
+// WithHostAPIHandlers registers the host methods and their request lifetime tracker together.
+func WithHostAPIHandlers(host *HostAPIHandler) Option {
+	return func(manager *Manager) {
+		for method, handler := range host.MethodHandlers() {
+			WithHostMethodHandler(method, handler)(manager)
+		}
+		manager.trackInbound = host.trackInboundPrompt
+	}
+}
+
 // WithHostMethodHandler registers one Host API method handler for launched extensions.
 func WithHostMethodHandler(method string, handler subprocess.HandlerFunc) Option {
 	return func(manager *Manager) {

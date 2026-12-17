@@ -656,8 +656,64 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 	})
 }
 
+type overlappingPromptStatus struct {
+	hostAPISessionManager
+	duringLookup func()
+}
+
+func (s overlappingPromptStatus) PromptAdmissionStatus(
+	context.Context, string, string, string,
+) (session.PromptAdmissionStatus, error) {
+	s.duringLookup()
+	return session.PromptAdmissionStatus{State: session.PromptAdmissionUnknown, ReceiptMissing: true}, nil
+}
+
 func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 	t.Parallel()
+	t.Run("Should withhold missing receipts across dispatch delays and overlapping admissions", func(t *testing.T) {
+		t.Parallel()
+		env := newPromptAdmissionHostAPIEnv(t)
+		target := env.createSession(t)
+		params := promptHostAPIParams(target.ID, env.workspaceID, "late")
+		raw, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manager := NewManager(nil, WithHostAPIHandlers(env.handler))
+		register := func() func() {
+			t.Helper()
+			release := manager.trackInbound("sessions/prompt", raw)
+			if release == nil {
+				t.Fatal("prompt was not registered")
+			}
+			return release
+		}
+		status := func(wantMissing bool) {
+			t.Helper()
+			value, err := env.call(t, promptTestExtension, "sessions/prompt/status",
+				extensioncontract.SessionPromptStatusParams{
+					SessionID: target.ID, WorkspaceID: env.workspaceID, IdempotencyKey: params.IdempotencyKey,
+				})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got extensioncontract.SessionPromptStatusResult
+			decodeResult(t, value, &got)
+			if got.State != session.PromptAdmissionUnknown || got.ReceiptMissing != wantMissing {
+				t.Fatalf("receipt = %+v, want missing %v", got, wantMissing)
+			}
+		}
+		first, second := register(), register()
+		first()
+		status(false)
+		second()
+		status(true)
+		env.handler.sessions = overlappingPromptStatus{env.handler.sessions, func() {
+			release := register()
+			release()
+		}}
+		status(false)
+	})
 	t.Run("Should return admission early and read the queued, running, and completed receipt", func(t *testing.T) {
 		t.Parallel()
 		env := newPromptAdmissionHostAPIEnv(t)

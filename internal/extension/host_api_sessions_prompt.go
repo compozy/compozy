@@ -13,6 +13,7 @@ import (
 	apicontract "github.com/compozy/compozy/internal/api/contract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/subprocess"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
@@ -20,23 +21,67 @@ type promptReceiptKey struct {
 	session, key string
 }
 
-// A timed-out host request can still reserve its key after workspace and origin
-// checks. Track it from validation through admission, including concurrent retries.
+type promptReceiptActivity struct {
+	active, readers int
+	revision        uint64
+}
+
+// Register on the transport reader before the next frame can start a status lookup.
+// Validation and authorization still run in the handler.
+func (h *HostAPIHandler) trackInboundPrompt(method string, raw json.RawMessage) func() {
+	if method != string(extensioncontract.HostAPIMethodSessionsPrompt) {
+		return nil
+	}
+	var params extensioncontract.SessionPromptStatusParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return nil
+	}
+	return h.trackPromptAdmission(params.SessionID, params.IdempotencyKey)
+}
+
+func (h *HostAPIHandler) promptActivityLocked(id promptReceiptKey) *promptReceiptActivity {
+	if h.promptReceipts == nil {
+		h.promptReceipts = make(map[promptReceiptKey]*promptReceiptActivity)
+	}
+	if h.promptReceipts[id] == nil {
+		h.promptReceipts[id] = &promptReceiptActivity{}
+	}
+	return h.promptReceipts[id]
+}
+
 func (h *HostAPIHandler) trackPromptAdmission(sessionID, key string) func() {
 	id := promptReceiptKey{strings.TrimSpace(sessionID), strings.TrimSpace(key)}
 	h.promptMu.Lock()
-	if h.inFlightPrompts == nil {
-		h.inFlightPrompts = make(map[promptReceiptKey]int)
-	}
-	h.inFlightPrompts[id]++
+	entry := h.promptActivityLocked(id)
+	entry.active++
+	entry.revision++
 	h.promptMu.Unlock()
 	return func() {
 		h.promptMu.Lock()
 		defer h.promptMu.Unlock()
-		h.inFlightPrompts[id]--
-		if h.inFlightPrompts[id] == 0 {
-			delete(h.inFlightPrompts, id)
+		entry.active--
+		if entry.active == 0 && entry.readers == 0 {
+			delete(h.promptReceipts, id)
 		}
+	}
+}
+
+// Keep the revision until the last reader exits, including when an entire
+// concurrent admission starts and finishes during the durable lookup.
+func (h *HostAPIHandler) observePromptAdmission(id promptReceiptKey) func() bool {
+	h.promptMu.Lock()
+	entry := h.promptActivityLocked(id)
+	entry.readers++
+	active, revision := entry.active, entry.revision
+	h.promptMu.Unlock()
+	return func() bool {
+		h.promptMu.Lock()
+		defer h.promptMu.Unlock()
+		entry.readers--
+		if entry.active == 0 && entry.readers == 0 {
+			delete(h.promptReceipts, id)
+		}
+		return active > 0 || revision != entry.revision
 	}
 }
 
@@ -48,7 +93,10 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 	if err := validateHostAPIPrompt(params); err != nil {
 		return nil, invalidParamsRPCError(err)
 	}
-	defer h.trackPromptAdmission(params.SessionID, params.IdempotencyKey)()
+	if subprocess.InboundRequestID(ctx) == "" {
+		// In-process callers do not pass through the subprocess reader.
+		defer h.trackPromptAdmission(params.SessionID, params.IdempotencyKey)()
+	}
 	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
 		return nil, err
@@ -233,18 +281,16 @@ func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw jso
 	if !ok {
 		return nil, unavailableRPCError(ErrPromptAdmissionStatusUnsupported)
 	}
-	// Sample before the durable read. A concurrent commit can finish during the query.
-	h.promptMu.Lock()
-	inFlight := h.inFlightPrompts[promptReceiptKey{info.ID, key}] > 0
-	h.promptMu.Unlock()
+	finish := h.observePromptAdmission(promptReceiptKey{info.ID, key})
 	result, err := manager.PromptAdmissionStatus(ctx, info.WorkspaceID, info.ID, key)
+	overlapped := finish()
 	if errors.Is(err, ErrPromptAdmissionStatusUnsupported) {
 		return nil, unavailableRPCError(err)
 	}
 	if err != nil {
 		return nil, err
 	}
-	result.ReceiptMissing = result.ReceiptMissing && !inFlight
+	result.ReceiptMissing = result.ReceiptMissing && !overlapped
 	return extensioncontract.SessionPromptStatusResult(result), nil
 }
 

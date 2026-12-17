@@ -313,6 +313,13 @@ provider receipts are missing. Recovery retries incomplete samples and uses
 the receipts of turns that completed during the member's participation,
 before the swarm's finish time.
 
+## Recover after a Swarm upgrade
+
+Swarm upgrades each writable workspace and profile store to schema 17.
+A binary that supports only schema 16 cannot open that store.
+To retain new messages and pending wakes, use a binary that supports schema 17.
+An older backup excludes changes made after the backup.
+
 ## Recover a read-only Swarm store
 
 An integrity check failure can make a workspace's Swarm store read-only.

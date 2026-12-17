@@ -103,7 +103,7 @@ type HostAPIHandler struct {
 	children              hostAPISessionChildren
 	childCreateMu         [32]sync.Mutex
 	promptMu              sync.Mutex
-	inFlightPrompts       map[promptReceiptKey]int
+	promptReceipts        map[promptReceiptKey]*promptReceiptActivity
 	automation            HostAPIAutomationManager
 	loopExecutions        execution.Reader
 	observer              hostAPIObserver

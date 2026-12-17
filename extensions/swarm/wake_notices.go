@@ -122,6 +122,14 @@ func reserveWakeNotice(ctx context.Context, tx *sql.Tx, id, lead string, at int6
 }
 
 func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEvent, error) {
+	// Retry cleanup with the notice batch. A notice failure must not undo a retirement.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND batched = 0 AND event_key GLOB 'unconfirmed:*'
+			AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.swarm_id = provider_notice_events.swarm_id
+				AND o.state = 'sending' AND 'unconfirmed:' || o.idempotency_key = provider_notice_events.event_key)`,
+		id); err != nil {
+		return nil, fmt.Errorf("swarm %s: clear obsolete wake notices: %w", id, err)
+	}
 	if err := queueUnreadReportNotice(ctx, tx, id); err != nil {
 		return nil, err
 	}
