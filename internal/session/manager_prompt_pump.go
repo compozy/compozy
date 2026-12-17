@@ -225,6 +225,28 @@ func (m *Manager) releaseTurnEventSinks(turnState *promptTurnDispatchState) {
 	}
 }
 
+// releasePromptSlot detaches the completed turn before an accepted answer can take its place.
+func (m *Manager) releasePromptSlot(
+	session *Session,
+	turnState *promptTurnDispatchState,
+	failure *store.SessionFailure,
+) {
+	if turnState == nil {
+		return
+	}
+	m.releaseTurnEventSinks(turnState)
+	if clearPromptState(session, turnState.turnID) && failure == nil {
+		// The terminal event and attention wake can reach a fast observer while
+		// the slot still reports a running turn. Publish the released state too.
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
+	}
+	// The adapter may already have started the accepted answer. Give its
+	// buffered updates a run before the next queued prompt takes the slot.
+	if proc := session.nativeACPProcess(); proc != nil {
+		proc.SettleAsyncResume(turnState.turnID)
+	}
+}
+
 // finishPromptPump settles prompt activity and attention before publishing the final lifecycle edge.
 func (m *Manager) finishPromptPump(
 	lifecycleCtx context.Context,
@@ -269,19 +291,7 @@ func (m *Manager) finishPromptPump(
 		m.dispatchTurnEnd(lifecycleCtx, turnState, time.Time{})
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
-	if turnState != nil {
-		m.releaseTurnEventSinks(turnState)
-		if clearPromptState(session, turnState.turnID) && fatalPromptFailure == nil {
-			// The terminal event and attention wake can reach a fast observer while
-			// the slot still reports a running turn. Publish the released state too.
-			m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
-		}
-		// The adapter may already have started the accepted answer. Give its
-		// buffered updates a run before the next queued prompt takes the slot.
-		if proc := session.nativeACPProcess(); proc != nil {
-			proc.SettleAsyncResume(turnState.turnID)
-		}
-	}
+	m.releasePromptSlot(session, turnState, fatalPromptFailure)
 	if identityErr == nil {
 		if fatalPromptFailure == nil {
 			notifier := m.currentTurnEndNotifier()
