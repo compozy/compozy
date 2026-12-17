@@ -1728,6 +1728,9 @@ invoke` loop through canonical discovery tools.
 | `hosted_mcp_enabled`       | boolean | `true`   | `true` or `false`.      | Allows CompozyOS to expose the local hosted MCP proxy for session-visible tools. |
 | `default_max_result_bytes` | integer | `262144` | `0` through `16777216`. | Outer cap for tool results and Loop action results; a smaller descriptor wins.   |
 
+The daemon reads `tools.hosted_mcp_enabled` at startup. Change the setting in the user configuration and restart the daemon.
+A workspace override alone does not stop the running proxy.
+
 The effective tool-result cap is the lower positive value of this setting and the tool descriptor.
 A descriptor can tighten the configured bound but cannot raise it. Loop action completion uses the
 same configured outer bound; `0` selects the 16 MiB platform ceiling rather than unlimited storage.

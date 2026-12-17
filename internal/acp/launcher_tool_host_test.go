@@ -1390,12 +1390,8 @@ func TestLocalLauncherNPXPreparation(t *testing.T) {
 		}
 		wg.Wait()
 	})
-	t.Run(
-		"Should finish a bridge install after its probe expires and keep the next start serialized",
-		func(t *testing.T) {
-			if runtime.GOOS == "windows" {
-				t.Skip("Unix executable fixture")
-			}
+	for _, bridge := range []string{"claude-agent-acp@latest", "codex-acp@2.13.0"} {
+		t.Run("Should finish a bridge install after its probe expires for "+bridge, func(t *testing.T) {
 			root := t.TempDir()
 			runner := filepath.Join(root, "npx")
 			script := `#!/bin/sh
@@ -1410,15 +1406,29 @@ case "$*" in
 *) touch launched;;
 esac
 `
+			if runtime.GOOS == "windows" {
+				runner += ".CMD"
+				script = strings.ReplaceAll(`@echo off
+if "%~3"=="--call" goto prepare
+if "%~4"=="--call" goto prepare
+type nul > launched
+exit /b 0
+:prepare
+if exist ready exit /b 0
+mkdir install || exit /b 42
+node -e "const fs=require('node:fs'); (function wait(){ if (!fs.existsSync('resume')) setTimeout(wait,20) })()" || exit /b 43
+type nul > ready
+`, "\n", "\r\n")
+			}
 			if err := os.WriteFile(runner, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			launcher := newLocalLauncher(testDiscardLogger(), time.Second, 0)
 			spec := LaunchSpec{
-				ResolvedExecutable: runner, Args: []string{"-y", "@agentclientprotocol/claude-agent-acp@latest"},
+				ResolvedExecutable: runner, Args: []string{"-y", "@agentclientprotocol/" + bridge},
 				Cwd: root, Env: os.Environ(),
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.Scaled(t, time.Second))
 			defer cancel()
 			_, err := launcher.Launch(ctx, spec)
 			if err := os.WriteFile(filepath.Join(root, "resume"), nil, 0o600); err != nil {
@@ -1436,8 +1446,8 @@ esac
 			if _, err := os.Stat(filepath.Join(root, "launched")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("expired probe launched the adapter: %v", err)
 			}
-		},
-	)
+		})
+	}
 	t.Run("Should stop interrupted preparation and allow retry", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS == "windows" {
