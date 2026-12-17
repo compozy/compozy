@@ -359,14 +359,23 @@ func (s sessionWorkSources) creatorMonitorCovers(creatorID string, child *sessio
 	}
 	for _, item := range s.state.sessionMonitors.List(creatorID) {
 		state := settledMonitorState(string(badge))
-		terminal := badge == session.BadgeStopped || badge == session.BadgeFailed
-		if item.Kind != monitor.KindSession || !slices.Contains(item.TargetSessionIDs, child.ID) ||
-			(!terminal && !slices.Contains(item.States, state)) {
+		if item.Kind != monitor.KindSession || !slices.Contains(item.TargetSessionIDs, child.ID) {
 			continue
 		}
 		switch item.Status {
 		case monitor.StatusActive:
-			return true
+			// Early-stop supervision asks about the upcoming settlement before it has a revision.
+			if state == monitor.TargetStateIdle && child.LastSettledRevision == 0 &&
+				slices.Contains(item.States, monitor.TargetStateNextIdle) {
+				return true
+			}
+			_, covered := monitor.EvaluateTargets(
+				monitor.Spec{States: item.States, TargetScopes: item.TargetScopes, Until: monitor.UntilAny},
+				[]monitor.TargetStatus{{SessionID: child.ID, State: state, SettledRevision: child.LastSettledRevision}},
+			)
+			if covered {
+				return true
+			}
 		case monitor.StatusDelivering, monitor.StatusFired:
 			if item.Reason != monitor.ReasonConditionMet {
 				continue

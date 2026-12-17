@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -144,7 +145,7 @@ func normalizeSessionSpec(spec Spec) (Spec, error) {
 			return Spec{}, invalid("Select idle or next-idle.")
 		}
 		for _, id := range spec.Targets {
-			if !slices.ContainsFunc(spec.TargetScopes, func(scope TargetScope) bool { return scope.SessionID == id }) {
+			if _, found := spec.settlementBaseline(id); !found {
 				return Spec{}, invalid("The next-idle condition requires a settlement revision for each target.")
 			}
 		}
@@ -183,7 +184,27 @@ func sessionKey(spec Spec) string {
 	if spec.Kind != KindSession {
 		return ""
 	}
-	return strings.Join(spec.Targets, ",") + "\x00" + strings.Join(spec.States, ",")
+	key := strings.Join(spec.Targets, ",") + "\x00" + strings.Join(spec.States, ",")
+	if !slices.Contains(spec.States, TargetStateNextIdle) {
+		return key
+	}
+	var result strings.Builder
+	result.WriteString(key)
+	for _, id := range spec.Targets {
+		revision, _ := spec.settlementBaseline(id)
+		result.WriteByte(0)
+		result.WriteString(strconv.FormatInt(revision, 10))
+	}
+	return result.String()
+}
+
+func (spec Spec) settlementBaseline(id string) (int64, bool) {
+	for _, scope := range spec.TargetScopes {
+		if scope.SessionID == id {
+			return scope.SettledRevision, true
+		}
+	}
+	return 0, false
 }
 
 // targetMatched reports whether status counts toward spec's condition. A session with open work of
@@ -198,9 +219,8 @@ func targetMatched(status TargetStatus, spec Spec) bool {
 		if !slices.Contains(spec.States, TargetStateNextIdle) {
 			return slices.Contains(spec.States, TargetStateIdle)
 		}
-		return slices.ContainsFunc(spec.TargetScopes, func(scope TargetScope) bool {
-			return scope.SessionID == status.SessionID && status.SettledRevision > scope.SettledRevision
-		})
+		baseline, found := spec.settlementBaseline(status.SessionID)
+		return found && status.SettledRevision > baseline
 	default:
 		return slices.Contains(spec.States, status.State)
 	}

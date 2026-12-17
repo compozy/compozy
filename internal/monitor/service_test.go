@@ -3750,6 +3750,32 @@ func wokenTargets(t *testing.T, waker *recordingWaker, want int) []Notification 
 }
 
 func TestServiceSessionMonitorConditions(t *testing.T) {
+	t.Run("Should reuse next-idle only for the same per-target revisions", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			targets := newFakeTargets(map[string]string{"a": "running", "b": "running"})
+			service := newTargetService(t, targets, &recordingWaker{}, nil)
+			spec := sessionSpec("owner", "b", "a")
+			spec.States = []string{TargetStateNextIdle}
+			spec.TargetScopes = []TargetScope{
+				{SessionID: "b", SettledRevision: 5},
+				{SessionID: "a", SettledRevision: 3},
+			}
+			first, err := service.Create(t.Context(), spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			slices.Reverse(spec.TargetScopes)
+			retry, err := service.Create(t.Context(), spec)
+			if err != nil || !retry.Reused || retry.ID != first.ID {
+				t.Fatalf("retry = %+v, %v", retry, err)
+			}
+			spec.TargetScopes[0].SettledRevision++
+			later, err := service.Create(t.Context(), spec)
+			if err != nil || later.Reused || later.ID == first.ID {
+				t.Fatalf("later registration = %+v, %v", later, err)
+			}
+		})
+	})
 	t.Run("Should require a new settlement for each next-idle target", func(t *testing.T) {
 		t.Parallel()
 		spec := sessionSpec("owner", "a", "b")
