@@ -95,6 +95,8 @@ they are done. The wake lists each session and its state.
 - Use `states: ["next-idle"]` to wait for a new settlement after registration.
   Each target must finish a turn and return to idle. A fast turn between two checks also counts.
   Choose either `idle` or `next-idle`. The same rules for stopped and failed sessions apply.
+  Before a downgrade, let active `next-idle` monitors finish or cancel them with `compozy__monitor_cancel`.
+  Older daemons cannot start with these registrations. If recovery stops, start the current version to finish or cancel them.
 - At the timeout, the monitor checks the sessions one last time, so the wake can arrive up to 8 seconds
   late.
 - A session monitor survives a daemon restart and is checked again afterward. Restarting the daemon

@@ -151,7 +151,10 @@ func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event con
 		SELECT swarm_id, 'rate-limit:' || name || ':' || latest_turn_id, ? FROM members
 		WHERE swarm_id = ? AND name = ? AND state = 'live' AND latest_turn_id = ?
 		ON CONFLICT (swarm_id, event_key) DO NOTHING`, message, id, name, event.TurnID)
-	return err
+	if err != nil {
+		return fmt.Errorf("swarm %s: report rate limit for member %s turn %s: %w", id, name, event.TurnID, err)
+	}
+	return nil
 }
 
 func turnEventString(data any, key string) string {

@@ -315,5 +315,7 @@ transcript epoch and attention revision; a newer revision must invalidate the pr
 3. Complete a fast turn on one target. Restart the isolated daemon and let the second target settle.
 4. Verify one wake after both targets settle. Repeat with `until: "any"` and expect the first settlement.
 5. Check that queued input delays the idle match and a stopped target still counts.
+   In a separate lab, try an older daemon with an active `next-idle` monitor. Expect recovery to stop.
+   Resume with the current version. Cancel the monitor and verify the older version can recover.
 6. On AGY, let two terminal monitors fire before the owner finishes its turn.
 7. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.

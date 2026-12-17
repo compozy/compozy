@@ -113,11 +113,6 @@ func recordUnqueuedWake(
 		_, err := db.ExecContext(ctx, `UPDATE outbox SET queue_entry_id = NULL
 			WHERE id = ? AND idempotency_key = ? AND state = 'consumed'`, w.id, w.key)
 		return err
-	case promptStateUnknown:
-		if w.state == promptSending {
-			_, err := settleWake(ctx, db, w, wakeSettlement{state: wakeLost, reason: wakeLost})
-			return err
-		}
 	}
 	return nil
 }

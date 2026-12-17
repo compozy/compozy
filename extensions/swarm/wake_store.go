@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 )
 
 const (
@@ -133,35 +134,63 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		if err != nil || !updated {
 			return err
 		}
-		switch result.state {
-		case promptAdmitted:
-			if !w.refuseHumanStop && w.operatorStopped {
-				_, err = tx.ExecContext(ctx, `UPDATE members SET operator_stopped = 0
-					WHERE swarm_id = ? AND name = ? AND last_stop_seq = ?`, w.swarmID, w.target, w.stopSeq)
-			}
-			if err == nil {
-				err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
-			}
-		case wakeConsumed, wakeRefused, wakeLost, wakeCanceled:
-			_, err = tx.ExecContext(ctx,
-				"UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND outstanding_wake_id = ?",
-				w.swarmID, w.id)
-			if err == nil && result.state == wakeConsumed && result.hopRecovered {
-				err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
-			}
-			if err == nil && result.state == wakeRefused {
-				err = recordWakeRefusal(ctx, tx, w, result.reason)
-			}
-			if err == nil && result.state == wakeConsumed && result.reason != "" {
-				err = recordUnreadWakeFailure(ctx, tx, w, result.reason)
-			}
-			if err == nil && result.replayAfter > 0 {
-				err = reserveUnreadSuccessor(ctx, tx, w, result.replayAfter)
-			}
-		}
-		return err
+		return applyWakeSettlement(ctx, tx, w, result)
 	})
 	return updated, err
+}
+
+func applyWakeSettlement(ctx context.Context, tx *sql.Tx, w wake, result wakeSettlement) error {
+	var err error
+	if w.lastError == wakeUncertain && result.state != promptSending {
+		_, err = tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+			WHERE swarm_id = ? AND event_key = 'unconfirmed:' || ? AND batched = 0`, w.swarmID, w.key)
+		if err != nil {
+			return fmt.Errorf("swarm %s: clear unconfirmed wake %d: %w", w.swarmID, w.id, err)
+		}
+	}
+	switch result.state {
+	case promptAdmitted:
+		if !w.refuseHumanStop && w.operatorStopped {
+			_, err = tx.ExecContext(ctx, `UPDATE members SET operator_stopped = 0
+					WHERE swarm_id = ? AND name = ? AND last_stop_seq = ?`, w.swarmID, w.target, w.stopSeq)
+		}
+		if err == nil {
+			err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
+		}
+	case wakeConsumed, wakeRefused, wakeLost, wakeCanceled:
+		_, err = tx.ExecContext(ctx,
+			"UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND outstanding_wake_id = ?",
+			w.swarmID, w.id)
+		if err == nil && result.state == wakeConsumed && result.hopRecovered {
+			err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
+		}
+		if err == nil && result.state == wakeRefused {
+			err = recordWakeRefusal(ctx, tx, w, result.reason)
+		}
+		if err == nil && result.state == wakeConsumed && result.reason != "" {
+			err = recordUnreadWakeFailure(ctx, tx, w, result.reason)
+		}
+		if err == nil && result.replayAfter > 0 {
+			err = reserveUnreadSuccessor(ctx, tx, w, result.replayAfter)
+		}
+	}
+	return err
+}
+
+func reportUnconfirmedWake(ctx context.Context, db *swarmStore, w wake) error {
+	action := "Use compozy__session_prompt in queue mode to ask the member to read the feed."
+	if w.target == roleLead {
+		action = "Read the feed with ext__swarm__read."
+	}
+	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT swarm_id, 'unconfirmed:' || idempotency_key,
+			'The host has not confirmed the wake for ' || target_name || ' from feed #' || first_unread_seq || '. ' || ?
+		FROM outbox WHERE id = ? AND idempotency_key = ? AND state = 'sending' AND last_error = 'uncertain'`,
+		action, w.id, w.key)
+	if err != nil {
+		return fmt.Errorf("swarm %s: report unconfirmed wake %d for member %s: %w", w.swarmID, w.id, w.target, err)
+	}
+	return nil
 }
 
 func recordUnreadWakeFailure(ctx context.Context, tx *sql.Tx, w wake, reason string) error {
@@ -172,7 +201,10 @@ func recordUnreadWakeFailure(ctx context.Context, tx *sql.Tx, w wake, reason str
 		SELECT swarm_id, 'wake:' || ?, 'The wake for ' || name || ' ended with status ' || ? || '.'
 		FROM members WHERE swarm_id = ? AND name = ? AND state = 'live' AND read_seq < ?`,
 		w.id, reason, w.swarmID, w.target, w.firstUnread)
-	return err
+	if err != nil {
+		return fmt.Errorf("swarm %s: report unread wake %d for member %s: %w", w.swarmID, w.id, w.target, err)
+	}
+	return nil
 }
 
 func consumeReadWake(ctx context.Context, q feedQuery, a actor, through int) error {

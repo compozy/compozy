@@ -212,7 +212,10 @@ Use the workspace and profile where the swarm started. Agents in that scope
 can also inspect a swarm they haven't joined by supplying `swarm_id`. Select a
 lead or member with `--session` to infer the ID. List returns 50 swarms by default.
 Open swarms come first, then paused and finished swarms. Each group lists the newest first.
-Pass `next_cursor` as `cursor` with the same filters to continue. If an oversized
+Pass `next_cursor` as `cursor` with the same filters to continue.
+If the list rejects a cursor after an upgrade or a state change, restart without a cursor.
+
+If an oversized
 message returns `truncated: true`, supply its sequence number as `after` to
 continue reading the feed.
 

@@ -259,7 +259,12 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		if w.state != promptSending || w.lastError != wakeUncertain {
 			return nil
 		}
-		result = wakeSettlement{state: wakeLost, reason: wakeLost}
+		// Unknown also covers an admission that is still reserved. A feed
+		// read can satisfy it, but another status check cannot prove loss.
+		if read, err := withdrawReadWake(ctx, c, w, ""); read || err != nil {
+			return err
+		}
+		return reportUnconfirmedWake(ctx, c.db, w)
 	case w.state == promptSending:
 		result = admissionSettlement(status)
 	case status.State == promptStateQueued || status.State == turnStateRunning:

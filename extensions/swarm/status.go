@@ -259,7 +259,7 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 		return result, err
 	}
 	entries, next, err := listSwarms(ctx, c.db, input, limit, cursor)
-	if c.db.readOnly {
+	if c.db.readOnly && (err == nil || input.Cursor == "") {
 		if entries == nil {
 			entries = []swarmSummary{}
 		}

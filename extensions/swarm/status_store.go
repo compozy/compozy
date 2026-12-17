@@ -204,11 +204,14 @@ func (r *statusResult) countMember(m *memberSummary, work *assignment) {
 }
 
 const (
+	fieldCursor           = "cursor"
+	swarmCursorPrefix     = "v2."
 	defaultSwarmListLimit = 50
 	maxSwarmListLimit     = 100
 )
 
 type swarmListCursor struct {
+	RankSet string `json:"ranks"`
 	State   string `json:"state"`
 	Scope   string `json:"scope"`
 	Created string `json:"created"`
@@ -227,15 +230,18 @@ func decodeSwarmListQuery(workspace string, in listInput) (int, swarmListCursor,
 		return 0, cursor, invalid(fieldLimit, "use a limit from 1 to 100")
 	}
 	if in.Cursor != "" {
-		if len(in.Cursor) > 256 {
-			return 0, cursor, invalid("cursor", "use the next cursor from the previous swarm page")
+		raw, current := strings.CutPrefix(in.Cursor, swarmCursorPrefix)
+		if !current || len(in.Cursor) > 256 {
+			return 0, cursor, invalid(fieldCursor, "restart the swarm list without a cursor")
 		}
-		decoded, err := base64.RawURLEncoding.DecodeString(in.Cursor)
-		if err != nil || json.Unmarshal(decoded, &cursor) != nil || cursor.Created == "" || cursor.RowID < 1 ||
-			cursor.Scope != scope || (cursor.State != "" && cursor.State != stateOpen &&
-			cursor.State != statePaused && cursor.State != stateFinished) {
-			return 0, cursor, invalid("cursor", "use the next cursor from the previous swarm page")
+		var saved swarmListCursor
+		decoded, err := base64.RawURLEncoding.DecodeString(raw)
+		if err != nil || json.Unmarshal(decoded, &saved) != nil || saved.Created == "" || saved.RowID < 1 ||
+			saved.Scope != scope || saved.RankSet == "" || (saved.State != stateOpen &&
+			saved.State != statePaused && saved.State != stateFinished) {
+			return 0, cursor, invalid(fieldCursor, "restart the swarm list without a cursor")
 		}
+		cursor = saved
 	}
 	return limit, cursor, nil
 }
@@ -243,15 +249,23 @@ func decodeSwarmListQuery(workspace string, in listInput) (int, swarmListCursor,
 func listSwarms(ctx context.Context, db *swarmStore, input listInput, limit int, cursor swarmListCursor) (
 	swarms []swarmSummary, next string, err error,
 ) {
-	// Older cursors contain only the creation tuple. Resolve the state in this workspace.
-	if cursor.Created != "" && cursor.State == "" {
-		err := db.QueryRowContext(ctx, "SELECT state FROM swarms WHERE rowid = ? AND created_at = ?",
-			cursor.RowID, cursor.Created).Scan(&cursor.State)
-		if err != nil {
-			return nil, "", err
-		}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, "", err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT s.id, s.title, s.state, s.lead_session_id, s.created_at, s.rowid,
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+	ranks, err := swarmListRanks(ctx, tx, input)
+	if err != nil {
+		return nil, "", err
+	}
+	if cursor.Created != "" && ranks != cursor.RankSet {
+		return nil, "", invalid(fieldCursor, "swarm states changed. Restart the list without a cursor")
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT s.id, s.title, s.state, s.lead_session_id, s.created_at, s.rowid,
 		COUNT(*) FILTER (WHERE m.state = 'live'), COUNT(*) FILTER (WHERE m.state = 'retired')
 		FROM swarms s LEFT JOIN members m ON m.swarm_id = s.id AND m.kind <> 'lead'
 		WHERE s.state <> 'starting' AND (? = '' OR s.state = ?) AND (? = '' OR s.id = ?)
@@ -264,11 +278,11 @@ func listSwarms(ctx context.Context, db *swarmStore, input listInput, limit int,
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	swarms = make([]swarmSummary, 0)
-	last := swarmListCursor{Scope: cursor.Scope}
+	last := swarmListCursor{Scope: cursor.Scope, RankSet: ranks}
 	for rows.Next() {
 		if len(swarms) == limit {
 			wire, err := json.Marshal(last)
-			return swarms, base64.RawURLEncoding.EncodeToString(wire), err
+			return swarms, swarmCursorPrefix + base64.RawURLEncoding.EncodeToString(wire), err
 		}
 		var s swarmSummary
 		s.ReadOnly = db.readOnly
@@ -288,4 +302,24 @@ func listSwarms(ctx context.Context, db *swarmStore, input listInput, limit int,
 		swarms = append(swarms, s)
 	}
 	return swarms, "", rows.Err()
+}
+
+// Finished swarms cannot change rank. Hash only the mutable ranks in the page's read snapshot.
+func swarmListRanks(ctx context.Context, tx *sql.Tx, input listInput) (ranks string, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, state FROM swarms
+		WHERE state IN ('open','paused') AND (? = '' OR state = ?) AND (? = '' OR id = ?) ORDER BY id`,
+		input.State, input.State, input.SwarmID, input.SwarmID)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	digest := sha256.New()
+	for rows.Next() {
+		var id, state string
+		if err := rows.Scan(&id, &state); err != nil {
+			return "", err
+		}
+		_, _ = digest.Write([]byte(id + "\x00" + state + "\x00"))
+	}
+	return base64.RawURLEncoding.EncodeToString(digest.Sum(nil)[:16]), rows.Err()
 }

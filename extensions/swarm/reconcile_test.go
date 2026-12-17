@@ -744,7 +744,10 @@ func TestReconcileTurnSpans(t *testing.T) {
 			"error":          "private details (429) (retry after 6m36s)",
 		}
 		events := []contracts.SessionEvent{
-			{Sequence: 1, Type: sdk.SessionEventError, TurnID: "previous", Data: data},
+			{Sequence: 1, Type: sdk.SessionEventError, TurnID: "previous", Data: map[string]any{
+				"provider_error": data["provider_error"],
+				"error":          "historical details (429) (retry after 22m)",
+			}},
 			{Sequence: 2, Type: sdk.SessionEventError, TurnID: "current", Data: data},
 		}
 		for range 2 {
