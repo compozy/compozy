@@ -608,6 +608,14 @@ describe("SessionBoardWindow drawer", () => {
     await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
     expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w3"));
 
+    // Another window owns w3. Previous opens it there, so Next still starts at the Decide copy.
+    harness.desktop.windows["w-other"] = { id: "w-other", ...closedRoute("w3") };
+    await userEvent.click(copies[1]!);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, closedRoute("w3"));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+
     // A selection gesture on another copy must not replace the drawer's origin.
     await userEvent.click(copies[1]!);
     harness.userRetarget.mockClear();

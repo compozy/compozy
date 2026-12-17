@@ -257,6 +257,10 @@ export function useSessionBoardDrawer({
 
   const close = () => setOpen(false);
 
+  const openCard = (target: SessionWindowSidebarTarget, occurrence: string) => {
+    if (openSession(target)) occurrenceRef.current = occurrence;
+  };
+
   const step = (direction: SessionBoardDrawerCycleDirection) => {
     const target = steppedCard(boardRef.current, sessionKey, occurrenceRef.current, direction);
     if (!target) {
@@ -264,9 +268,8 @@ export function useSessionBoardDrawer({
       return;
     }
     target.element.scrollIntoView({ block: "nearest", inline: "nearest" });
-    occurrenceRef.current = target.occurrence;
     // Stepping the board is a walk like the session list's: the keyboard stays where it is.
-    withoutSessionComposerFocus(() => openSession(target));
+    withoutSessionComposerFocus(() => openCard(target, target.occurrence));
   };
 
   // While the drawer is open, the shell's Previous/Next session shortcut steps the board.
@@ -291,9 +294,7 @@ export function useSessionBoardDrawer({
     boardRef,
     close,
     step,
-    openCard: (target: SessionWindowSidebarTarget, occurrence: string) => {
-      if (openSession(target)) occurrenceRef.current = occurrence;
-    },
+    openCard,
     /** Focus on close: the card a lifecycle close chose, else the card of the drawer's session. */
     returnFocus: () =>
       cardFocusTarget(
