@@ -69,6 +69,13 @@ func (s *SessionDB) rebuildRewindAssistant(ctx context.Context, tx *store.WriteT
 		}
 	}
 	for toolKey := range projector.ToolRoutes() {
+		owner, exists, err := (projectionSQLResolver{db: tx}).ToolEntryIdentity(ctx, toolKey)
+		if err != nil {
+			return err
+		}
+		if exists && owner.StartSequence > identity.StartSequence {
+			continue
+		}
 		if err := queries.UpsertTranscriptToolRoute(ctx, sqlcgen.UpsertTranscriptToolRouteParams{
 			EntryKey: key, ToolKey: toolKey,
 		}); err != nil {

@@ -545,7 +545,8 @@ func TestRewindReplayBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			msgs := resumeReplayMessagesFromPrompt(t, block)
-			if replayArrayBytes(msgs) > 8192 || !strings.Contains(block, "retain-0") ||
+			if replayArrayBytes(msgs) > 8192 || !importedContains(msgs, "retain-0") ||
+				!importedContains(msgs, "retain-5") || importedContains(msgs, "retain-1") ||
 				strings.Contains(block, "drop-") ||
 				strings.Contains(block, "compozy__session_history tool") != available {
 				t.Fatalf("replay = %s", block)

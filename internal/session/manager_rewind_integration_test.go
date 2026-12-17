@@ -24,13 +24,19 @@ func TestManagerRewindAcrossArchivedSpans(t *testing.T) {
 		s := createSession(t, h)
 		stopCheckpointHarness(t, h, s.ID)
 		checkpointPrompts(t, h, s.ID, "surviving request", "discard two", "discard three", "discard four")
+		latest := checkpointPage(t, h.manager, s.ID, 4).Checkpoints[0]
+		first := checkpointPreviewFor(t, h.manager, s.ID, latest.MessageID)
+		if _, err := h.manager.RewindConversation(t.Context(), s.ID, checkpointRequest(first, "first")); err != nil {
+			t.Fatal(err)
+		}
+		checkpointPrompts(t, h, s.ID, "discard after gap")
 		cp := checkpointPage(t, h.manager, s.ID, 4).Checkpoints[2]
 		p := checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID)
 		if _, err := h.manager.RewindConversation(t.Context(), s.ID, checkpointRequest(p, "second")); err != nil {
 			t.Fatal(err)
 		}
 		checkpointPrompts(t, h, s.ID, "replacement")
-		got := h.driver.promptCalls[4].Message
+		got := h.driver.promptCalls[len(h.driver.promptCalls)-1].Message
 		if !strings.Contains(got, "surviving request") || strings.Contains(got, "discard ") {
 			t.Fatalf("provider replay = %q", got)
 		}
