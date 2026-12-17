@@ -1623,15 +1623,16 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 	t.Run("Should exclude only the consumed batch while sent receipts are pending", func(t *testing.T) {
 		t.Parallel()
 		h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil, &queueSentFailureStore{})
-		origin := fmt.Sprintf(
-			`{"kind":"session","session_id":"%s","workspace_id":"%s","hop":1}`,
-			parent.ID,
-			h.workspaceID,
-		)
+		origin, err := encodePromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID, Hop: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, id := range []string{"head", "follower"} {
 			if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
 				ID: id, SessionID: child.ID,
-				Origin: []byte(origin), Text: id, QueueCap: 8, Now: h.manager.now(),
+				Origin: origin, Text: id, QueueCap: 8, Now: h.manager.now(),
 			}); err != nil {
 				t.Fatal(err)
 			}

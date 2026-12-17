@@ -14,7 +14,6 @@ import (
 )
 
 type promptRequest struct {
-	humanSpawnOrigin       bool
 	delivery               PromptDelivery
 	turnID                 string
 	runID                  string
@@ -44,12 +43,13 @@ type promptRequest struct {
 	toolGrantPlan       *store.PromptToolGrantPlan
 	skillInvocations    []commandpkg.Invocation
 	// mentions are the verified @-mentions of authoredMessage, resolved against the target session.
-	mentions []mention.Mention
+	mentions    []mention.Mention
+	attachments []AttachmentMeta
 	// humanIngress records that the human operator authored the prompt at admission; it persists on the
 	// admission and queue rows, and unknown authorship stays false so session references fail closed.
 	humanIngress     bool
+	humanSpawnOrigin bool
 	appIngress       bool
-	attachments      []AttachmentMeta
 	notifyOnComplete bool
 	// supersede replaces the same sender's older undispatched message to this target.
 	supersede bool
