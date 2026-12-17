@@ -42,6 +42,9 @@ type ConversationRewindRequest struct {
 	TranscriptEpoch     int64
 	BaselineJSON        string
 	StoppedActiveTurn   bool
+	FilesRestored       bool
+	RestorePlanDigest   string
+	RestoredFilesJSON   string
 }
 
 func (r ConversationRewindRequest) Validate() error {
@@ -84,6 +87,9 @@ type ConversationRewindResult struct {
 	DiscardedTurns       int64
 	DiscardedMessages    int64
 	StoppedActiveTurn    bool
+	FilesRestored        bool
+	RestorePlanDigest    string
+	RestoredFilesJSON    string
 	Finalized            bool
 }
 

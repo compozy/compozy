@@ -1,0 +1,127 @@
+package globaldb
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/store"
+)
+
+func testCheckoutActivityInterval(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestGlobalDB(t)
+	var history store.CheckoutHistory = db
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	for _, activity := range []store.CheckoutActivity{
+		{SessionID: "s", CheckoutRoot: "/first", LastTurnAt: at, ReadOnlyProven: true},
+		{SessionID: "s", CheckoutRoot: "/first", LastTurnAt: at.Add(time.Minute)},
+		{SessionID: "s", CheckoutRoot: "/second", LastTurnAt: at.Add(2 * time.Minute), ReadOnlyProven: true},
+		{SessionID: "s", CheckoutRoot: "/first", LastTurnAt: at.Add(3 * time.Minute), ReadOnlyProven: true},
+		{SessionID: "s", CheckoutRoot: "/first", LastTurnAt: at.Add(time.Second)},
+	} {
+		if err := history.RecordCheckoutActivity(ctx, activity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	records, err := history.ListCheckoutActivity(ctx, at.Add(time.Minute))
+	if err != nil || len(records) != 2 || records[0].CheckoutRoot != "/first" || records[0].ReadOnlyProven ||
+		records[0].LastTurnAt != at.Add(3*time.Minute) || records[1].CheckoutRoot != "/second" || !records[1].ReadOnlyProven {
+		t.Fatalf("activity across rebind = %+v, %v", records, err)
+	}
+	records, err = history.ListCheckoutActivity(ctx, at.Add(time.Minute+time.Nanosecond))
+	if err != nil || len(records) != 2 || !records[0].ReadOnlyProven || !records[1].ReadOnlyProven {
+		t.Fatalf("activity after last write = %+v, %v", records, err)
+	}
+	records, err = history.ListCheckoutActivity(ctx, at.Add(4*time.Minute))
+	if err != nil || len(records) != 0 {
+		t.Fatalf("expired activity = %+v, %v", records, err)
+	}
+}
+
+func testCheckoutRecoveryAfterDelete(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestGlobalDB(t)
+	var journal store.CheckoutRecoveryRepository = db
+	workspaceID := registerSessionForGlobalTests(t, db, "sess-checkout")
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	r := store.CheckoutRecovery{
+		SessionID: "sess-checkout", WorkspaceID: workspaceID, Profile: store.DefaultProfileID,
+		RequestHash: "hash", IdempotencyKey: "key", CheckoutRoot: "/first", BaselineTreeOID: "base",
+		PreRestoreTreeOID: "safety", SafetyRef: "refs/recovery/key", Phase: "prepared",
+		PlannedPathsJSON: `["a","b"]`, AppliedPathsJSON: "[]", CreatedAt: at, UpdatedAt: at,
+	}
+	if err := journal.SaveCheckoutRecovery(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	r.AppliedPathsJSON = `["a"]`
+	r.PendingPath = "b"
+	r.UpdatedAt = at.Add(time.Minute)
+	if err := journal.SaveCheckoutRecovery(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	other := r
+	other.SessionID = "different"
+	if err := journal.SaveCheckoutRecovery(ctx, other); !errors.Is(err, store.ErrConversationRewindIdempotencyConflict) {
+		t.Fatalf("different session overwrote journal: %v", err)
+	}
+	other = r
+	other.RequestHash = "different"
+	if err := journal.SaveCheckoutRecovery(ctx, other); !errors.Is(err, store.ErrConversationRewindIdempotencyConflict) {
+		t.Fatalf("different request overwrote journal: %v", err)
+	}
+	if err := db.DeleteSession(ctx, r.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	journal = openCurrentSchemaGlobalDBForTest(ctx, t, db.path)
+	pending, err := journal.PendingCheckoutRecoveries(ctx)
+	if err != nil || len(pending) != 1 || pending[0] != r {
+		t.Fatalf("pending journal = %+v, %v", pending, err)
+	}
+	r.Phase = "recovery_incomplete"
+	r.LastError = "pending write"
+	if err := journal.SaveCheckoutRecovery(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := journal.CheckoutRecovery(ctx, r.IdempotencyKey)
+	if err != nil || !found || got != r {
+		t.Fatalf("recovery = %+v, %v, %v", got, found, err)
+	}
+	r.Phase = "rolled_back"
+	r.PendingPath = ""
+	r.LastError = ""
+	if err := journal.SaveCheckoutRecovery(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = journal.PendingCheckoutRecoveries(ctx)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending after rollback = %+v, %v", pending, err)
+	}
+	r.Phase = "prepared"
+	r.AppliedPathsJSON = "[]"
+	if err := journal.SaveCheckoutRecovery(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Phase = "files_restored"
+	r.AppliedPathsJSON = r.PlannedPathsJSON
+	if err := journal.SaveCheckoutRecovery(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Phase = "committed"
+	if err := journal.SaveCheckoutRecovery(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = journal.PendingCheckoutRecoveries(ctx)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending after commit = %+v, %v", pending, err)
+	}
+	r.Phase = "prepared"
+	if err := journal.SaveCheckoutRecovery(ctx, r); !errors.Is(err, store.ErrConversationRewindIdempotencyConflict) {
+		t.Fatalf("reopened committed journal: %v", err)
+	}
+}

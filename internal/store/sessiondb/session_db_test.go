@@ -41,7 +41,7 @@ type EventQuery = store.EventQuery
 const SessionDatabaseName = store.SessionDatabaseName
 
 const testSessionDBWorkspaceID = "ws-sessiondb-test"
-const testSessionMigrationHead = 14
+const testSessionMigrationHead = 15
 
 const testSessionDBOwnerTableDDL = `CREATE TABLE session_db_owner (
 	singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
@@ -343,6 +343,7 @@ func TestOpenSessionDBCreatesSchemaAndEnablesWAL(t *testing.T) {
 			"transcript_tool_routes",
 			"conversation_rewind_state",
 			"conversation_rewind_receipts",
+			"session_checkpoints",
 		)
 		assertUniqueIndex(t, sessionDB.db, "events", "idx_events_sequence")
 		assertJournalModeWAL(t, sessionDB.db)
@@ -4290,6 +4291,8 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 	t.Run("Should distinguish absent and invalid rewind targets", testRewindTargetErrors)
 	t.Run("Should rebuild a tool call split by a steer without its discarded output", testSteerRewind)
 	t.Run("Should search complete prompts before pagination and retain active indices", testCheckpointSearch)
+	t.Run("Should keep conversation targets across checkpoint pruning and clear all refs", testCheckpointLifecycle)
+	t.Run("Should preserve file receipts and isolate discarded checkpoint refs", testCheckpointRewind)
 
 	t.Run("Should reload cached assistant folds after interleaved writes from another handle", func(t *testing.T) {
 		t.Parallel()

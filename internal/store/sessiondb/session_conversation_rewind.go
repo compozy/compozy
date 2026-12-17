@@ -1,6 +1,7 @@
 package sessiondb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -135,6 +136,11 @@ func (s *SessionDB) applyConversationRewind(
 	}
 	nowTime := s.now().UTC()
 	now := nowTime.Format(time.RFC3339Nano)
+	if err := queries.RewindSessionCheckpoints(ctx, sqlcgen.RewindSessionCheckpointsParams{
+		FromSequence: target.StartSequence, UpdatedAt: store.FormatTimestamp(nowTime),
+	}); err != nil {
+		return store.ConversationRewindResult{}, fmt.Errorf("store: mark discarded checkpoints: %w", err)
+	}
 	if err := queries.UpsertConversationRewindState(ctx, sqlcgen.UpsertConversationRewindStateParams{
 		TargetMessageID:        target.MessageID,
 		CoveredThroughSequence: target.StartSequence - 1,
@@ -151,6 +157,8 @@ func (s *SessionDB) applyConversationRewind(
 		DraftText: target.DraftText, CreatedAt: nowTime,
 		DiscardedTurns: target.DiscardedTurns, DiscardedMessages: target.DiscardedMessages,
 		StoppedActiveTurn: request.StoppedActiveTurn,
+		FilesRestored:     request.FilesRestored, RestorePlanDigest: request.RestorePlanDigest,
+		RestoredFilesJSON: cmp.Or(request.RestoredFilesJSON, "[]"),
 	}
 	if err := queries.InsertConversationRewindReceipt(ctx, sqlcgen.InsertConversationRewindReceiptParams{
 		IdempotencyKey: request.IdempotencyKey, RequestHash: request.RequestHash,
@@ -161,6 +169,8 @@ func (s *SessionDB) applyConversationRewind(
 		DraftText:       target.DraftText, CreatedAt: now,
 		DiscardedTurns: result.DiscardedTurns, DiscardedMessages: result.DiscardedMessages,
 		StoppedActiveTurn: boolToSQLite(result.StoppedActiveTurn),
+		FilesRestored:     boolToSQLite(result.FilesRestored), RestorePlanDigest: result.RestorePlanDigest,
+		RestoredFilesJson: result.RestoredFilesJSON,
 	}); err != nil {
 		return store.ConversationRewindResult{}, fmt.Errorf("store: persist conversation rewind receipt: %w", err)
 	}
@@ -377,5 +387,7 @@ func conversationRewindResultFromReceipt(
 		DraftText: row.DraftText, CreatedAt: createdAt,
 		DiscardedTurns: row.DiscardedTurns, DiscardedMessages: row.DiscardedMessages,
 		StoppedActiveTurn: row.StoppedActiveTurn != 0, Finalized: row.Finalized != 0,
+		FilesRestored: row.FilesRestored != 0, RestorePlanDigest: row.RestorePlanDigest,
+		RestoredFilesJSON: row.RestoredFilesJson,
 	}, nil
 }

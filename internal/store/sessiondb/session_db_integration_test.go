@@ -155,6 +155,60 @@ func TestSessionDBSupportsConcurrentReadersWithSingleWriter(t *testing.T) {
 func TestReadOnlyPoolLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should read active and discarded checkpoints through a pooled lease", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		writer := openTestSessionDB(t, "sess-checkpoint-pool")
+		at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+		keep := saveTestCheckpoint(t, writer, "keep", at)
+		discard := saveTestCheckpoint(t, writer, "discard", at.Add(time.Minute))
+		if _, err := writer.RewindConversation(ctx, rewindRequest(t, writer, discard.MessageID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		pool := NewReadOnlyPool(ReadOnlyPoolConfig{})
+		t.Cleanup(func() {
+			if err := pool.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		lease, err := pool.Open(ctx, writer.owner, writer.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := lease.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		reader, ok := lease.(store.CheckpointReader)
+		if !ok {
+			t.Fatalf("missing checkpoint reader on %T", lease)
+		}
+		list, err := reader.ListCheckpoints(ctx, "prompt", 0, 5)
+		if err != nil || len(list) != 1 || list[0].MessageID != keep.MessageID {
+			t.Fatalf("list = %+v, %v", list, err)
+		}
+		item, found, err := reader.Checkpoint(ctx, keep.MessageID)
+		if err != nil || !found || item != list[0] {
+			t.Fatalf("checkpoint = %+v, %v, %v", item, found, err)
+		}
+		item, found, err = reader.CheckpointForTurn(ctx, keep.TurnID)
+		if err != nil || !found || item != list[0] {
+			t.Fatalf("turn = %+v, %v, %v", item, found, err)
+		}
+		refs, err := reader.CheckpointRefs(ctx)
+		if err != nil || len(refs) != 2 || !refs[0].Rewound || refs[1] != keep {
+			t.Fatalf("refs = %+v, %v", refs, err)
+		}
+		pending, found, err := reader.PendingRewind(ctx)
+		if err != nil || !found || pending.TargetMessageID != discard.MessageID {
+			t.Fatalf("pending = %+v, %v, %v", pending, found, err)
+		}
+	})
+
 	// Invariant: stopped-session pooled readers expose search and outline over
 	// retained history. Owner: read-only pool; canonical suite: TestReadOnlyPoolLifecycle.
 	t.Run("Should preserve navigation reads through a real pooled lease", func(t *testing.T) {

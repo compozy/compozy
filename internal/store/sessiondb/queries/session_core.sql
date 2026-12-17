@@ -171,14 +171,16 @@ INSERT INTO conversation_rewind_receipts (
     idempotency_key, request_hash, target_message_id,
     archived_from_sequence, archived_to_sequence, archived_event_count,
     generation, max_sequence, transcript_epoch, draft_text, created_at,
-    discarded_turns, discarded_messages, stopped_active_turn
+    discarded_turns, discarded_messages, stopped_active_turn,
+    files_restored, restore_plan_digest, restored_files_json
 ) VALUES (
     sqlc.arg(idempotency_key), sqlc.arg(request_hash), sqlc.arg(target_message_id),
     sqlc.arg(archived_from_sequence), sqlc.arg(archived_to_sequence),
     sqlc.arg(archived_event_count), sqlc.arg(generation), sqlc.arg(max_sequence),
     sqlc.arg(transcript_epoch),
     sqlc.arg(draft_text), sqlc.arg(created_at),
-    sqlc.arg(discarded_turns), sqlc.arg(discarded_messages), sqlc.arg(stopped_active_turn)
+    sqlc.arg(discarded_turns), sqlc.arg(discarded_messages), sqlc.arg(stopped_active_turn),
+    sqlc.arg(files_restored), sqlc.arg(restore_plan_digest), sqlc.arg(restored_files_json)
 );
 
 -- name: ClearConversationRewindState :exec

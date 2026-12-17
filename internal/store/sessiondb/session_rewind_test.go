@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -110,6 +111,10 @@ func testRepeatedRewind(t *testing.T) {
 		if id == "m3" {
 			appendTurn(5)
 			appendTurn(6)
+			anchor, err := db.TranscriptUserAnchor(ctx, "m5")
+			if err != nil || anchor.TurnID != "turn-m5" || anchor.StartSequence <= result.ArchivedToSequence {
+				t.Fatalf("anchor after archive = %+v, %v", anchor, err)
+			}
 		}
 	}
 	if _, err := db.RewindConversation(ctx, rewindRequest(t, db, "m2")); err != nil {
@@ -249,5 +254,140 @@ func testCheckpointSearch(t *testing.T) {
 	current, err := db.ListCheckpoints(ctx, "páth_100%", 0, 2)
 	if err != nil || len(current) != 1 || current[0].MessageID != "message-1" {
 		t.Fatalf("remaining = %+v, %v", current, err)
+	}
+}
+
+func saveTestCheckpoint(t *testing.T, db *SessionDB, id string, at time.Time) store.SessionCheckpoint {
+	t.Helper()
+	turn := "turn-" + id
+	event := recordRewindPrompt(t, db, turn, id, "prompt-"+id)
+	cp := store.SessionCheckpoint{
+		MessageID: id, TurnID: turn, Sequence: event.Sequence, CheckoutRoot: "/project", HeadSHA: "head",
+		FileState: "ready", BaselineTreeOID: "shared-tree", BaselineRef: "refs/" + id + "/baseline",
+		SkippedPathsJSON: `["cache"]`, BaselineIgnoreRulesJSON: `["*.log"]`,
+		CreatedAt: at, UpdatedAt: at,
+	}
+	if err := db.SaveCheckpoint(t.Context(), cp); err != nil {
+		t.Fatal(err)
+	}
+	cp.AfterTreeOID = "after"
+	cp.AfterRef = "refs/" + id + "/after"
+	cp.FilesChanged, cp.Insertions, cp.Deletions = 1, 7, 3
+	cp.ChangedFilesJSON = `[{"path":"file.go"}]`
+	cp.UpdatedAt = at.Add(time.Second)
+	if err := db.SaveCheckpoint(t.Context(), cp); err != nil {
+		t.Fatal(err)
+	}
+	return cp
+}
+
+func testCheckpointLifecycle(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestSessionDB(t, "sess-checkpoint-prune")
+	var repo store.CheckpointRepository = db
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "legacy"}.
+		WithMessageID("attachment").WithAttachments([]acp.EventAttachment{{
+		ID: "file-1", Name: "image.png", MIMEType: "image/png", Kind: "image", Bytes: 12,
+	}}))
+	legacy, found, err := repo.CheckpointForTurn(ctx, "legacy")
+	if err != nil || !found || legacy.FileState != "unavailable" || legacy.AttachmentCount != 1 ||
+		legacy.DraftText != "" || legacy.CheckpointIndex != 1 {
+		t.Fatalf("attachment = %+v, %v, %v", legacy, found, err)
+	}
+	first := saveTestCheckpoint(t, db, "one", at)
+	second := saveTestCheckpoint(t, db, "two", at.Add(time.Hour))
+	third := saveTestCheckpoint(t, db, "three", at.Add(2*time.Hour))
+	recordRewindPrompt(t, db, third.TurnID, "steer", "steer")
+	current, found, err := repo.CheckpointForTurn(ctx, third.TurnID)
+	if err != nil || !found || current.MessageID != third.MessageID || current.BaselineIgnoreRulesJSON != third.BaselineIgnoreRulesJSON ||
+		current.SkippedPathsJSON != third.SkippedPathsJSON || current.ChangedFilesJSON != third.ChangedFilesJSON ||
+		current.CreatedAt != third.CreatedAt || current.UpdatedAt != third.UpdatedAt || current.FilesChanged != 1 ||
+		current.Insertions != 7 || current.Deletions != 3 || current.AfterRef != third.AfterRef {
+		t.Fatalf("turn checkpoint = %+v, %v, %v", current, found, err)
+	}
+	follower, found, err := repo.Checkpoint(ctx, "steer")
+	if err != nil || !found || follower.FileState != "unavailable" || follower.UnavailableReason != "mid_turn_boundary" {
+		t.Fatalf("steer = %+v, %v, %v", follower, found, err)
+	}
+	if err := repo.SaveCheckpoint(ctx, follower); !errors.Is(err, store.ErrConversationRewindFenceConflict) {
+		t.Fatalf("save follower = %v", err)
+	}
+	pruned, err := repo.PruneCheckpoints(ctx, time.Time{}, 2)
+	if err != nil || len(pruned) != 1 || pruned[0] != first {
+		t.Fatalf("cap = %+v, %v", pruned, err)
+	}
+	if err := repo.SaveCheckpoint(ctx, first); !errors.Is(err, store.ErrConversationRewindFenceConflict) {
+		t.Fatalf("late checkpoint update = %v", err)
+	}
+	pruned, err = repo.PruneCheckpoints(ctx, third.CreatedAt, 10)
+	if err != nil || len(pruned) != 1 || pruned[0] != second {
+		t.Fatalf("expiry = %+v, %v", pruned, err)
+	}
+	page, err := repo.ListCheckpoints(ctx, "", third.Sequence, 3)
+	if err != nil || len(page) != 3 || page[0].FileState != "pruned" || page[1].FileState != "pruned" ||
+		page[0].FilesChanged != 1 || page[0].AfterRef != "" || page[2].MessageID != "attachment" {
+		t.Fatalf("older targets = %+v, %v", page, err)
+	}
+	refs, err := repo.CheckpointRefs(ctx)
+	if err != nil || len(refs) != 1 || refs[0] != third {
+		t.Fatalf("remaining refs = %+v, %v", refs, err)
+	}
+	if err := db.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	refs, err = repo.CheckpointRefs(ctx)
+	if err != nil || len(refs) != 0 {
+		t.Fatalf("refs after clear = %+v, %v", refs, err)
+	}
+	if _, found, err := repo.Checkpoint(ctx, third.MessageID); err != nil || found {
+		t.Fatalf("cleared checkpoint = %v, %v", found, err)
+	}
+}
+
+func testCheckpointRewind(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestSessionDB(t, "sess-checkpoint-rewind")
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	cp := saveTestCheckpoint(t, db, "discard", at)
+	req := rewindRequest(t, db, cp.MessageID)
+	req.FilesRestored = true
+	req.RestorePlanDigest = "plan"
+	req.RestoredFilesJSON = "["
+	if _, err := db.RewindConversation(ctx, req); err == nil {
+		t.Fatal("invalid receipt committed")
+	}
+	if current, found, err := db.Checkpoint(ctx, cp.MessageID); err != nil || !found || current.FileState != "ready" {
+		t.Fatalf("checkpoint after failed cut = %+v, %v, %v", current, found, err)
+	}
+	req.RestoredFilesJSON = `["file.go"]`
+	if _, err := db.RewindConversation(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := db.Checkpoint(ctx, cp.MessageID); err != nil || found {
+		t.Fatalf("discarded checkpoint = %v, %v", found, err)
+	}
+	refs, err := db.CheckpointRefs(ctx)
+	if err != nil || len(refs) != 1 || !refs[0].Rewound || refs[0].BaselineRef != cp.BaselineRef {
+		t.Fatalf("pending cleanup = %+v, %v", refs, err)
+	}
+	if err := db.SaveCheckpoint(ctx, cp); !errors.Is(err, store.ErrConversationRewindFenceConflict) {
+		t.Fatalf("save after cut = %v", err)
+	}
+	receipt, found, err := db.ConversationRewindReceipt(ctx, req.IdempotencyKey, req.RequestHash)
+	if err != nil || !found || !receipt.FilesRestored || receipt.RestorePlanDigest != req.RestorePlanDigest ||
+		receipt.RestoredFilesJSON != req.RestoredFilesJSON {
+		t.Fatalf("receipt = %+v, %v, %v", receipt, found, err)
+	}
+	recordRewindPrompt(t, db, "fresh", cp.MessageID, "next")
+	current, found, err := db.CheckpointForTurn(ctx, "fresh")
+	if err != nil || !found || current.MessageID == cp.MessageID || current.FileState != "unavailable" {
+		t.Fatalf("reused prompt id = %+v, %v, %v", current, found, err)
+	}
+	released, err := db.PruneCheckpoints(ctx, time.Time{}, 10)
+	if err != nil || len(released) != 1 || released[0] != refs[0] {
+		t.Fatalf("rewound refs = %+v, %v", released, err)
 	}
 }

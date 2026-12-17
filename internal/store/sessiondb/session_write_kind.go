@@ -13,6 +13,8 @@ const (
 	sessionWriteConversationRewind
 	sessionWriteRewindFinalization
 	sessionWriteRewindBarrier
+	sessionWriteSaveCheckpoint
+	sessionWritePruneCheckpoints
 	sessionWriteClear
 	sessionWriteComponentClaim
 	sessionWriteComponentFinalize

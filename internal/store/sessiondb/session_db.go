@@ -25,17 +25,19 @@ const (
 )
 
 type sessionWriteRequest struct {
-	ctx      context.Context
-	kind     sessionWriteKind
-	event    store.SessionEvent
-	events   []store.SessionEvent
-	usage    *store.TokenUsage
-	hook     hookspkg.HookRunRecord
-	archive  store.EventArchiveRequest
-	rewind   *store.ConversationRewindRequest
-	finalize *rewindFinalization
-	baseline *conversationRewindBaselineRefresh
-	result   chan sessionWriteResult
+	ctx        context.Context
+	kind       sessionWriteKind
+	event      store.SessionEvent
+	events     []store.SessionEvent
+	usage      *store.TokenUsage
+	hook       hookspkg.HookRunRecord
+	archive    store.EventArchiveRequest
+	rewind     *store.ConversationRewindRequest
+	finalize   *rewindFinalization
+	checkpoint *store.SessionCheckpoint
+	prune      *checkpointPruneRequest
+	baseline   *conversationRewindBaselineRefresh
+	result     chan sessionWriteResult
 
 	component *store.ComponentRecord
 }
@@ -46,6 +48,7 @@ type sessionWriteResult struct {
 	events   []store.SessionEvent
 	archive  store.EventArchiveResult
 	rewind   store.ConversationRewindResult
+	pruned   []store.SessionCheckpoint
 	err      error
 
 	component store.ComponentRecord
@@ -89,6 +92,7 @@ type SessionDB struct {
 	walMaintenanceDelayOverride atomic.Int64
 }
 
+var _ store.CheckpointRepository = (*SessionDB)(nil)
 var _ store.EventRecorder = (*SessionDB)(nil)
 var _ store.EventArchiver = (*SessionDB)(nil)
 var _ store.ConversationRewinder = (*SessionDB)(nil)

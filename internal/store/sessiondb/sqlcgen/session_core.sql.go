@@ -243,7 +243,7 @@ func (q *Queries) FinalizeConversationRewind(ctx context.Context, arg FinalizeCo
 }
 
 const getConversationRewindReceipt = `-- name: GetConversationRewindReceipt :one
-SELECT idempotency_key, request_hash, target_message_id, archived_from_sequence, archived_to_sequence, archived_event_count, generation, max_sequence, transcript_epoch, draft_text, created_at, discarded_turns, discarded_messages, stopped_active_turn, finalized, final_generation, final_max_sequence FROM conversation_rewind_receipts
+SELECT idempotency_key, request_hash, target_message_id, archived_from_sequence, archived_to_sequence, archived_event_count, generation, max_sequence, transcript_epoch, draft_text, created_at, discarded_turns, discarded_messages, stopped_active_turn, finalized, final_generation, final_max_sequence, files_restored, restore_plan_digest, restored_files_json FROM conversation_rewind_receipts
 WHERE idempotency_key = ?1
 `
 
@@ -268,6 +268,9 @@ func (q *Queries) GetConversationRewindReceipt(ctx context.Context, idempotencyK
 		&i.Finalized,
 		&i.FinalGeneration,
 		&i.FinalMaxSequence,
+		&i.FilesRestored,
+		&i.RestorePlanDigest,
+		&i.RestoredFilesJson,
 	)
 	return i, err
 }
@@ -365,7 +368,7 @@ func (q *Queries) GetEventByID(ctx context.Context, id string) (GetEventByIDRow,
 }
 
 const getPendingConversationRewind = `-- name: GetPendingConversationRewind :one
-SELECT idempotency_key, request_hash, target_message_id, archived_from_sequence, archived_to_sequence, archived_event_count, generation, max_sequence, transcript_epoch, draft_text, created_at, discarded_turns, discarded_messages, stopped_active_turn, finalized, final_generation, final_max_sequence FROM conversation_rewind_receipts
+SELECT idempotency_key, request_hash, target_message_id, archived_from_sequence, archived_to_sequence, archived_event_count, generation, max_sequence, transcript_epoch, draft_text, created_at, discarded_turns, discarded_messages, stopped_active_turn, finalized, final_generation, final_max_sequence, files_restored, restore_plan_digest, restored_files_json FROM conversation_rewind_receipts
 WHERE finalized = 0
 ORDER BY transcript_epoch, idempotency_key
 LIMIT 1
@@ -392,6 +395,9 @@ func (q *Queries) GetPendingConversationRewind(ctx context.Context) (Conversatio
 		&i.Finalized,
 		&i.FinalGeneration,
 		&i.FinalMaxSequence,
+		&i.FilesRestored,
+		&i.RestorePlanDigest,
+		&i.RestoredFilesJson,
 	)
 	return i, err
 }
@@ -444,14 +450,16 @@ INSERT INTO conversation_rewind_receipts (
     idempotency_key, request_hash, target_message_id,
     archived_from_sequence, archived_to_sequence, archived_event_count,
     generation, max_sequence, transcript_epoch, draft_text, created_at,
-    discarded_turns, discarded_messages, stopped_active_turn
+    discarded_turns, discarded_messages, stopped_active_turn,
+    files_restored, restore_plan_digest, restored_files_json
 ) VALUES (
     ?1, ?2, ?3,
     ?4, ?5,
     ?6, ?7, ?8,
     ?9,
     ?10, ?11,
-    ?12, ?13, ?14
+    ?12, ?13, ?14,
+    ?15, ?16, ?17
 )
 `
 
@@ -470,6 +478,9 @@ type InsertConversationRewindReceiptParams struct {
 	DiscardedTurns       int64  `json:"discarded_turns"`
 	DiscardedMessages    int64  `json:"discarded_messages"`
 	StoppedActiveTurn    int64  `json:"stopped_active_turn"`
+	FilesRestored        int64  `json:"files_restored"`
+	RestorePlanDigest    string `json:"restore_plan_digest"`
+	RestoredFilesJson    string `json:"restored_files_json"`
 }
 
 func (q *Queries) InsertConversationRewindReceipt(ctx context.Context, arg InsertConversationRewindReceiptParams) error {
@@ -488,6 +499,9 @@ func (q *Queries) InsertConversationRewindReceipt(ctx context.Context, arg Inser
 		arg.DiscardedTurns,
 		arg.DiscardedMessages,
 		arg.StoppedActiveTurn,
+		arg.FilesRestored,
+		arg.RestorePlanDigest,
+		arg.RestoredFilesJson,
 	)
 	return err
 }

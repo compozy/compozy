@@ -161,6 +161,11 @@ func (s *SessionDB) executeWrite(req sessionWriteRequest) sessionWriteResult {
 	case sessionWriteRewindBarrier:
 		// FIFO delivery orders this acknowledgement after every prior transaction.
 		return sessionWriteResult{}
+	case sessionWriteSaveCheckpoint:
+		return sessionWriteResult{err: s.writeSessionCheckpoint(req.ctx, *req.checkpoint)}
+	case sessionWritePruneCheckpoints:
+		pruned, err := s.writePruneCheckpoints(req.ctx, *req.prune)
+		return sessionWriteResult{pruned: pruned, err: err}
 	case sessionWriteClear:
 		s.transcriptFolds.reset()
 		err := clearSessionSQLite(req.ctx, s.db)
@@ -186,6 +191,8 @@ func sessionWriteCheckpointWeight(kind sessionWriteKind, eventCount int) int {
 		sessionWriteArchive,
 		sessionWriteConversationRewind,
 		sessionWriteRewindFinalization,
+		sessionWriteSaveCheckpoint,
+		sessionWritePruneCheckpoints,
 		sessionWriteConversationRewindBaselineRefresh:
 		return 1
 	default:
