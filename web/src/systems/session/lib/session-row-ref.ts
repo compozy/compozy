@@ -16,6 +16,31 @@ export interface SessionRowRef {
 }
 
 const SESSION_ROW_KEY_SEP = "\u0000";
+const OCCURRENCE_SEP = "\u0001";
+const section = Symbol("sessionLabelSection");
+type SessionRow = Pick<SessionListTarget, "id" | "computerId"> & { [section]?: string };
+
+/** Keep the section on display copies only. It is never part of a session request. */
+export function withSessionOccurrence<T extends { id: string }>(session: T, sectionKey: string): T {
+  return { ...session, [section]: sectionKey };
+}
+
+/** Bulk actions use the canonical session even if the operator selected several occurrences. */
+export function distinctSessionTargets(rows: readonly SessionPayload[]): SessionPayload[] {
+  const targets = new Map<string, SessionPayload>();
+  for (const row of rows) {
+    const key = sessionOwnerKeyFor(row);
+    if (!targets.has(key)) targets.set(key, withoutOccurrence(row));
+  }
+  return [...targets.values()];
+}
+
+function withoutOccurrence<T extends SessionRow>(session: T): T {
+  if (session[section] === undefined) return session;
+  const owner = { ...session };
+  delete owner[section];
+  return owner;
+}
 
 /**
  * Canonical key for one row in maps, React keys, selection sets and drag payloads.
@@ -30,7 +55,9 @@ export function sessionRowKey(ref: { computerId?: ComputerId; sessionId: string 
 }
 
 /** Recovers `{ computerId, sessionId }` from a key produced by `sessionRowKey`. */
-export function parseSessionRowKey(key: string): SessionRowRef {
+export function parseSessionRowKey(rowKey: string): SessionRowRef {
+  const end = rowKey.indexOf(OCCURRENCE_SEP);
+  const key = end < 0 ? rowKey : rowKey.slice(0, end);
   const separator = key.indexOf(SESSION_ROW_KEY_SEP);
   if (separator === -1) return { computerId: LOCAL_COMPUTER_ID, sessionId: key };
   return {
@@ -39,11 +66,14 @@ export function parseSessionRowKey(key: string): SessionRowRef {
   };
 }
 
-/** Row key for a session payload whose computer is known or inferred from its data. */
-export function sessionRowKeyFor(
-  session: Pick<SessionListTarget, "id" | "computerId">,
-  computerId?: ComputerId
-): string {
+/** Each occurrence is selectable. Actions still address the same session on its computer. */
+export function sessionRowKeyFor(session: SessionRow, computerId?: ComputerId): string {
+  const owner = sessionOwnerKeyFor(session, computerId);
+  const bucket = session[section];
+  return bucket === undefined ? owner : owner + OCCURRENCE_SEP + bucket;
+}
+
+export function sessionOwnerKeyFor(session: SessionRow, computerId?: ComputerId): string {
   return sessionRowKey({
     computerId: computerId ?? sessionComputerOf(session),
     sessionId: session.id,

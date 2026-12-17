@@ -31108,7 +31108,7 @@ export type ListSessionsData = {
      */
     label_view?: "rows" | "threads";
     /**
-     * Count distinct roots by single group
+     * Count distinct roots per label in a Single or Multiple group
      */
     label_group_by?: string;
     /**
@@ -31457,7 +31457,7 @@ export type ListSessionFacetsData = {
      */
     label_view?: "rows" | "threads";
     /**
-     * Count distinct roots by single group
+     * Count distinct roots per label in a Single or Multiple group
      */
     label_group_by?: string;
     /**
@@ -42280,7 +42280,7 @@ export type ListWorkspaceSessionsData = {
      */
     label_view?: "rows" | "threads";
     /**
-     * Count distinct roots by single group
+     * Count distinct roots per label in a Single or Multiple group
      */
     label_group_by?: string;
     /**

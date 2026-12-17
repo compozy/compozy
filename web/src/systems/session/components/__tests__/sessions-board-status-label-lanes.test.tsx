@@ -1,4 +1,4 @@
-// Suite: Kanban Status label swimlanes (#238) — authoritative Single-group lane discovery,
+// Suite: Kanban Status label swimlanes (#238) — authoritative label lane discovery,
 //        5 runtime Status columns per lane via useSessionsBoardStatusLane, independent hideChildren,
 //        Columns <-> Status restoration, Together/Separate/offline bands, and partial 503/403 notices.
 // Invariant: Status label swimlanes discover populated buckets (active, used archived, No {group})
@@ -793,19 +793,19 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("Should render explicit invalidation alert with Restore grouping action when the group is deleted or converted to Multiple", async () => {
+  it("Should render explicit invalidation alert with Restore grouping action when the group is deleted", async () => {
     const user = userEvent.setup();
     const onLabelViewChange = vi.fn();
     renderStatusLanes({
       labelSources: makeSources([makeLocalCatalog()], () => ({
         invalid: true,
-        reason: "Priority was converted to a Multiple label group.",
+        reason: "Priority was deleted.",
       })),
       onLabelViewChange,
     });
 
     const alert = screen.getByTestId("board-label-lanes-invalid");
-    expect(alert).toHaveTextContent("Priority was converted to a Multiple label group.");
+    expect(alert).toHaveTextContent("Priority was deleted.");
     await user.click(within(alert).getByRole("button", { name: "Restore grouping" }));
     expect(onLabelViewChange).toHaveBeenCalledWith(expect.objectContaining({ groupBy: null }));
   });

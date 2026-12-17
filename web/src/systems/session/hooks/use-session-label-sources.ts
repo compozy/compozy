@@ -133,11 +133,11 @@ export interface SessionLabelSourcesModel {
   allUnsupported: boolean;
   /** Retries the catalog read for one exact `sourceCatalogKey(computerId, profileId)` owner. Always populated by `useSessionLabelSources`. */
   retrySource?: (sourceKey: string) => void;
-  /** Checks whether a persisted group ref was confirmed deleted or turned into Multiple when Single is required. */
-  confirmedGroupInvalidation: (
-    ref: SessionLabelRef | null,
-    requireSingle: boolean
-  ) => { invalid: boolean; reason?: string };
+  /** Only a healthy source can invalidate a saved group. */
+  confirmedGroupInvalidation: (ref: SessionLabelRef | null) => {
+    invalid: boolean;
+    reason?: string;
+  };
 }
 
 /**
@@ -260,10 +260,7 @@ export function useSessionLabelSources({
     sources.length > 0 && sources.every(source => source.status === "unsupported");
 
   const confirmedGroupInvalidation = useCallback(
-    (
-      ref: SessionLabelRef | null,
-      requireSingle: boolean
-    ): { invalid: boolean; reason?: string } => {
+    (ref: SessionLabelRef | null): { invalid: boolean; reason?: string } => {
       if (!ref) return { invalid: false };
       const anchorKey = sourceCatalogKey(normalizeComputerId(ref.computerId), ref.profileId);
       const anchorSource = bySourceKey.get(anchorKey);
@@ -274,12 +271,6 @@ export function useSessionLabelSources({
         return {
           invalid: true,
           reason: `“${ref.fallbackGroupName ?? "Label group"}” was deleted. Restored the default view.`,
-        };
-      }
-      if (requireSingle && group.mode !== "single") {
-        return {
-          invalid: true,
-          reason: `“${group.name}” now allows multiple labels and can’t be used for grouping.`,
         };
       }
       const resolved = findFacetByGroupRef(facets, ref);

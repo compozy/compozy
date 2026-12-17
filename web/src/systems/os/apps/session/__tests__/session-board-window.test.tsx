@@ -907,7 +907,7 @@ describe("SessionBoardWindow view options — Status label swimlanes and columns
     return { ...rendered, refresh };
   }
 
-  it("Should offer Single label Group by via keyboard without Multiple lanes, enforce mutual exclusion, and keep Hide children interactive", async () => {
+  it("Should offer both label modes in catalog order, enforce mutual exclusion, and keep Hide children interactive", async () => {
     const user = userEvent.setup();
     setupBoardControls({ groupBy: "project", hideChildren: true });
 
@@ -917,19 +917,37 @@ describe("SessionBoardWindow view options — Status label swimlanes and columns
       "true"
     );
     expect(screen.getByTestId("sessions-board-show-empty-projects")).toBeInTheDocument();
-    // Single groups appear under Group by and Columns; Multiple group `Tags` never does.
     const priorityGroupBy = screen.getByTestId("sessions-board-group-by-label-priority");
     expect(priorityGroupBy).toHaveAttribute("aria-checked", "false");
     expect(screen.getByTestId("sessions-board-group-by-label-area")).toBeInTheDocument();
+    for (const axis of ["group-by", "columns"]) {
+      const items = screen.getAllByTestId(new RegExp(`^sessions-board-${axis}-label-`));
+      expect(items.map(item => item.textContent)).toEqual(["Priority", "Area", "Tags"]);
+    }
+    const tags = screen.getByTestId("sessions-board-group-by-label-tags");
+    tags.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(tags).toHaveAttribute("aria-checked", "true"));
+    expect(harness.orderGroupBy).toBe("none");
+    await user.click(screen.getByTestId("sessions-board-columns-label-tags"));
+    expect(screen.getByTestId("sessions-board-columns-label-tags")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
     expect(screen.queryByTestId("sessions-board-group-by-label-tags")).toBeNull();
-    expect(screen.queryByTestId("sessions-board-columns-label-tags")).toBeNull();
+    await user.click(screen.getByTestId("sessions-board-columns-status"));
+    expect(screen.getByTestId("sessions-board-group-by-label-tags")).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    await user.click(screen.getByTestId("sessions-board-group-by-project"));
     expect(screen.getByTestId("sessions-board-hide-children")).toHaveAttribute(
       "aria-checked",
       "true"
     );
 
     // Keyboard activation chooses Single label swimlane and clears conventional Project grouping.
-    priorityGroupBy.focus();
+    screen.getByTestId("sessions-board-group-by-label-priority").focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(harness.orderGroupBy).toBe("none"));
     expect(screen.getByTestId("sessions-board-collapse-all")).toBeInTheDocument();

@@ -18,7 +18,7 @@ func registerLabelFlags(cmd *cobra.Command, q *store.LabelQuery) {
 	f.StringArrayVar(&q.Without, "without-label-group", nil, "Match no value in this group ID (repeatable)")
 	f.StringArrayVar(&q.Order, "label-sort-order", nil, "Supply each active ID in the requested order")
 	f.StringVar(&q.View, "label-view", "", "Page rows or threads")
-	f.StringVar(&q.GroupBy, "label-group-by", "", "Count threads by single group ID")
+	f.StringVar(&q.GroupBy, "label-group-by", "", "Count threads per label in this group ID")
 	f.StringVar(&q.Bucket, "label-bucket", "", "Select a label ID or none in the grouped view")
 	f.StringVar(&q.SortGroup, "label-sort-group", "", "Choose a group ID for label sorting")
 	f.StringVar(&q.Revision, "label-catalog-revision", "", "Require the given label catalog revision")

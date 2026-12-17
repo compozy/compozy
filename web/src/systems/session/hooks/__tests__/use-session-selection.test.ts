@@ -5,7 +5,14 @@ import { describe, expect, it, vi } from "vitest";
 import { primarySessionFixture } from "../../testing";
 import type { SessionPayload } from "../../types";
 import type { SessionListShelf } from "../../lib/session-list-shelf";
-import { parseSessionRowKey, withSessionComputer, sessionRowKey } from "../../lib/session-row-ref";
+import {
+  distinctSessionTargets,
+  parseSessionRowKey,
+  withSessionComputer,
+  withSessionOccurrence,
+  sessionRowKeyFor,
+  sessionRowKey,
+} from "../../lib/session-row-ref";
 import type { SubagentView } from "../../components/subagents/types";
 import { SessionSubagentActionsContext } from "../../contexts/session-subagent-actions-context-value";
 import { subagentSelectionKey, type SubagentSelectionEntry } from "../../lib/subagent-selection";
@@ -201,6 +208,37 @@ describe("useSessionSelection", () => {
     expect(result.current.selectedIds).toEqual([remoteKey]);
     rerender({ catalog: [localSession] });
     expect(result.current.selectedIds).toEqual([]);
+  });
+
+  it("selects label occurrences independently and targets each owner once across computers", () => {
+    const session = { ...primarySessionFixture, id: "shared" };
+    const approve = withSessionOccurrence(session, "Needs me:Approve");
+    const decide = withSessionOccurrence(session, "Needs me:Decide");
+    const remote = withSessionOccurrence(
+      withSessionComputer(session, "cmp_devbox"),
+      "Needs me:Approve"
+    );
+    const rows = [approve, remote, decide];
+    const order = rows.map(row => sessionRowKeyFor(row));
+    const { result, rerender } = renderHook(
+      ({ catalog }) => useSessionSelection("grouped", "active", catalog),
+      { initialProps: { catalog: rows } }
+    );
+    act(() => result.current.toggle(sessionRowKeyFor(decide)));
+    expect(result.current.selectedIds).not.toContain(sessionRowKeyFor(approve));
+    act(() => result.current.toggleRange(sessionRowKeyFor(approve), order));
+    expect(result.current.selectedIds).toHaveLength(3);
+    expect(distinctSessionTargets(rows).map(row => sessionRowKeyFor(row))).toEqual([
+      session.id,
+      sessionRowKey({ computerId: "cmp_devbox", sessionId: session.id }),
+    ]);
+    expect(parseSessionRowKey(sessionRowKeyFor(remote))).toEqual({
+      computerId: "cmp_devbox",
+      sessionId: session.id,
+    });
+    rerender({ catalog: [approve] });
+    expect(result.current.selectedIds).toEqual([sessionRowKeyFor(approve)]);
+    expect(result.current.anchorId).toBeNull();
   });
 
   // UT-005: Only top-level roots are eligible for bulk label editing; children, context rows,

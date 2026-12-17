@@ -1176,7 +1176,7 @@ describe("useSessionListView", () => {
       isLoading: false,
       confirmedGroupInvalidation: () => ({
         invalid: true as const,
-        reason: "Priority changed to Multiple and can no longer group List sections.",
+        reason: "Priority was deleted.",
       }),
     };
 
@@ -1297,7 +1297,7 @@ describe("useSessionListView", () => {
     //    actual manual sort, manual root order, and collapsed folder fold.
     rerender(renderHarness(invalidatedSources));
     expect(screen.getByTestId("test-label-group-invalid")).toHaveTextContent(
-      /Priority changed to Multiple/i
+      /Priority was deleted/i
     );
     await user.click(screen.getByRole("button", { name: /Restore grouping/i }));
 

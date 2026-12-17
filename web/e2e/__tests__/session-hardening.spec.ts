@@ -2060,6 +2060,27 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
         await expect(trigger).toHaveAttribute("aria-expanded", "false");
       };
 
+      await openViewOptions(win1Sidebar);
+      await appPage.getByTestId("session-sidebar-group-by-label-area").click();
+      await closeViewOptions(win1Sidebar);
+      const areaRow = (value: string) =>
+        win1Sidebar
+          .getByTestId(`session-sidebar-label-section-${labelIds[value]}`)
+          .getByTestId(`session-sidebar-session-${crowdedRoot}`);
+      for (const value of ["Frontend", "Backend API"]) {
+        await expect(areaRow(value)).toBeVisible();
+        await expect(
+          win1Sidebar.getByTestId(`session-sidebar-label-section-count-${labelIds[value]}`)
+        ).toHaveText("2");
+      }
+      await expect(win1Sidebar.getByTestId("session-sidebar-label-section-count-none")).toHaveText(
+        "4"
+      );
+      await areaRow("Backend API").click({ modifiers: ["ControlOrMeta"] });
+      await expect(areaRow("Backend API")).toHaveAttribute("aria-pressed", "true");
+      await expect(areaRow("Frontend")).toHaveAttribute("aria-pressed", "false");
+      await areaRow("Backend API").click();
+
       // Sort by → Labels → Priority AND Group by → Priority in All projects.
       await openViewOptions(win1Sidebar);
       const sortLabelsTrigger = appPage.getByTestId("session-sidebar-sort-labels");

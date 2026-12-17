@@ -214,7 +214,7 @@ function BoardLabelColumnsNoticeBanners({
 
 /**
  * Kanban label-column mode (`_uiux.md` §F, §H, UT-007): renders one horizontal row of dynamic columns
- * for the active Single label group, with exact counts, drag & keyboard transitions, linked child
+ * for the active label group, with exact counts, drag & keyboard transitions, linked child
  * disclosure trees, focus recovery, and explicit remote `Create and move` confirmation.
  */
 export function SessionsBoardLabelColumns({
@@ -253,7 +253,7 @@ export function SessionsBoardLabelColumns({
 
   if (!model.groupRef) return null;
 
-  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef, true);
+  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef);
   if (invalidation.invalid) {
     return (
       <div className="p-4">

@@ -367,7 +367,7 @@ function InvalidLabelGroupNotice({
 }
 
 /**
- * Label-grouped Session List body (`_uiux.md` §E): renders populated sections for one Single group
+ * Label-grouped Session List body (`_uiux.md` §E): renders populated sections for one named group
  * in catalog/shared order (hiding empty List sections, `No {group}` last), preserving Pinned above.
  */
 export function SessionListLabelSectionsBody(props: SessionListSingleBodyProps) {
@@ -378,7 +378,7 @@ export function SessionListLabelSectionsBody(props: SessionListSingleBodyProps) 
   const labelSources = view.labelSources;
   if (!groupRef || !labelSources) return null;
 
-  const invalidation = labelSources.confirmedGroupInvalidation(groupRef, true);
+  const invalidation = labelSources.confirmedGroupInvalidation(groupRef);
   if (invalidation.invalid) {
     return (
       <InvalidLabelGroupNotice

@@ -326,7 +326,7 @@ function SessionsBoardStatusLabelLaneRow({
 
 /**
  * Kanban Status label swimlanes (`_uiux.md` §F, `#238`): renders one horizontal swimlane per
- * authoritative bucket of the selected Single label group (active, used archived, `No {group}`),
+ * authoritative bucket of the selected label group (active, used archived, `No {group}`),
  * each holding the 5 runtime Status columns read through `useSessionsBoardStatusLane`.
  */
 export function SessionsBoardStatusLabelLanes({
@@ -372,7 +372,7 @@ export function SessionsBoardStatusLabelLanes({
 
   if (!model.groupRef) return null;
 
-  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef, true);
+  const invalidation = labelSources.confirmedGroupInvalidation(model.groupRef);
   if (invalidation.invalid) {
     return (
       <div className="p-4">

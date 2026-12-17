@@ -284,7 +284,7 @@ function shouldShowTogetherLabelEmpty(
 }
 
 /**
- * Together List grouped by a Single label group (`#78`, `_uiux.md` §E/H, UT-009):
+ * Together List grouped by a named label group (`#78`, `_uiux.md` §E/H, UT-009):
  * renders shared sections in local-first + remote-registry order, used archived buckets with
  * source identity, and one final `No {group}` section with exact summed totals, independent
  * per-section folds, and independent per-section pagination via `useSessionListTogetherFlatPages`.
