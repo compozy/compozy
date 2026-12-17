@@ -18,6 +18,16 @@ type stagedSkillResourceRepublisher interface {
 	SyncSkillsStaged(context.Context) (func(context.Context) error, error)
 }
 
+// skillsEnabledForConfig reports whether a config snapshot enables skills.
+//
+// The switch is a per-scope choice, so a snapshot states it for the scope it was resolved for.
+func skillsEnabledForConfig(cfg *compozyconfig.Config) bool {
+	if cfg == nil {
+		return false
+	}
+	return cfg.Skills.Enabled
+}
+
 func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 	ctx context.Context,
 	previous *compozyconfig.Config,
@@ -25,6 +35,16 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 	base *compozyconfig.Config,
 ) []settingspkg.ApplyFailure {
 	if a.state.skillsRegistry == nil {
+		// The shared registry is created whenever some scope can have skills enabled, so a nil
+		// registry means no scope can. A change that would turn skills on for a scope cannot be
+		// published live, and the daemon keeps serving the scopes that already had them: the
+		// registry is shared, so destroying it would strip the skills of every other profile.
+		// The pending restart reports the change instead of silently dropping it.
+		if skillsEnabledForConfig(next) && !skillsEnabledForConfig(previous) {
+			return skillSourceApplyFailures(errors.New(
+				"daemon: skills cannot be enabled live because the shared skills registry is not running",
+			))
+		}
 		return nil
 	}
 	registryConfig := a.daemon.skillsRegistryConfig(base)

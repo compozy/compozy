@@ -52,52 +52,65 @@ func skillsScopeConfig(enabled bool) compozyconfig.Config {
 func TestProfileSkillsOffReachesTheBundledRuntimeSkill(t *testing.T) {
 	t.Parallel()
 
-	registry := newTestRegistry(t, RegistryConfig{BundledFS: bundledRuntimeSkillFixture()})
-	if err := registry.LoadAll(t.Context()); err != nil {
-		t.Fatalf("LoadAll() error = %v", err)
-	}
+	t.Run("Should disable the bundled runtime skill for a skills-off profile", func(t *testing.T) {
+		t.Parallel()
 
-	off := &workspacepkg.ResolvedWorkspace{
-		ID: "ws-skills-off", ProfileName: "pv1", Config: skillsScopeConfig(false),
-	}
-	effective, err := registry.ForAgentDefSession(
-		t.Context(), off, compozyconfig.AgentDef{Name: "coder"}, "sess-skills-off",
-	)
-	if err != nil {
-		t.Fatalf("ForAgentDefSession() error = %v", err)
-	}
-	runtime := findSkill(t, effective, "compozy")
-	if runtime.Enabled {
-		t.Fatalf(
-			"bundled runtime skill Enabled = true, want the profile's skills-off switch to disable it: %#v",
-			runtime,
+		registry := newTestRegistry(t, RegistryConfig{BundledFS: bundledRuntimeSkillFixture()})
+		if err := registry.LoadAll(t.Context()); err != nil {
+			t.Fatalf("LoadAll() error = %v", err)
+		}
+
+		off := &workspacepkg.ResolvedWorkspace{
+			ID: "ws-skills-off", ProfileName: "pv1", Config: skillsScopeConfig(false),
+		}
+		effective, err := registry.ForAgentDefSession(
+			t.Context(), off, compozyconfig.AgentDef{Name: "coder"}, "sess-skills-off",
 		)
-	}
-	if catalog := BuildCatalog(effective); strings.Contains(catalog, `name="compozy"`) {
-		t.Fatalf("agent catalog = %q, want no bundled runtime skill for a skills-off profile", catalog)
-	}
+		if err != nil {
+			t.Fatalf("ForAgentDefSession() error = %v", err)
+		}
+		runtime := findSkill(t, effective, "compozy")
+		if runtime.Enabled {
+			t.Fatalf(
+				"bundled runtime skill Enabled = true, want the profile's skills-off switch to disable it: %#v",
+				runtime,
+			)
+		}
+		if catalog := BuildCatalog(effective); strings.Contains(catalog, `name="compozy"`) {
+			t.Fatalf("agent catalog = %q, want no bundled runtime skill for a skills-off profile", catalog)
+		}
+	})
 
-	// A profile that never turned skills off keeps the reserved runtime skill: the
-	// reservation is the design, and only the explicit switch may remove it.
-	on := &workspacepkg.ResolvedWorkspace{
-		ID: "ws-skills-on", ProfileName: "pv2", Config: skillsScopeConfig(true),
-	}
-	effectiveOn, err := registry.ForAgentDefSession(
-		t.Context(), on, compozyconfig.AgentDef{Name: "coder"}, "sess-skills-on",
-	)
-	if err != nil {
-		t.Fatalf("ForAgentDefSession() error = %v", err)
-	}
-	runtimeOn := findSkill(t, effectiveOn, "compozy")
-	if !runtimeOn.Enabled {
-		t.Fatalf("bundled runtime skill Enabled = false, want the reserved skill to stay enabled")
-	}
-	if runtimeOn.Source != SourceBundled {
-		t.Fatalf("bundled runtime skill Source = %v, want the bundled source", runtimeOn.Source)
-	}
-	if catalog := BuildCatalog(effectiveOn); !strings.Contains(catalog, `name="compozy"`) {
-		t.Fatalf("agent catalog = %q, want the reserved runtime skill for a skills-on profile", catalog)
-	}
+	t.Run("Should keep the bundled runtime skill for a skills-on profile", func(t *testing.T) {
+		t.Parallel()
+
+		registry := newTestRegistry(t, RegistryConfig{BundledFS: bundledRuntimeSkillFixture()})
+		if err := registry.LoadAll(t.Context()); err != nil {
+			t.Fatalf("LoadAll() error = %v", err)
+		}
+
+		// A profile that never turned skills off keeps the reserved runtime skill: the
+		// reservation is the design, and only the explicit switch may remove it.
+		on := &workspacepkg.ResolvedWorkspace{
+			ID: "ws-skills-on", ProfileName: "pv2", Config: skillsScopeConfig(true),
+		}
+		effectiveOn, err := registry.ForAgentDefSession(
+			t.Context(), on, compozyconfig.AgentDef{Name: "coder"}, "sess-skills-on",
+		)
+		if err != nil {
+			t.Fatalf("ForAgentDefSession() error = %v", err)
+		}
+		runtimeOn := findSkill(t, effectiveOn, "compozy")
+		if !runtimeOn.Enabled {
+			t.Fatalf("bundled runtime skill Enabled = false, want the reserved skill to stay enabled")
+		}
+		if runtimeOn.Source != SourceBundled {
+			t.Fatalf("bundled runtime skill Source = %v, want the bundled source", runtimeOn.Source)
+		}
+		if catalog := BuildCatalog(effectiveOn); !strings.Contains(catalog, `name="compozy"`) {
+			t.Fatalf("agent catalog = %q, want the reserved runtime skill for a skills-on profile", catalog)
+		}
+	})
 }
 
 // Invariant: the workspace projection and the agent projection resolve the same trio —
@@ -109,56 +122,60 @@ func TestProfileSkillsOffReachesTheBundledRuntimeSkill(t *testing.T) {
 func TestProfileSkillsOffReachesTheBundledRuntimeSkillOnEveryProjection(t *testing.T) {
 	t.Parallel()
 
-	registry := newTestRegistry(t, RegistryConfig{BundledFS: bundledRuntimeSkillFixture()})
-	if err := registry.LoadAll(t.Context()); err != nil {
-		t.Fatalf("LoadAll() error = %v", err)
-	}
+	t.Run("Should drop the bundled runtime skill from every projection of a skills-off scope", func(t *testing.T) {
+		t.Parallel()
 
-	off := &workspacepkg.ResolvedWorkspace{
-		ID: "ws-triplet-off", ProfileName: "pv1", Config: skillsScopeConfig(false),
-	}
-
-	workspaceSkills, err := registry.ForWorkspace(t.Context(), off)
-	if err != nil {
-		t.Fatalf("ForWorkspace() error = %v", err)
-	}
-	if runtime := findSkill(t, workspaceSkills, "compozy"); runtime.Enabled {
-		t.Fatalf(
-			"workspace projection kept the bundled runtime skill enabled: %#v",
-			runtime,
-		)
-	}
-
-	agentSkills, err := registry.ForAgentDefSession(
-		t.Context(), off, compozyconfig.AgentDef{Name: "coder"}, "sess-triplet-off",
-	)
-	if err != nil {
-		t.Fatalf("ForAgentDefSession() error = %v", err)
-	}
-	if runtime := findSkill(t, agentSkills, "compozy"); runtime.Enabled {
-		t.Fatalf(
-			"agent projection kept the bundled runtime skill enabled: %#v",
-			runtime,
-		)
-	}
-
-	candidates, err := registry.CommandCandidatesForAgentDefSession(
-		t.Context(), off, compozyconfig.AgentDef{Name: "coder"}, "sess-triplet-off",
-	)
-	if err != nil {
-		t.Fatalf("CommandCandidatesForAgentDefSession() error = %v", err)
-	}
-	for _, candidate := range candidates {
-		if candidate.Skill == nil || candidate.Skill.Meta.Name != "compozy" {
-			continue
+		registry := newTestRegistry(t, RegistryConfig{BundledFS: bundledRuntimeSkillFixture()})
+		if err := registry.LoadAll(t.Context()); err != nil {
+			t.Fatalf("LoadAll() error = %v", err)
 		}
-		if candidate.Available {
+
+		off := &workspacepkg.ResolvedWorkspace{
+			ID: "ws-triplet-off", ProfileName: "pv1", Config: skillsScopeConfig(false),
+		}
+
+		workspaceSkills, err := registry.ForWorkspace(t.Context(), off)
+		if err != nil {
+			t.Fatalf("ForWorkspace() error = %v", err)
+		}
+		if runtime := findSkill(t, workspaceSkills, "compozy"); runtime.Enabled {
 			t.Fatalf(
-				"command candidate for %q Available = true, want the profile's skills-off switch to remove it",
-				candidate.Skill.Meta.Name,
+				"workspace projection kept the bundled runtime skill enabled: %#v",
+				runtime,
 			)
 		}
-	}
+
+		agentSkills, err := registry.ForAgentDefSession(
+			t.Context(), off, compozyconfig.AgentDef{Name: "coder"}, "sess-triplet-off",
+		)
+		if err != nil {
+			t.Fatalf("ForAgentDefSession() error = %v", err)
+		}
+		if runtime := findSkill(t, agentSkills, "compozy"); runtime.Enabled {
+			t.Fatalf(
+				"agent projection kept the bundled runtime skill enabled: %#v",
+				runtime,
+			)
+		}
+
+		candidates, err := registry.CommandCandidatesForAgentDefSession(
+			t.Context(), off, compozyconfig.AgentDef{Name: "coder"}, "sess-triplet-off",
+		)
+		if err != nil {
+			t.Fatalf("CommandCandidatesForAgentDefSession() error = %v", err)
+		}
+		for _, candidate := range candidates {
+			if candidate.Skill == nil || candidate.Skill.Meta.Name != "compozy" {
+				continue
+			}
+			if candidate.Available {
+				t.Fatalf(
+					"command candidate for %q Available = true, want the profile's skills-off switch to remove it",
+					candidate.Skill.Meta.Name,
+				)
+			}
+		}
+	})
 }
 
 // Invariant: one profile that turns skills off never reaches another profile's skills. The
@@ -168,30 +185,34 @@ func TestProfileSkillsOffReachesTheBundledRuntimeSkillOnEveryProjection(t *testi
 func TestProfileSkillsOffDoesNotReachAnotherProfile(t *testing.T) {
 	t.Parallel()
 
-	registry := newTestRegistry(t, RegistryConfig{BundledFS: bundledRuntimeSkillFixture()})
-	if err := registry.LoadAll(t.Context()); err != nil {
-		t.Fatalf("LoadAll() error = %v", err)
-	}
+	t.Run("Should keep the other profile's bundled runtime skill enabled", func(t *testing.T) {
+		t.Parallel()
 
-	off := &workspacepkg.ResolvedWorkspace{
-		ID: "ws-isolated-off", ProfileName: "pv1", Config: skillsScopeConfig(false),
-	}
-	if _, err := registry.ForAgentDefSession(
-		t.Context(), off, compozyconfig.AgentDef{Name: "coder"}, "sess-isolated-off",
-	); err != nil {
-		t.Fatalf("ForAgentDefSession() error = %v", err)
-	}
+		registry := newTestRegistry(t, RegistryConfig{BundledFS: bundledRuntimeSkillFixture()})
+		if err := registry.LoadAll(t.Context()); err != nil {
+			t.Fatalf("LoadAll() error = %v", err)
+		}
 
-	on := &workspacepkg.ResolvedWorkspace{
-		ID: "ws-isolated-on", ProfileName: "pv2", Config: skillsScopeConfig(true),
-	}
-	effective, err := registry.ForAgentDefSession(
-		t.Context(), on, compozyconfig.AgentDef{Name: "coder"}, "sess-isolated-on",
-	)
-	if err != nil {
-		t.Fatalf("ForAgentDefSession() error = %v", err)
-	}
-	if runtime := findSkill(t, effective, "compozy"); !runtime.Enabled {
-		t.Fatal("another profile lost the bundled runtime skill, want the switch scoped to its own profile")
-	}
+		off := &workspacepkg.ResolvedWorkspace{
+			ID: "ws-isolated-off", ProfileName: "pv1", Config: skillsScopeConfig(false),
+		}
+		if _, err := registry.ForAgentDefSession(
+			t.Context(), off, compozyconfig.AgentDef{Name: "coder"}, "sess-isolated-off",
+		); err != nil {
+			t.Fatalf("ForAgentDefSession() error = %v", err)
+		}
+
+		on := &workspacepkg.ResolvedWorkspace{
+			ID: "ws-isolated-on", ProfileName: "pv2", Config: skillsScopeConfig(true),
+		}
+		effective, err := registry.ForAgentDefSession(
+			t.Context(), on, compozyconfig.AgentDef{Name: "coder"}, "sess-isolated-on",
+		)
+		if err != nil {
+			t.Fatalf("ForAgentDefSession() error = %v", err)
+		}
+		if runtime := findSkill(t, effective, "compozy"); !runtime.Enabled {
+			t.Fatal("another profile lost the bundled runtime skill, want the switch scoped to its own profile")
+		}
+	})
 }

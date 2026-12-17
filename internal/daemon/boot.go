@@ -316,11 +316,11 @@ func (d *Daemon) bootPromptProviders(ctx context.Context, state *bootState) erro
 	var appendProviders []session.PromptProvider
 
 	// The shared registry outlives one profile: every workspace and session reads from it,
-	// whatever profile they belong to. Its creation is therefore gated on the profile-free
-	// base, never on the remembered profile's layer — a profile that turns skills off must
-	// not strip the skills of every other profile, and the live updates that follow a
+	// whatever profile they belong to. Its creation is therefore gated on whether ANY scope can
+	// have skills enabled, never on the remembered profile's layer — a profile that turns skills
+	// off must not strip the skills of every other profile, and the live updates that follow a
 	// profile switch cannot rebuild a registry that was never created.
-	if state.profileFreeCfg.Skills.Enabled {
+	if d.skillsEnabledForAnyScope(ctx, state) {
 		provider, err := d.bootSkillsPromptProvider(ctx, state)
 		if err != nil {
 			return err

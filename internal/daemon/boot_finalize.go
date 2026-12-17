@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"time"
 
@@ -35,6 +36,9 @@ func (d *Daemon) bootFinalize(ctx context.Context, state *bootState) error {
 // disabled skills reach only the scopes resolved under that profile, through the workspace/profile
 // config the resolver loads. The base is passed in rather than loaded here so boot and every live
 // apply use the same captured generation instead of rereading the global file.
+//
+// The base carries no scope's skills switch either: the switch is a per-scope choice, and every
+// scope applies its own effective value in its own projection.
 func (d *Daemon) skillsRegistryConfig(base *compozyconfig.Config) skills.RegistryConfig {
 	cfg := compozyconfig.DefaultWithHome(d.homePaths)
 	if base != nil {
@@ -47,6 +51,57 @@ func (d *Daemon) skillsRegistryConfig(base *compozyconfig.Config) skills.Registr
 		GlobalAgentsDir:  d.homePaths.AgentsDir,
 		DisabledSkills:   append([]string(nil), cfg.Skills.DisabledSkills...),
 	}
+}
+
+// skillsEnabledForAnyScope reports whether any scope can have skills enabled.
+//
+// The shared registry serves every workspace and session, whatever profile they belong to, so
+// it must exist whenever some scope enables skills. The profile-free base alone does not answer
+// that question: a profile can turn skills on for its own scopes while the global base keeps them
+// off for every other scope. Gating the registry on the base alone would leave such a profile
+// without skills, and no live update could restore them, because a registry that was never
+// created cannot be rebuilt at runtime.
+func (d *Daemon) skillsEnabledForAnyScope(ctx context.Context, state *bootState) bool {
+	if state == nil {
+		return false
+	}
+	if state.profileFreeCfg.Skills.Enabled {
+		return true
+	}
+	// The boot config already carries the remembered profile's layer, so it answers for that
+	// profile even when the profile catalog is not available yet.
+	if state.cfg.Skills.Enabled {
+		return true
+	}
+	return d.anyProfileEnablesSkills(ctx, state)
+}
+
+// anyProfileEnablesSkills reports whether an active profile's own layer turns skills on.
+//
+// The layer is resolved against the profile-free base, so a profile that says nothing about
+// skills inherits the base's choice instead of stating one of its own.
+func (d *Daemon) anyProfileEnablesSkills(ctx context.Context, state *bootState) bool {
+	profiles, err := bootProfileCatalog{state: state}.List(ctx)
+	if err != nil {
+		return false
+	}
+	for _, profile := range profiles {
+		if profile.State != profilepkg.StateActive {
+			continue
+		}
+		name := strings.TrimSpace(profile.Name)
+		if name == "" {
+			continue
+		}
+		resolved := compozyconfig.CloneConfig(&state.profileFreeCfg)
+		if err := compozyconfig.ApplyProfileLayer(ctx, d.homePaths, name, &resolved); err != nil {
+			continue
+		}
+		if resolved.Skills.Enabled {
+			return true
+		}
+	}
+	return false
 }
 
 func startSkillsWatcher(
