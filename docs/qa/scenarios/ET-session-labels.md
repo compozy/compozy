@@ -46,6 +46,13 @@ The [computer states scenario](RT-sessions-by-computer-states.md) covers differe
 between peers. The [scope scenario](RT-session-catalog-server-scope.md) covers denial
 and replay.
 
+## Picker stays next to a regrouped row
+
+Group the session list by a Single label group. Right-click a root, select **Labels**
+and pick a value from that group. The row moves to its new section. The picker stays
+next to the row and keeps its selection. It never moves to the window corner (#2337).
+Pick the original value again and check the same result.
+
 ## Last activity after a rename
 
 Finish a turn in the first root, then in the second. Rename the first root. Read
@@ -87,3 +94,10 @@ The evidence directory contains `verification-report.md`, `journey-log.jsonl`,
 `before-restart.json`, `after-restart.json`, screenshots and the repeatable
 `setup.sh` and `walk.cjs` scripts. The report records the isolated setup and the
 commands for repeating the walk.
+
+## Regrouped row check (2026-12-17)
+
+Fixed by #2337. A dev Web bundle ran against a live daemon in headless Chromium. The
+list was grouped by Type. A root moved from Fix to Build and back to Fix. On `main`
+the picker jumped to `(8, 0)` after the first change. With the fix it stayed at
+`(413, 296)`, next to the row's `…` button, for both changes.

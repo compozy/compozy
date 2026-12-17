@@ -13,6 +13,7 @@ import {
 import { Check, Plus, Settings2 } from "@compozy/ui/icons";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { useLivePopoverAnchor } from "../../hooks/use-live-popover-anchor";
 import { useSessionLabelPicker } from "../../hooks/use-session-label-picker";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
 import { LABEL_OPTION_ROW_CLASS } from "../../lib/session-label-ui";
@@ -71,6 +72,8 @@ function SessionLabelPickerBody({
     onClose: () => onOpenChange(false),
     onApplied,
   });
+  // The row can remount in another section after a label change. Follow it (#2337).
+  const liveAnchor = useLivePopoverAnchor(anchorElement, fallbackAnchorElement);
 
   if (!picker.first) return null;
 
@@ -90,7 +93,7 @@ function SessionLabelPickerBody({
       }}
     >
       <PopoverContent
-        anchor={anchorElement}
+        anchor={anchorElement ? liveAnchor : undefined}
         finalFocus={picker.resolveFinalFocus}
         initialFocus={() => picker.searchRef.current ?? true}
         side={side}
