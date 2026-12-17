@@ -113,3 +113,13 @@ Fixed by #2337. A dev Web bundle ran against a live daemon in headless Chromium.
 list was grouped by Type. A root moved from Fix to Build and back to Fix. On `main`
 the picker jumped to `(8, 0)` after the first change. With the fix it stayed at
 `(413, 296)`, next to the row's `…` button, for both changes.
+
+## Recover from a catalog denial
+
+1. Open List with two pages and group sessions by a label. Deny access to the catalog.
+2. Check that the client clears protected rows and stops the canceled requests.
+3. Restore access. Load another page from the old result, then disconnect.
+4. Check that offline counts exclude rows from before the denial.
+5. Reconnect and refresh the full list. Open another group while its first page loads.
+6. Check that List, Together, and Kanban show loading until that request completes.
+7. Fail that request once. Check that the group offers a retry. A new denial must hide its rows again.

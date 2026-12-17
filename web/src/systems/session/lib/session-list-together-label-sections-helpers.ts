@@ -219,7 +219,7 @@ export function evaluateTogetherLabelHeadQueries(input: {
         index,
         spec,
         query.refetch,
-        decision !== "ok" || isHeadDenialError(query.error)
+        decision === "validate_candidate" || isHeadDenialError(query.error)
       );
       continue;
     }

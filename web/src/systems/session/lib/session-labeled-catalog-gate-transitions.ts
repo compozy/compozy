@@ -34,6 +34,8 @@ export interface LabeledGateState {
   lastPurgeTimeMs: Map<string, number>;
   /** Wall-clock timestamp (`Date.now()`) of the latest family purge (`#859-(2)` revert backstop). */
   lastFamilyPurgeTimeMs: Map<string, number>;
+  // Distinguish a fresh result from a restored snapshot in the same millisecond.
+  currentData: WeakMap<object, unknown>;
   activeFetchEpoch: Map<string, number>;
   settledSuccessFetchEpoch: Map<string, number>;
   verifiedFetchEpoch: Map<string, number>;
@@ -53,6 +55,7 @@ export function createLabeledGateState(): LabeledGateState {
     lastDenialEpoch: new Map(),
     lastPurgeTimeMs: new Map(),
     lastFamilyPurgeTimeMs: new Map(),
+    currentData: new WeakMap(),
     activeFetchEpoch: new Map(),
     settledSuccessFetchEpoch: new Map(),
     verifiedFetchEpoch: new Map(),
@@ -122,11 +125,11 @@ export function recordLabeledGateSelectorDenial(
   error: Error,
   epoch: number
 ): boolean {
-  const selectorChanged = !state.deniedSelectors.has(selectorHash);
+  if (state.deniedSelectors.has(selectorHash)) return false;
   state.lastDenialEpoch.set(selectorHash, epoch);
   state.deniedSelectors.set(selectorHash, { error, computerId: cid, epoch });
   purgeLabeledDeniedSelector(queryClient, state, cid, selectorHash, error);
-  return selectorChanged;
+  return true;
 }
 
 export function deleteLabeledGateState(state: LabeledGateState, gateHash: string): boolean {
