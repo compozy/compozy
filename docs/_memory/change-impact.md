@@ -1,3 +1,24 @@
+## Session recovery, providers and worktree execution — 2026-12-17
+
+[Issue coverage and verification](../qa/reports/2026-12-17-bugfix-verification.md) records the 29 reports and the additional account refresh report.
+
+- **Native tools.** Existing tool IDs and permissions stay the same. A hosted extension uses the trusted execution directory of its session.
+  A Loop supplies the worktree of the current run. Invalid design paths produce a tool input error.
+  Session observers receive the released prompt state. An accepted Codex answer can continue after the old prompt ends.
+- **Extensions and configuration.** A binding change restarts only the affected subprocess.
+  On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
+  Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.
+- **Isolation and storage.** A worktree stays bound to its workspace and profile. Web discards protected rows when access ends.
+  Selection and continuation checks use existing lineage records. No database schema or user file format changes.
+  The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
+- **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.
+  It does not forward credentials. MCP reads add an optional failure class. OpenAPI and both SDKs include these changes.
+  Device refresh accepts an optional `rotation_id`. A matching request can recover its immediate successor after sleep.
+  Existing clients retain the previous retry window. Deploy the cloud change to enable recovery after that window.
+- **Web, Desktop and Docs.** The session views, palette, MCP panels, transcript and charts use current state.
+  Desktop checks for unsaved edits before update restart. Site guides cover providers, configuration, Loops, images and sign-in.
+  The official `skills/compozy/` references cover extension bindings, Claude transport and Antigravity overrides.
+
 ## Session labels — 2026-12-15
 
 The session-labels specification's impact table owns the design. Delivery adds the following

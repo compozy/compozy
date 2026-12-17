@@ -459,6 +459,11 @@ The model payload's `reasoning_known` distinguishes confirmed options from suppo
 `reasoning_apply=none` prevents live effort negotiation; `acp_option` permits model-specific ACP
 updates. Neither source presence nor a reasoning-support flag alone confirms adjustable effort.
 
+On Windows, hosted Claude tools use the authenticated HTTP loopback bridge by default.
+An explicit `session_mcp_transport = "stdio"` keeps the stdio transport.
+For a direct Node adapter command, check the package entry point and the hosted bind result.
+If `set_config_option` times out, check adapter responsiveness before you change a model that the provider lists.
+
 For Claude, compare the exact catalog model ID with the installed ACP adapter's selected model and
 returned `thought_level` options. Discovery selects each model in a disposable session; it does not
 copy the initial model's effort profile across the catalog. Exact versions remain distinct, including

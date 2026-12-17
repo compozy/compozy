@@ -1,0 +1,198 @@
+# Session and runtime verification — 2026-12-17
+
+The scope contains 29 open Bug issues and the additional account report [#2339].
+Each row identifies the affected operation. Prior fixes keep their own PRs.
+The [impact audit](../../_memory/change-impact.md) lists the affected contracts.
+
+## Operator journeys
+
+| Report | Result |
+| --- | --- |
+| [#2339] Account after sleep | The daemon records a refresh operation before it sends the request. The same device can recover the current successor after a lost reply. |
+| [#2333] Retained history at boot | [PR #2334] owns the projection repair deadline. This branch avoids a second implementation. |
+| [#2332] Windows process reconciliation | The daemon checks whether the recorded process exited. A live process that denies access still returns an error. |
+| [#2329] Remote palette | A peer that loses session scope disappears from the results and cache. Other peers retain their rows. |
+| [#2327] New label group | A new first page shows loading after recovery. A 503 offers one Retry action. Only a new denial shows the access note. |
+| [#2326] Offline label counts | A continuation cannot make a first page from before a denial eligible for offline counts. |
+| [#2325] Purged label reads | Cancellation leaves queries idle. A repeated denial preserves later recovery requests. Unobserved entries can expire. |
+| [#2319] Loop worktrees | [PR #519] covered Loop dispatch. This branch also resolves the session directory and hosted extension calls. Missing design inputs stop without transport retries. |
+| [#2298] Claude hosted tools | Windows uses the loopback bridge by default. Direct Node package commands also require a bind. Explicit transports remain effective. |
+| [#2297] Claude package install | A launch timeout no longer interrupts the shared npm install. Installation has its own deadline. Explicit cancellation still stops the work. |
+| [#2294] Windows 10 startup | The file opener resolves a local drive to its volume device before the protected open. It still rejects reparse points. |
+| [#2293] Check-in triage | Non-text updates no longer truncate the reply. Actual tool boundaries still separate messages. |
+| [#2260] Transcript images | The local renderer can display a public HTTPS image whose host omits CORS headers. The daemon limits requests, formats, redirects and bytes. |
+| [#2253] MCP diagnostics | Settings and session panels distinguish authentication, transport, timeout, command, schema and response size failures. |
+| [#2232] Asynchronous answers | The prompt owner checks both handoff points. Accepted answers can resume across teardown without a second delivery to a live turn. |
+| [#2230] Extension bindings | A new binding restarts the affected subprocess, including a development link. The live test no longer requests a reload. |
+| [#2229] Hidden tooltips | The charts expose a status region only for the active point. Keyboard and pointer activation still work. |
+| [#2226] Source replacement | The store guards a pending switch, clears stranded chains and follows plain continuations when it checks for an active replacement. |
+| [#2213] Failed tool glyph | [PR #2282] positioned the glyph before the controls. The existing browser test checks pointer and focus behavior. |
+| [#2212] Inline code | Both text densities use less horizontal padding. The transcript story includes adjacent punctuation. |
+| [#2207] Unsaved edits | Stay preserves the editor and permits a later update. Leave installs the update. Waiting for a decision does not consume the restart deadline. |
+| [#2186] Codex package install | The same bounded preparation protects Codex. A cold npm installation completed and ACP initialization succeeded after the first caller stopped waiting. |
+| [#2177] Antigravity login | [PR #1913] already uses the official CLI. An obsolete executable override now identifies the setting to correct. Intentional commands keep their account. |
+| [#2172] Model selection | A timeout in `set_config_option` retains its cause. An unsupported model still reports the available choices. |
+| [#2171] Worker lifetime | [PR #2182] removed the Tasks starvation worker. Loop workers renew action leases. The former 15-minute reaper no longer owns these sessions. |
+| [#2142] Daemon CPU | [PR #2143], [PR #2149], [PR #2255] and [PR #2299] covered workspace registration reads and hosted index reuse. The branch keeps these paths. |
+| [#2012] Always-on roots | The existing filter excludes the instance main session by ID. A new browser test checks another root in List and Kanban. |
+| [#1813] CI retry ledger | Observers now receive the released turn state. Move and provider tests wait for the correct response and model. |
+| [#1790] Performance census | [PR #2304] deferred secondary views. Two consecutive nightly runs met both original median budgets. |
+| [#1433] SQLite controls | The paired experiment now authorizes its isolated upgrade copy. Original acceptance limits still apply. The historical COMMIT remains unattributed. |
+
+## Checks on the changed paths
+
+Counts are passed / failed / skipped. Go counts include named subtests.
+Focused runs overlap. Repeated runs measure stability and do not increase the number of unique scenarios.
+
+| Journey and evidence | Counts |
+| --- | ---: |
+| Théo, returning session user. [Sign-in](../scenarios/RT-sign-in-existing-install.md) with PostgreSQL and a simulated 18-hour interruption | 27 / 0 / 0 |
+| Bruno, delivery builder. ACP model, negotiation, streaming and session tests | 120 / 0 / 0 |
+| Adapter installation with a cold npm cache | 50 / 0 / 1 |
+| Hosted bridges and provider startup | 67 / 0 / 2 |
+| Bridge deadline, Node entry point and MCP transport cases selected for Windows, on macOS | 23 / 0 / 0 |
+| Source lineage and worker projection | 9 / 0 / 0 |
+| [Live extension](../scenarios/ET-transcript-components.md) and manager binding tests | 53 / 0 / 0 |
+| [Worktree calls](../scenarios/ET-open-design.md) and extension execution | 48 / 0 / 0 |
+| [Clarification](../scenarios/RT-session-clarification-roundtrip.md) handoff at both race points, 12 repetitions | 156 / 0 / 0 |
+| Antigravity CLI and daemon with an ACP fixture | 124 / 0 / 0 |
+| Public image route and access controls | 151 / 0 / 0 |
+| MCP read models and discovery | 115 / 0 / 0 |
+| MCP discovery with an oversized HTTP response | 4 / 0 / 0 |
+| MCP panels | 108 / 0 / 0 |
+| Iris, remote operator. [Palette](../scenarios/ET-palette-sessions-view-switch.md) access changes | 25 / 0 / 0 |
+| [Label reads](../scenarios/ET-session-labels.md), cache and grouping | 123 / 0 / 0 |
+| List, sidebar, modal and head recovery after the duplicate action fix | 309 / 0 / 0 |
+| Sol, keyboard user. Charts and inline code | 42 / 0 / 0 |
+| Browser sessions, roots, palette, labels, clarification, update and subagent journeys with retries disabled | 11 / 0 / 0 |
+| Packaged macOS [restart and quit](../scenarios/APP-desktop-unsaved-unload-prompt.md) | 3 / 0 / 0 |
+| Desktop unit suite | 448 / 0 / 1 |
+| Session end notifications, handoff and extension lifecycle | 99 / 0 / 0 |
+
+The Go skips are subprocess entry points. The desktop skip is platform-specific.
+The Windows packages cross-compiled for amd64. The local machine did not run the original Windows 10 build or a live Windows provider account.
+The account test models a lost response. It does not simulate the Mac power controller or change a production sign-in.
+The cloud service must deploy the refresh change for long interruptions.
+The original Antigravity configuration was unavailable. The CLI tests cover both standard login and the obsolete command override.
+
+### Browser and desktop observations
+
+- Chrome used an isolated daemon with two real label groups. The browser intercepted the denial, delayed read and 503.
+  A fresh read recovered the first group. The new group showed loading, one Retry action and then the second group's rows.
+  The button fit at widths of 320, 900 and 1680 pixels in both themes.
+- Chromium and Electron displayed a 512-pixel public image from a host without CORS permission.
+  The browser used the local session route. It did not send a direct request to that host.
+- In the packaged app, Stay kept the editor open. A later restart with Leave installed the staged update.
+  A clean update and ordinary Quit also passed.
+- In the always-on agent journey, the ordinary root appeared in List and Kanban.
+  The instance main session stayed outside the ordinary session rows.
+
+## CI retry census
+
+The seven-day [ledger][#1813] contained 89 entries. Of these, 34 Go tests and four browser tests had more than one recovery.
+A recovered retry remains evidence of an earlier failure. The ledger stays open for the next census.
+
+The 76 Go entries include 64 exact names and nine tests that moved to another parent. All 73 passed.
+The current Swarm and prompt-origin tests also passed. They cover the two earlier names for queued input and the ninth hop.
+The Swarm test appears in the ledger under both names. The remaining entry checks Windows ConPTY. It needs native Windows CI.
+The 13 Playwright entries include 12 browser journeys and one desktop journey. All 13 passed locally without retries.
+The remote fixtures used a local PostgreSQL server and the test process's in-memory keyring.
+The first local runs also exposed macOS path differences and a cleanup race. The results below include the corrected runs.
+
+- An extension saw `running` in the last session change. The test reproduced that sequence before the fix.
+  The daemon now publishes the released state only if the same prompt still owns the slot.
+  The lifecycle test passed 36 / 0 / 0 across 12 repetitions.
+- The provider picker listed the same model under Recent and its provider.
+  Searching for the exact model ID resolves that ambiguity. The test still checks the provider and reasoning setting.
+  The four recurring browser journeys passed 12 / 0 / 0 across three runs without retries.
+- A cancelled computer move released the monitor input before its turn started.
+  An immediate prompt could enter the queue with HTTP 202. The test now waits for the assistant reply and an idle turn.
+  It still requires HTTP 200 and a new assistant reply. Both daemons stop before project cleanup. The move suites passed 18 / 0 / 0.
+- A restored tab can replace the initial document after the first upgrade notice.
+  The browser test now records each toast in tab storage. Three fresh starts and reloads passed without retries.
+  The background role test uses a local ACP fixture without authentication and checks the saved model after reload.
+- A live catalog read started provider discovery during a restart test, even with the periodic sweep disabled.
+  The fixture now disables automatic discovery on reads too. Explicit refresh still works.
+  The remote move fixture declares its model sources before launch. These controls avoid installing adapters during teardown. The catalog and restart run passed 52 / 0 / 0.
+- The hosted webhook wait failed on a [CI worker](https://github.com/compozy/compozy/actions/runs/49976378828/job/154046708981).
+  Repeated macOS runs passed 12 / 0 / 0 alone and 50 / 0 / 0 with sibling journeys.
+  Linux runs with two and four Go processors passed 120 / 0 / 0.
+  Those runs did not establish the cause of the earlier timeout. The deadline remains unchanged.
+
+The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
+and the [December 17 census](https://github.com/compozy/compozy/actions/runs/49992148236/job/154098302987)
+each recorded five samples without retries. Both medians were 0 ms against the 50 ms limits.
+The [earlier failure](https://github.com/compozy/compozy/actions/runs/49659382779) remains in the history for [#1790].
+
+## Paired SQLite load
+
+The fixed control was `d35c63c9a9f70806583d8595f0279f78c5dff84f`.
+The local candidate was `8f4177276661b6e51bf271438d6a42aad1c33fdd` before the branch rebase.
+The experiment used Linux arm64, Go 1.27.3 and `GOMAXPROCS=2`.
+The harness acquired migration authority only for the synthetic copy. The historical baseline retained its original open routine.
+
+The experiment used 30 sessions with 1,000 turns each. Four balanced pairs ran for 30 seconds each after a five-second warmup.
+Every sweep removed 43,169 rows. Each median throughput ratio met the 95% minimum.
+The median transcript time divided by its budget was 0.1174. All four transcript controls completed.
+
+| Pair | Baseline transcript maximum (ms) | Candidate maximum (ms) | Budget (ms) |
+| --- | ---: | ---: | ---: |
+| 1 | 243.358 | 89.791 | 1,000 |
+| 2 | 186.669 | 145.096 | 1,000 |
+| 3 | 252.204 | 75.457 | 1,000 |
+| 4 | 120.280 | 195.322 | 1,000 |
+
+Neither side had operation failures. The control had 54 passive checkpoint warnings and one long sweep.
+The candidate had zero warnings. The upgrade preserved 830,020 rows, the Observe results and the retired sequence limit.
+The SHA-256 digest across all columns stayed `e127f4cd408ae5bf01b7119d4d98108543a517cdc2c73547301befaeb742f944`.
+
+A second run captured Go runtime traces during all four pairs. These measurements serve only for diagnosis.
+All four transcript write controls completed. The candidate had no operation failures or warnings.
+The control had 19 health failures, three summary failures and one transcript read failure.
+It logged 81 passive checkpoint warnings, three long sweeps and 20 contention warnings.
+Both separate syscall comparisons were incomplete. The experiment supports no claim about file-write volume.
+
+The [original attempts](https://github.com/compozy/compozy/actions/runs/42710409599) lacked a simultaneous trace of the 1,030 ms core COMMIT.
+The [previous investigation](2026-11-03-sqlite-contention.md#current-main-acceptance-follow-up-for-1433-2026-11-21) located a later telemetry delay in `fsync`.
+Neither that measurement nor the new controls explain the historical core delay. No acceptance limit changed.
+
+[#2339]: https://github.com/compozy/compozy/issues/2339
+[#2333]: https://github.com/compozy/compozy/issues/2333
+[PR #2334]: https://github.com/compozy/compozy/pull/2334
+[#2332]: https://github.com/compozy/compozy/issues/2332
+[#2329]: https://github.com/compozy/compozy/issues/2329
+[#2327]: https://github.com/compozy/compozy/issues/2327
+[#2326]: https://github.com/compozy/compozy/issues/2326
+[#2325]: https://github.com/compozy/compozy/issues/2325
+[#2319]: https://github.com/compozy/compozy/issues/2319
+[PR #519]: https://github.com/compozy/compozy/pull/519
+[#2298]: https://github.com/compozy/compozy/issues/2298
+[#2297]: https://github.com/compozy/compozy/issues/2297
+[#2294]: https://github.com/compozy/compozy/issues/2294
+[#2293]: https://github.com/compozy/compozy/issues/2293
+[#2260]: https://github.com/compozy/compozy/issues/2260
+[#2253]: https://github.com/compozy/compozy/issues/2253
+[#2232]: https://github.com/compozy/compozy/issues/2232
+[#2230]: https://github.com/compozy/compozy/issues/2230
+[#2229]: https://github.com/compozy/compozy/issues/2229
+[#2226]: https://github.com/compozy/compozy/issues/2226
+[#2213]: https://github.com/compozy/compozy/issues/2213
+[PR #2282]: https://github.com/compozy/compozy/pull/2282
+[#2212]: https://github.com/compozy/compozy/issues/2212
+[#2207]: https://github.com/compozy/compozy/issues/2207
+[#2186]: https://github.com/compozy/compozy/issues/2186
+[#2177]: https://github.com/compozy/compozy/issues/2177
+[PR #1913]: https://github.com/compozy/compozy/pull/1913
+[#2172]: https://github.com/compozy/compozy/issues/2172
+[#2171]: https://github.com/compozy/compozy/issues/2171
+[PR #2182]: https://github.com/compozy/compozy/pull/2182
+[#2142]: https://github.com/compozy/compozy/issues/2142
+[PR #2143]: https://github.com/compozy/compozy/pull/2143
+[PR #2149]: https://github.com/compozy/compozy/pull/2149
+[PR #2255]: https://github.com/compozy/compozy/pull/2255
+[PR #2299]: https://github.com/compozy/compozy/pull/2299
+[#2012]: https://github.com/compozy/compozy/issues/2012
+[#1813]: https://github.com/compozy/compozy/issues/1813
+[#1790]: https://github.com/compozy/compozy/issues/1790
+[PR #2304]: https://github.com/compozy/compozy/pull/2304
+[#1433]: https://github.com/compozy/compozy/issues/1433
