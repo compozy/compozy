@@ -21,7 +21,6 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 		return err
 	}
 	w, peers := groupedReplyWake(group)
-	id = w.ID
 	sender, ready, err := s.replySenderReady(ctx, w)
 	if err != nil || !ready {
 		return err
@@ -34,10 +33,6 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	if target != nil {
 		title, agent = target.Name, target.AgentName
 	}
-	generation, err := s.manager.currentInputGeneration(ctx, sender.ID)
-	if err != nil {
-		return err
-	}
 	inputID, err := store.NewID("inq")
 	if err != nil {
 		return err
@@ -48,7 +43,7 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	}
 	meta, err := json.Marshal(acp.PromptSyntheticMeta{
 		Kind:             acp.PromptSyntheticKindSessionReply,
-		WakeEventID:      id,
+		WakeEventID:      w.ID,
 		ChildSessionID:   w.TargetSessionID,
 		Reason:           w.Outcome,
 		Summary:          replySummary(w),
@@ -60,21 +55,19 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	text := replyWakeText(w, title)
 	message := w.WakeMessageID()
-	delivered, err := s.store.DeliverReplyWatch(ctx, id, store.SessionInputQueueInsert{
-		ID:                inputID,
-		SessionID:         sender.ID,
-		OwnerKind:         store.SessionInputOwnerSynthetic,
-		MessageID:         message,
-		Priority:          1,
-		TurnID:            turn,
-		Mode:              store.SessionInputQueueModeQueue,
-		Delivery:          store.SessionInputDeliveryAfterTurn,
-		Text:              text,
-		SessionGeneration: generation,
-		QueueCap:          s.manager.busyInput.QueueCap,
-		Now:               s.manager.now(),
+	delivered, err := s.store.DeliverReplyWatch(ctx, w.ID, store.SessionInputQueueInsert{
+		ID:        inputID,
+		SessionID: sender.ID,
+		OwnerKind: store.SessionInputOwnerSynthetic,
+		MessageID: message,
+		Priority:  1,
+		TurnID:    turn,
+		Mode:      store.SessionInputQueueModeQueue,
+		Delivery:  store.SessionInputDeliveryAfterTurn,
+		Text:      replyWakeText(w, title),
+		QueueCap:  s.manager.busyInput.QueueCap,
+		Now:       s.manager.now(),
 		SyntheticPrompt: &store.SessionInputSyntheticPrompt{
 			RunID:    message,
 			Delivery: store.SessionInputDeliveryAfterTurn,
@@ -82,13 +75,13 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 		},
 	}, w.InterimWait != "", peers...)
 	if errors.Is(err, store.ErrSessionInputQueueFull) {
-		s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", id, "reason", "queue_full")
+		s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", w.ID, "reason", "queue_full")
 		return nil
 	}
 	if err != nil || !delivered {
 		return err
 	}
-	s.manager.logger.InfoContext(ctx, "reply_watch.delivered", "id", id, "route", "queued")
+	s.manager.logger.InfoContext(ctx, "reply_watch.delivered", "id", w.ID, "route", "queued")
 	s.manager.startTrackedPromptTask(func() {
 		s.manager.startNextQueuedInputPrompt(sender.ID)
 		if session, ok := s.manager.Get(sender.ID); ok {
