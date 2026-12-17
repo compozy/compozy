@@ -26,6 +26,8 @@ describe("isHttpsUrl", () => {
   it("rejects strings with an unpaired surrogate that would make encodeURIComponent throw", () => {
     expect(isHttpsUrl("https://cdn.example/\uD800.png")).toBe(false);
     expect(isHttpsUrl("https://cdn.example/\uDC00.png")).toBe(false);
+    // A high surrogate at the very end yields NaN from charCodeAt(index + 1).
+    expect(isHttpsUrl("https://cdn.example/end-\uD800")).toBe(false);
   });
 
   it("rejects non-https and malformed values", () => {
