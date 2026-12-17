@@ -107,6 +107,16 @@ The Loop action returned each directory's expected digest. The hosted session ca
 Missing files and missing design directories returned `tool_invalid_input` in both locations. All four cases had `retry=false`.
 This check exercised the lint node and direct dispatch. It did not start a paid designer or critic session.
 
+A separate replay test recorded three hosted launches for a session bound to a worktree.
+Before the fix, the initial launch and the failed native load retained the worktree ID. The replay lost it.
+All three now use the same launch identity. The worktree, idle release and native fork suites passed 51 / 0 / 0.
+The daemon tests for worktrees, extension tools and Loop roots passed 23 / 0 / 0.
+
+An isolated daemon test used the Open Design profile, a managed Git worktree and the ACP fixture with a missing native session.
+Each checkout had different HTML at the same path. After idle release, the next prompt called the bundled lint tool.
+The previous binary (eed7c3a0d) returned the registered file digest (d23ccf78). The corrected binary returned only the worktree digest (4eeaa39c).
+Both files passed lint. Only the digest distinguished the two reads.
+
 ### Browser and desktop observations
 
 - Chrome used an isolated daemon with two real label groups. The browser intercepted the denial, delayed read and 503.
