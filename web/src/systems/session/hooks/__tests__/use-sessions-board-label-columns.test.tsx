@@ -2206,11 +2206,13 @@ describe("Kanban label moves for Multiple groups", () => {
       };
       const inBucket =
         filters?.label_bucket === "ll-approve" || (!moved && filters?.label_bucket === "ll-decide");
-      return makePage(inBucket ? [root] : [], {
+      return makePage(!filters?.label_bucket || inBucket ? [root] : [], {
         label_catalog_revision: "c8",
         label_buckets: [
           { label_id: "ll-approve", total: 1 },
           { label_id: "ll-decide", total: moved ? 0 : 1 },
+          { label_id: "ll-feedback", total: 0 },
+          { label_id: "ll-test", total: 0 },
           { label_id: null, total: 0 },
         ],
       });

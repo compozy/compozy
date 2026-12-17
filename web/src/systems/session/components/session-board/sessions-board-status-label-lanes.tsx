@@ -14,6 +14,7 @@ import {
   statusLaneDropClassName,
   statusLaneDropTarget,
   useBoardStatusLaneLabelMoves,
+  useStatusLaneMoveFocus,
   type BoardStatusLaneLabelMoves,
 } from "../../hooks/use-board-status-lane-label-moves";
 import { useSessionSidebarState } from "../../hooks/use-session-sidebar-state";
@@ -266,6 +267,8 @@ function SessionsBoardStatusLabelLaneRow({
   const deniedNames = [...deniedSpecs].map(sk => sourceNames.get(sk) ?? sk);
   const uncountedNames = [...unavailableSpecs].map(sk => sourceNames.get(sk) ?? sk);
   const drop = statusLaneDropTarget(moves, lane.key);
+  const loading = activeColumns.some(column => column.loading || column.fetching);
+  const laneRef = useStatusLaneMoveFocus(moves, lane.key, loading);
 
   return (
     <section
@@ -273,7 +276,7 @@ function SessionsBoardStatusLabelLaneRow({
       aria-label={lane.name}
       className={cn(SESSIONS_BOARD_LANE, statusLaneDropClassName(drop.hoverPlan))}
       data-collapsed={collapsed ? "true" : undefined}
-      data-label-lane-key={lane.key}
+      ref={laneRef}
       data-testid={testId}
     >
       <div className="group/board-select flex items-center gap-1">
@@ -438,7 +441,6 @@ export function SessionsBoardStatusLabelLanes({
 
   return (
     <div
-      ref={moves.boardRef}
       aria-label={`Sessions grouped by ${model.groupTitle}`}
       className={SESSIONS_BOARD_LANES}
       data-group-by={`label:${model.groupNameKey}`}

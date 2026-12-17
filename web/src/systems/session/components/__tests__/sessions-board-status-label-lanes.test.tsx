@@ -13,11 +13,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { createDeferred } from "@/test/event-recorder";
 import { renderWithTopbar } from "@/test/render-with-topbar";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
+import * as sessionLabelsApi from "../../adapters/session-labels-api";
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
@@ -1649,8 +1651,8 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
     expect(within(highLane).getAllByTestId("session-board-card-sess-tog-rem-h1")).toHaveLength(1);
     expect(screen.getAllByTestId("session-board-card-sess-tog-rem-u1")).toHaveLength(1);
   });
-  it("Should render a Multiple-group root in each of its lanes as a separately selectable card bound to one session", async () => {
-    const user = userEvent.setup();
+
+  function multipleGroupFixture() {
     const needsMe: SessionLabelRef = {
       computerId: LOCAL_COMPUTER_ID,
       profileId: "default",
@@ -1680,6 +1682,12 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
         label("ll-focus", "Focus", "lg-flags", 1),
       ],
     });
+    return { needsMe, catalog };
+  }
+
+  it("Should render a Multiple-group root in each of its lanes as a separately selectable card bound to one session", async () => {
+    const user = userEvent.setup();
+    const { needsMe, catalog } = multipleGroupFixture();
     // One root carries Approve and Decide: the server lists it in both buckets.
     const shared = makeCard("sess-shared", "Shared Root", "working");
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
@@ -1758,11 +1766,99 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
     expect(approveCopy).toHaveAttribute("aria-pressed", "true");
     expect(decideCopy).toHaveAttribute("aria-pressed", "false");
 
-    // A lane's select-all covers only its own copies.
+    // Both copies can be selected. Clearing one leaves the other selected.
+    await user.click(decideCopy);
+    expect(approveCopy).toHaveAttribute("aria-pressed", "true");
+    expect(decideCopy).toHaveAttribute("aria-pressed", "true");
     await user.click(approveCopy);
     expect(approveCopy).toHaveAttribute("aria-pressed", "false");
+    expect(decideCopy).toHaveAttribute("aria-pressed", "true");
+
+    // Clearing the last selection restores both ordinary open buttons.
+    await user.click(decideCopy);
+    expect(approveCopy).not.toHaveAttribute("aria-pressed");
+    expect(decideCopy).not.toHaveAttribute("aria-pressed");
+    expect(screen.queryByTestId("sessions-board-selection-bar")).not.toBeInTheDocument();
+
+    // A lane's select-all covers only its own copies.
     await user.click(screen.getByTestId("sessions-board-label-lane-ll-decide-select"));
     expect(decideCopy).toHaveAttribute("aria-pressed", "true");
     expect(approveCopy).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("Should focus the moved card when a new lane reads its first page after the counts", async () => {
+    const user = userEvent.setup();
+    const { needsMe, catalog } = multipleGroupFixture();
+    const firstPage = createDeferred<SessionCatalogPageResponse>();
+    let assigned = ["ll-approve", "ll-decide"];
+    let revision = 1;
+    const root = () =>
+      makeCard("sess-late", "Release notes", "working", {
+        label_revision: `r${revision}`,
+        session_labels: catalog.labels.filter(label => assigned.includes(label.id)),
+      });
+    const patch = vi
+      .spyOn(sessionLabelsApi, "patchSessionRootLabels")
+      .mockImplementation(async (_, body) => {
+        assigned = [...assigned.filter(id => !body.remove?.includes(id)), ...(body.add ?? [])];
+        revision++;
+        return {
+          root_id: "sess-late",
+          revision: `r${revision}`,
+          catalog_revision: "c3",
+          label_ids: assigned,
+        };
+      });
+    onTestFinished(() => patch.mockRestore());
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (!filters?.board_column) {
+        return pageResponse([root()], {
+          label_buckets: [
+            { label_id: "ll-approve", total: 1 },
+            { label_id: "ll-decide", total: Number(assigned.includes("ll-decide")) },
+            { label_id: "ll-feedback", total: Number(assigned.includes("ll-feedback")) },
+            { label_id: "ll-test", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 1, needs_you: 0 },
+        });
+      }
+      if (filters.board_column[0] !== "working") return pageResponse([]);
+      if (!filters.label_bucket || !assigned.includes(filters.label_bucket))
+        return pageResponse([]);
+      if (filters.label_bucket === "ll-feedback") return firstPage.promise;
+      return pageResponse([root()]);
+    });
+    renderStatusLanes({ labelView: { groupBy: needsMe }, labelSources: makeSources([catalog]) });
+    const source = await screen.findByTestId("sessions-board-label-lane-ll-decide");
+    const trigger = await within(source).findByRole("button", {
+      name: "Move Release notes to lane",
+    });
+    expect(screen.queryByTestId("sessions-board-label-lane-ll-feedback")).toBeNull();
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("menuitem", { name: /to Feedback/ }));
+
+    const destination = await screen.findByTestId("sessions-board-label-lane-ll-feedback");
+    expect(within(destination).queryByTestId("session-board-card-sess-late")).toBeNull();
+    expect(screen.getByTestId("sessions-board-label-lane-ll-feedback-header")).not.toHaveFocus();
+    firstPage.resolve(pageResponse([root()]));
+    const movedCard = await within(destination).findByTestId("session-board-card-sess-late");
+    await waitFor(() => expect(movedCard).toHaveFocus());
+    const sibling = screen.getByTestId("sessions-board-label-lane-ll-approve");
+    expect(within(sibling).getByTestId("session-board-card-sess-late")).not.toHaveFocus();
+    expect(patch).toHaveBeenCalledTimes(1);
+
+    // Removing Feedback leaves the same root in Approve, so that copy receives focus.
+    await user.click(
+      within(destination).getByRole("button", { name: "Move Release notes to lane" })
+    );
+    await user.click(await screen.findByRole("menuitem", { name: /No Needs me/ }));
+    await waitFor(() =>
+      expect(within(sibling).getByTestId("session-board-card-sess-late")).toHaveFocus()
+    );
+    expect(screen.queryByTestId("sessions-board-label-lane-ll-feedback")).not.toBeInTheDocument();
+    expect(assigned).toEqual(["ll-approve"]);
+    expect(patch).toHaveBeenCalledTimes(2);
   });
 });

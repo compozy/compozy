@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { useStoreBinding } from "@/hooks/use-store-binding";
-import { useEffect, useRef, type DragEvent, type RefObject } from "react";
+import { useEffect, useRef, type DragEvent } from "react";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
@@ -25,7 +25,11 @@ import {
   resolveBoardCardOwnerProfile,
 } from "../lib/session-board-label-owners";
 import type { BoardStatusLabelLane } from "../lib/session-board-status-label-lanes";
-import { isMultipleLabelGrouping, type SharedLabelFacet } from "../lib/session-labels-model";
+import {
+  isMultipleLabelGrouping,
+  sourceCatalogKey,
+  type SharedLabelFacet,
+} from "../lib/session-labels-model";
 import type { SessionLabelRef } from "../lib/session-labels-types";
 import {
   sessionComputerOf,
@@ -34,26 +38,44 @@ import {
 } from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 
+interface LaneFocus {
+  key: string;
+  lane: string;
+  source: string;
+}
+
 interface StatusLaneMoveState {
+  focus: LaneFocus | null;
   dragging: { card: SessionPayload; laneKey: string } | null;
   hoverLaneKey: string | null;
   pendingCardId: string | null;
 }
 
 const laneMoveLogic = createStoreLogic({
-  context: (): StatusLaneMoveState => ({ dragging: null, hoverLaneKey: null, pendingCardId: null }),
+  context: (): StatusLaneMoveState => ({
+    dragging: null,
+    hoverLaneKey: null,
+    pendingCardId: null,
+    focus: null,
+  }),
   on: {
     dragStarted: (state, { card, laneKey }: { card: SessionPayload; laneKey: string }) => ({
       ...state,
       dragging: { card, laneKey },
       hoverLaneKey: null,
+      focus: null,
     }),
     hovered: (state, { laneKey }: { laneKey: string | null }) =>
       state.dragging ? { ...state, hoverLaneKey: laneKey } : state,
     dragEnded: state => ({ ...state, dragging: null, hoverLaneKey: null }),
-    moveStarted: (state, { owner }: { owner: string }) => ({ ...state, pendingCardId: owner }),
-    moveFinished: (state, { owner }: { owner: string }) =>
-      state.pendingCardId === owner ? { ...state, pendingCardId: null } : state,
+    moveStarted: (state, { owner }: { owner: string }) => ({
+      ...state,
+      pendingCardId: owner,
+      focus: null,
+    }),
+    moveFinished: (state, { owner, focus }: { owner: string; focus: LaneFocus }) =>
+      state.pendingCardId === owner ? { ...state, pendingCardId: null, focus } : state,
+    focusHandled: state => ({ ...state, focus: null }),
   },
 });
 
@@ -72,7 +94,8 @@ export interface BoardStatusLaneLabelMoves {
   /** False keeps the swimlanes read-only (Single groups keep their earlier behavior). */
   enabled: boolean;
   multiple: boolean;
-  boardRef: RefObject<HTMLDivElement | null>;
+  focus: LaneFocus | null;
+  focusHandled: () => void;
   targets: readonly SessionBoardLabelColumnIdentity[];
   draggingCardId: string | null;
   hoverLaneKey: string | null;
@@ -107,7 +130,6 @@ export function useBoardStatusLaneLabelMoves({
   writableComputers,
   offline,
 }: UseBoardStatusLaneLabelMovesInput): BoardStatusLaneLabelMoves {
-  const boardRef = useRef<HTMLDivElement>(null);
   const viewKey = JSON.stringify([
     groupRef?.id,
     groupRef?.profileId,
@@ -117,17 +139,15 @@ export function useBoardStatusLaneLabelMoves({
     facet?.mode,
   ]);
   const { store } = useStoreBinding(viewKey, () => laneMoveLogic.createStore());
-  const { dragging, hoverLaneKey, pendingCardId } = useSelector(
+  const { dragging, hoverLaneKey, pendingCardId, focus } = useSelector(
     store,
     snapshot => snapshot.context
   );
   const activeView = useRef<typeof store | null>(store);
-  const nextFocus = useRef<{ key: string; lane: string; source: string } | null>(null);
   useEffect(() => {
     activeView.current = store;
     return () => {
       activeView.current = null;
-      nextFocus.current = null;
     };
   }, [store]);
   const queryClient = useQueryClient();
@@ -135,21 +155,6 @@ export function useBoardStatusLaneLabelMoves({
   const normalizedComputer = normalizeComputerId(computerId);
   const multiple = isMultipleLabelGrouping(groupRef, facet);
   const enabled = groupRef !== null && multiple && !!facet;
-  useEffect(() => {
-    const board = boardRef.current;
-    const target = nextFocus.current;
-    if (!board || !target || pendingCardId !== null) return;
-    nextFocus.current = null;
-    const card = [...board.querySelectorAll<HTMLElement>("[data-session-row-key]")].find(
-      element => element.dataset.sessionRowKey === target.key
-    );
-    const lanes = [...board.querySelectorAll<HTMLElement>("[data-label-lane-key]")];
-    const heading = (lane: string) =>
-      lanes
-        .find(element => element.dataset.labelLaneKey === lane)
-        ?.querySelector<HTMLElement>("header button");
-    (card ?? heading(target.lane) ?? heading(target.source))?.focus();
-  }, [pendingCardId]);
   // Empty lanes stay hidden. Their values and No {group} remain available in the move menu.
   const targets = enabled ? buildBoardLabelColumns({ facet, groupRef }) : [];
   const sources = new Map(lanes.map(lane => [lane.key, lane]));
@@ -197,30 +202,38 @@ export function useBoardStatusLaneLabelMoves({
       return;
     }
     const owner = sessionOwnerKeyFor(card, cardComputer);
-    const focusLane = (lane: string) => {
-      nextFocus.current = {
-        key: sessionOccurrenceKey(
-          owner,
-          boardOccurrenceSectionKey(true, "lane", bandComputerId, lane)
-        ),
-        lane,
-        source: sourceLaneKey,
-      };
+    const finish = (lane: string) => {
+      const section = boardOccurrenceSectionKey(true, "lane", bandComputerId, lane);
+      store.trigger.moveFinished({
+        owner,
+        focus: { lane, source: sourceLaneKey, key: sessionOccurrenceKey(owner, section) },
+      });
     };
     store.trigger.moveStarted({ owner });
     try {
-      await mutations.patchRoot(
+      const updated = await mutations.patchRoot(
         { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile },
         boardLabelMovePatch(plan, card.label_revision ?? "r0"),
         cardComputer
       );
       await queryClient.refetchQueries({ queryKey: sessionKeys.forComputer(cardComputer).lists() });
       if (activeView.current !== store) return;
-      focusLane(targetLaneKey);
+      // A drop on No {group} can leave the card in a sibling lane.
+      if (plan.kind === "clear") {
+        const sourceKey = sourceCatalogKey(cardComputer, profile);
+        const remaining = new Set(updated.label_ids);
+        const sibling = lanes.find(lane => {
+          const id = lane.bucket.labelIdBySource.get(sourceKey);
+          return id && remaining.has(id);
+        });
+        finish(sibling?.key ?? targetLaneKey);
+      } else {
+        finish(targetLaneKey);
+      }
       notifyUser({ message: `${plan.preview}.`, tone: "success" });
     } catch (err) {
       if (activeView.current !== store) return;
-      focusLane(sourceLaneKey);
+      finish(sourceLaneKey);
       notifyUser({
         message: err instanceof Error ? err.message : "Couldn't move session.",
         tone: "error",
@@ -228,15 +241,14 @@ export function useBoardStatusLaneLabelMoves({
       void queryClient.invalidateQueries({
         queryKey: sessionKeys.forComputer(cardComputer).lists(),
       });
-    } finally {
-      store.trigger.moveFinished({ owner });
     }
   };
 
   const endDrag = () => store.trigger.dragEnded();
 
   return {
-    boardRef,
+    focus: focus && !sources.has(focus.lane) ? { ...focus, lane: focus.source } : focus,
+    focusHandled: () => store.trigger.focusHandled(),
     multiple,
     enabled,
     targets,
@@ -258,6 +270,32 @@ export function useBoardStatusLaneLabelMoves({
       if (active) await move(active.card, targetLaneKey, active.laneKey);
     },
   };
+}
+
+/**
+ * A newly populated lane starts its Status queries after the bucket count changes.
+ * Keep its focus request until the card mounts or the lane settles without the card.
+ */
+export function useStatusLaneMoveFocus(
+  moves: BoardStatusLaneLabelMoves,
+  laneKey: string,
+  loading: boolean
+) {
+  const ref = useRef<HTMLElement>(null);
+  const target = moves.focus?.lane === laneKey ? moves.focus : null;
+  const { focusHandled } = moves;
+  useEffect(() => {
+    const lane = ref.current;
+    if (!target || !lane) return;
+    const card = Array.from(lane.querySelectorAll<HTMLElement>("[data-session-row-key]")).find(
+      element =>
+        element.dataset.sessionRowKey === target.key && !element.closest('[data-collapsed="true"]')
+    );
+    if (!card && loading) return;
+    (card ?? lane.querySelector<HTMLElement>("header button"))?.focus();
+    focusHandled();
+  }, [target, loading, focusHandled]);
+  return ref;
 }
 
 /** Drop-target handlers and hover tone for one Status label swimlane section. */
