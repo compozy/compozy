@@ -175,7 +175,7 @@ func (m *Manager) checkoutProcesses(
 	if err != nil || !snapshot.Supported {
 		return nil, true
 	}
-	return checkoutProcessOwners(scope, target, snapshot.Processes), false
+	return checkoutProcessOwners(scope, target, snapshot.Processes)
 }
 
 // Stop must remove the target's ACP leader and its attached tools before the final scan.
@@ -186,22 +186,26 @@ func (o checkoutOwner) ownsRuntimeProcess(p *sessionprocess.Process) bool {
 		(p.PID == o.leaderPID || p.Kind == "tool")
 }
 
-func checkoutProcessOwners(scope string, target checkoutOwner, processes []sessionprocess.Process) map[string]bool {
+func checkoutProcessOwners(
+	scope string, target checkoutOwner, processes []sessionprocess.Process,
+) (map[string]bool, bool) {
 	owners := make(map[string]bool)
+	hidden := false
 	for i := range processes {
 		process := &processes[i]
 		if process.Zombie || target.ownsRuntimeProcess(process) {
 			continue
 		}
+		cwd, err := checkoutPath(process.CWD)
+		overlap := err != nil || CheckoutPathsOverlap(scope, cwd)
 		sid := process.Owner.SessionID
-		if process.CWD == "" {
-			owners[sid] = true
+		if sid == "" {
+			hidden = hidden || overlap
 			continue
 		}
-		cwd, err := checkoutPath(process.CWD)
-		owners[sid] = owners[sid] || err != nil || CheckoutPathsOverlap(scope, cwd)
+		owners[sid] = owners[sid] || overlap
 	}
-	return owners
+	return owners, hidden
 }
 
 func (m *Manager) checkoutOwners(ctx context.Context) (map[string]checkoutOwner, bool, error) {

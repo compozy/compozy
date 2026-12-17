@@ -29,17 +29,39 @@ type treeEntry struct {
 }
 
 type inventory struct {
-	entries map[string]treeEntry
-	dirty   bool
+	entries    map[string]treeEntry
+	copyLimits map[string]int64
+	dirty      bool
+}
+
+// Relaxed stat checks can hide edits with the same size and modification time.
+func (c checkout) trustsIndex(ctx context.Context) (bool, error) {
+	const keys = `^core\.(autocrlf|trustctime|checkstat|ignorestat)$`
+	data, err := c.source.run(ctx, "config", "--null", "--get-regexp", keys)
+	if err != nil {
+		if ctx.Err() == nil && exited(err, 1) {
+			return true, nil
+		}
+		return false, err
+	}
+	for setting := range strings.SplitSeq(string(data), "\x00") {
+		switch strings.ToLower(setting) {
+		case "", "core.autocrlf\nfalse", "core.trustctime\ntrue", "core.checkstat\ndefault", "core.ignorestat\nfalse":
+			continue
+		default:
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // Git status compares normalized data. Check the original bytes when attributes can change a blob.
-func (c checkout) convertedPaths(ctx context.Context, tracked map[string]treeEntry) (map[string]bool, error) {
-	converted := make(map[string]bool)
+func (c checkout) verificationPaths(ctx context.Context, tracked map[string]treeEntry) (map[string]bool, error) {
+	verify := make(map[string]bool)
 	if len(tracked) == 0 {
-		return converted, nil
+		return verify, nil
 	}
-	auto, err := c.source.value(ctx, "config", "--get", "--default=false", "core.autocrlf")
+	trust, err := c.trustsIndex(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -48,15 +70,15 @@ func (c checkout) convertedPaths(ctx context.Context, tracked map[string]treeEnt
 		if entry.oid == "" || entry.mode == gitlink {
 			continue
 		}
-		if !strings.EqualFold(auto, "false") {
-			converted[name] = true
+		if !trust {
+			verify[name] = true
 			continue
 		}
 		names.WriteString(name)
 		names.WriteByte(0)
 	}
 	if names.Len() == 0 {
-		return converted, nil
+		return verify, nil
 	}
 	out, err := c.source.input(ctx, strings.NewReader(names.String()), "check-attr", "-z", "--stdin",
 		"text", "eol", "crlf", "ident", "filter", "working-tree-encoding")
@@ -71,11 +93,11 @@ func (c checkout) convertedPaths(ctx context.Context, tracked map[string]treeEnt
 			return nil, errors.New("incomplete checkpoint attributes")
 		}
 		if value != "unset" && value != "unspecified" {
-			converted[name] = true
+			verify[name] = true
 		}
 		data = tail
 	}
-	return converted, nil
+	return verify, nil
 }
 
 func localPath(name string) (string, error) {
@@ -97,7 +119,7 @@ func (c checkout) inventory(
 	status []byte,
 	opts CaptureOptions,
 ) (inventory, []string, []string, error) {
-	files := inventory{entries: make(map[string]treeEntry)}
+	files := inventory{entries: make(map[string]treeEntry), copyLimits: make(map[string]int64)}
 	changed := make(map[string]bool)
 	for record := range strings.SplitSeq(string(status), "\x00") {
 		if len(record) >= 4 {
@@ -124,7 +146,7 @@ func (c checkout) inventory(
 		}
 		files.entries[name] = entry
 	}
-	converted, err := c.convertedPaths(ctx, files.entries)
+	verify, err := c.verificationPaths(ctx, files.entries)
 	if err != nil {
 		return files, nil, nil, err
 	}
@@ -146,7 +168,7 @@ func (c checkout) inventory(
 	if err != nil {
 		return files, nil, nil, err
 	}
-	skipped, dirs, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, converted, fileMode == "false")
+	skipped, dirs, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, verify, fileMode == "false")
 	if err = errors.Join(err, root.Close()); err != nil {
 		return files, nil, nil, err
 	}
@@ -158,7 +180,7 @@ func (files *inventory) inspect(
 	ctx context.Context,
 	root *os.Root,
 	limit int64,
-	converted map[string]bool,
+	verify map[string]bool,
 	checkMode bool,
 ) ([]string, map[string]bool, error) {
 	if limit <= 0 {
@@ -189,42 +211,53 @@ func (files *inventory) inspect(
 			delete(files.entries, name)
 			continue
 		}
-		if entry.oid != "" && !converted[name] && !checkMode {
+		if entry.oid != "" && !verify[name] && !checkMode {
 			continue
 		}
-		if entry.oid != "" && converted[name] {
-			raw, err := workingEntry(ctx, root, local, len(entry.oid))
-			if err != nil {
-				return nil, nil, err
-			}
-			if raw == entry {
-				continue
-			}
-			files.dirty = true
-		}
-		info, err := root.Lstat(local)
-		if errors.Is(err, os.ErrNotExist) {
-			files.dirty = true
-			delete(files.entries, name)
-			continue
-		}
+		skip, err := files.inspectFile(ctx, root, name, local, limit, verify[name])
 		if err != nil {
 			return nil, nil, err
 		}
-		if info.IsDir() || (!info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) ||
-			(entry.mode == "" && info.Size() > limit) {
+		if skip {
 			skipped[name] = true
-			delete(files.entries, name)
-			continue
 		}
-		mode := gitMode(info)
-		if entry.oid != "" && !converted[name] && mode == entry.mode {
-			continue
-		}
-		files.dirty = true
-		files.entries[name] = treeEntry{mode: mode}
 	}
 	return slices.Sorted(maps.Keys(skipped)), dirs, nil
+}
+
+func (files *inventory) inspectFile(
+	ctx context.Context, root *os.Root, name, local string, limit int64, verify bool,
+) (bool, error) {
+	entry := files.entries[name]
+	if entry.oid != "" && verify {
+		raw, err := workingEntry(ctx, root, local, len(entry.oid))
+		if err != nil || raw == entry {
+			return false, err
+		}
+	}
+	info, err := root.Lstat(local)
+	if errors.Is(err, os.ErrNotExist) {
+		files.dirty = true
+		delete(files.entries, name)
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if (!info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) || (entry.mode == "" && info.Size() > limit) {
+		delete(files.entries, name)
+		return true, nil
+	}
+	mode := gitMode(info)
+	if entry.oid != "" && !verify && mode == entry.mode {
+		return false, nil
+	}
+	if entry.mode == "" {
+		files.copyLimits[name] = limit
+	}
+	files.dirty = true
+	files.entries[name] = treeEntry{mode: mode}
+	return false, nil
 }
 
 func gitMode(info os.FileInfo) string {
@@ -268,7 +301,8 @@ func checkAncestors(root *os.Root, name string, dirs map[string]bool) (string, e
 	return "", nil
 }
 
-func (c checkout) writeTree(ctx context.Context, entries map[string]treeEntry, scratch string) (string, error) {
+func (c checkout) writeTree(ctx context.Context, files inventory, scratch string) (string, error) {
+	entries := files.entries
 	names := slices.Sorted(maps.Keys(entries))
 	var pending []string
 	var paths strings.Builder
@@ -286,6 +320,7 @@ func (c checkout) writeTree(ctx context.Context, entries map[string]treeEntry, s
 			filepath.Join(c.source.dir, filepath.FromSlash(name)),
 			filepath.Join(scratch, leaf),
 			entry.mode,
+			files.copyLimits[name],
 		); err != nil {
 			return "", err
 		}
@@ -332,11 +367,16 @@ func (c checkout) writeTree(ctx context.Context, entries map[string]treeEntry, s
 	return shadow.value(ctx, "write-tree")
 }
 
-func copyBlob(ctx context.Context, source, target, mode string) (err error) {
+var errUntrackedFileTooLarge = errors.New("untracked file exceeds the checkpoint size limit")
+
+func copyBlob(ctx context.Context, source, target, mode string, limit int64) (err error) {
 	if mode == symlink {
 		link, err := os.Readlink(source)
 		if err != nil {
 			return err
+		}
+		if limit > 0 && int64(len(link)) > limit {
+			return errUntrackedFileTooLarge
 		}
 		return os.WriteFile(target, []byte(link), 0o600)
 	}
@@ -350,8 +390,21 @@ func copyBlob(ctx context.Context, source, target, mode string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, out.Close()) }()
-	_, err = copyContext(ctx, out, file)
-	return err
+	if limit <= 0 {
+		_, err = copyContext(ctx, out, file)
+		return err
+	}
+	n, err := copyContext(ctx, out, io.LimitReader(file, limit))
+	if err != nil || n < limit {
+		return err
+	}
+	// Probe one extra byte without writing it to the private copy.
+	if n, err := io.CopyN(io.Discard, file, 1); n != 0 {
+		return errUntrackedFileTooLarge
+	} else if !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
 }
 
 func copyContext(ctx context.Context, out io.Writer, source io.Reader) (int64, error) {

@@ -30,8 +30,11 @@ type SessionCheckpointReader interface {
 	PreviewRewind(context.Context, string, session.PreviewRewindOptions) (session.RewindPreview, error)
 }
 
-type checkoutRewindRecoverer interface {
-	RecoverCheckoutRewind(context.Context, string, string, string, bool) (session.CheckoutRecoveryResult, error)
+// CheckoutRewindRecoverer acknowledges only the recovery records that the operator inspected.
+type CheckoutRewindRecoverer interface {
+	RecoverCheckoutRewind(
+		ctx context.Context, workspaceID, profile, checkoutRoot, recoveryToken string, acknowledge bool,
+	) (session.CheckoutRecoveryResult, error)
 }
 
 type checkpointRoute struct {
@@ -87,9 +90,8 @@ func CheckpointAccess(
 	reader SessionOwnerReader,
 	owner store.SessionOwner,
 ) session.CheckpointAccess {
-	principal, remote := remotehost.PrincipalFromContext(ctx)
 	return session.CheckpointAccess{
-		DenyFileRead: remote && remotehost.CheckScope(principal, remoteproto.ScopeFilesR) != nil,
+		DenyFileRead: checkpointFileReadDenied(ctx),
 		CanReadSession: func(id string) bool {
 			other, err := reader.SessionOwner(ctx, id)
 			return err == nil && other.SessionID == id && other.WorkspaceID == owner.WorkspaceID &&
@@ -98,12 +100,17 @@ func CheckpointAccess(
 	}
 }
 
+func checkpointFileReadDenied(ctx context.Context) bool {
+	principal, remote := remotehost.PrincipalFromContext(ctx)
+	return remote && remotehost.CheckScope(principal, remoteproto.ScopeFilesR) != nil
+}
+
 func invalidCheckpointRequest(c *gin.Context, message string) {
 	c.JSON(http.StatusBadRequest, contract.ErrorPayload{Code: "invalid_request", Error: message})
 }
 
 func (h *BaseHandlers) respondCheckpointError(c *gin.Context, err error) {
-	err = CheckpointError(err)
+	err = CheckpointError(c.Request.Context(), err)
 	status := StatusForSessionError(err)
 	if status == http.StatusInternalServerError {
 		RespondError(c, status, err, true)
@@ -224,9 +231,6 @@ func (h *BaseHandlers) RewindSessionConversation(c *gin.Context) {
 	opts.Access = route.access
 	result, err := h.Sessions.RewindConversation(ctx, route.sessionID, opts)
 	if err != nil {
-		if route.access.DenyFileRead && errors.Is(err, session.ErrRewindRecoveryIncomplete) {
-			err = session.ErrRewindRecoveryIncomplete
-		}
 		h.respondCheckpointError(c, err)
 		return
 	}
@@ -269,12 +273,11 @@ func (h *BaseHandlers) RecoverCheckoutRewind(c *gin.Context) {
 		return
 	}
 	var req contract.CheckoutRewindRecoverRequest
-	if err := decodeStrictJSONBody(c, &req); err != nil || !req.Acknowledge ||
-		validateAbsolutePathInternal(h.transportName(), "checkout_root", req.CheckoutRoot) != nil {
-		invalidCheckpointRequest(c, "Supply an absolute checkout_root and set acknowledge to true.")
+	if err := decodeStrictJSONBody(c, &req); err != nil || !ValidCheckoutRecovery(req) {
+		invalidCheckpointRequest(c, "Supply an absolute checkout_root and the recovery_token. Set acknowledge to true.")
 		return
 	}
-	recoverer, ok := h.Sessions.(checkoutRewindRecoverer)
+	recoverer, ok := h.Sessions.(CheckoutRewindRecoverer)
 	if !ok {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("Checkout recovery is unavailable."))
 		return
@@ -284,14 +287,18 @@ func (h *BaseHandlers) RecoverCheckoutRewind(c *gin.Context) {
 		scope.SessionWorkspaceID(),
 		profile.Scope.ProfileID,
 		req.CheckoutRoot,
+		req.RecoveryToken,
 		req.Acknowledge,
 	)
 	if err != nil {
 		h.respondCheckpointError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, contract.CheckoutRewindRecoverResponse{
-		CheckoutRoot: req.CheckoutRoot, Recovered: result.AcknowledgedRecords > 0, UnpinnedRefs: result.UnpinnedRefs,
-		AcknowledgedRecords: result.AcknowledgedRecords, PendingCleanupRefs: result.PendingCleanupRefs,
-	})
+	c.JSON(http.StatusOK, CheckoutRecoveryPayload(req.CheckoutRoot, result))
+}
+
+// ValidCheckoutRecovery applies the same inspection requirements to transport and native calls.
+func ValidCheckoutRecovery(req contract.CheckoutRewindRecoverRequest) bool {
+	return req.Acknowledge && strings.TrimSpace(req.RecoveryToken) != "" &&
+		validateAbsolutePathInternal("", "checkout_root", req.CheckoutRoot) == nil
 }

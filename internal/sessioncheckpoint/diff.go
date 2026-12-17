@@ -142,6 +142,10 @@ func (s *Store) DiffWorkingTreeToBaseline(
 	}
 	plan = RestorePlan{CheckoutRoot: root, CurrentHeadSHA: current.HeadSHA, CurrentTreeOID: current.TreeOID,
 		BaselineTreeOID: baselineTreeOID, SkippedPaths: current.SkippedPaths}
+	if conflict := directoryConflict(diff.Files); conflict != "" {
+		plan.SkippedConflict = conflict
+		return plan, nil
+	}
 	excluded := make(map[string]bool)
 	for _, p := range append(slices.Clone(current.SkippedPaths), baselineSkippedPaths...) {
 		excluded[strings.TrimSuffix(p, "/")] = true
@@ -178,6 +182,22 @@ func (s *Store) DiffWorkingTreeToBaseline(
 	}
 	plan.Digest = "sha256:" + checksum(string(payload))
 	return plan, nil
+}
+
+// A file and its descendants cannot both pass the restore preconditions.
+func directoryConflict(files []FileChange) string {
+	paths := make(map[string]bool, len(files))
+	for _, file := range files {
+		paths[file.Path] = true
+	}
+	for _, file := range files {
+		for parent := path.Dir(file.Path); parent != "."; parent = path.Dir(parent) {
+			if paths[parent] {
+				return parent
+			}
+		}
+	}
+	return ""
 }
 
 func collides(name string, excluded map[string]bool) bool {

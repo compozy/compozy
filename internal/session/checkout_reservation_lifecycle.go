@@ -21,6 +21,17 @@ func (m *Manager) enterUnarchiveCheckouts(ctx context.Context, workspaceID, sid 
 	if m.checkpoints == nil || m.checkpoints.reservations == nil {
 		return func() {}, nil
 	}
+	archive, ok := m.sessionCatalog.(store.SessionArchiveStore)
+	if !ok {
+		return nil, ErrSessionArchiveUnavailable
+	}
+	archivedAt, err := archive.SessionArchivedAt(ctx, workspaceID, sid)
+	if err != nil {
+		return nil, err
+	}
+	if archivedAt == nil {
+		return func() {}, nil
+	}
 	ids := []string{sid}
 	if tree, ok := m.sessionCatalog.(store.SessionTreeStore); ok {
 		children, err := tree.ListSessionDescendants(ctx, workspaceID, sid)
@@ -29,7 +40,7 @@ func (m *Manager) enterUnarchiveCheckouts(ctx context.Context, workspaceID, sid 
 		}
 		family := profileMoveArchiveFamily(sid, children)
 		for _, child := range children {
-			if family[child.ID] {
+			if family[child.ID] && child.ArchivedAt != nil && child.ArchivedAt.Equal(*archivedAt) {
 				ids = append(ids, child.ID)
 			}
 		}

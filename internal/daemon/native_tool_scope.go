@@ -106,6 +106,7 @@ func nativeAllowsMissingWorkspace(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionStatus,
 		toolspkg.ToolIDSessionDescribe,
 		toolspkg.ToolIDSessionCheckpoints,
+		toolspkg.ToolIDSessionCheckpointsRecover,
 		toolspkg.ToolIDSessionRewindPreview,
 		toolspkg.ToolIDSessionRewind,
 		toolspkg.ToolIDSessionArchive,

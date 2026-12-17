@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -100,8 +101,16 @@ var rewindRefusals = map[string]struct {
 }
 
 // Scope common session errors to rewind so other operations retain their existing public codes.
-func CheckpointError(err error) error {
-	if _, ok := errors.AsType[*session.RewindError](err); ok {
+func CheckpointError(ctx context.Context, err error) error {
+	if typed, ok := errors.AsType[*session.RewindError](err); ok {
+		if checkpointFileReadDenied(ctx) {
+			switch typed.Code {
+			case "rewind_recovery_incomplete":
+				return session.ErrRewindRecoveryIncomplete
+			case rewindPlanChanged:
+				return session.ErrRewindPlanChanged
+			}
+		}
 		return err
 	}
 	switch {
@@ -152,15 +161,22 @@ func enrichConversationRewindError(payload *contract.ErrorPayload, err error) bo
 		details = typed.Details
 	}
 	switch code {
-	case "rewind_recovery_incomplete":
-		const rootKey = "recovery_checkout_root"
-		if root := details[rootKey]; root != "" && checkpointText(root) == root {
-			payload.Details = map[string]string{rootKey: root}
+	case "rewind_recovery_incomplete", rewindPlanChanged:
+		const rootKey, tokenKey = "recovery_checkout_root", "recovery_token"
+		root, token := details[rootKey], details[tokenKey]
+		if visibleRecoveryEvidence(root, token) {
+			payload.Details = map[string]string{rootKey: root, tokenKey: token}
+		}
+		if code == rewindPlanChanged {
+			if payload.Details == nil {
+				payload.Details = make(map[string]string)
+			} else {
+				payload.Error = "The recovery records changed. Inspect the checkout again before you acknowledge recovery."
+			}
+			payload.Details["refresh_preview"] = "true"
 		}
 	case rewindOutcomeUnknown:
 		payload.Retryable = true
-	case rewindPlanChanged:
-		payload.Details = map[string]string{"refresh_preview": "true"}
 	case rewindSharedWorkspace:
 		count, parseErr := strconv.ParseUint(details["visible_conflict_count"], 10, 64)
 		if parseErr != nil {

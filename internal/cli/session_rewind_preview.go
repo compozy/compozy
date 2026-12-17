@@ -2,8 +2,11 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -22,11 +25,17 @@ func (f *rewindFlags) confirmPreview(
 	if !r.StopIfRunning && p.ActiveTurnRunning {
 		return errors.New("cli: the session has an active turn. Use --stop-if-running to stop it")
 	}
-	if r.StopIfRunning {
+	if p.ActiveTurnRunning {
+		if p.ActiveTurnID == "" {
+			return errors.New("cli: the preview has no active turn ID (rewind_expected_turn_required)")
+		}
 		if r.ExpectedTurnID != "" && r.ExpectedTurnID != p.ActiveTurnID {
 			return errors.New("cli: the active turn changed (rewind_fence_conflict)")
 		}
 		r.ExpectedTurnID = p.ActiveTurnID
+	} else {
+		r.StopIfRunning = false
+		r.ExpectedTurnID = ""
 	}
 	if cmd.Flags().Changed("expected-epoch") && f.epoch != p.TranscriptEpoch ||
 		cmd.Flags().Changed("expected-generation") && f.generation != p.Generation ||
@@ -36,7 +45,8 @@ func (f *rewindFlags) confirmPreview(
 	r.ExpectedEpoch, r.ExpectedGeneration, r.ExpectedMaxSequence = &p.TranscriptEpoch, &p.Generation, &p.MaxSequence
 	if r.RestoreFiles {
 		if !p.FileRestoreEligible || p.RestorePlanDigest == "" {
-			return fmt.Errorf("cli: file restore is unavailable (%s)", p.FileRestoreIneligibleReason)
+			return fmt.Errorf("cli: file restore is unavailable (%s)%s", p.FileRestoreIneligibleReason,
+				checkpointRecoveryHint(p.RecoveryCheckoutRoot, p.RecoveryToken))
 		}
 		if r.ExpectedRestorePlanDigest != "" && r.ExpectedRestorePlanDigest != p.RestorePlanDigest {
 			return errors.New("cli: the plan changed (rewind_plan_changed)")
@@ -58,7 +68,39 @@ func (f *rewindFlags) confirmPreview(
 	); err != nil {
 		return err
 	}
-	return readMoveConfirmation(bufio.NewReader(cmd.InOrStdin()), "cli: rewind canceled")
+	return readRewindConfirmation(cmd.Context(), cmd.InOrStdin())
+}
+
+func readRewindConfirmation(ctx context.Context, input io.Reader) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	read := func(reader io.Reader) (string, error) {
+		return "", readMoveConfirmation(bufio.NewReader(reader), "cli: rewind canceled")
+	}
+	var err error
+	if file, ok := input.(*os.File); ok {
+		// Interrupt terminal reads without closing the caller's stdin.
+		_, err = readManualMCPAuthFileContext(ctx, file, read)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+	if stream, ok := input.(io.ReadCloser); ok {
+		closed := make(chan error, 1)
+		stop := context.AfterFunc(ctx, func() { closed <- stream.Close() })
+		_, err = read(stream)
+		if !stop() {
+			return errors.Join(ctx.Err(), <-closed)
+		}
+	} else {
+		_, err = read(input)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 func completeRewindPreview(
@@ -76,7 +118,8 @@ func completeRewindPreview(
 		}
 		if next.RestorePlanDigest != p.RestorePlanDigest || next.TargetMessageID != p.TargetMessageID ||
 			next.TranscriptEpoch != p.TranscriptEpoch || next.Generation != p.Generation || next.MaxSequence != p.MaxSequence ||
-			next.ActiveTurnID != p.ActiveTurnID || next.TotalFilesToRestore != p.TotalFilesToRestore || len(next.FilesToRestore) == 0 ||
+			next.ActiveTurnRunning != p.ActiveTurnRunning || next.ActiveTurnID != p.ActiveTurnID ||
+			next.TotalFilesToRestore != p.TotalFilesToRestore || len(next.FilesToRestore) == 0 ||
 			int64(len(p.FilesToRestore)+len(next.FilesToRestore)) > p.TotalFilesToRestore {
 			return errors.New("cli: the plan changed during preview (rewind_plan_changed)")
 		}
@@ -108,6 +151,9 @@ func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
 	if p.FileRestoreIneligibleReason != "" {
 		fmt.Fprintf(&out, "File restore unavailable: %s\n", p.FileRestoreIneligibleReason)
 	}
+	if hint := checkpointRecoveryHint(p.RecoveryCheckoutRoot, p.RecoveryToken); hint != "" {
+		out.WriteString(hint + "\n")
+	}
 	for _, file := range p.FilesToRestore {
 		fmt.Fprintf(&out, "%s %q (+%d -%d)\n", file.Action, file.Path, file.Insertions, file.Deletions)
 	}
@@ -121,7 +167,7 @@ func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
 		p.Generation,
 		p.MaxSequence,
 	)
-	if p.ActiveTurnID != "" {
+	if p.ActiveTurnRunning && p.ActiveTurnID != "" {
 		fmt.Fprintf(&out, " --stop-if-running --expected-turn-id %s", p.ActiveTurnID)
 	}
 	if p.RestorePlanDigest != "" {
@@ -144,6 +190,8 @@ func rewindPreviewBundle(p contract.SessionRewindPreviewResponse) outputBundle {
 				"discarded_messages",
 				"active_turn_id",
 				"restore_plan_digest",
+				"recovery_checkout_root",
+				"recovery_token",
 				"files_next_cursor",
 				"total_files_to_restore",
 			}
@@ -159,6 +207,8 @@ func rewindPreviewBundle(p contract.SessionRewindPreviewResponse) outputBundle {
 				strconv.FormatInt(p.DiscardedMessages, 10),
 				p.ActiveTurnID,
 				p.RestorePlanDigest,
+				p.RecoveryCheckoutRoot,
+				p.RecoveryToken,
 				p.FilesNextCursor,
 				strconv.FormatInt(p.TotalFilesToRestore, 10),
 			}

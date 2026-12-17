@@ -38,7 +38,7 @@ func sessionConversationAdmissionOperations() []OperationSpec {
 			Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind",
 			AppAccess:   AppAccessAllowed,
 			OperationID: "rewindSessionConversation",
-			Summary:     "Rewind a conversation and optionally restore files with files:write",
+			Summary:     "Rewind a conversation. File restore requires the preview digest and files:write.",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters: withProfileSelector(

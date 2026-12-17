@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
@@ -17,6 +16,7 @@ import (
 )
 
 const (
+	checkpointToken   = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	checkpointBase    = "/api/workspaces/ws-workspace/sessions/sess-123"
 	checkpointFences  = `"message_id":"msg","idempotency_key":"idem","expected_epoch":0,"expected_generation":2,"expected_max_sequence":8`
 	checkpointRestore = `{` + checkpointFences + `,"restore_files":true,"expected_restore_plan_digest":"sha256:plan","stop_if_running":true,"expected_turn_id":"turn"}`
@@ -158,6 +158,9 @@ func checkpointPreview() session.RewindPreview {
 		DiscardedMessages:   4,
 		MaxSequence:         9,
 		RestorePlanDigest:   "sha256:plan",
+		FilesNextCursor:     "file-page-2",
+		FilesTruncated:      true,
+		TotalFilesToRestore: 2,
 		FileRestoreEligible: true,
 		FilesToRestore: []sessioncheckpoint.FileChange{
 			{Path: "private/file.go", Action: "modified", Insertions: 2},
@@ -184,10 +187,12 @@ func requireCheckpointPreview(t *testing.T, rec *httptest.ResponseRecorder, read
 	}
 	if read {
 		if preview.RestorePlanDigest != "sha256:plan" || len(preview.FilesToRestore) != 1 ||
+			preview.FilesNextCursor != "file-page-2" || !preview.FilesTruncated || preview.TotalFilesToRestore != 2 ||
 			preview.FilesToRestore[0].Path != "private/file.go" {
 			t.Fatalf("missing file page: %s", rec.Body)
 		}
 	} else if preview.FileRestoreIneligibleReason != "files_read_scope_required" ||
+		preview.FilesNextCursor != "" || preview.FilesTruncated || preview.TotalFilesToRestore != 0 ||
 		strings.Contains(
 			rec.Body.String(),
 			`"files_to_restore"`,
@@ -221,7 +226,9 @@ func runRewindFailures(t *testing.T, router checkpointRouter) {
 	}{
 		{"rewind_outcome_unknown", http.StatusServiceUnavailable, session.ErrRewindOutcomeUnknown},
 		{"rewind_recovery_incomplete", http.StatusConflict, &session.RewindError{
-			Code: "rewind_recovery_incomplete", Details: map[string]string{"recovery_checkout_root": "/workspace", "path": "private/file.go"},
+			Code: "rewind_recovery_incomplete", Details: map[string]string{
+				"recovery_checkout_root": "/workspace", "recovery_token": checkpointToken, "path": "private/file.go",
+			},
 		}},
 		{"rewind_fence_conflict", http.StatusConflict, session.ErrConversationRewindFenceConflict},
 		{"rewind_session_busy", http.StatusConflict, session.ErrConversationRewindBusy},
@@ -248,7 +255,8 @@ func runRewindFailures(t *testing.T, router checkpointRouter) {
 			rec := PerformRequest(t, router(t, manager, false), http.MethodPost, checkpointBase+"/rewind", []byte(body))
 			refusal := requireCheckpointError(t, rec, tc.status, tc.code)
 			if tc.code == "rewind_recovery_incomplete" &&
-				(len(refusal.Details) != 1 || refusal.Details["recovery_checkout_root"] != "/workspace") {
+				(len(refusal.Details) != 2 || refusal.Details["recovery_checkout_root"] != "/workspace" ||
+					refusal.Details["recovery_token"] != checkpointToken) {
 				t.Fatalf("recovery details = %#v", refusal.Details)
 			}
 			if tc.code == "rewind_outcome_unknown" && (!refusal.Retryable || len(refusal.Details) > 0) {
@@ -301,6 +309,7 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 						TargetMessageID:             "blocked",
 						FileRestoreIneligibleReason: "recovery_incomplete",
 						RecoveryCheckoutRoot:        "/private/checkout",
+						RecoveryToken:               checkpointToken,
 					}, nil
 				}
 				return checkpointPreview(), nil
@@ -323,13 +332,14 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 					t.Fatalf("restore %q = %+v", id, opts)
 				}
 				if code != "" {
-					return session.ConversationRewindResult{}, &session.RewindError{
-						Code: code,
-						Details: map[string]string{
-							"path": "private/file.go", "visible_conflict_count": "1", "has_hidden_conflicts": "true",
-							"recovery_checkout_root": "/workspace",
-						},
+					details := map[string]string{
+						"path": "private/file.go", "visible_conflict_count": "1", "has_hidden_conflicts": "true",
+						"recovery_checkout_root": "/workspace",
 					}
+					if code == "rewind_recovery_incomplete" {
+						details["recovery_token"] = checkpointToken
+					}
+					return session.ConversationRewindResult{}, &session.RewindError{Code: code, Details: details}
 				}
 				return session.ConversationRewindResult{
 					Session:           NewSession(id),
@@ -363,6 +373,8 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 			var blocked contract.SessionRewindPreviewResponse
 			DecodeJSONResponse(t, rec, &blocked)
 			if rec.Code != http.StatusOK || (blocked.RecoveryCheckoutRoot == "/private/checkout") != tc.read ||
+				(blocked.RecoveryToken == checkpointToken) != tc.read ||
+				strings.Contains(rec.Body.String(), "recovery_token") != tc.read ||
 				strings.Contains(rec.Body.String(), "recovery_checkout_root") != tc.read {
 				t.Fatalf("recovery preview = %d %s", rec.Code, rec.Body)
 			}
@@ -394,7 +406,9 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 					code,
 				)
 				if code == "rewind_recovery_incomplete" &&
-					(refusal.Details["recovery_checkout_root"] == "/workspace") != tc.read {
+					((refusal.Details["recovery_checkout_root"] == "/workspace") != tc.read ||
+						(refusal.Details["recovery_token"] == checkpointToken) != tc.read ||
+						(!tc.read && len(refusal.Details) != 0)) {
 					t.Fatalf("recovery target for file read %t = %+v", tc.read, refusal.Details)
 				}
 				if code == "rewind_plan_changed" &&
@@ -416,60 +430,4 @@ func runRemoteRewind(t *testing.T, router checkpointRouter) {
 			}
 		})
 	}
-}
-
-func runCheckoutRecovery(t *testing.T, router checkpointRouter) {
-	t.Helper()
-	t.Run("Should require operator acknowledgement for checkout recovery", func(t *testing.T) {
-		t.Parallel()
-		const path = "/api/workspaces/ws-workspace/checkpoints/recover"
-		manager := checkpointManager()
-		calls := 0
-		manager.RecoverCheckoutRewindFn = func(_ context.Context, workspaceID, profileID, root string, acknowledge bool) (session.CheckoutRecoveryResult, error) {
-			calls++
-			if workspaceID != "ws-workspace" || profileID != store.DefaultProfileID || root != "/workspace" ||
-				!acknowledge {
-				t.Fatalf("recovery = %q %q %q %t", workspaceID, profileID, root, acknowledge)
-			}
-			return session.CheckoutRecoveryResult{AcknowledgedRecords: 3, UnpinnedRefs: 2, PendingCleanupRefs: 1}, nil
-		}
-		engine := router(t, manager, false)
-		body := []byte(`{"checkout_root":"/workspace","acknowledge":true}`)
-		rec := PerformRequestWithHeaders(
-			t,
-			engine,
-			http.MethodPost,
-			path,
-			body,
-			map[string]string{agentidentity.HeaderSessionID: "sess-123"},
-		)
-		if rec.Code != http.StatusForbidden || calls != 0 {
-			t.Fatalf("agent recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
-		}
-		rec = PerformRequestWithHeaders(
-			t,
-			engine,
-			http.MethodPost,
-			path,
-			body,
-			map[string]string{"Authorization": "Bearer cpz_app_fixture"},
-		)
-		if rec.Code != http.StatusForbidden || calls != 0 {
-			t.Fatalf("app recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
-		}
-		rec = PerformRequest(t, engine, http.MethodPost, path, []byte(`{"checkout_root":"/workspace"}`))
-		if rec.Code != http.StatusBadRequest || calls != 0 {
-			t.Fatalf("unconfirmed recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
-		}
-		rec = PerformRequest(t, engine, http.MethodPost, path, body)
-		var response contract.CheckoutRewindRecoverResponse
-		DecodeJSONResponse(t, rec, &response)
-		if rec.Code != http.StatusOK || !response.Recovered || response.UnpinnedRefs != 2 ||
-			response.AcknowledgedRecords != 3 ||
-			response.PendingCleanupRefs != 1 ||
-			response.CheckoutRoot != "/workspace" ||
-			calls != 1 {
-			t.Fatalf("recovery = %d %s, calls = %d", rec.Code, rec.Body, calls)
-		}
-	})
 }

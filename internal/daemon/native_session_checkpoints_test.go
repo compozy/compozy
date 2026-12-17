@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/apptoken"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
@@ -19,6 +22,7 @@ import (
 )
 
 const (
+	nativeRecoveryToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	nativeCheckpointListInput    = `{"workspace":"ws-1","session_id":"sess-1","q":"full prompt","limit":2,"cursor":"page"}`
 	nativeCheckpointPreviewInput = `{"workspace":"ws-1","session_id":"sess-1","message_id":"msg","files_limit":1,"files_cursor":"page"}`
 	nativeCheckpointRestoreInput = `{"workspace":"ws-1","session_id":"sess-1","message_id":"msg","expected_epoch":0,` +
@@ -29,7 +33,11 @@ const (
 func testNativeCheckpointTools(t *testing.T) {
 	t.Helper()
 	t.Parallel()
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionCheckpoints, toolspkg.ToolIDSessionRewindPreview, toolspkg.ToolIDSessionRewind} {
+	t.Run("Should bind operator recovery to the inspected records", testNativeCheckpointRecovery)
+	t.Run("Should preserve reusable draft content in both rewind views", testNativeCheckpointDraft)
+	for _, id := range []toolspkg.ToolID{
+		toolspkg.ToolIDSessionCheckpoints, toolspkg.ToolIDSessionRewindPreview, toolspkg.ToolIDSessionRewind,
+	} {
 		if scope, ok := builtin.RemoteToolScope(id.String()); !ok || scope != remoteproto.ScopeSessions {
 			t.Fatalf("remote scope for %s = %q, %t", id, scope, ok)
 		}
@@ -95,6 +103,8 @@ func testNativeCheckpointTools(t *testing.T) {
 				return session.RewindPreview{
 					TargetMessageID:     "msg",
 					TargetPromptPreview: "token=secret-prompt",
+					RecoveryCheckoutRoot: "/workspace",
+					RecoveryToken: nativeRecoveryToken,
 					MaxSequence:         7,
 					ConflictingSessions: conflicts,
 					RestorePlanDigest:   "sha256:plan",
@@ -117,6 +127,8 @@ func testNativeCheckpointTools(t *testing.T) {
 						"visible_conflict_count": "1",
 						"has_hidden_conflicts":   "true",
 						"rolled_back":            "true",
+						"recovery_checkout_root": "/workspace",
+						"recovery_token":         nativeRecoveryToken,
 					},
 				}
 			}
@@ -163,12 +175,20 @@ func testNativeCheckpointTools(t *testing.T) {
 				}
 				return
 			}
+			var recovery map[string]string
+			changed := map[string]string{"refresh_preview": "true"}
+			if tc.read {
+				recovery = map[string]string{"recovery_checkout_root": "/workspace", "recovery_token": nativeRecoveryToken}
+				changed["recovery_checkout_root"] = "/workspace"
+				changed["recovery_token"] = nativeRecoveryToken
+			}
 			for _, refusal := range []struct {
 				code    string
 				status  int
 				details map[string]string
 			}{
-				{"rewind_plan_changed", http.StatusConflict, map[string]string{"refresh_preview": "true"}},
+				{"rewind_plan_changed", http.StatusConflict, changed},
+				{"rewind_recovery_incomplete", http.StatusConflict, recovery},
 				{"rewind_shared_workspace", http.StatusConflict, map[string]string{"has_hidden_conflicts": "true", "visible_conflict_count": "1"}},
 				{"rewind_file_restore_failed", http.StatusInternalServerError, map[string]string{"rolled_back": "true"}},
 			} {
@@ -176,7 +196,7 @@ func testNativeCheckpointTools(t *testing.T) {
 				_, err := call(toolspkg.ToolIDSessionRewind, nativeCheckpointRestoreInput, toolspkg.ResultViewCompact)
 				requireNativeCheckpointFailure(t, err, refusal.code, refusal.status, refusal.details)
 			}
-			if writes != 3 {
+			if writes != 4 {
 				t.Fatalf("restore calls = %d", writes)
 			}
 		})
@@ -208,6 +228,9 @@ func requireNativeCheckpointReads(t *testing.T, list, preview toolspkg.ToolResul
 		len(plan.ConflictingSessions) != 1 ||
 		plan.ConflictingSessions[0].SessionID != "visible" ||
 		plan.FileRestoreEligible != read ||
+		(plan.RecoveryCheckoutRoot == "/workspace") != read ||
+		(plan.RecoveryToken == nativeRecoveryToken) != read ||
+		(!read && (plan.RecoveryToken != "" || plan.RecoveryCheckoutRoot != "")) ||
 		(plan.RestorePlanDigest != "") != read ||
 		(len(plan.FilesToRestore) == 1) != read ||
 		(!read && plan.FileRestoreIneligibleReason != "files_read_scope_required") {
@@ -227,6 +250,127 @@ func requireNativeCheckpointFailure(t *testing.T, err error, code string, status
 		var got string
 		if err := json.Unmarshal(refusal.RemoteDetails[key], &got); err != nil || got != value {
 			t.Fatalf("detail %q = %q, %v, want %q", key, got, err, value)
+		}
+	}
+}
+
+func testNativeCheckpointRecovery(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	const id = toolspkg.ToolIDSessionCheckpointsRecover
+	if scope, ok := builtin.RemoteToolScope(id.String()); !ok || scope != remoteproto.ScopeFilesW {
+		t.Fatalf("remote scope for %s = %q, %t", id, scope, ok)
+	}
+	sessions := nativeTestSessionManager("ws-1")
+	calls := 0
+	ids := []string{"rec-1", "rec-2"}
+	sessions.RecoverCheckoutRewindFn = func(
+		_ context.Context, workspaceID, profile, root, token string, acknowledge bool,
+	) (session.CheckoutRecoveryResult, error) {
+		calls++
+		if workspaceID != "ws-1" || profile != store.DefaultProfileID || root != "/workspace" || !acknowledge {
+			t.Fatalf("recovery = %q %q %q %t", workspaceID, profile, root, acknowledge)
+		}
+		if token == "stale" {
+			return session.CheckoutRecoveryResult{}, &session.RewindError{
+				Code: "rewind_plan_changed",
+				Details: map[string]string{"recovery_checkout_root": root, "recovery_token": nativeRecoveryToken},
+			}
+		}
+		if token != nativeRecoveryToken {
+			t.Fatalf("unexpected recovery token %q", token)
+		}
+		return session.CheckoutRecoveryResult{
+			AcknowledgedRecords: 2, AcknowledgedRecoveryIDs: ids, UnpinnedRefs: 1, PendingCleanupRefs: 1,
+		}, nil
+	}
+	registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+		Sessions: sessions, Workspaces: nativeTestWorkspaceService(t),
+	}, nativeApproveAllPolicyInputs())
+	operator := toolspkg.Scope{Operator: true, WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID}
+	agent := operator
+	agent.SessionID = "sess-1"
+	input := `{"workspace":"ws-1","checkout_root":"/workspace","acknowledge":true,` +
+		`"recovery_token":"` + nativeRecoveryToken + `"}`
+	call := func(ctx context.Context, scope toolspkg.Scope, body string) (toolspkg.ToolResult, error) {
+		t.Helper()
+		return registry.Call(ctx, scope, toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(body)})
+	}
+	_, err := call(t.Context(), agent, input)
+	requireNativeCheckpointFailure(t, err, "operator_only", http.StatusForbidden, nil)
+	_, err = call(core.ContextWithAppToken(t.Context(), apptoken.Token{}), operator, input)
+	requireNativeCheckpointFailure(t, err, "operator_only", http.StatusForbidden, nil)
+	_, err = (&nativeComputerForwarder{}).ResolveComputer(t.Context(), agent,
+		toolspkg.Descriptor{ID: id}, toolspkg.CallRequest{ToolID: id, ForwardComputer: "remote"})
+	requireNativeCheckpointFailure(t, err, "operator_only", http.StatusForbidden, nil)
+	_, err = call(apitest.RemoteRequestContext(t, remoteproto.ScopeFilesR), operator, input)
+	requireNativeCheckpointFailure(t, err, "remote_scope_required", http.StatusForbidden, nil)
+	for _, invalid := range []string{
+		`{"workspace":"ws-1","checkout_root":"/workspace","acknowledge":true}`,
+		strings.Replace(input, nativeRecoveryToken, " ", 1),
+		strings.Replace(input, "/workspace", "relative", 1),
+		strings.Replace(input, "true", "false", 1),
+	} {
+		_, err = call(t.Context(), operator, invalid)
+		requireToolReason(t, err, toolspkg.ErrToolInvalidInput, toolspkg.ReasonSchemaInvalid)
+	}
+	if calls != 0 {
+		t.Fatalf("invalid requests reached recovery %d times", calls)
+	}
+	stale := strings.Replace(input, nativeRecoveryToken, "stale", 1)
+	_, err = call(apitest.RemoteRequestContext(t, remoteproto.ScopeFilesW), operator, stale)
+	requireNativeCheckpointFailure(t, err, "rewind_plan_changed", http.StatusConflict,
+		map[string]string{"refresh_preview": "true"})
+	_, err = call(t.Context(), operator, stale)
+	requireNativeCheckpointFailure(t, err, "rewind_plan_changed", http.StatusConflict, map[string]string{
+		"refresh_preview": "true", "recovery_checkout_root": "/workspace", "recovery_token": nativeRecoveryToken,
+	})
+	result, err := call(t.Context(), operator, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt contract.CheckoutRewindRecoverResponse
+	if err := json.Unmarshal(result.Structured, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 || !receipt.Recovered || receipt.CheckoutRoot != "/workspace" ||
+		!slices.Equal(receipt.AcknowledgedRecoveryIDs, ids) || receipt.AcknowledgedRecords != 2 ||
+		receipt.UnpinnedRefs != 1 || receipt.PendingCleanupRefs != 1 {
+		t.Fatalf("recovery calls = %d, receipt = %s", calls, result.Structured)
+	}
+}
+
+func testNativeCheckpointDraft(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	const prompt = "Use the fixture AbCdEf0123456789GhIjKlMnOpQrStUvWxYz.\n  Preserve this line.\n"
+	sessions := nativeTestSessionManager("ws-1")
+	sessions.RewindFn = func(
+		_ context.Context, id string, _ session.ConversationRewindOptions,
+	) (session.ConversationRewindResult, error) {
+		return session.ConversationRewindResult{
+			Session: apitest.NewSession(id), TargetMessageID: "msg",
+			DraftText: prompt + "token=secret-draft compozy_claim_secret-123",
+		}, nil
+	}
+	registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+		Sessions: sessions, Workspaces: nativeTestWorkspaceService(t),
+	}, nativeApproveAllPolicyInputs())
+	scope := toolspkg.Scope{Operator: true, WorkspaceID: "ws-1", ProfileID: store.DefaultProfileID}
+	for _, view := range []toolspkg.ResultView{toolspkg.ResultViewCompact, toolspkg.ResultViewFull} {
+		result, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionRewind, Input: json.RawMessage(nativeCheckpointRestoreInput), View: view,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var receipt contract.SessionConversationRewindResponse
+		if err := json.Unmarshal(result.Structured, &receipt); err != nil {
+			t.Fatal(err)
+		}
+		draft := receipt.Rewind.DraftText
+		if !strings.HasPrefix(draft, prompt) || strings.Contains(draft, "secret") || strings.Contains(result.Preview, prompt) {
+			t.Fatalf("draft = %q, preview = %q", draft, result.Preview)
 		}
 	}
 }

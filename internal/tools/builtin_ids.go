@@ -83,6 +83,7 @@ const (
 	// ToolIDSessionPrompt submits one prompt with an optional runtime snapshot.
 	ToolIDSessionPrompt        ToolID = "compozy__session_prompt"
 	ToolIDSessionCheckpoints   ToolID = "compozy__session_checkpoints"
+	ToolIDSessionCheckpointsRecover ToolID = "compozy__session_checkpoints_recover"
 	ToolIDSessionRewindPreview ToolID = "compozy__session_rewind_preview"
 	// ToolIDSessionRewind archives a conversation suffix and restarts the session context.
 	ToolIDSessionRewind ToolID = "compozy__session_rewind"

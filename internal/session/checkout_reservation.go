@@ -55,6 +55,10 @@ func (r *checkoutReservations) acquire(ctx context.Context, root string, exclusi
 		request := &checkoutReservation{root: canonical, exclusive: exclusive}
 		r.mu.Lock()
 		if !r.conflicts(request) {
+			if err := ctx.Err(); err != nil {
+				r.mu.Unlock()
+				return nil, err
+			}
 			r.holders[request] = struct{}{}
 			r.mu.Unlock()
 			return sync.OnceFunc(func() { r.release(request) }), nil

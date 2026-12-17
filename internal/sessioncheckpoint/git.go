@@ -18,6 +18,8 @@ import (
 	"golang.org/x/sys/execabs"
 )
 
+var errNotRepository = errors.New("Git found no repository")
+
 type gitRepo struct {
 	dir, gitDir, workTree, index, excludes string
 }
@@ -75,6 +77,11 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 	if g.index != "" {
 		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+g.index)
 	}
+	var diagnostic bytes.Buffer
+	if slices.Equal(args, []string{"rev-parse", "--show-toplevel"}) {
+		cmd.Env = append(cmd.Env, "LC_ALL=C")
+		cmd.Stderr = &diagnostic
+	}
 	procutil.ConfigureCommandProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start checkpoint Git command: %w", err)
@@ -91,6 +98,9 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 		err = errors.Join(ctx.Err(), procutil.KillCommandProcessGroupAndWait(cmd, time.Second), <-done)
 	}
 	if err = errors.Join(ctx.Err(), err, procutil.ReleaseCommandProcessGroup(cmd)); err != nil {
+		if exited(err, 128) && bytes.HasPrefix(diagnostic.Bytes(), []byte("fatal: not a git repository (or any ")) {
+			return errors.Join(errNotRepository, err)
+		}
 		return fmt.Errorf("checkpoint Git command failed: %w", err)
 	}
 	return nil
