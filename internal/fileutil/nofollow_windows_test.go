@@ -292,6 +292,24 @@ func createWindowsJunction(t *testing.T, link string, target string) {
 // Invariant: private I/O uses the held object's owner and ACL, never synthetic POSIX bits.
 func TestWindowsPrivateFiles(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resolve only a local volume device before the no-follow walk", func(t *testing.T) {
+		t.Parallel()
+		if root := windowsLocalVolume("\\Device\\HarddiskVolume12"); root != "\\Device\\HarddiskVolume12\\" {
+			t.Fatalf("unexpected volume root %q", root)
+		}
+		for _, target := range []string{"\\Device\\HarddiskVolume", "\\Device\\HarddiskVolume1\\tmp", "\\??\\C:\\dir", "\\Device\\Mup"} {
+			if root := windowsLocalVolume(target); root != "" {
+				t.Fatalf("unexpected device root %q for %q", root, target)
+			}
+		}
+		volume := filepath.VolumeName(os.Getenv("SystemRoot"))
+		if len(volume) == 2 {
+			root := windowsVolumeRoot(volume + "\\")
+			if !strings.HasPrefix(root, "\\Device\\HarddiskVolume") {
+				t.Fatalf("expected a local disk volume, got %q", root)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name, sddl, wantError string
 		allowed               bool

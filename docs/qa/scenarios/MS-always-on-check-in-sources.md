@@ -424,3 +424,8 @@ retain one resource per binding, and leave unchanged bindings at their original
 version. `TestNewHookBindingPublisherUsesResourceBackedSync` covers concurrent
 publication with real SQLite; `TestInstanceRunningCheckPauseIntegration` covers
 workspace registration during real daemon startup. CI is the only execution gate.
+
+## Interrupted text stream
+
+Split a valid triage response across text chunks. Insert title, usage and MCP updates between chunks.
+Check that triage processes the complete response once. Verify that text before a tool boundary stays outside the final response.

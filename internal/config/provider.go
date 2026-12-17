@@ -223,8 +223,8 @@ type ResolvedAgent struct {
 	CommandIsBuiltin   bool `json:"-" toml:"-" yaml:"-"`
 	DisableACPClientFS bool `json:"-" toml:"-" yaml:"-"`
 	SessionMCP         bool
-	// SessionMCPOverHTTP bridges stdio session MCP servers through loopback HTTP.
-	SessionMCPOverHTTP bool
+	// SessionMCPTransport preserves an explicit stdio choice through the launch hook.
+	SessionMCPTransport MCPServerTransport
 	// PermissionsConfigured reports that the definition set Permissions; false means settings supplied it.
 	// It sits beside SessionMCP so the struct stays under the hugeParam threshold.
 	PermissionsConfigured bool

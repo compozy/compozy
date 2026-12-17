@@ -48,3 +48,9 @@ Pass: steps 2, 4, 6, 7 and 8 as described. Failed binds leave the previous activ
 and user message count intact.
 
 src: .compozy/tasks/mcp-extension-hot-activation/_tests.md
+
+## Claude hosted tools on Windows
+
+Start Claude with the default command. Repeat with Node and the installed `@agentclientprotocol/claude-agent-acp/dist/index.js` entry point.
+Verify that the local bridge binds before the first prompt. List and call a permitted hosted tool. Stop the session and check listener cleanup.
+Set `session_mcp_transport = "stdio"` explicitly. Verify that a failed bind prevents prompt delivery.

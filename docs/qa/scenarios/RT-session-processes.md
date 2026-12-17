@@ -140,3 +140,9 @@ remains a failed result after the answer.
   token is rejected, while the original token remains valid across timestamp projection changes.
 
 In a short window, open the process and monitor lists. Check long command and watch labels, port and status metadata and the final row. Inspect Processes left running with long session names and ensure the total and Stop all remain visible. Dismiss without stopping anything.
+
+## Exited process on Windows
+
+1. Keep a handle to a recorded tool process. Let the process exit, then restart the test daemon.
+2. Check that the daemon starts and marks the obsolete record stale. Close the held handle.
+3. Verify that a permission error for a live process still prevents an unsafe takeover.

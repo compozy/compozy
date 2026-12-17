@@ -12,6 +12,7 @@ import (
 
 	contract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/providerexec"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
 )
@@ -174,24 +175,61 @@ func (l *localLauncher) prepareNPX(ctx context.Context, spec LaunchSpec) error {
 	defer cancel()
 	select {
 	case npxPrepareSlot <- struct{}{}:
-		defer func() { <-npxPrepareSlot }()
 	case <-prepareCtx.Done():
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return npxDiagnostic("prepare", prepareCtx.Err())
 	}
-	started := time.Now()
-	err := l.runNPXPreparation(prepareCtx, spec, args)
-	l.logger.Info("acp.start.stage", "stage", "adapter_prepare", "outcome", stageOutcome(err, false),
-		"duration_ms", time.Since(started).Milliseconds())
+	if err := prepareCtx.Err(); err != nil {
+		<-npxPrepareSlot
+		return err
+	}
+	var err error
+	if providerexec.IsNativeBridgePackage(positional) {
+		err = l.installBridge(ctx, spec, args)
+	} else {
+		err = l.installNPX(prepareCtx, spec, args)
+	}
+	if ctx.Err() != nil {
+		return errors.Join(ctx.Err(), err)
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return errors.Join(ctx.Err(), err)
-		}
 		return npxDiagnostic("prepare", err)
 	}
 	return nil
+}
+
+// A probe deadline must not interrupt npm while it replaces a bridge package.
+// The installer retains the slot until it exits. Explicit cancellation still
+// shuts the process tree down and joins it before returning.
+func (l *localLauncher) installBridge(ctx context.Context, spec LaunchSpec, args []string) error {
+	installCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultNPXPrepareTimeout)
+	done := make(chan error, 1)
+	spec = cloneLaunchSpec(spec)
+	go func() {
+		defer cancel()
+		done <- l.installNPX(installCtx, spec, args)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return ctx.Err()
+		}
+		cancel()
+		return <-done
+	}
+}
+
+func (l *localLauncher) installNPX(ctx context.Context, spec LaunchSpec, args []string) error {
+	defer func() { <-npxPrepareSlot }()
+	started := time.Now()
+	err := l.runNPXPreparation(ctx, spec, args)
+	l.logger.Info("acp.start.stage", "stage", "adapter_prepare", "outcome", stageOutcome(err, false),
+		"duration_ms", time.Since(started).Milliseconds())
+	return err
 }
 
 // Managed shutdown owns the installer tree and joins its output drain.

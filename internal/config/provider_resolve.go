@@ -334,7 +334,7 @@ func resolvedAgentFromProvider(
 		AuthACPMethod:         provider.EffectiveACPMethod(),
 		DisableACPClientFS:    provider.DisableACPClientFS,
 		SessionMCP:            provider.SessionMCPEnabled(),
-		SessionMCPOverHTTP:    provider.SessionMCPOverHTTP(),
+		SessionMCPTransport:   provider.SessionMCPTransport,
 		SessionEnv:            MergeSessionEnv(provider.SessionEnv, agent.SessionEnv),
 		CredentialSlots:       provider.EffectiveCredentialSlots(),
 		MCPServers:            mergeMCPServerLayers(mcpServers, provider.MCPServers, agent.MCPServers),

@@ -76,3 +76,8 @@ require its publication to retire on refresh; separately injected servers must r
 Tool listing and search must continue without the retired source, and unqualified lookup
 must allow a same-name extension when no manual declaration remains. The existing
 declaring-scope publication and MCP resolver suites own these regressions.
+
+## Windows 10 drive root
+
+On build 19045, start the app from a local drive with a private home. Check that the daemon reads the configuration.
+Use a junction in the test directory path. Check that private file access still rejects that path.

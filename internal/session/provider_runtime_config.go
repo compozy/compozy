@@ -21,7 +21,7 @@ func providerConfigFromResolvedAgent(resolved compozyconfig.ResolvedAgent) compo
 		AuthStatusCmd:       resolved.AuthStatusCmd,
 		AuthLoginCmd:        resolved.AuthLoginCmd,
 		AuthACPMethod:       resolved.AuthACPMethod,
-		SessionMCPTransport: sessionMCPTransport(resolved.SessionMCPOverHTTP),
+		SessionMCPTransport: resolved.SessionMCPTransport,
 		Models: compozyconfig.ProviderModelsConfig{
 			Reasoning: resolved.Reasoning,
 		},
@@ -29,11 +29,4 @@ func providerConfigFromResolvedAgent(resolved compozyconfig.ResolvedAgent) compo
 			[]compozyconfig.ProviderCredentialSlot(nil),
 			resolved.CredentialSlots...),
 	}
-}
-
-func sessionMCPTransport(overHTTP bool) compozyconfig.MCPServerTransport {
-	if overHTTP {
-		return compozyconfig.MCPServerTransportHTTP
-	}
-	return ""
 }

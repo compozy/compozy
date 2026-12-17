@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -125,9 +126,13 @@ func (m *Manager) prepareHostedMCPStartup(
 	startOpts acp.StartOpts,
 ) acp.StartOpts {
 	const failedOutcome = string(BadgeFailed)
-	// Only the Claude bridge is verified to consume list_changed. Other hosts
-	// reload at the turn boundary, using the effective post-hook command.
-	reloadTools := !providerexec.IsClaudeAgentBridge(startOpts.Command)
+	claude := providerexec.IsClaudeAgentBridge(startOpts.Command)
+	if claude && m.hostedMCP != nil && len(runtime.mcpServers) > 0 {
+		startOpts.ProviderConfig = claudeHostedProvider(startOpts.ProviderConfig, goruntime.GOOS)
+	}
+	// Only Claude over stdio is verified to consume list_changed. Other
+	// transports reload at the turn boundary when the tool digest changes.
+	reloadTools := !claude || (startOpts.ProviderConfig != nil && startOpts.ProviderConfig.SessionMCPOverHTTP())
 	session.mu.Lock()
 	session.hostedMCPRequiresReload = m.hostedMCP != nil && len(runtime.mcpServers) > 0 && reloadTools
 	session.hostedMCPDigest = ""
@@ -138,7 +143,7 @@ func (m *Manager) prepareHostedMCPStartup(
 	session.mu.Unlock()
 	if runtime.agent.Harness != compozyconfig.ProviderHarnessPiACP && m.hostedMCP != nil &&
 		len(startOpts.MCPServers) > 0 &&
-		(providerexec.IsClaudeAgentBridge(startOpts.Command) || providerexec.IsCodexAgentBridge(startOpts.Command)) {
+		(claude || providerexec.IsCodexAgentBridge(startOpts.Command)) {
 		prompt, manifest := startOpts.SystemPrompt, startOpts.StartupManifest
 		finalize := startOpts.FinalizeStartup
 		startOpts.FinalizeStartup = func(ctx context.Context) (string, acp.StartupManifest, error) {
@@ -168,6 +173,19 @@ func (m *Manager) prepareHostedMCPStartup(
 	}
 
 	return startOpts
+}
+
+// On Windows, launch the hosted child directly so its bind does not depend
+// on Claude Code spawning a second stdio process. The authenticated bridge
+// completes the bind and initial tool projection before session/new.
+func claudeHostedProvider(provider *compozyconfig.ProviderConfig, goos string) *compozyconfig.ProviderConfig {
+	if goos != "windows" || provider == nil || provider.SessionMCPTransport != "" ||
+		provider.EffectiveHarness() != compozyconfig.ProviderHarnessACP {
+		return provider
+	}
+	config := *provider
+	config.SessionMCPTransport = compozyconfig.MCPServerTransportHTTP
+	return &config
 }
 
 func (m *Manager) hostedMCPBudgetedServers(
