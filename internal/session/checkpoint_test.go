@@ -54,3 +54,52 @@ func checkpointGit(t *testing.T, root string, args ...string) string {
 	}
 	return string(output)
 }
+
+func checkpointPrompts(t *testing.T, h *harness, id string, prompts ...string) {
+	t.Helper()
+	for _, text := range prompts {
+		output, err := h.manager.Prompt(t.Context(), id, text)
+		if err != nil {
+			t.Fatalf("prompt %q: %v", text, err)
+		}
+		collectEvents(t, output)
+	}
+}
+
+func checkpointPage(t *testing.T, m *Manager, id string, want int) CheckpointsResult {
+	t.Helper()
+	page, err := m.ListCheckpoints(t.Context(), id, ListCheckpointsOptions{})
+	if err != nil || len(page.Checkpoints) != want {
+		t.Fatalf("list checkpoints = %+v, %v, want %d", page, err, want)
+	}
+	return page
+}
+
+func checkpointPreviewFor(t *testing.T, m *Manager, id, mid string) RewindPreview {
+	t.Helper()
+	p, err := m.PreviewRewind(t.Context(), id, PreviewRewindOptions{MessageID: mid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func checkpointRequest(p RewindPreview, key string) ConversationRewindOptions {
+	return ConversationRewindOptions{MessageID: p.TargetMessageID, IdempotencyKey: key, ExpectedEpoch: p.TranscriptEpoch, ExpectedGeneration: p.Generation, ExpectedMaxSequence: p.MaxSequence}
+}
+
+func checkpointRestoreRequest(p RewindPreview, key string) ConversationRewindOptions {
+	req := checkpointRequest(p, key)
+	req.RestoreFiles = true
+	req.ExpectedRestorePlanDigest = p.RestorePlanDigest
+	return req
+}
+
+func stopCheckpointHarness(t *testing.T, h *harness, id string) {
+	t.Helper()
+	t.Cleanup(func() {
+		if _, ok := h.manager.Get(id); ok {
+			reportSessionStop(t, h, id)
+		}
+	})
+}
