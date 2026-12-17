@@ -2290,7 +2290,12 @@ type SessionCheckoutActivity struct {
 	LastTurnAt     string `json:"last_turn_at"`
 	LastWriteAt    string `json:"last_write_at"`
 	ReadOnlyProven int64  `json:"read_only_proven"`
-	OpenWriters    int64  `json:"open_writers"`
+}
+
+type SessionCheckoutWriter struct {
+	WriterID     string `json:"writer_id"`
+	SessionID    string `json:"session_id"`
+	CheckoutRoot string `json:"checkout_root"`
 }
 
 type SessionCreationProfile struct {

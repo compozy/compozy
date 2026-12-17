@@ -30,6 +30,15 @@ CREATE TABLE session_checkout_activity (
     last_turn_at         TEXT NOT NULL,
     last_write_at        TEXT NOT NULL DEFAULT '',
     read_only_proven     INTEGER NOT NULL DEFAULT 0 CHECK(read_only_proven IN (0, 1)),
-    open_writers         INTEGER NOT NULL DEFAULT 0 CHECK(open_writers >= 0),
     PRIMARY KEY (session_id, checkout_root)
 );
+
+-- A late close can retire only its own admission, even after a daemon restart.
+CREATE TABLE session_checkout_writers (
+    writer_id            TEXT NOT NULL PRIMARY KEY,
+    session_id           TEXT NOT NULL,
+    checkout_root        TEXT NOT NULL
+);
+
+CREATE INDEX idx_session_checkout_writers_owner
+    ON session_checkout_writers(session_id, checkout_root);

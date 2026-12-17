@@ -16,6 +16,9 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) error {
 		return nil
 	}
 	var failures []error
+	if err := m.reconcileCheckoutWriters(ctx); err != nil {
+		failures = append(failures, err)
+	}
 	if repo := m.checkpoints.recovery; repo != nil {
 		if err := m.retryRecoveryPins(ctx); err != nil {
 			failures = append(failures, err)
@@ -146,7 +149,12 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	if err == nil {
 		err = m.checkpoints.shadow.ReconcileRefs(ctx, owners)
 	}
-	return errors.Join(err, m.retryRecoveryPins(ctx), m.checkpoints.shadow.Prune(ctx, cfg.Retention))
+	return errors.Join(
+		err,
+		m.reconcileCheckoutWriters(ctx),
+		m.retryRecoveryPins(ctx),
+		m.checkpoints.shadow.Prune(ctx, cfg.Retention),
+	)
 }
 
 func (m *Manager) checkpointRefs(ctx context.Context, id string) (refs []store.SessionCheckpoint, retErr error) {
