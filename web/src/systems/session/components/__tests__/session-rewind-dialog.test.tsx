@@ -922,6 +922,139 @@ describe("SessionRewindDialog [UT-026]", () => {
     expect(screen.queryByTestId("rewind-recover-checkout")).not.toBeInTheDocument();
   });
 
+  // CR-006 (Round 3): preserve trailing whitespace in recovery_checkout_root on BOTH preview and
+  // 409 error details so sibling paths like "/work/repo " vs "/work/repo" never collapse.
+  it("CR-006: preserves exact trailing whitespace in recovery_checkout_root on preview and 409 submit errors", async () => {
+    const spaceSuffixedRoot = "/work/repo ";
+    const trimmedSiblingRoot = "/work/repo";
+    const previewRecoverPayloads: unknown[] = [];
+
+    const queryClient1 = createQueryClient();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) {
+          return jsonResponse(
+            previewFixture({
+              file_restore_eligible: false,
+              file_restore_ineligible_reason: "recovery_incomplete",
+              files_to_restore: [],
+              total_files_to_restore: 0,
+              checkout_root: trimmedSiblingRoot,
+              recovery_checkout_root: spaceSuffixedRoot,
+            })
+          );
+        }
+        if (path.endsWith("/checkpoints/recover")) {
+          previewRecoverPayloads.push(await requestJson(input, init));
+          return jsonResponse({
+            recovered: true,
+            checkout_root: spaceSuffixedRoot,
+            unpinned_refs: 1,
+            acknowledged_records: 1,
+            pending_cleanup_refs: 0,
+          });
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const { unmount } = render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient1}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Space path preview", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    const previewCode = await screen.findByTestId("rewind-recovery-checkout-root");
+    expect(previewCode.textContent).toBe(spaceSuffixedRoot);
+    expect(screen.getByTestId("rewind-recovery-whitespace-hint")).toBeVisible();
+    fireEvent.click(screen.getByTestId("rewind-recovery-acknowledge-checkbox"));
+    fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
+    await waitFor(() =>
+      expect(previewRecoverPayloads).toEqual([
+        { checkout_root: spaceSuffixedRoot, acknowledge: true },
+      ])
+    );
+    expect(previewRecoverPayloads).not.toEqual([
+      { checkout_root: trimmedSiblingRoot, acknowledge: true },
+    ]);
+    unmount();
+
+    // Also verify 409 rewind_recovery_incomplete error details preserve "/work/repo " verbatim.
+    const submitRecoverPayloads: unknown[] = [];
+    const queryClient2 = createQueryClient();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) {
+          return jsonResponse(previewFixture({ checkout_root: trimmedSiblingRoot }));
+        }
+        if (path.endsWith("/rewind")) {
+          return jsonResponse(
+            {
+              error: "A previous file restore did not finish recovering.",
+              code: "rewind_recovery_incomplete",
+              details: { recovery_checkout_root: spaceSuffixedRoot },
+            },
+            409
+          );
+        }
+        if (path.endsWith("/checkpoints/recover")) {
+          submitRecoverPayloads.push(await requestJson(input, init));
+          return jsonResponse({
+            recovered: true,
+            checkout_root: spaceSuffixedRoot,
+            unpinned_refs: 1,
+            acknowledged_records: 1,
+            pending_cleanup_refs: 0,
+          });
+        }
+        return jsonResponse({});
+      })
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient2}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Space path 409", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await screen.findByTestId("rewind-impact-summary");
+    fireEvent.click(screen.getByTestId("session-rewind-confirm"));
+
+    const errorCode = await screen.findByTestId("rewind-recovery-checkout-root");
+    expect(errorCode.textContent).toBe(spaceSuffixedRoot);
+    expect(screen.getByTestId("rewind-recovery-whitespace-hint")).toBeVisible();
+    fireEvent.click(screen.getByTestId("rewind-recovery-acknowledge-checkbox"));
+    fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
+    await waitFor(() =>
+      expect(submitRecoverPayloads).toEqual([
+        { checkout_root: spaceSuffixedRoot, acknowledge: true },
+      ])
+    );
+    expect(submitRecoverPayloads).not.toEqual([
+      { checkout_root: trimmedSiblingRoot, acknowledge: true },
+    ]);
+  });
+
   // CR-005 (Round 2): a lost rewind response on a recovery_incomplete preview disables checkout
   // acknowledgment so recovery cannot discard the locked attempt, and exact retry succeeds.
   it("CR-005: disables checkout recovery while an unresolved rewind attempt is locked and retries unchanged", async () => {

@@ -144,11 +144,15 @@ export function SessionRewindDialog({
           mode: effectiveMode,
         })
       : null);
-  // Only use the daemon's explicit, caller-authorized recovery target — never guess a path (`CR-006`).
+  // Only use the daemon's explicit, caller-authorized recovery target — never guess or trim a path (`CR-006`).
+  const rawErrorRecoveryRoot = activeError?.recoveryCheckoutRoot;
+  const rawPreviewRecoveryRoot = rawPreview?.recovery_checkout_root;
   const recoveryCheckoutRoot =
-    activeError?.recoveryCheckoutRoot?.trim() ||
-    rawPreview?.recovery_checkout_root?.trim() ||
-    "";
+    typeof rawErrorRecoveryRoot === "string" && rawErrorRecoveryRoot.trim().length > 0
+      ? rawErrorRecoveryRoot
+      : typeof rawPreviewRecoveryRoot === "string" && rawPreviewRecoveryRoot.trim().length > 0
+        ? rawPreviewRecoveryRoot
+        : "";
 
   const resetPagination = () => {
     setPagination(null);
