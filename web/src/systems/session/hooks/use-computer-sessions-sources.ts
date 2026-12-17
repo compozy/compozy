@@ -235,7 +235,7 @@ export function useComputerSessionsSources(options: {
     queryClient
   );
 
-  useRemoteSessionEviction(queryClient, remoteViews, denialStore, remoteFacetsQueries);
+  useRemoteSessionEviction(remoteViews, denialStore, remoteFacetsQueries);
 
   if (!hasRemoteComputers) {
     return {

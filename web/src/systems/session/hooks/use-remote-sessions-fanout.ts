@@ -126,11 +126,7 @@ export function useRemoteSessionsFanout(options: {
   const remoteComputers = computers.enabledComputers.filter(
     computer => !isRemoteSessionScopeDenied(computer)
   );
-  useRemoteSessionEviction(
-    contextClient ?? NOOP_QUERY_CLIENT,
-    computers.enabledComputers,
-    denialStore
-  );
+  useRemoteSessionEviction(computers.enabledComputers, denialStore);
 
   const queries = useQueries(
     {

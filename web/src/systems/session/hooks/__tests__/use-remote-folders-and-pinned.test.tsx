@@ -56,6 +56,7 @@ import { useSessionPinActions } from "../use-session-pin-actions";
 import { useMultiComputerPinned } from "../use-multi-computer-pinned";
 import { useRemoteSessionsFanout } from "../use-remote-sessions-fanout";
 import { useSessionFolders } from "../use-session-folders";
+import { useRemoteSessionEviction } from "../use-unlabeled-catalog-denial";
 
 function wrap(client: QueryClient) {
   return ({ children }: { children: ReactNode }) =>
@@ -65,6 +66,27 @@ function wrap(client: QueryClient) {
 describe("Remote folders (T-F11), multi-computer Pinned (T-F12), ownership and cross-computer batches", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.unstubAllGlobals());
+
+  it("Should evict the same denied peer from each QueryClient when the provider changes", () => {
+    const first = new QueryClient();
+    const second = new QueryClient();
+    const denied = { id: "cmp_studio", status: "connected", scopes: ["files:read"] } as const;
+    const key = sessionKeys.forComputer(denied.id).lists();
+    first.setQueryData(key, [primarySessionFixture]);
+    second.setQueryData(key, [primarySessionFixture]);
+    let client = first;
+    const { rerender, unmount } = renderHook(() => useRemoteSessionEviction([denied], null), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    });
+    expect(first.getQueryData(key)).toBeUndefined();
+    expect(second.getQueryData(key)).toEqual([primarySessionFixture]);
+    client = second;
+    rerender();
+    expect(second.getQueryData(key)).toBeUndefined();
+    unmount();
+    first.clear();
+    second.clear();
+  });
 
   it.each(["scope removed", "device revoked"])(
     "Should evict palette pages without a List or board when a peer loses access (%s)",

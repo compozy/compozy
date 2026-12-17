@@ -122,7 +122,6 @@ export function useDeniedComputerSource(
 
 /** Clear the denied computer even when the palette is the only mounted reader. */
 export function useRemoteSessionEviction(
-  queryClient: QueryClient,
   remoteViews: readonly (Parameters<typeof isRemoteSessionScopeDenied>[0] & { id: string })[],
   denialStore: UnlabeledCatalogDenialStore | null,
   facetQueries: readonly { error?: unknown }[] = []
@@ -130,7 +129,8 @@ export function useRemoteSessionEviction(
   // Evict stale queries at most once per denial transition (#615). For HTTP 403 denials while the
   // registry stays connected, keep active list/facets/probe queries in place (UnlabeledCatalogDenialStore
   // already purged their data) so removing them never triggers a recreate/refetch loop on rerenders.
-  const evictedDenialRef = useRef(new Map<string, string>());
+  const queryClient = useContext(QueryClientContext);
+  const eviction = useRef<{ client: QueryClient; tokens: Map<string, string> } | null>(null);
   const deniedSignature = remoteViews
     .flatMap((computer, index) => {
       if (isRemoteSessionScopeDenied(computer)) {
@@ -144,7 +144,11 @@ export function useRemoteSessionEviction(
     })
     .join("\u0001");
   useEffect(() => {
-    const evicted = evictedDenialRef.current;
+    if (!queryClient) return;
+    if (eviction.current?.client !== queryClient) {
+      eviction.current = { client: queryClient, tokens: new Map() };
+    }
+    const evicted = eviction.current.tokens;
     const activeIds = new Set<string>();
     if (deniedSignature) {
       for (const entry of deniedSignature.split("\u0001")) {
