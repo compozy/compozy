@@ -77,6 +77,7 @@ func TestCheckpointGC(t *testing.T) {
 		stopCheckpointHarness(t, h, s.ID)
 		checkpointPrompts(t, h, s.ID, "interrupted commit")
 		row := checkpointJournalFixture(t, h, s, "uncertain")
+		baseline := checkpointBaselineRef(t, h, s.ID)
 		row.Phase = "files_restored"
 		row.AppliedPathsJSON = row.PlannedPathsJSON
 		m := h.manager
@@ -92,8 +93,8 @@ func TestCheckpointGC(t *testing.T) {
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "after clear")
 		current, found, err := m.checkpoints.recovery.CheckoutRecovery(t.Context(), row.IdempotencyKey)
-		if err != nil || !found || current.Phase != "recovery_incomplete" ||
-			strings.TrimSpace(checkpointShadowRefs(t, h)) != row.SafetyRef {
+		requireRecoveryTrees(t, h, row, baseline)
+		if err != nil || !found || current.Phase != "recovery_incomplete" {
 			t.Fatalf("recovery after clear = %+v, %v", current, err)
 		}
 	})
@@ -106,6 +107,7 @@ func TestCheckpointGC(t *testing.T) {
 			m := h.manager
 			checkpointPrompts(t, h, s.ID, "must preserve safety")
 			row := checkpointJournalFixture(t, h, s, "incomplete")
+			baseline := checkpointBaselineRef(t, h, s.ID)
 			row.PendingPath = "tracked.txt"
 			if err := m.persistRecovery(t.Context(), &row); err != nil {
 				t.Fatal(err)
@@ -120,16 +122,12 @@ func TestCheckpointGC(t *testing.T) {
 			if _, err := m.ClearConversation(t.Context(), s.ID); err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.TrimSpace(checkpointShadowRefs(t, h)); got != row.SafetyRef {
-				t.Fatalf("refs after clear = %s", got)
-			}
+			requireRecoveryTrees(t, h, row, baseline)
 			checkpointPrompts(t, h, s.ID, "after clear")
 			if err := m.Delete(t.Context(), s.ID); err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.TrimSpace(checkpointShadowRefs(t, h)); got != row.SafetyRef {
-				t.Fatalf("refs after delete = %s", got)
-			}
+			requireRecoveryTrees(t, h, row, baseline)
 			deps := CheckpointDependencies{
 				Config:        *m.checkpoints.settings.Load(),
 				History:       m.checkpoints.history,
@@ -166,10 +164,10 @@ func TestCheckpointGC(t *testing.T) {
 			}
 			result, err := h.manager.RecoverCheckoutRewind(t.Context(), row.WorkspaceID, row.Profile, root, true)
 			if err != nil || result.AcknowledgedRecords != 1 || result.UnpinnedRefs != 1 ||
-				result.PendingCleanupRefs != 0 ||
-				checkpointShadowRefs(t, h) != "" {
+				result.PendingCleanupRefs != 0 || strings.Contains(checkpointShadowRefs(t, h), row.SafetyRef) {
 				t.Fatalf("acknowledgment = %+v, %v", result, err)
 			}
+			requireReleasedRecoveryTrees(t, h)
 			requireCheckpointFile(t, root, "tracked.txt", "before restore")
 		},
 	)
