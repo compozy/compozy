@@ -2393,23 +2393,26 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
       expect(rejectHeldPrio).not.toBeNull();
     });
     expect(screen.queryByText("Peer Work Urgent 776")).toBeNull();
-    expect(screen.getByText("Local Urgent 776")).toBeTruthy();
+    // Together waits for every online source before it orders the cards.
+    const urgent = within(screen.getByTestId("board-label-column-ll-urgent"));
+    expect(urgent.getByRole("status", { name: "Loading" })).toBeTruthy();
     expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("1");
-    expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+    expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
     expect(screen.queryByTestId("board-label-source-error")).toBeNull();
     expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
 
-    // 5. Held Priority fetch fails with transient 503: still hidden, zero Retry, no recreated denial.
+    // 5. A 503 after recovery keeps stale cards hidden and offers Retry (#2327).
     await act(async () => {
       rejectHeldPrio!(new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" }));
     });
     await waitFor(() => {
-      expect(screen.getByTestId("board-label-source-denied")).toBeTruthy();
+      expect(screen.getByTestId("board-label-source-error")).toBeTruthy();
+      expect(screen.getByText("Local Urgent 776")).toBeTruthy();
     });
     expect(screen.queryByText("Peer Work Urgent 776")).toBeNull();
     expect(screen.getByTestId("board-label-column-count-ll-urgent").textContent).toBe("1");
-    expect(screen.queryByTestId("board-label-source-error")).toBeNull();
-    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+    expect(screen.queryByTestId("board-label-source-denied")).toBeNull();
+    expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
     expect(gateStore.trackedDeniedHeadCount).toBe(0);
 
     // Public offline UI check before Priority recovers: Priority (A) stays denied with 0 work rows,
@@ -2710,8 +2713,9 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
       );
     });
     await waitFor(() => {
-      expect(within(winA()).getByTestId("board-label-source-denied")).toBeTruthy();
-      expect(within(winA()).getByText("Local Urgent 776F")).toBeTruthy();
+      expect(within(winA()).queryByTestId("board-label-source-denied")).toBeNull();
+      const urgent = within(within(winA()).getByTestId("board-label-column-ll-urgent"));
+      expect(urgent.getByRole("status", { name: "Loading" })).toBeTruthy();
     });
     const prioHeadQuery = queryClient.getQueryCache().findAll({
       predicate: q => {
@@ -2741,6 +2745,7 @@ describe("Labeled head-403 offline denial across grouping surfaces (#714, #721, 
       );
     });
     await waitFor(() => {
+      expect(within(winA()).getByText("Local Urgent 776F")).toBeTruthy();
       expect(within(winA()).getByText("Peer Work Urgent 776F")).toBeTruthy();
       expect(within(winA()).getByTestId("board-label-column-count-ll-urgent").textContent).toBe(
         "2"
