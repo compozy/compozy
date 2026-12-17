@@ -15,8 +15,9 @@ import (
 )
 
 type checkoutOwner struct {
-	info *Info
-	cwd  string
+	info      *Info
+	cwd       string
+	leaderPID int
 }
 
 // Restrict disclosure only after the daemon-wide scan has identified every conflict.
@@ -40,7 +41,7 @@ func (m *Manager) checkCheckoutIsolation(
 	if err != nil {
 		return nil, false, err
 	}
-	processes, unknown := m.checkoutProcesses(ctx, scope)
+	processes, unknown := m.checkoutProcesses(ctx, scope, target)
 	hidden = hidden || unknown || missing
 	for id, overlaps := range processes {
 		if _, known := owners[id]; overlaps && (!known || id == sid) {
@@ -57,7 +58,7 @@ func (m *Manager) checkCheckoutIsolation(
 		if !other.conflictsWith(target, scope, since, activity[id], processes) {
 			continue
 		}
-		if !other.sameScope(target) || (access.CanReadSession != nil && !access.CanReadSession(id)) {
+		if !other.visibleTo(target, access) {
 			hidden = true
 			continue
 		}
@@ -125,6 +126,11 @@ func (o checkoutOwner) sameScope(target checkoutOwner) bool {
 		normalizeCreateProfileID(o.info.ProfileID) == normalizeCreateProfileID(target.info.ProfileID)
 }
 
+func (o checkoutOwner) visibleTo(target checkoutOwner, access CheckpointAccess) bool {
+	return o.info.Type != SessionTypeTriage && o.sameScope(target) &&
+		(access.CanReadSession == nil || access.CanReadSession(o.info.ID))
+}
+
 func (o checkoutOwner) conflictsWith(
 	target checkoutOwner, scope string, since time.Time, history []store.CheckoutActivity, processes map[string]bool,
 ) bool {
@@ -159,7 +165,9 @@ func (o checkoutOwner) idle() bool {
 }
 
 // Keep owners with a live process even if its current directory is no longer the session directory.
-func (m *Manager) checkoutProcesses(ctx context.Context, scope string) (map[string]bool, bool) {
+func (m *Manager) checkoutProcesses(
+	ctx context.Context, scope string, target checkoutOwner,
+) (map[string]bool, bool) {
 	if m.checkpoints.liveProcesses == nil {
 		return nil, true
 	}
@@ -167,14 +175,22 @@ func (m *Manager) checkoutProcesses(ctx context.Context, scope string) (map[stri
 	if err != nil || !snapshot.Supported {
 		return nil, true
 	}
-	return checkoutProcessOwners(scope, snapshot.Processes), false
+	return checkoutProcessOwners(scope, target, snapshot.Processes), false
 }
 
-func checkoutProcessOwners(scope string, processes []sessionprocess.Process) map[string]bool {
+// Stop must remove the target's ACP leader and its attached tools before the final scan.
+// A retained process cannot qualify from an old snapshot after the live binding disappears.
+func (o checkoutOwner) ownsRuntimeProcess(p *sessionprocess.Process) bool {
+	return o.leaderPID > 0 && o.info.State == StateActive && p.Owner.Live &&
+		p.Owner.SessionID == o.info.ID && p.Owner.LeaderPID == o.leaderPID &&
+		(p.PID == o.leaderPID || p.Kind == "tool")
+}
+
+func checkoutProcessOwners(scope string, target checkoutOwner, processes []sessionprocess.Process) map[string]bool {
 	owners := make(map[string]bool)
 	for i := range processes {
 		process := &processes[i]
-		if process.Zombie {
+		if process.Zombie || target.ownsRuntimeProcess(process) {
 			continue
 		}
 		sid := process.Owner.SessionID
@@ -196,10 +212,13 @@ func (m *Manager) checkoutOwners(ctx context.Context) (map[string]checkoutOwner,
 	owners := make(map[string]checkoutOwner, len(rows))
 	for _, live := range m.activeSessions() {
 		live.mu.RLock()
-		info, cwd := live.infoLocked(), live.CWD
+		owner := checkoutOwner{info: live.infoLocked(), cwd: live.CWD}
+		if live.process != nil {
+			owner.leaderPID = live.process.PID
+		}
 		live.mu.RUnlock()
-		m.projectPendingSessionStart(info)
-		owners[info.ID] = checkoutOwner{info: info, cwd: cwd}
+		m.projectPendingSessionStart(owner.info)
+		owners[owner.info.ID] = owner
 	}
 	hidden := false
 	for id, row := range rows {
