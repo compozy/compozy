@@ -2926,6 +2926,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionCatalogListFacetParameters(t, baseline, current)
 		addSessionQuestionnaireFields(t, baseline, newComponents)
 		addSessionLabelFields(t, baseline, newComponents)
+		addSessionRewindFields(t, baseline)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(

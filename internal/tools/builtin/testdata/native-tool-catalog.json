@@ -3689,10 +3689,10 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "ceb454a448c1ca99930136ae6eca3cdaffd135fc01c267ab762dd8bd46fa28f9",
-    "output_schema_digest": "c7f5c0035b0795a8258b511dbb60871c134503010bebdeaa1a7184d59fc88434",
+    "output_schema_digest": "c0996b7e0b92e0a124372f2b8bf43f225dac81e74132a3fb04b3f83773f06e7d",
     "result_contract": "compact_full",
-    "compact_output_schema_digest": "c7f5c0035b0795a8258b511dbb60871c134503010bebdeaa1a7184d59fc88434",
-    "full_output_schema_digest": "c7f5c0035b0795a8258b511dbb60871c134503010bebdeaa1a7184d59fc88434"
+    "compact_output_schema_digest": "c0996b7e0b92e0a124372f2b8bf43f225dac81e74132a3fb04b3f83773f06e7d",
+    "full_output_schema_digest": "c0996b7e0b92e0a124372f2b8bf43f225dac81e74132a3fb04b3f83773f06e7d"
   },
   {
     "tool_id": "compozy__session_runtime_clear",

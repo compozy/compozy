@@ -95,6 +95,7 @@ const sessionRewindPreviewSchema = `{
 		"has_open_decision":{"type":"boolean"},"pending_inputs":{"type":"integer"},
 		"file_restore_eligible":{"type":"boolean"},"file_restore_ineligible_reason":{"type":"string"},
 		"has_hidden_conflicts":{"type":"boolean"},"conflicting_sessions":` + sessionCheckpointConflictsSchema + `,
+		"recovery_checkout_root":{"type":"string"},
 		"head_moved":{"type":"boolean"},"checkpoint_head_sha":{"type":"string"},
 		"current_head_sha":{"type":"string"},"restore_plan_digest":{"type":"string"},
 		"files_to_restore":{"type":"array","items":{
