@@ -47071,7 +47071,7 @@ export type RewindSessionConversationErrors = {
    */
   500: ErrorPayload;
   /**
-   * New-work admission is unavailable while the daemon is draining
+   * Admission unavailable or rewind outcome unknown. Retry the identical request with the same key.
    */
   503: ErrorPayload;
 };

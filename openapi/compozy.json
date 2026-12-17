@@ -118978,7 +118978,7 @@
                 }
               }
             },
-            "description": "New-work admission is unavailable while the daemon is draining"
+            "description": "Admission unavailable or rewind outcome unknown. Retry the identical request with the same key."
           }
         },
         "summary": "Rewind a conversation and optionally restore files with files:write",
