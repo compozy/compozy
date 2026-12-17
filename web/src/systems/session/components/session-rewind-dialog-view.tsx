@@ -36,6 +36,8 @@ export interface SessionRewindDialogViewProps {
   workspaceId?: string;
   /** Exact, caller-authorized recovery checkout root supplied by the daemon (`CR-006`). */
   recoveryCheckoutRoot?: string;
+  /** Deterministic digest of pending recovery records inspected for this checkout (`ARCH-2`). */
+  recoveryToken?: string;
   loading?: boolean;
   preview: SessionRewindPreview | null;
   mode: RewindMode;
@@ -133,6 +135,7 @@ function RewindDialogBodySwitch({
         onSwitchToConversationOnly={readyProps.onSwitchToConversationOnly}
         recoveringCheckout={readyProps.recoveringCheckout}
         recoveryCheckoutRoot={readyProps.recoveryCheckoutRoot}
+        recoveryToken={readyProps.recoveryToken}
         submitting={readyProps.submitting}
         workspaceId={readyProps.workspaceId}
       />
@@ -279,6 +282,7 @@ export function SessionRewindDialogView(props: SessionRewindDialogViewProps) {
               onSwitchToConversationOnly: props.onSwitchToConversationOnly,
               recoveringCheckout,
               recoveryCheckoutRoot: props.recoveryCheckoutRoot,
+              recoveryToken: props.recoveryToken,
               submitting,
               workspaceId: props.workspaceId,
             }}

@@ -2,7 +2,11 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { computerApiPath, daemonFetch } from "@/lib/api-client";
 
 import type { SessionPayload } from "../types";
-import { SessionApiError, throwSessionRequestError } from "./session-api-errors";
+import {
+  SessionApiError,
+  SessionNotFoundError,
+  throwSessionRequestError,
+} from "./session-api-errors";
 import {
   isRecoverResponse,
   isSessionRewindResult,
@@ -103,6 +107,8 @@ export interface SessionRewindPreviewResponse {
   checkout_root?: string;
   /** Exact, caller-authorized recovery target exposed by the daemon only for inspectable blocks (`CR-006`). */
   recovery_checkout_root?: string;
+  /** Deterministic digest of the pending `recovery_incomplete` records inspected for this checkout (`ARCH-2`). */
+  recovery_token?: string;
 }
 
 export interface SessionRewindRequest {
@@ -141,6 +147,7 @@ export interface SessionRewindResult {
 export interface RecoverCheckoutRewindRequest {
   checkout_root: string;
   acknowledge: true;
+  recovery_token: string;
 }
 
 export interface RecoverCheckoutRewindResponse {
@@ -148,6 +155,7 @@ export interface RecoverCheckoutRewindResponse {
   checkout_root: string;
   unpinned_refs: number;
   acknowledged_records?: number;
+  acknowledged_recovery_ids?: string[];
   pending_cleanup_refs?: number;
 }
 
@@ -171,6 +179,7 @@ export const AUTHORITATIVE_REWIND_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "rewind_plan_changed",
   "rewind_skipped_path_conflict",
   "rewind_recovery_incomplete",
+  "rewind_recovery_changed",
   "rewind_shared_workspace",
   "rewind_files_unavailable",
   "rewind_checkout_mismatch",
@@ -180,23 +189,41 @@ export const AUTHORITATIVE_REWIND_REFUSAL_CODES: ReadonlySet<string> = new Set([
 
 const AUTHORITATIVE_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 403, 404, 409, 422]);
 
+export function isSessionNotFoundRewindError(error: unknown): boolean {
+  if (error instanceof SessionNotFoundError) return true;
+  return (
+    error instanceof SessionApiError &&
+    error.status === 404 &&
+    (error.code === null || error.code === "session_not_found")
+  );
+}
+
 /**
  * True only when the daemon authoritatively proved nothing committed:
  * - `rewind_file_restore_failed` with `details.rolled_back === "true"`, or
- * - `rewind_recovery_incomplete` strictly with HTTP 409 (preflight block), or
+ * - `rewind_recovery_incomplete` / `rewind_recovery_changed` strictly with HTTP 409, or
+ * - `404 session_not_found` (`SessionNotFoundError`) ONLY on a fresh submit (`!hasLockedAttempt`);
+ *   when retrying an already-locked ambiguous attempt, 404 alone does not prove the earlier
+ *   request never committed so the locked state is preserved conservatively, or
  * - another explicit refusal code paired with a client-refusal HTTP status (400/403/404/409/422).
  *
  * Ambiguous failures (408, 429, network disconnect, or ANY 5xx carrying a normally allowlisted
  * code without confirmed rollback) return false so the caller preserves the immutable attempt
  * and `idempotency_key` (`_uiux.md` S2, CR-003, CR-005).
  */
-export function isAuthoritativeRewindRefusal(error: unknown): boolean {
+export function isAuthoritativeRewindRefusal(
+  error: unknown,
+  options: { hasLockedAttempt?: boolean } = {}
+): boolean {
+  if (isSessionNotFoundRewindError(error)) {
+    return options.hasLockedAttempt !== true;
+  }
   if (!(error instanceof SessionApiError)) return false;
   if (error.status === 408 || error.status === 429) return false;
   if (error.code === "rewind_file_restore_failed") {
     return error.details?.rolled_back === "true";
   }
-  if (error.code === "rewind_recovery_incomplete") {
+  if (error.code === "rewind_recovery_incomplete" || error.code === "rewind_recovery_changed") {
     return error.status === 409;
   }
   if (!AUTHORITATIVE_REFUSAL_STATUSES.has(error.status)) return false;
@@ -274,7 +301,9 @@ export async function previewSessionRewind(
     const error: unknown = await response.json().catch(() => null);
     throwSessionRequestError(response, error, "Couldn't preview rewind for this session", id);
   }
-  const payload = parsePreviewResponse(await response.json());
+  const payload = parsePreviewResponse(await response.json(), {
+    paged: Boolean(params.files_cursor?.trim()),
+  });
   if (!payload) {
     throw new SessionApiError(
       `Failed to preview rewind for session "${id}": invalid response payload`,

@@ -18,6 +18,7 @@ import { notifySessionRewindCommitted } from "./session-rewind-committed";
 import { mapRewindErrorToState } from "./session-rewind-copy";
 import {
   buildLockedRequest,
+  canRestoreFilesForPreview,
   defaultModeForPreview,
   previewVersionKey,
   showRewindReceiptToast,
@@ -81,6 +82,7 @@ export interface DerivedDialogSnapshot {
   viewPreview: SessionRewindPreview | null;
   activeError: SessionRewindErrorState | null;
   recoveryCheckoutRoot: string;
+  recoveryToken: string;
 }
 
 interface RewindSubmitInput {
@@ -105,7 +107,10 @@ export interface RewindDialogActionDeps {
     lockedRequest: SessionRewindRequest;
   }) => Promise<SessionRewindResult>;
   recoverPending: boolean;
-  recoverCheckout: (vars: { checkoutRoot: string }) => Promise<RecoverCheckoutRewindResponse>;
+  recoverCheckout: (vars: {
+    checkoutRoot: string;
+    recoveryToken: string;
+  }) => Promise<RecoverCheckoutRewindResponse>;
   unresolved: UnresolvedController;
   errorState: OwnedErrorController;
   previewPending: boolean;
@@ -160,10 +165,12 @@ export function resolveDialogSnapshot({
       (!rawPreview.files_truncated ||
         (matchingPagination?.allFilesLoaded === true &&
           combinedFileCount >= rawPreview.total_files_to_restore)));
-  const effectiveMode: RewindMode =
-    activeUnresolved?.mode ??
-    selectedMode ??
-    (rawPreview ? defaultModeForPreview(rawPreview) : "conversation");
+  const filesEligibleForCurrentPreview = rawPreview ? canRestoreFilesForPreview(rawPreview) : false;
+  const resolvedFreshMode: RewindMode =
+    selectedMode === "files" && rawPreview !== null && !filesEligibleForCurrentPreview
+      ? "conversation"
+      : (selectedMode ?? (rawPreview ? defaultModeForPreview(rawPreview) : "conversation"));
+  const effectiveMode: RewindMode = activeUnresolved?.mode ?? resolvedFreshMode;
   const viewPreview = rawPreview
     ? toViewPreview(rawPreview, effectiveTarget, effectiveExtraFiles)
     : null;
@@ -173,10 +180,15 @@ export function resolveDialogSnapshot({
     (previewIsError
       ? mapRewindErrorToState(previewError, { attemptLocked: false, mode: effectiveMode })
       : null);
-  // Only use the daemon's explicit, caller-authorized recovery target — never guess or trim a path (`CR-006`).
-  const recoveryCheckoutRoot =
-    nonBlankString(activeError?.recoveryCheckoutRoot) ||
-    nonBlankString(rawPreview?.recovery_checkout_root);
+  // Only use the daemon's explicit, caller-authorized recovery target & token — never guess or
+  // trim paths, and never mix an error's recovery details with a stale preview's token (`CR-006`, `ARCH-2`).
+  const useErrorRecovery = activeError?.canRecoverCheckout === true && !activeError.attemptLocked;
+  const recoveryCheckoutRoot = useErrorRecovery
+    ? nonBlankString(activeError.recoveryCheckoutRoot)
+    : nonBlankString(rawPreview?.recovery_checkout_root);
+  const recoveryToken = useErrorRecovery
+    ? nonBlankString(activeError.recoveryToken)
+    : nonBlankString(rawPreview?.recovery_token);
 
   return {
     rawPreview,
@@ -189,6 +201,7 @@ export function resolveDialogSnapshot({
     viewPreview,
     activeError,
     recoveryCheckoutRoot,
+    recoveryToken,
   };
 }
 
@@ -324,6 +337,7 @@ async function runRewindSubmit(
   deps: RewindDialogActionDeps,
   attempt: RewindSubmitInput
 ): Promise<void> {
+  const hadLockedAttempt = deps.unresolved.active !== null;
   const opOwner = deps.errorState.claimOwner();
   deps.errorState.clearOwnedError(opOwner);
   const controller = new AbortController();
@@ -342,7 +356,9 @@ async function runRewindSubmit(
     showRewindReceiptToast(result, attempt.preview);
     deps.params.onRewound?.(result);
   } catch (error) {
-    const authoritative = isAuthoritativeRewindRefusal(error);
+    const authoritative = isAuthoritativeRewindRefusal(error, {
+      hasLockedAttempt: hadLockedAttempt,
+    });
     const mapped = mapRewindErrorToState(error, {
       attemptLocked: !authoritative,
       mode: attempt.mode,
@@ -362,12 +378,19 @@ async function runRewindSubmit(
 
 async function runCheckoutRecovery(deps: RewindDialogActionDeps): Promise<void> {
   const root = deps.snap.recoveryCheckoutRoot;
-  if (!root || deps.unresolved.active !== null || deps.recoverPending || deps.rewindPending) {
+  const token = deps.snap.recoveryToken;
+  if (
+    !root ||
+    !token ||
+    deps.unresolved.active !== null ||
+    deps.recoverPending ||
+    deps.rewindPending
+  ) {
     return;
   }
   const opOwner = deps.errorState.claimOwner();
   try {
-    const result = await deps.recoverCheckout({ checkoutRoot: root });
+    const result = await deps.recoverCheckout({ checkoutRoot: root, recoveryToken: token });
     showRecoveryAcknowledgedToast(result);
     deps.errorState.clearOwnedError(opOwner);
     deps.setPagination(null);
@@ -377,6 +400,12 @@ async function runCheckoutRecovery(deps: RewindDialogActionDeps): Promise<void> 
       opOwner,
       mapRewindErrorToState(error, { attemptLocked: false, mode: deps.snap.effectiveMode })
     );
+    if (
+      error instanceof SessionApiError &&
+      (error.code === "rewind_plan_changed" || error.code === "rewind_recovery_changed")
+    ) {
+      void deps.refetchPreview();
+    }
   }
 }
 
@@ -397,11 +426,15 @@ export function buildRewindDialogViewProps(
       void runRewindSubmit(deps, unresolved.active);
       return;
     }
-    if (snap.effectiveMode === "files" && !snap.effectiveAllFilesLoaded) return;
+    const modeToSubmit: RewindMode =
+      snap.effectiveMode === "files" && !canRestoreFilesForPreview(snap.rawPreview)
+        ? "conversation"
+        : snap.effectiveMode;
+    if (modeToSubmit === "files" && !snap.effectiveAllFilesLoaded) return;
     void runRewindSubmit(deps, {
       target: snap.effectiveTarget,
-      request: buildLockedRequest(snap.rawPreview, snap.effectiveMode),
-      mode: snap.effectiveMode,
+      request: buildLockedRequest(snap.rawPreview, modeToSubmit),
+      mode: modeToSubmit,
       preview: snap.rawPreview,
       extraFiles: snap.effectiveExtraFiles,
     });
@@ -429,7 +462,7 @@ export function buildRewindDialogViewProps(
     onModeChange: handleModeChange,
     onOpenChange: params.onOpenChange,
     onRecoverCheckout:
-      snap.recoveryCheckoutRoot && unresolved.active === null
+      snap.recoveryCheckoutRoot && snap.recoveryToken && unresolved.active === null
         ? () => void runCheckoutRecovery(deps)
         : undefined,
     onRefreshPreview: handleRefreshPreview,
@@ -444,6 +477,7 @@ export function buildRewindDialogViewProps(
     preview: snap.viewPreview,
     recoveringCheckout: deps.recoverPending,
     recoveryCheckoutRoot: snap.recoveryCheckoutRoot || undefined,
+    recoveryToken: snap.recoveryToken || undefined,
     submitting: deps.rewindPending,
     targetAttachmentCount:
       snap.rawPreview?.target_attachment_count ?? snap.effectiveTarget.attachmentCount,

@@ -9,8 +9,10 @@ export interface SessionCheckpointPickerDialogProps {
   workspaceId: string;
   sessionId: string;
   profileName?: string;
-  /** Optional initial search query supplied from `/rewind <query>`. */
+  /** Optional initial search query supplied from `/rewind <query>` or preserved across Back. */
   initialQuery?: string;
+  /** Optional listener invoked whenever the operator edits the search query. */
+  onQueryChange?: (query: string) => void;
   onSelect: (target: SessionRewindTarget) => void;
 }
 
@@ -37,6 +39,7 @@ export function SessionCheckpointPickerDialog({
   sessionId,
   profileName,
   initialQuery = "",
+  onQueryChange,
   onSelect,
 }: SessionCheckpointPickerDialogProps) {
   const picker = useCheckpointPickerController({
@@ -45,6 +48,7 @@ export function SessionCheckpointPickerDialog({
     sessionId,
     profileName,
     initialQuery,
+    onQueryChange,
   });
 
   return (

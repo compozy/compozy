@@ -168,11 +168,12 @@ export function useSessionWindowRewind({
     <>
       {picker.open ? (
         <SessionCheckpointPickerDialog
-          initialQuery={picker.initialQuery}
+          initialQuery={picker.query}
           key={picker.nonce}
           onOpenChange={open => {
             if (!open) store.trigger.pickerClosed();
           }}
+          onQueryChange={query => store.trigger.pickerQueryChanged({ query })}
           onSelect={target => openForMessage(target, true)}
           open={picker.open}
           profileName={session.profile_name}

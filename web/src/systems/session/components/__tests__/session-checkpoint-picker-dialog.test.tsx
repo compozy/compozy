@@ -296,6 +296,10 @@ describe("SessionCheckpointPickerDialog [UT-027]", () => {
     const holdSearch = new Promise<void>(resolve => {
       releaseSearch = resolve;
     });
+    let markSearchStarted!: () => void;
+    const searchStarted = new Promise<void>(resolve => {
+      markSearchStarted = resolve;
+    });
 
     vi.stubGlobal(
       "fetch",
@@ -305,6 +309,7 @@ describe("SessionCheckpointPickerDialog [UT-027]", () => {
           "http://localhost"
         );
         if (url.searchParams.get("q") === "migration") {
+          markSearchStarted();
           await holdSearch;
           return jsonResponse(
             checkpointsEnvelope({
@@ -349,7 +354,14 @@ describe("SessionCheckpointPickerDialog [UT-027]", () => {
     const search = screen.getByTestId("checkpoint-picker-search");
     fireEvent.change(search, { target: { value: "migration" } });
 
-    // Stale rows are hidden and Enter immediately after typing does not select checkpoint #4.
+    // Stale rows are hidden and Enter immediately after typing (during debounce) does not select #4.
+    expect(screen.getByTestId("checkpoint-picker-searching")).toBeInTheDocument();
+    expect(screen.queryByTestId("checkpoint-picker-row-4")).not.toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Once the debounce finishes and the search request is actively in flight, Enter stays blocked.
+    await searchStarted;
     expect(screen.getByTestId("checkpoint-picker-searching")).toBeInTheDocument();
     expect(screen.queryByTestId("checkpoint-picker-row-4")).not.toBeInTheDocument();
     fireEvent.keyDown(search, { key: "Enter", code: "Enter" });

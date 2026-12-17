@@ -19,7 +19,7 @@ import {
   ToggleGroupItem,
 } from "@compozy/ui";
 
-import { ineligibleRewindMessage, shortCommitSha } from "../lib/session-rewind-copy";
+import { ineligibleRewindMessage, shortCommitSha } from "../lib/session-rewind-view-copy";
 import type {
   RewindMode,
   SessionRewindErrorState,
@@ -74,7 +74,7 @@ function RewindScopeToggle({
       <Eyebrow className="text-subtle">What to rewind</Eyebrow>
       <ToggleGroup
         aria-label="Rewind scope"
-        className="grid w-full grid-cols-2 rounded-lg bg-sunken p-1"
+        className="grid w-full grid-cols-1 rounded-lg bg-sunken p-1 sm:grid-cols-2"
         data-testid="rewind-mode-toggle"
         onValueChange={next => {
           if (controlsDisabled) return;
@@ -87,21 +87,21 @@ function RewindScopeToggle({
         value={[mode]}
       >
         <ToggleGroupItem
-          className="h-9 w-full justify-center gap-2 rounded-md border border-transparent text-small-body aria-pressed:border-line aria-pressed:bg-surface-2 aria-pressed:text-fg"
+          className="h-auto min-h-9 w-full justify-center gap-2 rounded-md border border-transparent py-1.5 text-center text-small-body whitespace-normal aria-pressed:border-line aria-pressed:bg-surface-2 aria-pressed:text-fg"
           data-testid="rewind-mode-files"
           disabled={!filesEligible || controlsDisabled}
           value="files"
         >
-          <FilesIcon aria-hidden="true" className="size-3.5" />
+          <FilesIcon aria-hidden="true" className="size-3.5 shrink-0" />
           Conversation and files
         </ToggleGroupItem>
         <ToggleGroupItem
-          className="h-9 w-full justify-center gap-2 rounded-md border border-transparent text-small-body aria-pressed:border-line aria-pressed:bg-surface-2 aria-pressed:text-fg"
+          className="h-auto min-h-9 w-full justify-center gap-2 rounded-md border border-transparent py-1.5 text-center text-small-body whitespace-normal aria-pressed:border-line aria-pressed:bg-surface-2 aria-pressed:text-fg"
           data-testid="rewind-mode-conversation"
           disabled={controlsDisabled}
           value="conversation"
         >
-          <MessageSquare aria-hidden="true" className="size-3.5" />
+          <MessageSquare aria-hidden="true" className="size-3.5 shrink-0" />
           Conversation only
         </ToggleGroupItem>
       </ToggleGroup>
@@ -141,6 +141,7 @@ function RewindFileEligibilityNotice({
   mode,
   workspaceId,
   resolvedRecoveryRoot,
+  resolvedRecoveryToken,
   showPreviewRecoveryPanel,
   recoveryDisabled,
   recoveringCheckout,
@@ -150,6 +151,7 @@ function RewindFileEligibilityNotice({
   mode: RewindMode;
   workspaceId?: string;
   resolvedRecoveryRoot?: string;
+  resolvedRecoveryToken?: string;
   showPreviewRecoveryPanel: boolean;
   recoveryDisabled: boolean;
   recoveringCheckout: boolean;
@@ -168,6 +170,7 @@ function RewindFileEligibilityNotice({
             onRecoverCheckout={onRecoverCheckout}
             recoveringCheckout={recoveringCheckout}
             recoveryCheckoutRoot={resolvedRecoveryRoot}
+            recoveryToken={resolvedRecoveryToken}
             workspaceId={workspaceId}
           />
         ) : null}
@@ -189,6 +192,7 @@ export interface RewindReadyBodyProps {
   preview: SessionRewindPreview;
   workspaceId?: string;
   recoveryCheckoutRoot?: string;
+  recoveryToken?: string;
   attemptLocked: boolean;
   mode: RewindMode;
   onModeChange: (mode: RewindMode) => void;
@@ -212,6 +216,7 @@ function deriveReadyBodyState(props: RewindReadyBodyProps) {
     turnLabel: preview.discardedTurns === 1 ? "turn" : "turns",
     messageLabel: preview.discardedMessages === 1 ? "message" : "messages",
     resolvedRecoveryRoot: preview.recoveryCheckoutRoot ?? props.recoveryCheckoutRoot,
+    resolvedRecoveryToken: preview.recoveryToken ?? props.recoveryToken,
     controlsDisabled:
       preview.pendingInputs > 0 || submitting || recoveringCheckout || props.modeSwitchDisabled,
     showPreviewRecoveryPanel:
@@ -245,7 +250,8 @@ export function RewindReadyBody(props: RewindReadyBodyProps) {
           onRetryAttempt={props.onRetryAttempt}
           onSwitchToConversationOnly={props.onSwitchToConversationOnly}
           recoveringCheckout={recoveringCheckout}
-          recoveryCheckoutRoot={state.resolvedRecoveryRoot}
+          recoveryCheckoutRoot={props.recoveryCheckoutRoot}
+          recoveryToken={props.recoveryToken}
           submitting={submitting}
           workspaceId={props.workspaceId}
         />
@@ -265,6 +271,7 @@ export function RewindReadyBody(props: RewindReadyBodyProps) {
         recoveringCheckout={recoveringCheckout}
         recoveryDisabled={submitting || attemptLocked}
         resolvedRecoveryRoot={state.resolvedRecoveryRoot}
+        resolvedRecoveryToken={state.resolvedRecoveryToken}
         showPreviewRecoveryPanel={state.showPreviewRecoveryPanel}
         workspaceId={props.workspaceId}
       />

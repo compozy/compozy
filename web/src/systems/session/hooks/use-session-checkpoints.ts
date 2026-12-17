@@ -67,20 +67,24 @@ export function useRecoverCheckoutRewind(workspaceId: string, sessionId: string,
   const keys = sessionKeys.forComputer(computerId);
   const queryClient = useQueryClient();
 
-  return useMutation<RecoverCheckoutRewindResponse, Error, { checkoutRoot: string }>({
-    mutationFn: ({ checkoutRoot }) => {
+  return useMutation<
+    RecoverCheckoutRewindResponse,
+    Error,
+    { checkoutRoot: string; recoveryToken: string }
+  >({
+    mutationFn: ({ checkoutRoot, recoveryToken }) => {
       const controller = new AbortController();
       return isRemoteComputerId(computerId)
         ? recoverCheckoutRewind(
             workspaceId,
-            { checkout_root: checkoutRoot, acknowledge: true },
+            { checkout_root: checkoutRoot, acknowledge: true, recovery_token: recoveryToken },
             controller.signal,
             computerId,
             profile
           )
         : recoverCheckoutRewind(
             workspaceId,
-            { checkout_root: checkoutRoot, acknowledge: true },
+            { checkout_root: checkoutRoot, acknowledge: true, recovery_token: recoveryToken },
             controller.signal,
             undefined,
             profile

@@ -48,21 +48,27 @@ function parseConflictingSessions(value: unknown): SessionRewindConflictingSessi
   return rows;
 }
 
-function parseFileChanges(value: unknown): SessionRewindRestoredFile[] {
-  if (!Array.isArray(value)) return [];
+function parseFileChanges(value: unknown): SessionRewindRestoredFile[] | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return null;
   const rows: SessionRewindRestoredFile[] = [];
   for (const item of value) {
-    if (!isRecord(item) || typeof item.path !== "string") continue;
-    const rawAction = asString(item.action);
-    const action: SessionRewindFileAction = VALID_FILE_ACTIONS.has(rawAction)
-      ? (rawAction as SessionRewindFileAction)
-      : "modified";
+    if (!isRecord(item) || typeof item.path !== "string" || item.path.trim() === "") {
+      return null;
+    }
+    if (typeof item.action !== "string" || !VALID_FILE_ACTIONS.has(item.action)) {
+      return null;
+    }
     rows.push({
       path: item.path,
-      action,
+      action: item.action as SessionRewindFileAction,
       ...(typeof item.mode === "string" ? { mode: item.mode } : {}),
-      ...(typeof item.insertions === "number" ? { insertions: item.insertions } : {}),
-      ...(typeof item.deletions === "number" ? { deletions: item.deletions } : {}),
+      ...(typeof item.insertions === "number" && Number.isFinite(item.insertions)
+        ? { insertions: item.insertions }
+        : {}),
+      ...(typeof item.deletions === "number" && Number.isFinite(item.deletions)
+        ? { deletions: item.deletions }
+        : {}),
     });
   }
   return rows;
@@ -122,8 +128,23 @@ export function parseCheckpointsResponse(value: unknown): SessionCheckpointsResp
   };
 }
 
-export function parsePreviewResponse(value: unknown): SessionRewindPreviewResponse | null {
+export function parsePreviewResponse(
+  value: unknown,
+  options: { paged?: boolean } = {}
+): SessionRewindPreviewResponse | null {
   if (!isRecord(value) || typeof value.target_message_id !== "string") {
+    return null;
+  }
+  const filesToRestore = parseFileChanges(value.files_to_restore);
+  if (filesToRestore === null) {
+    return null;
+  }
+  const filesTruncated = asBoolean(value.files_truncated);
+  const totalFilesToRestore = asNumber(value.total_files_to_restore);
+  if (totalFilesToRestore < 0 || filesToRestore.length > totalFilesToRestore) {
+    return null;
+  }
+  if (!options.paged && !filesTruncated && filesToRestore.length !== totalFilesToRestore) {
     return null;
   }
   const skippedPaths = Array.isArray(value.skipped_paths)
@@ -156,15 +177,18 @@ export function parsePreviewResponse(value: unknown): SessionRewindPreviewRespon
     ...(typeof value.restore_plan_digest === "string"
       ? { restore_plan_digest: value.restore_plan_digest }
       : {}),
-    files_to_restore: parseFileChanges(value.files_to_restore),
+    files_to_restore: filesToRestore,
     files_next_cursor: asString(value.files_next_cursor),
-    files_truncated: asBoolean(value.files_truncated),
-    total_files_to_restore: asNumber(value.total_files_to_restore),
+    files_truncated: filesTruncated,
+    total_files_to_restore: totalFilesToRestore,
     ...(skippedPaths ? { skipped_paths: skippedPaths } : {}),
     ...(typeof value.checkout_root === "string" ? { checkout_root: value.checkout_root } : {}),
     ...(typeof value.recovery_checkout_root === "string" &&
     value.recovery_checkout_root.trim() !== ""
       ? { recovery_checkout_root: value.recovery_checkout_root }
+      : {}),
+    ...(typeof value.recovery_token === "string" && value.recovery_token.trim() !== ""
+      ? { recovery_token: value.recovery_token }
       : {}),
   };
 }
@@ -188,6 +212,13 @@ export function isRecoverResponse(value: unknown): value is RecoverCheckoutRewin
   if (
     value.acknowledged_records !== undefined &&
     (typeof value.acknowledged_records !== "number" || !Number.isFinite(value.acknowledged_records))
+  ) {
+    return false;
+  }
+  if (
+    value.acknowledged_recovery_ids !== undefined &&
+    (!Array.isArray(value.acknowledged_recovery_ids) ||
+      !value.acknowledged_recovery_ids.every(item => typeof item === "string"))
   ) {
     return false;
   }

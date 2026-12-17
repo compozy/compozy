@@ -121,12 +121,14 @@ export function useCheckpointPickerController({
   sessionId,
   profileName,
   initialQuery = "",
+  onQueryChange,
 }: {
   open: boolean;
   workspaceId: string;
   sessionId: string;
   profileName?: string;
   initialQuery?: string;
+  onQueryChange?: (query: string) => void;
 }) {
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
@@ -185,7 +187,10 @@ export function useCheckpointPickerController({
   return {
     checkpoints,
     query,
-    setQuery: (nextQuery: string) => store.trigger.queryChanged({ query: nextQuery }),
+    setQuery: (nextQuery: string) => {
+      store.trigger.queryChanged({ query: nextQuery });
+      onQueryChange?.(nextQuery);
+    },
     searchPending,
     loading: checkpointsQuery.isPending && checkpoints.length === 0,
     loadingMore: checkpointsQuery.isFetchingNextPage,

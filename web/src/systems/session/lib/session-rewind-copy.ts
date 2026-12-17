@@ -2,15 +2,16 @@
  * Plain-language operator copy, eligibility, and error mapping helpers for
  * session checkpoint rewind (`COPY.md`, `_dx.md`, `_uiux.md`).
  */
-import { SessionApiError, SessionNotFoundError } from "../adapters/session-api-errors";
-import { isAuthoritativeRewindRefusal } from "../adapters/session-rewind-api";
+import { SessionApiError } from "../adapters/session-api-errors";
+import {
+  isAuthoritativeRewindRefusal,
+  isSessionNotFoundRewindError,
+} from "../adapters/session-rewind-api";
 import type { SessionPayload } from "../types";
 import { sessionMoveIsSealed } from "./session-move-state";
-import type {
-  RewindFileIneligibleReason,
-  SessionRewindErrorState,
-  SessionRewindPreview,
-} from "./session-rewind-types";
+import type { SessionRewindErrorState } from "./session-rewind-types";
+
+export { ineligibleRewindMessage, shortCommitSha } from "./session-rewind-view-copy";
 
 /**
  * Client-side mirror of daemon rewind eligibility (`_spec.md` Business Rule 2).
@@ -66,59 +67,6 @@ export function formatCheckpointRelativeTime(isoTimestamp: string, nowMs = Date.
   return `${days}d ago`;
 }
 
-export function shortCommitSha(sha: string | undefined): string | undefined {
-  if (!sha) return undefined;
-  const trimmed = sha.trim();
-  if (!trimmed) return undefined;
-  return trimmed.length > 7 ? trimmed.slice(0, 7) : trimmed;
-}
-
-export function ineligibleRewindMessage(preview: SessionRewindPreview): string {
-  const reason: RewindFileIneligibleReason = preview.fileRestoreIneligibleReason;
-  if (reason === "shared_workspace") {
-    if (preview.conflictingSessions.length > 0) {
-      const names = preview.conflictingSessions.map(item => item.title).join(", ");
-      return `File restore isn't available here. Another session (${names}) shares this checkout. You can still rewind the conversation.`;
-    }
-    return "File restore isn't available here. Another session shares this checkout. You can still rewind the conversation.";
-  }
-  switch (reason) {
-    case "not_git_repo":
-      return "File restore isn't available in non-Git folders. You can still rewind the conversation.";
-    case "broad_directory":
-      return "File restore isn't available in this directory. You can still rewind the conversation.";
-    case "capture_failed":
-    case "snapshot_failed":
-    case "capture_timeout":
-      return "No file snapshot was saved before this turn. You can still rewind the conversation.";
-    case "pruned":
-      return "The file snapshot for this older checkpoint was pruned. You can still rewind the conversation.";
-    case "checkout_mismatch":
-      return "This session moved to a different worktree after that checkpoint. Rewind the conversation only or switch back first.";
-    case "checkout_unavailable":
-      return "The session checkout directory is no longer available on disk. You can still rewind the conversation.";
-    case "mid_turn_boundary":
-      return "File snapshots are captured at the start of each turn. You can still rewind the conversation to this message.";
-    case "files_read_scope_required":
-      return "File preview requires file access on this device. You can still rewind the conversation.";
-    case "disabled":
-    case "checkpoints_disabled":
-      return "File checkpoints are turned off in settings. You can still rewind the conversation.";
-    case "user_scope":
-      return "File restore requires a workspace checkout. You can still rewind the conversation.";
-    case "managed_session":
-      return "File restore isn't available in managed sessions. You can still rewind the conversation.";
-    case "skipped_path_conflict":
-      return "An excluded or oversized file conflicts with file restoration. You can still rewind the conversation.";
-    case "files_unavailable":
-      return "No file snapshot is available for this checkpoint. You can still rewind the conversation.";
-    case "recovery_incomplete":
-      return "A previous file restore did not finish recovering. Inspect the checkout on disk and acknowledge recovery before restoring files again, or rewind the conversation only.";
-    default:
-      return "File restore isn't available for this checkpoint. You can still rewind the conversation.";
-  }
-}
-
 const FILE_ONLY_FALLBACK_CODES: ReadonlySet<string> = new Set([
   "rewind_plan_changed",
   "rewind_shared_workspace",
@@ -127,28 +75,29 @@ const FILE_ONLY_FALLBACK_CODES: ReadonlySet<string> = new Set([
   "rewind_checkout_unavailable",
   "rewind_skipped_path_conflict",
   "rewind_recovery_incomplete",
+  "rewind_recovery_changed",
   "remote_scope_required",
 ]);
+
+function nonBlankDetail(
+  details: Readonly<Record<string, string>> | null,
+  key: string
+): string | undefined {
+  const raw = details?.[key];
+  return typeof raw === "string" && raw.trim().length > 0 ? raw : undefined;
+}
 
 /** Maps a preview or commit failure into a structured dialog alert state. */
 export function mapRewindErrorToState(
   error: unknown,
   options: { attemptLocked: boolean; mode: "files" | "conversation" }
 ): SessionRewindErrorState {
-  if (error instanceof SessionNotFoundError) {
-    return {
-      code: "session_not_found",
-      title: "Session not found",
-      description: "This session is no longer available.",
-      canSwitchToConversationOnly: false,
-      attemptLocked: false,
-      blocksConfirm: true,
-    };
-  }
-
   if (error instanceof SessionApiError) {
-    const code = error.code ?? "unknown";
-    const authoritative = isAuthoritativeRewindRefusal(error);
+    const isNotFound = isSessionNotFoundRewindError(error);
+    const code = isNotFound ? "session_not_found" : (error.code ?? "unknown");
+    const authoritative = isAuthoritativeRewindRefusal(error, {
+      hasLockedAttempt: options.attemptLocked,
+    });
     const attemptLocked = options.attemptLocked && !authoritative;
     if (attemptLocked) {
       return {
@@ -187,17 +136,28 @@ export function mapRewindErrorToState(
           attemptLocked: false,
           blocksConfirm: true,
         };
-      case "rewind_plan_changed":
+      case "rewind_plan_changed": {
+        const recoveryCheckoutRoot = nonBlankDetail(error.details, "recovery_checkout_root");
+        const recoveryToken = nonBlankDetail(error.details, "recovery_token");
+        const isRecoveryDrift = Boolean(recoveryToken);
         return {
           code,
-          title: "Workspace files changed since the preview",
+          title: isRecoveryDrift
+            ? "Checkout recovery state changed"
+            : "Workspace files changed since the preview",
           description:
             error.message ||
-            "Workspace files changed since the preview. Refresh the preview and confirm again.",
+            (isRecoveryDrift
+              ? "Interrupted file recovery records changed for this checkout. Re-inspect the checkout and acknowledge again."
+              : "Workspace files changed since the preview. Refresh the preview and confirm again."),
           canSwitchToConversationOnly: options.mode === "files",
           attemptLocked: false,
+          ...(isRecoveryDrift ? { canRecoverCheckout: true } : {}),
+          ...(recoveryCheckoutRoot ? { recoveryCheckoutRoot } : {}),
+          ...(recoveryToken ? { recoveryToken } : {}),
           blocksConfirm: true,
         };
+      }
       case "rewind_fence_conflict":
         return {
           code,
@@ -219,11 +179,8 @@ export function mapRewindErrorToState(
           blocksConfirm: true,
         };
       case "rewind_recovery_incomplete": {
-        const rawRecoveryRoot = error.details?.recovery_checkout_root;
-        const recoveryCheckoutRoot =
-          typeof rawRecoveryRoot === "string" && rawRecoveryRoot.trim().length > 0
-            ? rawRecoveryRoot
-            : undefined;
+        const recoveryCheckoutRoot = nonBlankDetail(error.details, "recovery_checkout_root");
+        const recoveryToken = nonBlankDetail(error.details, "recovery_token");
         return {
           code,
           title: "Previous file restore needs recovery",
@@ -234,6 +191,24 @@ export function mapRewindErrorToState(
           attemptLocked: false,
           canRecoverCheckout: true,
           ...(recoveryCheckoutRoot ? { recoveryCheckoutRoot } : {}),
+          ...(recoveryToken ? { recoveryToken } : {}),
+          blocksConfirm: true,
+        };
+      }
+      case "rewind_recovery_changed": {
+        const recoveryCheckoutRoot = nonBlankDetail(error.details, "recovery_checkout_root");
+        const recoveryToken = nonBlankDetail(error.details, "recovery_token");
+        return {
+          code,
+          title: "Checkout recovery state changed",
+          description:
+            error.message ||
+            "Interrupted file recovery records changed for this checkout. Re-inspect the checkout and acknowledge again.",
+          canSwitchToConversationOnly: options.mode === "files",
+          attemptLocked: false,
+          canRecoverCheckout: true,
+          ...(recoveryCheckoutRoot ? { recoveryCheckoutRoot } : {}),
+          ...(recoveryToken ? { recoveryToken } : {}),
           blocksConfirm: true,
         };
       }

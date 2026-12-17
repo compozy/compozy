@@ -83,6 +83,8 @@ export interface SessionRewindPreview {
   totalFilesToRestore: number;
   /** Authorized exact recovery checkout root supplied by the daemon (`CR-006`). Never guessed. */
   recoveryCheckoutRoot?: string;
+  /** Deterministic digest of pending recovery records inspected for this checkout (`ARCH-2`). */
+  recoveryToken?: string;
 }
 
 export interface SessionRewindErrorState {
@@ -97,6 +99,8 @@ export interface SessionRewindErrorState {
   canRecoverCheckout?: boolean;
   /** Authorized exact recovery checkout root from 409 error details (`CR-006`). Never guessed. */
   recoveryCheckoutRoot?: string;
+  /** Deterministic recovery token from 409 error details (`ARCH-2`). */
+  recoveryToken?: string;
   /** True when the error blocks confirming even in conversation-only mode until refreshed. */
   blocksConfirm?: boolean;
 }

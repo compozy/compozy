@@ -7,7 +7,7 @@ import type {
   SessionCheckpointItem,
   SessionRewindErrorState,
   SessionRewindPreview,
-} from "./rewind-types";
+} from "@/systems/session/lib/session-rewind-types";
 
 export const DISCARDED_PROMPT_TEXT =
   "Add the dark-mode token overrides and rewrite the auth middleware.";

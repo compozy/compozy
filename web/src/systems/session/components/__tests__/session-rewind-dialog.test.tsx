@@ -231,7 +231,9 @@ describe("SessionRewindDialog [UT-026]", () => {
 
   it("blocks file restore while files_truncated is true, pages remaining files, and resets pages on 409 rewind_plan_changed", async () => {
     const queryClient = createQueryClient();
-    let previewCalls = 0;
+    let planChanged = false;
+    let freshPage1Fetched = false;
+    const requestedCursors: Array<string | undefined> = [];
 
     vi.stubGlobal(
       "fetch",
@@ -239,20 +241,32 @@ describe("SessionRewindDialog [UT-026]", () => {
         const path = requestPath(input);
         if (path.endsWith("/rewind/preview")) {
           const body = (await requestJson(input, init)) as { files_cursor?: string };
-          previewCalls += 1;
+          requestedCursors.push(body.files_cursor);
+          // Stale cursor-page-2 must always be rejected even after plan change.
           if (body.files_cursor === "cursor-page-2") {
-            if (previewCalls === 2) {
+            planChanged = true;
+            return jsonResponse(
+              {
+                error: "Workspace files changed since the preview.",
+                code: "rewind_plan_changed",
+                details: { refresh_preview: "true" },
+              },
+              409
+            );
+          }
+          if (body.files_cursor === "cursor-page-2-fresh") {
+            if (!freshPage1Fetched) {
               return jsonResponse(
                 {
                   error: "Workspace files changed since the preview.",
                   code: "rewind_plan_changed",
-                  details: { refresh_preview: "true" },
                 },
                 409
               );
             }
             return jsonResponse(
               previewFixture({
+                restore_plan_digest: "sha256:plan-digest-002",
                 files_to_restore: [{ path: "web/src/page-2.ts", action: "created" }],
                 files_next_cursor: "",
                 files_truncated: false,
@@ -260,8 +274,24 @@ describe("SessionRewindDialog [UT-026]", () => {
               })
             );
           }
+          if (planChanged) {
+            freshPage1Fetched = true;
+            return jsonResponse(
+              previewFixture({
+                restore_plan_digest: "sha256:plan-digest-002",
+                files_to_restore: [
+                  { path: "web/src/a.ts", action: "modified" },
+                  { path: "web/src/b-updated.ts", action: "deleted" },
+                ],
+                files_next_cursor: "cursor-page-2-fresh",
+                files_truncated: true,
+                total_files_to_restore: 3,
+              })
+            );
+          }
           return jsonResponse(
             previewFixture({
+              restore_plan_digest: "sha256:plan-digest-001",
               files_to_restore: [
                 { path: "web/src/a.ts", action: "modified" },
                 { path: "web/src/b.ts", action: "deleted" },
@@ -299,18 +329,28 @@ describe("SessionRewindDialog [UT-026]", () => {
     const loadRemaining = await screen.findByTestId("rewind-load-remaining-files");
     expect(screen.getByTestId("session-rewind-confirm")).toBeDisabled();
 
-    // First pagination attempt hits 409 rewind_plan_changed: resets pages and refetches page 1.
+    // First pagination attempt hits 409 rewind_plan_changed: resets pages and refetches page 1 without a cursor.
     fireEvent.click(loadRemaining);
     expect(await screen.findByTestId("rewind-error-alert")).toHaveTextContent(
       "Workspace files changed since the preview"
     );
+    await waitFor(() =>
+      expect(screen.getByTestId("rewind-files-list")).toHaveTextContent("b-updated.ts")
+    );
+    expect(freshPage1Fetched).toBe(true);
     expect(screen.getByTestId("session-rewind-confirm")).toBeDisabled();
 
-    // Second pagination attempt completes and unlocks confirmation.
+    // Second pagination attempt uses the fresh cursor from the refetched page 1 and unlocks confirmation.
     fireEvent.click(screen.getByTestId("rewind-load-remaining-files"));
     await waitFor(() =>
       expect(screen.getByTestId("rewind-files-list")).toHaveTextContent("page-2.ts")
     );
+    expect(requestedCursors).toEqual([
+      undefined,
+      "cursor-page-2",
+      undefined,
+      "cursor-page-2-fresh",
+    ]);
     expect(screen.getByTestId("session-rewind-confirm")).toBeEnabled();
   });
 
@@ -559,7 +599,10 @@ describe("SessionRewindDialog [UT-026]", () => {
             {
               error: "A previous file restore did not finish recovering.",
               code: "rewind_recovery_incomplete",
-              details: { recovery_checkout_root: "/Users/dev/project" },
+              details: {
+                recovery_checkout_root: "/Users/dev/project",
+                recovery_token: "sha256:rec-tok-submit",
+              },
             },
             409
           );
@@ -593,7 +636,9 @@ describe("SessionRewindDialog [UT-026]", () => {
     fireEvent.click(screen.getByTestId("session-rewind-confirm"));
     const recoveryPanel = await screen.findByTestId("rewind-recovery-panel");
     expect(recoveryPanel).toHaveTextContent("/Users/dev/project");
-    expect(recoveryPanel).toHaveTextContent("removes the safety pin");
+    expect(recoveryPanel).toHaveTextContent(
+      "clears the recovery block and attempts to release the safety pin"
+    );
     const recoverBtn = screen.getByTestId("rewind-recover-checkout");
     expect(recoverBtn).toBeDisabled();
     fireEvent.click(screen.getByTestId("rewind-recovery-acknowledge-checkbox"));
@@ -601,7 +646,13 @@ describe("SessionRewindDialog [UT-026]", () => {
     fireEvent.click(recoverBtn);
 
     await waitFor(() =>
-      expect(recoverPayloads).toEqual([{ checkout_root: "/Users/dev/project", acknowledge: true }])
+      expect(recoverPayloads).toEqual([
+        {
+          checkout_root: "/Users/dev/project",
+          acknowledge: true,
+          recovery_token: "sha256:rec-tok-submit",
+        },
+      ])
     );
   });
 
@@ -837,6 +888,7 @@ describe("SessionRewindDialog [UT-026]", () => {
               total_files_to_restore: 0,
               checkout_root: "/repo/parent-should-not-be-used",
               recovery_checkout_root: "/repo/wt",
+              recovery_token: "sha256:rec-tok-preview",
             })
           );
         }
@@ -848,6 +900,7 @@ describe("SessionRewindDialog [UT-026]", () => {
             checkout_root: "/repo/wt",
             unpinned_refs: 0,
             acknowledged_records: 1,
+            acknowledged_recovery_ids: ["rec-01"],
             pending_cleanup_refs: 1,
           });
         }
@@ -887,7 +940,13 @@ describe("SessionRewindDialog [UT-026]", () => {
 
     releaseRecover();
     await waitFor(() =>
-      expect(recoverPayloads).toEqual([{ checkout_root: "/repo/wt", acknowledge: true }])
+      expect(recoverPayloads).toEqual([
+        {
+          checkout_root: "/repo/wt",
+          acknowledge: true,
+          recovery_token: "sha256:rec-tok-preview",
+        },
+      ])
     );
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
@@ -934,6 +993,47 @@ describe("SessionRewindDialog [UT-026]", () => {
     expect(await screen.findByTestId("rewind-recovery-cli-guidance")).toHaveTextContent(
       `compozy session checkpoints recover --workspace ${WORKSPACE_ID}`
     );
+    expect(screen.getByTestId("rewind-recovery-cli-guidance")).toHaveTextContent(
+      "--recovery-token <token>"
+    );
+    expect(screen.queryByTestId("rewind-recover-checkout")).not.toBeInTheDocument();
+  });
+
+  // ARCH-2: when recovery_checkout_root is present but recovery_token is missing, fall back to
+  // CLI guidance with --recovery-token instead of enabling UI acknowledgment.
+  it("ARCH-2: requires both recovery_checkout_root and recovery_token before enabling UI recovery", async () => {
+    const queryClient = createQueryClient();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(
+          previewFixture({
+            file_restore_eligible: false,
+            file_restore_ineligible_reason: "recovery_incomplete",
+            files_to_restore: [],
+            total_files_to_restore: 0,
+            recovery_checkout_root: "/repo/wt",
+          })
+        )
+      )
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Missing token", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    const cliGuidance = await screen.findByTestId("rewind-recovery-cli-guidance");
+    expect(cliGuidance).toHaveTextContent("--recovery-token <token>");
     expect(screen.queryByTestId("rewind-recover-checkout")).not.toBeInTheDocument();
   });
 
@@ -958,6 +1058,7 @@ describe("SessionRewindDialog [UT-026]", () => {
               total_files_to_restore: 0,
               checkout_root: trimmedSiblingRoot,
               recovery_checkout_root: spaceSuffixedRoot,
+              recovery_token: "sha256:rec-tok-space-preview",
             })
           );
         }
@@ -1000,11 +1101,19 @@ describe("SessionRewindDialog [UT-026]", () => {
     fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
     await waitFor(() =>
       expect(previewRecoverPayloads).toEqual([
-        { checkout_root: spaceSuffixedRoot, acknowledge: true },
+        {
+          checkout_root: spaceSuffixedRoot,
+          acknowledge: true,
+          recovery_token: "sha256:rec-tok-space-preview",
+        },
       ])
     );
     expect(previewRecoverPayloads).not.toEqual([
-      { checkout_root: trimmedSiblingRoot, acknowledge: true },
+      {
+        checkout_root: trimmedSiblingRoot,
+        acknowledge: true,
+        recovery_token: "sha256:rec-tok-space-preview",
+      },
     ]);
     unmount();
 
@@ -1023,7 +1132,10 @@ describe("SessionRewindDialog [UT-026]", () => {
             {
               error: "A previous file restore did not finish recovering.",
               code: "rewind_recovery_incomplete",
-              details: { recovery_checkout_root: spaceSuffixedRoot },
+              details: {
+                recovery_checkout_root: spaceSuffixedRoot,
+                recovery_token: "sha256:rec-tok-space-409",
+              },
             },
             409
           );
@@ -1066,11 +1178,19 @@ describe("SessionRewindDialog [UT-026]", () => {
     fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
     await waitFor(() =>
       expect(submitRecoverPayloads).toEqual([
-        { checkout_root: spaceSuffixedRoot, acknowledge: true },
+        {
+          checkout_root: spaceSuffixedRoot,
+          acknowledge: true,
+          recovery_token: "sha256:rec-tok-space-409",
+        },
       ])
     );
     expect(submitRecoverPayloads).not.toEqual([
-      { checkout_root: trimmedSiblingRoot, acknowledge: true },
+      {
+        checkout_root: trimmedSiblingRoot,
+        acknowledge: true,
+        recovery_token: "sha256:rec-tok-space-409",
+      },
     ]);
   });
 
@@ -1098,6 +1218,7 @@ describe("SessionRewindDialog [UT-026]", () => {
               files_to_restore: [],
               total_files_to_restore: 0,
               recovery_checkout_root: "/repo/wt",
+              recovery_token: "sha256:rec-tok-locked",
             })
           );
         }
@@ -1281,5 +1402,170 @@ describe("SessionRewindDialog [UT-026]", () => {
     await waitFor(() =>
       expect(toast.message).toHaveBeenCalledWith("Discarded prompt copied", { duration: 2500 })
     );
+  });
+
+  it("downgrades selected files mode to conversation when a refreshed preview makes files ineligible", async () => {
+    const queryClient = createQueryClient();
+    const submittedBodies: SessionRewindRequest[] = [];
+    let filesStillEligible = true;
+
+    vi.spyOn(queryClient, "fetchInfiniteQuery").mockResolvedValue({
+      pages: [],
+      pageParams: [undefined],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) {
+          if (filesStillEligible) {
+            return jsonResponse(previewFixture());
+          }
+          return jsonResponse(
+            previewFixture({
+              file_restore_eligible: false,
+              file_restore_ineligible_reason: "shared_workspace",
+              restore_plan_digest: undefined,
+              files_to_restore: [],
+              total_files_to_restore: 0,
+            })
+          );
+        }
+        if (path.endsWith(`/sessions/${SESSION_ID}`)) {
+          return jsonResponse({ session: primarySessionFixture });
+        }
+        if (path.endsWith("/rewind")) {
+          submittedBodies.push((await requestJson(input, init)) as SessionRewindRequest);
+          return jsonResponse(rewindResultFixture({ files_restored: false, restored_files: [] }));
+        }
+        return jsonResponse({});
+      })
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Mode guard", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await screen.findByTestId("rewind-impact-summary");
+    // Explicitly select conversation then files so selectedMode is stored as "files".
+    fireEvent.click(screen.getByTestId("rewind-mode-conversation"));
+    fireEvent.click(screen.getByTestId("rewind-mode-files"));
+    expect(screen.getByTestId("rewind-mode-files")).toHaveAttribute("aria-pressed", "true");
+
+    // Refetch returns an ineligible preview without restore_plan_digest.
+    filesStillEligible = false;
+    await queryClient.refetchQueries({
+      queryKey: sessionKeys.rewindPreviewRoot(WORKSPACE_ID, SESSION_ID),
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("rewind-mode-conversation")).toHaveAttribute("aria-pressed", "true")
+    );
+    expect(screen.getByTestId("rewind-mode-files")).toBeDisabled();
+    expect(screen.getByTestId("session-rewind-confirm")).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId("session-rewind-confirm"));
+    await waitFor(() => expect(submittedBodies).toHaveLength(1));
+    expect(submittedBodies[0]!.restore_files).toBe(false);
+    expect(submittedBodies[0]!.expected_restore_plan_digest).toBeUndefined();
+  });
+
+  it("treats 404 session_not_found as terminal on fresh submit, but keeps locked state on retry of an ambiguous attempt", async () => {
+    const queryClient1 = createQueryClient();
+    const onUnresolved1 = vi.fn();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) return jsonResponse(previewFixture());
+        if (path.endsWith(`/sessions/${SESSION_ID}`)) {
+          return jsonResponse({ error: "Session not found.", code: "session_not_found" }, 404);
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const { unmount } = render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient1}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            onUnresolvedAttemptChange={onUnresolved1}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Fresh 404", attachmentCount: 0 }}
+            unresolvedAttempt={null}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await screen.findByTestId("rewind-impact-summary");
+    fireEvent.click(screen.getByTestId("session-rewind-confirm"));
+
+    expect(await screen.findByTestId("rewind-error-alert")).toHaveTextContent("Session not found");
+    expect(screen.queryByTestId("rewind-retry-attempt")).not.toBeInTheDocument();
+    expect(onUnresolved1).toHaveBeenCalledWith(null);
+    unmount();
+
+    // Now test retry of an already-locked 503 attempt receiving 404 session_not_found.
+    const queryClient2 = createQueryClient();
+    let rewindCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) return jsonResponse(previewFixture());
+        if (path.endsWith(`/sessions/${SESSION_ID}`)) {
+          return jsonResponse({ session: primarySessionFixture });
+        }
+        if (path.endsWith("/rewind")) {
+          rewindCalls += 1;
+          if (rewindCalls === 1) {
+            return jsonResponse({ error: "Upstream unavailable" }, 503);
+          }
+          return jsonResponse({ error: "Session not found.", code: "session_not_found" }, 404);
+        }
+        return jsonResponse({});
+      })
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient2}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Retry 404", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await screen.findByTestId("rewind-impact-summary");
+    fireEvent.click(screen.getByTestId("session-rewind-confirm"));
+    expect(await screen.findByTestId("rewind-retry-attempt")).toBeVisible();
+
+    fireEvent.click(screen.getByTestId("rewind-retry-attempt"));
+    await waitFor(() => expect(rewindCalls).toBe(2));
+    expect(await screen.findByTestId("rewind-error-alert")).toHaveTextContent(
+      "Rewind outcome unconfirmed"
+    );
+    expect(screen.getByTestId("rewind-retry-attempt")).toBeVisible();
+    expect(screen.getByTestId("rewind-mode-conversation")).toBeDisabled();
   });
 });

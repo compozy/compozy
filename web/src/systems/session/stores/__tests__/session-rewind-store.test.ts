@@ -90,6 +90,33 @@ describe("session-rewind-store", () => {
     expect(store.getSnapshot().context.dialog).toBeNull();
   });
 
+  it("preserves typed picker search query on Back and resets it only on a fresh picker flow", () => {
+    const store = sessionWindowRewindStoreLogic.createStore();
+    const target = unresolvedAttemptFixture().target;
+
+    store.trigger.pickerOpened({ initialQuery: "" });
+    expect(store.getSnapshot().context.picker).toEqual({ open: true, query: "", nonce: 1 });
+
+    store.trigger.pickerQueryChanged({ query: "migration" });
+    store.trigger.dialogOpened({ target, fromPicker: true });
+    expect(store.getSnapshot().context.picker.open).toBe(false);
+    expect(store.getSnapshot().context.picker.query).toBe("migration");
+
+    // Clicking Back reopens the picker with the typed query intact.
+    store.trigger.returnedToPicker();
+    expect(store.getSnapshot().context.picker).toEqual({
+      open: true,
+      query: "migration",
+      nonce: 1,
+    });
+    expect(store.getSnapshot().context.dialog).toBeNull();
+
+    // Starting a brand-new picker flow resets the query and advances the nonce.
+    store.trigger.pickerClosed();
+    store.trigger.pickerOpened({ initialQuery: "auth" });
+    expect(store.getSnapshot().context.picker).toEqual({ open: true, query: "auth", nonce: 2 });
+  });
+
   it("guards async error clears and writes by monotonic owner sequence", () => {
     const store = sessionRewindDialogStoreLogic.createStore();
 

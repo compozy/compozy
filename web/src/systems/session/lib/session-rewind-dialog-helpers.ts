@@ -21,10 +21,16 @@ export function previewVersionKey(preview: SessionRewindPreviewResponse): string
   ].join("|");
 }
 
+export function canRestoreFilesForPreview(preview: SessionRewindPreviewResponse): boolean {
+  return (
+    preview.file_restore_eligible &&
+    preview.total_files_to_restore > 0 &&
+    Boolean(preview.restore_plan_digest?.trim())
+  );
+}
+
 export function defaultModeForPreview(preview: SessionRewindPreviewResponse): RewindMode {
-  return preview.file_restore_eligible && preview.total_files_to_restore > 0
-    ? "files"
-    : "conversation";
+  return canRestoreFilesForPreview(preview) ? "files" : "conversation";
 }
 
 export function toViewPreview(
@@ -60,6 +66,7 @@ export function toViewPreview(
     filesTruncated: raw.files_truncated,
     totalFilesToRestore: raw.total_files_to_restore,
     ...(raw.recovery_checkout_root ? { recoveryCheckoutRoot: raw.recovery_checkout_root } : {}),
+    ...(raw.recovery_token ? { recoveryToken: raw.recovery_token } : {}),
   };
 }
 

@@ -24,6 +24,10 @@ import {
   InputGroup,
   InputGroupButton,
   SearchInput,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
   StateGlyph,
   Tooltip,
   TooltipContent,
@@ -63,20 +67,28 @@ function SidebarRail({
   onClose: () => void;
   children: ReactNode;
 }) {
-  if (!open) return null;
-  if (!drawer) return children;
+  if (!drawer) return open ? children : null;
   return (
-    <>
-      <button
-        aria-label="Close sessions drawer"
-        className="absolute inset-0 z-20 bg-overlay/50"
-        onClick={onClose}
-        type="button"
-      />
-      <div className="absolute inset-y-0 left-0 z-30 max-w-[min(20rem,88vw)] border-r border-line shadow-floating">
+    <Sheet
+      disablePointerDismissal={false}
+      modal
+      onOpenChange={next => {
+        if (!next) onClose();
+      }}
+      open={open}
+    >
+      <SheetContent
+        className="w-auto max-w-[min(20rem,88vw)] gap-0 rounded-none border-r border-line bg-sidebar p-0"
+        showCloseButton={false}
+        side="left"
+      >
+        <SheetTitle className="sr-only">Sessions</SheetTitle>
+        <SheetDescription className="sr-only">
+          Browse and filter workspace sessions.
+        </SheetDescription>
         {children}
-      </div>
-    </>
+      </SheetContent>
+    </Sheet>
   );
 }
 

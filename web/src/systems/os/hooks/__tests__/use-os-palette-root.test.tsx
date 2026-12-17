@@ -1593,6 +1593,13 @@ describe("useOsPaletteRoot", () => {
   });
 
   it("Should offer Rewind to checkpoint in This session only while a rewind-eligible window listens [S5]", () => {
+    const focused = windowFixture({
+      app: "session",
+      id: "window:session",
+      instanceKey: "session:focused",
+      route: { pathname: "/agents/codex/sessions/session%3Afocused", search: {} },
+    });
+    paletteMocks.desktop = desktopFixture({ [focused.id]: focused }, focused.id);
     const onOpenChange = vi.fn();
     const { result } = renderRoot(true, onOpenChange);
 

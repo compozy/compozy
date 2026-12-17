@@ -17,10 +17,8 @@ import {
 
 import type { SessionRewindErrorState } from "../lib/session-rewind-types";
 
-function resolveExactRecoveryRoot(recoveryCheckoutRoot: string | undefined): string {
-  return typeof recoveryCheckoutRoot === "string" && recoveryCheckoutRoot.trim().length > 0
-    ? recoveryCheckoutRoot
-    : "";
+function resolveNonBlank(value: string | undefined): string {
+  return typeof value === "string" && value.trim().length > 0 ? value : "";
 }
 
 function RewindRecoveryAcknowledgeForm({
@@ -83,8 +81,8 @@ function RewindRecoveryAcknowledgeForm({
           onCheckedChange={checked => setAcknowledged(checked === true)}
         />
         <span>
-          I inspected this checkout on disk and understand that acknowledging only removes the
-          safety pin without repairing files.
+          I inspected this checkout on disk and understand that acknowledging clears the recovery
+          block and attempts to release the safety pin without repairing files.
         </span>
       </label>
       <div className="flex items-center gap-2 pt-0.5">
@@ -113,13 +111,13 @@ function RewindRecoveryCliGuidance({ workspaceId }: { workspaceId?: string }) {
       data-testid="rewind-recovery-cli-guidance"
     >
       <p>
-        The exact affected checkout could not be confirmed for this session (for example, a nested
-        checkout, an in-progress recovery, or another scope). Inspect the affected checkout on disk
-        and acknowledge recovery from the CLI:
+        The exact affected checkout or recovery token could not be confirmed for this session (for
+        example, a nested checkout, an in-progress recovery, or another scope). Inspect the affected
+        checkout on disk and acknowledge recovery from the CLI:
       </p>
       <code className="font-mono text-mono-id break-all text-fg">
         compozy session checkpoints recover --workspace {cliWorkspace} --checkout-root
-        &lt;absolute-path&gt; --acknowledge
+        &lt;absolute-path&gt; --recovery-token &lt;token&gt; --acknowledge
       </code>
     </div>
   );
@@ -127,11 +125,13 @@ function RewindRecoveryCliGuidance({ workspaceId }: { workspaceId?: string }) {
 
 /**
  * Explicit operator inspection & acknowledgment panel for interrupted checkout recovery (`CR-006`,
- * `_dx.md` §4). Shared identically between fresh preview blocks and submit errors so the operator
- * always inspects disk state and confirms before `acknowledge: true` removes the safety pin.
+ * `ARCH-2`, `_dx.md` §4). Shared identically between fresh preview blocks and submit errors so the
+ * operator always inspects disk state and confirms before `acknowledge: true` clears the recovery
+ * block and attempts to release the safety pin.
  */
 export function RewindRecoveryPanel({
   recoveryCheckoutRoot,
+  recoveryToken,
   workspaceId,
   disabled = false,
   recoveringCheckout,
@@ -139,13 +139,17 @@ export function RewindRecoveryPanel({
 }: {
   /** Exact, caller-authorized recovery checkout root from the daemon (`CR-006`). */
   recoveryCheckoutRoot?: string;
+  /** Deterministic digest of the pending recovery records inspected for this checkout (`ARCH-2`). */
+  recoveryToken?: string;
   workspaceId?: string;
   disabled?: boolean;
   recoveringCheckout: boolean;
   onRecoverCheckout?: () => void;
 }) {
-  const exactRoot = resolveExactRecoveryRoot(recoveryCheckoutRoot);
-  const canAcknowledgeInUi = exactRoot.length > 0 && (Boolean(onRecoverCheckout) || disabled);
+  const exactRoot = resolveNonBlank(recoveryCheckoutRoot);
+  const exactToken = resolveNonBlank(recoveryToken);
+  const canAcknowledgeInUi =
+    exactRoot.length > 0 && exactToken.length > 0 && (Boolean(onRecoverCheckout) || disabled);
 
   return (
     <div
@@ -154,8 +158,9 @@ export function RewindRecoveryPanel({
     >
       <p className="font-medium text-fg">Inspect checkout before acknowledging recovery</p>
       <p className="text-form-hint text-muted-foreground">
-        Acknowledging recovery clears the recovery lock and removes the safety pin. It does not
-        repair or revert files on disk — inspect your checkout (for example,{" "}
+        Acknowledging recovery clears the recovery block and attempts to release the safety pin (ref
+        cleanup may remain pending if removal fails). It does not repair or revert files on disk —
+        inspect your checkout (for example,{" "}
         <code className="font-mono text-mono-id text-fg">git status</code>) first.
       </p>
 
@@ -163,6 +168,7 @@ export function RewindRecoveryPanel({
         <RewindRecoveryAcknowledgeForm
           disabled={disabled}
           exactRoot={exactRoot}
+          key={`${exactRoot}\0${exactToken}`}
           onRecoverCheckout={onRecoverCheckout}
           recoveringCheckout={recoveringCheckout}
         />
@@ -262,6 +268,7 @@ function RewindErrorAlertButtons({
 export function RewindErrorAlert({
   error,
   recoveryCheckoutRoot,
+  recoveryToken,
   workspaceId,
   submitting,
   recoveringCheckout,
@@ -272,6 +279,7 @@ export function RewindErrorAlert({
 }: {
   error: SessionRewindErrorState;
   recoveryCheckoutRoot?: string;
+  recoveryToken?: string;
   workspaceId?: string;
   submitting: boolean;
   recoveringCheckout: boolean;
@@ -312,6 +320,7 @@ export function RewindErrorAlert({
           onRecoverCheckout={onRecoverCheckout}
           recoveringCheckout={recoveringCheckout}
           recoveryCheckoutRoot={error.recoveryCheckoutRoot ?? recoveryCheckoutRoot}
+          recoveryToken={error.recoveryToken ?? recoveryToken}
           workspaceId={workspaceId}
         />
       ) : null}

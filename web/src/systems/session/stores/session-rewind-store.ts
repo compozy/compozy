@@ -9,7 +9,7 @@ import type { RewindMode, SessionRewindErrorState } from "../lib/session-rewind-
 
 export interface RewindPickerState {
   open: boolean;
-  initialQuery: string;
+  query: string;
   nonce: number;
 }
 
@@ -32,7 +32,7 @@ export interface SessionWindowRewindContext {
  */
 export const sessionWindowRewindStoreLogic = createStoreLogic({
   context: {
-    picker: { open: false, initialQuery: "", nonce: 0 },
+    picker: { open: false, query: "", nonce: 0 },
     dialog: null,
     unresolvedAttempt: null,
   } as SessionWindowRewindContext,
@@ -55,11 +55,15 @@ export const sessionWindowRewindStoreLogic = createStoreLogic({
         dialog: null,
         picker: {
           open: true,
-          initialQuery: event.initialQuery,
+          query: event.initialQuery,
           nonce: context.picker.nonce + 1,
         },
       };
     },
+    pickerQueryChanged: (context, event: { query: string }): SessionWindowRewindContext => ({
+      ...context,
+      picker: { ...context.picker, query: event.query },
+    }),
     pickerClosed: (context): SessionWindowRewindContext => ({
       ...context,
       picker: { ...context.picker, open: false },

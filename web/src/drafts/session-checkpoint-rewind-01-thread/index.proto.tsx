@@ -5,6 +5,14 @@ import { toast } from "@compozy/ui";
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
 import { PermissionDockView } from "@/systems/session/components/permission-dock-view";
+import { SessionCheckpointPickerDialogView } from "@/systems/session/components/session-checkpoint-picker-dialog-view";
+import { SessionRewindDialogView } from "@/systems/session/components/session-rewind-dialog-view";
+import type {
+  RewindMode,
+  SessionCheckpointItem,
+  SessionRewindErrorState,
+  SessionRewindPreview,
+} from "@/systems/session/lib/session-rewind-types";
 
 import { goToState } from "../always-on-agents-shared/go-to-state";
 import {
@@ -42,14 +50,6 @@ import {
   RewindQueuePreviewStrip,
   RewindThread,
 } from "../session-checkpoint-rewind-shared/rewind-thread";
-import type {
-  RewindMode,
-  SessionCheckpointItem,
-  SessionRewindErrorState,
-  SessionRewindPreview,
-} from "../session-checkpoint-rewind-shared/rewind-types";
-import { SessionCheckpointPickerDialogView } from "../session-checkpoint-rewind-shared/session-checkpoint-picker-dialog-view";
-import { SessionRewindDialogView } from "../session-checkpoint-rewind-shared/session-rewind-dialog-view";
 
 export const meta = definePrototype({
   title: "Session checkpoint rewind",
