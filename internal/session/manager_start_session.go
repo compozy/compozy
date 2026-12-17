@@ -48,6 +48,7 @@ func (s *sessionStartSpec) newStartingSession(
 		acceptedRoute:       store.CloneSessionAcceptedRoute(s.acceptedRoute),
 		restartBoundary:     store.CloneSessionRestartCheckpoint(s.restartBoundary),
 		earlyStopRetry:      retry,
+		TranscriptEpoch:     s.transcriptEpoch,
 		derivation:          store.CloneSessionDerivation(s.derivation),
 		importedContext:     store.CloneSessionImportedContext(s.importedContext),
 		pendingResumeReplay: s.resumeReplayBlock,

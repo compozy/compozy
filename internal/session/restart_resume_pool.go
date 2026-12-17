@@ -114,7 +114,9 @@ func (m *Manager) restartWaitingChild(ctx context.Context, info *Info) (child, c
 		if err != nil || (reason != "" && reason != restartParentStoppedReason) {
 			return false, false, err
 		}
-		return true, info.Lineage.Kind != store.LineageKindSide, nil
+		// Only a governed worker can require its parent to resume. Provenance
+		// identifies an alarm recipient without granting control of its runtime.
+		return true, reason == restartParentStoppedReason, nil
 	}
 	if info.Type != SessionTypeSpawned || !info.Lineage.AutoStopOnParent ||
 		info.Lineage.TTLExpiresAt == nil || !info.Lineage.TTLExpiresAt.After(m.now()) {

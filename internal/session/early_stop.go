@@ -55,9 +55,28 @@ func (m *Manager) prepareEarlyStopAlarm(
 		m.logSpawnWakeSuppressed(ctx, creator, *event, "session_monitor_covers", nil)
 		return false
 	}
+	// A shutdown-stopped provenance parent can resume independently. Retain
+	// the alarm and revalidate it on supervision without starting that parent.
+	if provenanceWakeCandidate(info) && m.earlyStopCreatorWaiting(ctx, creator) {
+		m.releaseSpawnWakeEvent(event.WakeEventID)
+		m.earlyStopPending.Store(event.WakeEventID, pendingEarlyStop{child: info.ID, creator: creator})
+		return false
+	}
 	event.EndedEarly = true
 	event.FinalAnswer = sanitizeSpawnWakeAnswer(m.endedEarlyAnswer(ctx, info))
 	return true
+}
+
+func (m *Manager) earlyStopCreatorWaiting(ctx context.Context, creator string) bool {
+	if parent, ok := m.Get(creator); ok {
+		return parent.Info().State == StateStarting
+	}
+	parent, err := m.StoredStatus(ctx, creator)
+	if err != nil {
+		return !errors.Is(err, ErrSessionNotFound)
+	}
+	return parent.State == StateStopped && parent.StopReason == store.StopShutdown &&
+		parent.ArchivedAt == nil && parent.ReplacedBySessionID == ""
 }
 
 // retryEarlyStopWakes revalidates the original occurrence on the supervision
@@ -171,12 +190,17 @@ func (m *Manager) updateEarlyStopRetry(ctx context.Context, target *Session, tur
 			TranscriptEpoch: target.TranscriptEpoch,
 		}
 	}
-	if retry == target.earlyStopRetry {
+	if retry == target.earlyStopRetry && !target.earlyStopRetryDirty {
 		target.mu.Unlock()
 		return
 	}
 	target.earlyStopRetry = retry
+	target.earlyStopRetryDirty = true
 	target.mu.Unlock()
+	m.persistEarlyStopRetry(ctx, target, turnID)
+}
+
+func (m *Manager) persistEarlyStopRetry(ctx context.Context, target *Session, turnID string) {
 	if err := m.persistSessionMetadataOnly(target); err != nil {
 		m.sessionLogger(target).ErrorContext(ctx, "session: persist early-stop retry failed",
 			"turn_id", turnID, "error", err)
@@ -186,8 +210,13 @@ func (m *Manager) updateEarlyStopRetry(ctx context.Context, target *Session, tur
 func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Session) bool {
 	target.mu.RLock()
 	pending := target.earlyStopRetry
+	dirty := target.earlyStopRetryDirty
 	busy := target.currentTurnID != ""
 	target.mu.RUnlock()
+	// Retry a failed write even when no decision remains or supervision cannot classify it yet.
+	if dirty {
+		m.persistEarlyStopRetry(ctx, target, pending.TurnID)
+	}
 	if pending.TurnID == "" || busy {
 		return false
 	}
@@ -308,7 +337,8 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 }
 
 func completedSwarmAssignment(event acp.AgentEvent) bool {
-	name := strings.TrimPrefix(cmp.Or(event.ToolName(), event.ProviderToolName()), "MCP Tool ")
+	name := cmp.Or(strings.TrimSpace(event.ProviderToolName()), strings.TrimSpace(event.ToolName()))
+	name = strings.TrimPrefix(name, "MCP Tool ")
 	return toolmeta.NormalizeHostedToolName(name) == "ext__swarm__done" &&
 		!event.ToolError() && event.ToolStatus() == "completed"
 }

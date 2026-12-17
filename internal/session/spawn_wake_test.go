@@ -1706,8 +1706,47 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 	})
 
+	t.Run("Should retry failed writes of an unchanged early-stop decision and its removal", func(t *testing.T) {
+		t.Parallel()
+		queue := &earlyStopQueueStore{}
+		override := func(db *globaldb.GlobalDB) store.SessionInputQueueStore {
+			queue.GlobalDB = db
+			return queue
+		}
+		h, _, _, _, child := newEarlyStopHarness(t, "", true, nil, override)
+		queue.unavailable.Store(true)
+		ctx := t.Context()
+		path := child.MetaPath()
+		blocked := t.TempDir()
+		for _, turn := range []string{"unanswered", ""} {
+			before := readMeta(t, path).EarlyStopRetry
+			child.supervisionInspectMu.Lock()
+			child.mu.Lock()
+			child.metaPath = blocked
+			child.mu.Unlock()
+			h.manager.updateEarlyStopRetry(ctx, child, turn)
+			child.mu.Lock()
+			child.metaPath = path
+			child.mu.Unlock()
+			child.supervisionInspectMu.Unlock()
+			if got := readMeta(t, path).EarlyStopRetry; got != before || got.TurnID == turn {
+				t.Fatalf("failed write changed durable retry from %+v to %+v", before, got)
+			}
+			if err := h.manager.Supervise(ctx, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+			child.mu.RLock()
+			dirty := child.earlyStopRetryDirty
+			child.mu.RUnlock()
+			if got := readMeta(t, path).EarlyStopRetry; got.TurnID != turn || dirty {
+				t.Fatalf("retry after supervision = %+v, dirty = %t, want saved turn %q", got, dirty, turn)
+			}
+		}
+	})
+
 	for _, outcome := range []string{
 		"recovery", "settled monitor", "restart", "restart with monitor", "queued input", "new turn",
+		"restart after clear", "restart with required parent",
 		"async answer", "restart after async answer",
 	} {
 		t.Run("Should recheck an unanswered settlement after queue failure and "+outcome, func(t *testing.T) {
@@ -1721,6 +1760,33 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 			restart := strings.HasPrefix(outcome, "restart")
 			if restart {
 				promptChild(t, h, parent)
+			}
+			if outcome == "restart with required parent" {
+				if err := h.manager.Stop(t.Context(), child.ID); err != nil {
+					t.Fatal(err)
+				}
+				worker, err := h.manager.Spawn(t.Context(), &SpawnOpts{
+					ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, AutoStopOnParent: true,
+					NotifyCreatorSet: true, NotifyCreator: false,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { reportSessionStop(t, h, worker.ID) })
+				child = worker
+			}
+			if outcome == "restart after clear" {
+				cleared, err := h.manager.ClearConversation(t.Context(), child.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := waitForSessionStartRun(t.Context(), h.manager.sessionStartRun(cleared.ID)); err != nil {
+					t.Fatal(err)
+				}
+				if cleared.Info().TranscriptEpoch == 0 {
+					t.Fatal("clear did not advance the transcript epoch")
+				}
+				child = cleared
 			}
 			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				queue.unavailable.Store(true)
@@ -1803,10 +1869,15 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 				}
 				resumed, ok := h.manager.Get(child.ID)
 				_, creatorActive := h.manager.Get(parent.ID)
-				if !ok || !creatorActive || len(managerPromptCalls(h)) != calls {
-					t.Fatal("restart must recover the child and creator without replaying the turn")
+				required := outcome == "restart with required parent"
+				if !ok || creatorActive != required || len(managerPromptCalls(h)) != calls {
+					t.Fatalf("child active = %t, creator active = %t, required = %t, prompt replay = %t",
+						ok, creatorActive, required, len(managerPromptCalls(h)) != calls)
 				}
 				child = resumed
+				if got := child.Info().TranscriptEpoch; got != settled.TranscriptEpoch {
+					t.Fatalf("restored transcript epoch = %d, want %d", got, settled.TranscriptEpoch)
+				}
 			}
 			want := 0
 			switch outcome {
@@ -1816,7 +1887,8 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 						info.TranscriptEpoch == settled.TranscriptEpoch &&
 						info.LastSettledRevision == settled.LastSettledRevision
 				})
-			case "recovery", "restart", "async answer", "restart after async answer":
+			case "recovery", "restart", "async answer", "restart after async answer",
+				"restart after clear", "restart with required parent":
 				want = 1
 			case "queued input":
 				if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
@@ -1837,6 +1909,18 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					return out, nil
 				}
 				promptChild(t, h, child)
+			}
+			if restart && outcome != "restart with required parent" {
+				supervise()
+				if _, wakes := notifier.calls(); len(wakes) != 0 {
+					t.Fatalf("wake sent to a dormant provenance parent: %+v", wakes)
+				}
+				if _, active := h.manager.Get(parent.ID); active {
+					t.Fatal("supervision reopened an idle provenance parent")
+				}
+				if err := h.manager.ResumeWaitingSession(t.Context(), parent.ID); err != nil {
+					t.Fatal(err)
+				}
 			}
 			supervise()
 			supervise()
@@ -1958,22 +2042,32 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		}
 	})
 
-	for _, failed := range []bool{false, true} {
-		t.Run(fmt.Sprintf("Should classify a swarm completion with failure %t", failed), func(t *testing.T) {
+	const doneTool = "MCP Tool ext__swarm__done"
+	for _, tc := range []struct {
+		name, title, provider string
+		failed, wantMark      bool
+	}{
+		{"accept a successful completion", doneTool, doneTool, false, false},
+		{"reject a failed completion", doneTool, doneTool, true, true},
+		{"prefer the provider identity over the display title", "Report completion", "ext__swarm__done", false, false},
+		{"reject a misleading display title", doneTool, "ext__swarm__post", false, true},
+		{"use the title without a provider identity", doneTool, "", false, false},
+	} {
+		t.Run("Should "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			h, _, _, _, child := newEarlyStopHarness(t, "", true, nil)
 			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 				out := make(chan acp.AgentEvent, 2)
 				out <- acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: req.TurnID, ToolCallID: "done"}.
-					WithTool("MCP Tool ext__swarm__done", nil, failed).
-					WithProviderToolMetadata("", "MCP Tool ext__swarm__done", "completed")
+					WithTool(tc.title, nil, tc.failed).
+					WithProviderToolMetadata("", tc.provider, "completed")
 				out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
 				close(out)
 				return out, nil
 			}
 			promptChild(t, h, child)
-			if marked := child.Info().EndedEarlyTurnID != ""; marked != failed {
-				t.Fatalf("early stop = %v, want %v", marked, failed)
+			if marked := child.Info().EndedEarlyTurnID != ""; marked != tc.wantMark {
+				t.Fatalf("early stop = %v, want %v", marked, tc.wantMark)
 			}
 		})
 	}

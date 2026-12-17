@@ -32,6 +32,11 @@ func (m *Manager) writeMeta(session *Session) error {
 	if err := store.WriteSessionMeta(session.MetaPath(), &meta); err != nil {
 		return fmt.Errorf("session: write meta for %q: %w", session.ID, err)
 	}
+	session.mu.Lock()
+	if session.earlyStopRetry == meta.EarlyStopRetry {
+		session.earlyStopRetryDirty = false
+	}
+	session.mu.Unlock()
 	return nil
 }
 

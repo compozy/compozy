@@ -391,3 +391,7 @@ independently of whether the stop caller or process watcher finalizes it.
 3. Restore the queue. Verify the creator receives one warning for the resumed turn.
 4. Repeat with a daemon restart before the retry. Verify the original prompt does not run again.
 5. Repeat with a completion monitor that fires before the retry. Verify the monitor supplies the only wake.
+6. Clear the conversation before the initial prompt. Verify the child retains its transcript epoch after restart.
+7. Leave the provenance parent idle at shutdown. Verify recovery starts only the child.
+8. Resume the parent independently. Verify it receives the pending warning once.
+9. Repeat with a worker that requires its parent. Verify both sessions resume without replaying prompts.

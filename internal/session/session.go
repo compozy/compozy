@@ -294,6 +294,7 @@ type Session struct {
 	acceptedRoute          *store.SessionAcceptedRoute
 	restartBoundary        *store.SessionRestartCheckpoint
 	earlyStopRetry         store.SessionEarlyStopRetry
+	earlyStopRetryDirty    bool
 	// derivation and importedContext exist only on continued or forked children.
 	derivation          *store.SessionDerivation
 	importedContext     *store.SessionImportedContext
