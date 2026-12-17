@@ -1,0 +1,106 @@
+package sessioncheckpoint
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/procutil"
+	"github.com/compozy/compozy/internal/projectfiles"
+	"github.com/compozy/compozy/internal/worktree"
+	"golang.org/x/sys/execabs"
+)
+
+type gitRepo struct {
+	dir, gitDir, workTree, index string
+}
+
+func (g gitRepo) run(ctx context.Context, args ...string) ([]byte, error) {
+	return g.input(ctx, nil, args...)
+}
+
+func (g gitRepo) input(ctx context.Context, in io.Reader, args ...string) ([]byte, error) {
+	var out bytes.Buffer
+	if err := g.stream(ctx, in, &out, args...); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	prefix := []string{
+		"--no-pager", "--literal-pathspecs",
+		"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
+		"-c", "status.showUntrackedFiles=all", "-c", "gc.auto=0", "-c", "gc.autoDetach=false",
+		"-c", "pack.threads=2", "-c", "index.threads=2", "-c", "protocol.allow=never",
+	}
+	cmd := execabs.CommandContext(ctx, "git", append(prefix, args...)...)
+	cmd.Dir, cmd.Stdin, cmd.Stdout = g.dir, in, out
+	cmd.Env = slices.DeleteFunc(procutil.FilteredDaemonEnv(nil), func(entry string) bool {
+		return strings.HasPrefix(strings.ToUpper(entry), "GIT_")
+	})
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_TERMINAL_PROMPT=0")
+	if g.gitDir != "" {
+		cmd.Env = append(cmd.Env, "GIT_DIR="+g.gitDir)
+	}
+	if g.workTree != "" {
+		cmd.Env = append(cmd.Env, "GIT_WORK_TREE="+g.workTree)
+	}
+	if g.index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+g.index)
+	}
+	procutil.ConfigureCommandProcessGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start checkpoint Git command: %w", err)
+	}
+	if err := procutil.RegisterCommandProcessGroup(cmd); err != nil {
+		return errors.Join(err, procutil.KillCommandProcessGroupAndWait(cmd, time.Second), cmd.Wait())
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var err error
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		err = errors.Join(ctx.Err(), procutil.KillCommandProcessGroupAndWait(cmd, time.Second), <-done)
+	}
+	if err = errors.Join(ctx.Err(), err, procutil.ReleaseCommandProcessGroup(cmd)); err != nil {
+		return fmt.Errorf("checkpoint Git command failed: %w", err)
+	}
+	return nil
+}
+
+func exited(err error, code int) bool {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	return ok && exit.ExitCode() == code
+}
+
+// Reuse the file reader's filter policy with the same isolated environment as the source probe.
+func (g gitRepo) RunStreaming(ctx context.Context, dir string, emit worktree.GitOutputHandler, args ...string) ([]byte, []byte, error) {
+	g.dir = dir
+	data, err := g.run(ctx, args...)
+	if err == nil {
+		emit(worktree.GitOutput{Stream: worktree.GitOutputStdout, Chunk: data})
+	}
+	return data, nil, err
+}
+
+func (g gitRepo) status(ctx context.Context, scope string) ([]byte, error) {
+	args, err := projectfiles.GitReadArgs(ctx, g, g.dir, "status",
+		"--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all", "--", scope)
+	if err != nil {
+		return nil, err
+	}
+	return g.run(ctx, args...)
+}
