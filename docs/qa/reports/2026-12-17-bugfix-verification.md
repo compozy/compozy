@@ -156,6 +156,12 @@ The first local runs also exposed macOS path differences and a cleanup race. The
   Eight observations had no time left after the writes. The test now starts its one-second budget after setup.
   With a 1.05-second setup delay, all three cases and both parents failed before the change. All five passed after it.
   Forty repetitions without the delay passed 520 / 0 / 0. The production deadline did not change.
+- A Loop supervisor published the command status before it started its idle child.
+  A group signal during that fork left a live child in three of 100 trials. Each child belonged to the original process group.
+  The supervisor now starts that child before it publishes the status.
+  The same 100 repetitions passed 300 / 0 / 0. Four runs of the adapter and process probe suites passed 84 / 0 / 0.
+  On Linux, immediate group cleanup left no live member in 80 trials with Dash and 80 with Bash.
+  The [command cleanup scenario](../scenarios/LP-forced-cancel-owned-sessions.md#command-completion-and-process-cleanup) retains the exit code check.
 - The group priority test could change priority before the shell finished its launch.
   Six of 350 repetitions failed on macOS. The fixture now waits for the group leader before it checks both priority changes.
   The same 350 repetitions passed 1,750 / 0 / 350. Only the Linux inheritance case skipped.
