@@ -132,8 +132,7 @@ export async function fetchVerifiedArchivedLabels(
   );
 }
 
-function remoteLabelCatalogInterval(query: { state: { error: unknown } }): number | false {
-  const { error } = query.state;
+function remoteLabelCatalogInterval(error: unknown): number | false {
   if (isSessionLabelUnsupportedError(error)) return false;
   if (error instanceof SessionLabelApiError && error.code === "computer_not_found") return false;
   return REMOTE_SESSION_REFETCH_MS;
@@ -156,7 +155,7 @@ export function sessionLabelCatalogOptions(
         computerId
       ),
     staleTime: 10_000,
-    ...(remote ? { refetchInterval: remoteLabelCatalogInterval } : {}),
+    refetchInterval: remote ? query => remoteLabelCatalogInterval(query.state.error) : undefined,
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -188,7 +187,7 @@ export function sessionArchivedLabelsOptions(
     getNextPageParam: page =>
       page.page?.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
     staleTime: 10_000,
-    ...(remote ? { refetchInterval: remoteLabelCatalogInterval } : {}),
+    refetchInterval: remote ? query => remoteLabelCatalogInterval(query.state.error) : undefined,
     refetchOnWindowFocus: false,
     retry: false,
   });
