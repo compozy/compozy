@@ -32,6 +32,7 @@ import { sessionSelectionCounts, useSessionSelection } from "./use-session-selec
 import { useSelector } from "@xstate/store-react";
 import {
   isSubagentSelectionKey,
+  subagentTarget,
   SUBAGENT_PARENT_ARCHIVED_SKIP,
   withSubagentOrder,
   type SubagentSelectionEntry,
@@ -314,12 +315,17 @@ export function useSessionListBulkSelection({
     return session ? [session] : [];
   });
   const selectedSessions = distinctSessionTargets(selectedRows);
-  const selectedSubagents = selection.selectedIds.flatMap(id => {
-    const entry: SubagentSelectionEntry | undefined = isSubagentSelectionKey(id)
-      ? rail.entries[id]
-      : undefined;
-    return entry ? [entry] : [];
-  });
+  const subagentTargets = new Map<string, SubagentSelectionEntry>();
+  const selectedTargetKeys = new Map<string, string>();
+  for (const id of selection.selectedIds) {
+    if (!isSubagentSelectionKey(id)) continue;
+    const entry = rail.entries[id];
+    if (!entry) continue;
+    const target = subagentTarget(entry);
+    subagentTargets.set(target.key, target);
+    selectedTargetKeys.set(id, target.key);
+  }
+  const selectedSubagents = [...subagentTargets.values()];
   const selectedIdSet = new Set(selection.selectedIds);
   const lifecyclePending = sessionActions.pendingAction !== null;
   const folderMove = useSessionListBulkFolders({
@@ -336,7 +342,7 @@ export function useSessionListBulkSelection({
     selection.prune(
       selection.selectedIds.filter(key => {
         const row = sessionsById.get(key);
-        return failed.has(row ? sessionOwnerKeyFor(row) : key);
+        return failed.has(row ? sessionOwnerKeyFor(row) : (selectedTargetKeys.get(key) ?? key));
       })
     );
     if (remainingIds.length === 0) selection.clear();

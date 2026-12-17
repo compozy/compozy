@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type RefObject } from "react";
 
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 
 import { useSessionRootLabelsMutation } from "./use-session-label-catalog";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
+import { boardOccurrenceSectionKey } from "../lib/session-board-occurrence";
 import { sessionKeys } from "../lib/query-keys";
 import type {
   BoardLabelDropPlan,
@@ -20,9 +21,13 @@ import {
   resolveBoardCardOwnerProfile,
 } from "../lib/session-board-label-owners";
 import type { BoardStatusLabelLane } from "../lib/session-board-status-label-lanes";
-import type { SharedLabelFacet } from "../lib/session-labels-model";
+import { isMultipleLabelGrouping, type SharedLabelFacet } from "../lib/session-labels-model";
 import type { SessionLabelRef } from "../lib/session-labels-types";
-import { sessionComputerOf } from "../lib/session-row-ref";
+import {
+  sessionComputerOf,
+  sessionOccurrenceKey,
+  sessionOwnerKeyFor,
+} from "../lib/session-row-ref";
 import type { SessionPayload } from "../types";
 
 export interface UseBoardStatusLaneLabelMovesInput {
@@ -39,6 +44,8 @@ export interface UseBoardStatusLaneLabelMovesInput {
 export interface BoardStatusLaneLabelMoves {
   /** False keeps the swimlanes read-only (Single groups keep their earlier behavior). */
   enabled: boolean;
+  multiple: boolean;
+  boardRef: RefObject<HTMLDivElement | null>;
   targets: readonly SessionBoardLabelColumnIdentity[];
   draggingCardId: string | null;
   hoverLaneKey: string | null;
@@ -73,13 +80,45 @@ export function useBoardStatusLaneLabelMoves({
   writableComputers,
   offline,
 }: UseBoardStatusLaneLabelMovesInput): BoardStatusLaneLabelMoves {
+  const boardRef = useRef<HTMLDivElement>(null);
+  const viewKey = JSON.stringify([
+    groupRef?.id,
+    groupRef?.profileId,
+    groupRef?.computerId,
+    bandComputerId,
+  ]);
+  const activeView = useRef(viewKey);
+  const nextFocus = useRef<{ key: string; lane: string; source: string } | null>(null);
+  useEffect(() => {
+    activeView.current = viewKey;
+    return () => {
+      activeView.current = "";
+      nextFocus.current = null;
+    };
+  }, [viewKey]);
   const queryClient = useQueryClient();
   const mutations = useSessionRootLabelsMutation();
   const [dragging, setDragging] = useState<{ card: SessionPayload; laneKey: string } | null>(null);
   const [hoverLaneKey, setHoverLaneKey] = useState<string | null>(null);
   const [pendingCardId, setPendingCardId] = useState<string | null>(null);
   const normalizedComputer = normalizeComputerId(computerId);
-  const enabled = groupRef !== null && facet?.mode === "multiple";
+  const multiple = isMultipleLabelGrouping(groupRef, facet);
+  const enabled = groupRef !== null && multiple && !!facet;
+  useEffect(() => {
+    const board = boardRef.current;
+    const target = nextFocus.current;
+    if (!board || !target || pendingCardId !== null) return;
+    nextFocus.current = null;
+    const card = [...board.querySelectorAll<HTMLElement>("[data-session-row-key]")].find(
+      element => element.dataset.sessionRowKey === target.key
+    );
+    const lanes = [...board.querySelectorAll<HTMLElement>("[data-label-lane-key]")];
+    const heading = (lane: string) =>
+      lanes
+        .find(element => element.dataset.labelLaneKey === lane)
+        ?.querySelector<HTMLElement>("header button");
+    (card ?? heading(target.lane) ?? heading(target.source))?.focus();
+  }, [pendingCardId]);
   const targets = enabled ? lanes.map(lane => boardStatusLaneMoveTarget(lane, groupRef)) : [];
   const targetByKey = new Map(targets.map(target => [target.key, target]));
 
@@ -97,7 +136,6 @@ export function useBoardStatusLaneLabelMoves({
       card,
       column: target,
       sourceColumn: targetByKey.get(sourceLaneKey),
-      allowRemoteCreate: false,
       normalizedComputer,
       bandComputerId,
       facet,
@@ -124,7 +162,18 @@ export function useBoardStatusLaneLabelMoves({
       notifyUser({ message: "Cannot update labels for this session owner.", tone: "error" });
       return;
     }
-    setPendingCardId(card.id);
+    const owner = sessionOwnerKeyFor(card, cardComputer);
+    const focusLane = (lane: string) => {
+      nextFocus.current = {
+        key: sessionOccurrenceKey(
+          owner,
+          boardOccurrenceSectionKey(true, "lane", bandComputerId, lane)
+        ),
+        lane,
+        source: sourceLaneKey,
+      };
+    };
+    setPendingCardId(owner);
     try {
       await mutations.patchRoot(
         { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile },
@@ -132,7 +181,12 @@ export function useBoardStatusLaneLabelMoves({
         cardComputer
       );
       await queryClient.refetchQueries({ queryKey: sessionKeys.forComputer(cardComputer).lists() });
+      if (activeView.current !== viewKey) return;
+      focusLane(targetLaneKey);
+      notifyUser({ message: `${plan.preview}.`, tone: "success" });
     } catch (err) {
+      if (activeView.current !== viewKey) return;
+      focusLane(sourceLaneKey);
       notifyUser({
         message: err instanceof Error ? err.message : "Couldn't move session.",
         tone: "error",
@@ -141,7 +195,7 @@ export function useBoardStatusLaneLabelMoves({
         queryKey: sessionKeys.forComputer(cardComputer).lists(),
       });
     } finally {
-      setPendingCardId(prev => (prev === card.id ? null : prev));
+      setPendingCardId(prev => (prev === owner ? null : prev));
     }
   };
 
@@ -151,6 +205,8 @@ export function useBoardStatusLaneLabelMoves({
   };
 
   return {
+    boardRef,
+    multiple,
     enabled,
     targets,
     draggingCardId: dragging?.card.id ?? null,

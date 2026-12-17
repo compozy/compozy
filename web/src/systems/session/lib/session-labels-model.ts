@@ -488,3 +488,10 @@ export function formatSharedChoiceTitle(choice: SharedLabelChoice, multiSource: 
   }
   return parts.join(" · ");
 }
+
+export function isMultipleLabelGrouping(
+  ref: SessionLabelRef | null | undefined,
+  facet: SharedLabelFacet | undefined
+): boolean {
+  return !!ref && (facet?.mode ?? ref.fallbackGroupMode) === "multiple";
+}

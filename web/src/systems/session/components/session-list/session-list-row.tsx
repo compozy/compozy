@@ -1,3 +1,4 @@
+import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { resolveSessionRowModelView } from "../../lib/session-row-model-view";
 import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
@@ -46,6 +47,7 @@ function SessionRowLabelAccessory({
   selectionMode: boolean;
   testIdPrefix: string;
 }) {
+  const sectionKey = use(SessionListRowOccurrenceContext);
   const computerInfo = use(SessionListComputerContext);
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroupsLookup = use(SessionLabelGroupsContext);
@@ -63,22 +65,19 @@ function SessionRowLabelAccessory({
   const labelGroups = labelGroupsLookup?.(resolvedComputer, session.profile_name) ?? [];
   return (
     <SessionLabelMarks
+      sectionKey={sectionKey}
       sessionId={session.id}
       labels={assignedLabels}
       groups={labelGroups}
       editable={canEditLabels}
       onOpenPicker={
         canEditLabels && openLabelPicker
-          ? () =>
+          ? (trigger: HTMLButtonElement) =>
               openLabelPicker({
                 targets: [session],
                 computerId: resolvedComputer,
                 profileName: session.profile_name,
-                anchorElement: () => document.getElementById(`session-label-marks-${session.id}`),
-                fallbackAnchorElement: () =>
-                  document.querySelector<HTMLElement>(
-                    `[data-testid="session-row-actions-${session.id}"]`
-                  ),
+                ...sessionLabelPickerAnchors(trigger, session.id),
               })
           : undefined
       }

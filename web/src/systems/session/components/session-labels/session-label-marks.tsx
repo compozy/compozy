@@ -30,7 +30,8 @@ export interface SessionLabelMarksProps {
   editable?: boolean;
   pickerOpen?: boolean;
   layout?: "inline" | "board";
-  onOpenPicker?: () => void;
+  sectionKey?: string | null;
+  onOpenPicker?: (trigger: HTMLButtonElement) => void;
   testIdPrefix?: string;
 }
 
@@ -93,6 +94,7 @@ export function SessionLabelMarks({
   editable = true,
   pickerOpen = false,
   layout = "inline",
+  sectionKey,
   onOpenPicker,
   testIdPrefix = "session-labels",
 }: SessionLabelMarksProps) {
@@ -136,7 +138,12 @@ export function SessionLabelMarks({
           render={
             <button
               type="button"
-              id={`session-label-marks-${sessionId}`}
+              id={
+                sectionKey
+                  ? `session-label-marks-${sessionId}-${encodeURIComponent(sectionKey)}`
+                  : `session-label-marks-${sessionId}`
+              }
+              data-label-owner={sessionId}
               data-testid={`${testIdPrefix}-marks-${sessionId}`}
               aria-haspopup={enabled ? "dialog" : undefined}
               aria-label={(enabled ? "Edit labels, " : "Labels, ") + names.join(", ")}
@@ -144,7 +151,7 @@ export function SessionLabelMarks({
                 event.stopPropagation();
                 if (enabled) {
                   setPeek(false);
-                  onOpenPicker();
+                  onOpenPicker(event.currentTarget);
                 } else {
                   setPeek(true);
                 }

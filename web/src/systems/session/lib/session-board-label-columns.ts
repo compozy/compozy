@@ -74,8 +74,6 @@ export type BoardLabelDropPlan =
       proposedName: string;
       proposedColor: string;
       preview: string;
-      /** Multiple groups: source values the move removes after the label is created. */
-      removeLabelIds?: string[];
     };
 
 export interface PlanBoardLabelDropInput {
@@ -90,8 +88,6 @@ export interface PlanBoardLabelDropInput {
    * removes only this value. Single groups ignore it.
    */
   sourceColumn?: SessionBoardLabelColumnIdentity;
-  /** False refuses a missing target value instead of offering `Create and move`. */
-  allowRemoteCreate?: boolean;
   /** When inside a Separate computer band, drops from another computer band are refused. */
   targetBandComputerId?: ComputerId;
   offline?: boolean;
@@ -148,7 +144,6 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
     offline = false,
     canOperate = true,
     sourceColumn,
-    allowRemoteCreate = true,
   } = input;
 
   if (!isSessionLabelOwner(card)) {
@@ -200,7 +195,6 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
       currentLabelId: null,
       removeLabelIds: removal.removeLabelIds,
       sourceName: removal.sourceName,
-      allowRemoteCreate,
     });
   }
 
@@ -228,7 +222,6 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
     localGroupEntry,
     currentLabelId: currentInGroup?.id ?? null,
     removeLabelIds: undefined,
-    allowRemoteCreate,
   });
 }
 
@@ -256,7 +249,6 @@ function planTargetValue(
     currentLabelId: string | null;
     removeLabelIds: string[] | undefined;
     sourceName?: string;
-    allowRemoteCreate: boolean;
   }
 ): BoardLabelDropPlan {
   const {
@@ -270,7 +262,6 @@ function planTargetValue(
     currentLabelId,
     removeLabelIds,
     sourceName,
-    allowRemoteCreate,
   } = input;
   const resolvedLocalId = targetColumn.sourceLabelId.get(sk) ?? null;
   if (resolvedLocalId) {
@@ -295,7 +286,7 @@ function planTargetValue(
 
   // Destination label does not exist yet on this owner: offer explicit remote creation only when
   // authorized, a compatible group exists, and no conflicting active name or archived member exists.
-  if (!allowRemoteCreate) {
+  if (localGroupEntry.mode !== "single") {
     return {
       kind: "refuse",
       reason: `"${targetColumn.label}" does not exist on ${sourceCatalog.computerName}.`,
@@ -350,7 +341,6 @@ function planTargetValue(
     proposedName: targetColumn.label,
     proposedColor: targetColumn.color ?? "#3B82F6",
     preview: `Create ${targetColumn.label} on ${sourceCatalog.computerName} and move`,
-    ...(removeLabelIds ? { removeLabelIds } : {}),
   };
 }
 

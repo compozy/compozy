@@ -168,3 +168,20 @@ export function formatSingleToggleAnnouncement(
     ? `${last.label.name} replaced ${previous.name}.`
     : `${last.label.name} ${last.add ? "added" : "removed"}.`;
 }
+
+/** Prefer the clicked occurrence. If a label edit moves it, follow the remaining row. */
+export function sessionLabelPickerAnchors(trigger: HTMLButtonElement, sessionId: string) {
+  const container = trigger.closest(
+    '[data-slot="session-list-row"], [data-testid^="board-label-card-"]'
+  );
+  return {
+    anchorElement: () =>
+      trigger.isConnected
+        ? trigger
+        : document.querySelector<HTMLElement>(`[data-label-owner="${sessionId}"]`),
+    fallbackAnchorElement: () =>
+      (container?.isConnected ? container : document).querySelector<HTMLElement>(
+        `[data-testid="session-row-actions-${sessionId}"]`
+      ),
+  };
+}

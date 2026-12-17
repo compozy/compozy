@@ -94,11 +94,12 @@ export function useBoardLabelUiEffects(options: {
     if (!target || ui.pendingCardId !== null) return;
     if (handledMoveFocusRef.current === target.seq) return;
     handledMoveFocusRef.current = target.seq;
-    const button = document.querySelector<HTMLElement>(
-      `[data-testid="board-label-card-move-${target.cardId}"]`
-    );
-    button?.focus();
-  }, [ui.focusMoveCard, ui.pendingCardId]);
+    focusMovedBoardLabelTarget({
+      ...target,
+      targetBucketId: target.sourceBucketId,
+      bandComputerId,
+    });
+  }, [bandComputerId, ui.focusMoveCard, ui.pendingCardId]);
 
   useEffect(() => {
     const target = ui.successFocus;
@@ -214,7 +215,7 @@ export async function runDirectBoardLabelMove(options: {
     const message = err instanceof Error ? err.message : "Couldn't move session.";
     updateUi({
       boardNotice: { tone: "error", text: message },
-      focusMoveCard: { seq: nextFocusSeq(), cardId: card.id },
+      focusMoveCard: { seq: nextFocusSeq(), cardId: card.id, sourceBucketId },
     });
     void queryClient.invalidateQueries({
       queryKey: sessionKeys.forComputer(cardComputer).lists(),

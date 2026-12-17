@@ -18,23 +18,9 @@ export function boardOccurrenceSectionKey(
  * then tell the copies of a root apart. Metadata and verbs still use the real computer and id.
  */
 export function withBoardSectionOccurrence<T extends { id: string }>(
-  sessions: T[],
+  sessions: readonly T[],
   sectionKey: string | null
 ): T[] {
-  if (sectionKey === null) return sessions;
+  if (sectionKey === null) return [...sessions];
   return sessions.map(session => withSessionOccurrence(session, sectionKey));
-}
-
-/**
- * Finds a card part inside its own card first. Two copies of a root share DOM ids, so a
- * document-wide lookup could anchor the label picker on the other copy. When the card left the
- * board (a regroup), the lookup falls back to the document.
- */
-export function boardCardPart(
-  card: HTMLElement | null | undefined,
-  selector: string
-): HTMLElement | null {
-  return (
-    card?.querySelector<HTMLElement>(selector) ?? document.querySelector<HTMLElement>(selector)
-  );
 }

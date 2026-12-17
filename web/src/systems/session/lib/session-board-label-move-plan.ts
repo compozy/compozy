@@ -39,7 +39,9 @@ export function planMultipleGroupMove(input: {
       ? (sourceColumn.sourceLabelId.get(sk) ?? null)
       : null;
   const source = sourceId ? assigned.find(label => label.id === sourceId) : undefined;
-  if (sourceId && !source) {
+  const invalidSource =
+    !sourceColumn || (sourceColumn.bucketId === null ? assigned.length > 0 : !source);
+  if (invalidSource) {
     return {
       kind: "refuse",
       reason: `This session no longer has ${sourceColumn?.label ?? "this value"}. Reload and try again.`,

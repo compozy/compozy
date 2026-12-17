@@ -169,7 +169,7 @@ export function useSessionsBoardLabelColumnSelection({
   fetching,
   failed,
 }: {
-  key: string;
+  key: string | null;
   rank: string;
   sessions: readonly SessionPayload[];
   fetching: boolean;
@@ -180,7 +180,8 @@ export function useSessionsBoardLabelColumnSelection({
     const computerId = sessionComputerOf(session);
     return !isRemoteComputerId(computerId) || writable === undefined || writable.has(computerId);
   });
-  usePublishSessionListGroupRows(use(SessionsBoardRowsStoreContext) ?? undefined, key, {
+  const rows = use(SessionsBoardRowsStoreContext);
+  usePublishSessionListGroupRows(key ? (rows ?? undefined) : undefined, key ?? "", {
     rank,
     sessions: eligible,
     visibleOrder: eligible.map(session => sessionRowKeyFor(session)),

@@ -5,7 +5,12 @@ import {
   threadVisibleOrder,
   type SessionThreadModel,
 } from "./session-list-threads";
-import { sessionComputerOf, sessionOwnerKeyFor, sessionRowKeyFor } from "./session-row-ref";
+import {
+  distinctSessionTargets,
+  sessionComputerOf,
+  sessionOwnerKeyFor,
+  sessionRowKeyFor,
+} from "./session-row-ref";
 import type { SessionFoldSet, SessionThreadFoldSet } from "./session-sidebar-scope";
 
 /** One folder with the provenance threads it holds on the current page. */
@@ -437,7 +442,7 @@ export function sessionBulkMove(
   }
   const roots = new Set<string>();
   for (const [computer, items] of byComputer) {
-    for (const thread of buildSessionListThreads(items, "")) {
+    for (const thread of buildSessionListThreads(distinctSessionTargets(items), "")) {
       roots.add(sessionOwnerKeyFor(thread.session, computer));
     }
   }

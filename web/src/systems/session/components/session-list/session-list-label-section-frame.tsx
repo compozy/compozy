@@ -1,3 +1,4 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { Ban, ChevronDown, ChevronRight, TriangleAlert } from "@compozy/ui/icons";
 import { Pill, cn } from "@compozy/ui";
 
@@ -11,10 +12,7 @@ import type {
 } from "../../hooks/use-session-list-multi-profile-labels";
 import { usePublishLabelSectionRows } from "../../hooks/use-session-list-label-section-rows";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
-import {
-  isMultipleLabelGrouping,
-  labelSectionOccurrenceKey,
-} from "../../lib/session-list-label-occurrence";
+import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
 import type { SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef } from "../../lib/session-labels-types";
 import { sessionListLabelFold } from "../../lib/session-list-label-sections-helpers";

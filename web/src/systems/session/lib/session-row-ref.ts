@@ -85,6 +85,10 @@ export function sessionRowKeyFor(session: SessionRow, computerId?: ComputerId): 
   return sessionOccurrenceKey(owner, session[section]);
 }
 
+export function sessionSectionKey(session: SessionRow): string | undefined {
+  return session[section];
+}
+
 export function sessionOccurrenceKey(owner: string, bucket?: string | null): string {
   return bucket == null ? owner : owner + OCCURRENCE_SEP + bucket;
 }

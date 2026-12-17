@@ -74,8 +74,7 @@ export interface BoardLabelColumnPaneProps {
   ) => BoardLabelDropPlan;
   onMoveCard: (card: SessionPayload, target: SessionBoardLabelColumnIdentity) => void;
   onDeniedSourcesChange?: (columnKey: string, deniedSks: readonly string[]) => void;
-  /** The column's key in the board selection. */
-  selectionKey: string;
+  selectionRank: readonly number[];
   /** A Multiple group stamps this key on every card, so copies of a root stay apart; else `null`. */
   occurrenceKey: string | null;
 }
@@ -218,8 +217,8 @@ function BoardLabelColumnCardsSection({
   const bucketSuffix = column.bucketId ?? "none";
   const shownRoots = paneShownRoots(pane.roots, computerId, props.occurrenceKey);
   useSessionsBoardLabelColumnSelection({
-    key: props.selectionKey,
-    rank: sessionListGroupRank([props.columns.indexOf(column)]),
+    key: props.occurrenceKey,
+    rank: sessionListGroupRank(props.selectionRank),
     sessions: props.readOnly ? [] : shownRoots,
     fetching: pane.isLoading || pane.isFetchingNextPage,
     failed: pane.isError,

@@ -51,6 +51,13 @@ export function subagentSelectionKey(
   return `${SUBAGENT_KEY_PREFIX}${subagentParentRowKey(scope)}${SUBAGENT_KEY_SEP}${subagentId}`;
 }
 
+/** The same delegated child can appear in more than one label section. */
+export function subagentTarget(entry: SubagentSelectionEntry): SubagentSelectionEntry {
+  if (!entry.scope.occurrenceKey) return entry;
+  const { occurrenceKey: _section, ...scope } = entry.scope;
+  return { scope, key: subagentSelectionKey(scope, entry.subagent.id), subagent: entry.subagent };
+}
+
 export function isSubagentSelectionKey(key: string): boolean {
   return key.startsWith(SUBAGENT_KEY_PREFIX);
 }

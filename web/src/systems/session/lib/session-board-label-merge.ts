@@ -339,7 +339,7 @@ export interface BoardOwnerUiState {
   draggingSourceColumnKey: string | null;
   hoverColumnKey: string | null;
   pendingCardId: string | null;
-  focusMoveCard: { seq: number; cardId: string } | null;
+  focusMoveCard: { seq: number; cardId: string; sourceBucketId: string | null } | null;
   successFocus: {
     seq: number;
     cardId: string;

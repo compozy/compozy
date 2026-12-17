@@ -241,7 +241,7 @@ function SessionsBoardStatusLabelLaneRow({
   });
 
   const unavailableSpecs = new Set<string>([...failedSpecs, ...deniedSpecs]);
-  const occurrenceKey = boardOccurrenceSectionKey(moves.enabled, "lane", bandComputerId, lane.key);
+  const occurrenceKey = boardOccurrenceSectionKey(moves.multiple, "lane", bandComputerId, lane.key);
   const activeColumns = (columns ?? []).map(col =>
     occurrenceKey === null
       ? col
@@ -353,8 +353,6 @@ function SessionsBoardStatusLabelLaneRow({
  * Kanban Status label swimlanes (`_uiux.md` §F, `#238`): renders one horizontal swimlane per
  * authoritative bucket of the selected label group (active, used archived, `No {group}`),
  * each holding the 5 runtime Status columns read through `useSessionsBoardStatusLane`.
- * In a Multiple group a root shows in each lane of its labels, and each lane card is its own
- * occurrence for selection, keyboard steps and focus.
  */
 export function SessionsBoardStatusLabelLanes({
   scope,
@@ -440,6 +438,7 @@ export function SessionsBoardStatusLabelLanes({
 
   return (
     <div
+      ref={moves.boardRef}
       aria-label={`Sessions grouped by ${model.groupTitle}`}
       className={SESSIONS_BOARD_LANES}
       data-group-by={`label:${model.groupNameKey}`}

@@ -1,3 +1,4 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { Ban, TriangleAlert } from "@compozy/ui/icons";
 import { useContext } from "react";
@@ -33,10 +34,7 @@ import {
   resolveMultiProfileComputerFacet,
   type MultiProfileHeadSpec,
 } from "../../lib/session-list-label-sections-helpers";
-import {
-  isMultipleLabelGrouping,
-  labelSectionOccurrenceKey,
-} from "../../lib/session-list-label-occurrence";
+import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
 import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
 import type { SessionCatalogPageResponse } from "../../types";

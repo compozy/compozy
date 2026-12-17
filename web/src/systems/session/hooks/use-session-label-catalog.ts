@@ -309,8 +309,6 @@ export function useSessionRootLabelsMutation() {
       name: string;
       color: string;
       groupId: string | null;
-      /** Labels the same compare-and-swap write removes (Multiple-group board moves). */
-      remove?: string[];
       shouldContinue?: () => boolean;
     }): Promise<QuickCreateAndApplyResult> => {
       beginPending();
@@ -390,7 +388,6 @@ export function useSessionRootLabelsMutation() {
               expected_revision: input.expectedRootRevision,
               catalog_revision: created.revision,
               add: [createdLabel.id],
-              ...(input.remove && input.remove.length > 0 ? { remove: input.remove } : {}),
             },
             input.computerId
           );

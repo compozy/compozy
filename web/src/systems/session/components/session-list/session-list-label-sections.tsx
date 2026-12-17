@@ -1,3 +1,4 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { Ban } from "@compozy/ui/icons";
 import { useContext } from "react";
@@ -32,10 +33,7 @@ import {
   resolveSingleProfileHeadPlan,
   sessionListLabelFold,
 } from "../../lib/session-list-label-sections-helpers";
-import {
-  isMultipleLabelGrouping,
-  labelSectionOccurrenceKey,
-} from "../../lib/session-list-label-occurrence";
+import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
 import { sessionListSortParam } from "../../lib/session-list-preferences";
 import type { SessionListFilters } from "../../types";

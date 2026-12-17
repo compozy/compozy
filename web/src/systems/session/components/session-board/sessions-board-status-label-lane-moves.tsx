@@ -4,6 +4,7 @@ import { cn } from "@compozy/ui";
 
 import type { BoardStatusLaneLabelMoves } from "../../hooks/use-board-status-lane-label-moves";
 import type { BoardLabelDropPlan } from "../../lib/session-board-label-columns";
+import { sessionOwnerKeyFor } from "../../lib/session-row-ref";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import type { SessionBoardCardProps } from "./session-board-card";
 import { SessionBoardCardSlot, slottedCard } from "./session-board-card-slot";
@@ -27,7 +28,7 @@ function StatusLaneMovableBoardCard(props: SessionBoardCardProps) {
   if (!ctx) throw new Error("StatusLaneMoveContext is not provided");
   const { moves, laneKey, card: BoardCard } = ctx;
   const { session } = props;
-  const pending = moves.pendingCardId === session.id;
+  const pending = moves.pendingCardId === sessionOwnerKeyFor(session, props.computerId);
   const owner = isSessionLabelOwner(session);
   const moveOptions =
     owner && !pending
@@ -78,9 +79,9 @@ export function StatusLaneMoveProvider({
   laneKey: string;
   children: ReactNode;
 }) {
-  const card = slottedCard(use(SessionBoardCardSlot));
+  const slot = use(SessionBoardCardSlot);
   if (!moves.enabled) return children;
-  const context = { moves, laneKey, card };
+  const context = { moves, laneKey, card: slottedCard(slot) };
   return (
     <StatusLaneMoveContext value={context}>
       <SessionBoardCardSlot value={StatusLaneMovableBoardCard}>{children}</SessionBoardCardSlot>

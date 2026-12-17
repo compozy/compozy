@@ -1,3 +1,4 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { Ban, ChevronDown, ChevronRight, TriangleAlert } from "@compozy/ui/icons";
 import { use } from "react";
 
@@ -23,7 +24,6 @@ import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
 import { sessionListGroupRank } from "../../lib/session-list-group-rows";
 import {
-  isMultipleLabelGrouping,
   labelSectionOccurrenceKey,
   sessionListOccurrenceSessions,
   sessionListOccurrenceThreadOrder,

@@ -1,4 +1,5 @@
-import { use, useRef, useState } from "react";
+import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
+import { use, useState } from "react";
 import { ArrowRightLeft, ChevronDown, ChevronRight, GripVertical } from "@compozy/ui/icons";
 
 import {
@@ -28,9 +29,8 @@ import {
   collectBoardLabelMoveOptions,
   type BoardLabelMoveOption,
 } from "../../lib/session-board-label-move-plan";
-import { boardCardPart } from "../../lib/session-board-occurrence";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
-import { sessionComputerOf } from "../../lib/session-row-ref";
+import { sessionSectionKey, sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { buildBoardLabelDescendantTree } from "../../lib/session-board-label-tree";
@@ -144,29 +144,22 @@ function BoardLabelCardLabelsRow({
 }) {
   const labelGroupsLookup = use(SessionLabelGroupsContext);
   const openLabelPicker = use(SessionLabelPickerContext);
-  // The row's own card anchors the picker: another copy of this root shares its DOM ids.
-  const rowRef = useRef<HTMLDivElement>(null);
   const labelGroups = labelGroupsLookup?.(resolvedComputer, root.profile_name) ?? [];
   const onOpenPicker =
     !readOnly && openLabelPicker
-      ? () =>
+      ? (trigger: HTMLButtonElement) =>
           openLabelPicker({
             targets: [root],
             computerId: resolvedComputer,
             profileName: root.profile_name,
-            anchorElement: () =>
-              boardCardPart(rowRef.current, `[id="session-label-marks-${root.id}"]`),
-            fallbackAnchorElement: () =>
-              boardCardPart(
-                rowRef.current?.parentElement,
-                `[data-testid="session-row-actions-${root.id}"]`
-              ),
+            ...sessionLabelPickerAnchors(trigger, root.id),
           })
       : undefined;
   return (
-    <div className="flex min-w-0 items-center gap-1.5 px-3 pb-2.5" ref={rowRef}>
+    <div className="flex min-w-0 items-center gap-1.5 px-3 pb-2.5">
       <div className="min-w-0 flex-1">
         <SessionLabelMarks
+          sectionKey={sessionSectionKey(root)}
           sessionId={root.id}
           labels={labels}
           groups={labelGroups}

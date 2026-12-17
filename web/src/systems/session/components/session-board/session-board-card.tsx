@@ -1,4 +1,5 @@
-import { use, useContext, useRef, type ReactNode } from "react";
+import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
+import { use, useContext, type ReactNode } from "react";
 import { Checkbox } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -22,8 +23,8 @@ import {
   SessionListComputerContext,
   SessionWritableComputersContext,
 } from "../../lib/session-list-computer";
-import { boardCardPart } from "../../lib/session-board-occurrence";
 import {
+  sessionSectionKey,
   sessionComputerOf,
   sessionRowKeyFor,
   withSessionComputer,
@@ -119,35 +120,27 @@ function SessionBoardCardLabelStrip({
 }) {
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroupsLookup = use(SessionLabelGroupsContext);
-  // The strip's own card anchors the picker: another copy of this root shares its DOM ids.
-  const stripRef = useRef<HTMLDivElement>(null);
   const rootLabels =
     !hideLabelMarks && isSessionLabelOwner(session) ? (session.session_labels ?? []) : [];
   if (rootLabels.length === 0) return null;
   const labelGroups = labelGroupsLookup?.(effectiveComputerId, session.profile_name) ?? [];
   const onOpenPicker =
     !readOnly && openLabelPicker
-      ? () =>
+      ? (trigger: HTMLButtonElement) =>
           openLabelPicker({
             targets: [session],
             computerId: effectiveComputerId,
             profileName: session.profile_name,
-            anchorElement: () =>
-              boardCardPart(stripRef.current, `[id="session-label-marks-${session.id}"]`),
-            fallbackAnchorElement: () =>
-              boardCardPart(
-                stripRef.current?.parentElement,
-                `[data-testid="session-row-actions-${session.id}"]`
-              ),
+            ...sessionLabelPickerAnchors(trigger, session.id),
           })
       : undefined;
   return (
     <div
       className="flex min-w-0 items-center px-3 pb-2.5"
       data-testid={`session-board-card-labels-${session.id}`}
-      ref={stripRef}
     >
       <SessionLabelMarks
+        sectionKey={sessionSectionKey(session)}
         editable={!readOnly && openLabelPicker !== null}
         groups={labelGroups}
         labels={rootLabels}

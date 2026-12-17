@@ -6,6 +6,7 @@ import type { SessionPayload } from "../types";
 import type { SessionListPair } from "./session-list-groups";
 import {
   sessionComputerOf,
+  sessionOwnerKeyFor,
   sessionRowKey,
   sessionRowKeyFor,
   withSessionComputer,
@@ -88,7 +89,15 @@ export function sessionListGroupedRows(groups: Readonly<Record<string, SessionLi
       const stamped = withSessionComputer(session, rowComputerId);
       sessions.push(stamped);
       const rowKey = sessionRowKeyFor(stamped);
-      pairs.set(rowKey, pair);
+      const ownerPair =
+        rowKey !== sessionOwnerKeyFor(stamped) && stamped.workspace_id
+          ? {
+              computerId: rowComputerId,
+              workspaceId: stamped.workspace_id,
+              profile: stamped.profile_name,
+            }
+          : null;
+      pairs.set(rowKey, pair ?? ownerPair);
     }
   }
   return {

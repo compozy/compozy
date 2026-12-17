@@ -1,7 +1,11 @@
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { SessionPayload } from "../types";
-import { findFacetByGroupRef, type SharedLabelFacet } from "./session-labels-model";
+import {
+  findFacetByGroupRef,
+  isMultipleLabelGrouping,
+  type SharedLabelFacet,
+} from "./session-labels-model";
 import type { SessionLabelRef } from "./session-labels-types";
 import { threadVisibleOrder, type SessionThreadModel } from "./session-list-threads";
 import type { SessionThreadFoldSet } from "./session-sidebar-scope";
@@ -12,20 +16,6 @@ import {
   withSessionComputer,
   withSessionOccurrence,
 } from "./session-row-ref";
-
-/**
- * A Multiple label group shows one root in every section of a label it carries. Each section
- * then needs its own occurrence key, so its rows select, focus and range independently.
- * A Single group and a missing group keep one row per session.
- */
-export function isMultipleLabelGrouping(
-  groupRef: SessionLabelRef | null | undefined,
-  facet: SharedLabelFacet | undefined
-): boolean {
-  if (!groupRef) return false;
-  if (facet && facet.mode !== "standalone") return facet.mode === "multiple";
-  return groupRef.fallbackGroupMode === "multiple";
-}
 
 export function hasMultipleLabelSections(view: {
   labelView?: { groupBy?: SessionLabelRef | null } | null;

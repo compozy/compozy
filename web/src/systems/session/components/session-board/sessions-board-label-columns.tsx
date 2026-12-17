@@ -24,6 +24,7 @@ export interface SessionsBoardLabelColumnsProps {
   lens: ProfileScopeParams;
   computerId?: ComputerId;
   bandComputerId?: ComputerId;
+  bandIndex?: number;
   together?: boolean;
   labelView: SessionLabelViewState;
   labelSources: SessionLabelSourcesModel;
@@ -225,6 +226,7 @@ export function SessionsBoardLabelColumns({
   lens,
   computerId = LOCAL_COMPUTER_ID,
   bandComputerId,
+  bandIndex = 0,
   together = false,
   labelView,
   labelSources,
@@ -311,7 +313,7 @@ export function SessionsBoardLabelColumns({
       />
 
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto px-4 pb-3">
-        {model.columns.map(column => {
+        {model.columns.map((column, index) => {
           const foldKey = sessionLabelFoldKey(
             "board-column",
             groupRef,
@@ -373,7 +375,7 @@ export function SessionsBoardLabelColumns({
                 )
               }
               onDeniedSourcesChange={model.reportPaneDeniedSources}
-              selectionKey={`label-column:${bandComputerId ?? "all"}:${column.key}`}
+              selectionRank={[bandIndex, index]}
               occurrenceKey={boardOccurrenceSectionKey(
                 multiple,
                 "column",
