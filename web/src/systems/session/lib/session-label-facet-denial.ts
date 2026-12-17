@@ -70,9 +70,9 @@ export function isProfileLabelFacetDeniedError(error: unknown): boolean {
 /**
  * Stable revision-independent denial identity for a `(computer, profile, population, selector)`
  * label facet (`#662`, `#664`, `#701`, `#706`). Keeps every wire population parameter that
- * `sessionFacetsOptions` preserves (including `subagents`, `pinned`, `label_view`, etc.) plus a
- * boolean flag indicating whether `label_catalog_revision` was requested (never the revision value
- * itself) so plain facets and narrower populations cannot release a label-authorized or wider
+ * `sessionFacetsOptions` preserves (including `subagents`, `pinned`, `label_view`, etc.; never the
+ * row-only `include_labels`) plus a boolean flag indicating whether `label_catalog_revision` was
+ * requested (never the revision value itself) so plain facets and narrower populations cannot release a label-authorized or wider
  * population's `403`, while revision bumps and search text changes never grow store entries.
  */
 export function canonicalLabelFacetDenialKey(
@@ -97,6 +97,7 @@ export function canonicalLabelFacetDenialKey(
     label_sort_group: _labelSortGroup,
     label_sort_order: _labelSortOrder,
     label_bucket: _labelBucket,
+    include_labels: _includeLabels,
     ...stableScope
   } = normalized;
   const requiresLabelAuth = Boolean(labelCatalogRevision) || stableScope.label_view !== undefined;

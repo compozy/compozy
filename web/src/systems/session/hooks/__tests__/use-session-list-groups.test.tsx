@@ -38,6 +38,7 @@ import {
 
 import { fetchSessions } from "../../adapters/session-api";
 import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
+import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogOptions, sessionFacetsOptions } from "../../lib/session-catalog-options";
 import { useSessionListGroups, type SessionListGroupsInput } from "../use-session-list-groups";
 import { SESSION_LIST_MANUAL_SORT_NOTE, useSessionListView } from "../use-session-list-view";
@@ -409,9 +410,11 @@ describe("useSessionListView", () => {
   let layout: { folders: unknown[]; placements: unknown[] } = { folders: [], placements: [] };
   let workspaceOrders: unknown[] = [];
   let layoutReads = 0;
+  let labelCatalogReady = false;
 
   beforeEach(() => {
     registered = [["ws-alpha", "Alpha"]];
+    labelCatalogReady = false;
     layout = { folders: [], placements: [] };
     workspaceOrders = [];
     layoutReads = 0;
@@ -426,7 +429,8 @@ describe("useSessionListView", () => {
     vi.mocked(fetchSessionFacets).mockResolvedValue(facetsResponse([["ws-alpha", counts(1)]]));
     // The daemon's settings and workspace reads are the I/O boundary here.
     fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
-      const request = input instanceof Request ? input : new Request(String(input));
+      const request =
+        input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"));
       const path = new URL(request.url).pathname;
       const json = (body: unknown) =>
         new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -450,6 +454,14 @@ describe("useSessionListView", () => {
       }
       if (path === "/api/workspaces/ws-alpha/session-folders" && sessionFolders.length > 0) {
         return json({ folders: sessionFolders });
+      }
+      if (path === "/api/session-labels" && labelCatalogReady) {
+        return json({
+          revision: "c1",
+          groups: [],
+          labels: [],
+          page: { has_more: false, limit: 100 },
+        });
       }
       if (path === "/api/workspace-folders") {
         layoutReads += 1;
@@ -501,6 +513,34 @@ describe("useSessionListView", () => {
     const facetReads = vi.mocked(fetchSessionFacets).mock.calls.map(([query]) => query);
     expect(facetReads.length).toBeGreaterThan(0);
     expect(facetReads.every(query => query?.later === undefined)).toBe(true);
+  });
+
+  // Invariant: a ready label catalog adds `include_labels` to row reads only. The footer totals
+  // and the Later count keep one shared facets identity, so one catalog wake costs one facets read.
+  it("Should keep one facets read per catalog wake once the label catalog is ready", async () => {
+    labelCatalogReady = true;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(profilesListOptions().queryKey, [defaultProfileFixture]);
+    const { result } = renderHook(() => useSessionListView(), { wrapper: clientWrapper(client) });
+
+    await waitFor(() =>
+      expect(
+        vi.mocked(fetchSessionCatalogPage).mock.calls.some(([query]) => query?.include_labels)
+      ).toBe(true)
+    );
+    await waitFor(() => expect(result.current.laterCount).toBe(0));
+    const facetKeys = client
+      .getQueryCache()
+      .findAll({ queryKey: sessionKeys.lists() })
+      .filter(query => query.queryKey[5] === "facets" && query.isActive())
+      .map(query => query.queryHash);
+    expect(facetKeys).toHaveLength(1);
+
+    vi.mocked(fetchSessionFacets).mockClear();
+    await act(() => client.invalidateQueries({ queryKey: sessionKeys.lists() }));
+    await waitFor(() => expect(fetchSessionFacets).toHaveBeenCalled());
+    expect(fetchSessionFacets).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchSessionFacets).mock.calls[0]?.[0]?.include_labels).toBeUndefined();
   });
 
   // Invariant (#1827): the active list reads its pinned sessions apart (`pinned=only`, pin order)

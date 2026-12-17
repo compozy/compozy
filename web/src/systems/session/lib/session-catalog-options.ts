@@ -123,6 +123,11 @@ export function sessionLaunchPreviewOptions(filters: SessionListFilters) {
   });
 }
 
+/**
+ * Population counts for one scope. Row-only parameters are stripped from the request and key.
+ * `include_labels` only projects labels onto rows: facets carry no rows, and the daemon counts the
+ * same population without it. Keeping it would split one scope into two facets reads per wake.
+ */
 export function sessionFacetsOptions(
   filters: SessionListFilters = {},
   computerId: ComputerId = LOCAL_COMPUTER_ID
@@ -143,6 +148,7 @@ export function sessionFacetsOptions(
     label_sort_group: _labelSortGroup,
     label_sort_order: _labelSortOrder,
     label_bucket: _labelBucket,
+    include_labels: _includeLabels,
     ...scope
   } = normalizeSessionListFilters(filters);
   const remote = isRemoteComputerId(computerId);
