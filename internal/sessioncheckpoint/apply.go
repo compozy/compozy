@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -19,13 +21,15 @@ import (
 var ErrPreimageChanged = errors.New("the file changed after the restore plan")
 
 type ApplyHooks struct {
-	Intent   func() error
-	Complete func() error
+	Intent           func() error
+	CreatedDirectory func(path string)
+	Complete         func() error
 }
 
 type ApplyError struct {
-	AppliedPaths []string
-	Err          error
+	AppliedPaths       []string
+	CreatedDirectories []string
+	Err                error
 }
 
 var _ error = (*ApplyError)(nil)
@@ -38,14 +42,18 @@ func (s *Store) RestoreToBaseline(
 	checkoutRoot, baselineTreeOID string,
 	changes []FileChange,
 ) error {
-	var applied []string
+	var failure ApplyError
+	hooks := ApplyHooks{CreatedDirectory: func(dir string) {
+		failure.CreatedDirectories = append(failure.CreatedDirectories, dir)
+	}}
 	for _, change := range changes {
-		wrote, err := s.apply(ctx, checkoutRoot, change.currentTree, baselineTreeOID, change.Path, ApplyHooks{})
+		wrote, err := s.apply(ctx, checkoutRoot, change.currentTree, baselineTreeOID, change.Path, hooks)
 		if wrote {
-			applied = append(applied, change.Path)
+			failure.AppliedPaths = append(failure.AppliedPaths, change.Path)
 		}
 		if err != nil {
-			return &ApplyError{AppliedPaths: applied, Err: err}
+			failure.Err = err
+			return &failure
 		}
 	}
 	return nil
@@ -57,11 +65,19 @@ func (s *Store) ApplyChange(
 	checkoutRoot, fromTreeOID, toTreeOID, path string,
 	hooks ApplyHooks,
 ) error {
+	var created []string
+	record := hooks.CreatedDirectory
+	hooks.CreatedDirectory = func(dir string) {
+		created = append(created, dir)
+		if record != nil {
+			record(dir)
+		}
+	}
 	wrote, err := s.apply(ctx, checkoutRoot, fromTreeOID, toTreeOID, path, hooks)
 	if err == nil {
 		return nil
 	}
-	failure := &ApplyError{Err: err}
+	failure := &ApplyError{Err: err, CreatedDirectories: created}
 	if wrote {
 		failure.AppliedPaths = []string{path}
 	}
@@ -87,17 +103,13 @@ func (s *Store) apply(
 	if !validOID(from) || !validOID(to) || len(from) != len(to) {
 		return false, errors.New("invalid checkpoint tree ID")
 	}
-	canonical, err := fileutil.CanonicalExistingDirectoryExact(checkoutRoot)
-	if err != nil || canonical != checkoutRoot {
-		return false, errors.Join(ErrSkippedPathConflict, err)
-	}
-	root, err := os.OpenRoot(canonical)
+	root, err := openCheckoutRoot(checkoutRoot)
 	if err != nil {
 		return false, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	t := transition{name: name, local: local, root: root}
-	if err := t.load(ctx, s.shadow(canonical), from, to); err != nil {
+	if err := t.load(ctx, s.shadow(checkoutRoot), from, to); err != nil {
 		return false, err
 	}
 	if err := t.guard(ctx); err != nil {
@@ -123,6 +135,11 @@ func (s *Store) apply(
 	}
 	if err := t.verify(ctx); err != nil {
 		return false, err
+	}
+	if t.before.mode == "" {
+		if err := t.createParents(ctx, hooks.CreatedDirectory); err != nil {
+			return false, err
+		}
 	}
 	wrote, err = t.publish(ctx)
 	if wrote && hooks.Complete != nil {
@@ -266,8 +283,85 @@ func (t transition) verify(ctx context.Context) error {
 	return ctx.Err()
 }
 
+func (t transition) createParents(ctx context.Context, record func(string)) error {
+	var missing []string
+	for dir := path.Dir(t.name); dir != "."; dir = path.Dir(dir) {
+		info, err := t.root.Lstat(filepath.FromSlash(dir))
+		if errors.Is(err, os.ErrNotExist) {
+			missing = append(missing, dir)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return ErrSkippedPathConflict
+		}
+		break
+	}
+	for _, dir := range slices.Backward(missing) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := t.root.Mkdir(filepath.FromSlash(dir), 0o755); err != nil {
+			return err
+		}
+		record(dir)
+	}
+	if len(missing) != 0 {
+		return t.verify(ctx)
+	}
+	return nil
+}
+
+func openCheckoutRoot(checkoutRoot string) (*os.Root, error) {
+	canonical, err := fileutil.CanonicalExistingDirectoryExact(checkoutRoot)
+	if err != nil || canonical != checkoutRoot {
+		return nil, errors.Join(ErrSkippedPathConflict, err)
+	}
+	return os.OpenRoot(canonical)
+}
+
+// RemoveCreatedDirectories reverses directory creation after the caller restores the files.
+func RemoveCreatedDirectories(ctx context.Context, checkoutRoot string, dirs []string) (err error) {
+	if len(dirs) == 0 {
+		return nil
+	}
+	root, err := openCheckoutRoot(checkoutRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	for _, name := range slices.Backward(dirs) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		local, err := localPath(name)
+		if err != nil {
+			return err
+		}
+		if err := (transition{root: root, name: name}).parents(); err != nil {
+			return err
+		}
+		info, err := root.Lstat(local)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return ErrSkippedPathConflict
+		}
+		if err := root.Remove(local); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (t transition) publish(ctx context.Context) (wrote bool, err error) {
-	dir, leaf, err := fileutil.OpenOrCreateParentDirectory(filepath.Join(t.root.Name(), t.local), 0o755)
+	dir, leaf, err := fileutil.OpenParentDirectory(filepath.Join(t.root.Name(), t.local))
 	if err != nil {
 		return false, err
 	}
@@ -284,7 +378,7 @@ func (t transition) publish(ctx context.Context) (wrote bool, err error) {
 	if t.after.mode == symlink {
 		return t.publishLink(ctx, dir)
 	}
-	mode := os.FileMode(0o644)
+	mode := os.FileMode(0o600)
 	if t.before.mode == regular || t.before.mode == executable {
 		info, err := t.root.Lstat(t.local)
 		if err != nil {

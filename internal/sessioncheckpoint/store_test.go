@@ -24,6 +24,13 @@ type fixture struct {
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
+	f := newFixtureWithGlobalExcludes(t)
+	f.git(f.root, "config", "core.excludesFile", os.DevNull)
+	return f
+}
+
+func newFixtureWithGlobalExcludes(t *testing.T) fixture {
+	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -384,6 +391,45 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report only new directories for compensation after a partial restore", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("keep/new/deep/file", "original")
+		f.write("z", "original")
+		f.commit()
+		base := f.capture("")
+		f.remove("keep/new/deep/file")
+		f.remove("keep/new/deep")
+		f.remove("keep/new")
+		f.write("z", "edited")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		f.write("z", "concurrent")
+		err := f.store.RestoreToBaseline(t.Context(), f.root, base.TreeOID, plan.Diff.Files)
+		failure, ok := errors.AsType[*ApplyError](err)
+		if !ok || !errors.Is(err, ErrPreimageChanged) ||
+			!slices.Equal(failure.AppliedPaths, []string{"keep/new/deep/file"}) ||
+			!slices.Equal(failure.CreatedDirectories, []string{"keep/new", "keep/new/deep"}) {
+			t.Fatalf("partial restore = %+v", failure)
+		}
+		if err := f.store.ApplyChange(t.Context(), f.root, base.TreeOID, plan.CurrentTreeOID,
+			failure.AppliedPaths[0], ApplyHooks{}); err != nil {
+			t.Fatal(err)
+		}
+		f.write("keep/new/deep/other", "concurrent")
+		if err := RemoveCreatedDirectories(t.Context(), f.root, failure.CreatedDirectories); err == nil ||
+			f.read("keep/new/deep/other") != "concurrent" {
+			t.Fatalf("cleanup of a nonempty directory = %v", err)
+		}
+		f.remove("keep/new/deep/other")
+		if err := RemoveCreatedDirectories(t.Context(), f.root, failure.CreatedDirectories); err != nil {
+			t.Fatal(err)
+		}
+		if entries, err := os.ReadDir(filepath.Join(f.root, "keep")); err != nil || len(entries) != 0 {
+			t.Fatalf("original directory = %v, %v", entries, err)
+		}
+	})
+
 	t.Run("Should report exactly the files written before a read only directory fails", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -407,12 +453,14 @@ func TestStore(t *testing.T) {
 				t.Errorf("restore mode: %v", err)
 			}
 		})
+		wantErr := os.ErrPermission
 		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 			f.write("z/b", "manual edit")
+			wantErr = ErrPreimageChanged
 		}
 		err := f.store.RestoreToBaseline(t.Context(), f.root, base.TreeOID, plan.Diff.Files)
 		failure, ok := errors.AsType[*ApplyError](err)
-		if !ok || !slices.Equal(failure.AppliedPaths, []string{"a"}) || f.read("a") != "base" ||
+		if !ok || !errors.Is(err, wantErr) || !slices.Equal(failure.AppliedPaths, []string{"a"}) || f.read("a") != "base" ||
 			f.read("z/b") == "base" {
 			t.Fatalf("partial restore = %+v", failure)
 		}

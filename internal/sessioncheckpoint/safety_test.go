@@ -4,8 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 func TestRestoreExclusions(t *testing.T) {
@@ -39,6 +42,30 @@ func TestRestoreExclusions(t *testing.T) {
 		if plan.SkippedConflict != "grows" || !slices.Equal(plan.SkippedPaths, []string{"grows"}) ||
 			len(plan.Diff.Files) != 0 {
 			t.Fatalf("unsafe overwrite: %+v", plan)
+		}
+	})
+
+	t.Run("Should reject both directions of a file and directory replacement during preview", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "file")
+		f.write("a.b", "sibling")
+		file := f.capture("")
+		f.remove("a")
+		f.remove("a.b")
+		f.write("a/nested/b", "child")
+		dir := f.capture("")
+		defer f.lock(file)()
+		if plan := f.plan(file); plan.SkippedConflict != "a" || plan.Digest != "" || len(plan.Diff.Files) != 0 {
+			t.Fatalf("directory to file = %+v", plan)
+		}
+		f.remove("a/nested/b")
+		f.remove("a/nested")
+		f.remove("a")
+		f.write("a", "file")
+		f.write("a.b", "sibling")
+		if plan := f.plan(dir); plan.SkippedConflict != "a" || plan.Digest != "" || len(plan.Diff.Files) != 0 {
+			t.Fatalf("file to directory = %+v", plan)
 		}
 	})
 
@@ -128,6 +155,49 @@ func TestRestoreExclusions(t *testing.T) {
 
 func TestConditionalApply(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restore missing files privately and reverse only the directories created by apply", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("keep/new/private", "data")
+		f.write("keep/new/script", "run")
+		if err := os.Chmod(filepath.Join(f.root, "keep/new/script"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		base := f.capture("")
+		f.remove("keep/new/private")
+		f.remove("keep/new/script")
+		f.remove("keep/new")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		var created []string
+		hooks := ApplyHooks{CreatedDirectory: func(dir string) { created = append(created, dir) }}
+		for _, change := range plan.Diff.Files {
+			if err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID,
+				change.Path, hooks); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(created, []string{"keep/new"}) {
+			t.Fatalf("created directories = %v", created)
+		}
+		for name, mode := range map[string]os.FileMode{"keep/new/private": 0o600, "keep/new/script": 0o700} {
+			info, err := os.Stat(filepath.Join(f.root, name))
+			if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != mode) {
+				t.Fatalf("restored %s = %v, %v", name, info, err)
+			}
+			if err := f.store.ApplyChange(t.Context(), f.root, base.TreeOID, plan.CurrentTreeOID,
+				name, ApplyHooks{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := RemoveCreatedDirectories(t.Context(), f.root, created); err != nil {
+			t.Fatal(err)
+		}
+		if entries, err := os.ReadDir(filepath.Join(f.root, "keep")); err != nil || len(entries) != 0 {
+			t.Fatalf("original directory = %v, %v", entries, err)
+		}
+	})
+
 	t.Run(
 		"Should record intent before publication and report the written path if completion fails",
 		func(t *testing.T) {
@@ -305,7 +375,7 @@ func TestConditionalApply(t *testing.T) {
 // This test changes the process-wide Git config location.
 func TestCheckpointGlobalExcludes(t *testing.T) {
 	t.Run("Should refuse a baseline when a symlink hides the effective excludes file", func(t *testing.T) {
-		f := newFixture(t)
+		f := newFixtureWithGlobalExcludes(t)
 		f.write("tracked", "base")
 		f.commit()
 		configDir := t.TempDir()
@@ -323,7 +393,7 @@ func TestCheckpointGlobalExcludes(t *testing.T) {
 		f.write("notes.private", "pre-existing")
 		ref := BaselineRef("session", "unsafe")
 		base, err := f.store.CaptureBaseline(t.Context(), f.root, ref, CaptureOptions{})
-		if err == nil || base.TreeOID != "" || base.RefName != "" {
+		if !errors.Is(err, fileutil.ErrSymlink) || base.TreeOID != "" || base.RefName != "" {
 			t.Fatalf("unsafe baseline = %+v, %v", base, err)
 		}
 		if err := os.WriteFile(rules, nil, 0o600); err != nil {
@@ -338,7 +408,7 @@ func TestCheckpointGlobalExcludes(t *testing.T) {
 	})
 
 	t.Run("Should honor custom global excludes during capture, preview and apply", func(t *testing.T) {
-		f := newFixture(t)
+		f := newFixtureWithGlobalExcludes(t)
 		f.write("tracked", "before")
 		f.commit()
 		dir := t.TempDir()
