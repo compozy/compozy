@@ -149,6 +149,9 @@ The first local runs also exposed macOS path differences and a cleanup race. The
 - A cancelled computer move released the monitor input before its turn started.
   An immediate prompt could enter the queue with HTTP 202. The test now waits for the assistant reply and an idle turn.
   It still requires HTTP 200 and a new assistant reply. Both daemons stop before project cleanup. The move suites passed 18 / 0 / 0.
+- On macOS, the system sleep process exposed none of the four session markers to the group scan.
+  The test child now reports its PID after it starts. The scanner saw all four markers before and after the launcher exited.
+  Reconciliation waited for the child to exit. The test passed 20 / 0 / 0 over ten runs. The Observe package passed 162 / 0 / 0.
 - A move test read the journal between the abort and the provider resume. Its fixed wait could end before the writer deadline.
   The test now waits for the freeze task and checks that recovery finished. The production deadlines did not change.
   A separate check with a writer that waited the full seven seconds failed before the fix and passed afterward (2 / 0 / 0).

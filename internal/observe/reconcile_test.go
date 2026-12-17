@@ -1059,7 +1059,14 @@ func TestReconciliationReadsOnlyChangedSessions(t *testing.T) {
 			StopReason: new(store.StopAgentCrashed), CreatedAt: h.now, UpdatedAt: h.now,
 		}
 		childFile := filepath.Join(t.TempDir(), "child")
-		cmd := exec.CommandContext(ctx, "sh", "-c", `sleep 30 & printf '%s\n' "$!" > "$1"; wait`, "launcher", childFile)
+		// macOS can hide the environment markers of the system sleep binary.
+		// Use a child that exposes the same session identity as the managed runtime.
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(ctx, "sh", "-c", `"$1" "$2" > "$3" & wait`,
+			"launcher", executable, observeOrphanArg, childFile)
 		cmd.Env = append(os.Environ(), "COMPOZY_HOME="+h.home.HomeDir, "COMPOZY_SESSION_ID="+meta.ID,
 			"COMPOZY_PROFILE_ID="+meta.ProfileID, "COMPOZY_WORKSPACE_ID="+meta.WorkspaceID)
 		procutil.ConfigureCommandProcessGroup(cmd)
