@@ -109,18 +109,19 @@ function hasLabelCatalogRoute(computer: LabelCatalogComputer): boolean {
 /** Treat stream changes as wake signals. The list remains authoritative after a stream reset. */
 export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogComputer[]) {
   const queryClient = useQueryClient();
-  const previous = useRef<Map<string, LabelCatalogComputer> | null>(null);
+  const reachable = useRef<Map<string, LabelCatalogComputer> | null>(null);
   const update = useCallback(
-    (computer: LabelCatalogComputer) => {
-      const known = previous.current;
+    (computer: LabelCatalogComputer, before = reachable.current) => {
+      const known = reachable.current;
       if (!known) return;
       const { id } = computer;
       if (!hasLabelCatalogRoute(computer)) {
         known.delete(id);
         return;
       }
-      const last = known.get(id);
+      const last = before?.get(id);
       known.set(id, computer);
+      if (!before) return;
       if (
         last &&
         last.version === computer.version &&
@@ -130,7 +131,7 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
       const queryKey = sessionKeys.forComputer(id).labelCatalogs();
       for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
         const resume = (error: unknown) => {
-          if (!isRemoteLabelCatalogPaused(error) || !previous.current?.has(id)) return;
+          if (!isRemoteLabelCatalogPaused(error) || !reachable.current?.has(id)) return;
           void queryClient.invalidateQueries(
             {
               queryKey: query.queryKey,
@@ -149,20 +150,17 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
   );
 
   useEffect(() => {
-    if (previous.current) {
-      for (const computer of computers) update(computer);
-    }
-    previous.current = new Map(
-      computers.filter(hasLabelCatalogRoute).map(computer => [computer.id, computer])
-    );
+    const before = reachable.current;
+    reachable.current = new Map();
+    for (const computer of computers) update(computer, before);
   }, [computers, update]);
 
   return useCallback(
     (change: ComputerChangePayload) => {
       const { computer, computer_id: id, removed } = change;
-      if (removed && id) previous.current?.delete(id);
+      if (removed && id) reachable.current?.delete(id);
       else if (computer?.enabled) update(computer);
-      else if (computer) previous.current?.delete(computer.id);
+      else if (computer) reachable.current?.delete(computer.id);
     },
     [update]
   );
