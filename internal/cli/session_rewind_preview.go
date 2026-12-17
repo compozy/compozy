@@ -22,11 +22,17 @@ func (f *rewindFlags) confirmPreview(
 	if !r.StopIfRunning && p.ActiveTurnRunning {
 		return errors.New("cli: the session has an active turn. Use --stop-if-running to stop it")
 	}
-	if r.StopIfRunning {
+	if p.ActiveTurnRunning {
+		if p.ActiveTurnID == "" {
+			return errors.New("cli: the preview has no active turn ID (rewind_expected_turn_required)")
+		}
 		if r.ExpectedTurnID != "" && r.ExpectedTurnID != p.ActiveTurnID {
 			return errors.New("cli: the active turn changed (rewind_fence_conflict)")
 		}
 		r.ExpectedTurnID = p.ActiveTurnID
+	} else {
+		r.StopIfRunning = false
+		r.ExpectedTurnID = ""
 	}
 	if cmd.Flags().Changed("expected-epoch") && f.epoch != p.TranscriptEpoch ||
 		cmd.Flags().Changed("expected-generation") && f.generation != p.Generation ||
@@ -76,7 +82,8 @@ func completeRewindPreview(
 		}
 		if next.RestorePlanDigest != p.RestorePlanDigest || next.TargetMessageID != p.TargetMessageID ||
 			next.TranscriptEpoch != p.TranscriptEpoch || next.Generation != p.Generation || next.MaxSequence != p.MaxSequence ||
-			next.ActiveTurnID != p.ActiveTurnID || next.TotalFilesToRestore != p.TotalFilesToRestore || len(next.FilesToRestore) == 0 ||
+			next.ActiveTurnRunning != p.ActiveTurnRunning || next.ActiveTurnID != p.ActiveTurnID ||
+			next.TotalFilesToRestore != p.TotalFilesToRestore || len(next.FilesToRestore) == 0 ||
 			int64(len(p.FilesToRestore)+len(next.FilesToRestore)) > p.TotalFilesToRestore {
 			return errors.New("cli: the plan changed during preview (rewind_plan_changed)")
 		}
@@ -121,7 +128,7 @@ func rewindPreviewText(p contract.SessionRewindPreviewResponse) string {
 		p.Generation,
 		p.MaxSequence,
 	)
-	if p.ActiveTurnID != "" {
+	if p.ActiveTurnRunning && p.ActiveTurnID != "" {
 		fmt.Fprintf(&out, " --stop-if-running --expected-turn-id %s", p.ActiveTurnID)
 	}
 	if p.RestorePlanDigest != "" {

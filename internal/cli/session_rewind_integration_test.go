@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -230,6 +231,62 @@ func TestCheckpointCommands(t *testing.T) {
 			t.Fatalf("stale fence = %v, commits = %d", err, commits.Load())
 		}
 	})
+	t.Run("Should omit stop flags for an idle preview and preserve the exact retry", func(t *testing.T) {
+		t.Parallel()
+		requests := make(chan SessionRewindRequest, 2)
+		deps := rewindDaemonDeps(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case path + "/rewind/preview":
+				if err := json.NewEncoder(w).Encode(contract.SessionRewindPreviewResponse{
+					TargetMessageID: "msg-1", Generation: 8, MaxSequence: 42,
+					FileRestoreEligible: true, RestorePlanDigest: "sha256:abc",
+				}); err != nil {
+					t.Error(err)
+				}
+			case path + "/rewind":
+				var req SessionRewindRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				requests <- req
+				if err := json.NewEncoder(w).Encode(SessionRewindRecord{
+					Rewind: contract.SessionConversationRewindPayload{FilesRestored: true},
+				}); err != nil {
+					t.Error(err)
+				}
+			default:
+				t.Errorf("unexpected path %s", r.URL.Path)
+			}
+		})
+		deps.inputIsTerminal = func(io.Reader) bool { return true }
+		cmd := newRootCommand(deps)
+		var prompt, receipt bytes.Buffer
+		cmd.SetErr(&prompt)
+		cmd.SetOut(&receipt)
+		cmd.SetIn(strings.NewReader("y\n"))
+		base := []string{"session", "rewind", "sess-1", "--message-id", "msg-1"}
+		cmd.SetArgs(append(base, "--restore-files", "--stop-if-running"))
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(prompt.String(), "--stop-if-running") || !strings.Contains(receipt.String(), "details unavailable") {
+			t.Fatalf("confirmation = %q, receipt = %q", prompt.String(), receipt.String())
+		}
+		_, flags, found := strings.Cut(prompt.String(), "--expected-epoch")
+		flags, _, _ = strings.Cut(flags, "Apply this rewind?")
+		if !found || !strings.Contains(flags, "--idempotency-key") {
+			t.Fatalf("missing retry flags in %q", prompt.String())
+		}
+		retry := append(base, strings.Fields("--expected-epoch"+flags)...)
+		if _, _, err := executeRootCommand(t, deps, retry...); err != nil || len(requests) != 2 {
+			t.Fatalf("retry = %v, commits = %d", err, len(requests))
+		}
+		first, second := <-requests, <-requests
+		if first.StopIfRunning || first.ExpectedTurnID != "" || !reflect.DeepEqual(first, second) {
+			t.Fatalf("requests differ from the confirmed plan: %+v and %+v", first, second)
+		}
+	})
 	t.Run("Should show the complete interactive plan before accepting consent", func(t *testing.T) {
 		t.Parallel()
 		var pages atomic.Int32
@@ -275,11 +332,32 @@ func TestCheckpointCommands(t *testing.T) {
 	})
 	t.Run("Should refuse incomplete noninteractive requests before daemon access", func(t *testing.T) {
 		t.Parallel()
-		deps := rewindDaemonDeps(
-			t,
-			func(_ http.ResponseWriter, r *http.Request) { t.Errorf("unexpected request %s", r.URL.Path) },
-		)
+		deps := newTestDeps(t, nil)
+		deps.newClient = func(ClientTarget) (DaemonClient, error) {
+			t.Fatal("unexpected daemon access before request validation")
+			return nil, nil
+		}
 		deps.inputIsTerminal = func(io.Reader) bool { return false }
+		for _, args := range [][]string{
+			{"session", "checkpoints", "sess-1", "--limit", "0"},
+			{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace"},
+		} {
+			if code, _, stderr := executeRootCommandWithExit(t, deps, args...); code != 65 {
+				t.Fatalf("%v exited with %d: %s", args, code, stderr)
+			}
+		}
+		for _, format := range []string{"jsonl", "bogus"} {
+			for _, args := range [][]string{
+				{"session", "checkpoints", "sess-1"},
+				{"session", "checkpoints", "recover", "--workspace", "ws-1", "--checkout-root", "/workspace", "--acknowledge"},
+				{"session", "rewind", "sess-1", "--message-id", "msg-1"},
+			} {
+				_, _, err := executeRootCommand(t, deps, append(args, "-o", format)...)
+				if err == nil || !strings.Contains(err.Error(), "output") {
+					t.Fatalf("%v -o %s = %v", args, format, err)
+				}
+			}
+		}
 		for _, flag := range []string{"--restore-files", "--stop-if-running"} {
 			code, _, stderr := executeRootCommandWithExit(
 				t,
