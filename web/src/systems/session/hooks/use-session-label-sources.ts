@@ -185,16 +185,21 @@ export function useSessionLabelSources({
     return { status: "loading" };
   }, [localProfilesQuery]);
 
-  const plans = useMemo<LabelCatalogSourcePlan[]>(
-    () =>
-      buildLabelCatalogSourcePlans(multiSources, profileScope, localProfiles, localProfilesState),
-    [localProfiles, localProfilesState, multiSources, profileScope]
-  );
+  // Closed lists and views that share a parent catalog need no per-profile observers.
+  const plans = useMemo<LabelCatalogSourcePlan[]>(() => {
+    if (!enabled) return [];
+    return buildLabelCatalogSourcePlans(
+      multiSources,
+      profileScope,
+      localProfiles,
+      localProfilesState
+    );
+  }, [enabled, localProfiles, localProfilesState, multiSources, profileScope]);
 
   const queries = useQueries({
     queries: plans.map(plan => ({
       ...sessionLabelCatalogOptions(plan.profileId || undefined, plan.computerId),
-      enabled: enabled && plan.readState === "ok" && plan.profileId !== "",
+      enabled: plan.readState === "ok" && plan.profileId !== "",
     })),
   });
 
@@ -203,7 +208,6 @@ export function useSessionLabelSources({
     const activeData = activeQuery?.data;
     const activeRevision = activeData?.revision ?? "";
     const activeReady =
-      enabled &&
       plan.readState === "ok" &&
       !activeQuery?.error &&
       !activeQuery?.isError &&

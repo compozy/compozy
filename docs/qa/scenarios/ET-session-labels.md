@@ -55,6 +55,8 @@ and replay.
 5. Close Urgent. Choose **Expand all**. Check that both sections and their child lists open.
 6. Repeat with one profile, multiple profiles, Together and cached offline rows.
 7. Check that the second window and the Kanban column folds keep their previous state.
+8. Close Sessions, change tabs and reopen it. Check the same group layout and filters.
+9. Verify that reopening at the same catalog revision reuses the archived labels.
 
 ## Picker stays next to a regrouped row
 

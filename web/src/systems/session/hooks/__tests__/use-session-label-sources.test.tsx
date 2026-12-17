@@ -540,22 +540,14 @@ describe("Verified owner archived catalog contract (UT-007)", () => {
     });
 
     // 1. Ordinary browsing: ZERO archived catalog requests.
-    const { result, rerender } = renderHook(
-      ({
-        includeArchived,
-        labelView,
-      }: {
-        includeArchived: boolean;
-        labelView: typeof DEFAULT_SESSION_LABEL_VIEW_STATE | null;
-      }) => useSessionLabelSources({ includeArchived, labelView }),
-      {
-        initialProps: {
-          includeArchived: false,
-          labelView: null as typeof DEFAULT_SESSION_LABEL_VIEW_STATE | null,
-        },
-        wrapper: wrap(qc),
-      }
-    );
+    const { result, rerender } = renderHook(options => useSessionLabelSources(options), {
+      initialProps: {
+        enabled: true,
+        includeArchived: false,
+        labelView: null as typeof DEFAULT_SESSION_LABEL_VIEW_STATE | null,
+      },
+      wrapper: wrap(qc),
+    });
 
     await waitFor(() => expect(result.current.sources[0]?.status).toBe("ok"));
     expect(archivedCalls).toBe(0);
@@ -566,7 +558,7 @@ describe("Verified owner archived catalog contract (UT-007)", () => {
       ...DEFAULT_SESSION_LABEL_VIEW_STATE,
       exclude: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "l-release-old" }],
     };
-    rerender({ includeArchived: false, labelView: historicalView });
+    rerender({ enabled: true, includeArchived: false, labelView: historicalView });
 
     await waitFor(() => expect(result.current.sources[0]?.archivedLabelsStatus).toBe("verified"));
     expect(archivedCalls).toBe(1);
@@ -575,7 +567,20 @@ describe("Verified owner archived catalog contract (UT-007)", () => {
     expect(ungrouped.options.find(o => o.anchor.id === "l-release-new")?.archived).toBe(false);
 
     // 3. Re-rendering at the same revision reuses the verified snapshot (still 1 call).
-    rerender({ includeArchived: true, labelView: historicalView });
+    rerender({ enabled: true, includeArchived: true, labelView: historicalView });
+    expect(archivedCalls).toBe(1);
+
+    // The closed list releases both observers without discarding the verified revision.
+    const catalogs = qc
+      .getQueryCache()
+      .findAll({ queryKey: sessionKeys.labelCatalogs() })
+      .filter(query => query.getObserversCount() > 0);
+    expect(catalogs).toHaveLength(2);
+    rerender({ enabled: false, includeArchived: true, labelView: historicalView });
+    expect(catalogs.every(query => query.getObserversCount() === 0)).toBe(true);
+    expect(result.current.facets).toHaveLength(0);
+    rerender({ enabled: true, includeArchived: true, labelView: historicalView });
+    await waitFor(() => expect(result.current.sources[0]?.archivedLabelsStatus).toBe("verified"));
     expect(archivedCalls).toBe(1);
 
     // 4. Advancing the catalog revision fetches a fresh verified archived snapshot for c2.
