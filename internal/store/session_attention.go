@@ -21,8 +21,12 @@ const (
 	PendingInteractionStatusTimedOut = "timed_out"
 	PendingInteractionStatusCanceled = "canceled"
 
-	PendingInteractionTitleMaxBytes      = 200
-	PendingInteractionPayloadMaxBytes    = 4096
+	PendingInteractionTitleMaxBytes   = 200
+	PendingInteractionPayloadMaxBytes = 4096
+	PendingClarifyPayloadMaxBytes     = 512 << 10
+	// An answered form also holds up to 20 × 4,000 characters at six JSON bytes each, plus framing.
+	ResolvedClarifyPayloadMaxBytes       = PendingClarifyPayloadMaxBytes + (512 << 10)
+	pendingDescriptionMaxBytes           = 1024
 	PendingInteractionResolutionMaxBytes = 240
 	PendingInteractionChoiceMaxBytes     = 120
 )
@@ -100,8 +104,16 @@ func (a SessionAttention) Unseen() bool {
 	return a.LastSettledRevision > a.LastSeenRevision
 }
 
-// PendingInteractionPayload is the allowlisted display-only interaction body.
+// PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
 type PendingInteractionPayload struct {
+	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`
+	Mode               string                `json:"mode,omitempty"`
+	Description        string                `json:"description,omitempty"`
+	Recommended        *int                  `json:"recommended,omitempty"`
+	ChoiceDescriptions []string              `json:"choice_descriptions,omitempty"`
+	ChoicesOnly        bool                  `json:"choices_only,omitempty"`
+	Questions          []PendingClarifyItem  `json:"questions,omitempty"`
+
 	Action    string   `json:"action,omitempty"`
 	Resource  string   `json:"resource,omitempty"`
 	Choices   []string `json:"choices,omitempty"`
@@ -110,6 +122,24 @@ type PendingInteractionPayload struct {
 	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
 	// the ACP operation that raised it.
 	ToolKind string `json:"tool_kind,omitempty"`
+}
+
+type PendingClarifyAnswer struct {
+	Choice  *int                       `json:"choice,omitempty"`
+	Text    string                     `json:"text,omitempty"`
+	Answers []PendingClarifyItemAnswer `json:"answers,omitempty"`
+}
+type PendingClarifyItemAnswer struct {
+	Choice *int   `json:"choice,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+type PendingClarifyItem struct {
+	Question           string   `json:"question"`
+	Description        string   `json:"description,omitempty"`
+	Choices            []string `json:"choices,omitempty"`
+	ChoicesOnly        bool     `json:"choices_only,omitempty"`
+	Recommended        *int     `json:"recommended,omitempty"`
+	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
 }
 
 // PendingInteraction is one restart-durable operator decision request.
@@ -211,18 +241,26 @@ func (r PendingInteractionCreate) Validate() error {
 	if !ValidPendingInteractionKind(normalized.Kind) {
 		return fmt.Errorf("store: invalid pending interaction kind %q", normalized.Kind)
 	}
+	if len(normalized.Payload.Questions) > 20 {
+		return errors.New("store: too many clarification questions")
+	}
 	payload, err := json.Marshal(normalized.Payload)
 	if err != nil {
 		return fmt.Errorf("store: encode pending interaction payload: %w", err)
 	}
-	if len(payload) > PendingInteractionPayloadMaxBytes {
-		return fmt.Errorf("store: pending interaction payload exceeds %d bytes", PendingInteractionPayloadMaxBytes)
+	limit := PendingInteractionPayloadMaxBytes
+	if normalized.Kind == PendingInteractionKindClarify {
+		limit = PendingClarifyPayloadMaxBytes
+	}
+	if len(payload) > limit {
+		return fmt.Errorf("store: pending interaction payload exceeds %d bytes", limit)
 	}
 	return nil
 }
 
 // PendingInteractionTransition moves one pending record to another lifecycle status.
 type PendingInteractionTransition struct {
+	Answer            *PendingClarifyAnswer
 	InteractionID     string
 	Status            string
 	Resolution        string
@@ -233,6 +271,7 @@ type PendingInteractionTransition struct {
 
 // Normalize applies the same secret and size boundary used by every read surface.
 func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
+	r.Answer = sanitizePendingClarifyAnswer(r.Answer)
 	r.InteractionID = strings.TrimSpace(r.InteractionID)
 	r.Status = strings.TrimSpace(r.Status)
 	r.Resolution = diagnostics.RedactAndBound(r.Resolution, PendingInteractionResolutionMaxBytes)
@@ -249,6 +288,9 @@ func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
 // Validate ensures terminal transitions are explicit and attributable.
 func (r PendingInteractionTransition) Validate() error {
 	normalized := r.Normalize()
+	if normalized.Answer != nil && len(normalized.Answer.Answers) > 20 {
+		return errors.New("store: too many clarification answers")
+	}
 	if normalized.InteractionID == "" {
 		return errors.New("store: interaction id is required")
 	}
@@ -370,19 +412,46 @@ func ValidPendingInteractionStatus(status string) bool {
 	}
 }
 
+func sanitizePendingChoices(choices []string, limit int) []string {
+	result := make([]string, len(choices))
+	for i, raw := range choices {
+		result[i] = diagnostics.RedactAndBound(raw, limit)
+	}
+	return result
+}
+
 func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
 	result := PendingInteractionPayload{
-		Action:    diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
-		Resource:  diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
-		Choices:   make([]string, 0, len(payload.Choices)),
-		Decisions: make([]string, 0, len(payload.Decisions)),
-		ToolID:    diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:  diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
+		Answer:             sanitizePendingClarifyAnswer(payload.Answer),
+		Mode:               payload.Mode,
+		ChoicesOnly:        payload.ChoicesOnly,
+		Description:        diagnostics.RedactAndBound(payload.Description, pendingDescriptionMaxBytes),
+		Action:             diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
+		Resource:           diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
+		Choices:            sanitizePendingChoices(payload.Choices, PendingInteractionChoiceMaxBytes),
+		ChoiceDescriptions: sanitizePendingChoices(payload.ChoiceDescriptions, pendingDescriptionMaxBytes),
+		Decisions:          make([]string, 0, len(payload.Decisions)),
+		ToolID:             diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
+		ToolKind:           diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
 	}
-	for _, choice := range payload.Choices {
-		if normalized := diagnostics.RedactAndBound(choice, PendingInteractionChoiceMaxBytes); normalized != "" {
-			result.Choices = append(result.Choices, normalized)
+	if payload.Recommended != nil {
+		result.Recommended = new(*payload.Recommended)
+	}
+	for _, item := range payload.Questions {
+		item.Question = strings.TrimSpace(diagnostics.Redact(item.Question))
+		item.Description = diagnostics.RedactAndBound(item.Description, pendingDescriptionMaxBytes)
+		// A retry resolves the winning index against these labels. Bound the whole form,
+		// not individual choices that may differ only at the end.
+		choices := make([]string, len(item.Choices))
+		for i, choice := range item.Choices {
+			choices[i] = strings.TrimSpace(diagnostics.Redact(choice))
 		}
+		item.Choices = choices
+		item.ChoiceDescriptions = sanitizePendingChoices(item.ChoiceDescriptions, pendingDescriptionMaxBytes)
+		if item.Recommended != nil {
+			item.Recommended = new(*item.Recommended)
+		}
+		result.Questions = append(result.Questions, item)
 	}
 	seen := make(map[string]struct{}, len(payload.Decisions))
 	for _, decision := range payload.Decisions {
@@ -406,4 +475,24 @@ func validPendingInteractionDecision(value string) bool {
 	default:
 		return false
 	}
+}
+
+func sanitizePendingClarifyAnswer(answer *PendingClarifyAnswer) *PendingClarifyAnswer {
+	if answer == nil {
+		return nil
+	}
+	// The complete encoded payload has a transactional size limit. Truncating an
+	// individual answer here would change the winner on an idempotent retry.
+	result := &PendingClarifyAnswer{Text: strings.TrimSpace(diagnostics.Redact(answer.Text))}
+	if answer.Choice != nil {
+		result.Choice = new(*answer.Choice)
+	}
+	for _, item := range answer.Answers {
+		normalized := PendingClarifyItemAnswer{Text: strings.TrimSpace(diagnostics.Redact(item.Text))}
+		if item.Choice != nil {
+			normalized.Choice = new(*item.Choice)
+		}
+		result.Answers = append(result.Answers, normalized)
+	}
+	return result
 }

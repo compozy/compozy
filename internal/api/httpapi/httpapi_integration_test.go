@@ -875,7 +875,7 @@ func TestHTTPLogsStreamFromEmptyHead(t *testing.T) {
 	t.Run("Should deliver a newly persisted log with a timestamp before the connection", func(t *testing.T) {
 		t.Parallel()
 		runtime := newIntegrationRuntime(t)
-		probe := &integrationLogHeadProbe{Observer: runtime.observer, head: make(chan int, 1)}
+		probe := &integrationLogHeadProbe{Observer: runtime.observer, ready: make(chan struct{})}
 		runtime.server.handlers.Observer = probe
 		response := mustHTTPRequest(
 			t,
@@ -890,20 +890,26 @@ func TestHTTPLogsStreamFromEmptyHead(t *testing.T) {
 			nil,
 		)
 		if response.StatusCode != http.StatusOK {
+			closeHTTPBody(t, response.Body)
 			t.Fatalf("log stream status = %d", response.StatusCode)
 		}
+		headCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
 		select {
-		case count := <-probe.head:
-			if count != 0 {
-				t.Fatalf("initial durable head = %d rows, want empty", count)
+		case <-probe.ready:
+			if probe.err != nil || probe.head != 0 {
+				closeHTTPBody(t, response.Body)
+				t.Fatalf("initial durable head = %d, %v, want empty", probe.head, probe.err)
 			}
-		case <-t.Context().Done():
-			t.Fatal("log stream never read its initial durable head")
+		case <-headCtx.Done():
+			closeHTTPBody(t, response.Body)
+			t.Fatalf("waiting for initial durable log head: %v", headCtx.Err())
 		}
 		event := store.EventSummary{ID: "sum-after-empty-head", Type: "profile.selection_changed",
 			ProfileID: store.DefaultProfileID, Timestamp: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}
 		event.SetContent(json.RawMessage(`{"name":"profile.selection_changed","profile_name":"default"}`))
 		if err := runtime.registry.WriteEventSummary(t.Context(), event); err != nil {
+			closeHTTPBody(t, response.Body)
 			t.Fatal(err)
 		}
 		frames := collectLiveSSE(t, response.Body, 1, 5*time.Second)
@@ -917,20 +923,22 @@ func TestHTTPLogsStreamFromEmptyHead(t *testing.T) {
 	})
 }
 
-// This probe observes completion of a real read; all queries and payloads pass through unchanged.
+// Live-only streams read the sequence head before polling for new rows.
 type integrationLogHeadProbe struct {
 	*observe.Observer
-	head chan int
-	once sync.Once
+	ready chan struct{}
+	once  sync.Once
+	head  int64
+	err   error
 }
 
-func (p *integrationLogHeadProbe) QueryEvents(
-	ctx context.Context,
-	query store.EventSummaryQuery,
-) ([]store.EventSummary, error) {
-	rows, err := p.Observer.QueryEvents(ctx, query)
-	p.once.Do(func() { p.head <- len(rows) })
-	return rows, err
+func (p *integrationLogHeadProbe) EventSequenceHead(ctx context.Context) (int64, error) {
+	head, err := p.Observer.EventSequenceHead(ctx)
+	p.once.Do(func() {
+		p.head, p.err = head, err
+		close(p.ready)
+	})
+	return head, err
 }
 
 func TestHTTPSessionStreamReplaysLargeGap(t *testing.T) {

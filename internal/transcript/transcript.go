@@ -151,6 +151,8 @@ func processTranscriptEvent(
 		applyToolResult(messages, toolStates, parsed)
 	case events.TranscriptMarkerCreated, events.TranscriptMarkerRedacted:
 		appendMarkerTranscriptMessage(messages, assistant, parsed)
+	case uiEventTypeMCPChanged:
+		// Background MCP summary refreshes share the active turn without splitting prose.
 	default:
 		flushAssistantBuffer(messages, assistant)
 	}

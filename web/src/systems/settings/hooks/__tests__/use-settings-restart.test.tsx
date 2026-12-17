@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { rehydrateStore } from "@xstate/store/persist";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,7 +40,7 @@ import { useSettingsRestart } from "../use-settings-restart";
 
 function createWrapper() {
   const queryClient = new QueryClient({
-    defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
+    defaultOptions: { mutations: { retry: false }, queries: { retry: false, retryDelay: 0 } },
   });
 
   const wrapper = ({ children }: { children: ReactNode }) =>
@@ -57,6 +57,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -367,8 +368,7 @@ describe("useSettingsRestart", () => {
     };
     vi.mocked(getSettingsRestartStatus).mockResolvedValue(stopping);
     const { wrapper, queryClient } = createWrapper();
-    queryClient.setQueryDefaults(settingsKeys.restartStatus("op_outage"), { retryDelay: 0 });
-    const { result } = renderHook(() => useSettingsRestart(), { wrapper });
+    const { result } = renderHook(() => useSettingsRestart({ pollIntervalMs: 20 }), { wrapper });
     await waitFor(() => expect(result.current.status).toBe("stopping"));
 
     vi.mocked(getSettingsRestartStatus).mockRejectedValue(error);
@@ -387,7 +387,7 @@ describe("useSettingsRestart", () => {
       new_pid: 2000,
       updated_at: "2026-04-17T10:05:09Z",
     });
-    await waitFor(() => expect(result.current.status).toBe("ready"), { timeout: 5_000 });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
     expect(result.current.operationId).toBe("op_outage");
   });
 
@@ -402,7 +402,7 @@ describe("useSettingsRestart", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRestart(), { wrapper });
 
-    await waitFor(() => expect(result.current.statusQueryError).toBeTruthy(), { timeout: 5_000 });
+    await waitFor(() => expect(result.current.statusQueryError).toBeTruthy());
     expect(result.current.operationId).toBe("op_long");
     expect(result.current.isOutageProlonged).toBe(true);
   });
@@ -433,13 +433,12 @@ describe("useSettingsRestart", () => {
 
     vi.mocked(getSettingsRestartStatus).mockRejectedValue(new TypeError("Failed to fetch"));
     const { wrapper } = createWrapper();
-    const { result } = renderHook(() => useSettingsRestart(), { wrapper });
+    const { result } = renderHook(() => useSettingsRestart({ pollIntervalMs: 20 }), { wrapper });
 
-    await waitFor(() => expect(result.current.isOutageProlonged).toBe(true), { timeout: 5_000 });
+    await waitFor(() => expect(result.current.isOutageProlonged).toBe(true));
     const polls = vi.mocked(getSettingsRestartStatus).mock.calls.length;
-    await waitFor(
-      () => expect(vi.mocked(getSettingsRestartStatus).mock.calls.length).toBeGreaterThan(polls),
-      { timeout: 5_000 }
+    await waitFor(() =>
+      expect(vi.mocked(getSettingsRestartStatus).mock.calls.length).toBeGreaterThan(polls)
     );
     expect(result.current.operationId).toBe("op_upgraded");
   });
@@ -460,7 +459,7 @@ describe("useSettingsRestart", () => {
     const { wrapper } = createWrapper();
     const { result } = renderHook(() => useSettingsRestart(), { wrapper });
 
-    await waitFor(() => expect(result.current.statusQueryError).toBeTruthy(), { timeout: 5_000 });
+    await waitFor(() => expect(result.current.statusQueryError).toBeTruthy());
     expect(result.current.operationId).toBeNull();
     expect(result.current.isNoticeSnoozed).toBe(false);
     const presentation = settingsRestartPresentation({

@@ -788,4 +788,81 @@ describe("OsSessionsModal", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(screen.getByTestId("os-sessions-modal")).toBeInTheDocument();
   });
+
+  it("Should isolate a failing project group with a retry control while healthy projects render", async () => {
+    const healthy = session({
+      id: "session-healthy",
+      name: "Healthy workspace session",
+      workspace_id: "ws-healthy",
+    });
+    vi.stubGlobal(
+      "fetch",
+      createMswFetch(() => [
+        http.get("*/api/sessions", ({ request }) => {
+          const workspaceId = new URL(request.url).searchParams.get("workspace_id");
+          if (workspaceId === "ws-unreachable") {
+            return HttpResponse.json({ error: "workspace unreachable" }, { status: 500 });
+          }
+          if (workspaceId === "ws-healthy") {
+            return HttpResponse.json({
+              sessions: [healthy],
+              page: { has_more: false, limit: 25, next_cursor: null, total: 1 },
+            });
+          }
+          return HttpResponse.json({
+            sessions: [],
+            page: { has_more: false, limit: 25, next_cursor: null, total: 0 },
+          });
+        }),
+      ])
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const names = new Map([
+      ["ws-healthy", "attention-healthy"],
+      ["ws-unreachable", "attention-unreachable"],
+    ]);
+    const group = (workspaceId: string): SessionListGroupSpec => ({
+      key: `project:${workspaceId}`,
+      kind: "project",
+      badge: workspaceBadgeIdentity(workspaceId, names),
+      total: 1,
+      working: 0,
+      needsYou: 0,
+      instancesNeedingAttention: 0,
+      scope: { kind: "project", workspaceId },
+      lens: { profile: "default" },
+      pair: { workspaceId, profile: "default" },
+    });
+    const view = listView({
+      groupBy: "project",
+      groupByOptions: ["none", "project"],
+      groups: [group("ws-healthy"), group("ws-unreachable")],
+    });
+
+    renderModal(createShell(), true, view, vi.fn(), []);
+
+    expect(
+      await screen.findByTestId("os-sessions-modal-group-project:ws-unreachable-retry")
+    ).toBeVisible();
+    expect(screen.getByText(/Couldn’t load sessions/)).toBeVisible();
+    expect(await screen.findByTestId("os-sessions-modal-session-session-healthy")).toBeVisible();
+  });
+
+  it("Should render an unreporting session badge honestly as unknown", () => {
+    const unreported = session({
+      id: "session-unreported",
+      name: "Unreporting provider",
+      badge: "provider-state-unreported" as SessionPayload["badge"],
+    });
+
+    renderModal(createShell(), true, listView(), vi.fn(), [unreported]);
+
+    const row = screen.getByTestId("os-sessions-modal-session-session-unreported");
+    const badge = within(row).getByRole("img");
+    expect(badge).toHaveAttribute("aria-label", "Session badge: unknown");
+    expect(badge).toHaveAttribute("data-badge", "unknown");
+  });
 });

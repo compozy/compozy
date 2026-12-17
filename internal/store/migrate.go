@@ -47,13 +47,37 @@ type migrationInspection struct {
 	status    StreamStatus
 }
 
+type migrationStepperFactory func(*sql.DB, MigrationStream, migrationInspection) (*MigrationStepper, error)
+
+// ClassifySQLiteOpenError wraps SQLite corruption errors as ErrSQLiteCorrupt
+// while leaving all other errors unchanged.
+func ClassifySQLiteOpenError(path string, err error) error {
+	return classifySQLiteOpenError(path, err)
+}
+
 // Apply validates and applies all pending SQL migrations for stream.
 func Apply(ctx context.Context, db *sql.DB, stream MigrationStream) error {
+	return applyMigrationStream(ctx, db, stream, newMigrationStepperFromInspection)
+}
+
+func applyMigrationStream(
+	ctx context.Context,
+	db *sql.DB,
+	stream MigrationStream,
+	newStepper migrationStepperFactory,
+) error {
 	inspection, err := inspectMigrationStream(ctx, db, stream)
 	if err != nil {
 		return err
 	}
 	startedAt := time.Now()
+	if migrationStreamAtHead(inspection) {
+		if _, err := prepareMigrationPlan(inspection.directory); err != nil {
+			return fmt.Errorf("store: prepare migration stream %q: %w", stream.Name, err)
+		}
+		logMigrationStreamStatus(ctx, inspection.status, startedAt)
+		return nil
+	}
 	bootstrapped, err := tryBootstrapMigrationStream(ctx, db, stream, inspection)
 	if err != nil {
 		return err
@@ -64,7 +88,7 @@ func Apply(ctx context.Context, db *sql.DB, stream MigrationStream) error {
 	if err := reconcileMigrationStream(ctx, db, stream, inspection); err != nil {
 		return err
 	}
-	stepper, err := newMigrationStepperFromInspection(db, stream, inspection)
+	stepper, err := newStepper(db, stream, inspection)
 	if err != nil {
 		return err
 	}
@@ -72,6 +96,36 @@ func Apply(ctx context.Context, db *sql.DB, stream MigrationStream) error {
 		return err
 	}
 	return logAppliedMigrationStream(ctx, db, stream, inspection.directory.sumDigest, startedAt)
+}
+
+// migrationStreamAtHead reports whether inspection already proves every
+// embedded migration in the stream is applied with no pending, missing, ahead,
+// or unrecognized versions.
+//
+// readStreamStatus records distinct positive version IDs (version > 0). When
+// the embedded stream versions are strictly contiguous 1..N, any set of N
+// distinct positive integers whose maximum is N is necessarily {1..N}. Streams
+// with non-contiguous versions fall through to Goose.
+func migrationStreamAtHead(inspection migrationInspection) bool {
+	count := inspection.directory.migrationCount
+	if count == 0 || count != len(inspection.directory.versions) {
+		return false
+	}
+	if inspection.status.Version != inspection.directory.maxVersion ||
+		inspection.status.AppliedCount != count ||
+		inspection.directory.maxVersion != int64(count) {
+		return false
+	}
+	return versionsAreContiguousFromOne(inspection.directory.versions)
+}
+
+func versionsAreContiguousFromOne(versions []int64) bool {
+	for index, version := range versions {
+		if version != int64(index+1) {
+			return false
+		}
+	}
+	return len(versions) > 0
 }
 
 func logAppliedMigrationStream(
@@ -85,13 +139,17 @@ func logAppliedMigrationStream(
 	if err != nil {
 		return err
 	}
+	logMigrationStreamStatus(ctx, status, startedAt)
+	return nil
+}
+
+func logMigrationStreamStatus(ctx context.Context, status StreamStatus, startedAt time.Time) {
 	migrationLogger(ctx).InfoContext(ctx, "store.migrations.applied",
 		"stream", status.Stream,
 		"version", status.Version,
 		"applied_count", status.AppliedCount,
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
-	return nil
 }
 
 // Status returns stream state without creating or mutating a version table.

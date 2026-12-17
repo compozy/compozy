@@ -50,10 +50,7 @@ func TestDocumentDescribesResourceCRUDSchemas(t *testing.T) {
 	t.Run("Should describe resource request and response envelopes", func(t *testing.T) {
 		t.Parallel()
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 
 		listResources := operationFor(t, doc, "/api/resources", "GET")
 		assertParameter(t, listResources, "kind", "query", false)

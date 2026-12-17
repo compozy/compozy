@@ -686,3 +686,168 @@ func closeTerminalClientTestSocket(t *testing.T, conn *websocket.Conn) {
 		t.Errorf("close test WebSocket: %v", err)
 	}
 }
+
+func TestTerminalCLIStructuredFailureExitCodes(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name         string
+		args         []string
+		statusCode   int
+		responseBody string
+		wantExitCode int
+		wantCode     string
+	}{
+		{
+			name: "Should reject conflicting profile selectors with exit 1",
+			args: []string{
+				"terminal",
+				"list",
+				"--workspace",
+				"ws-a",
+				"--profile",
+				"default",
+				"--all-profiles",
+				"-o",
+				"json",
+			},
+			wantExitCode: 1,
+			wantCode:     "profile_selection_conflict",
+		},
+		{
+			name: "Should map invalid_cwd 422 to exit 78",
+			args: []string{
+				"terminal",
+				"open",
+				"--workspace",
+				"ws-a",
+				"--cwd",
+				"services/gone",
+				"--detach",
+				"-o",
+				"json",
+			},
+			statusCode:   http.StatusUnprocessableEntity,
+			responseBody: `{"error":{"code":"invalid_cwd","message":"cwd does not exist"}}`,
+			wantExitCode: 78,
+			wantCode:     "invalid_cwd",
+		},
+		{
+			name: "Should reject out-of-range yield with exit 1",
+			args: []string{
+				"terminal",
+				"exec",
+				"--workspace",
+				"ws-a",
+				"--yield",
+				"100ms",
+				"-o",
+				"json",
+				"--",
+				"true",
+			},
+			wantExitCode: 1,
+			wantCode:     "timeout_out_of_range",
+		},
+		{
+			name:         "Should map terminal_not_found 404 to exit 69",
+			args:         []string{"terminal", "get", "term-doesnotexist", "--workspace", "ws-a", "-o", "json"},
+			statusCode:   http.StatusNotFound,
+			responseBody: `{"error":{"code":"terminal_not_found","message":"terminal not found"}}`,
+			wantExitCode: 69,
+			wantCode:     "terminal_not_found",
+		},
+		{
+			name:         "Should map recording_already_started 409 to exit 65",
+			args:         []string{"terminal", "record", "start", "term-a", "--workspace", "ws-a", "-o", "json"},
+			statusCode:   http.StatusConflict,
+			responseBody: `{"error":{"code":"recording_already_started","message":"recording already started"}}`,
+			wantExitCode: 65,
+			wantCode:     "recording_already_started",
+		},
+		{
+			name:         "Should map recording_not_active 409 to exit 65",
+			args:         []string{"terminal", "record", "stop", "term-a", "--workspace", "ws-a", "-o", "json"},
+			statusCode:   http.StatusConflict,
+			responseBody: `{"error":{"code":"recording_not_active","message":"recording not active"}}`,
+			wantExitCode: 65,
+			wantCode:     "recording_not_active",
+		},
+		{
+			name: "Should map terminal_exited 409 on signal to exit 65",
+			args: []string{
+				"terminal",
+				"signal",
+				"term-a",
+				"--signal",
+				"INT",
+				"--workspace",
+				"ws-a",
+				"-o",
+				"json",
+			},
+			statusCode:   http.StatusConflict,
+			responseBody: `{"error":{"code":"terminal_exited","message":"terminal has exited"}}`,
+			wantExitCode: 65,
+			wantCode:     "terminal_exited",
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{
+					Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+						if req.Method == http.MethodGet && req.URL.Path == "/api/profiles" {
+							return newHTTPResponse(
+								http.StatusOK,
+								`[{"id":"00000000000000000000000000","name":"default","status":"active"}]`,
+							), nil
+						}
+						if req.Method == http.MethodGet && req.URL.Path == "/api/profiles/selection" {
+							return newHTTPResponse(http.StatusOK, `[]`), nil
+						}
+						if req.Method == http.MethodGet && req.URL.Path == "/api/workspaces/ws-a" {
+							return newHTTPResponse(
+								http.StatusOK,
+								`{"workspace":{"id":"ws-a","name":"ws-a","root_dir":"/tmp/ws-a"}}`,
+							), nil
+						}
+						if testCase.statusCode == 0 {
+							t.Fatalf("unexpected HTTP request %s %s", req.Method, req.URL.String())
+						}
+						return newHTTPResponse(testCase.statusCode, testCase.responseBody), nil
+					}),
+				},
+			}
+			exitCode, stdout, stderr := executeRootCommandWithExit(t, newTestDeps(t, client), testCase.args...)
+			if exitCode != testCase.wantExitCode || stdout != "" {
+				t.Fatalf(
+					"exit/stdout = %d/%q, want %d/empty; stderr=%s",
+					exitCode,
+					stdout,
+					testCase.wantExitCode,
+					stderr,
+				)
+			}
+			var envelope struct {
+				Code  string `json:"code"`
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(stderr), &envelope); err != nil {
+				t.Fatalf("json.Unmarshal(stderr) error = %v; stderr=%s", err, stderr)
+			}
+			gotCode := envelope.Code
+			if gotCode == "" {
+				gotCode = envelope.Error.Code
+			}
+			if gotCode != testCase.wantCode {
+				t.Fatalf("structured error code = %q, want %q; stderr=%s", gotCode, testCase.wantCode, stderr)
+			}
+		})
+	}
+}

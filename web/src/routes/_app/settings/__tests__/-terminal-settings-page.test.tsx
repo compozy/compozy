@@ -1,0 +1,107 @@
+// Suite: Settings › Terminal route page
+// Invariant: Terminal settings expose daemon defaults (max_per_workspace=8,
+// recording_retention_days=30), reject invalid limits inline with an alert,
+// and disable saving while any validation error is present.
+// Boundary IN: TerminalSettingsPage, TerminalSettingsSections, and save-bar gating.
+// Boundary OUT: general settings transport (use-settings-general-page).
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState, type SetStateAction } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { UIProvider } from "@compozy/ui";
+import { terminalSettingsFixture } from "@/systems/settings/mocks/fixtures";
+import { renderWithTopbar } from "@/test/render-with-topbar";
+
+interface TerminalPageDraft {
+  terminal: typeof terminalSettingsFixture;
+}
+
+const mocks = vi.hoisted(() => ({
+  handleSave: vi.fn(),
+  handleReset: vi.fn(),
+  handleRetry: vi.fn(),
+  handleReloadLatest: vi.fn(),
+  handleReapply: vi.fn(),
+}));
+
+const initialDraft: TerminalPageDraft = {
+  terminal: { ...terminalSettingsFixture },
+};
+
+vi.mock("@/systems/settings/hooks/use-settings-general-page", () => ({
+  useSettingsGeneralPage: () => {
+    const [draft, setDraft] = useState<TerminalPageDraft>(initialDraft);
+    const isDirty = JSON.stringify(draft) !== JSON.stringify(initialDraft);
+    return {
+      isLoading: false,
+      error: null,
+      envelope: { config: initialDraft },
+      draft,
+      setDraft: (update: SetStateAction<TerminalPageDraft | null>) => {
+        setDraft(previous => {
+          const next = typeof update === "function" ? update(previous) : update;
+          return next ?? previous;
+        });
+      },
+      isDirty,
+      isSaving: false,
+      isSaveConflict: false,
+      saveError: null,
+      warnings: undefined,
+      lastAppliedLabel: null,
+      restart: {
+        isVisible: false,
+        isRestartRequired: false,
+        operationId: null,
+        status: null,
+        activeSessionCount: 0,
+        trigger: vi.fn(),
+        isTriggerPending: false,
+        triggerError: null,
+        dismiss: vi.fn(),
+      },
+      handleReset: mocks.handleReset,
+      handleReloadLatest: mocks.handleReloadLatest,
+      handleReapply: mocks.handleReapply,
+      handleSave: mocks.handleSave,
+      handleRetry: mocks.handleRetry,
+    };
+  },
+}));
+
+import { TerminalSettingsPage } from "../-terminal-settings-page";
+
+describe("TerminalSettingsPage", () => {
+  it("Should expose daemon defaults, show an inline alert for an invalid workspace limit, and disable Save", async () => {
+    const user = userEvent.setup();
+    renderWithTopbar(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <TerminalSettingsPage />
+      </UIProvider>
+    );
+
+    expect(screen.getByTestId("settings-terminal-default-shell")).toBeVisible();
+    expect(screen.getByTestId("settings-terminal-recording-retention")).toHaveValue("30");
+
+    // Limits live behind the Advanced fold.
+    const advanced = screen.getByTestId("settings-page-terminal-advanced");
+    await user.click(within(advanced).getByTestId("settings-advanced-toggle"));
+
+    const limit = screen.getByTestId("settings-terminal-max-per-workspace");
+    expect(limit).toHaveValue("8");
+
+    await user.clear(limit);
+    await user.type(limit, "0");
+
+    const limitRow = screen.getByTestId("settings-terminal-max-per-workspace-row");
+    expect(within(limitRow).getByRole("alert")).toHaveTextContent("Value must be 1 or greater.");
+    expect(screen.getByTestId("settings-page-terminal-save")).toBeDisabled();
+
+    // Restoring a valid positive limit clears the alert and unlocks Save.
+    await user.clear(limit);
+    await user.type(limit, "4");
+    expect(within(limitRow).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("settings-page-terminal-save")).toBeEnabled();
+  });
+});

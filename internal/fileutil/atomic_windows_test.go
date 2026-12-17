@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,13 +39,13 @@ func TestAtomicWriteFileWindowsOverwrite(t *testing.T) {
 				default:
 				}
 
-				content, err := os.ReadFile(path)
+				content, _, err := ReadRegularFile(path)
 				if err != nil {
-					readErr <- fmt.Errorf("ReadFile(during overwrite): %w", err)
+					readErr <- fmt.Errorf("ReadRegularFile(during overwrite): %w", err)
 					return
 				}
 				if !matchesAtomicContent(content, versions) {
-					readErr <- fmt.Errorf("ReadFile(during overwrite) returned unexpected content length %d", len(content))
+					readErr <- fmt.Errorf("ReadRegularFile(during overwrite) returned unexpected content length %d", len(content))
 					return
 				}
 			}
@@ -63,12 +64,53 @@ func TestAtomicWriteFileWindowsOverwrite(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := os.ReadFile(path)
+		got, _, err := ReadRegularFile(path)
 		if err != nil {
-			t.Fatalf("ReadFile(final) error = %v", err)
+			t.Fatalf("ReadRegularFile(final) error = %v", err)
 		}
 		if !bytes.Equal(got, last) {
-			t.Fatalf("ReadFile(final) = %d bytes, want %d bytes", len(got), len(last))
+			t.Fatalf("ReadRegularFile(final) = %d bytes, want %d bytes", len(got), len(last))
+		}
+	})
+
+	t.Run("Should overwrite an open regular file handle sharing delete access", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), "restart-op.json")
+		initial := []byte(`{"status":"starting"}`)
+		updated := []byte(`{"status":"ready"}`)
+		if err := AtomicWriteFile(path, initial, 0o600); err != nil {
+			t.Fatalf("AtomicWriteFile(initial) error = %v", err)
+		}
+
+		held, err := OpenRegularFile(path)
+		if err != nil {
+			t.Fatalf("OpenRegularFile(initial) error = %v", err)
+		}
+		defer func() {
+			if closeErr := held.Close(); closeErr != nil {
+				t.Errorf("held.Close() error = %v", closeErr)
+			}
+		}()
+
+		if err := AtomicWriteFile(path, updated, 0o600); err != nil {
+			t.Fatalf("AtomicWriteFile(while reader open) error = %v", err)
+		}
+
+		fromHeld, err := io.ReadAll(held)
+		if err != nil {
+			t.Fatalf("io.ReadAll(held) error = %v", err)
+		}
+		if !bytes.Equal(fromHeld, initial) {
+			t.Fatalf("held reader saw %q, want %q", fromHeld, initial)
+		}
+
+		fresh, _, err := ReadRegularFile(path)
+		if err != nil {
+			t.Fatalf("ReadRegularFile(updated) error = %v", err)
+		}
+		if !bytes.Equal(fresh, updated) {
+			t.Fatalf("ReadRegularFile(updated) = %q, want %q", fresh, updated)
 		}
 	})
 }

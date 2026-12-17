@@ -20,9 +20,11 @@ import (
 )
 
 func TestCloudRemoteHostSecurity(t *testing.T) {
+	t.Parallel()
 	// The CLI subtest uses the daemon socket under this home.
 	udsHome := t.TempDir()
 	t.Run("Should reconcile the latest committed mint across a dropped report and host restart", func(t *testing.T) {
+		t.Parallel()
 		// AST-004. The cloud's usage timestamp survives the loss of the original report.
 		f, _, second, relay := remoteFailoverFixture(t)
 		lab := newRemoteHostLab(t, f, t.TempDir())
@@ -56,6 +58,7 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 	t.Run(
 		"Should close revoked streams, reconcile narrowed scopes across replicas, and expire offline",
 		func(t *testing.T) {
+			t.Parallel()
 			// IT-019. Safety Invariants 4, 6, 10, 16 and 23.
 			f, _, second, relay := remoteFailoverFixture(t)
 			lab := newRemoteHostLab(t, f, t.TempDir())
@@ -108,6 +111,7 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 	)
 
 	t.Run("Should invalidate a stream and narrow the next session through the CLI", func(t *testing.T) {
+		t.Parallel()
 		// IT-045. Safety Invariants 4, 10 and 23.
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		lab := newRemoteHostLab(t, f, udsHome)
@@ -117,7 +121,7 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 		mint := lab.mint(t, tunnel, lab.member)
 		socket := openRemoteTerminal(t, lab, tunnel, lab.member, mint)
 		var stdout, stderr bytes.Buffer
-		code := cli.ExecuteContext(t.Context(), []string{
+		code := cli.ExecuteContextInHome(t.Context(), lab.paths.HomeDir, []string{
 			"remote", "devices", "scopes", string(lab.member.id), "--set", "sessions:operate", "--json",
 		}, &stdout, &stderr)
 		if code != 0 || !bytes.Contains(stdout.Bytes(), []byte("sessions:operate")) {

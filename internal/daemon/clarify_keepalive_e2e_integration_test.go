@@ -115,14 +115,14 @@ func answerKeepaliveClarify(
 	sessionID string,
 	requestID string,
 	args ...string,
-) compozycontract.ClarificationAnswerPayload {
+) compozycontract.ClarifyAnswer {
 	t.Helper()
 
 	cliArgs := append(
 		[]string{"session", "clarify", "answer", sessionID, requestID},
 		append(args, "-o", "json")...,
 	)
-	var answer compozycontract.ClarificationAnswerPayload
+	var answer compozycontract.ClarifyAnswer
 	if err := harness.CLI.RunJSONInDir(ctx, harness.WorkspaceRoot, &answer, cliArgs...); err != nil {
 		t.Fatalf("CLI clarify answer error = %v", err)
 	}

@@ -688,11 +688,17 @@ A tool-provider extension may declare `clarify/ask` and call it only while handl
 daemon-issued `tools/call`. The Go SDK keeps the invocation authority internal and exposes
 `ToolRequest.AskClarification(ctx, ClarifyQuestion{Question: "…", Choices: []string{"…"}})`. The call
 blocks until the operator answers, a finite `[tools.clarify] timeout` returns the fallback sentinel, or the tool
-call is canceled.
+call is canceled. If the operator dismisses the request, the result has `Canceled` set to
+`true`. Treat it as a decision to skip the request. Never pick a default choice on cancellation.
+
+To ask several related questions in one call, set `Questions` to a slice of 1–20 `ClarifyItem`
+values and leave the single-question fields empty. Each item can carry a `Description`,
+`Choices`, matching `ChoiceDescriptions`, a zero-based `Recommended` index, and `ChoicesOnly`.
+Read `Answers` in question order. Extension calls always wait for a result.
 
 The daemon binds each invocation to the extension and active session, derives workspace and agent
-scope itself, and drops the binding when the tool call finishes. Extension code supplies only the
-question and optional choices; it cannot select another session or forge invocation authority.
+scope itself, and drops the binding when the tool call finishes. The extension cannot select
+another session or forge invocation authority.
 
 ### Publish declarative resources
 

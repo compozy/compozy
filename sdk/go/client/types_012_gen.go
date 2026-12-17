@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// InstallExtensionSource is a daemon API value.
+type InstallExtensionSource string
+
+// Inventory is a daemon API value.
+type Inventory struct {
+	Runtimes    []Snapshot `json:"runtimes"`
+	GeneratedAt time.Time  `json:"generated_at"`
+}
+
+// InvokeStatus is a daemon API value.
+type InvokeStatus string
+
 // JobPayload is a daemon API value.
 type JobPayload struct {
 	ID           string                           `json:"id"`
@@ -435,10 +447,4 @@ type LoopEffectiveConfig struct {
 	Environment        LoopEnvironment       `json:"environment"`
 	RequestExpireAfter string                `json:"request_expire_after"`
 	Sources            map[string]string     `json:"sources,omitempty"`
-}
-
-// LoopEmitSpec is a daemon API value.
-type LoopEmitSpec struct {
-	Kind    string         `json:"kind"`
-	Payload map[string]any `json:"payload,omitempty"`
 }

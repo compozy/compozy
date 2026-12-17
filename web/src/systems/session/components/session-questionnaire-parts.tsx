@@ -1,0 +1,157 @@
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  MessageCircleQuestion,
+  PauseCircle,
+} from "@compozy/ui/icons";
+
+import { Button, ConfirmDialog, Dock, cn } from "@compozy/ui";
+
+import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
+
+interface ModelProps {
+  model: SessionQuestionnaireModel;
+}
+
+/** Whether the agent waits for these answers or keeps working meanwhile. */
+export function QuestionnaireRequestStatus({ model }: ModelProps) {
+  const waiting = model.mode === "blocking";
+  const Icon = waiting ? PauseCircle : MessageCircleQuestion;
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 text-meta font-medium",
+        waiting ? "text-attn" : "text-muted-foreground"
+      )}
+      data-mode={model.mode}
+      data-testid="clarification-dock-mode"
+    >
+      <Icon aria-hidden="true" className="size-4" />
+      {waiting ? "Waiting for you" : "Optional"}
+    </span>
+  );
+}
+
+/** One segment per question: answered, unanswered or current. A segment opens its question. */
+export function QuestionnaireSteps({ model }: ModelProps) {
+  if (model.total === 1) return null;
+  return (
+    <nav aria-label="Questions" className="flex min-w-0 flex-1 gap-1">
+      {model.questionnaire.questions.map((question, i) => {
+        const active = i === model.index && (model.view !== "panel" || model.expanded);
+        const filled = Boolean(model.values[i]);
+        const label = `${i + 1}. ${question.title} · ${filled ? "Answered" : "Unanswered"}`;
+        return (
+          <Button
+            key={question.key}
+            aria-current={active ? "step" : undefined}
+            aria-label={label}
+            className="group/step h-5 min-w-0 flex-1 rounded-xs border-0 p-0 hover:bg-transparent"
+            data-answered={filled}
+            data-testid="clarification-dock-step"
+            onClick={() => model.goTo(i)}
+            title={label}
+            variant="ghost"
+          >
+            <span
+              className={cn(
+                "h-1 w-full rounded-pill transition-colors group-hover/step:bg-muted-foreground",
+                filled ? "bg-success" : "bg-line-strong",
+                active && "bg-fg"
+              )}
+            />
+          </Button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Cancel, Back and the primary action: Next, Next unanswered or the explicit send. */
+export function QuestionnaireActions({ model }: ModelProps) {
+  const { action, advance, canAdvance, showSend, goTo, index, total, view } = model;
+  return (
+    <Dock.Actions className="shrink-0 flex-wrap gap-1.5">
+      <Button
+        className="-ml-2 mr-auto"
+        data-testid="clarification-dock-cancel"
+        disabled={model.submitting}
+        onClick={model.requestCancel}
+        variant="quiet"
+      >
+        Cancel
+      </Button>
+      {view === "card" && total > 1 && index > 0 ? (
+        <Button
+          aria-label="Back"
+          className="px-1 @xs:px-3"
+          data-testid="clarification-dock-back"
+          onClick={() => goTo(index - 1)}
+          variant="ghost"
+        >
+          <ChevronLeft aria-hidden="true" className="size-3.5" />{" "}
+          <span className="hidden @xs:inline">Back</span>
+        </Button>
+      ) : null}
+      <Button
+        className="@max-3xs:ml-auto"
+        data-testid="clarification-dock-submit"
+        disabled={!canAdvance}
+        onClick={advance}
+        variant="primary"
+      >
+        {action}
+        {showSend ? (
+          <ArrowRight aria-hidden="true" className="size-3.5" />
+        ) : (
+          <ChevronRight aria-hidden="true" className="size-3.5" />
+        )}
+      </Button>
+    </Dock.Actions>
+  );
+}
+
+/** Sending, canceling and a retryable failure, as quiet status lines. */
+export function QuestionnaireStatus({ model }: ModelProps) {
+  return (
+    <>
+      {model.submittingKind ? (
+        <Dock.Status data-testid="clarification-dock-status" role="status">
+          {model.submittingKind === "cancel"
+            ? "Canceling…"
+            : model.total === 1
+              ? "Sending your answer…"
+              : "Sending your answers…"}
+        </Dock.Status>
+      ) : null}
+      {model.errorMessage ? (
+        <Dock.Status data-testid="clarification-dock-error" role="alert" tone="destructive">
+          {model.errorMessage}
+        </Dock.Status>
+      ) : null}
+    </>
+  );
+}
+
+/** Confirms discarding draft answers. Nothing is sent; the agent learns only that you canceled. */
+export function QuestionnaireCancelDialog({ model }: ModelProps) {
+  const single = model.total === 1;
+  const drafts = model.count === 1 ? "draft answer" : `${model.count} draft answers`;
+  const effect =
+    model.mode === "blocking"
+      ? " The agent continues without your answers."
+      : " The agent keeps working.";
+  return (
+    <ConfirmDialog
+      cancelLabel="Keep answering"
+      confirmLabel={single ? "Cancel question" : "Cancel questions"}
+      description={`Your ${drafts} will be discarded.${effect}`}
+      onConfirm={model.cancel}
+      onOpenChange={model.setConfirming}
+      open={model.confirming}
+      title={single ? "Cancel this question?" : "Cancel all questions?"}
+      tone="destructive"
+    />
+  );
+}

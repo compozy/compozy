@@ -16,7 +16,7 @@ const (
 )
 
 type wake struct {
-	id                            int64
+	id, stopSeq                   int64
 	attempt, firstUnread          int
 	swarmID, target, sessionID    string
 	key, state, author, lastError string
@@ -48,7 +48,7 @@ func reserveWake(
 	err := tx.QueryRowContext(ctx, `INSERT INTO outbox
 		(swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key, refuse_human_stop, covered_seq)
 		SELECT ?, m.name, MIN(f.seq), ?, ?, ?, 'reserving:' || ? || ':' || m.name, ?, MAX(MIN(f.seq), ?)
-		FROM members m JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq
+		FROM members m JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq AND f.author_name <> m.name
 		WHERE m.swarm_id = ? AND m.name = ? GROUP BY m.name RETURNING id`,
 		source.swarmID, reason, origin, state, source.swarmID,
 		source.role == roleMember || source.role == roleHelper, covered, source.swarmID, target).Scan(&id)
@@ -66,13 +66,13 @@ func reserveWake(
 
 const wakeSelect = `SELECT o.id, o.swarm_id, o.target_name, COALESCE(m.session_id, ''),
 	o.idempotency_key, o.state, o.attempt, o.first_unread_seq, f.author_name, COALESCE(o.last_error, ''),
-	o.refuse_human_stop, m.operator_stopped, o.origin
+	o.refuse_human_stop, m.operator_stopped, m.last_stop_seq, o.origin
 	FROM outbox o JOIN members m ON m.swarm_id = o.swarm_id AND m.name = o.target_name
 	JOIN messages f ON f.swarm_id = o.swarm_id AND f.seq = o.first_unread_seq`
 
 func (w *wake) scan(scanner interface{ Scan(...any) error }) error {
 	return scanner.Scan(&w.id, &w.swarmID, &w.target, &w.sessionID, &w.key, &w.state, &w.attempt,
-		&w.firstUnread, &w.author, &w.lastError, &w.refuseHumanStop, &w.operatorStopped, &w.origin)
+		&w.firstUnread, &w.author, &w.lastError, &w.refuseHumanStop, &w.operatorStopped, &w.stopSeq, &w.origin)
 }
 
 func loadWake(ctx context.Context, db *swarmStore, id int64) (wake, error) {
@@ -108,15 +108,23 @@ func claimWake(ctx context.Context, db *swarmStore, w *wake) (bool, error) {
 
 func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettlement) (updated bool, err error) {
 	err = db.write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?, last_error = NULLIF(?, ''),
+		// Pause marks pause_cancel in SQLite before canceling the queued prompt; a stale
+		// background status check must neither consume that cancellation nor erase the fence.
+		res, err := tx.ExecContext(ctx, `UPDATE outbox SET state = ?,
+			last_error = CASE WHEN ? = 'admitted' AND ? = '' AND ? = '' AND COALESCE(last_error, '') = ?
+				THEN last_error ELSE NULLIF(?, '') END,
 			disposition = COALESCE(NULLIF(?, ''), disposition),
 			turn_id = COALESCE(NULLIF(?, ''), turn_id),
 			queue_entry_id = COALESCE(NULLIF(?, ''), queue_entry_id),
 			settled_at = CASE WHEN ? IN ('pending', 'sending') THEN NULL ELSE
 				strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
-			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?`,
-			result.state, result.reason, result.disposition, result.turnID, result.queueID,
-			result.state, w.id, w.state, w.attempt, w.key)
+			WHERE id = ? AND state = ? AND attempt = ? AND idempotency_key = ?
+				AND NOT (? = 'consumed' AND ? = 'canceled' AND COALESCE(last_error, '') = ?)`,
+			result.state,
+			result.state, result.reason, result.turnID, pauseCancelPending, result.reason,
+			result.disposition, result.turnID, result.queueID,
+			result.state, w.id, w.state, w.attempt, w.key,
+			result.state, result.reason, pauseCancelPending)
 		if err != nil {
 			return err
 		}
@@ -128,8 +136,8 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		switch result.state {
 		case promptAdmitted:
 			if !w.refuseHumanStop && w.operatorStopped {
-				_, err = tx.ExecContext(ctx, "UPDATE members SET operator_stopped = 0 WHERE swarm_id = ? AND name = ?",
-					w.swarmID, w.target)
+				_, err = tx.ExecContext(ctx, `UPDATE members SET operator_stopped = 0
+					WHERE swarm_id = ? AND name = ? AND last_stop_seq = ?`, w.swarmID, w.target, w.stopSeq)
 			}
 			if err == nil {
 				err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
@@ -141,8 +149,8 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 			if err == nil && result.state == wakeConsumed && result.hopRecovered {
 				err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
 			}
-			if err == nil && result.state == wakeRefused && result.reason == wakeRefusalHopLimit {
-				err = recordHopLimitNotice(ctx, tx, w)
+			if err == nil && result.state == wakeRefused {
+				err = recordWakeRefusal(ctx, tx, w, result.reason)
 			}
 			if err == nil && result.replayAfter > 0 {
 				err = reserveUnreadSuccessor(ctx, tx, w, result.replayAfter)
@@ -216,9 +224,13 @@ func wakeOutcomeReason(ctx context.Context, q rowQuery, id int64) (string, error
 		Scan(&state, &reason)
 	switch state {
 	case wakeRefused, wakeLost, wakeCanceled:
-		return reason, err
+		return firstNonempty(reason, state), err
 	case wakeHeld:
 		return firstNonempty(reason, statePaused), err
+	case promptPending:
+		return promptPending, err
+	case promptSending:
+		return wakeUncertain, err
 	default:
 		return "", err
 	}

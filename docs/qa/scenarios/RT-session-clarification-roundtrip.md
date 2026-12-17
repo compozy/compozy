@@ -4,7 +4,7 @@ area: RT
 title: Answer a live agent clarification
 persona: Théo
 journey: J-answer-agent-requests
-expected: A live session derives `waiting-for-input`, exposes one sanitized clarification through status and interaction discovery, accepts an offered choice or free text through Web, CLI, HTTP, or UDS, resumes the live tool with `answered`, resolves a restart-orphaned request with `resolved-after-restart`, returns the original winner on duplicate resolution, and keeps all evidence workspace-isolated; an unbounded pending request shows `deadline: null` with no countdown, stays answerable past the 60s mark while keepalive pings flow, and a late answer returns the answer while a finite policy still falls back with `timed_out`.
+expected: A blocking request derives `waiting-for-input`, exposes one sanitized clarification through status and interaction discovery, accepts an offered choice or free text through Web, CLI, HTTP, or UDS, resumes the live tool with `answered`, resolves a restart-orphaned request with `resolved-after-restart`, returns the original winner on duplicate resolution, and keeps all evidence workspace-isolated; an unbounded pending request shows `deadline: null` with no countdown, stays answerable past the 60s mark while keepalive pings flow, and a late answer returns the answer while a finite policy still falls back with `timed_out`.
 entry_points: Web session timeline; compozy__clarify; compozy session clarify pending/answer; GET/POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications; compozy config get/set tools.clarify.timeout
 qa_status: untested
 bug_ids: BUG-20260917-clarify-timeout-config-set
@@ -19,11 +19,32 @@ overlaps: RT-021; MS-clarify-timeout-policy
 Start a managed session with hosted native tools, invoke `compozy__clarify` with choices, and answer from
 the Web timeline. Repeat with a free-text extension-tool question and answer through a different
 public surface. Confirm the live pending projection is exact, a second simultaneous question is
-rejected, choice numbering is one-based only in CLI presentation, and another workspace cannot list
+rejected, single-choice CLI numbering starts at one and batch JSON indices start at zero, and another workspace cannot list
 or answer the request. Reload the transcript after resolved, timeout, session-stop cancellation, and
 daemon-shutdown cancellation transitions; verify each receipt remains truthful and distinct from a
 permission request. Exercise keyboard focus, narrow layout, submission failure recovery, and refresh
 while pending as the experiential and edge-state sweep.
+
+## Questionnaires and cancellation
+
+1. Ask ten related questions in one blocking native call. Include a description, a recommended
+   choice at index zero, a choices-only item and a free-text item. Check that the session shows
+   **Waiting for you** without a working indicator. The recommendation must be unselected.
+2. Answer two questions, move back and edit one, then open **View all**. Check that all ten
+   questions appear in the right panel. Edit a later answer, close the panel and confirm the
+   carousel retains the edit. Try keyboard navigation and a narrow window.
+3. Reject an incomplete submission through the API. Finish the form in Web. Verify one ordered
+   result on the original tool call and no duplicate prompt. Retry with different answers after
+   a restart and confirm the stored result wins.
+4. Cancel a blank question. Repeat with a partially completed form, dismiss the discard dialog,
+   then confirm cancellation. Verify no partial answers, no continuation, one canceled receipt,
+   and removal of the waiting indicator. Cross-workspace cancellation must fail.
+5. Ask an optional question during an active turn. Verify the session can continue working and
+   the tool returns a pending request ID. Answer from the CLI. Observe exactly one continuation
+   in the same session. Repeat after the turn ends and with a full queue. A failed submission
+   must keep the draft available for retry.
+6. Send a batch through UDS and cancel from the CLI. Verify that an ACP or extension caller
+   treats cancellation separately from timeout and never applies a suggested choice.
 
 QA impact 2026-07-15: new native and extension clarification flow, Web question card, CLI/HTTP/UDS
 answer surfaces, restart-required timeout config, and durable session evidence. Planning flag only;

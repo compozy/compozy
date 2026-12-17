@@ -22,10 +22,7 @@ import (
 func TestWindowManagerOpenAPIContract(t *testing.T) {
 	t.Run("Should describe optional compatibility inputs and migration actions precisely", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		document := sharedSpecDocument(t)
 		for component, fields := range map[string][]string{
 			"WindowManagerWindowSpecPayload":     {"floating_rect", "insert_tiled", "insert_edge"},
 			"WindowManagerCloseWindowPayload":    {"minimize"},
@@ -54,10 +51,7 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 	})
 	t.Run("Should mark retired command and projection fields without changing live fields", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		document := sharedSpecDocument(t)
 		for component, fields := range map[string][]string{
 			"WindowManagerWindowSpecPayload":     {"floating", "floating_rect"},
 			"WindowManagerOpenWindowPayload":     {"restore_window_id"},
@@ -137,10 +131,7 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 
 	t.Run("Should describe closed discriminated command schemas and stable errors", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		document := sharedSpecDocument(t)
 		request := componentSchema(t, document, "WindowManagerCommandRequest")
 		if request.Discriminator == nil || request.Discriminator.PropertyName != "command_id" {
 			t.Fatalf("request discriminator = %#v, want command_id", request.Discriminator)
@@ -367,10 +358,7 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 
 	t.Run("Should describe recursive layout and snapshot-first stream frames", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		document := sharedSpecDocument(t)
 		node := componentSchema(t, document, "WindowManagerLayoutNode")
 		assertSchemaHasAdditionalProperties(t, node, false)
 		children := propertySchema(t, node, "children")
@@ -465,10 +453,7 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 
 	t.Run("Should retain typed deprecated workspace override fields for current clients", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		document := sharedSpecDocument(t)
 		overrides := componentSchema(t, document, "WorkspaceConfig")
 		for _, name := range []string{
 			"new_window_policy", "small_viewport_policy", "focus_policy", "focus_wrap", "focus_follows_pointer",
@@ -514,10 +499,7 @@ func TestWindowManagerOpenAPIContract(t *testing.T) {
 
 	t.Run("Should describe tabs and window membership without retired topology", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		document := sharedSpecDocument(t)
 		snapshot := componentSchema(t, document, "WindowManagerSnapshot")
 		if _, ok := snapshot.Properties["history"]; ok {
 			t.Fatalf("WindowManagerSnapshot schema includes internal history")

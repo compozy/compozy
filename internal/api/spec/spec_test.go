@@ -154,10 +154,7 @@ func TestValidateOperationRegistry(t *testing.T) {
 func TestDocumentDescribesAgentNameRequestConstraints(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should describe strict authored and required agent identities", func(t *testing.T) {
 		t.Parallel()
@@ -267,10 +264,7 @@ func TestDocumentDescribesWorkspaceProfileHints(t *testing.T) {
 	t.Run("Should describe workspace profile hints", func(t *testing.T) {
 		t.Parallel()
 
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		workspace := jsonResponseSchema(t, operationFor(t, doc, "/api/workspaces/{id}", http.MethodGet), http.StatusOK)
 		hints := propertySchema(t, workspace, "profile_hints")
 		if hints.Type == nil || !hints.Type.Is("array") || hints.Items == nil || hints.Items.Value == nil {
@@ -284,10 +278,7 @@ func TestDocumentDescribesWorkspaceProfileHints(t *testing.T) {
 func TestDocumentDescribesSessionAttachmentContracts(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	t.Run("Should describe multipart upload, binary attachment reads, and deletion", func(t *testing.T) {
 		t.Parallel()
@@ -357,10 +348,7 @@ func validRegistryOperation() OperationSpec {
 func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 
 	tests := []struct {
 		name  string
@@ -1401,6 +1389,12 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertNotRequired(t, request, "workspace_id", "agent_name", "fallback")
 				response := jsonResponseSchema(t, answer, 200)
 				assertRequired(t, response, "choice", "text", "fallback")
+				assertSchemaIncludesType(t, propertySchema(t, request, "cancel"), "boolean")
+				assertSchemaIncludesType(t, propertySchema(t, response, "canceled"), "boolean")
+				items := propertySchema(t, request, "answers").Items.Value
+				assertSchemaIncludesType(t, propertySchema(t, items, "choice_index"), "integer")
+				assertSchemaIncludesType(t, propertySchema(t, items, "text"), "string")
+				assertRequired(t, propertySchema(t, response, "answers").Items.Value, "choice", "text")
 				assertResponseStatus(t, answer, 400)
 				assertResponseStatus(t, answer, 404)
 				assertResponseStatus(t, answer, 409)
@@ -2217,10 +2211,7 @@ func TestExtensionAuthoringComponentSchemas(t *testing.T) {
 	t.Run("Should expose closed validation contracts", func(t *testing.T) {
 		t.Parallel()
 
-		document, err := Document()
-		if err != nil {
-			t.Fatalf("Document() error = %v", err)
-		}
+		document := sharedSpecDocument(t)
 		severity := document.Components.Schemas["IssueSeverity"]
 		if severity == nil || severity.Value == nil {
 			t.Fatal("IssueSeverity component is missing")
@@ -2558,10 +2549,7 @@ func contains(values []string, target string) bool {
 
 func TestDocumentSchemaComponents(t *testing.T) {
 	t.Parallel()
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document() error = %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	t.Run("Should publish named components and retain the existing component names", func(t *testing.T) {
 		t.Parallel()
 		for _, name := range []string{"SessionPayload", "WorkspacePayload", "SendPromptResultPayload", "SessionCompactRequest", "OptionalStringList"} {
@@ -2775,10 +2763,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addOTelStatusSchema(t, baseline)
 		// clarify-text: the pending clarification payload discloses whether free text is accepted.
 		addClarifyChoicesOnlyField(t, baseline)
-		doc, err := Document()
-		if err != nil {
-			t.Fatalf("Document: %v", err)
-		}
+		doc := sharedSpecDocument(t)
 		data, err := json.Marshal(doc)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
@@ -2923,6 +2908,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
 		addSessionCatalogListFacetParameters(t, baseline, current)
+		addSessionQuestionnaireFields(t, baseline, newComponents)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -2971,6 +2957,28 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		required = append(required, "category", "category_label", "featured")
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
+	}
+}
+
+func addSessionQuestionnaireFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	metadata := []string{"mode", "questions", "description", "recommended", "choice_descriptions"}
+	for _, change := range []struct {
+		component string
+		signature []string
+		fields    []string
+	}{
+		{"PendingInteractionPayload", []string{"interaction_id", "provider_request_id", "kind"}, append(slices.Clone(metadata), "choices_only")},
+		{"ClarificationPendingPayload", []string{"asked_at", "question", "request_id"}, metadata},
+		{"ClarificationAnswerRequest", []string{"choice_index", "text"}, []string{"cancel", "answers"}},
+		{"ClarifyAnswer", []string{"choice", "text", "fallback"}, []string{
+			"answers", "canceled", "outcome", "interaction_id", "request_id", "resolved_answer",
+		}},
+	} {
+		source := components[change.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(baseline, change.signature, 0, change.fields, source, components) == 0 {
+			t.Fatalf("no historical match for additive fields on %s", change.component)
+		}
 	}
 }
 
@@ -4787,10 +4795,7 @@ func TestSessionStreamRawFrameContract(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate the raw transcript frame emitted by the session stream writer", func(t *testing.T) {
 		t.Parallel()
-		document, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		document := sharedSpecDocument(t)
 		for _, path := range []string{"/api/sessions/{session_id}/stream", "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"} {
 			schema := responseSchema(
 				t,
@@ -5918,10 +5923,7 @@ func addAgentIdentitySchemas(t *testing.T, baseline map[string]any) {
 func TestAgentMemoryOpenAPI(t *testing.T) {
 	t.Run("Should expose experimental memory operations on both transports", func(t *testing.T) {
 		t.Parallel()
-		doc, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := sharedSpecDocument(t)
 		for _, operation := range agentMemoryOperations() {
 			rendered := operationFor(t, doc, operation.Path, operation.Method)
 			if rendered.Extensions["x-stability"] != "experimental" {
@@ -6600,10 +6602,7 @@ func addInstanceReadSchemas(t *testing.T, baseline map[string]any) {
 func TestSessionLinkedWorkSummary(t *testing.T) {
 	t.Run("Should expose the pull request count in the session summary", func(t *testing.T) {
 		t.Parallel()
-		doc, err := Document()
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := sharedSpecDocument(t)
 		schema := doc.Components.Schemas["SessionLinkedWorkSummary"].Value
 		assertRequired(t, schema, "total", "needs_you", "pull_requests")
 		if !schema.Properties["pull_requests"].Value.Type.Is("integer") {
@@ -6734,10 +6733,7 @@ func addApprovalAccessScope(value any) int {
 // addAgentMCPAttachmentSchemas applies only approved additive shapes before historical comparison.
 func addAgentMCPAttachmentSchemas(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	doc, err := Document()
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := sharedSpecDocument(t)
 	encoded, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)

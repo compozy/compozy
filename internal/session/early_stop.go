@@ -104,8 +104,8 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 	if !endedEarlyCandidate(info) || !m.workSignals.hasExternalSources() {
 		return false
 	}
-	if !supervisionProvesNoOpenWork(info.Supervision) ||
-		len(info.PendingInteractions) > 0 || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+	if !supervisionProvesNoOpenWork(info.Supervision) || HasBlockingInteraction(info.PendingInteractions) ||
+		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID

@@ -36,6 +36,7 @@ func TestDaemonHostedCrash(t *testing.T) {
 		runHostedCrashDaemon(t, raw)
 		return
 	}
+	t.Parallel()
 	// IT-079. Exercise SIGKILL and marker-based recovery through real daemon restarts.
 	f, _ := newHostedAuthFixture(t)
 	home := t.TempDir()
@@ -57,21 +58,21 @@ func TestDaemonHostedCrash(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		child := startHostedCrashDaemon(t, f.clock.Now())
+		child := startHostedCrashDaemon(t, home, f.replica.Server.URL, f.clock.Now())
 		connector := waitHostedConnector(t, home, prior.PID)
 		waitForFixtureConnectorPIDs(t, home, []int{connector.PID})
 		child.kill(t)
 		waitForFixtureConnectorPIDs(t, home, nil)
 	})
 	t.Run("Should reap a detached connector before starting its replacement", func(t *testing.T) {
-		assertHostedCrashRecovery(t, home, f.clock.Now(), "detached")
+		assertHostedCrashRecovery(t, home, f.replica.Server.URL, f.clock.Now(), "detached")
 	})
 	t.Run("Should reap a detached connector from a crash during launch", func(t *testing.T) {
-		assertHostedCrashRecovery(t, home, f.clock.Now(), "crash-before-ready")
+		assertHostedCrashRecovery(t, home, f.replica.Server.URL, f.clock.Now(), "crash-before-ready")
 	})
 }
 
-func assertHostedCrashRecovery(t *testing.T, home string, now time.Time, mode string) {
+func assertHostedCrashRecovery(t *testing.T, home, cloudURL string, now time.Time, mode string) {
 	t.Helper()
 	prior, err := readHostedConnector(home)
 	if err != nil {
@@ -82,7 +83,7 @@ func assertHostedCrashRecovery(t *testing.T, home string, now time.Time, mode st
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(path) })
-	child := startHostedCrashDaemon(t, now)
+	child := startHostedCrashDaemon(t, home, cloudURL, now)
 	var orphan hostedConnectorState
 	if mode == "crash-before-ready" {
 		// The stand-in kills the daemon before making /ready or its PID available.
@@ -96,7 +97,7 @@ func assertHostedCrashRecovery(t *testing.T, home string, now time.Time, mode st
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	restarted := startHostedCrashDaemon(t, now)
+	restarted := startHostedCrashDaemon(t, home, cloudURL, now)
 	replacement := waitHostedConnector(t, home, orphan.PID)
 	waitForFixtureConnectorPIDs(t, home, []int{replacement.PID})
 	if replacement.Hostname != orphan.Hostname {
@@ -130,14 +131,19 @@ type hostedCrashDaemon struct {
 	err  error
 }
 
-func startHostedCrashDaemon(t *testing.T, now time.Time) *hostedCrashDaemon {
+func startHostedCrashDaemon(t *testing.T, home, cloudURL string, now time.Time) *hostedCrashDaemon {
 	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestDaemonHostedCrash$")
-	cmd.Env = append(os.Environ(), hostedCrashChildTime+"="+now.Format(time.RFC3339Nano))
+	cmd.Env = append(
+		os.Environ(),
+		hostedCrashChildTime+"="+now.Format(time.RFC3339Nano),
+		"COMPOZY_HOME="+home,
+		"COMPOZY_CLOUD_URL="+cloudURL,
+	)
 	cmd.Stdout, cmd.Stderr = t.Output(), t.Output()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

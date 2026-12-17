@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+type TranscriptComponent struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Title       string          `json:"title"`
+	Description string          `json:"description,omitempty"`
+	PropsSchema json.RawMessage `json:"props_schema"`
+	Args        []string        `json:"args,omitempty"`
+	Live        bool            `json:"live,omitzero"`
+}
+
+type TranscriptConfig struct {
+	Components []TranscriptComponent `json:"components,omitempty"`
+}
+
 type TranscriptNode struct {
 	Type     TranscriptNodeType `json:"type"`
 	ID       string             `json:"id,omitempty"`
@@ -273,17 +287,3 @@ type ViewPatch struct {
 	To     string    `json:"to"`
 	Ops    []PatchOp `json:"ops"`
 }
-
-type ViewPayload struct {
-	Panel    *Panel      `json:"panel,omitempty"`
-	View     string      `json:"view"`
-	Chrome   *ViewChrome `json:"chrome,omitempty"`
-	Sections []Section   `json:"sections,omitempty"`
-	Chips    []Chip      `json:"chips,omitempty"`
-	Empty    *EmptyState `json:"empty,omitempty"`
-	Detail   *DetailBody `json:"detail,omitempty"`
-	Form     *FormBody   `json:"form,omitempty"`
-	Grid     *GridBody   `json:"grid,omitempty"`
-}
-
-type ViewSurface string

@@ -10,6 +10,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // Invariant: a failure retained on an interrupted session blocks restart continuation only when it
@@ -147,14 +148,16 @@ func TestRestartContinuationRetainedFailure(t *testing.T) {
 	}
 }
 
-// Invariant: only a maintenance or agent-command boundary blocks restart continuation. A boundary that
-// carries a queue ordering such as after_turn, recorded for reply-watch and subagent wakes, continues.
+// Invariant: maintenance commands and blocking decisions prevent restart continuation.
+// An optional question leaves the independent turn eligible to resume.
 // Owner: session manager; restart capture and qualification. The ACP boundary is fake; checkpoints and
 // admissions use SQLite.
 func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		delivery   string
+		mode       string
+		skipReason string
 		wantResume bool
 	}{
 		{
@@ -163,8 +166,21 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			wantResume: true,
 		},
 		{
-			name:     "Should skip a maintenance turn as a maintenance command",
-			delivery: string(PromptDeliveryMaintenance),
+			name:       "Should skip a maintenance turn as a maintenance command",
+			delivery:   string(PromptDeliveryMaintenance),
+			skipReason: "maintenance_command",
+		},
+		{
+			name:       "Should continue independent work with a nonblocking question",
+			delivery:   store.SessionInputDeliveryAfterTurn,
+			mode:       toolspkg.ClarifyModeNonblocking,
+			wantResume: true,
+		},
+		{
+			name:       "Should skip the interrupted turn with a blocking question",
+			delivery:   store.SessionInputDeliveryAfterTurn,
+			mode:       toolspkg.ClarifyModeBlocking,
+			skipReason: "pending_interaction",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -173,6 +189,7 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				t,
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 				WithSessionPromptAdmissionStore(admissions),
+				WithSessionCatalog(admissions),
 				WithSessionInputQueueStore(admissions),
 			)
 			registerManagerInputQueueWorkspace(t, admissions, h)
@@ -182,7 +199,6 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			registerManagerInputQueueSession(t, admissions, h, target)
 			t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
 			source := make(chan acp.AgentEvent)
 			h.driver.promptHook = func(_ *fakeProcess, _ acp.PromptRequest) (<-chan acp.AgentEvent, error) {
@@ -199,6 +215,20 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 			stream, err := h.manager.PromptWithOpts(t.Context(), target.ID, PromptOpts{Message: "finish the work"})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.mode != "" {
+				now := h.manager.now()
+				err := h.manager.PublishClarifyEvent(t.Context(), toolspkg.ClarifyEvent{
+					Status: toolspkg.ClarifyStatusPending, At: now,
+					Request: toolspkg.ClarifyPending{
+						RequestID: "restart-question", SessionID: target.ID,
+						WorkspaceID: h.workspaceID, AgentName: target.Info().AgentName,
+						Mode: tc.mode, Question: "Which release?", AskedAt: now,
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := h.manager.PrepareDaemonShutdown(t.Context(), true); err != nil {
 				t.Fatal(err)
@@ -219,6 +249,9 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			if _, err := h.manager.ExpireRestartInteractions(t.Context(), target.ID); err != nil {
+				t.Fatal(err)
+			}
 			simulateDaemonRestart(h.manager)
 			resumed, err := h.manager.ResumeInterruptedSession(t.Context(), target.ID)
 			if resumed != tc.wantResume {
@@ -230,8 +263,8 @@ func TestRestartContinuationBoundaryDelivery(t *testing.T) {
 				}
 				return
 			}
-			if !errors.Is(err, ErrRestartContinuationSkipped) || !strings.Contains(err.Error(), "maintenance_command") {
-				t.Fatalf("continuation error = %v, want maintenance_command skip", err)
+			if !errors.Is(err, ErrRestartContinuationSkipped) || !strings.Contains(err.Error(), tc.skipReason) {
+				t.Fatalf("continuation error = %v, want %s skip", err, tc.skipReason)
 			}
 		})
 	}

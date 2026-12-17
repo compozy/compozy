@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -89,7 +90,8 @@ func elicitationQuestions(
 	}
 	single := len(questions) == 1
 	for index := range questions {
-		questions[index].question.Question = elicitationQuestionText(questions[index], single, nativeAgy)
+		item := &questions[index]
+		item.question.Question, item.question.Description = elicitationQuestionText(*item, single)
 	}
 	return questions, nil
 }
@@ -275,7 +277,7 @@ func elicitationContent(
 	content := make(map[string]any, len(answers))
 	for index, question := range questions {
 		answer := answers[index]
-		if answer.Fallback {
+		if answer.Fallback || answer.Canceled || answer.Pending {
 			return nil, errors.New("fallback answer cannot be accepted")
 		}
 		if answer.Choice != nil {
@@ -307,21 +309,15 @@ func elicitationContent(
 	return content, nil
 }
 
-// Native agy titles contain the question, while other providers can use titles as short labels.
-func elicitationQuestionText(question elicitationQuestion, single, nativeAgy bool) string {
-	if nativeAgy && question.title != "" {
-		return question.title
+func elicitationQuestionText(question elicitationQuestion, single bool) (string, string) {
+	if question.title == "" {
+		return cmp.Or(question.description, question.message, question.key), ""
 	}
-	candidates := []string{question.description, question.title, question.message, question.key}
-	if single {
-		candidates = []string{question.description, question.message, question.title, question.key}
+	description := question.description
+	if single && description == "" && question.message != question.title {
+		description = question.message
 	}
-	for _, candidate := range candidates {
-		if candidate != "" {
-			return candidate
-		}
-	}
-	return question.key
+	return question.title, description
 }
 
 // elicitationStringField reads a trimmed string property, tolerating absence

@@ -5,19 +5,16 @@ package demoseed
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/transcript"
-	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 )
 
 func TestSeedBoard(t *testing.T) {
@@ -29,17 +26,9 @@ func TestSeedBoard(t *testing.T) {
 			t.Parallel()
 
 			ctx := t.Context()
-			now := time.Date(2026, 11, 9, 15, 0, 0, 0, time.UTC)
-			homeDir := filepath.Join(t.TempDir(), "home")
-			first, err := Seed(ctx, Options{HomeDir: homeDir, Now: now})
-			if err != nil {
-				t.Fatalf("Seed(first) error = %v", err)
-			}
-			foreignID := fileForeignProject(t, ctx, first, homeDir)
-			replaced, err := Seed(ctx, Options{HomeDir: homeDir, Replace: true, Now: now.Add(time.Hour)})
-			if err != nil {
-				t.Fatalf("Seed(replace) error = %v", err)
-			}
+			fx := getSharedReplacedSeed(t)
+			first := fx.first
+			replaced := fx.replacedAgain
 			if replaced.Counts.Subagents != first.Counts.Subagents ||
 				replaced.Counts.PullRequests != first.Counts.PullRequests ||
 				replaced.Counts.LaterSessions != first.Counts.LaterSessions ||
@@ -51,19 +40,11 @@ func TestSeedBoard(t *testing.T) {
 				)
 			}
 
-			db, err := globaldb.OpenGlobalDB(ctx, replaced.DatabaseFile)
-			if err != nil {
-				t.Fatalf("OpenGlobalDB() error = %v", err)
-			}
-			t.Cleanup(func() {
-				if err := db.Close(context.WithoutCancel(ctx)); err != nil {
-					t.Errorf("Close() error = %v", err)
-				}
-			})
+			db := fx.db
 			platformID := replaced.WorkspaceIDs[1]
-			assertPixTranscript(t, ctx, homeDir, platformID)
+			assertPixTranscript(t, ctx, fx.homeDir, platformID)
 			assertSessionFolders(t, ctx, db, replaced)
-			assertForeignProjectFiled(t, ctx, db, foreignID)
+			assertForeignProjectFiled(t, ctx, db, fx.foreignID)
 			assertLedgerTree(t, ctx, db, platformID)
 			keys := map[string]string{platformID: northstarRepoKey}
 
@@ -267,34 +248,6 @@ func assertLedgerTree(t *testing.T, ctx context.Context, db *globaldb.GlobalDB, 
 	if summaries[treeWorkerID(treeLedger, 1)].Total != 3 {
 		t.Fatalf("worker subagent summary = %#v, want 3 subagents", summaries)
 	}
-}
-
-// fileForeignProject registers an operator project in the seed's folder before a replace.
-func fileForeignProject(t *testing.T, ctx context.Context, result Result, homeDir string) string {
-	t.Helper()
-	db, err := globaldb.OpenGlobalDB(ctx, result.DatabaseFile)
-	if err != nil {
-		t.Fatalf("OpenGlobalDB() error = %v", err)
-	}
-	defer func() {
-		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
-			t.Errorf("Close() error = %v", err)
-		}
-	}()
-	root := filepath.Join(homeDir, "operator-project")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	const id = "ws_operator_project"
-	if err := db.InsertWorkspace(ctx, compozyworkspace.Workspace{
-		ID: id, RootDir: root, Name: "operator-project", CreatedAt: time.Now(), UpdatedAt: time.Now(),
-	}); err != nil {
-		t.Fatalf("InsertWorkspace() error = %v", err)
-	}
-	if err := db.MoveWorkspace(ctx, store.DefaultProfileID, id, northstarProjectFolderID); err != nil {
-		t.Fatalf("MoveWorkspace() error = %v", err)
-	}
-	return id
 }
 
 func assertForeignProjectFiled(t *testing.T, ctx context.Context, db *globaldb.GlobalDB, id string) {

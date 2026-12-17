@@ -4,6 +4,39 @@ package client
 
 import "encoding/json"
 
+// OverviewProfileUsagePayload is a daemon API value.
+type OverviewProfileUsagePayload struct {
+	ProfileID   string `json:"profile_id"`
+	ProfileName string `json:"profile_name"`
+	Color       string `json:"profile_color"`
+	Icon        string `json:"profile_icon,omitempty"`
+	Emoji       string `json:"profile_emoji,omitempty"`
+	Archived    bool   `json:"profile_archived"`
+	Tokens      int64  `json:"tokens"`
+}
+
+// OverviewPulseBucketPayload is a daemon API value.
+type OverviewPulseBucketPayload struct {
+	Weekday int `json:"weekday"`
+	Hour    int `json:"hour"`
+	Events  int `json:"events"`
+}
+
+// OverviewPulsePayload is a daemon API value.
+type OverviewPulsePayload struct {
+	WindowDays     int                            `json:"window_days"`
+	Buckets        []OverviewPulseBucketPayload   `json:"buckets"`
+	Busiest        *OverviewPulseBucketPayload    `json:"busiest,omitzero"`
+	LongestSession *OverviewLongestSessionPayload `json:"longest_session,omitzero"`
+}
+
+// OverviewSystemPayload is a daemon API value.
+type OverviewSystemPayload struct {
+	HookRunsToday     int `json:"hook_runs_today"`
+	HookFailuresToday int `json:"hook_failures_today"`
+	RetentionDays     int `json:"retention_days"`
+}
+
 // OverviewTodayPayload is a daemon API value.
 type OverviewTodayPayload struct {
 	RunsCompleted    int `json:"runs_completed"`
@@ -412,39 +445,4 @@ type PanelMetric struct {
 	Label string          `json:"label"`
 	Value json.RawMessage `json:"value"`
 	Hint  string          `json:"hint,omitempty"`
-}
-
-// PanelMilestone is a daemon API value.
-type PanelMilestone struct {
-	ID    string `json:"id"`
-	Lane  string `json:"lane"`
-	At    int64  `json:"at"`
-	Label string `json:"label"`
-	Code  string `json:"code,omitempty"`
-}
-
-// PanelNode is a daemon API value.
-type PanelNode struct {
-	ID         string     `json:"id"`
-	Title      string     `json:"title"`
-	ShortLabel string     `json:"short_label,omitempty"`
-	SessionID  string     `json:"session_id,omitempty"`
-	Subtitle   string     `json:"subtitle,omitempty"`
-	Group      string     `json:"group,omitempty"`
-	Status     string     `json:"status,omitempty"`
-	Owner      string     `json:"owner,omitempty"`
-	Badge      *int       `json:"badge,omitempty"`
-	Critical   bool       `json:"critical,omitzero"`
-	Meta       string     `json:"meta,omitempty"`
-	Detail     string     `json:"detail,omitempty"`
-	Link       *PanelLink `json:"link,omitempty"`
-}
-
-// PanelOpenRequest is a daemon API value.
-type PanelOpenRequest struct {
-	AttachmentToken string   `json:"attachment_token"`
-	HostID          string   `json:"host_id,omitempty"`
-	ProtocolVersion int      `json:"protocol_version,omitzero"`
-	Capabilities    []string `json:"capabilities,omitempty"`
-	Blocks          []string `json:"blocks,omitempty"`
 }

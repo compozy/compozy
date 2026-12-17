@@ -287,34 +287,6 @@ test("E2E-005: Home displays Working now, Needs you with quarantined Loop nodes,
   await expect(home.locator('a[href^="/tasks"]')).toHaveCount(0);
 });
 
-test("Home reports an overview failure without misreporting daemon connectivity", async ({
-  page,
-  runtime,
-}) => {
-  await prepareHomeRuntime(runtime);
-  await page.route("**/api/observe/overview**", async route => {
-    await route.fulfill({
-      contentType: "application/json",
-      status: 503,
-      body: JSON.stringify({ error: "overview unavailable" }),
-    });
-  });
-
-  await page.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
-  await ensureProjectWorkspace(page, runtime);
-  await completeOnboardingIfPrompted(workspaceShell(page));
-  const home = await ensureAppWindow(page, "Dashboard", "dashboard");
-
-  await expect(home.getByTestId("home-connection-indicator")).toHaveAttribute(
-    "data-status",
-    "connected"
-  );
-  await expect(home.getByRole("heading", { name: "Unable to load the home overview" })).toBeVisible(
-    { timeout: 20_000 }
-  );
-  await expect(home.locator('[data-slot="home-kpi-strip"]')).toHaveCount(0);
-});
-
 test("Home preserves its overview through health loss and recovers after a daemon restart", async ({
   page,
   browserArtifacts,

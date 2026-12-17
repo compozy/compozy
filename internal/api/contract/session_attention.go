@@ -1,6 +1,10 @@
 package contract
 
-import "time"
+import (
+	"time"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
+)
 
 // SessionPresenceRequest acquires, renews, or releases one operator presence lease.
 type SessionPresenceRequest struct {
@@ -34,6 +38,13 @@ type SessionWaitResponse struct {
 
 // PendingInteractionPayload is the sanitized public interaction projection.
 type PendingInteractionPayload struct {
+	Mode               string                 `json:"mode,omitempty"`
+	ChoicesOnly        bool                   `json:"choices_only,omitempty"`
+	Description        string                 `json:"description,omitempty"`
+	Recommended        *int                   `json:"recommended,omitzero"`
+	ChoiceDescriptions []string               `json:"choice_descriptions,omitempty"`
+	Questions          []toolspkg.ClarifyItem `json:"questions,omitempty"`
+
 	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
 	SessionID         string     `json:"session_id"`
 	InteractionID     string     `json:"interaction_id"`

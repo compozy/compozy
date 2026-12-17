@@ -10,8 +10,6 @@ export type {
   SessionInteractionRecord,
   SessionInteractionStatus,
   SessionInteractionsResponse,
-  ClarifyEventView,
-  ClarifyStatus,
   CreateSessionParams,
   FetchSessionEventsParams,
   PermissionDecision,
@@ -143,7 +141,12 @@ export type { SessionPromptCapability } from "./lib/session-prompt-capability";
 // Attachment surface — byte URLs, prompt parts, item shaping, cards; ./attachments is the public list.
 export * from "./attachments";
 export { formatMessageTimestamp, formatMessageTimestampFull } from "./lib/format-timestamp";
-export { derivePendingClarifyRequestIds, isClarifyEventData } from "./lib/clarify-event";
+export {
+  type ClarifyEventView,
+  type ClarifyStatus,
+  derivePendingClarifyRequestIds,
+  isClarifyEventData,
+} from "@/systems/session/lib/clarify-event";
 export { isAgentEventPayload, isCompactionItemData, resolveToolResult } from "./lib/message-parts";
 export { isProviderErrorEvent } from "./lib/provider-error";
 export * from "./lib/session-display-title";
@@ -415,7 +418,13 @@ export {
   type PermissionReceiptProps,
 } from "./components/permission-data-part";
 export { PermissionDock, type PermissionDockProps } from "./components/permission-dock";
-export { ClarificationDock, type ClarificationDockProps } from "./components/clarification-dock";
+export { SessionQuestionsPanelContext } from "@/systems/session/lib/session-questions-panel-context";
+export {
+  SessionQuestionnaireDock,
+  SessionQuestionnairePanel,
+  type SessionQuestionnaireDockProps,
+  type SessionQuestionnairePanelProps,
+} from "@/systems/session/components/session-questionnaire";
 export {
   SessionDecisionDock,
   type SessionDecisionDockProps,

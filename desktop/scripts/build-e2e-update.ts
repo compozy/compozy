@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 interface PackageMetadata {
@@ -100,15 +100,21 @@ async function packageTarget(output: string, version: string): Promise<void> {
 if (process.platform !== "darwin" && process.platform !== "linux" && process.platform !== "win32") {
   throw new Error("Desktop E2E updates are supported on macOS, Linux and Windows.");
 }
+const runtimeOutput = join(desktopRoot, ".artifacts", "runtime");
+const baselineRuntimeBackup = join(desktopRoot, ".artifacts", "runtime-e2e-baseline-backup");
 await buildInstrumentedMain();
 await buildRuntime(packageMetadata.version);
 await packageTarget(baselineOutput, packageMetadata.version);
+await rm(baselineRuntimeBackup, { recursive: true, force: true });
+await cp(runtimeOutput, baselineRuntimeBackup, { recursive: true });
 try {
   await buildRuntime(nextVersion);
   await packageTarget(updateOutput, nextVersion);
 } finally {
   // Other desktop scenarios use the baseline runtime from this shared build directory.
-  await buildRuntime(packageMetadata.version);
+  await rm(runtimeOutput, { recursive: true, force: true });
+  await cp(baselineRuntimeBackup, runtimeOutput, { recursive: true });
+  await rm(baselineRuntimeBackup, { recursive: true, force: true });
 }
 
 const updateFiles = await readdir(updateOutput);

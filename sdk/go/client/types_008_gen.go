@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// DismissRequest is a daemon API value.
+type DismissRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	SessionID    string `json:"session_id,omitempty"`
+}
+
+// Disposition is a daemon API value.
+type Disposition string
+
+const (
+	DispositionDirect       Disposition = "direct"
+	DispositionSteering     Disposition = "steering"
+	DispositionQueued       Disposition = "queued"
+	DispositionInterrupting Disposition = "interrupting"
+	DispositionLater        Disposition = "later"
+)
+
 // DoctorPayload is a daemon API value.
 type DoctorPayload struct {
 	SchemaVersion string               `json:"schema_version"`
@@ -425,25 +443,4 @@ type ExtensionEnablePreviewPayload struct {
 type ExtensionEnablementPayload struct {
 	Profile string `json:"profile"`
 	Enabled bool   `json:"enabled"`
-}
-
-// ExtensionInputStatePayload is a daemon API value.
-type ExtensionInputStatePayload struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Set    bool   `json:"set"`
-	Active bool   `json:"active"`
-	State  string `json:"state,omitempty"`
-}
-
-// ExtensionInputStatusPayload is a daemon API value.
-type ExtensionInputStatusPayload struct {
-	ID       string                         `json:"id"`
-	Prompt   string                         `json:"prompt"`
-	Type     string                         `json:"type"`
-	Required bool                           `json:"required"`
-	Binding  MarketplaceInputBindingPayload `json:"binding"`
-	Default  json.RawMessage                `json:"default,omitempty"`
-	Targets  []string                       `json:"targets"`
-	State    string                         `json:"state"`
 }

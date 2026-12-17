@@ -20,6 +20,7 @@ import (
 )
 
 func TestLoopRuntimeSelectionIntegration(t *testing.T) {
+	t.Parallel()
 	environment := newLoopRuntimeIntegrationEnvironment(t)
 	harness := environment.harness
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Second)

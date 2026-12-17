@@ -23,8 +23,8 @@ export function makeExtensionToolContext<TInput = JSONValue>(
         throw new InvalidParamsError("tool invocation context is required");
       }
       const params: ClarifyAskParams = {
+        ...question,
         invocation_id: invocationId,
-        question: question.question,
         ...(question.choices === undefined ? {} : { choices: [...question.choices] }),
       };
       return await context.host.request("clarify/ask", params);

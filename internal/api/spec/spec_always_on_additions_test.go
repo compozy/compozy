@@ -103,10 +103,7 @@ var alwaysOnHardeningAdditions = []struct {
 // the historical baseline, including their required membership, and fails on any other key.
 func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 	t.Helper()
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document: %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	data, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -457,10 +454,7 @@ func relaxTriggerCreatePrompt(t *testing.T, baseline map[string]any) {
 func TestAgentKindRequestSchemas(t *testing.T) {
 	t.Parallel()
 
-	doc, err := Document()
-	if err != nil {
-		t.Fatalf("Document: %v", err)
-	}
+	doc := sharedSpecDocument(t)
 	schemas := doc.Components.Schemas
 	for _, name := range []string{"CreateAgentPayload", "DuplicateAgentRequest", "DuplicateAgentOverrides"} {
 		t.Run("Should list the request kinds on "+name, func(t *testing.T) {

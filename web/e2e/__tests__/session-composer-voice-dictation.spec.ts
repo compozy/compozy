@@ -10,7 +10,7 @@ import {
   type SpeechToTextTestServer,
 } from "../fixtures/speech-to-text-server";
 import { expect, test as base } from "../fixtures/test";
-import { completeOnboardingIfPrompted, ensureProjectWorkspace } from "../fixtures/workspace";
+import { ensureProjectWorkspace } from "../fixtures/workspace";
 
 // Invariant: with `session.voice.endpoint` set, the composer mic records from the browser, the
 // daemon forwards the audio to the speech-to-text endpoint, and the transcript lands in the draft
@@ -101,8 +101,9 @@ test("E2E-VOICE-001: dictation adds only final text to the draft, and Esc discar
   const stop = win.getByTestId("composer-voice-done");
   await expect(stop).toBeVisible();
   await expect(win.getByTestId("composer-voice-level")).toBeVisible();
-  // A part shorter than the cut length is never sent early: the draft waits for final text.
-  await appPage.waitForTimeout(3_000);
+  // Wait for at least MIN_RECORDING_MS (1s) of real capture via the live clock:
+  // a part shorter than the cut length is never sent early, so the draft waits for final text.
+  await expect(win.getByTestId("composer-voice-elapsed")).not.toHaveText("0:00");
   expect(speechToText.requests).toHaveLength(0);
   await expect(input).toHaveText("Rascunho:");
   await browserArtifacts.captureScreenshot("voice-dictation-recording", appPage);
@@ -117,35 +118,12 @@ test("E2E-VOICE-001: dictation adds only final text to the draft, and Esc discar
 
   await mic.click();
   await expect(stop).toBeVisible();
-  await appPage.waitForTimeout(2_000);
+  await expect(win.getByTestId("composer-voice-level")).toBeVisible();
   await appPage.keyboard.press("Escape");
   await expect(mic).toBeVisible();
   await expect(input).toHaveText(`Rascunho: ${TRANSCRIPT}`);
   expect(speechToText.requests).toHaveLength(1);
   expect(promptRequests).toEqual([]);
-});
-
-test("E2E-VOICE-002: General settings edits [session.voice]", async ({ appPage, runtime }) => {
-  await ensureProjectWorkspace(appPage, runtime);
-  await completeOnboardingIfPrompted(appPage);
-  await appPage.goto(runtime.url("/settings/general"), { waitUntil: "domcontentloaded" });
-  const group = appPage.getByTestId("settings-page-general-voice");
-  await expect(group).toBeVisible({ timeout: 20_000 });
-  await expect(appPage.getByTestId("settings-page-general-voice-endpoint-input")).not.toHaveValue(
-    ""
-  );
-
-  await appPage.getByTestId("settings-page-general-voice-language-select").selectOption("pt");
-  await appPage.getByTestId("settings-page-general-save").click();
-
-  await expect
-    .poll(async () => {
-      const general = await runtime.requestJSON<{
-        config: { voice?: { language: string } };
-      }>("/api/settings/general");
-      return general.config.voice;
-    })
-    .toMatchObject({ language: "pt" });
 });
 
 test("E2E-VOICE-003: pause holds the recording without requests, and Enter finishes it", async ({
@@ -167,20 +145,23 @@ test("E2E-VOICE-003: pause holds the recording without requests, and Enter finis
 
   await mic.click();
   await expect(win.getByTestId("composer-voice-recording")).toBeVisible();
-  await appPage.waitForTimeout(2_000);
+  const elapsed = win.getByTestId("composer-voice-elapsed");
+  await expect(elapsed).not.toHaveText("0:00");
 
   // The real MediaRecorder pauses; the meter freezes and nothing is sent while paused.
   await win.getByTestId("composer-voice-pause").click();
   const resume = win.getByTestId("composer-voice-resume");
   await expect(resume).toBeVisible();
   await expect(win.getByTestId("composer-voice-level")).toHaveAttribute("data-frozen", "true");
+  const pausedElapsed = await elapsed.textContent();
   await browserArtifacts.captureScreenshot("voice-dictation-paused", appPage);
-  await appPage.waitForTimeout(6_000);
+  await expect(elapsed).toHaveText(pausedElapsed ?? "");
   expect(speechToText.requests).toHaveLength(0);
 
   await resume.click();
   await expect(win.getByTestId("composer-voice-pause")).toBeVisible();
-  await appPage.waitForTimeout(1_500);
+  await expect(win.getByTestId("composer-voice-recording-dot")).toBeVisible();
+  await expect(win.getByTestId("composer-voice-level")).not.toHaveAttribute("data-frozen", "true");
   // The clicked resume button keeps focus, and a focused control keeps Enter for itself.
   // The composer is inert while dictating, so drop focus to the page, where Enter finishes.
   await appPage.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

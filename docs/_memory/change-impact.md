@@ -1,3 +1,24 @@
+## Session questionnaires — 2026-12-15
+
+- **Native tools and transports.** `compozy__clarify` accepts one question or an ordered batch
+  of up to 20 items. Blocking is the default. A nonblocking native call on a live run returns
+  a pending ID and delivers the answer through the existing session input queue.
+  `compozy__session_clarify_answer`, HTTP, UDS and the CLI support ordered answers and explicit
+  cancellation. Existing single-answer shapes and index conventions remain valid.
+- **Extensibility.** ACP forms preserve provider values and selection constraints. Extension
+  `clarify/ask` and the Go and TypeScript SDKs support descriptions, batches and cancellation.
+  Extension calls still wait. No new IDs, config keys, hooks or grants. The existing timeout
+  policy and event statuses apply.
+- **Persistence and isolation.** Global migration 254 retains pending rows and indexes and
+  increases the payload limit only for clarifications. Sanitized answers preserve the winner
+  on retries. Only blocking questions count toward waiting for input. Requests stay bound to
+  their session, profile and workspace. Cross-session actions retain target access checks.
+  Pending interactions still prevent transfer to another computer.
+- **Web and guidance.** The carousel and Questions panel share a draft. Cancellation discards
+  the entire request. The sessions, tools, extensions and CLI guides and the official
+  `compozy` native tools reference describe mode selection and answer ordering.
+  See `RT-session-clarification-roundtrip` for the interaction and transport scenarios.
+
 ## Goal tool projection follows the active prompt
 
 - **Native tools and hosted MCP.** The Goal work prompt claim invalidates the callable projection after the durable claim and before provider submission. Settlement and cancellation invalidate it again. The provider rebind decision fingerprints the callable native views alongside the external advertised catalog, so a builtin such as `compozy__goal_report` entering the projection forces the cached provider to re-list without reloading on unchanged turns. `compozy__goal_report` is prompt-scoped; `compozy__goal_get` remains available while the Goal is visible until clear.
@@ -7744,6 +7765,12 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   is pending.
 
 
+## Swarm wake delivery and lead reminders
+
+- **Tools and isolation.** `ext__swarm__post` and `ext__swarm__done` distinguish saved messages from pending or uncertain wakes. `done` adds optional `not_woken`. When the lead resumes, `ext__swarm__resume` can return a `next` instruction to read held messages. A lookup that leaves the cursor unchanged preserves the wake. Existing workspace, profile, recipient, rate, hop and stop checks still apply.
+- **Lifecycle and storage.** Swarm migration 00016 stores the queue entry returned for a lead notice. Finish withdraws matching queued notices. Existing batches keep their content and keys. No daemon schema, hook, configuration, transport or extension SDK changes.
+- **Web, docs and QA.** The existing panel header distinguishes past refusals and unconfirmed delivery. The Swarm guide, official CompozyOS Swarm reference and `ET-swarm` cover delivery outcomes. The live walk remains pending.
+
 ## Swarm panel attachment and lifecycle recovery — #2239
 
 - **Web, HTTP and SDK:** Panel open accepts the optional shared desktop
@@ -7802,3 +7829,10 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **Workspace isolation:** no change. The route is daemon-wide and reads no workspace or profile data.
 - **Hooks / extension SDKs / CLI verbs:** no change.
 - **Web, docs, official skill and QA:** composer action row gains `SessionVoiceButton`, shown when an endpoint is set or the browser can run the on-device model; the first click on the latter opens a consent dialog with the download size, progress and the load into the browser, and dictation starts once the model is ready. Settings > General > Voice dictation shows the downloaded model with a Remove button. While recording, one outlined pill holds discard (left), recording dot, level meter and timer, pause or resume, and a finish check (right); each finished part's final text joins the draft and never changes; the recording dot opens a microphone menu that names the device in use and switches devices mid-dictation (choice kept in browser storage, falling back to the system default when the device is gone); Enter finishes instead of sending, P toggles pause outside text fields, discard offers Undo for 8 s, recordings under 1 s and parts that never hear speech make no request, recording pauses at 30 minutes after sending everything recorded to transcription, a part that fails keeps its audio (retried when another part succeeds and at finish, then a `failed` pill with Retry, keep the text so far, and discard with Undo), and a disconnected microphone transcribes what was captured; Settings > General gains a Voice dictation group; `packages/site/content/docs/configuration/config-toml.mdx` and `skills/compozy/references/configuration.md` document `[session.voice]`; `docs/qa/scenarios/ET-session-composer-voice-dictation.md` covers the journey. `SESSION-REDESIGN-SPEC.md` §10.6 says the reference apps' `ComposerVoiceButton`/`ComposerVoiceRecorderBar` "were evaluated, and are out of Compozy's scope — do not reintroduce them as reference parity"; this change is not a port of those components but a separate, opt-in feature (off by default, no provider or tokens), and the PR asks the maintainer to confirm the scope.
+
+## Preserve streamed transcript text across interleaved `session.mcp_changed`
+
+- **User state / SQLite:** No SQLite schema migration (table definitions and `atlas.sum` unchanged). `transcript.ProjectionVersion` bumps from `4` to `5`; `internal/store/sessiondb/transcript_projection_upgrade.go` repairs only version-4 (and older) entries whose persisted events include `session.mcp_changed` (`ListTranscriptMCPChangedEntryKeysForUpgrade`), clearing stale `transcript_entry_parts` rows while preserving raw event bytes, message identity, generation, and unrelated entries.
+- **Public surfaces (HTTP/UDS/CLI/SDK/hooks/config/native tools):** No route, DTO, CLI verb, config key, hook, or `compozy__*` tool change. `session.mcp_changed` continues to appear in `message.parts` as `data-compozy-event` so live-tail MCP invalidation and transcript consumers keep working.
+- **Workspace isolation:** No change; projection upgrades stay scoped to each session's `events.db`.
+- **Web, docs, official skill, and QA:** No web UI or `skills/compozy/` change required. Updated `docs/qa/scenarios/RT-session-transcript-whitespace.md`; covered by unit tests in `internal/transcript/transcript_ui_projection_test.go`, upgrade tests in `internal/store/sessiondb/transcript_projection_upgrade_test.go`, and `web/e2e/__tests__/session-transcript-whitespace.spec.ts`.

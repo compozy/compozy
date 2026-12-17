@@ -753,6 +753,9 @@ func (s *accountCloudStub) Enroll(
 }
 
 func (s *accountCloudStub) Account(context.Context, cloudclient.Credentials) (remoteproto.AccountSummary, error) {
+	if s.profile == nil {
+		return remoteproto.AccountSummary{}, errors.New("test stub: cloud profile unavailable")
+	}
 	return s.profile()
 }
 
@@ -763,7 +766,21 @@ func (s *accountCloudStub) PatchAccountEmail(
 }
 
 func (s *accountCloudStub) Refresh(context.Context, string, crypto.Signer) (remoteproto.DeviceSessionTokens, error) {
+	if s.refresh == nil {
+		return remoteproto.DeviceSessionTokens{}, errors.New("test stub: cloud refresh unavailable")
+	}
 	return s.refresh()
+}
+
+func (*accountCloudStub) OpenAccountEvents(context.Context, cloudclient.Credentials) (io.ReadCloser, error) {
+	return nil, errors.New("test stub: cloud account events unavailable")
+}
+
+func (*accountCloudStub) Approvals(
+	context.Context,
+	cloudclient.Credentials,
+) ([]remoteproto.AccountApproval, error) {
+	return nil, errors.New("test stub: cloud approvals unavailable")
 }
 
 func (s *accountCloudStub) Logout(context.Context, string, crypto.Signer) error {

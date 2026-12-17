@@ -49,9 +49,10 @@ type doneResult struct {
 	Seq        int    `json:"seq"`
 	Assignment string `json:"assignment"`
 	worktreeReport
-	Woken    []string `json:"woken"`
-	Next     string   `json:"next,omitempty"`
-	Warnings []string `json:"warnings,omitempty"`
+	Woken    []string      `json:"woken"`
+	NotWoken []wakeOutcome `json:"not_woken,omitempty"`
+	Next     string        `json:"next,omitempty"`
+	Warnings []string      `json:"warnings,omitempty"`
 }
 
 type worktreeReport struct {
@@ -112,8 +113,8 @@ func done(ctx context.Context, c call, in doneInput) (doneResult, error) {
 	}
 	return doneResult{
 		Seq: result.Seq, Assignment: stateFinished, worktreeReport: worktree,
-		Woken: result.Woken, Next: doneNextHint,
-		Warnings: captureCompatibilityWarnings(nil, in.Captures),
+		Woken: result.Woken, NotWoken: result.NotWoken, Next: doneNextHint,
+		Warnings: captureCompatibilityWarnings(result.Warnings, in.Captures),
 	}, nil
 }
 

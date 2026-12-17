@@ -26,6 +26,7 @@ type ApprovalResult struct {
 
 // PendingInteractionResolution reports one canonical orphan-resolution attempt.
 type PendingInteractionResolution struct {
+	Answer        *store.PendingClarifyAnswer
 	Outcome       string
 	InteractionID string
 	RequestID     string
@@ -183,6 +184,7 @@ func (m *Manager) resolveOrphanedPermission(
 		interaction,
 		decision,
 		resolvedByFromContext(ctx, "operator:control"),
+		nil,
 	)
 	if err != nil {
 		return ApprovalResult{}, err
@@ -229,19 +231,20 @@ func (m *Manager) ResolveOrphanedClarification(
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}
-	question := toolspkg.ClarifyQuestion{
-		Question: interaction.Title,
-		Choices:  append([]string(nil), interaction.Payload.Choices...),
-	}
+	question := storedClarifyQuestion(interaction)
 	answer, err := request.Normalize(question)
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, err
+	}
+	if request.Cancel {
+		return m.cancelOrphanedClarification(ctx, interaction)
 	}
 	resolution, err := m.resolveOrphanedInteraction(
 		ctx,
 		interaction,
 		answer.Resolution(question),
 		resolvedByFromContext(ctx, "operator:control"),
+		storedClarifyAnswer(answer),
 	)
 	if errors.Is(err, errPendingInteractionNotOrphaned) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
@@ -249,13 +252,16 @@ func (m *Manager) ResolveOrphanedClarification(
 	if err != nil {
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
-	winner := answerForStoredResolution(question, resolution.Resolution, answer)
+	winner := restoredClarifyAnswer(resolution.Answer)
+	if resolution.Answer == nil {
+		winner = answerForStoredResolution(question, resolution.Resolution, toolspkg.ClarifyAnswer{})
+	}
 	return toolspkg.ClarifyAnswerResult{
 		ClarifyAnswer:  winner,
 		Outcome:        resolution.Outcome,
 		InteractionID:  resolution.InteractionID,
 		RequestID:      resolution.RequestID,
-		ResolvedAnswer: resolution.Resolution,
+		ResolvedAnswer: winner.Resolution(question),
 	}, nil
 }
 
@@ -281,6 +287,7 @@ func (m *Manager) resolveOrphanedInteraction(
 	interaction store.PendingInteraction,
 	resolution string,
 	resolvedBy string,
+	answer *store.PendingClarifyAnswer,
 ) (PendingInteractionResolution, error) {
 	if interaction.Status == store.PendingInteractionStatusPending {
 		return PendingInteractionResolution{}, errPendingInteractionNotOrphaned
@@ -291,6 +298,7 @@ func (m *Manager) resolveOrphanedInteraction(
 		Resolution:    resolution,
 		ResolvedBy:    resolvedBy,
 		At:            m.now().UTC(),
+		Answer:        answer,
 	}
 	if interaction.Status == store.PendingInteractionStatusOrphaned {
 		insert, err := m.prepareInteractionContinuation(ctx, interaction, resolution)
@@ -331,6 +339,7 @@ func (m *Manager) resolveOrphanedInteraction(
 		InteractionID: resolved.InteractionID,
 		RequestID:     resolved.ProviderRequestID,
 		Resolution:    resolved.Resolution,
+		Answer:        resolved.Payload.Answer,
 	}, nil
 }
 
@@ -422,6 +431,9 @@ func (m *Manager) interactionForResolution(
 }
 
 func interactionResolutionPrompt(interaction store.PendingInteraction, resolution string) string {
+	if len(interaction.Payload.Questions) > 0 {
+		return "Questionnaire responses\n" + strings.TrimSpace(resolution)
+	}
 	title := strings.TrimSpace(interaction.Title)
 	if title == "" {
 		title = strings.TrimSpace(interaction.Kind) + " request " + strings.TrimSpace(interaction.ProviderRequestID)

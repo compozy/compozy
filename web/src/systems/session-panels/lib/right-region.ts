@@ -2,9 +2,10 @@ import type { SessionChangesScope } from "@/systems/session/adapters/session-cha
 
 /**
  * One session's right region (ADR-011): exactly one surface is open at a time. This value is
- * the single place where Review, the Inspector and extension panels exclude each other.
+ * the single place where Review, the Inspector, the Questions panel and extension panels exclude
+ * each other. `questions` shows the pending questionnaire and is never restored from storage.
  */
-export type RightRegionKind = "none" | "review" | "inspector" | "extension";
+export type RightRegionKind = "none" | "review" | "inspector" | "extension" | "questions";
 
 export type RightRegionDiffMode = "split" | "unified";
 
@@ -85,7 +86,8 @@ const KINDS: readonly RightRegionKind[] = ["none", "review", "inspector", "exten
 /** Reads one stored right-region value; null when it is not a right-region value at all. */
 export function normalizedRightRegion(value: unknown): SessionRightRegion | null {
   if (!isRecord(value)) return null;
-  const kind = KINDS.find(candidate => candidate === value.kind);
+  const stored = value.kind === "questions" ? "none" : value.kind;
+  const kind = KINDS.find(candidate => candidate === stored);
   if (!kind) return null;
   const panel = nonEmptyString(value.panel);
   const sizes = isRecord(value.sizes) ? value.sizes : {};

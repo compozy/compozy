@@ -212,6 +212,7 @@ export function SessionWindowContent({
               <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
                 <SessionPanelLinksContext value={panelLinks}>
                   <SessionWindowRightRegion
+                    focused={focused}
                     sessionId={sessionId}
                     workspaceId={workspaceId}
                     review={review}

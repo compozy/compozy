@@ -5,6 +5,7 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 // Boundary IN: Session runtime hook plus its real TanStack Query projections and model-catalog mapper.
 // Boundary OUT: HTTP adapters and rendered selector behavior, owned by adapter and RuntimeSelector suites.
 
+import { toast } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
@@ -298,7 +299,9 @@ describe("useSessionPromptRuntime", () => {
       })
     );
 
-    const { result, unmount } = renderHook(() => useSessionPromptRuntime(store), { wrapper });
+    const { result, rerender, unmount } = renderHook(() => useSessionPromptRuntime(store), {
+      wrapper,
+    });
 
     await waitFor(() => expect(result.current.canSelectRuntime).toBe(true));
     expect(result.current.catalog.providers.map(entry => entry.id)).toEqual([
@@ -347,6 +350,11 @@ describe("useSessionPromptRuntime", () => {
     );
     const signal = runtimeSelectionMutation.mutate.mock.calls[0]?.[0].signal as AbortSignal;
     expect(signal.aborted).toBe(false);
+    // Keep runtime controls enabled while the previous save is still in flight so
+    // immediate follow-up changes (e.g. reasoning effort) queue instead of dropping.
+    runtimeSelectionMutation.isPending = true;
+    rerender();
+    expect(result.current.canSelectRuntime).toBe(true);
     act(() => {
       result.current.onRuntimeChange({
         provider: "codex",
@@ -358,6 +366,7 @@ describe("useSessionPromptRuntime", () => {
     expect(signal.aborted).toBe(false);
     const callbacks = runtimeSelectionMutation.mutate.mock.calls[0]![1];
     act(() => {
+      runtimeSelectionMutation.isPending = false;
       callbacks.onSuccess({
         runtime: {
           selection_revision: 1,
@@ -375,6 +384,139 @@ describe("useSessionPromptRuntime", () => {
     const pendingSignal = runtimeSelectionMutation.mutate.mock.calls[1]![0].signal as AbortSignal;
     unmount();
     expect(pendingSignal.aborted).toBe(true);
+  });
+
+  it("Should keep a queued runtime and speed selection active when a preceding save fails, and roll back if the queued save fails", async () => {
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+    onTestFinished(() => toastError.mockRestore());
+
+    const workspaceId = workspaceDetailFixture.workspace.id;
+    const confirmedRuntime = {
+      provider: "codex",
+      model: "gpt-5.6-sol",
+      reasoning_effort: "low" as const,
+      speed: "normal" as const,
+    };
+    const { queryClient, wrapper } = createHarness();
+    queryClient.setQueryData(workspaceKeys.detail(workspaceId), {
+      ...workspaceDetailFixture,
+      agents: [],
+      providers: [
+        { display_name: "Codex", harness: "acp", name: "codex", runtime_provider: "codex" },
+        { display_name: "Claude", harness: "acp", name: "claude", runtime_provider: "claude" },
+      ],
+    } satisfies WorkspaceDetailPayload);
+    queryClient.setQueryData<AgentPayload[]>(agentKeys.list(workspaceId), []);
+    queryClient.setQueryData(providerKeys.lists(), {
+      providers: [provider("codex", "authenticated"), provider("claude", "authenticated")],
+    } satisfies ProviderListResponse);
+    queryClient.setQueryData(modelCatalogKeys.allModels("all", undefined, undefined, true), {
+      models: [
+        model("codex", "gpt-5.6-sol"),
+        model("codex", "gpt-6-astra"),
+        model("claude", "claude-fable-5"),
+      ],
+    } satisfies AllModelsListResponse);
+
+    const store = sessionPromptRuntimeStoreLogic.createStore(
+      sessionPromptRuntimeInput({
+        agentName: "general",
+        canPrompt: true,
+        effectiveRuntime: confirmedRuntime,
+        selectedRuntime: confirmedRuntime,
+        selectionRevision: 2,
+        sessionId: primarySessionFixture.id,
+        workspaceId,
+      })
+    );
+
+    const { result, rerender } = renderHook(() => useSessionPromptRuntime(store), { wrapper });
+    await waitFor(() => expect(result.current.canSelectRuntime).toBe(true));
+
+    // Save A starts in flight.
+    act(() => {
+      result.current.onRuntimeChange({
+        provider: "claude",
+        model: "claude-fable-5",
+        reasoning_effort: "high",
+      });
+    });
+    expect(runtimeSelectionMutation.mutate).toHaveBeenCalledTimes(1);
+
+    // While save A is pending, user queues selection B with a speed change.
+    runtimeSelectionMutation.isPending = true;
+    rerender();
+    expect(result.current.canSelectRuntime).toBe(true);
+    act(() => {
+      result.current.onRuntimeChange(
+        {
+          provider: "codex",
+          model: "gpt-6-astra",
+          reasoning_effort: "max",
+        },
+        "fast"
+      );
+    });
+    expect(runtimeSelectionMutation.mutate).toHaveBeenCalledTimes(1);
+
+    // Save A fails: B must remain active in the store and prompt snapshot while B saves.
+    const firstCallbacks = runtimeSelectionMutation.mutate.mock.calls[0]![1];
+    act(() => {
+      firstCallbacks.onError(new Error("Save A failed"));
+      firstCallbacks.onSettled();
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Save A failed");
+    expect(runtimeSelectionMutation.mutate).toHaveBeenCalledTimes(2);
+    expect(runtimeSelectionMutation.mutate.mock.calls[1]![0].request).toMatchObject({
+      expected_revision: 2,
+      runtime: {
+        provider: "codex",
+        model: "gpt-6-astra",
+        reasoning_effort: "max",
+        speed: "fast",
+      },
+    });
+    expect(result.current.value).toEqual({
+      provider: "codex",
+      model: "gpt-6-astra",
+      reasoning_effort: "max",
+    });
+    expect(result.current.speed).toBe("fast");
+    expect(result.current.getRuntimeSnapshot()).toEqual({
+      provider: "codex",
+      model: "gpt-6-astra",
+      reasoning_effort: "max",
+      speed: "fast",
+    });
+    expect(getSessionPromptRuntimeSnapshot(store)).toEqual({
+      provider: "codex",
+      model: "gpt-6-astra",
+      reasoning_effort: "max",
+      speed: "fast",
+    });
+
+    // If queued save B itself fails, the store rolls back to the last confirmed selection.
+    const secondCallbacks = runtimeSelectionMutation.mutate.mock.calls[1]![1];
+    act(() => {
+      runtimeSelectionMutation.isPending = false;
+      secondCallbacks.onError(new Error("Save B failed"));
+      secondCallbacks.onSettled();
+    });
+
+    expect(toastError).toHaveBeenCalledWith("Save B failed");
+    expect(runtimeSelectionMutation.mutate).toHaveBeenCalledTimes(2);
+    expect(result.current.value).toEqual({
+      provider: "codex",
+      model: "gpt-5.6-sol",
+      reasoning_effort: "low",
+    });
+    expect(result.current.speed).toBe("normal");
+    expect(result.current.getRuntimeSnapshot()).toEqual({
+      provider: "codex",
+      model: "gpt-5.6-sol",
+      reasoning_effort: "low",
+    });
   });
 
   it("Should report when a saved change reaches the running agent from the provider capability", async () => {

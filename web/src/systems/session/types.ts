@@ -230,37 +230,6 @@ export type AnswerClarificationResult = OperationResponse<"answerSessionClarific
 export type ToolArtifactPage = OperationResponse<"readToolArtifact", 200>;
 export type ToolArtifactRef = ToolArtifactPage["artifact"];
 
-export type ClarifyStatus = "pending" | "resolved" | "timed_out" | "canceled";
-
-export interface ClarifyEventAnswer {
-  choice: number | null;
-  text: string;
-  fallback: boolean;
-}
-
-export interface ClarifyEventRequest {
-  request_id: string;
-  workspace_id?: string;
-  session_id?: string;
-  agent_name?: string;
-  question: string;
-  choices?: string[];
-  asked_at?: string;
-  deadline?: string | null;
-}
-
-/**
- * Parsed view of a durable `clarify` transcript event. The pending card renders from the live GET,
- * never from this payload; terminal receipts are truthful historical evidence read from it.
- */
-export interface ClarifyEventView {
-  status: ClarifyStatus;
-  requestId: string;
-  request: ClarifyEventRequest;
-  answer: ClarifyEventAnswer | null;
-  at?: string;
-}
-
 export interface ToolUseResult {
   stdout?: string;
   stderr?: string;

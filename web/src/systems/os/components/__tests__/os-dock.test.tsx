@@ -1360,4 +1360,32 @@ describe("OsDock", () => {
 
     expect(onLaunch).toHaveBeenCalledExactlyOnceWith("tab");
   });
+
+  it("Should expose no retired minimize, zoom, float, or corner-tile controls in the dock or app menu [US-018]", async () => {
+    const retired =
+      /minimi[sz]e|zoom|float|top[- ]left|top[- ]right|bottom[- ]left|bottom[- ]right/i;
+    const loops = windowFixture("window:loops", "loops");
+    setDockState(desktopState({ [loops.id]: loops }, loops.id, [loops.id]));
+    const { unmount } = renderDock(
+      <OsDock
+        items={[
+          { id: "dashboard", name: "Home", icon: "dashboard" },
+          { id: "loops", name: "Loops", icon: "loops" },
+          { id: "agents", name: "Agents", icon: "agents" },
+        ]}
+        onSelect={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole("button", { name: retired })).toBeNull();
+    unmount();
+
+    render(
+      <OsDockAppMenu appId="loops" onLaunch={vi.fn()}>
+        <button type="button">Loops</button>
+      </OsDockAppMenu>
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Loops" }));
+    const menu = await screen.findByTestId("os-dock-app-menu-loops");
+    expect(menu).not.toHaveTextContent(retired);
+  });
 });

@@ -1,21 +1,28 @@
 import { z } from "zod";
 
-import type {
-  AgentEventPayload,
-  ClarifyEventAnswer,
-  ClarifyEventView,
-  ClarifyStatus,
-} from "../types";
+import type { AgentEventPayload } from "@/systems/session/types";
 
 /** The durable `clarify` transcript event type discriminator. */
 export const CLARIFY_EVENT_TYPE = "clarify";
 
 const clarifyStatusSchema = z.enum(["pending", "resolved", "timed_out", "canceled"]);
 
+const clarifyItemAnswerSchema = z.object({
+  choice: z.number().nullable().optional(),
+  text: z.string().optional(),
+});
+
 const clarifyAnswerSchema = z.object({
   choice: z.number().nullable().optional(),
   text: z.string().optional(),
   fallback: z.boolean().optional(),
+  answers: z.array(clarifyItemAnswerSchema).nullable().optional(),
+});
+
+const clarifyItemSchema = z.object({
+  question: z.string(),
+  description: z.string().optional(),
+  choices: z.array(z.string()).nullable().optional(),
 });
 
 const clarifyRequestSchema = z.object({
@@ -25,6 +32,8 @@ const clarifyRequestSchema = z.object({
   agent_name: z.string().optional(),
   question: z.string(),
   choices: z.array(z.string()).optional(),
+  mode: z.string().optional(),
+  questions: z.array(clarifyItemSchema).nullable().optional(),
   asked_at: z.string().optional(),
   deadline: z.string().nullable().optional(),
 });
@@ -36,6 +45,55 @@ const clarifyEventSchema = z.object({
   answer: clarifyAnswerSchema.nullish(),
   at: z.string().optional(),
 });
+
+export type ClarifyStatus = z.infer<typeof clarifyStatusSchema>;
+
+/** One answer of a questionnaire, in question order: a zero-based choice or written text. */
+interface ClarifyEventItemAnswer {
+  choice: number | null;
+  text: string;
+}
+
+interface ClarifyEventAnswer extends ClarifyEventItemAnswer {
+  fallback: boolean;
+  /** A questionnaire's answers, in question order; empty for a single question. */
+  answers: ClarifyEventItemAnswer[];
+}
+
+/** One question of a questionnaire as the durable event recorded it. */
+interface ClarifyEventItem {
+  question: string;
+  description?: string;
+  choices?: string[];
+}
+
+export interface ClarifyEventRequest {
+  request_id: string;
+  workspace_id?: string;
+  session_id?: string;
+  agent_name?: string;
+  /** The single question, or the first title of a questionnaire. */
+  question: string;
+  choices?: string[];
+  /** `blocking` (the default) or `nonblocking`. */
+  mode?: string;
+  /** A questionnaire's questions; absent for a single question. */
+  questions?: ClarifyEventItem[];
+  asked_at?: string;
+  deadline?: string | null;
+}
+
+/**
+ * Parsed view of a durable `clarify` transcript event. The pending card renders from the live GET,
+ * never from this payload; terminal receipts are truthful historical evidence read from it.
+ */
+export interface ClarifyEventView {
+  status: ClarifyStatus;
+  requestId: string;
+  request: ClarifyEventRequest;
+  answer: ClarifyEventAnswer | null;
+  at?: string;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -57,6 +115,10 @@ function normalizeAnswer(
     choice: answer.choice ?? null,
     text: answer.text ?? "",
     fallback: answer.fallback ?? false,
+    answers: (answer.answers ?? []).map(item => ({
+      choice: item.choice ?? null,
+      text: item.text ?? "",
+    })),
   };
 }
 
@@ -84,6 +146,16 @@ export function parseClarifyEvent(data: AgentEventPayload): ClarifyEventView | n
         agent_name: request.agent_name,
         question: request.question,
         choices: request.choices,
+        ...(request.mode ? { mode: request.mode } : {}),
+        ...(request.questions?.length
+          ? {
+              questions: request.questions.map(item => ({
+                question: item.question,
+                ...(item.description ? { description: item.description } : {}),
+                ...(item.choices?.length ? { choices: item.choices } : {}),
+              })),
+            }
+          : {}),
         asked_at: request.asked_at,
         deadline: request.deadline,
       },
@@ -127,6 +199,45 @@ export function clarifyAnswerLabel(view: ClarifyEventView): string | null {
   }
   const text = answer.text.trim();
   return text === "" ? null : text;
+}
+
+/** One question of a terminal clarify event with its truthful answer, for the receipt details. */
+export interface ClarifyAnsweredItem {
+  /** The wire identity is the request and the immutable position within its ordered batch. */
+  id: string;
+  question: string;
+  answer: string | null;
+}
+
+function itemAnswerLabel(
+  choices: readonly string[] | undefined,
+  answer: { choice: number | null; text: string } | undefined
+): string | null {
+  if (!answer) return null;
+  if (answer.choice !== null) {
+    const label = choices?.[answer.choice];
+    if (label !== undefined) return label;
+  }
+  const text = answer.text.trim();
+  return text === "" ? null : text;
+}
+
+/**
+ * Every question of a clarify event with its answer label, in question order. A single question
+ * yields one row. An unanswered event (timed out, canceled) yields `null` answers, never invented ones.
+ */
+export function clarifyAnsweredItems(view: ClarifyEventView): ClarifyAnsweredItem[] {
+  const questions = view.request.questions ?? [];
+  if (questions.length === 0) {
+    return [
+      { id: view.requestId, question: view.request.question, answer: clarifyAnswerLabel(view) },
+    ];
+  }
+  return questions.map((item, index) => ({
+    id: `${view.requestId}:${index}`,
+    question: item.question,
+    answer: itemAnswerLabel(item.choices, view.answer?.answers[index]),
+  }));
 }
 
 interface MessageLike {

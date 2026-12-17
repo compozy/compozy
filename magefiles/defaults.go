@@ -8,6 +8,7 @@ const (
 	vxcVersion                = "v0.4.0"
 	goLintTimeout             = "40m"
 	goUnitTestTimeout         = "30m"
+	goCheckptrTimeoutDefault  = "75m"
 	goIntegrationPackageLimit = "2"
 	goIntegrationTestTimeout  = "20m"
 	goE2ETestTimeout          = "45m"

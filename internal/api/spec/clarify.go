@@ -1,9 +1,6 @@
 package spec
 
-import (
-	"github.com/compozy/compozy/internal/api/contract"
-	toolspkg "github.com/compozy/compozy/internal/tools"
-)
+import "github.com/compozy/compozy/internal/api/contract"
 
 func supplementalOperationSpecs() []OperationSpec {
 	specs := sessionCatalogOperations()
@@ -37,7 +34,7 @@ func clarifyOperationSpecs() []OperationSpec {
 			Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer",
 			AppAccess:   AppAccessAllowed,
 			OperationID: "answerSessionClarification",
-			Summary:     "Answer a live session clarification",
+			Summary:     "Answer or cancel a live session questionnaire",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters: []ParameterSpec{
@@ -47,7 +44,7 @@ func clarifyOperationSpecs() []OperationSpec {
 			},
 			RequestBody: contract.ClarificationAnswerRequest{},
 			Responses: []ResponseSpec{
-				{Status: 200, Description: "OK", Body: toolspkg.ClarifyAnswer{}},
+				{Status: 200, Description: "OK", Body: contract.ClarifyAnswer{}},
 				{Status: 400, Description: "Invalid clarification answer", Body: contract.ErrorPayload{}},
 				{Status: 404, Description: "Session or clarification not found", Body: contract.ErrorPayload{}},
 				{Status: 409, Description: "Clarification is no longer answerable", Body: contract.ErrorPayload{}},

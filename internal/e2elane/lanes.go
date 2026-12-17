@@ -11,10 +11,11 @@ const (
 type Lane string
 
 const (
-	LaneRuntime  Lane = "runtime"
-	LaneWeb      Lane = "web"
-	LaneCombined Lane = "combined"
-	LaneNightly  Lane = "nightly"
+	LaneRuntime     Lane = "runtime"
+	LaneWeb         Lane = "web"
+	LaneCombined    Lane = "combined"
+	LaneNightly     Lane = "nightly"
+	LaneNightlyOnly Lane = "nightly-only"
 )
 
 const (
@@ -88,6 +89,14 @@ func PlanForLane(lane Lane) (Plan, error) {
 			ScriptSuites: append(
 				append([]ScriptSuite(nil), daemonServedWebSuites...),
 				nightlyWebSuites...),
+			RequiresDaemonServedBrowser: true,
+			IncludesCredentialedNightly: true,
+		}, nil
+	case LaneNightlyOnly:
+		return Plan{
+			Lane:                        lane,
+			GoSuites:                    cloneGoSuites(nightlyGoSuites),
+			ScriptSuites:                append([]ScriptSuite(nil), nightlyWebSuites...),
 			RequiresDaemonServedBrowser: true,
 			IncludesCredentialedNightly: true,
 		}, nil

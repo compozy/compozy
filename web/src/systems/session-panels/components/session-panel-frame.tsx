@@ -31,6 +31,8 @@ export interface SessionPanelFrameProps {
   onTabChange?: (tab: string) => void;
   onClose: () => void;
   children: ReactNode;
+  /** Pinned below the scrolling body, such as the panel's primary actions. */
+  footer?: ReactNode;
   className?: string;
 }
 
@@ -49,6 +51,7 @@ export function SessionPanelFrame({
   onTabChange,
   onClose,
   children,
+  footer,
   className,
 }: SessionPanelFrameProps) {
   const views = workViews(tabs);
@@ -142,6 +145,11 @@ export function SessionPanelFrame({
         >
           {children}
         </div>
+        {footer ? (
+          <div className="shrink-0 border-t border-line" data-slot="session-panel-footer">
+            {footer}
+          </div>
+        ) : null}
       </WorkViewsContext>
     </section>
   );

@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+type TerminalLimitRejectedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	Limit       string    `json:"limit"`
+	Current     int       `json:"current"`
+	Max         int       `json:"max"`
+}
+
+type TerminalObservationPatch struct{}
+
 type TerminalOpenedPayload struct {
 	Event       HookEvent `json:"event"`
 	Timestamp   time.Time `json:"timestamp"`
@@ -300,18 +319,4 @@ type TranscriptBlock struct {
 	Block  string         `json:"block"`
 	Root   TranscriptNode `json:"root"`
 	Footer string         `json:"footer,omitempty"`
-}
-
-type TranscriptComponent struct {
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Title       string          `json:"title"`
-	Description string          `json:"description,omitempty"`
-	PropsSchema json.RawMessage `json:"props_schema"`
-	Args        []string        `json:"args,omitempty"`
-	Live        bool            `json:"live,omitzero"`
-}
-
-type TranscriptConfig struct {
-	Components []TranscriptComponent `json:"components,omitempty"`
 }

@@ -115,6 +115,7 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	finishDrain := m.trackPromptDrain()
 	defer finishDrain()
 	m.finishFinalization(session.ID, nil)
+	session.drainSupervisionInspection()
 	m.retryChildSettleWake(ctx, info)
 	if replyWatches != nil {
 		replyWatches.OnTurnSettled(ctx, session.ID, "")
@@ -122,6 +123,16 @@ func (m *Manager) finishStoppedFinalization(ctx context.Context, session *Sessio
 	if subagentService != nil {
 		m.logSubagentError(subagentService.OnChildSettled(ctx, session.ID))
 	}
+}
+
+// drainSupervisionInspection waits for any in-flight prompt or work-supervision
+// lifecycle-edge publication to exit before a stop boundary returns.
+func (s *Session) drainSupervisionInspection() {
+	if s == nil {
+		return
+	}
+	s.supervisionInspectMu.Lock()
+	defer s.supervisionInspectMu.Unlock()
 }
 
 // Keep the durable receipt pending while reporting the verified process exit truthfully.

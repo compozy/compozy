@@ -29,8 +29,10 @@ const (
 )
 
 func TestDaemonComputers(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should add and remove an account computer without changing its slot until unlink", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		lab := newRemoteHostLab(t, f, filepath.Join(root, "slot-home"))
 		lab.startHost(t, lab.db, nil, directRemoteFixture())
@@ -71,6 +73,7 @@ func TestDaemonComputers(t *testing.T) {
 	})
 
 	t.Run("Should isolate sessions by computer over HTTP and UDS", func(t *testing.T) {
+		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		controller, _ := startComputerController(
 			t,

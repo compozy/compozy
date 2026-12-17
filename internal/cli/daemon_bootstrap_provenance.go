@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -219,22 +221,19 @@ func rollbackBootstrapRuntime(
 }
 
 func bootstrapReplacementBackupPath(targetPath string) (string, error) {
-	file, err := os.CreateTemp(filepath.Dir(targetPath), ".compozy-bootstrap-backup-*")
+	dir := filepath.Dir(targetPath)
+	info, err := os.Stat(dir)
 	if err != nil {
 		return "", fmt.Errorf("cli: reserve desktop runtime backup path: %w", err)
 	}
-	path := file.Name()
-	if err := file.Close(); err != nil {
-		removeErr := os.Remove(path)
-		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = errors.Join(err, fmt.Errorf("cli: remove desktop runtime backup placeholder: %w", removeErr))
-		}
-		return "", fmt.Errorf("cli: close desktop runtime backup placeholder: %w", err)
+	if !info.IsDir() {
+		return "", fmt.Errorf("cli: reserve desktop runtime backup path: %q is not a directory", dir)
 	}
-	if err := os.Remove(path); err != nil {
-		return "", fmt.Errorf("cli: release desktop runtime backup placeholder: %w", err)
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return "", fmt.Errorf("cli: reserve desktop runtime backup path: %w", err)
 	}
-	return path, nil
+	return filepath.Join(dir, ".compozy-bootstrap-backup-"+hex.EncodeToString(suffix[:])), nil
 }
 
 func cleanupBootstrapBackupAfterApplyFailure(applyErr error, targetPath string, backupPath string) error {

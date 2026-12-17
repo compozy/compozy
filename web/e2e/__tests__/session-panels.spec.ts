@@ -992,7 +992,9 @@ test.describe("swarm panel journey", () => {
     });
 
     await test.step("answering in Overview clears the count", async () => {
-      await sessionClarifySelectors(ask).choice(1).click();
+      const askUI = sessionClarifySelectors(ask);
+      await askUI.choice(1).click();
+      await askUI.submit.click();
       await expect(ask).toHaveCount(0);
       await expect(slot.getByText("Nothing needs your input right now.")).toBeVisible({
         timeout: 60_000,

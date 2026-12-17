@@ -34,8 +34,10 @@ import (
 )
 
 func TestDaemonComputerBridge(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should close a revoked device's bridge stream with its policy close code", func(t *testing.T) {
+		t.Parallel()
 		f, lab := newControllerHost(t, filepath.Join(root, "revoke"))
 		var closed atomic.Bool
 		lab.startHost(t, lab.db, remoteScopeFixture(&closed), directRemoteFixture())
@@ -54,14 +56,15 @@ func TestDaemonComputerBridge(t *testing.T) {
 		remoteCloudRequest(t, f, lab.owner, http.MethodDelete, "/v1/devices/"+string(device.id), nil).
 			expect(t, http.StatusNoContent, "")
 		expectTerminalClose(t, socket, 4503)
-		if !closed.Load() {
-			t.Fatal("the target did not close the revoked bridge stream")
-		}
+		// expectTerminalClose returns as soon as the kernel flushes the 4503 frame written
+		// by WriteControl, which can race with the host goroutine setting closed right after.
+		testutil.Eventually(t, "the target closes the revoked bridge stream", 2*time.Second, closed.Load)
 		remoteCloudRequest(t, f, device, http.MethodPost, "/v1/computers/"+string(id)+"/grants",
 			map[string]string{"route": "direct"}).expect(t, http.StatusForbidden, "device_revoked")
 	})
 
 	t.Run("Should fail closed on a route to a different computer before asking the cloud", func(t *testing.T) {
+		t.Parallel()
 		f, lab := newControllerHost(t, filepath.Join(root, "different"))
 		cfg := directRemoteFixture()
 		cfg.Direct.Enabled = false
@@ -89,6 +92,7 @@ func TestDaemonComputerBridge(t *testing.T) {
 	})
 
 	t.Run("Should forward the lease close and surface the cloud diagnosis after the outage", func(t *testing.T) {
+		t.Parallel()
 		f, lab := newControllerHost(t, filepath.Join(root, "lease"))
 		var closed atomic.Bool
 		lab.startHost(t, lab.db, remoteScopeFixture(&closed), directRemoteFixture())

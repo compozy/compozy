@@ -376,12 +376,8 @@ func (h *RuntimeHarness) promptSessionWithRuntime(
 	}
 	defer mergeHTTPResponseCloseError(&err, response, http.MethodPost, h.UDSURL(path))
 
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		payload, readErr := io.ReadAll(response.Body)
-		if readErr != nil {
-			return nil, fmt.Errorf("read prompt failure response: %w", readErr)
-		}
-		return nil, fmt.Errorf("prompt session status %d: %s", response.StatusCode, bytes.TrimSpace(payload))
+	if err := requirePromptSSEStreamResponse(response, "prompt session"); err != nil {
+		return nil, err
 	}
 
 	return readSSERecordsWithCallback(response.Body, 0, onEvent)
@@ -412,12 +408,8 @@ func (h *RuntimeHarness) PromptSessionUntil(
 	}
 	defer mergeHTTPResponseCloseError(&err, response, http.MethodPost, h.UDSURL(path))
 
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		payload, readErr := io.ReadAll(response.Body)
-		if readErr != nil {
-			return nil, fmt.Errorf("read prompt failure response: %w", readErr)
-		}
-		return nil, fmt.Errorf("prompt session status %d: %s", response.StatusCode, bytes.TrimSpace(payload))
+	if err := requirePromptSSEStreamResponse(response, "prompt session"); err != nil {
+		return nil, err
 	}
 
 	return readSSERecordsUntil(response.Body, predicate)
