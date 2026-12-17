@@ -2953,12 +2953,8 @@ test.describe("session checkpoint rewind E2E-001..E2E-006", () => {
     await expect(dialog).toHaveCount(0);
 
     expect(await readFile(path.join(repoRoot, "tracked.txt"), "utf8")).toBe("after-turn-1\n");
-    await expect(
-      readFile(path.join(bulkDir, "file-001.txt"), "utf8")
-    ).rejects.toThrow();
-    await expect(
-      readFile(path.join(bulkDir, "file-200.txt"), "utf8")
-    ).rejects.toThrow();
+    await expect(readFile(path.join(bulkDir, "file-001.txt"), "utf8")).rejects.toThrow();
+    await expect(readFile(path.join(bulkDir, "file-200.txt"), "utf8")).rejects.toThrow();
 
     const { stdout } = await execFileAsync(
       runtime.paths.cliShim,

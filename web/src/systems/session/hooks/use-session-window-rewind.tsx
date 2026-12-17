@@ -19,7 +19,11 @@ import {
   subscribeWindowSessionRewindPicker,
 } from "../lib/session-rewind-request";
 import type { SessionPayload } from "../types";
-import type { SessionCommandMenuCatalog, SessionCommandMenuItem } from "./use-session-commands";
+import type {
+  SessionCommandMenuCatalog,
+  SessionCommandMenuItem,
+  SessionCommandMenuSection,
+} from "./use-session-commands";
 
 const REWIND_SLASH_COMMAND: SessionCommandMenuItem = {
   id: "builtin:rewind",
@@ -45,22 +49,27 @@ export function withRewindCommandCatalog(
       inlineSkills: [],
     };
   }
+  const sections: readonly SessionCommandMenuSection[] = catalog.standaloneSections;
   if (!eligible) {
-    const standaloneSections = catalog.standaloneSections
-      .map(section => ({
+    const standaloneSections = sections
+      .map((section: SessionCommandMenuSection) => ({
         ...section,
-        commands: section.commands.filter(command => command.token !== "/rewind"),
+        commands: section.commands.filter(
+          (command: SessionCommandMenuItem) => command.token !== "/rewind"
+        ),
       }))
-      .filter(section => section.commands.length > 0);
+      .filter((section: SessionCommandMenuSection) => section.commands.length > 0);
     return { ...catalog, standaloneSections };
   }
-  const alreadyPresent = catalog.standaloneSections.some(section =>
-    section.commands.some(command => command.token === "/rewind")
+  const alreadyPresent = sections.some((section: SessionCommandMenuSection) =>
+    section.commands.some((command: SessionCommandMenuItem) => command.token === "/rewind")
   );
   if (alreadyPresent) return catalog;
-  const builtinIndex = catalog.standaloneSections.findIndex(section => section.id === "builtin");
+  const builtinIndex = sections.findIndex(
+    (section: SessionCommandMenuSection) => section.id === "builtin"
+  );
   if (builtinIndex >= 0) {
-    const standaloneSections = catalog.standaloneSections.map((section, index) =>
+    const standaloneSections = sections.map((section: SessionCommandMenuSection, index: number) =>
       index === builtinIndex
         ? { ...section, commands: [REWIND_SLASH_COMMAND, ...section.commands] }
         : section
@@ -71,7 +80,7 @@ export function withRewindCommandCatalog(
     ...catalog,
     standaloneSections: [
       { id: "builtin", label: "Built-in", commands: [REWIND_SLASH_COMMAND] },
-      ...catalog.standaloneSections,
+      ...sections,
     ],
   };
 }
@@ -104,7 +113,7 @@ export function useSessionWindowRewind({
   readOnly?: boolean;
 }) {
   const refusal = readOnly
-    ? sessionRewindRefusal(session, { hasLiveGoal }) ?? "This session is read-only."
+    ? (sessionRewindRefusal(session, { hasLiveGoal }) ?? "This session is read-only.")
     : sessionRewindRefusal(session, { hasLiveGoal });
   const eligible = !readOnly && canRewindSession(session, { hasLiveGoal });
 

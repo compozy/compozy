@@ -5,7 +5,7 @@
 import { SessionApiError, SessionNotFoundError } from "../adapters/session-api-errors";
 import { isAuthoritativeRewindRefusal } from "../adapters/session-rewind-api";
 import type { SessionPayload } from "../types";
-import { sessionMoveIsSealed } from "./session-move";
+import { sessionMoveIsSealed } from "./session-move-state";
 import type {
   RewindFileIneligibleReason,
   SessionRewindErrorState,

@@ -29,10 +29,7 @@ export function requestSessionRewindPicker(sessionId: string): void {
 }
 
 /** Subscribes the focused window's session to palette `session.rewind` requests. */
-export function subscribeSessionRewindPicker(
-  sessionId: string,
-  listener: () => void
-): () => void {
+export function subscribeSessionRewindPicker(sessionId: string, listener: () => void): () => void {
   sessionListeners.set(sessionId, listener);
   sessionRewindOfferStore.trigger.listened({ sessionId });
   return () => {

@@ -179,17 +179,20 @@ export function SessionWindowContent({
     promptRuntimeSnapshot
   );
   const openSubagent = subagentOpener(sidebar.openSession, workspaceId, computerId);
-  const { deadSession, agentSwitch, submitInterceptor: baseSubmitInterceptor } =
-    useSessionWindowReplacements({
-      session,
-      sessionId,
-      workspaceId,
-      computerId,
-      alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
-      alwaysOnMainReadFailed,
-      sideChatInterceptor: commandInterceptor,
-      openInThisWindow: sidebar.onSelectSession,
-    });
+  const {
+    deadSession,
+    agentSwitch,
+    submitInterceptor: baseSubmitInterceptor,
+  } = useSessionWindowReplacements({
+    session,
+    sessionId,
+    workspaceId,
+    computerId,
+    alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
+    alwaysOnMainReadFailed,
+    sideChatInterceptor: commandInterceptor,
+    openInThisWindow: sidebar.onSelectSession,
+  });
   const rewind = useSessionWindowRewind({
     windowId,
     session,

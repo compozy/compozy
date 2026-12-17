@@ -150,10 +150,7 @@ export {
 } from "./use-session-checkpoints";
 export { useSessionMessageActionGate } from "./use-session-message-action-gate";
 export { useSessionRewindOffered } from "./use-session-rewind-offered";
-export {
-  useSessionWindowRewind,
-  withRewindCommandCatalog,
-} from "./use-session-window-rewind";
+export { useSessionWindowRewind, withRewindCommandCatalog } from "./use-session-window-rewind";
 export {
   useSessionLifecycleActions,
   type SessionDeleteConfirmation,

@@ -4,6 +4,7 @@ import { useIsMutating } from "@tanstack/react-query";
 
 import { isOperatorPrompt } from "../lib/session-message-payload";
 import { sessionKeys } from "../lib/query-keys";
+import type { SessionRuntimeRenderContextValue } from "../lib/session-runtime-render-context-value";
 import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-context";
 
 interface CurrentMessageState {
@@ -12,25 +13,17 @@ interface CurrentMessageState {
   metadata?: unknown;
 }
 
-/**
- * Shared gates for message-level user actions ("Fork from here", "Edit message",
- * and "Rewind to here"):
- * - `durable`: a user message held by the daemon-owned transcript (never optimistic).
- * - `busy` / `busyForEdit`: blocked whenever a turn runs, an open decision waits,
- *   queued inputs exist, or a rewind mutation is in flight.
- * - `busyForRewind`: blocked only while queued inputs exist or a rewind is in flight;
- *   an active turn or cancelable open approval/clarification keeps "Rewind to here"
- *   enabled so the operator can confirm **Stop and rewind** (`_uiux.md` S1).
- */
-export function useSessionMessageActionGate() {
-  const computerId = useCurrentComputerId();
-  const context = useSessionRuntimeRenderContext();
-  const currentMessage = useAuiState(state => state.message as CurrentMessageState);
-  const isThreadRunning = useAuiState(state => state.thread.isRunning);
-  const workspaceId = context?.workspaceId ?? "";
-  const rewindsPending = useIsMutating({
-    mutationKey: sessionKeys.forComputer(computerId).rewindConversation(workspaceId),
-  });
+function deriveMessageActionGate({
+  context,
+  currentMessage,
+  isThreadRunning,
+  rewindsPending,
+}: {
+  context: SessionRuntimeRenderContextValue | null;
+  currentMessage: CurrentMessageState;
+  isThreadRunning: boolean;
+  rewindsPending: number;
+}) {
   const messageId = typeof currentMessage.id === "string" ? currentMessage.id : "";
   const durable =
     context !== null &&
@@ -61,4 +54,26 @@ export function useSessionMessageActionGate() {
     hasOpenDecision,
     hasPendingInputs,
   };
+}
+
+/**
+ * Shared gates for message-level user actions ("Fork from here", "Edit message",
+ * and "Rewind to here"):
+ * - `durable`: a user message held by the daemon-owned transcript (never optimistic).
+ * - `busy` / `busyForEdit`: blocked whenever a turn runs, an open decision waits,
+ *   queued inputs exist, or a rewind mutation is in flight.
+ * - `busyForRewind`: blocked only while queued inputs exist or a rewind is in flight;
+ *   an active turn or cancelable open approval/clarification keeps "Rewind to here"
+ *   enabled so the operator can confirm **Stop and rewind** (`_uiux.md` S1).
+ */
+export function useSessionMessageActionGate() {
+  const computerId = useCurrentComputerId();
+  const context = useSessionRuntimeRenderContext();
+  const currentMessage = useAuiState(state => state.message as CurrentMessageState);
+  const isThreadRunning = useAuiState(state => state.thread.isRunning);
+  const workspaceId = context?.workspaceId ?? "";
+  const rewindsPending = useIsMutating({
+    mutationKey: sessionKeys.forComputer(computerId).rewindConversation(workspaceId),
+  });
+  return deriveMessageActionGate({ context, currentMessage, isThreadRunning, rewindsPending });
 }
