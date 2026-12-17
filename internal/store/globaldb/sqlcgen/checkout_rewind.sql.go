@@ -9,8 +9,31 @@ import (
 	"context"
 )
 
+const closeCheckoutWriter = `-- name: CloseCheckoutWriter :execrows
+UPDATE session_checkout_activity
+SET open_writers = open_writers - 1,
+    last_turn_at = MAX(last_turn_at, CAST(?1 AS TEXT)),
+    last_write_at = MAX(last_write_at, CAST(?1 AS TEXT)),
+    read_only_proven = 0
+WHERE session_id = ?2 AND checkout_root = ?3 AND open_writers > 0
+`
+
+type CloseCheckoutWriterParams struct {
+	FinishedAt   string `json:"finished_at"`
+	SessionID    string `json:"session_id"`
+	CheckoutRoot string `json:"checkout_root"`
+}
+
+func (q *Queries) CloseCheckoutWriter(ctx context.Context, arg CloseCheckoutWriterParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, closeCheckoutWriter, arg.FinishedAt, arg.SessionID, arg.CheckoutRoot)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getCheckoutRecovery = `-- name: GetCheckoutRecovery :one
-SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, created_at, updated_at FROM checkout_rewind_recovery WHERE idempotency_key = ?1
+SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE idempotency_key = ?1
 `
 
 func (q *Queries) GetCheckoutRecovery(ctx context.Context, idempotencyKey string) (CheckoutRewindRecovery, error) {
@@ -31,6 +54,7 @@ func (q *Queries) GetCheckoutRecovery(ctx context.Context, idempotencyKey string
 		&i.PendingPath,
 		&i.Phase,
 		&i.LastError,
+		&i.ReleasePending,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -38,10 +62,10 @@ func (q *Queries) GetCheckoutRecovery(ctx context.Context, idempotencyKey string
 }
 
 const listCheckoutActivity = `-- name: ListCheckoutActivity :many
-SELECT session_id, checkout_root, last_turn_at,
-       CAST(read_only_proven = 1 AND last_write_at < ?1 AS INTEGER) AS interval_read_only
+SELECT session_id, checkout_root, last_turn_at, open_writers,
+       CAST(open_writers = 0 AND read_only_proven = 1 AND last_write_at < ?1 AS INTEGER) AS interval_read_only
 FROM session_checkout_activity
-WHERE last_turn_at >= ?1
+WHERE open_writers > 0 OR last_turn_at >= ?1
 ORDER BY session_id, checkout_root
 `
 
@@ -49,6 +73,7 @@ type ListCheckoutActivityRow struct {
 	SessionID        string `json:"session_id"`
 	CheckoutRoot     string `json:"checkout_root"`
 	LastTurnAt       string `json:"last_turn_at"`
+	OpenWriters      int64  `json:"open_writers"`
 	IntervalReadOnly int64  `json:"interval_read_only"`
 }
 
@@ -65,6 +90,7 @@ func (q *Queries) ListCheckoutActivity(ctx context.Context, sinceTime string) ([
 			&i.SessionID,
 			&i.CheckoutRoot,
 			&i.LastTurnAt,
+			&i.OpenWriters,
 			&i.IntervalReadOnly,
 		); err != nil {
 			return nil, err
@@ -81,7 +107,7 @@ func (q *Queries) ListCheckoutActivity(ctx context.Context, sinceTime string) ([
 }
 
 const listPendingCheckoutRecoveries = `-- name: ListPendingCheckoutRecoveries :many
-SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, created_at, updated_at FROM checkout_rewind_recovery WHERE phase NOT IN ('committed', 'rolled_back')
+SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE phase NOT IN ('committed', 'rolled_back')
 ORDER BY checkout_root, idempotency_key
 `
 
@@ -109,6 +135,53 @@ func (q *Queries) ListPendingCheckoutRecoveries(ctx context.Context) ([]Checkout
 			&i.PendingPath,
 			&i.Phase,
 			&i.LastError,
+			&i.ReleasePending,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingCheckoutRefReleases = `-- name: ListPendingCheckoutRefReleases :many
+SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE phase IN ('committed', 'rolled_back') AND release_pending = 1
+ORDER BY checkout_root, idempotency_key
+`
+
+func (q *Queries) ListPendingCheckoutRefReleases(ctx context.Context) ([]CheckoutRewindRecovery, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingCheckoutRefReleases)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CheckoutRewindRecovery{}
+	for rows.Next() {
+		var i CheckoutRewindRecovery
+		if err := rows.Scan(
+			&i.IdempotencyKey,
+			&i.SessionID,
+			&i.WorkspaceID,
+			&i.Profile,
+			&i.RequestHash,
+			&i.CheckoutRoot,
+			&i.BaselineTreeOid,
+			&i.PreRestoreTreeOid,
+			&i.SafetyRef,
+			&i.PlannedPathsJson,
+			&i.AppliedPathsJson,
+			&i.PendingPath,
+			&i.Phase,
+			&i.LastError,
+			&i.ReleasePending,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -126,10 +199,11 @@ func (q *Queries) ListPendingCheckoutRecoveries(ctx context.Context) ([]Checkout
 }
 
 const recordCheckoutActivity = `-- name: RecordCheckoutActivity :exec
-INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven)
+INSERT INTO session_checkout_activity (session_id, checkout_root, last_turn_at, last_write_at, read_only_proven, open_writers)
 VALUES (?1, ?2, ?3,
-        ?4, ?5)
+        ?4, ?5, ?6)
 ON CONFLICT(session_id, checkout_root) DO UPDATE SET
+    open_writers = session_checkout_activity.open_writers + excluded.open_writers,
     last_turn_at = MAX(session_checkout_activity.last_turn_at, excluded.last_turn_at),
     last_write_at = MAX(session_checkout_activity.last_write_at, excluded.last_write_at),
     read_only_proven = CASE WHEN excluded.last_turn_at > session_checkout_activity.last_turn_at
@@ -145,6 +219,7 @@ type RecordCheckoutActivityParams struct {
 	LastTurnAt     string `json:"last_turn_at"`
 	LastWriteAt    string `json:"last_write_at"`
 	ReadOnlyProven int64  `json:"read_only_proven"`
+	OpenWriters    int64  `json:"open_writers"`
 }
 
 func (q *Queries) RecordCheckoutActivity(ctx context.Context, arg RecordCheckoutActivityParams) error {
@@ -154,6 +229,7 @@ func (q *Queries) RecordCheckoutActivity(ctx context.Context, arg RecordCheckout
 		arg.LastTurnAt,
 		arg.LastWriteAt,
 		arg.ReadOnlyProven,
+		arg.OpenWriters,
 	)
 	return err
 }
@@ -162,12 +238,12 @@ const saveCheckoutRecovery = `-- name: SaveCheckoutRecovery :execrows
 INSERT INTO checkout_rewind_recovery (
     idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root,
     baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json,
-    applied_paths_json, pending_path, phase, last_error, created_at, updated_at
+    applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4,
     ?5, ?6, ?7, ?8,
     ?9, ?10, ?11, ?12,
-    ?13, ?14, ?15, ?16
+    ?13, ?14, ?15, ?16, ?17
 )
 ON CONFLICT(idempotency_key) DO UPDATE SET
     pre_restore_tree_oid = excluded.pre_restore_tree_oid,
@@ -176,6 +252,7 @@ ON CONFLICT(idempotency_key) DO UPDATE SET
     pending_path = excluded.pending_path,
     phase = excluded.phase,
     last_error = excluded.last_error,
+    release_pending = excluded.release_pending,
     updated_at = excluded.updated_at
 WHERE checkout_rewind_recovery.session_id = excluded.session_id
   AND checkout_rewind_recovery.workspace_id = excluded.workspace_id
@@ -206,6 +283,7 @@ type SaveCheckoutRecoveryParams struct {
 	PendingPath       string `json:"pending_path"`
 	Phase             string `json:"phase"`
 	LastError         string `json:"last_error"`
+	ReleasePending    int64  `json:"release_pending"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
 }
@@ -226,6 +304,7 @@ func (q *Queries) SaveCheckoutRecovery(ctx context.Context, arg SaveCheckoutReco
 		arg.PendingPath,
 		arg.Phase,
 		arg.LastError,
+		arg.ReleasePending,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)

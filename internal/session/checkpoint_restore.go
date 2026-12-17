@@ -49,7 +49,8 @@ func (m *Manager) checkFileRestore(
 	a *checkoutAvailability,
 ) error {
 	if m.checkpoints == nil || m.checkpoints.recovery == nil || cp.FileState != checkpointFileReady || cp.BaselineTreeOID == "" ||
-		cp.CheckoutRoot == "" || cp.Rewound ||
+		cp.CheckoutRoot == "" ||
+		cp.Rewound ||
 		info.WorkspaceID == "" {
 		return ErrRewindFilesUnavailable
 	}
@@ -242,15 +243,14 @@ func (m *Manager) applyRewindPlan(
 	stored, err := m.commitConversationRewind(execCtx, info.ID, cut)
 	recoveryCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer stop()
-	if errors.Is(err, ErrRewindRecoveryIncomplete) {
-		_ = m.markRecoveryIncomplete(recoveryCtx, &row)
-		return zero, ErrRewindRecoveryIncomplete
+	if errors.Is(err, ErrRewindOutcomeUnknown) {
+		// Keep files_restored and its safety pin until the writer settles.
+		return zero, ErrRewindOutcomeUnknown
 	}
 	if err != nil {
 		receipt, committed, readErr := m.confirmRewindCommit(recoveryCtx, row)
 		if readErr != nil {
-			_ = m.markRecoveryIncomplete(recoveryCtx, &row)
-			return zero, ErrRewindRecoveryIncomplete
+			return zero, ErrRewindOutcomeUnknown
 		}
 		if !committed {
 			return zero, restoreFailedError(m.compensateRewind(ctx, &row))
@@ -258,7 +258,8 @@ func (m *Manager) applyRewindPlan(
 		stored = receipt
 	}
 	if err := m.finishCheckoutRecovery(recoveryCtx, &row, checkoutRecoveryCommitted); err != nil {
-		return zero, ErrRewindRecoveryIncomplete
+		// The receipt already proves the cut. Startup will settle the pending journal.
+		m.logger.WarnContext(ctx, "session.rewind.journal_pending", "session_id", row.SessionID, "error", err)
 	}
 	return stored, nil
 }

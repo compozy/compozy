@@ -144,9 +144,11 @@ func TestCheckpointIsolation(t *testing.T) {
 		parent := createSession(t, h.harness)
 		writer := createSession(t, h.harness)
 		since := parent.Info().CreatedAt
-		if err := h.manager.recordCheckoutTurn(t.Context(), writer.ID, writer.CWD); err != nil {
+		finish, err := h.manager.beginCheckoutTurn(t.Context(), writer.ID, writer.CWD)
+		if err != nil {
 			t.Fatal(err)
 		}
+		finish()
 		if err := h.manager.Stop(t.Context(), writer.ID); err != nil {
 			t.Fatal(err)
 		}

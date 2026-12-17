@@ -52,7 +52,11 @@ func sessionConversationAdmissionOperations() []OperationSpec {
 				{Status: 403, Description: "The device lacks a required scope", Body: contract.ErrorPayload{}},
 				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 				{Status: 409, Description: "Session conversation cannot be rewound", Body: contract.ErrorPayload{}},
-				{Status: 503, Description: specNewWorkAdmissionUnavailableDescription, Body: contract.ErrorPayload{}},
+				{
+					Status:      503,
+					Description: "Admission unavailable or rewind outcome unknown. Retry the identical request with the same key.",
+					Body:        contract.ErrorPayload{},
+				},
 				{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
 			},
 		},

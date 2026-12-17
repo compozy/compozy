@@ -31,6 +31,7 @@ func (m *Manager) finishCheckoutRecovery(ctx context.Context, row *store.Checkou
 	row.Phase = phase
 	row.PendingPath = ""
 	row.LastError = ""
+	row.ReleasePending = true
 	if err := m.persistRecovery(ctx, row); err != nil {
 		return err
 	}
@@ -44,7 +45,12 @@ func (m *Manager) finishCheckoutRecovery(ctx context.Context, row *store.Checkou
 		"to_phase",
 		phase,
 	)
-	return m.checkpoints.shadow.UnpinRefs(ctx, row.CheckoutRoot, []string{row.SafetyRef})
+	// Persist the terminal phase first. A failed release is cleanup work,
+	// and cannot change a committed receipt or a confirmed rollback.
+	if err := m.releaseRecoveryPin(ctx, row); err != nil {
+		m.logger.WarnContext(ctx, "session.rewind.pin_release_pending", "session_id", row.SessionID, "error", err)
+	}
+	return nil
 }
 
 func (m *Manager) markRecoveryIncomplete(ctx context.Context, row *store.CheckoutRecovery) error {
@@ -124,6 +130,10 @@ func (m *Manager) reconcileCheckout(ctx context.Context, row store.CheckoutRecov
 		return err
 	}
 	defer unlock()
+	return m.reconcileCheckoutLocked(ctx, row)
+}
+
+func (m *Manager) reconcileCheckoutLocked(ctx context.Context, row store.CheckoutRecovery) error {
 	leave, err := m.checkpoints.reservations.ReserveExclusive(ctx, row.CheckoutRoot)
 	if err != nil {
 		return err
@@ -141,20 +151,19 @@ func (m *Manager) reconcileCheckout(ctx context.Context, row store.CheckoutRecov
 		return ErrRewindRecoveryIncomplete
 	}
 	row = current
+	_, committed, err := m.confirmRewindCommit(ctx, row)
+	if err != nil {
+		return ErrRewindOutcomeUnknown
+	}
+	if committed {
+		return m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryCommitted)
+	}
 	releaseGit, err := m.checkpoints.shadow.AcquireCheckoutLock(ctx, row.CheckoutRoot)
 	if err != nil {
 		_ = m.markRecoveryIncomplete(ctx, &row)
 		return ErrRewindRecoveryIncomplete
 	}
 	defer releaseGit()
-	_, committed, err := m.confirmRewindCommit(ctx, row)
-	if err != nil {
-		_ = m.markRecoveryIncomplete(ctx, &row)
-		return ErrRewindRecoveryIncomplete
-	}
-	if committed {
-		return m.finishCheckoutRecovery(ctx, &row, checkoutRecoveryCommitted)
-	}
 	if !m.compensateRewind(ctx, &row) {
 		return ErrRewindRecoveryIncomplete
 	}
@@ -204,4 +213,44 @@ func (m *Manager) RecoverCheckoutRewind(
 		return 0, ErrSessionNotFound
 	}
 	return count, nil
+}
+
+// Check the durable receipt before any restore admission check. If the first
+// read raced an admitted writer, reconcile its journal and read again.
+func (m *Manager) rewindRequestReceipt(
+	ctx context.Context,
+	request conversationRewindRequest,
+) (store.ConversationRewindResult, bool, error) {
+	id, key, hash := request.sessionID, request.idempotencyKey, request.requestHash
+	receipt, found, err := m.rewindReceipt(ctx, id, key, hash)
+	if err != nil || !request.options.RestoreFiles || m.checkpoints == nil || m.checkpoints.recovery == nil {
+		return receipt, found, err
+	}
+	row, exists, err := m.checkpoints.recovery.CheckoutRecovery(ctx, key)
+	if err != nil && !found {
+		return receipt, false, ErrRewindOutcomeUnknown
+	}
+	if !exists || row.SessionID != id || row.RequestHash != hash {
+		return receipt, found, nil
+	}
+	if row.Phase == checkoutRecoveryCommitted && !found {
+		return receipt, false, ErrRewindOutcomeUnknown
+	}
+	if row.Phase != checkoutRecoveryRestored && row.Phase != checkoutRecoveryPrepared {
+		return receipt, found, nil
+	}
+	if err := m.reconcileCheckoutLocked(ctx, row); err != nil {
+		if found {
+			// A durable receipt takes precedence over delayed journal cleanup.
+			return receipt, true, nil
+		}
+		return receipt, false, ErrRewindOutcomeUnknown
+	}
+	if found {
+		return receipt, true, nil
+	}
+	if _, err := m.reconcilePendingRewind(ctx, id); err != nil {
+		return receipt, false, ErrRewindOutcomeUnknown
+	}
+	return m.rewindReceipt(ctx, id, key, hash)
 }

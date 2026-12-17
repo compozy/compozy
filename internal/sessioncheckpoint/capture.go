@@ -127,7 +127,11 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 		return result, err
 	}
 	result.HeadSHA = c.head
-	status, err := (gitRepo{dir: c.top}).status(ctx, c.scope)
+	c.source.excludes, err = c.source.effectiveExcludes(ctx)
+	if err != nil {
+		return result, err
+	}
+	status, err := (gitRepo{dir: c.top, excludes: c.source.excludes}).status(ctx, c.scope)
 	if err != nil {
 		return result, err
 	}

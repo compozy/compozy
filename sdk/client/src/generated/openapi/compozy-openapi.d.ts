@@ -67793,7 +67793,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description New-work admission is unavailable while the daemon is draining */
+      /** @description Admission unavailable or rewind outcome unknown. Retry the identical request with the same key. */
       503: {
         headers: {
           [name: string]: unknown;

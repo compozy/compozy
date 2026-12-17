@@ -138,11 +138,15 @@ func (c checkout) inventory(
 			files.dirty = true
 		}
 	}
+	fileMode, err := c.source.value(ctx, "config", "--bool", "--get", "--default=true", "core.fileMode")
+	if err != nil {
+		return files, nil, nil, err
+	}
 	root, err := os.OpenRoot(c.source.dir)
 	if err != nil {
 		return files, nil, nil, err
 	}
-	skipped, dirs, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, converted)
+	skipped, dirs, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, converted, fileMode == "false")
 	if err = errors.Join(err, root.Close()); err != nil {
 		return files, nil, nil, err
 	}
@@ -155,6 +159,7 @@ func (files *inventory) inspect(
 	root *os.Root,
 	limit int64,
 	converted map[string]bool,
+	checkMode bool,
 ) ([]string, map[string]bool, error) {
 	if limit <= 0 {
 		limit = defaultUntrackedLimit
@@ -184,10 +189,10 @@ func (files *inventory) inspect(
 			delete(files.entries, name)
 			continue
 		}
-		if entry.oid != "" {
-			if !converted[name] {
-				continue
-			}
+		if entry.oid != "" && !converted[name] && !checkMode {
+			continue
+		}
+		if entry.oid != "" && converted[name] {
 			raw, err := workingEntry(ctx, root, local, len(entry.oid))
 			if err != nil {
 				return nil, nil, err
@@ -199,6 +204,7 @@ func (files *inventory) inspect(
 		}
 		info, err := root.Lstat(local)
 		if errors.Is(err, os.ErrNotExist) {
+			files.dirty = true
 			delete(files.entries, name)
 			continue
 		}
@@ -211,7 +217,12 @@ func (files *inventory) inspect(
 			delete(files.entries, name)
 			continue
 		}
-		files.entries[name] = treeEntry{mode: gitMode(info)}
+		mode := gitMode(info)
+		if entry.oid != "" && !converted[name] && mode == entry.mode {
+			continue
+		}
+		files.dirty = true
+		files.entries[name] = treeEntry{mode: mode}
 	}
 	return slices.Sorted(maps.Keys(skipped)), dirs, nil
 }

@@ -219,6 +219,8 @@ func runRewindFailures(t *testing.T, router checkpointRouter) {
 		status int
 		cause  error
 	}{
+		{"rewind_outcome_unknown", http.StatusServiceUnavailable, session.ErrRewindOutcomeUnknown},
+		{"rewind_recovery_incomplete", http.StatusConflict, session.ErrRewindRecoveryIncomplete},
 		{"rewind_fence_conflict", http.StatusConflict, session.ErrConversationRewindFenceConflict},
 		{"rewind_session_busy", http.StatusConflict, session.ErrConversationRewindBusy},
 		{"rewind_managed_session", http.StatusConflict, session.ErrConversationRewindManaged},
@@ -243,6 +245,9 @@ func runRewindFailures(t *testing.T, router checkpointRouter) {
 			}
 			rec := PerformRequest(t, router(t, manager, false), http.MethodPost, checkpointBase+"/rewind", []byte(body))
 			refusal := requireCheckpointError(t, rec, tc.status, tc.code)
+			if tc.code == "rewind_outcome_unknown" && (!refusal.Retryable || len(refusal.Details) > 0) {
+				t.Fatalf("unknown outcome must remain retryable: %+v", refusal)
+			}
 			if tc.code == "rewind_file_restore_failed" &&
 				(len(refusal.Details) != 1 || refusal.Details["rolled_back"] != "true") {
 				t.Fatalf("restore details = %#v", refusal.Details)

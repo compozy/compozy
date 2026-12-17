@@ -82,7 +82,7 @@ func (m *Manager) checkoutHistory(
 	for _, row := range history {
 		if row.SessionID != sid && CheckoutPathsOverlap(scope, row.CheckoutRoot) {
 			activity[row.SessionID] = append(activity[row.SessionID], row)
-			if _, exists := owners[row.SessionID]; !exists && !row.LastTurnAt.Before(since) && !row.ReadOnlyProven {
+			if _, exists := owners[row.SessionID]; !exists && (row.WriterOpen || !row.ReadOnlyProven) {
 				hidden = true
 			}
 		}
@@ -136,7 +136,7 @@ func (o checkoutOwner) conflictsWith(
 ) bool {
 	overlap := CheckoutPathsOverlap(scope, o.cwd)
 	for _, row := range history {
-		if row.LastTurnAt.IsZero() {
+		if row.WriterOpen || row.LastTurnAt.IsZero() {
 			return true
 		}
 		if !row.LastTurnAt.Before(since) {

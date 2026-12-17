@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	rewindOutcomeUnknown  = "rewind_outcome_unknown"
 	rewindRestoreFailed   = "rewind_file_restore_failed"
 	rewindPlanChanged     = "rewind_plan_changed"
 	rewindSharedWorkspace = "rewind_shared_workspace"
@@ -59,6 +60,10 @@ var rewindRefusals = map[string]struct {
 	"rewind_skipped_path_conflict": {
 		http.StatusConflict,
 		"An excluded or oversized file conflicts with file restoration. Rewind conversation only instead.",
+	},
+	rewindOutcomeUnknown: {
+		http.StatusServiceUnavailable,
+		"The daemon could not confirm the rewind. Retry the same request with the same idempotency key.",
 	},
 	"rewind_recovery_incomplete": {
 		http.StatusConflict,
@@ -147,6 +152,8 @@ func enrichConversationRewindError(payload *contract.ErrorPayload, err error) bo
 		details = typed.Details
 	}
 	switch code {
+	case rewindOutcomeUnknown:
+		payload.Retryable = true
 	case rewindPlanChanged:
 		payload.Details = map[string]string{"refresh_preview": "true"}
 	case rewindSharedWorkspace:

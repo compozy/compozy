@@ -45,6 +45,10 @@ var (
 		Code:    "rewind_skipped_path_conflict",
 		Message: "An excluded or oversized file conflicts with file restoration. Rewind conversation only instead.",
 	}
+	ErrRewindOutcomeUnknown = &RewindError{
+		Code:    "rewind_outcome_unknown",
+		Message: "The daemon could not confirm the rewind. Retry the same request with the same idempotency key.",
+	}
 	ErrRewindRecoveryIncomplete = &RewindError{
 		Code:    "rewind_recovery_incomplete",
 		Message: "A previous file restore did not finish recovering. Inspect the checkout before restoring files again.",

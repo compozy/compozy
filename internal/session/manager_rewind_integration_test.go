@@ -222,8 +222,41 @@ func (f *rewindCommitFault) RewindConversation(
 	return store.ConversationRewindResult{}, context.DeadlineExceeded
 }
 
+type expiredRewindBarrier struct {
+	*rewindCommitFault
+}
+
+func (r expiredRewindBarrier) RewindBarrier(context.Context) error {
+	return context.DeadlineExceeded
+}
+
 func TestManagerCheckpointCommitRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the exact retry after an unknown commit outcome", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		req := checkoutRewindRequest(t, h, s)
+		open := h.manager.openStore
+		h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			recorder, err := open(ctx, owner, path)
+			if db, ok := recorder.(*sessiondb.SessionDB); ok && err == nil {
+				return &expiredRewindBarrier{&rewindCommitFault{db, true}}, nil
+			}
+			return recorder, err
+		}
+		_, err := h.manager.RewindConversation(t.Context(), s.ID, req)
+		if !errors.Is(err, ErrRewindOutcomeUnknown) || errors.Is(err, ErrRewindRecoveryIncomplete) {
+			t.Fatalf("barrier failure = %v", err)
+		}
+		requireRestoredCheckout(t, root)
+		h.manager.openStore = open
+		retry, err := h.manager.RewindConversation(t.Context(), s.ID, req)
+		if err != nil || !retry.Replayed || !retry.FilesRestored {
+			t.Fatalf("exact retry = %+v, %v", retry, err)
+		}
+		verifySettledCheckpoint(t, h, s, req, root)
+	})
 	for _, tc := range []struct {
 		name           string
 		committed      bool

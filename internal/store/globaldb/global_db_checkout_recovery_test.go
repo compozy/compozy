@@ -40,6 +40,33 @@ func testCheckoutActivityInterval(t *testing.T) {
 	if err != nil || len(records) != 0 {
 		t.Fatalf("expired activity = %+v, %v", records, err)
 	}
+	// Closing a later writer must not conceal an earlier writer with an unknown end.
+	for range 2 {
+		if err := history.RecordCheckoutActivity(ctx, store.CheckoutActivity{
+			SessionID: "s", CheckoutRoot: "/first", LastTurnAt: at.Add(5 * time.Minute), WriterOpen: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finished := at.Add(6 * time.Minute)
+	if err := history.CloseCheckoutWriter(ctx, "s", "/first", finished); err != nil {
+		t.Fatal(err)
+	}
+	records, err = history.ListCheckoutActivity(ctx, finished.Add(time.Second))
+	if err != nil || len(records) != 1 || !records[0].WriterOpen || records[0].ReadOnlyProven {
+		t.Fatalf("open writer after later close = %+v, %v", records, err)
+	}
+	if err := history.CloseCheckoutWriter(ctx, "s", "/first", finished); err != nil {
+		t.Fatal(err)
+	}
+	records, err = history.ListCheckoutActivity(ctx, finished)
+	if err != nil || len(records) != 1 || records[0].WriterOpen || records[0].ReadOnlyProven {
+		t.Fatalf("writer end must overlap the inclusive baseline = %+v, %v", records, err)
+	}
+	records, err = history.ListCheckoutActivity(ctx, finished.Add(time.Nanosecond))
+	if err != nil || len(records) != 0 {
+		t.Fatalf("closed writers outside interval = %+v, %v", records, err)
+	}
 }
 
 func testCheckoutRecoveryAfterDelete(t *testing.T) {

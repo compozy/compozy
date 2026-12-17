@@ -7,9 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -261,4 +264,69 @@ func TestCheckpointIsolationReservationRace(t *testing.T) {
 			}
 		},
 	)
+}
+
+func TestCheckpointSpanningWriter(t *testing.T) {
+	t.Parallel()
+	t.Run("Should remember a child write across a parent baseline, stop and restart", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		initIsolationCheckout(t, h.workspace)
+		parent := createSession(t, h.harness)
+		lineage := parent.Info().Lineage
+		child, err := h.manager.Create(t.Context(), &CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, Type: SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				ParentSessionID: parent.ID, RootSessionID: lineage.RootSessionID,
+				SpawnRole: store.SubagentSpawnRole, Kind: store.LineageKindSpawn, SpawnDepth: lineage.SpawnDepth + 1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := make(chan acp.AgentEvent, 2)
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if req.Message == "child" {
+				return events, nil
+			}
+			return completedSyntheticPromptEvents(req.TurnID), nil
+		}
+		out, err := h.manager.Prompt(t.Context(), child.ID, "child")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkpointPrompts(t, h.harness, parent.ID, "parent")
+		point := checkpointPage(t, h.manager, parent.ID, 1).Checkpoints[0]
+		cp, err := h.manager.checkpoint(t.Context(), parent.ID, point.MessageID)
+		if err != nil || cp.BaselineTreeOID == "" {
+			t.Fatalf("parent baseline = %+v, %v", cp, err)
+		}
+		history, err := h.db.ListCheckoutActivity(t.Context(), cp.CreatedAt)
+		if err != nil || !slices.ContainsFunc(history, func(a store.CheckoutActivity) bool {
+			return a.SessionID == child.ID && a.WriterOpen && a.LastTurnAt.Before(cp.CreatedAt)
+		}) {
+			t.Fatalf("missing spanning writer = %+v, %v", history, err)
+		}
+		checkpointWrite(t, h.workspace, "tracked.txt", "child edit")
+		emitDonePromptEvents(events, child.Info().ACPSessionID, child.CurrentTurnID())
+		close(events)
+		collectEvents(t, out)
+		for _, id := range []string{child.ID, parent.ID} {
+			if err := h.manager.Stop(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		restarted := newManagerWithHarness(
+			t,
+			h.harness,
+			WithSessionCatalog(h.db),
+			WithSessionCheckpoints(CheckpointDependencies{
+				Config: h.cfg.Session.Checkpoints, History: h.db, Recovery: h.db, LiveProcesses: emptyCheckoutProcesses,
+			}),
+		)
+		cleanupTestManager(t, restarted)
+		requireCheckoutConflict(t, restarted, parent.ID, cp.CheckoutRoot, cp.CreatedAt, child.ID)
+		requireCheckoutConflict(t, restarted, parent.ID, cp.CheckoutRoot, restarted.now().Add(time.Second), "")
+		requireCheckpointFile(t, h.workspace, "tracked.txt", "child edit")
+	})
 }
