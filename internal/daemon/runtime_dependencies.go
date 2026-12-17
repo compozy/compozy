@@ -53,7 +53,7 @@ func (d *Daemon) runtimeDeps(
 		Profiles:              state.profiles,
 		SchemaStreams:         newDaemonSchemaStreamStatusReader(state.registry),
 		RuntimeMemory:         state.runtimeWorkers.runtimeMemory,
-		HostLoad:              hostLoadSnapshotSource(state.runtimeWorkers.hostLoad),
+		HostLoad:              d.hostLoadSnapshotSource(state.runtimeWorkers.hostLoad),
 		DeadEntities:          state.deadEntities,
 		WorkspaceResolver:     state.workspaceResolver,
 		WorkspaceService:      state.workspaceResolver,
@@ -83,6 +83,7 @@ func (d *Daemon) runtimeDeps(
 		MCPHostAPI:            newMCPHostAPIRuntimeInvoker(state.currentExtensionRuntime),
 		Vault:                 state.providerVault,
 		StartedAt:             state.startedAt,
+		Now:                   d.now,
 		OnProviderAuthSuccess: d.providerPreStarter.Clear,
 		ProviderAuthVerdicts:  d.providerAuthVerdicts,
 	}, authoredContext))

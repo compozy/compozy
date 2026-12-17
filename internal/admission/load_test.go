@@ -273,4 +273,18 @@ func TestLoadMonitorMemory(t *testing.T) {
 			t.Fatalf("failed memory sample = %+v, want unavailable", got)
 		}
 	})
+
+	t.Run("Should sample host total and available memory or report unavailable", func(t *testing.T) {
+		t.Parallel()
+		memory, err := sampleHostMemory()
+		if errors.Is(err, errHostMemoryUnavailable) {
+			return
+		}
+		if err != nil {
+			t.Fatalf("sampleHostMemory() error = %v", err)
+		}
+		if memory.Total == 0 || memory.Available > memory.Total {
+			t.Fatalf("sampleHostMemory() = %+v, want positive total with available <= total", memory)
+		}
+	})
 }
