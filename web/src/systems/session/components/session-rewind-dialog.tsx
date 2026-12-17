@@ -46,8 +46,6 @@ export interface SessionRewindDialogProps {
   workspaceId: string;
   sessionId: string;
   profileName?: string;
-  /** Session working directory fallback for operator checkout recovery. */
-  checkoutRoot?: string;
   target: SessionRewindTarget;
   /** Session-owned unresolved attempt persisted across dialog close/reopen (`CR-005`). */
   unresolvedAttempt?: UnresolvedRewindAttempt | null;
@@ -76,7 +74,6 @@ export function SessionRewindDialog({
   workspaceId,
   sessionId,
   profileName,
-  checkoutRoot,
   target,
   unresolvedAttempt,
   onUnresolvedAttemptChange,
@@ -135,13 +132,8 @@ export function SessionRewindDialog({
     selectedMode ??
     (rawPreview ? defaultModeForPreview(rawPreview) : "conversation");
 
-  const effectiveCheckoutRoot =
-    rawPreview?.checkout_root?.trim() ||
-    effectiveTarget.checkoutRoot?.trim() ||
-    checkoutRoot?.trim() ||
-    "";
   const viewPreview = rawPreview
-    ? toViewPreview(rawPreview, effectiveTarget, effectiveExtraFiles, effectiveCheckoutRoot || undefined)
+    ? toViewPreview(rawPreview, effectiveTarget, effectiveExtraFiles)
     : null;
   const activeError: SessionRewindErrorState | null =
     activeUnresolved?.error ??
@@ -152,6 +144,11 @@ export function SessionRewindDialog({
           mode: effectiveMode,
         })
       : null);
+  // Only use the daemon's explicit, caller-authorized recovery target — never guess a path (`CR-006`).
+  const recoveryCheckoutRoot =
+    activeError?.recoveryCheckoutRoot?.trim() ||
+    rawPreview?.recovery_checkout_root?.trim() ||
+    "";
 
   const resetPagination = () => {
     setPagination(null);
@@ -291,7 +288,7 @@ export function SessionRewindDialog({
   };
 
   const handleConfirm = () => {
-    if (!rawPreview || rewindMutation.isPending) return;
+    if (!rawPreview || rewindMutation.isPending || recoverMutation.isPending) return;
     if (activeUnresolved !== null) {
       void submitAttempt(activeUnresolved);
       return;
@@ -308,23 +305,39 @@ export function SessionRewindDialog({
   };
 
   const handleRetryAttempt = () => {
-    if (!activeUnresolved || rewindMutation.isPending) return;
+    if (!activeUnresolved || rewindMutation.isPending || recoverMutation.isPending) return;
     void submitAttempt(activeUnresolved);
   };
 
   const handleSwitchToConversationOnly = () => {
-    if (activeUnresolved !== null) return;
+    if (activeUnresolved !== null || recoverMutation.isPending) return;
     setSelectedMode("conversation");
     setSubmitError(null);
   };
 
   const handleRecoverCheckout = () => {
-    if (!effectiveCheckoutRoot || recoverMutation.isPending) return;
+    // Never run recovery while an unresolved rewind attempt is locked or a rewind is in flight (`CR-005`).
+    if (
+      !recoveryCheckoutRoot ||
+      activeUnresolved !== null ||
+      recoverMutation.isPending ||
+      rewindMutation.isPending
+    ) {
+      return;
+    }
     void recoverMutation
-      .mutateAsync({ checkoutRoot: effectiveCheckoutRoot })
-      .then(() => {
-        toast.success("Checkout recovery acknowledged");
-        setActiveUnresolved(null);
+      .mutateAsync({ checkoutRoot: recoveryCheckoutRoot })
+      .then(result => {
+        const pendingCleanup = result.pending_cleanup_refs ?? 0;
+        if (pendingCleanup > 0) {
+          const refWord = pendingCleanup === 1 ? "ref" : "refs";
+          toast.success(
+            `Checkout recovery acknowledged (${pendingCleanup} safety ${refWord} pending cleanup)`
+          );
+        } else {
+          toast.success("Checkout recovery acknowledged");
+        }
+        // Never release `activeUnresolved` here; only the rewind attempt's own result may release it.
         setSubmitError(null);
         resetPagination();
         void previewQuery.refetch();
@@ -339,7 +352,6 @@ export function SessionRewindDialog({
   return (
     <SessionRewindDialogView
       allFilesLoaded={effectiveAllFilesLoaded}
-      checkoutRoot={effectiveCheckoutRoot || undefined}
       error={activeError}
       loading={
         activeUnresolved === null &&
@@ -352,20 +364,23 @@ export function SessionRewindDialog({
       onConfirm={handleConfirm}
       onLoadRemainingFiles={() => void handleLoadRemainingFiles()}
       onModeChange={nextMode => {
-        if (activeUnresolved !== null) return;
+        if (activeUnresolved !== null || recoverMutation.isPending) return;
         setSelectedMode(nextMode);
         if (nextMode === "conversation" && submitError?.canSwitchToConversationOnly) {
           setSubmitError(null);
         }
       }}
       onOpenChange={onOpenChange}
-      onRecoverCheckout={effectiveCheckoutRoot ? handleRecoverCheckout : undefined}
+      onRecoverCheckout={
+        recoveryCheckoutRoot && activeUnresolved === null ? handleRecoverCheckout : undefined
+      }
       onRefreshPreview={handleRefreshPreview}
       onRetryAttempt={activeUnresolved ? handleRetryAttempt : undefined}
       onSwitchToConversationOnly={handleSwitchToConversationOnly}
       open={open}
       preview={viewPreview}
       recoveringCheckout={recoverMutation.isPending}
+      recoveryCheckoutRoot={recoveryCheckoutRoot || undefined}
       submitting={rewindMutation.isPending}
       targetAttachmentCount={rawPreview?.target_attachment_count ?? effectiveTarget.attachmentCount}
       targetCheckpointIndex={effectiveTarget.checkpointIndex}

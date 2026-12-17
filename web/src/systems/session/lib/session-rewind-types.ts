@@ -81,7 +81,8 @@ export interface SessionRewindPreview {
   remainingFiles?: readonly RewindFileChange[];
   filesTruncated: boolean;
   totalFilesToRestore: number;
-  checkoutRoot?: string;
+  /** Authorized exact recovery checkout root supplied by the daemon (`CR-006`). Never guessed. */
+  recoveryCheckoutRoot?: string;
 }
 
 export interface SessionRewindErrorState {
@@ -94,6 +95,8 @@ export interface SessionRewindErrorState {
   attemptLocked?: boolean;
   /** True when the operator can acknowledge and clear an incomplete checkout recovery block. */
   canRecoverCheckout?: boolean;
+  /** Authorized exact recovery checkout root from 409 error details (`CR-006`). Never guessed. */
+  recoveryCheckoutRoot?: string;
   /** True when the error blocks confirming even in conversation-only mode until refreshed. */
   blocksConfirm?: boolean;
 }

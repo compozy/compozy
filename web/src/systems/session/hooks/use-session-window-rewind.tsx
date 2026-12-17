@@ -213,7 +213,6 @@ export function useSessionWindowRewind({
 
       {dialogState ? (
         <SessionRewindDialog
-          checkoutRoot={session.working_dir ?? session.workspace_path}
           key={dialogState.nonce}
           onBack={
             dialogState.fromPicker && unresolvedAttempt === null

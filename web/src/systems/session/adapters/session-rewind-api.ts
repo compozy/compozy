@@ -101,6 +101,8 @@ export interface SessionRewindPreviewResponse {
   total_files_to_restore: number;
   skipped_paths?: string[];
   checkout_root?: string;
+  /** Exact, caller-authorized recovery target exposed by the daemon only for inspectable blocks (`CR-006`). */
+  recovery_checkout_root?: string;
 }
 
 export interface SessionRewindRequest {
@@ -145,6 +147,8 @@ export interface RecoverCheckoutRewindResponse {
   recovered: boolean;
   checkout_root: string;
   unpinned_refs: number;
+  acknowledged_records?: number;
+  pending_cleanup_refs?: number;
 }
 
 /**

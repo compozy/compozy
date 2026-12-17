@@ -238,13 +238,14 @@ export function RewindLoadingBody() {
  * always inspects disk state and confirms before `acknowledge: true` removes the safety pin.
  */
 export function RewindRecoveryPanel({
-  checkoutRoot,
+  recoveryCheckoutRoot,
   workspaceId,
   disabled = false,
   recoveringCheckout,
   onRecoverCheckout,
 }: {
-  checkoutRoot?: string;
+  /** Exact, caller-authorized recovery checkout root from the daemon (`CR-006`). */
+  recoveryCheckoutRoot?: string;
   workspaceId?: string;
   disabled?: boolean;
   recoveringCheckout: boolean;
@@ -252,8 +253,8 @@ export function RewindRecoveryPanel({
 }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const checkboxId = useId();
-  const normalizedRoot = checkoutRoot?.trim() ?? "";
-  const canAcknowledgeInUi = normalizedRoot.length > 0 && Boolean(onRecoverCheckout);
+  const normalizedRoot = recoveryCheckoutRoot?.trim() ?? "";
+  const canAcknowledgeInUi = normalizedRoot.length > 0 && (Boolean(onRecoverCheckout) || disabled);
   const cliWorkspace = workspaceId?.trim() || "<workspace-id>";
 
   return (
@@ -300,7 +301,7 @@ export function RewindRecoveryPanel({
             <Button
               className="bg-popover"
               data-testid="rewind-recover-checkout"
-              disabled={disabled || recoveringCheckout || !acknowledged}
+              disabled={disabled || recoveringCheckout || !onRecoverCheckout || !acknowledged}
               onClick={onRecoverCheckout}
               size="xs"
               type="button"
@@ -317,8 +318,9 @@ export function RewindRecoveryPanel({
           data-testid="rewind-recovery-cli-guidance"
         >
           <p>
-            The affected checkout path could not be resolved here. Inspect the checkout on disk and
-            acknowledge recovery from the CLI:
+            The exact affected checkout could not be confirmed for this session (for example, a
+            nested checkout, an in-progress recovery, or another scope). Inspect the affected
+            checkout on disk and acknowledge recovery from the CLI:
           </p>
           <code className="font-mono text-mono-id break-all text-fg">
             compozy session checkpoints recover --workspace {cliWorkspace} --checkout-root
@@ -332,7 +334,7 @@ export function RewindRecoveryPanel({
 
 export function RewindErrorAlert({
   error,
-  checkoutRoot,
+  recoveryCheckoutRoot,
   workspaceId,
   submitting,
   recoveringCheckout,
@@ -342,7 +344,7 @@ export function RewindErrorAlert({
   onSwitchToConversationOnly,
 }: {
   error: SessionRewindErrorState;
-  checkoutRoot?: string;
+  recoveryCheckoutRoot?: string;
   workspaceId?: string;
   submitting: boolean;
   recoveringCheckout: boolean;
@@ -373,7 +375,7 @@ export function RewindErrorAlert({
               <Button
                 className="bg-popover"
                 data-testid="rewind-retry-attempt"
-                disabled={submitting}
+                disabled={submitting || recoveringCheckout}
                 onClick={onRetryAttempt}
                 size="xs"
                 type="button"
@@ -387,7 +389,7 @@ export function RewindErrorAlert({
               <Button
                 className="bg-popover"
                 data-testid="rewind-refresh-preview"
-                disabled={submitting}
+                disabled={submitting || recoveringCheckout}
                 onClick={onRefreshPreview}
                 size="xs"
                 type="button"
@@ -400,7 +402,7 @@ export function RewindErrorAlert({
             {showSwitch ? (
               <Button
                 data-testid="rewind-switch-conversation-only"
-                disabled={submitting}
+                disabled={submitting || recoveringCheckout}
                 onClick={onSwitchToConversationOnly}
                 size="xs"
                 type="button"
@@ -415,10 +417,10 @@ export function RewindErrorAlert({
 
       {showRecoveryPanel ? (
         <RewindRecoveryPanel
-          checkoutRoot={checkoutRoot}
           disabled={submitting}
           onRecoverCheckout={onRecoverCheckout}
           recoveringCheckout={recoveringCheckout}
+          recoveryCheckoutRoot={error.recoveryCheckoutRoot ?? recoveryCheckoutRoot}
           workspaceId={workspaceId}
         />
       ) : null}

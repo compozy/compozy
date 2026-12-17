@@ -55,7 +55,8 @@ export interface SessionRewindDialogViewProps {
   targetPromptPreview: string;
   targetAttachmentCount: number;
   workspaceId?: string;
-  checkoutRoot?: string;
+  /** Exact, caller-authorized recovery checkout root supplied by the daemon (`CR-006`). */
+  recoveryCheckoutRoot?: string;
   loading?: boolean;
   preview: SessionRewindPreview | null;
   mode: RewindMode;
@@ -81,7 +82,8 @@ export interface SessionRewindDialogViewProps {
 function RewindReadyBody({
   preview,
   workspaceId,
-  checkoutRoot,
+  recoveryCheckoutRoot,
+  attemptLocked,
   mode,
   onModeChange,
   modeSwitchDisabled,
@@ -98,7 +100,8 @@ function RewindReadyBody({
 }: {
   preview: SessionRewindPreview;
   workspaceId?: string;
-  checkoutRoot?: string;
+  recoveryCheckoutRoot?: string;
+  attemptLocked: boolean;
   mode: RewindMode;
   onModeChange: (mode: RewindMode) => void;
   modeSwitchDisabled: boolean;
@@ -119,7 +122,7 @@ function RewindReadyBody({
   const messageLabel = preview.discardedMessages === 1 ? "message" : "messages";
   const fromSha = shortCommitSha(preview.checkpointHeadSha);
   const toSha = shortCommitSha(preview.currentHeadSha);
-  const resolvedCheckoutRoot = preview.checkoutRoot ?? checkoutRoot;
+  const resolvedRecoveryRoot = preview.recoveryCheckoutRoot ?? recoveryCheckoutRoot;
   const showPreviewRecoveryPanel =
     !preview.fileRestoreEligible &&
     preview.fileRestoreIneligibleReason === "recovery_incomplete" &&
@@ -163,13 +166,13 @@ function RewindReadyBody({
 
       {error ? (
         <RewindErrorAlert
-          checkoutRoot={resolvedCheckoutRoot}
           error={error}
-          onRecoverCheckout={onRecoverCheckout}
+          onRecoverCheckout={attemptLocked ? undefined : onRecoverCheckout}
           onRefreshPreview={onRefreshPreview}
           onRetryAttempt={onRetryAttempt}
           onSwitchToConversationOnly={onSwitchToConversationOnly}
           recoveringCheckout={recoveringCheckout}
+          recoveryCheckoutRoot={resolvedRecoveryRoot}
           submitting={submitting}
           workspaceId={workspaceId}
         />
@@ -194,7 +197,9 @@ function RewindReadyBody({
           <ToggleGroupItem
             className="h-9 w-full justify-center gap-2 rounded-md border border-transparent text-small-body aria-pressed:border-line aria-pressed:bg-surface-2 aria-pressed:text-fg"
             data-testid="rewind-mode-files"
-            disabled={!filesEligible || queuedBlocked || submitting || modeSwitchDisabled}
+            disabled={
+              !filesEligible || queuedBlocked || submitting || recoveringCheckout || modeSwitchDisabled
+            }
             value="files"
           >
             <FilesIcon aria-hidden="true" className="size-3.5" />
@@ -203,7 +208,7 @@ function RewindReadyBody({
           <ToggleGroupItem
             className="h-9 w-full justify-center gap-2 rounded-md border border-transparent text-small-body aria-pressed:border-line aria-pressed:bg-surface-2 aria-pressed:text-fg"
             data-testid="rewind-mode-conversation"
-            disabled={queuedBlocked || submitting || modeSwitchDisabled}
+            disabled={queuedBlocked || submitting || recoveringCheckout || modeSwitchDisabled}
             value="conversation"
           >
             <MessageSquare aria-hidden="true" className="size-3.5" />
@@ -220,10 +225,10 @@ function RewindReadyBody({
           </Alert>
           {showPreviewRecoveryPanel ? (
             <RewindRecoveryPanel
-              checkoutRoot={resolvedCheckoutRoot}
-              disabled={submitting}
-              onRecoverCheckout={onRecoverCheckout}
+              disabled={submitting || attemptLocked}
+              onRecoverCheckout={attemptLocked ? undefined : onRecoverCheckout}
               recoveringCheckout={recoveringCheckout}
+              recoveryCheckoutRoot={resolvedRecoveryRoot}
               workspaceId={workspaceId}
             />
           ) : null}
@@ -271,7 +276,7 @@ export function SessionRewindDialogView({
   targetPromptPreview,
   targetAttachmentCount,
   workspaceId,
-  checkoutRoot,
+  recoveryCheckoutRoot,
   loading = false,
   preview,
   mode,
@@ -291,6 +296,7 @@ export function SessionRewindDialogView({
   onConfirm,
 }: SessionRewindDialogViewProps) {
   const attemptLocked = error?.attemptLocked === true;
+  const busy = submitting || recoveringCheckout;
   const activeTurnRunning = preview?.activeTurnRunning === true;
   const queuedBlocked = (preview?.pendingInputs ?? 0) > 0;
   const truncatedBlocked =
@@ -301,7 +307,7 @@ export function SessionRewindDialogView({
   const errorBlocksConfirm =
     error !== null && !attemptLocked && (mode === "files" || error.blocksConfirm === true);
   const primaryDisabled =
-    submitting ||
+    busy ||
     (!attemptLocked && (loading || !preview || queuedBlocked || truncatedBlocked || errorBlocksConfirm));
 
   const primaryLabel: ReactNode = submitting
@@ -322,13 +328,13 @@ export function SessionRewindDialogView({
   return (
     <Dialog
       onOpenChange={next => {
-        if (submitting && !next) return;
+        if (busy && !next) return;
         onOpenChange(next);
       }}
       open={open}
     >
       <DialogContent
-        aria-busy={loading || submitting || undefined}
+        aria-busy={loading || busy || undefined}
         className={`grid-rows-[auto_minmax(0,1fr)_auto] text-fg ${dialogShellClass("sm")}`}
         data-testid="session-rewind-dialog"
         showCloseButton={false}
@@ -337,7 +343,7 @@ export function SessionRewindDialogView({
         <EntityDialogHeader
           description="Removes later turns so the agent continues cleanly from here."
           icon={RotateCcw}
-          onClose={submitting ? undefined : () => onOpenChange(false)}
+          onClose={busy ? undefined : () => onOpenChange(false)}
           title="Rewind session"
           tone="neutral"
         />
@@ -354,13 +360,13 @@ export function SessionRewindDialogView({
             <RewindLoadingBody />
           ) : !preview && error ? (
             <RewindErrorAlert
-              checkoutRoot={checkoutRoot}
               error={error}
-              onRecoverCheckout={onRecoverCheckout}
+              onRecoverCheckout={attemptLocked ? undefined : onRecoverCheckout}
               onRefreshPreview={onRefreshPreview}
               onRetryAttempt={onRetryAttempt}
               onSwitchToConversationOnly={onSwitchToConversationOnly}
               recoveringCheckout={recoveringCheckout}
+              recoveryCheckoutRoot={recoveryCheckoutRoot}
               submitting={submitting}
               workspaceId={workspaceId}
             />
@@ -369,19 +375,20 @@ export function SessionRewindDialogView({
           ) : (
             <RewindReadyBody
               allFilesLoaded={allFilesLoaded}
-              checkoutRoot={checkoutRoot}
+              attemptLocked={attemptLocked}
               error={error}
               loadingRemainingFiles={loadingRemainingFiles}
               mode={mode}
               modeSwitchDisabled={modeSwitchDisabled || attemptLocked}
               onLoadRemainingFiles={onLoadRemainingFiles}
               onModeChange={onModeChange}
-              onRecoverCheckout={onRecoverCheckout}
+              onRecoverCheckout={attemptLocked ? undefined : onRecoverCheckout}
               onRefreshPreview={onRefreshPreview}
               onRetryAttempt={onRetryAttempt}
               onSwitchToConversationOnly={onSwitchToConversationOnly}
               preview={preview}
               recoveringCheckout={recoveringCheckout}
+              recoveryCheckoutRoot={recoveryCheckoutRoot}
               submitting={submitting}
               workspaceId={workspaceId}
             />
@@ -395,7 +402,7 @@ export function SessionRewindDialogView({
           {onBack ? (
             <Button
               className="me-auto"
-              disabled={submitting || attemptLocked}
+              disabled={busy || attemptLocked}
               onClick={onBack}
               size="sm"
               type="button"
@@ -412,7 +419,7 @@ export function SessionRewindDialogView({
 
           <Button
             data-testid="session-rewind-cancel"
-            disabled={submitting}
+            disabled={busy}
             onClick={() => onOpenChange(false)}
             type="button"
             variant="outline"

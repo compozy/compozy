@@ -30,8 +30,7 @@ export function defaultModeForPreview(preview: SessionRewindPreviewResponse): Re
 export function toViewPreview(
   raw: SessionRewindPreviewResponse,
   target: SessionRewindTarget,
-  extraFiles: readonly SessionRewindRestoredFile[],
-  fallbackCheckoutRoot?: string
+  extraFiles: readonly SessionRewindRestoredFile[]
 ): SessionRewindPreview {
   const combinedFiles =
     extraFiles.length > 0 ? [...raw.files_to_restore, ...extraFiles] : raw.files_to_restore;
@@ -60,7 +59,7 @@ export function toViewPreview(
     filesToRestore: combinedFiles,
     filesTruncated: raw.files_truncated,
     totalFilesToRestore: raw.total_files_to_restore,
-    checkoutRoot: raw.checkout_root ?? target.checkoutRoot ?? fallbackCheckoutRoot,
+    ...(raw.recovery_checkout_root ? { recoveryCheckoutRoot: raw.recovery_checkout_root } : {}),
   };
 }
 
