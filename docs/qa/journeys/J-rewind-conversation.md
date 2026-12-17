@@ -1,57 +1,60 @@
-# J-rewind-conversation — Return to an earlier conversation point
+# J-rewind-conversation — Return to an earlier checkpoint
 
-A returning session user abandons a mistaken conversational path without creating a second session. They choose an earlier durable user message, confirm the limited scope, return the active transcript to the prefix before that message, edit the restored prompt, and continue with fresh provider context. The discarded suffix remains available only through explicit archived event reads.
+A returning session user abandons a mistaken conversational and optional file path without creating a second session. They choose an earlier durable user message via **Rewind to here** or the `/rewind` checkpoint picker (or use **Edit message** to revise and resend), review the impact preview, optionally stop an active turn and restore workspace files from the daemon-owned shadow Git checkpoint when the checkout is isolated, return the active transcript to the prefix before that checkpoint, and continue with fresh provider context. Rewinding via **Rewind to here** or `/rewind` leaves the composer clean and offers a conditional **Copy discarded prompt** toast; repeated rewinds remain available across archived gaps, and discarded suffixes remain available only through explicit archived event reads.
 
 ```mermaid
 flowchart TD
-    A[Open an idle user session] --> B[Choose Rewind from a durable user message]
-    B --> C[Confirm conversation-only scope]
-    C --> D[Archive selected message and active suffix]
-    D --> E[Restart same session with fresh provider context]
-    E --> F[Reload retained transcript and restore selected text as draft]
-    F --> G[Edit and send a better prompt]
-    G --> H[Refresh and confirm the new path persists]
-    D --> I[Read discarded suffix with archive=archived]
+    A[Open a user session (idle or streaming)] --> B[Choose Rewind to here or open /rewind picker]
+    B --> C[Inspect preview: conversation impact and optional file diff]
+    C --> D[Confirm Rewind (or Stop and rewind)]
+    D --> E[Archive selected message and active suffix; optionally restore files]
+    E --> F[Restart same session with fresh provider context]
+    F --> G[Reload retained transcript with clean composer and receipt toast]
+    G --> H[Continue conversation or rewind again to an earlier checkpoint]
+    H --> I[Refresh and confirm the new path persists]
+    E --> J[Read discarded suffix with archive=archived]
 ```
 
 ```yaml
 journey:
   id: J-rewind-conversation
-  name: "Return to an earlier conversation point"
-  value_statement: "A user can abandon a mistaken conversational path in place, keep the useful prefix, and continue from fresh provider context without implying that external side effects were undone."
+  name: "Return to an earlier checkpoint"
+  value_statement: "A user can abandon a mistaken multi-turn path in place, optionally restore isolated workspace files, repeat rewinds across archived gaps, and continue from fresh provider context."
   personas: [Théo, Ada]
   entry_points:
-    - url: "Web session thread message actions"
+    - url: "Web session thread message actions (Rewind to here / Edit message)"
       origin: direct
-    - url: "CLI: compozy session rewind"
+    - url: "Web composer /rewind command & command palette (session.rewind)"
       origin: direct
-    - url: "HTTP/UDS: POST /api/workspaces/:workspace_id/sessions/:session_id/rewind"
+    - url: "CLI: compozy session checkpoints / compozy session rewind"
+      origin: direct
+    - url: "HTTP/UDS: GET .../checkpoints, POST .../rewind/preview, POST .../rewind, POST .../checkpoints/recover"
       origin: direct
   actions:
     - step: 1
-      verb: "Choose a durable user message in an idle manual session"
-      expected_observable: "The message action offers Rewind only when no prompt, approval, clarification, queue item, or composer draft is active."
+      verb: "Choose a durable user message via Rewind to here or the /rewind checkpoint picker"
+      expected_observable: "Rewind to here is offered on durable user messages (including attachment-only messages) even after prior rewinds and during active runs/decisions when no queued inputs block it; /rewind lists searchable checkpoints."
     - step: 2
-      verb: "Confirm the rewind"
-      expected_observable: "The confirmation states that files and tool effects are not undone."
+      verb: "Inspect the preview and confirm the rewind"
+      expected_observable: "The confirmation shows discarded turns/messages, optional Conversation + Files mode with paged diff when the checkout is isolated (or fail-closed shared-checkout / hidden-conflict explanation), and Stop and rewind when a turn or open decision is active."
     - step: 3
       verb: "Inspect the restarted conversation"
-      expected_observable: "The same session id shows only the retained prefix, the selected text is restored as an editable draft, and the transcript fence advances."
+      expected_observable: "The same session id shows only the retained prefix, the composer stays clean/untouched (with a conditional Copy discarded prompt receipt toast), selected workspace files are restored when chosen, and the transcript fence advances."
     - step: 4
-      verb: "Edit and send the restored draft"
-      expected_observable: "The response uses the retained prefix and the new prompt, never the archived mistaken suffix."
+      verb: "Continue the conversation or trigger a second rewind"
+      expected_observable: "The response uses the retained prefix and fresh provider context, never the archived suffix; repeating rewind to an earlier checkpoint succeeds without archive-gap refusal."
     - step: 5
       verb: "Refresh and inspect archived events through a structured surface"
-      expected_observable: "The new path survives refresh; default history excludes discarded events, while archive=archived returns the discarded suffix for audit."
+      expected_observable: "The new path survives refresh; default history excludes discarded events, while archive=archived returns every discarded suffix for audit."
   goal:
-    observable: "The same session continues from the selected checkpoint with a persisted new path and an explicit archived audit trail."
-    side_effects: [conversation-suffix-archived, provider-context-restarted, transcript-fence-advanced]
+    observable: "The same session continues from the selected checkpoint with a persisted new path, optional isolated file restoration, and an explicit archived audit trail."
+    side_effects: [conversation-suffix-archived, optional-workspace-files-restored, provider-context-restarted, transcript-fence-advanced]
   true_end_state: "The retained prefix and replacement path are active after refresh; the discarded suffix is absent from default reads and present only in explicit archived reads."
   exit:
     natural: "The user continues the corrected conversation in the same session."
   abandonment:
     - at_step: 2
       how: "Cancel the confirmation."
-      resume: "The transcript and composer remain unchanged."
-  crosses: [Web, CLI, HTTP, UDS, native-tool, session-store, ACP-runtime, SSE]
+      resume: "The transcript, files, and composer remain unchanged."
+  crosses: [Web, CLI, HTTP, UDS, native-tool, session-store, shadow-git-store, ACP-runtime, SSE]
 ```
