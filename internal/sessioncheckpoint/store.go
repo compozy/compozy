@@ -90,7 +90,7 @@ func AfterRef(sid, mid string) string {
 }
 
 func messageRef(sid, mid string) string {
-	return "refs/compozy/sessions/" + checksum(sid)[:16] + "/msg-" + checksum(mid)[:16]
+	return sessionRefNamespace + checksum(sid)[:16] + "/msg-" + checksum(mid)[:16]
 }
 
 func RecoveryRef(sid, key string) string {

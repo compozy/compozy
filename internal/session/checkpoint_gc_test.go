@@ -228,6 +228,9 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		}
 		defer unlock()
 		checkpointPrompts(t, h, s.ID, "capture with lock held")
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
 		if cp.FileState != "failed" || cp.UnavailableReason != "capture_timeout" || len(h.driver.promptCalls) != 1 {
 			t.Fatalf("capture = %+v", cp)

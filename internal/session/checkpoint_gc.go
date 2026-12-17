@@ -17,6 +17,9 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) error {
 	}
 	var failures []error
 	if repo := m.checkpoints.recovery; repo != nil {
+		if err := m.retryRecoveryPins(ctx); err != nil {
+			failures = append(failures, err)
+		}
 		rows, err := repo.PendingCheckoutRecoveries(ctx)
 		if err != nil {
 			return err
@@ -92,15 +95,37 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	if m.checkpoints == nil {
 		return nil
 	}
+	owners, endSweep := m.checkpoints.beginRefSweep()
+	if owners == nil {
+		return nil
+	}
+	defer endSweep()
 	cfg := m.checkpoints.settings.Load()
 	before := m.now().UTC().Add(-cfg.Retention)
 	err := m.visitCheckpointSessions(ctx, func(ctx context.Context, id string) (retErr error) {
 		if active, ok := m.Get(id); ok && active.CurrentTurnID() != "" {
+			owners.KeepSession(id)
 			return nil
 		}
-		refs, err := m.checkpointRefs(ctx, id)
-		if err != nil || len(refs) == 0 {
+		var refs []store.SessionCheckpoint
+		err := m.readCheckpoints(ctx, id, func(reader store.CheckpointReader) error {
+			var readErr error
+			refs, readErr = reader.CheckpointRefs(ctx)
+			return readErr
+		})
+		if err != nil {
+			owners.KeepSession(id)
+			if errors.Is(err, store.ErrSchemaBehind) {
+				return nil
+			}
 			return err
+		}
+		if len(refs) == 0 {
+			return nil
+		}
+		for _, row := range refs {
+			owners.Keep(row.CheckoutRoot, row.BaselineRef)
+			owners.Keep(row.CheckoutRoot, row.AfterRef)
 		}
 		recorder, closeStore, err := m.openMutationRecorder(ctx, id)
 		if err != nil {
@@ -117,7 +142,11 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 		}
 		return m.releaseCheckpointRefs(ctx, id, released)
 	})
-	return errors.Join(err, m.checkpoints.shadow.Prune(ctx, cfg.Retention))
+	// If any session could not report its owners, defer orphan removal.
+	if err == nil {
+		err = m.checkpoints.shadow.ReconcileRefs(ctx, owners)
+	}
+	return errors.Join(err, m.retryRecoveryPins(ctx), m.checkpoints.shadow.Prune(ctx, cfg.Retention))
 }
 
 func (m *Manager) checkpointRefs(ctx context.Context, id string) (refs []store.SessionCheckpoint, retErr error) {
@@ -190,4 +219,87 @@ func (m *Manager) protectPendingCheckout(ctx context.Context, id string) error {
 		}
 	}
 	return nil
+}
+
+func (m *Manager) releaseRecoveryPin(ctx context.Context, row *store.CheckoutRecovery) error {
+	if row.SafetyRef != sessioncheckpoint.RecoveryRef(row.SessionID, row.IdempotencyKey) {
+		return ErrRewindRecoveryIncomplete
+	}
+	if err := m.checkpoints.shadow.UnpinRefs(ctx, row.CheckoutRoot, []string{row.SafetyRef}); err != nil {
+		return err
+	}
+	row.ReleasePending = false
+	return m.persistRecovery(ctx, row)
+}
+
+func (m *Manager) retryRecoveryPins(ctx context.Context) error {
+	repo := m.checkpoints.recovery
+	if repo == nil {
+		return nil
+	}
+	rows, err := repo.PendingCheckoutRefReleases(ctx)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, row := range rows {
+		if err := m.retryRecoveryPin(ctx, row); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutRecovery) error {
+	// A rolled-back key can already be in use by a new attempt.
+	release, err := m.checkpoints.reservations.ReserveExclusive(ctx, previous.CheckoutRoot)
+	if err != nil {
+		return err
+	}
+	defer release()
+	row, found, err := m.checkpoints.recovery.CheckoutRecovery(ctx, previous.IdempotencyKey)
+	if err != nil || !found || !row.ReleasePending || row.CheckoutRoot != previous.CheckoutRoot ||
+		(row.Phase != checkoutRecoveryCommitted && row.Phase != checkoutRecoveryRolledBack) {
+		return err
+	}
+	return m.releaseRecoveryPin(ctx, &row)
+}
+
+// A pin can precede its database row. Protect the entire session from the
+// start of capture until the writer and after-snapshot have both settled.
+func (c *checkpointServices) trackCapture(id string) func() {
+	c.captureMu.Lock()
+	defer c.captureMu.Unlock()
+	if c.capturing == nil {
+		c.capturing = make(map[string]int)
+	}
+	c.capturing[id]++
+	if c.sweep != nil {
+		c.sweep.KeepSession(id)
+	}
+	return func() {
+		c.captureMu.Lock()
+		defer c.captureMu.Unlock()
+		c.capturing[id]--
+		if c.capturing[id] == 0 {
+			delete(c.capturing, id)
+		}
+	}
+}
+
+func (c *checkpointServices) beginRefSweep() (*sessioncheckpoint.RefOwners, func()) {
+	c.captureMu.Lock()
+	defer c.captureMu.Unlock()
+	if c.sweep != nil {
+		return nil, nil
+	}
+	c.sweep = &sessioncheckpoint.RefOwners{}
+	for id := range c.capturing {
+		c.sweep.KeepSession(id)
+	}
+	return c.sweep, func() {
+		c.captureMu.Lock()
+		defer c.captureMu.Unlock()
+		c.sweep = nil
+	}
 }

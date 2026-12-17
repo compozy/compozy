@@ -29,6 +29,9 @@ type CheckpointDependencies struct {
 }
 
 type checkpointServices struct {
+	captureMu     sync.Mutex
+	capturing     map[string]int
+	sweep         *sessioncheckpoint.RefOwners
 	settings      atomic.Pointer[config.SessionCheckpointsConfig]
 	shadow        *sessioncheckpoint.Store
 	reservations  CheckoutReservationRegistry
@@ -93,9 +96,11 @@ func (m *Manager) reserveTurnCheckout(ctx context.Context, s *Session, turn *pro
 		release()
 		return err
 	}
+	endCapture := m.checkpoints.trackCapture(s.ID)
 	turn.checkpoint = &turnCheckpoint{
 		release: func() {
 			defer release()
+			defer endCapture()
 			finish()
 		},
 		session: s,
@@ -139,9 +144,16 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 		return
 	}
 	m.captureBaseline(capture, c, &row)
-	persist, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
-	defer stop()
-	if err := repo.SaveCheckpoint(persist, row); err != nil {
+	err = capture.Err()
+	if err == nil {
+		err = repo.SaveCheckpoint(capture, row)
+	}
+	if err != nil {
+		if capture.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+			m.logCapture(ctx, s.ID, row, "baseline", start, "capture_timeout")
+			m.queueCheckpointTimeout(ctx, repo, row)
+			return
+		}
 		m.logger.WarnContext(
 			ctx,
 			checkpointCaptureDegraded,
@@ -161,6 +173,34 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 	s.mu.Lock()
 	s.currentCheckpoint = c
 	s.mu.Unlock()
+}
+
+// A slow writer cannot extend the provider dispatch deadline. Queue a
+// degraded snapshot behind any admitted save on the same session writer.
+func (m *Manager) queueCheckpointTimeout(
+	ctx context.Context,
+	repo store.CheckpointRepository,
+	row store.SessionCheckpoint,
+) {
+	failed := store.SessionCheckpoint{
+		MessageID: row.MessageID, TurnID: row.TurnID, Sequence: row.Sequence,
+		CreatedAt: row.CreatedAt, UpdatedAt: m.now().UTC(),
+		FileState: "failed", UnavailableReason: "capture_timeout",
+	}
+	m.startTrackedPromptTask(func() {
+		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+		defer cancel()
+		if err := repo.SaveCheckpoint(persist, failed); err != nil {
+			m.logger.WarnContext(
+				persist,
+				checkpointCaptureDegraded,
+				"message_id",
+				failed.MessageID,
+				"reason",
+				"storage_failed",
+			)
+		}
+	})
 }
 
 func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, row *store.SessionCheckpoint) {

@@ -129,12 +129,15 @@ After a definite refusal, follow the reason before confirming a new request with
 
 ## Recover an incomplete restore
 
+HTTP 503 with `rewind_outcome_unknown` means the daemon could not confirm the cut.
+Retry the identical request with the original idempotency key. Keep the same target, transcript fences and file plan digest.
+
 If `rewind_file_restore_failed` occurs, the daemon does not commit the conversation cut.
 Read `details.rolled_back`. A value of `"true"` means the daemon restored the pre-attempt files.
 If it is `"false"`, preserve the checkout and its safety snapshot. A disconnect alone does not
 prove failure. The daemon reconciles interrupted operations on startup.
 
-`rewind_recovery_incomplete` blocks overlapping file restores, even after a restart or session
+HTTP 409 with `rewind_recovery_incomplete` blocks overlapping file restores, even after a restart or session
 deletion. Only an operator can release this block.
 
 1. Inspect the affected checkout and the pinned pre-restore snapshot. Preserve any edits you need.

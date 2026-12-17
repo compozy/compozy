@@ -99,7 +99,7 @@ func (m *Manager) rewindConversationLocked(
 	if _, err := m.reconcilePendingRewind(ctx, id); err != nil {
 		return ConversationRewindResult{}, err
 	}
-	receipt, found, err := m.rewindReceipt(ctx, id, request.idempotencyKey, request.requestHash)
+	receipt, found, err := m.rewindRequestReceipt(ctx, request)
 	if err != nil {
 		return ConversationRewindResult{}, err
 	}
@@ -406,11 +406,11 @@ func (m *Manager) commitConversationRewind(
 		defer cancel()
 		repo, ok := recorder.(store.CheckpointRepository)
 		if !ok || repo.RewindBarrier(settle) != nil {
-			return store.ConversationRewindResult{}, ErrRewindRecoveryIncomplete
+			return store.ConversationRewindResult{}, ErrRewindOutcomeUnknown
 		}
 		receipt, found, readErr := rewinder.ConversationRewindReceipt(settle, cut.IdempotencyKey, cut.RequestHash)
 		if readErr != nil {
-			return store.ConversationRewindResult{}, ErrRewindRecoveryIncomplete
+			return store.ConversationRewindResult{}, ErrRewindOutcomeUnknown
 		}
 		if found {
 			return receipt, nil
