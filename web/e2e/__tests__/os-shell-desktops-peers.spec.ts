@@ -586,14 +586,13 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
   expect(seeded.version).toBe(5);
   expect(seeded.windows[floatingID]?.placement).toBe("floating");
   await restartRetiredKnowledgeWindowRuntime(runtime);
-  // Capture every layout-upgrade toast mount from initial load through reload: the toast
-  // auto-dismisses after 8s, so observing mounts page-side verifies the initial toast even if
-  // shell setup takes longer under CI load AND catches any duplicate toast on reload.
-  await appPage.addInitScript(() => {
-    const record = window as typeof window & { __layoutUpgradeToasts?: string[] };
+  // The shell can replace the document while it restores the active tab. Keep the record
+  // in this tab across navigation so a lost first toast and a duplicate both fail the test.
+  const toastLog = "e2e.layout-upgrade-toasts";
+  await appPage.addInitScript(key => {
+    if (window.top !== window) return;
     const seen = new Map<Element, number>();
-    const toasts: string[] = [];
-    record.__layoutUpgradeToasts = toasts;
+    const toasts: string[] = JSON.parse(sessionStorage.getItem(key) ?? "[]");
     const capture = () => {
       for (const element of document.querySelectorAll(
         '[data-testid="os-attention-toast-layout-upgrade"]'
@@ -603,9 +602,12 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
         if (existing === undefined) {
           seen.set(element, toasts.length);
           toasts.push(text);
-        } else {
+        } else if (toasts[existing] !== text) {
           toasts[existing] = text;
+        } else {
+          continue;
         }
+        sessionStorage.setItem(key, JSON.stringify(toasts));
       }
     };
     new MutationObserver(capture).observe(document, {
@@ -614,7 +616,7 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
       characterData: true,
     });
     capture();
-  });
+  }, toastLog);
   await appPage.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
   await prepareShell(appPage, runtime);
 
@@ -641,10 +643,7 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
   const upgradeRow = `os-attention-layout-upgrade-${workspace.id}`;
   const notice = appPage.locator('[data-slot="os-upgrade-notice"]');
   const readObservedToasts = () =>
-    appPage.evaluate(
-      () =>
-        (window as typeof window & { __layoutUpgradeToasts?: string[] }).__layoutUpgradeToasts ?? []
-    );
+    appPage.evaluate((key): string[] => JSON.parse(sessionStorage.getItem(key) ?? "[]"), toastLog);
   await expect
     .poll(async () => {
       const toasts = await readObservedToasts();
@@ -657,28 +656,15 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
   await expect(notice).toHaveCount(0);
 
   // Told once per client: a reload that lists the still-unread item again raises no second toast.
-  // The init script resets `__layoutUpgradeToasts` on reload, so any toast that mounts and times
-  // out before the check still fails it.
-  await appPage.reload({ waitUntil: "domcontentloaded" });
-  await appPage.waitForResponse(
+  const refreshed = appPage.waitForResponse(
     response => new URL(response.url()).pathname === "/api/notifications/attention" && response.ok()
   );
+  await appPage.reload({ waitUntil: "domcontentloaded" });
+  await refreshed;
   await expect(osShellSelectors(appPage).tabs.first()).toBeVisible();
-  // Leave the read room to render and run the toast effect before reading the record.
-  const toastedAfterReload = await appPage.evaluate(
-    () =>
-      new Promise<boolean>(resolve =>
-        setTimeout(
-          () =>
-            resolve(
-              ((window as typeof window & { __layoutUpgradeToasts?: string[] })
-                .__layoutUpgradeToasts?.length ?? 0) > 0
-            ),
-          1_000
-        )
-      )
-  );
-  expect(toastedAfterReload).toBe(false);
+  // Keep observing the full post-reload interval, even if the toast disappears early.
+  await appPage.evaluate(() => new Promise<void>(resolve => setTimeout(resolve, 1_000)));
+  expect(await readObservedToasts()).toHaveLength(1);
 
   const peer = await openPeerPage(browser, runtime);
   try {
