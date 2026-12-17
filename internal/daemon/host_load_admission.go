@@ -8,7 +8,9 @@ import (
 	"github.com/compozy/compozy/internal/doctor"
 )
 
-// WithHostLoadSnapshotSource overrides host CPU and memory sampling, mainly for tests.
+// WithHostLoadSnapshotSource replaces host CPU and memory sampling with source.
+// It is for tests only. The daemon then starts no LoadMonitor, so the admission
+// gate does not wait for host CPU pressure before background work.
 func WithHostLoadSnapshotSource(source doctor.HostLoadSnapshotSource) Option {
 	return func(d *Daemon) {
 		d.hostLoadSource = source
