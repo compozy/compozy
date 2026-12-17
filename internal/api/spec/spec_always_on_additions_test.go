@@ -451,6 +451,34 @@ func relaxTriggerCreatePrompt(t *testing.T, baseline map[string]any) {
 
 // TestAgentKindRequestSchemas owns the UT-023 schema rows: request kinds accept the deprecated
 // stays_on alias through v0.5.1, while response kinds stay a plain string.
+// The compatibility walker copies approved fields, including required membership.
+// Check the original schema independently before that normalization.
+func TestSourceReplacementSchemas(t *testing.T) {
+	t.Parallel()
+	schemas := sharedSpecDocument(t).Components.Schemas
+	for _, field := range []struct{ schema, name, kind string }{
+		{"ContinueSessionRequest", "replace_source", "boolean"},
+		{"SessionDerivationPayload", "replace_source", "boolean"},
+		{"SessionPayload", "replaced_by_session_id", "string"},
+		{"SessionPayload", "supports_source_replacement", "boolean"},
+		{"WorkspaceDetailPayload", "profile_providers", "array"},
+		{"WorkspaceDetailPayload", "profile_providers_unavailable", "boolean"},
+	} {
+		t.Run("Should preserve optional "+field.schema+"."+field.name, func(t *testing.T) {
+			t.Parallel()
+			ref := schemas[field.schema]
+			if ref == nil || ref.Value == nil {
+				t.Fatalf("missing schema %s", field.schema)
+			}
+			assertNotRequired(t, ref.Value, field.name)
+			property := ref.Value.Properties[field.name]
+			if property == nil || property.Value == nil || !property.Value.Type.Is(field.kind) {
+				t.Fatalf("%s.%s must be a %s", field.schema, field.name, field.kind)
+			}
+		})
+	}
+}
+
 func TestAgentKindRequestSchemas(t *testing.T) {
 	t.Parallel()
 
