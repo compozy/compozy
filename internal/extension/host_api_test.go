@@ -2379,6 +2379,32 @@ func TestHostAPIHandlerSubmitPromptRejectsMissingSessionManager(t *testing.T) {
 	}
 }
 
+func TestHostAPIHandlerAdmissionLifetime(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain delivery setup after the admission caller disconnects", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var stream context.Context
+		handler := HostAPIHandler{sessions: promptSessionManagerStub{
+			sendPromptFn: func(run context.Context, _ string, opts session.SendPromptOpts) (session.SendPromptResult, error) {
+				cancel()
+				stream = opts.DeliveryContext
+				if run.Err() != nil || stream == nil || stream.Err() != nil {
+					t.Fatal("client disconnect canceled admission before dispatch")
+				}
+				return session.SendPromptResult{}, nil
+			},
+		}}
+		if _, err := handler.submitPrompt(ctx, "target", hostAPIPromptRequest{AdmissionOnly: true}); err != nil {
+			t.Fatal(err)
+		}
+		if stream.Err() == nil {
+			t.Fatal("unused subscription still open after admission")
+		}
+	})
+}
+
 func TestHostAPIHandlerSubmitPromptRejectsMissingBoundaryEvents(t *testing.T) {
 	t.Parallel()
 

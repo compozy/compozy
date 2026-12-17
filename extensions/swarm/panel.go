@@ -182,7 +182,7 @@ func selectPanelSwarm(ctx context.Context, db *swarmStore, sessionID, requested 
 	err := db.QueryRowContext(ctx, `SELECT s.id FROM swarms s
 		JOIN members m ON m.swarm_id = s.id
 		WHERE m.session_id = ? AND s.state <> 'starting' AND (? = '' OR s.id = ?)
-		ORDER BY s.state = 'finished', s.created_at DESC, s.rowid DESC LIMIT 1`,
+		ORDER BY s.state = 'open' DESC, s.state = 'paused' DESC, s.created_at DESC, s.rowid DESC LIMIT 1`,
 		sessionID, requested, requested).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", swarmNotFound()
@@ -199,7 +199,8 @@ func panelHistory(
 	pageSize := db.limits().panelHistoryPage
 	rows, err := db.QueryContext(ctx, `SELECT id, title, COALESCE(finished_at, '') FROM swarms
 		WHERE lead_session_id = ? AND state <> 'starting'
-		ORDER BY state = 'finished', created_at DESC, rowid DESC LIMIT ? OFFSET ?`, sessionID, pageSize+1, offset)
+		ORDER BY state = 'open' DESC, state = 'paused' DESC, created_at DESC, rowid DESC LIMIT ? OFFSET ?`,
+		sessionID, pageSize+1, offset)
 	if err != nil {
 		return nil, err
 	}

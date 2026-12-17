@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -122,10 +123,35 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)
 			DO UPDATE SET ended_at = excluded.ended_at, end_reason = excluded.end_reason`,
 			id, name, event.TurnID, at, firstNonempty(reason, event.Type))
+		if err == nil && event.Type == sdk.SessionEventError && name != roleLead {
+			err = reportRateLimit(ctx, tx, id, name, event)
+		}
 		return err
 	default:
 		return nil
 	}
+}
+
+var retryDelay = regexp.MustCompile(`(?i)\bretry[- ]after[: ]+([0-9.hms]+)\b`)
+
+// Only the typed failure and a validated duration may cross into a lead notice.
+func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event contracts.SessionEvent) error {
+	fields, _ := event.Data.(map[string]any)
+	if turnEventString(fields["provider_error"], "code") != "provider_rate_limited" {
+		return nil
+	}
+	message := name + " reached the provider rate limit."
+	if parts := retryDelay.FindStringSubmatch(turnEventString(event.Data, "error")); len(parts) == 2 {
+		if delay, err := time.ParseDuration(parts[1]); err == nil && delay > 0 {
+			message += " The provider requested a retry after " + delay.String() + "."
+		}
+	}
+	// Event pages also contain historical failures. Only notify for the latest live turn.
+	_, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT swarm_id, 'rate-limit:' || name || ':' || latest_turn_id, ? FROM members
+		WHERE swarm_id = ? AND name = ? AND state = 'live' AND latest_turn_id = ?
+		ON CONFLICT (swarm_id, event_key) DO NOTHING`, message, id, name, event.TurnID)
+	return err
 }
 
 func turnEventString(data any, key string) string {

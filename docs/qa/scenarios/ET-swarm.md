@@ -378,3 +378,16 @@ S26 owns the integrated walk and evidence. E2E-002 in
 `web/e2e/__tests__/session-panels.spec.ts` covers automatic opening,
 question counts and answers, Pause, Resume, operator messages, Stop turn
 and Retire. Check themes, keyboard navigation and recovery in the live walk.
+
+## Recover a mention and inspect the roster
+
+1. List an older open swarm and newer finished swarms with `limit: 1`. Follow each cursor.
+2. Verify the open swarm appears first and every swarm appears once. Check the same order in panel history.
+3. Change a member's runtime. Check its group title for the previous model suffix.
+4. Retire a working member. Verify status omits current activity for that member.
+5. Delay a mention receipt beyond the host timeout. Verify the original admission survives the caller timeout.
+6. If a retry conflicts, check the original receipt. A confirmed queue entry must keep its identity.
+7. Fail the member turn before it reads the feed. Return a provider rate limit with a retry delay.
+8. Verify the lead notice includes the member, feed number, delay, and retry instructions without raw provider details.
+9. Check `wakes.failed` and the member's `rate_limit`. After the delay, post a new mention and let the member reply.
+10. Check that a later successful turn clears the current rate limit.

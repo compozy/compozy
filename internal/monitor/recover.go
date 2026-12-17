@@ -356,7 +356,7 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	spec := Spec{
 		WorkspaceID: item.workspaceID, ProfileID: item.profileID, SessionID: mon.SessionID, Kind: mon.Kind,
 		Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until, Pattern: mon.Pattern,
-		Targets: mon.TargetSessionIDs, States: mon.States,
+		Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
 	}
 	var watch Watch
 	switch mon.Kind {

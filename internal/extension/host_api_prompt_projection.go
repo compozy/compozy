@@ -42,7 +42,7 @@ func (h *HostAPIHandler) submitPrompt(
 	}
 
 	if request.AdmissionOnly {
-		deliveryCtx, cancel := context.WithCancel(ctx)
+		deliveryCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		defer cancel()
 		request.DeliveryContext = deliveryCtx
 		admission, err := h.submitRuntimePrompt(context.WithoutCancel(ctx), sessionID, request)

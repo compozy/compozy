@@ -83,6 +83,7 @@ type wakeCounts struct {
 	Held        int    `json:"held"`
 	Refused     int    `json:"refused"`
 	Lost        int    `json:"lost"`
+	Failed      int    `json:"failed,omitempty"`
 	LastRefusal string `json:"last_refusal,omitempty"`
 }
 
@@ -117,6 +118,7 @@ type memberSummary struct {
 	blockedSeq      int64
 	blockedAt       string
 	pending         int
+	RateLimit       string `json:"rate_limit,omitempty"`
 	providerError   string
 	lastTurnAt      string
 	addStartedMS    int64
@@ -252,7 +254,7 @@ func list(ctx context.Context, c call, input listInput) (result listResult, err 
 	if input.State != "" && input.State != stateOpen && input.State != statePaused && input.State != stateFinished {
 		return result, invalid("state", "use open, paused, or finished")
 	}
-	limit, cursor, err := decodeSwarmListQuery(input)
+	limit, cursor, err := decodeSwarmListQuery(c.workspace, input)
 	if err != nil {
 		return result, err
 	}

@@ -202,7 +202,10 @@ still wakes you on timeout. `kind="timer"` fires once after `delay_seconds` (5 t
 `kind="session"` watches 1 to 32 other sessions authorized by workspace access policy in `target_session_ids` until `until="all"`
 (default) or `until="any"` of them reach `states`, then wakes you once with each target's state. `states`
 defaults to `idle`, `waiting-for-input`, `waiting-for-auth`, `needs-attention`, `stopped`, and `failed`,
-and also accepts `hung`. `done` counts as `idle`. Targets are read as they are now, not as a history: one
+and also accepts `hung` and `next-idle`. `done` counts as `idle`.
+Use `states: ["next-idle"]` to wait for a new settlement after registration. Do not combine it with `idle`.
+Each target must finish a new turn and have no queued input or open work to count as idle.
+Targets are read as they are now, not as a history: one
 that passed through a state and moved on has not reached it. A target that is stopped, failed, archived, or
 deleted (`gone`) always counts, so it cannot leave you waiting. A target a daemon restart stopped without
 resuming reads `interrupted`: it ends an `all` condition, and satisfies `any` only if `stopped` is selected.
@@ -356,7 +359,8 @@ interim reply. If no later turn
 settled, the interim reply stands. The receiver stopping, failing, or disappearing also triggers a
 follow-up. The watch stays outstanding across restarts under the original TTL. Once the daemon
 accepts a newer watched message from you to the same target, it supersedes the pending follow-up.
-Each consumed message still receives its own first reply.
+One turn sends one reply per sender. A shared reply names every message and watch that the turn satisfied.
+A separate message from another session cannot supply the answer to your pending wait.
 
 Intermediate turns do not wake the sender. A long-lived wait, such as a `pull_request` monitor
 that stays armed until the PR merges or the monitor times out, keeps the follow-up pending

@@ -22,6 +22,7 @@ const (
 	hostResourceSession   = "session"
 	extensionWakeOrigin   = "extension"
 	wakeInvocationExpired = "invocation_expired"
+	wakeIdentityConflict  = "session_prompt_idempotency_conflict"
 	sessionInLater        = "session_in_later"
 )
 
@@ -91,10 +92,18 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 			turnID: admittedTurnID(result), queueID: result.QueueEntryID}, nil
 	}
 	code, _ := hostError(err)
+	if errors.Is(err, context.DeadlineExceeded) {
+		code = wakeUncertain
+	}
+	// A retry can race the receipt of an earlier attempt. Only a durable
+	// receipt for this exact outbox key can resolve that ambiguity.
+	if code == wakeIdentityConflict && w.attempt > 1 {
+		return recoverWakeAttempt(ctx, c, w, code)
+	}
 	if result, terminal := rejectedWake(err, code); terminal {
 		return result, nil
 	}
-	return recoverWakeAttempt(ctx, c, w, code == "invocation_not_found")
+	return recoverWakeAttempt(ctx, c, w, code)
 }
 
 // admittedTurnID returns the turn that the prompt itself started. For a queued or Later
@@ -111,7 +120,7 @@ func admittedTurnID(result contracts.SessionPromptResult) string {
 func rejectedWake(err error, code string) (wakeSettlement, bool) {
 	switch code {
 	case wakeRefusalHopLimit, "message_rate_limited", "session_not_active",
-		"session_archive_requires_stopped", "session_prompt_idempotency_conflict":
+		"session_archive_requires_stopped", wakeIdentityConflict:
 		return wakeSettlement{state: wakeRefused, reason: code}, true
 	case sessionInLater:
 		return wakeSettlement{state: wakeHeld, reason: code}, true
@@ -138,7 +147,7 @@ func isMissingWakeSession(err error) bool {
 	return jsonv2.Unmarshal(rpc.Data, &info) == nil && info.Resource == hostResourceSession
 }
 
-func recoverWakeAttempt(ctx context.Context, c call, w wake, invocationExpired bool) (wakeSettlement, error) {
+func recoverWakeAttempt(ctx context.Context, c call, w wake, code string) (wakeSettlement, error) {
 	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
 	defer cancel()
 	status, err := promptStatus(checkCtx, c, w)
@@ -154,7 +163,15 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, invocationExpired b
 	if status.State != promptStateUnknown {
 		return admissionSettlement(status), nil
 	}
-	if invocationExpired {
+	if code == wakeUncertain {
+		// A timeout ends the host call, but the daemon may still be committing
+		// the admission. The next status refresh resolves the same reservation.
+		return wakeSettlement{state: promptSending, reason: wakeUncertain}, nil
+	}
+	if code == wakeIdentityConflict {
+		return wakeSettlement{state: wakeRefused, reason: code}, nil
+	}
+	if code == "invocation_not_found" {
 		return wakeSettlement{state: promptPending, reason: wakeInvocationExpired}, nil
 	}
 	if w.attempt >= maxWakeAttempts || ctx.Err() != nil {

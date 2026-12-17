@@ -124,7 +124,7 @@ func formatNoticeBatch(id string, events []noticeEvent) string {
 	if failures {
 		body = append(body, "The feed messages are saved. Wake attempts do not establish task status. "...)
 		if lost {
-			body = append(body, "Delivery of a lost wake is unknown. "...)
+			body = append(body, "Delivery of a lost wake is unknown. The host did not confirm admission. "...)
 		}
 	}
 	if memberFailure {

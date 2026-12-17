@@ -188,7 +188,12 @@ compozy tool invoke ext__swarm__post --session <lead-id> --input '{"text":"@invo
 
 Status includes member activity, assignment counts, stalled state, outstanding
 and lost wakes, and kept working copies. The counts include earlier attempts,
-even after a member reports completion.
+even after a member reports completion. Retired members have no current activity.
+A group title omits an obsolete runtime suffix when it matches the member's original model and effort.
+
+`wakes.failed` counts admitted wakes whose turns failed. If a turn fails before the member reads
+the feed, Swarm sends the lead a notice with the feed number. Check the member's `rate_limit`
+for a provider limit on the latest turn. The notice includes the retry delay when the provider supplies one.
 
 A wake asks a participant to read the feed. Its message number points to the
 first unread entry from another author when Swarm reserves the wake. Several
@@ -205,8 +210,9 @@ sending a fresh mention.
 
 Use the workspace and profile where the swarm started. Agents in that scope
 can also inspect a swarm they haven't joined by supplying `swarm_id`. Select a
-lead or member with `--session` to infer the ID. List returns the newest 50
-swarms by default. Pass `next_cursor` as `cursor` to continue. If an oversized
+lead or member with `--session` to infer the ID. List returns 50 swarms by default.
+Open swarms come first, then paused and finished swarms. Each group lists the newest first.
+Pass `next_cursor` as `cursor` with the same filters to continue. If an oversized
 message returns `truncated: true`, supply its sequence number as `after` to
 continue reading the feed.
 

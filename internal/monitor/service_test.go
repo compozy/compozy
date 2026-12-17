@@ -3610,14 +3610,15 @@ func TestNotificationPullRequest(t *testing.T) {
 
 // fakeTargets is the session boundary of session monitors. A nil changes channel leaves the sweep alone.
 type fakeTargets struct {
-	mu       sync.Mutex
-	states   map[string]string
-	changes  chan struct{}
-	err      error
-	reads    int
-	stall    bool
-	hang     chan struct{}
-	hangLeft int
+	revisions map[string]int64
+	mu        sync.Mutex
+	states    map[string]string
+	changes   chan struct{}
+	err       error
+	reads     int
+	stall     bool
+	hang      chan struct{}
+	hangLeft  int
 }
 
 // hangReads makes reads block past their context until the returned function runs.
@@ -3691,7 +3692,7 @@ func (f *fakeTargets) ReadTargets(ctx context.Context, spec Spec) []TargetStatus
 		}
 		seen := make([]TargetStatus, 0, len(spec.Targets))
 		for _, id := range spec.Targets {
-			seen = append(seen, TargetStatus{SessionID: id, State: f.states[id]})
+			seen = append(seen, TargetStatus{SessionID: id, State: f.states[id], SettledRevision: f.revisions[id]})
 		}
 		f.mu.Unlock()
 		<-hang
@@ -3706,7 +3707,7 @@ func (f *fakeTargets) ReadTargets(ctx context.Context, spec Spec) []TargetStatus
 	}
 	statuses := make([]TargetStatus, 0, len(spec.Targets))
 	for _, id := range spec.Targets {
-		statuses = append(statuses, TargetStatus{SessionID: id, State: f.states[id]})
+		statuses = append(statuses, TargetStatus{SessionID: id, State: f.states[id], SettledRevision: f.revisions[id]})
 	}
 	return statuses
 }
@@ -3749,6 +3750,35 @@ func wokenTargets(t *testing.T, waker *recordingWaker, want int) []Notification 
 }
 
 func TestServiceSessionMonitorConditions(t *testing.T) {
+	t.Run("Should require a new settlement for each next-idle target", func(t *testing.T) {
+		t.Parallel()
+		spec := sessionSpec("owner", "a", "b")
+		spec.States = []string{"next-idle"}
+		spec.TargetScopes = []TargetScope{{SessionID: "b", SettledRevision: 6}, {SessionID: "a", SettledRevision: 2}}
+		spec, err := normalizeSpec(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := []TargetStatus{{SessionID: "a", State: TargetStateIdle, SettledRevision: 2},
+			{SessionID: "b", State: TargetStateDone, SettledRevision: 7}}
+		if marked, ok := EvaluateTargets(spec, rows); ok || marked[0].Matched || !marked[1].Matched {
+			t.Fatalf("old idle matched: %+v", marked)
+		}
+		spec.Until = UntilAny
+		if _, ok := EvaluateTargets(spec, rows); !ok {
+			t.Fatal("missed new settlement")
+		}
+		spec.Until = UntilAll
+		rows[0].SettledRevision++
+		if _, ok := EvaluateTargets(spec, rows); !ok {
+			t.Fatal("missed fast turn between reads")
+		}
+		rows[0].State = TargetStateStopped
+		rows[0].SettledRevision = 0
+		if _, ok := EvaluateTargets(spec, rows); !ok {
+			t.Fatal("stopped target did not count")
+		}
+	})
 	// Invariant: caller-owned slices cannot change captured target ownership after registration.
 	// Owner: monitor service; canonical suite: TestServiceSessionMonitorConditions.
 	t.Run("Should retain immutable target scopes across input and returned snapshots", func(t *testing.T) {
@@ -4280,6 +4310,34 @@ func TestServiceSessionMonitorConditions(t *testing.T) {
 }
 
 func TestServiceSessionMonitorsAcrossRestart(t *testing.T) {
+	t.Run("Should use the registered settlement revision after recovery", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			store, waker := newMemoryStore(), &recordingWaker{}
+			targets := newFakeTargets(map[string]string{"a": TargetStateIdle})
+			targets.revisions = map[string]int64{"a": 5}
+			first := newTargetService(t, targets, waker, store)
+			spec := sessionSpec("owner", "a")
+			spec.States = []string{TargetStateNextIdle}
+			spec.TargetScopes = []TargetScope{{SessionID: "a", WorkspaceID: spec.WorkspaceID, SettledRevision: 5}}
+			created, err := first.Create(t.Context(), spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wokenTargets(t, waker, 0)
+			first.SuspendSession("owner")
+			if err := first.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			targets.revisions["a"]++
+			second := newTargetService(t, targets, waker, store)
+			if err := second.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := wokenTargets(t, waker, 1); got[0].Monitor.ID != created.ID {
+				t.Fatalf("recovered monitor = %+v", got)
+			}
+		})
+	})
 	t.Run("Should evaluate targets that changed while the daemon was down", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			store, waker := newMemoryStore(), &recordingWaker{}

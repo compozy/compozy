@@ -1,3 +1,19 @@
+## Session messaging and Swarm wakes — 2026-12-17
+
+- `compozy__session_prompt` preserves agent fallback inputs and groups replies by sender and consuming turn.
+  `compozy__session_inputs_list` shows the queued fallback. Replacement, cancellation and dispatch failure have distinct reply text.
+  Pending inputs and successful Swarm completion reports suppress false early-stop warnings.
+- `compozy__monitor_create` accepts `next-idle`. The native tool catalog includes the selector.
+  The private target scope stores each baseline in the existing JSON field. Current `idle` behavior remains available.
+- Extension prompt delivery survives the caller's admission timeout. Swarm reconciles retries against the original key.
+  `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
+  `ext__swarm__list` and panel history rank open swarms first. List cursors retain state, workspace and filter identity.
+- Existing workspace and profile authorization, hook events, configuration, grants, HTTP and UDS shapes remain unchanged.
+  The change uses existing queue, watch and notice rows. It requires no schema change.
+- Web renders the existing panel and reply payloads. Session tree folding remains unchanged.
+  See the site guides for orchestration, monitors and Swarm, and the official native tool and Swarm references.
+  QA covers session message origin, replies, monitor wakes, spawn wakes and Swarm.
+
 ## Session labels — 2026-12-15
 
 The session-labels specification's impact table owns the design. Delivery adds the following
