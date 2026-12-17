@@ -455,8 +455,10 @@ describe("ComponentBlock", () => {
       `/api/image-proxy?url=${encodeURIComponent("https://cdn.example/a.png")}`,
     ]);
     for (const image of images) {
-      // The proxy is same-origin, so no CORS mode is needed; credentials are stripped server-side.
-      expect(image).not.toHaveAttribute("crossorigin");
+      // Constant anonymous mode keeps the credentials mode fixed across the proxy→direct
+      // fallback so the mode can never be applied after a retried src; same-origin proxy
+      // requests still send same-origin cookies under the "same-origin" credentials mode.
+      expect(image).toHaveAttribute("crossorigin", "anonymous");
       expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
     }
   });

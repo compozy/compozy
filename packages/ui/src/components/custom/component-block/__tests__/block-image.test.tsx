@@ -11,6 +11,8 @@ describe("BlockImage", () => {
     expect(img?.getAttribute("src")).toBe(
       `/api/image-proxy?url=${encodeURIComponent("https://cdn.example/chart.png")}`
     );
+    // Credentials mode is fixed from the first render so the fallback never changes it mid-update.
+    expect(img?.getAttribute("crossorigin")).toBe("anonymous");
   });
 
   it("falls back to the direct URL once when the proxy fails", () => {
