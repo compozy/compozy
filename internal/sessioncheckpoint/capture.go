@@ -110,6 +110,7 @@ type checkout struct {
 	source                 gitRepo
 	shadow                 gitRepo
 	top, scope, head, tree string
+	excludesConfigured     bool
 }
 
 func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) (result CaptureResult, err error) {
@@ -127,7 +128,7 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 		return result, err
 	}
 	result.HeadSHA = c.head
-	c.source.excludes, err = c.source.effectiveExcludes(ctx)
+	c.source.excludes, c.excludesConfigured, err = c.source.effectiveExcludes(ctx)
 	if err != nil {
 		return result, err
 	}

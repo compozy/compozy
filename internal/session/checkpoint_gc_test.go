@@ -213,6 +213,36 @@ func checkpointJournalFixture(t *testing.T, h *harness, s *Session, key string) 
 
 func TestCheckpointCaptureBoundaries(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep conversation rewind when capture cannot preserve global excludes", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		dir := t.TempDir()
+		link := filepath.Join(t.TempDir(), "linked")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		checkpointWrite(t, dir, "exclude", "*.private\n")
+		checkpointGit(t, root, "config", "core.excludesFile", filepath.Join(link, "exclude"))
+		checkpointWrite(t, root, "notes.private", "existing")
+		checkpointPrompts(t, h, s.ID, "unsafe global excludes")
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		checkpointWrite(t, dir, "exclude", "")
+		preview := checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID)
+		if cp.FileState != "failed" || cp.UnavailableReason != "capture_failed" || preview.FileRestoreEligible ||
+			preview.RestorePlanDigest != "" {
+			t.Fatalf("unsafe snapshot = %+v, %+v", cp, preview)
+		}
+		if _, err := h.manager.RewindConversation(
+			t.Context(),
+			s.ID,
+			checkpointRequest(preview, "conversation-only"),
+		); err != nil {
+			t.Fatal(err)
+		}
+		requireCheckpointFile(t, root, "notes.private", "existing")
+	})
+
 	t.Run("Should dispatch after a lock timeout and persist the degraded state", func(t *testing.T) {
 		t.Parallel()
 		h, s, root := newCheckpointHarness(t)

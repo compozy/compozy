@@ -61,37 +61,37 @@ func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]stri
 		if err != nil {
 			return nil, err
 		}
-		if err := appendRule(&rules, name, filepath.Join(c.top, local)); err != nil {
+		if err := appendRule(&rules, name, filepath.Join(c.top, local), false); err != nil {
 			return nil, err
 		}
 	}
 	return rules, nil
 }
 
-func (g gitRepo) effectiveExcludes(ctx context.Context) (string, error) {
+func (g gitRepo) effectiveExcludes(ctx context.Context) (string, bool, error) {
 	file, err := g.value(ctx, "config", "--path", "--get", "core.excludesFile")
 	if err != nil && !exited(err, 1) {
-		return "", err
+		return "", false, err
 	}
 	if file == "" {
 		config := os.Getenv("XDG_CONFIG_HOME")
 		if config == "" {
 			home, err := os.UserHomeDir()
 			if err != nil {
-				return "", err
+				return "", false, err
 			}
 			config = filepath.Join(home, ".config")
 		}
-		return filepath.Join(config, "git", "ignore"), nil
+		return filepath.Join(config, "git", "ignore"), false, nil
 	}
 	if filepath.IsAbs(file) {
-		return file, nil
+		return file, true, nil
 	}
 	top, err := g.value(ctx, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return filepath.Join(top, file), nil
+	return filepath.Join(top, file), true, nil
 }
 
 func (c checkout) excludes(ctx context.Context, rules *[]string) error {
@@ -99,20 +99,18 @@ func (c checkout) excludes(ctx context.Context, rules *[]string) error {
 	if err != nil {
 		return err
 	}
-	for _, file := range []string{c.source.excludes, exclude} {
-		if file == os.DevNull {
-			continue
-		}
-		if err := appendRule(rules, "", file); err != nil {
+	if c.source.excludes != os.DevNull {
+		if err := appendRule(rules, "", c.source.excludes, c.excludesConfigured); err != nil {
 			return err
 		}
 	}
-	return nil
+	return appendRule(rules, "", exclude, false)
 }
 
-func appendRule(rules *[]string, name, file string) error {
+func appendRule(rules *[]string, name, file string, required bool) error {
 	data, _, err := fileutil.ReadRegularFile(file)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, fileutil.ErrSymlink) {
+	// Git skips symlinked .gitignore files but follows an external excludes file.
+	if (!required && errors.Is(err, os.ErrNotExist)) || (name != "" && errors.Is(err, fileutil.ErrSymlink)) {
 		return nil
 	}
 	if err != nil {
@@ -128,7 +126,7 @@ func (g gitRepo) ignored(ctx context.Context, names []string) (map[string]bool, 
 		return found, nil
 	}
 	if g.excludes == "" {
-		file, err := g.effectiveExcludes(ctx)
+		file, _, err := g.effectiveExcludes(ctx)
 		if err != nil {
 			return nil, err
 		}
