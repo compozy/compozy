@@ -65,7 +65,11 @@ export function useSessionRewindPreview(
 /**
  * Acknowledges an interrupted checkout recovery block so file restores can resume.
  */
-export function useRecoverCheckoutRewind(workspaceId: string, sessionId: string) {
+export function useRecoverCheckoutRewind(
+  workspaceId: string,
+  sessionId: string,
+  profile?: string
+) {
   const computerId = useCurrentComputerId();
   const keys = sessionKeys.forComputer(computerId);
   const queryClient = useQueryClient();
@@ -78,12 +82,15 @@ export function useRecoverCheckoutRewind(workspaceId: string, sessionId: string)
             workspaceId,
             { checkout_root: checkoutRoot, acknowledge: true },
             controller.signal,
-            computerId
+            computerId,
+            profile
           )
         : recoverCheckoutRewind(
             workspaceId,
             { checkout_root: checkoutRoot, acknowledge: true },
-            controller.signal
+            controller.signal,
+            undefined,
+            profile
           );
     },
     onSuccess: async () => {
