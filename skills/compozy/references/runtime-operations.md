@@ -1617,6 +1617,8 @@ login; `missing_cli` means install Antigravity CLI and confirm `agy acp --help` 
 `agy_acp_server` archive is neither required nor used, and never collect a secret. For headless/SSH
 setup Google's `agy acp --login` performs terminal sign-in; it is never a background probe. A
 successful daemon probe clears a cached startup failure; failed or canceled probes change nothing.
+If login names `agy_acp_server.par` or `agy_acp_server.exe`, check the local command override.
+Identify the obsolete setting before you recommend its removal. Keep intentional overrides and their account selection.
 Agy models come only from live `provider_live:agy` discovery: select an exact currently advertised
 logical ID, use `view=all` before concluding a new model is absent, and treat a missing-login
 diagnostic as a prompt to run the explicit operator sign-in, not a secret-binding or shell

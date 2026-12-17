@@ -14,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	authproviders "github.com/compozy/compozy/internal/providers"
 )
 
@@ -303,6 +304,46 @@ func TestProviderAGYAuthOperations(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), fmt.Sprintf("native CLI %q was not found on PATH", agyTestExecutable)) {
 			t.Fatalf("error = %v, want missing CLI guidance", err)
+		}
+	})
+
+	t.Run("Should identify a missing standalone override and recover through the built-in CLI", func(t *testing.T) {
+		t.Parallel()
+		deps := newTestDeps(t, nil)
+		cfg := compozyconfig.DefaultWithHome(mustTestHomePaths(t))
+		deps.loadConfig = func() (compozyconfig.Config, error) { return cfg, nil }
+		var loginCalls int
+		deps.resolveProviderAuthCommand = func(_ context.Context, name string, _ []string, _ string) (string, error) {
+			if name == agyTestExecutable {
+				return "/test/bin/agy", nil
+			}
+			return "", exec.ErrNotFound
+		}
+		deps.runACPLogin = func(_ context.Context, req acp.AuthenticationRequest) error {
+			loginCalls++
+			if req.Command != agyTestCommand || req.MethodID != "oauth-personal" {
+				t.Fatalf("unexpected login target %q %q", req.Command, req.MethodID)
+			}
+			return nil
+		}
+		deps.runACPProbe = func(context.Context, acp.SessionInspectionRequest) error { return nil }
+		for _, old := range []string{"agy_acp_server.par", "agy_acp_server.par --uid=", "agy_acp_server.exe"} {
+			cfg.Providers["agy"] = compozyconfig.ProviderConfig{Command: old}
+			_, _, err := executeRootCommand(t, deps, "provider", "auth", "login", "agy")
+			if err == nil || !strings.Contains(err.Error(), "providers.agy.command") ||
+				!strings.Contains(
+					err.Error(),
+					"agy acp",
+				) || strings.Contains(err.Error(), "install it") || loginCalls != 0 {
+				t.Fatalf("missing standalone command: %v, calls %d", err, loginCalls)
+			}
+		}
+		delete(cfg.Providers, "agy")
+		out, _, err := executeRootCommand(t, deps, "provider", "auth", "login", "agy", "-o", "json")
+		var record providerAuthStatusRecord
+		if err != nil || json.Unmarshal([]byte(out), &record) != nil || record.Login.Executable != agyTestExecutable ||
+			record.State != "authenticated" || loginCalls != 1 {
+			t.Fatalf("login after removal: %+v, calls %d, %v", record, loginCalls, err)
 		}
 	})
 

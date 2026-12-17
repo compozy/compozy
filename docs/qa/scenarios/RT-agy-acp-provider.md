@@ -474,3 +474,8 @@ Automated coverage (2026-12-07): `internal/acp/handlers_test.go` (`TestAdvertise
 `internal/runtimemcp/read_test.go`, and
 `internal/providerusage/collector_agy_test.go`.
 
+## Missing standalone override
+
+1. In an isolated home, set `providers.agy.command` to `agy_acp_server.par`. Keep only `agy` available.
+2. Run `compozy provider auth login agy`. Confirm that the message identifies the obsolete setting and preserves account selection.
+3. Remove the override. Confirm that inspect, readiness, and login all resolve `agy acp` with `oauth-personal`.

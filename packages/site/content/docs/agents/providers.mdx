@@ -161,6 +161,11 @@ compozy provider auth login agy --timeout 5m -o json
 compozy provider list -o json
 ```
 
+If login names `agy_acp_server.par` or `agy_acp_server.exe`, check `providers.agy.command` and
+`providers.agy.auth_login_command` in the local `config.toml`. Remove the obsolete override to use
+the built-in CLI. Run `compozy provider inspect agy` and confirm that the login executable is `agy`.
+Explicit commands keep their own sign-in and account.
+
 Login runs the exact advertised `oauth-personal` agent method and verifies readiness with a
 promptless session. The running local daemon then performs its own promptless check for Settings and
 the model picker. The remote status command never sends `authenticate` or launches a browser.
