@@ -138,14 +138,17 @@ WHERE id = sqlc.arg(id);
 SELECT input_generation FROM sessions WHERE id = sqlc.arg(id);
 
 -- name: ListSessionInputQueueSummary :many
-SELECT mode, status, COUNT(*) AS count
-FROM session_input_queue
-WHERE session_id = sqlc.arg(session_id)
-  AND (owner_kind IS NULL OR owner_kind != 'goal')
-  AND session_generation = sqlc.arg(session_generation)
-  AND (status IN (sqlc.arg(queued_status), sqlc.arg(dispatching_status))
-    OR (status = 'sent' AND steer_delivery = 'pending_injection' AND origin_class <> 'human'))
-GROUP BY mode, status;
+SELECT s.input_generation, CAST(COALESCE(q.mode, '') AS TEXT) AS mode,
+       CAST(CASE WHEN q.status = 'dispatching' THEN q.id ELSE '' END AS TEXT) AS lease_id,
+       COUNT(q.id) AS count
+FROM sessions AS s
+LEFT JOIN session_input_queue AS q
+  ON q.session_id = s.id AND q.session_generation = s.input_generation
+  AND (q.owner_kind IS NULL OR q.owner_kind != 'goal')
+  AND (q.status IN ('queued', 'dispatching')
+    OR (q.status = 'sent' AND q.steer_delivery = 'pending_injection' AND q.origin_class <> 'human'))
+WHERE s.id = sqlc.arg(session_id)
+GROUP BY s.input_generation, q.mode, lease_id;
 
 -- name: InsertSessionInputQueueEntry :exec
 INSERT INTO session_input_queue (

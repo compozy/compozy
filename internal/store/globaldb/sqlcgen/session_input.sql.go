@@ -974,36 +974,28 @@ func (q *Queries) ListPendingSessionInputs(ctx context.Context, arg ListPendingS
 }
 
 const listSessionInputQueueSummary = `-- name: ListSessionInputQueueSummary :many
-SELECT mode, status, COUNT(*) AS count
-FROM session_input_queue
-WHERE session_id = ?1
-  AND (owner_kind IS NULL OR owner_kind != 'goal')
-  AND session_generation = ?2
-  AND (status IN (?3, ?4)
-    OR (status = 'sent' AND steer_delivery = 'pending_injection' AND origin_class <> 'human'))
-GROUP BY mode, status
+SELECT s.input_generation, CAST(COALESCE(q.mode, '') AS TEXT) AS mode,
+       CAST(CASE WHEN q.status = 'dispatching' THEN q.id ELSE '' END AS TEXT) AS lease_id,
+       COUNT(q.id) AS count
+FROM sessions AS s
+LEFT JOIN session_input_queue AS q
+  ON q.session_id = s.id AND q.session_generation = s.input_generation
+  AND (q.owner_kind IS NULL OR q.owner_kind != 'goal')
+  AND (q.status IN ('queued', 'dispatching')
+    OR (q.status = 'sent' AND q.steer_delivery = 'pending_injection' AND q.origin_class <> 'human'))
+WHERE s.id = ?1
+GROUP BY s.input_generation, q.mode, lease_id
 `
 
-type ListSessionInputQueueSummaryParams struct {
-	SessionID         string `json:"session_id"`
-	SessionGeneration int64  `json:"session_generation"`
-	QueuedStatus      string `json:"queued_status"`
-	DispatchingStatus string `json:"dispatching_status"`
-}
-
 type ListSessionInputQueueSummaryRow struct {
-	Mode   string `json:"mode"`
-	Status string `json:"status"`
-	Count  int64  `json:"count"`
+	InputGeneration int64  `json:"input_generation"`
+	Mode            string `json:"mode"`
+	LeaseID         string `json:"lease_id"`
+	Count           int64  `json:"count"`
 }
 
-func (q *Queries) ListSessionInputQueueSummary(ctx context.Context, arg ListSessionInputQueueSummaryParams) ([]ListSessionInputQueueSummaryRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionInputQueueSummary,
-		arg.SessionID,
-		arg.SessionGeneration,
-		arg.QueuedStatus,
-		arg.DispatchingStatus,
-	)
+func (q *Queries) ListSessionInputQueueSummary(ctx context.Context, sessionID string) ([]ListSessionInputQueueSummaryRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionInputQueueSummary, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -1011,7 +1003,12 @@ func (q *Queries) ListSessionInputQueueSummary(ctx context.Context, arg ListSess
 	items := []ListSessionInputQueueSummaryRow{}
 	for rows.Next() {
 		var i ListSessionInputQueueSummaryRow
-		if err := rows.Scan(&i.Mode, &i.Status, &i.Count); err != nil {
+		if err := rows.Scan(
+			&i.InputGeneration,
+			&i.Mode,
+			&i.LeaseID,
+			&i.Count,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

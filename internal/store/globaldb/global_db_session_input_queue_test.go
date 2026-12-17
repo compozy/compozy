@@ -1048,6 +1048,9 @@ func TestGlobalDBSessionInputQueueGeneration(t *testing.T) {
 		if summary.Generation != generation {
 			t.Fatalf("summary.Generation = %d, want %d", summary.Generation, generation)
 		}
+		if !slices.Equal(summary.PendingLeaseIDs, []string{claimed.ID}) {
+			t.Fatalf("leased inputs = %v, want [%s]", summary.PendingLeaseIDs, claimed.ID)
+		}
 		if summary.PendingActive != 2 || summary.PendingQueued != 1 ||
 			summary.PendingSteer != 1 || summary.PendingLeased != 1 {
 			t.Fatalf("SessionInputQueueSummary() = %#v, want active=2 queued=1 steer=1 leased=1", summary)
@@ -1535,7 +1538,8 @@ func TestGlobalDBSessionInputQueueOriginPolicy(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		if summary, err := db.SessionInputQueueSummary(ctx, sessionID); err != nil || summary.PendingActive != 1 {
+		summary, err := db.SessionInputQueueSummary(ctx, sessionID)
+		if err != nil || summary.PendingActive != 1 || summary.PendingLeased != 0 || len(summary.PendingLeaseIDs) != 0 {
 			t.Fatalf("pending injection = %+v, %v", summary, err)
 		}
 		if _, err := db.FailStaleDispatchingSessionInputs(ctx, now); err != nil {

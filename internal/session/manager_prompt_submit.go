@@ -300,8 +300,10 @@ func (m *Manager) startPromptActivity(
 	turnState *promptTurnDispatchState,
 ) (*promptActivitySupervisor, *Info) {
 	activity := newPromptActivitySupervisor(ctx, m, session, turnState, m.supervision)
+	session.supervisionInspectMu.Lock()
 	before := session.Info()
 	m.clearEndedEarly(ctx, session)
+	session.supervisionInspectMu.Unlock()
 	activity.start()
 	running := session.Info()
 	m.publishLifecycleAttentionTransition(ctx, before, running)

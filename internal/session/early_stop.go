@@ -98,11 +98,11 @@ func (m *Manager) recordTurnEndedEarly(ctx context.Context, target *Session, tur
 		return
 	}
 	turnID := strings.TrimSpace(turnState.turnID)
-	if turnID != "" && m.turnEndedEarly(ctx, target, turnState) {
-		m.setEndedEarly(ctx, target, turnID)
-		return
-	}
 	m.clearEndedEarly(ctx, target)
+	if turnID != "" && m.turnEndedEarly(ctx, target, turnState) {
+		target.pendingEarlyStopTurnID = turnID
+		m.classifyEarlyStopQueue(ctx, target)
+	}
 }
 
 // clearEndedEarly drops the early-stop mark when the session receives its next prompt.
@@ -110,6 +110,7 @@ func (m *Manager) clearEndedEarly(ctx context.Context, target *Session) {
 	if m == nil || m.attentionStore == nil || target == nil {
 		return
 	}
+	target.pendingEarlyStopTurnID = ""
 	target.mu.RLock()
 	marked := target.EndedEarlyTurnID != ""
 	target.mu.RUnlock()
@@ -147,17 +148,36 @@ func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID str
 	}
 }
 
-// Retry transient reads before the durable mark exists. Confirmed pending
-// input suppresses the mark immediately.
-func (m *Manager) earlyStopQueueClear(ctx context.Context, id string) bool {
-	for range endedEarlyRetryAttempts {
-		err := m.checkEarlyStopQueue(ctx, id)
-		if !errors.Is(err, errSpawnWakeLookup) || ctx.Err() != nil {
-			return err == nil
-		}
+// The settlement and supervision paths hold supervisionInspectMu. Keep an unanswered
+// turn eligible until a queue snapshot confirms pending input or permits the mark.
+func (m *Manager) classifyEarlyStopQueue(ctx context.Context, target *Session) bool {
+	err := m.checkEarlyStopQueue(ctx, target.ID)
+	if errors.Is(err, errSpawnWakeLookup) {
+		return false
 	}
-	m.logger.WarnContext(ctx, "session: could not check pending inputs before settlement", "session_id", id)
-	return false
+	turnID := target.pendingEarlyStopTurnID
+	target.pendingEarlyStopTurnID = ""
+	if err != nil {
+		return false
+	}
+	m.setEndedEarly(ctx, target, turnID)
+	return true
+}
+
+func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Session) bool {
+	turnID := target.pendingEarlyStopTurnID
+	if turnID == "" || target.CurrentTurnID() != "" {
+		return false
+	}
+	info := target.Info()
+	if info.Supervision == nil || supervisionSourceUnknown(info.Supervision) {
+		return false
+	}
+	if !m.earlyStopEligible(ctx, info, turnID) {
+		target.pendingEarlyStopTurnID = ""
+		return false
+	}
+	return m.classifyEarlyStopQueue(ctx, target)
 }
 
 // turnEndedEarly applies the early-stop trigger: a child or orchestrated session ended
@@ -168,24 +188,10 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 		return false
 	}
 	info := target.Info()
-	if !endedEarlyCandidate(info) || !m.workSignals.hasExternalSources() {
-		return false
-	}
-	if !supervisionProvesNoOpenWork(info.Supervision) || HasBlockingInteraction(info.PendingInteractions) ||
-		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
-		return false
-	}
-	if !m.earlyStopQueueClear(ctx, info.ID) {
+	if !m.earlyStopEligible(ctx, info, turnState.turnID) {
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
-	// Before settlement only an active monitor can cover the upcoming completion.
-	if m.spawnWakeCovered(parentID, &Info{ID: info.ID}, BadgeDone) {
-		return false
-	}
-	if m.creatorReplyCoversTurn(ctx, parentID, info.ID, turnState.turnID) {
-		return false
-	}
 	answered, err := m.turnAnsweredCreator(ctx, target, parentID, turnState.turnID)
 	if err != nil {
 		m.sessionLogger(target).WarnContext(ctx, "session: creator answer lookup failed",
@@ -197,6 +203,22 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 	}
 	delivered, known := m.sessionHasPullRequest(ctx, info)
 	return known && !delivered
+}
+
+func (m *Manager) earlyStopEligible(ctx context.Context, info *Info, turnID string) bool {
+	if !endedEarlyCandidate(info) || !m.workSignals.hasExternalSources() {
+		return false
+	}
+	if !supervisionProvesNoOpenWork(info.Supervision) || HasBlockingInteraction(info.PendingInteractions) ||
+		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+		return false
+	}
+	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
+	// Before settlement only an active monitor can cover the upcoming completion.
+	if m.spawnWakeCovered(parentID, &Info{ID: info.ID}, BadgeDone) {
+		return false
+	}
+	return !m.creatorReplyCoversTurn(ctx, parentID, info.ID, turnID)
 }
 
 // turnAnsweredCreator requires output after the latest creator input consumed by this turn.

@@ -170,6 +170,7 @@ type Session struct {
 	InitiatorKind                string
 	InitiatorID                  string
 	supervisionInspectMu         sync.Mutex
+	pendingEarlyStopTurnID       string // Protected by supervisionInspectMu.
 	supervisionState             *SupervisionState
 	supervisionWarningEvent      *acp.AgentEvent
 	supervisionStoppedEvent      *acp.AgentEvent

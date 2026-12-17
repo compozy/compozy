@@ -90,7 +90,7 @@ func (m *Manager) superviseSession(ctx context.Context, target *Session, now tim
 	warning := state.QuietWarning != nil && !target.supervisionWarningRecordedAt.Equal(state.QuietWarning.WarnedAt)
 	stop := !target.supervisionStopAt.IsZero() && !now.Before(target.supervisionStopAt)
 	target.mu.Unlock()
-	if changed {
+	if m.retryEarlyStopClassification(ctx, target) || changed {
 		m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(), true, "")
 	}
 	target.supervisionInspectMu.Unlock()

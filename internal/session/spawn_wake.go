@@ -328,21 +328,15 @@ func (m *Manager) checkEarlyStopQueue(ctx context.Context, id string) error {
 	}
 	pending := fmt.Errorf("%w: child has pending input", errSpawnWakeStale)
 	child, live := m.Get(id)
-	if !live || queue.PendingActive != queue.PendingLeased {
+	if !live || queue.PendingActive != len(queue.PendingLeaseIDs) {
 		return pending
 	}
 	child.mu.RLock()
 	consumed := child.consumedQueueIDs
 	child.mu.RUnlock()
-	if len(consumed) == 0 {
-		return pending
-	}
-	entries, err := m.inputQueueStore.ListPendingSessionInputs(ctx, id)
-	if err != nil {
-		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
-	}
-	for i := range entries {
-		if entries[i].Status != store.SessionInputQueueStatusDispatching || !slices.Contains(consumed, entries[i].ID) {
+	// Only exclude leases that this turn consumed in the same queue snapshot.
+	for _, entryID := range queue.PendingLeaseIDs {
+		if !slices.Contains(consumed, entryID) {
 			return pending
 		}
 	}
