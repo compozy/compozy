@@ -7,6 +7,26 @@ import (
 	"time"
 )
 
+// ManagedExtensionUpdatePayload is a daemon API value.
+type ManagedExtensionUpdatePayload struct {
+	Name           string           `json:"name"`
+	Slug           string           `json:"slug"`
+	Registry       string           `json:"registry"`
+	CurrentVersion string           `json:"current_version,omitempty"`
+	LatestVersion  string           `json:"latest_version,omitempty"`
+	Path           string           `json:"path"`
+	Status         string           `json:"status"`
+	Warnings       []DiagnosticItem `json:"warnings,omitempty"`
+	Error          *DiagnosticItem  `json:"error,omitzero"`
+}
+
+// MarketplaceCategoryCount is a daemon API value.
+type MarketplaceCategoryCount struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
 // MarketplaceEntryResponse is a daemon API value.
 type MarketplaceEntryResponse struct {
 	Entry     MarketplaceListingPayload          `json:"entry"`
@@ -416,29 +436,4 @@ type MovePart struct {
 type MovePermissionWarning struct {
 	Code string `json:"code"`
 	Path string `json:"path"`
-}
-
-// MovePreparedReceipt is a daemon API value.
-type MovePreparedReceipt struct {
-	MoveID           string `json:"move_id"`
-	ComputerID       string `json:"computer_id"`
-	SessionID        string `json:"session_id"`
-	Attempt          int64  `json:"attempt"`
-	ManifestDigest   string `json:"manifest_digest"`
-	SourceSigningKID string `json:"source_signing_kid"`
-	ProfileID        string `json:"profile_id"`
-	PolicyDigest     string `json:"policy_digest"`
-}
-
-// MovePrerequisites is a daemon API value.
-type MovePrerequisites struct {
-	KnownCommits []string
-	Fetch        string
-	FetchError   string
-}
-
-// MoveReleaseRetained is a daemon API value.
-type MoveReleaseRetained struct {
-	WorktreeID    string `json:"worktree_id"`
-	PreviewDigest string `json:"preview_digest"`
 }

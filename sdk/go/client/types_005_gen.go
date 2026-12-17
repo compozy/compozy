@@ -139,6 +139,19 @@ type CheckTargetRequest struct {
 	Session          MoveSessionSummary `json:"session"`
 }
 
+// CheckoutRewindRecoverRequest is a daemon API value.
+type CheckoutRewindRecoverRequest struct {
+	CheckoutRoot string `json:"checkout_root"`
+	Acknowledge  bool   `json:"acknowledge"`
+}
+
+// CheckoutRewindRecoverResponse is a daemon API value.
+type CheckoutRewindRecoverResponse struct {
+	Recovered    bool   `json:"recovered"`
+	CheckoutRoot string `json:"checkout_root"`
+	UnpinnedRefs int    `json:"unpinned_refs"`
+}
+
 // ChecksState is a daemon API value.
 type ChecksState string
 
@@ -421,24 +434,4 @@ type CompleteRequest struct {
 	SessionID             string `json:"session_id"`
 	Attempt               int64  `json:"attempt"`
 	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
-}
-
-// Computer is a daemon API value.
-type Computer struct {
-	ID                  ComputerID          `json:"id"`
-	AccountID           string              `json:"account_id"`
-	Name                string              `json:"name"`
-	Enabled             bool                `json:"enabled"`
-	Status              string              `json:"status"`
-	PlanState           string              `json:"plan_state"`
-	Version             string              `json:"version"`
-	Platform            string              `json:"platform"`
-	RouteInUse          *ComputerRouteInUse `json:"route_in_use"`
-	Routes              []ComputerRoute     `json:"routes"`
-	Scopes              []Scope             `json:"scopes"`
-	Diagnosis           *ComputerDiagnosis  `json:"diagnosis"`
-	Protocol            *ProtocolRange      `json:"protocol"`
-	LoadBalancingWeight int                 `json:"load_balancing_weight"`
-	AddedAt             time.Time           `json:"added_at"`
-	LastConnectedAt     *time.Time          `json:"last_connected_at"`
 }

@@ -4,6 +4,122 @@ package client
 
 import "time"
 
+// WorkspaceSkillPayload is a daemon API value.
+type WorkspaceSkillPayload struct {
+	Name   string `json:"name"`
+	Dir    string `json:"dir"`
+	Source string `json:"source"`
+}
+
+// WorkspacesResponse is a daemon API value.
+type WorkspacesResponse struct {
+	Workspaces []WorkspacePayload `json:"workspaces"`
+}
+
+// Worktree is a daemon API value.
+type Worktree struct {
+	ID                  string
+	ProfileID           string
+	ProfileName         string
+	ProfileColor        string
+	ProfileIcon         string
+	ProfileEmoji        string
+	ProfileArchived     bool
+	WorkspaceID         string
+	Name                string
+	Branch              string
+	Path                string
+	GitDir              string
+	State               WorktreeState
+	PendingPhase        PendingPhase
+	Origin              WorktreeOrigin
+	SetupState          SetupState
+	SetupError          string
+	CreateError         string
+	CreateRollbackError string
+	BaseRef             string
+	CreatedBranch       bool
+	RunNamespace        string
+	CreatedHead         string
+	RunID               string
+	ExtensionOwner      string
+	RemovalKeepsBranch  bool
+	RemovalGuarded      bool
+	RemovalLandedIn     string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+// WorktreeBindingAvailability is a daemon API value.
+type WorktreeBindingAvailability struct {
+	Available         bool   `json:"available"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+}
+
+// WorktreeBindingsPayload is a daemon API value.
+type WorktreeBindingsPayload struct {
+	AgentActivity string `json:"agent_activity"`
+}
+
+// WorktreeBranchOutcomePayload is a daemon API value.
+type WorktreeBranchOutcomePayload struct {
+	Name    string `json:"name"`
+	Deleted bool   `json:"deleted"`
+	Reason  string `json:"reason,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+// WorktreeCatalogEventPayload is a daemon API value.
+type WorktreeCatalogEventPayload struct {
+	Kind        string `json:"kind"`
+	WorkspaceID string `json:"workspace_id"`
+	WorktreeID  string `json:"worktree_id"`
+	Error       string `json:"error,omitempty"`
+}
+
+// WorktreeCleanupResponse is a daemon API value.
+type WorktreeCleanupResponse struct {
+	Branch *WorktreeBranchOutcomePayload `json:"branch,omitempty"`
+}
+
+// WorktreeExitAction is a daemon API value.
+type WorktreeExitAction string
+
+// WorktreeExitActionPlan is a daemon API value.
+type WorktreeExitActionPlan struct {
+	Action        WorktreeExitAction `json:"action"`
+	Label         string             `json:"label"`
+	Enabled       bool               `json:"enabled"`
+	BlockedReason string             `json:"blocked_reason,omitempty"`
+	Publish       bool               `json:"publish,omitzero"`
+	URL           string             `json:"url,omitempty"`
+	PRNumber      int                `json:"pr_number,omitzero"`
+}
+
+// WorktreeExitCleanupEvidence is a daemon API value.
+type WorktreeExitCleanupEvidence struct {
+	ForgeState string `json:"forge_state,omitempty"`
+	Stale      bool   `json:"stale,omitzero"`
+	Safe       bool   `json:"safe"`
+	Source     string `json:"source,omitempty"`
+	Summary    string `json:"summary,omitempty"`
+	Blocker    string `json:"blocker,omitempty"`
+	Downgraded bool   `json:"downgraded,omitzero"`
+}
+
+// WorktreeExitCommitScope is a daemon API value.
+type WorktreeExitCommitScope struct {
+	IncludePaths       []string `json:"include_paths,omitempty"`
+	Fingerprint        string   `json:"fingerprint,omitempty"`
+	Complete           bool     `json:"complete,omitzero"`
+	ChangedFiles       int      `json:"changed_files"`
+	Insertions         int      `json:"insertions"`
+	Deletions          int      `json:"deletions"`
+	UntrackedFiles     []string `json:"untracked_files"`
+	UntrackedTotal     int      `json:"untracked_total"`
+	UntrackedTruncated bool     `json:"untracked_truncated,omitzero"`
+}
+
 // WorktreeExitForgeCapabilities is a daemon API value.
 type WorktreeExitForgeCapabilities struct {
 	Provider           string   `json:"provider"`

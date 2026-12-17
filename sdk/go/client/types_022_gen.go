@@ -4,6 +4,33 @@ package client
 
 import "time"
 
+// RuntimeMCPRow is a daemon API value.
+type RuntimeMCPRow struct {
+	Name      string `json:"name"`
+	Scope     string `json:"scope"`
+	Transport string `json:"transport"`
+	State     string `json:"state"`
+}
+
+// RuntimeMatch is a daemon API value.
+type RuntimeMatch struct {
+	ID         string `json:"id,omitempty"`
+	Type       string `json:"type,omitempty"`
+	Complexity string `json:"complexity,omitempty"`
+}
+
+// RuntimeMode is a daemon API value.
+type RuntimeMode struct {
+	Mode       string `json:"mode"`
+	CanDisable bool   `json:"can_disable"`
+}
+
+// RuntimeRestartPayload is a daemon API value.
+type RuntimeRestartPayload struct {
+	InstalledVersion     string `json:"installed_version,omitempty"`
+	ReplacementAvailable bool   `json:"replacement_available"`
+}
+
 // RuntimeRule is a daemon API value.
 type RuntimeRule struct {
 	Match   RuntimeMatch `json:"match"`
@@ -417,31 +444,4 @@ type SessionCatalogPagePayload struct {
 	Working    *int   `json:"working,omitzero"`
 	NeedsYou   *int   `json:"needs_you,omitzero"`
 	Limit      int    `json:"limit"`
-}
-
-// SessionCatalogResponse is a daemon API value.
-type SessionCatalogResponse struct {
-	LabelBuckets         []SessionLabelBucket      `json:"label_buckets,omitempty"`
-	LabelCatalogRevision string                    `json:"label_catalog_revision,omitempty"`
-	Sessions             []SessionPayload          `json:"sessions"`
-	Page                 SessionCatalogPagePayload `json:"page"`
-	Ancestors            []SessionPayload          `json:"ancestors,omitempty"`
-}
-
-// SessionChangeBasesResponse is a daemon API value.
-type SessionChangeBasesResponse struct {
-	Default    *ChangeBaseRefPayload  `json:"default"`
-	Resolvable bool                   `json:"resolvable"`
-	Refs       []ChangeBaseRefPayload `json:"refs"`
-	Truncated  bool                   `json:"truncated"`
-}
-
-// SessionChangeContentsResponse is a daemon API value.
-type SessionChangeContentsResponse struct {
-	Revision    string             `json:"revision"`
-	Path        string             `json:"path"`
-	OldPath     string             `json:"old_path,omitempty"`
-	Fingerprint string             `json:"fingerprint"`
-	Old         *ChangeSidePayload `json:"old,omitempty"`
-	New         *ChangeSidePayload `json:"new,omitempty"`
 }

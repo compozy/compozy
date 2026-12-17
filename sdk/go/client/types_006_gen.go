@@ -4,6 +4,26 @@ package client
 
 import "time"
 
+// Computer is a daemon API value.
+type Computer struct {
+	ID                  ComputerID          `json:"id"`
+	AccountID           string              `json:"account_id"`
+	Name                string              `json:"name"`
+	Enabled             bool                `json:"enabled"`
+	Status              string              `json:"status"`
+	PlanState           string              `json:"plan_state"`
+	Version             string              `json:"version"`
+	Platform            string              `json:"platform"`
+	RouteInUse          *ComputerRouteInUse `json:"route_in_use"`
+	Routes              []ComputerRoute     `json:"routes"`
+	Scopes              []Scope             `json:"scopes"`
+	Diagnosis           *ComputerDiagnosis  `json:"diagnosis"`
+	Protocol            *ProtocolRange      `json:"protocol"`
+	LoadBalancingWeight int                 `json:"load_balancing_weight"`
+	AddedAt             time.Time           `json:"added_at"`
+	LastConnectedAt     *time.Time          `json:"last_connected_at"`
+}
+
 // ComputerChange is a daemon API value.
 type ComputerChange struct {
 	ComputerID ComputerID           `json:"computer_id,omitempty"`
@@ -420,30 +440,3 @@ type ConfigApplyRecordsResponse struct {
 
 // ConfigApplyStatus is a daemon API value.
 type ConfigApplyStatus string
-
-// ConfigLayerDiagnosticPayload is a daemon API value.
-type ConfigLayerDiagnosticPayload struct {
-	Code    string `json:"code"`
-	Layer   string `json:"layer"`
-	Profile string `json:"profile"`
-	Path    string `json:"path"`
-	Message string `json:"message"`
-}
-
-// ConfigRuntimeStatusPayload is a daemon API value.
-type ConfigRuntimeStatusPayload struct {
-	Status          string                         `json:"status"`
-	Validated       bool                           `json:"validated"`
-	ValidationError string                         `json:"validation_error,omitempty"`
-	HomeDir         string                         `json:"home_dir,omitempty"`
-	ConfigFile      string                         `json:"config_file,omitempty"`
-	RestartRequired bool                           `json:"restart_required"`
-	ApplyState      string                         `json:"apply_state"`
-	Diagnostics     []ConfigLayerDiagnosticPayload `json:"diagnostics,omitempty"`
-}
-
-// ConfirmComputerMoveRequest is a daemon API value.
-type ConfirmComputerMoveRequest struct {
-	WritersRevision  int64    `json:"writers_revision"`
-	ConfirmedWriters []string `json:"confirmed_writers"`
-}

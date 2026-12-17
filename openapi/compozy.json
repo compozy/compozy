@@ -5998,6 +5998,40 @@
         ],
         "type": "object"
       },
+      "CheckoutRewindRecoverRequest": {
+        "properties": {
+          "acknowledge": {
+            "type": "boolean"
+          },
+          "checkout_root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "acknowledge",
+          "checkout_root"
+        ],
+        "type": "object"
+      },
+      "CheckoutRewindRecoverResponse": {
+        "properties": {
+          "checkout_root": {
+            "type": "string"
+          },
+          "recovered": {
+            "type": "boolean"
+          },
+          "unpinned_refs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checkout_root",
+          "recovered",
+          "unpinned_refs"
+        ],
+        "type": "object"
+      },
       "Chip": {
         "properties": {
           "count": {
@@ -33767,6 +33801,161 @@
         ],
         "type": "object"
       },
+      "SessionCheckpoint": {
+        "properties": {
+          "attachment_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "checkout_root": {
+            "type": "string"
+          },
+          "checkpoint_index": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletions": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "file_state": {
+            "type": "string"
+          },
+          "files_changed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "insertions": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "prompt_preview": {
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "unavailable_reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "attachment_count",
+          "checkpoint_index",
+          "created_at",
+          "deletions",
+          "file_state",
+          "files_changed",
+          "insertions",
+          "message_id",
+          "prompt_preview",
+          "sequence",
+          "turn_id",
+          "unavailable_reason"
+        ],
+        "type": "object"
+      },
+      "SessionCheckpointConflict": {
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "state",
+          "title"
+        ],
+        "type": "object"
+      },
+      "SessionCheckpointsResponse": {
+        "properties": {
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/SessionCheckpoint"
+            },
+            "type": "array"
+          },
+          "conflicting_sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionCheckpointConflict"
+            },
+            "type": "array"
+          },
+          "file_restore_eligible": {
+            "type": "boolean"
+          },
+          "file_restore_ineligible_reason": {
+            "type": "string"
+          },
+          "file_restore_supported": {
+            "type": "boolean"
+          },
+          "generation": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "has_hidden_conflicts": {
+            "type": "boolean"
+          },
+          "max_sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "rewind_eligible": {
+            "type": "boolean"
+          },
+          "rewind_ineligible_reason": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "transcript_epoch": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checkpoints",
+          "conflicting_sessions",
+          "file_restore_eligible",
+          "file_restore_ineligible_reason",
+          "file_restore_supported",
+          "generation",
+          "has_hidden_conflicts",
+          "max_sequence",
+          "next_cursor",
+          "rewind_eligible",
+          "rewind_ineligible_reason",
+          "session_id",
+          "transcript_epoch"
+        ],
+        "type": "object"
+      },
       "SessionChildrenPayload": {
         "properties": {
           "done": {
@@ -34708,8 +34897,19 @@
             "format": "int64",
             "type": "integer"
           },
+          "discarded_messages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "discarded_turns": {
+            "format": "int64",
+            "type": "integer"
+          },
           "draft_text": {
             "type": "string"
+          },
+          "files_restored": {
+            "type": "boolean"
           },
           "generation": {
             "format": "int64",
@@ -34720,6 +34920,18 @@
             "type": "integer"
           },
           "replayed": {
+            "type": "boolean"
+          },
+          "restore_plan_digest": {
+            "type": "string"
+          },
+          "restored_files": {
+            "items": {
+              "$ref": "#/components/schemas/SessionRewindRestoredFile"
+            },
+            "type": "array"
+          },
+          "stopped_active_turn": {
             "type": "boolean"
           },
           "target_message_id": {
@@ -34734,10 +34946,14 @@
           "archived_event_count",
           "archived_from_sequence",
           "archived_through_sequence",
+          "discarded_messages",
+          "discarded_turns",
           "draft_text",
+          "files_restored",
           "generation",
           "max_sequence",
           "replayed",
+          "stopped_active_turn",
           "target_message_id",
           "transcript_epoch"
         ],
@@ -34760,11 +34976,23 @@
             "nullable": true,
             "type": "integer"
           },
+          "expected_restore_plan_digest": {
+            "type": "string"
+          },
+          "expected_turn_id": {
+            "type": "string"
+          },
           "idempotency_key": {
             "type": "string"
           },
           "message_id": {
             "type": "string"
+          },
+          "restore_files": {
+            "type": "boolean"
+          },
+          "stop_if_running": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -38379,6 +38607,174 @@
         },
         "required": [
           "session"
+        ],
+        "type": "object"
+      },
+      "SessionRewindFileChange": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "deletions": {
+            "type": "integer"
+          },
+          "insertions": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "deletions",
+          "insertions",
+          "path"
+        ],
+        "type": "object"
+      },
+      "SessionRewindPreviewRequest": {
+        "properties": {
+          "files_cursor": {
+            "type": "string"
+          },
+          "files_limit": {
+            "type": "integer"
+          },
+          "message_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "type": "object"
+      },
+      "SessionRewindPreviewResponse": {
+        "properties": {
+          "active_turn_id": {
+            "type": "string"
+          },
+          "active_turn_running": {
+            "type": "boolean"
+          },
+          "checkpoint_head_sha": {
+            "type": "string"
+          },
+          "conflicting_sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionCheckpointConflict"
+            },
+            "type": "array"
+          },
+          "current_head_sha": {
+            "type": "string"
+          },
+          "discarded_messages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "discarded_turns": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "file_restore_eligible": {
+            "type": "boolean"
+          },
+          "file_restore_ineligible_reason": {
+            "type": "string"
+          },
+          "files_next_cursor": {
+            "type": "string"
+          },
+          "files_to_restore": {
+            "items": {
+              "$ref": "#/components/schemas/SessionRewindFileChange"
+            },
+            "type": "array"
+          },
+          "files_truncated": {
+            "type": "boolean"
+          },
+          "generation": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "has_hidden_conflicts": {
+            "type": "boolean"
+          },
+          "has_open_decision": {
+            "type": "boolean"
+          },
+          "head_moved": {
+            "type": "boolean"
+          },
+          "max_sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending_inputs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "restore_plan_digest": {
+            "type": "string"
+          },
+          "target_attachment_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "target_message_id": {
+            "type": "string"
+          },
+          "target_prompt_preview": {
+            "type": "string"
+          },
+          "total_files_to_restore": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "transcript_epoch": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active_turn_id",
+          "active_turn_running",
+          "conflicting_sessions",
+          "discarded_messages",
+          "discarded_turns",
+          "file_restore_eligible",
+          "file_restore_ineligible_reason",
+          "files_next_cursor",
+          "files_truncated",
+          "generation",
+          "has_hidden_conflicts",
+          "has_open_decision",
+          "head_moved",
+          "max_sequence",
+          "pending_inputs",
+          "target_attachment_count",
+          "target_message_id",
+          "target_prompt_preview",
+          "total_files_to_restore",
+          "transcript_epoch"
+        ],
+        "type": "object"
+      },
+      "SessionRewindRestoredFile": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "path"
         ],
         "type": "object"
       },
@@ -101597,6 +101993,112 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/checkpoints/recover": {
+      "post": {
+        "operationId": "recoverCheckoutRewind",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRewindRecoverRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutRewindRecoverResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid checkout or acknowledgment"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Only an operator with files:write can acknowledge recovery"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace or recovery record not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The checkout cannot release its recovery refs"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Acknowledge an incomplete restore after inspection and release its recovery refs",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/extensions/{extension}/assets/{asset}": {
       "get": {
         "operationId": "readExtensionAsset",
@@ -111272,6 +111774,135 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/checkpoints": {
+      "get": {
+        "operationId": "listSessionCheckpoints",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search the full prompt before pagination",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Checkpoints per page (default 50, maximum 200)",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Cursor from the previous page for the same query",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCheckpointsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid checkpoint query"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The device lacks a required scope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The checkpoint cursor expired"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "List active user checkpoints from newest to oldest",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications": {
       "get": {
         "operationId": "listSessionClarifications",
@@ -118299,6 +118930,16 @@
             },
             "description": "Invalid rewind request"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The device lacks a required scope"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -118340,7 +118981,122 @@
             "description": "New-work admission is unavailable while the daemon is draining"
           }
         },
-        "summary": "Rewind a conversation before one durable user message",
+        "summary": "Rewind a conversation and optionally restore files with files:write",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview": {
+      "post": {
+        "operationId": "previewSessionRewind",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionRewindPreviewRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRewindPreviewResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid rewind target or file page"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The device lacks a required scope"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or message not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "The session is ineligible or the plan changed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Preview discarded messages and the file restore plan with files:read",
         "tags": [
           "sessions"
         ],
