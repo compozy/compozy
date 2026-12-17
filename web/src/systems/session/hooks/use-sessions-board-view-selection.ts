@@ -166,12 +166,14 @@ export function useSessionsBoardLabelColumnSelection({
   key,
   rank,
   sessions,
+  collapsed,
   fetching,
   failed,
 }: {
   key: string | null;
   rank: string;
   sessions: readonly SessionPayload[];
+  collapsed: boolean;
   fetching: boolean;
   failed: boolean;
 }) {
@@ -184,7 +186,7 @@ export function useSessionsBoardLabelColumnSelection({
   usePublishSessionListGroupRows(key ? (rows ?? undefined) : undefined, key ?? "", {
     rank,
     sessions: eligible,
-    visibleOrder: eligible.map(session => sessionRowKeyFor(session)),
+    visibleOrder: collapsed ? [] : eligible.map(session => sessionRowKeyFor(session)),
     // Folder moves resolve each selected session's own pair (`useSessionsBoardSelection`).
     pair: null,
     fetching,

@@ -608,9 +608,14 @@ describe("SessionBoardWindow drawer", () => {
     await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
     expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w3"));
 
-    // Closing returns focus to the copy the drawer opened from, not the first one.
+    // A selection gesture on another copy must not replace the drawer's origin.
     await userEvent.click(copies[1]!);
     harness.userRetarget.mockClear();
+    fireEvent.click(copies[0]!, { ctrlKey: true });
+    expect(copies[0]).toHaveAttribute("aria-pressed", "true");
+    expect(harness.userRetarget).not.toHaveBeenCalled();
+    await userEvent.click(copies[0]!);
+    expect(copies[0]).not.toHaveAttribute("aria-pressed");
     within(drawer).getByLabelText("Composer").focus();
     await userEvent.keyboard("{Escape}");
     expect(harness.userRetarget).toHaveBeenCalledExactlyOnceWith(WINDOW_ID, closedRoute("w2"));

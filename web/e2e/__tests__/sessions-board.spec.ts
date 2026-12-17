@@ -1180,7 +1180,13 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await appPage.keyboard.press("ArrowRight");
     await appPage.getByTestId("sessions-board-sort-label-priority").click();
     await sortByPriorityReq;
+    // Escape closes Labels first. Close View options before the next interaction.
     await appPage.keyboard.press("Escape");
+    await expect(sortLabelsTrigger).toHaveAttribute("aria-expanded", "false");
+    const options = activeBoardFrame.getByTestId("sessions-board-view-options-trigger");
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    await appPage.keyboard.press("Escape");
+    await expect(options).toHaveAttribute("aria-expanded", "false");
     const doneCards = column(activeBoardFrame, "done").locator(
       '[data-testid^="session-board-card-sess-"]'
     );
@@ -1198,9 +1204,11 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
         add: [ids.Reference, ids.Focus],
       }),
     });
-    const options = activeBoardFrame.getByTestId("sessions-board-view-options-trigger");
     await options.click();
-    await appPage.getByTestId("sessions-board-group-by-label-flags").click();
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    const flagsGroupBy = appPage.getByTestId("sessions-board-group-by-label-flags");
+    await flagsGroupBy.click();
+    await expect(flagsGroupBy).toHaveAttribute("aria-checked", "true");
     await appPage.keyboard.press("Escape");
     const laneCard = (id: string) =>
       labelLanes

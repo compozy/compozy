@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
+import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   SESSION_BOARD_DRAWER_SEARCH_KEY,
@@ -110,9 +111,10 @@ export function useSessionBoardWindow(
       } else {
         openSession(target, { newWindow: false, drawer: false });
       }
-      return;
+      return false;
     }
     openSession(target, { newWindow: false, drawer: true });
+    return true;
   };
   const drawer = useSessionBoardDrawer({
     windowId,
@@ -131,7 +133,10 @@ export function useSessionBoardWindow(
     const workspaceId = session.workspace_id ?? "";
     const computerId = session.computerId;
     const open = (agentName: string) =>
-      openInDrawer({ sessionId: session.id, agentName, workspaceId, computerId });
+      drawer.openCard(
+        { sessionId: session.id, agentName, workspaceId, computerId },
+        sessionRowKeyFor(session)
+      );
     if (session.agent_name.trim()) {
       open(session.agent_name);
       return;

@@ -65,6 +65,7 @@ function SessionRowLabelAccessory({
   const labelGroups = labelGroupsLookup?.(resolvedComputer, session.profile_name) ?? [];
   return (
     <SessionLabelMarks
+      computerId={resolvedComputer}
       sectionKey={sectionKey}
       sessionId={session.id}
       labels={assignedLabels}

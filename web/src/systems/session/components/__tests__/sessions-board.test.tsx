@@ -51,6 +51,11 @@ import {
 } from "../../lib/session-labels-view-state";
 import { buildBoardLabelColumns, planBoardLabelDrop } from "../../lib/session-board-label-columns";
 import { boardLabelMovePatch } from "../../lib/session-board-label-move-plan";
+import {
+  SessionLabelPickerContext,
+  type SessionLabelPickerOpener,
+} from "../../contexts/session-label-picker-context-value";
+import { withSessionOccurrence } from "../../lib/session-row-ref";
 import { SessionBoardLabelCard } from "../session-board/session-board-label-card";
 import { SessionsBoardLabelColumns } from "../session-board/sessions-board-label-columns";
 
@@ -2466,7 +2471,8 @@ describe("SessionsBoard label columns (UT-007)", () => {
       onDeleteMany: vi.fn(),
     };
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    renderWithTopbar(
+    const fold = sessionLabelFoldKey("board-column", groupRef, "ll-approve");
+    const view = (collapsed: boolean) => (
       <QueryClientProvider client={qc}>
         <UIProvider reducedMotion="never" skipAnimations>
           <SessionsBoardSelection selectionKey="multi-columns" sessionActions={actions} topbar={{}}>
@@ -2475,7 +2481,11 @@ describe("SessionsBoard label columns (UT-007)", () => {
               currentSessionId="shared"
               scope={{ kind: "project", workspaceId: "ws-a" }}
               lens={{ profile: "default" }}
-              labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+              labelView={{
+                ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+                columnGroup: groupRef,
+                folds: { [fold]: collapsed },
+              }}
               labelSources={labelSources}
               onLabelViewChange={vi.fn()}
               onToggleFold={vi.fn()}
@@ -2487,6 +2497,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
       </QueryClientProvider>
     );
 
+    const { rerender } = renderWithTopbar(view(false));
     const approve = await screen.findByTestId("board-label-column-ll-approve");
     const decide = await screen.findByTestId("board-label-column-ll-decide");
     const approveCopy = await within(approve).findByTestId("session-board-card-shared");
@@ -2502,6 +2513,69 @@ describe("SessionsBoard label columns (UT-007)", () => {
     expect(approveCopy).toHaveAttribute("aria-pressed", "true");
     expect(decideCopy).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("sessions-board-selection-count")).toHaveTextContent("1 selected");
+    rerender(view(true));
+    expect(within(approve).queryByTestId("session-board-card-shared")).toBeNull();
+    expect(screen.getByTestId("sessions-board-selection-count")).toHaveTextContent("1 selected");
+    expect(decideCopy).toHaveAttribute("aria-pressed", "false");
+    rerender(view(false));
+    expect(await within(approve).findByTestId("session-board-card-shared")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(decideCopy).toHaveAttribute("aria-pressed", "false");
+    qc.clear();
+  });
+
+  it("Should return picker focus to the remaining label button and then the unlabeled card", async () => {
+    const user = userEvent.setup();
+    const openPicker = vi.fn<SessionLabelPickerOpener>();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const labels = ["Approve", "Decide"].map((name, position) => ({
+      ...localCatalog.labels[0]!,
+      group_id: "lg-needs",
+      id: name.toLowerCase(),
+      name,
+      name_key: name.toLowerCase(),
+      position,
+    }));
+    const view = (sections: string[]) => (
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPickerContext value={openPicker}>
+            {sections.map(section => (
+              <SessionBoardLabelCard
+                key={section}
+                root={withSessionOccurrence(
+                  card("release", {
+                    label_root_id: "release",
+                    session_labels: labels.filter(label => sections.includes(label.id)),
+                  }),
+                  section
+                )}
+                descendants={[]}
+                computerId="local"
+                columns={[]}
+                planMoveToColumn={() => ({ kind: "noop" })}
+                onMoveToColumn={vi.fn()}
+                onOpen={vi.fn()}
+              />
+            ))}
+          </SessionLabelPickerContext>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(["approve", "decide"]));
+    const [first, second] = screen.getAllByTestId("board-labels-marks-release");
+    await user.click(second!);
+    const request = openPicker.mock.calls[0]![0];
+    expect(request.anchorElement?.()).toBe(second);
+    rerender(view(["approve"]));
+    request.anchorElement?.()?.focus();
+    expect(first).toHaveFocus();
+    rerender(view(["none"]));
+    expect(request.anchorElement?.()).toBeNull();
+    request.fallbackAnchorElement?.()?.focus();
+    expect(screen.getByTestId("session-board-card-release")).toHaveFocus();
     qc.clear();
   });
 

@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useRef,
-  type MouseEvent,
-  type PointerEvent,
-  type RefObject,
-} from "react";
+import { useEffect, useEffectEvent, useRef, type PointerEvent, type RefObject } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { sessionOwnerKeyFor } from "@/systems/session/lib/session-row-ref";
@@ -215,7 +208,7 @@ export function useSessionBoardDrawer({
   windowId: string;
   sessionId: string | null;
   open: boolean;
-  openSession: (target: SessionWindowSidebarTarget) => void;
+  openSession: (target: SessionWindowSidebarTarget) => boolean;
 }) {
   const { coordinator, manager } = useOsShell();
   const routeComputer = manager.getState().windows[windowId]?.route?.search?.computer;
@@ -298,6 +291,9 @@ export function useSessionBoardDrawer({
     boardRef,
     close,
     step,
+    openCard: (target: SessionWindowSidebarTarget, occurrence: string) => {
+      if (openSession(target)) occurrenceRef.current = occurrence;
+    },
     /** Focus on close: the card a lifecycle close chose, else the card of the drawer's session. */
     returnFocus: () =>
       cardFocusTarget(
@@ -390,14 +386,6 @@ export function useSessionBoardDrawer({
      * on a card or control, and never while the composer holds unsent input.
      */
     boardPointerHandlers: {
-      /** A card click or Enter remembers which copy of its session the drawer opened from. */
-      onClickCapture: (event: MouseEvent<HTMLElement>) => {
-        const card =
-          event.target instanceof Element ? event.target.closest<HTMLElement>(CARD_SELECTOR) : null;
-        if (card && event.currentTarget.contains(card)) {
-          occurrenceRef.current = card.dataset.sessionRowKey || null;
-        }
-      },
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         pressRef.current = null;
         if (!open || event.button !== 0 || onScrollbar(event)) return;

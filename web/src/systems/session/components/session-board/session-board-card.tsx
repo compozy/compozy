@@ -140,6 +140,7 @@ function SessionBoardCardLabelStrip({
       data-testid={`session-board-card-labels-${session.id}`}
     >
       <SessionLabelMarks
+        computerId={effectiveComputerId}
         sectionKey={sessionSectionKey(session)}
         editable={!readOnly && openLabelPicker !== null}
         groups={labelGroups}

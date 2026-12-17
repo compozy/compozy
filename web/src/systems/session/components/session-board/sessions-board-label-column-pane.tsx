@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect } from "react";
 import { ChevronDown, ChevronRight } from "@compozy/ui/icons";
 
 import { Button, Pill, Spinner, cn } from "@compozy/ui";
@@ -255,20 +255,13 @@ function EmptyLabelColumn({
 function BoardLabelColumnCardsSection({
   props,
   pane,
+  shownRoots,
 }: {
   props: BoardLabelColumnPaneProps;
   pane: BoardLabelPaneData;
+  shownRoots: readonly SessionPayload[];
 }) {
   const { column, columns, computerId, profileId, labelSources } = props;
-  const shownRoots = paneShownRoots(pane.roots, computerId, props.occurrenceKey);
-  useSessionsBoardLabelColumnSelection({
-    key: props.occurrenceKey,
-    rank: sessionListGroupRank(props.selectionRank),
-    sessions: props.readOnly ? [] : shownRoots,
-    fetching: pane.isLoading || pane.isFetchingNextPage,
-    failed: pane.isError,
-  });
-
   if (pane.roots.length === 0) return <EmptyLabelColumn column={column} pane={pane} />;
   return (
     <>
@@ -393,21 +386,24 @@ export function BoardLabelColumnPane(props: BoardLabelColumnPaneProps) {
     together,
   });
 
-  const onDeniedSourcesChangeRef = useRef(onDeniedSourcesChange);
-  useLayoutEffect(() => {
-    onDeniedSourcesChangeRef.current = onDeniedSourcesChange;
+  const reportDenied = useEffectEvent((key: string, sources: readonly string[]) => {
+    onDeniedSourcesChange?.(key, sources);
   });
   const deniedSksKey = JSON.stringify([...new Set(pane.deniedSources.map(src => src.sk))].sort());
   useLayoutEffect(() => {
-    // react-doctor-disable-next-line react-doctor/no-prop-callback-in-effect -- syncs deduplicated per-column denied source keys to board drop-guard on change and unmount
-    onDeniedSourcesChangeRef.current?.(column.key, JSON.parse(deniedSksKey) as string[]);
+    reportDenied(column.key, JSON.parse(deniedSksKey) as string[]);
   }, [column.key, deniedSksKey]);
-  useLayoutEffect(
-    () => () => {
-      onDeniedSourcesChangeRef.current?.(column.key, []);
-    },
-    [column.key]
-  );
+  useLayoutEffect(() => () => reportDenied(column.key, []), [column.key]);
+
+  const shownRoots = paneShownRoots(pane.roots, props.computerId, props.occurrenceKey);
+  useSessionsBoardLabelColumnSelection({
+    key: props.occurrenceKey,
+    rank: sessionListGroupRank(props.selectionRank),
+    collapsed,
+    sessions: props.readOnly ? [] : shownRoots,
+    fetching: pane.isLoading || pane.isFetchingNextPage,
+    failed: pane.isError,
+  });
 
   const bucketSuffix = column.bucketId ?? "none";
 
@@ -437,7 +433,7 @@ export function BoardLabelColumnPane(props: BoardLabelColumnPaneProps) {
 
       {!collapsed ? (
         <div className={SESSIONS_BOARD_COLUMN_BODY}>
-          <BoardLabelColumnCardsSection pane={pane} props={props} />
+          <BoardLabelColumnCardsSection pane={pane} props={props} shownRoots={shownRoots} />
           <BoardLabelColumnFooterNotices bucketSuffix={bucketSuffix} pane={pane} />
         </div>
       ) : null}

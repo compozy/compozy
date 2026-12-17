@@ -25,6 +25,7 @@ function LabelPill({ label, inline }: { label: SessionLabelPayload; inline: bool
 
 export interface SessionLabelMarksProps {
   sessionId: string;
+  computerId?: string;
   labels: readonly SessionLabelPayload[];
   groups?: readonly SessionLabelGroupPayload[];
   editable?: boolean;
@@ -89,6 +90,7 @@ function SessionLabelMarksList({
  */
 export function SessionLabelMarks({
   sessionId,
+  computerId,
   labels,
   groups = [],
   editable = true,
@@ -143,6 +145,7 @@ export function SessionLabelMarks({
                   ? `session-label-marks-${sessionId}-${encodeURIComponent(sectionKey)}`
                   : `session-label-marks-${sessionId}`
               }
+              data-computer-id={computerId}
               data-label-owner={sessionId}
               data-testid={`${testIdPrefix}-marks-${sessionId}`}
               aria-haspopup={enabled ? "dialog" : undefined}

@@ -127,7 +127,7 @@ export function useSessionSubagentActions(
   /** Rows that left the rail: out of the registry and the drawer. */
   const forgetRows = useCallback(
     (entries: readonly SubagentSelectionEntry[]) => {
-      registry?.trigger.removed({ keys: entries.map(entry => entry.key) });
+      registry?.trigger.removed({ targets: entries });
       const selected = drawer?.store.getSnapshot().context.selected;
       if (
         selected &&
