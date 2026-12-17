@@ -1877,12 +1877,14 @@ describe("rewindSession", () => {
       files_next_cursor: "",
       files_truncated: false,
       total_files_to_restore: 1,
+      recovery_checkout_root: "/tmp/wt",
     });
     const preview = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
       message_id: "msg-1",
       files_limit: 200,
     });
     expect(preview.restore_plan_digest).toBe("sha256:digest");
+    expect(preview.recovery_checkout_root).toBe("/tmp/wt");
     await expectFetchRequest({
       callIndex: 1,
       method: "POST",
@@ -1890,7 +1892,13 @@ describe("rewindSession", () => {
       body: { message_id: "msg-1", files_limit: 200 },
     });
 
-    mockJsonResponse({ recovered: true, checkout_root: "/tmp/wt", unpinned_refs: 1 });
+    mockJsonResponse({
+      recovered: true,
+      checkout_root: "/tmp/wt",
+      unpinned_refs: 0,
+      acknowledged_records: 1,
+      pending_cleanup_refs: 1,
+    });
     const recovered = await recoverCheckoutRewind(
       WORKSPACE_ID,
       {
@@ -1901,7 +1909,13 @@ describe("rewindSession", () => {
       undefined,
       "work"
     );
-    expect(recovered.recovered).toBe(true);
+    expect(recovered).toEqual({
+      recovered: true,
+      checkout_root: "/tmp/wt",
+      unpinned_refs: 0,
+      acknowledged_records: 1,
+      pending_cleanup_refs: 1,
+    });
     await expectFetchRequest({
       callIndex: 2,
       method: "POST",

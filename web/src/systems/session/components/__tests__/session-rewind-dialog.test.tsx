@@ -528,7 +528,13 @@ describe("SessionRewindDialog [UT-026]", () => {
         }
         if (path.endsWith("/checkpoints/recover")) {
           recoverPayloads.push(await requestJson(input, init));
-          return jsonResponse({ recovered: true, checkout_root: "/Users/dev/project", unpinned_refs: 1 });
+          return jsonResponse({
+            recovered: true,
+            checkout_root: "/Users/dev/project",
+            unpinned_refs: 1,
+            acknowledged_records: 1,
+            pending_cleanup_refs: 0,
+          });
         }
         if (path.endsWith(`/sessions/${SESSION_ID}`)) {
           return jsonResponse({ session: primarySessionFixture });
@@ -538,6 +544,7 @@ describe("SessionRewindDialog [UT-026]", () => {
             {
               error: "A previous file restore did not finish recovering.",
               code: "rewind_recovery_incomplete",
+              details: { recovery_checkout_root: "/Users/dev/project" },
             },
             409
           );
@@ -793,11 +800,16 @@ describe("SessionRewindDialog [UT-026]", () => {
     expect(submittedBodies[1]).toEqual(submittedBodies[0]);
   });
 
-  // CR-006: fresh preview recovery_incomplete exposes explicit inspection panel, and unknown
-  // checkoutRoot falls back to CLI guidance.
-  it("CR-006: exposes explicit checkout recovery flow on fresh preview and CLI guidance when root is unknown", async () => {
+  // CR-006: fresh preview recovery_incomplete uses ONLY the daemon's explicit recovery_checkout_root
+  // (never guessing checkout_root or session.working_dir), surfaces pending_cleanup_refs, and shows
+  // CLI guidance when recovery_checkout_root is omitted (nested/nonterminal/foreign).
+  it("CR-006: uses only daemon recovery_checkout_root on fresh preview, surfaces pending cleanup, and never guesses when omitted", async () => {
     const queryClient = createQueryClient();
     const recoverPayloads: unknown[] = [];
+    let releaseRecover!: () => void;
+    const holdRecover = new Promise<void>(resolve => {
+      releaseRecover = resolve;
+    });
 
     vi.stubGlobal(
       "fetch",
@@ -810,13 +822,21 @@ describe("SessionRewindDialog [UT-026]", () => {
               file_restore_ineligible_reason: "recovery_incomplete",
               files_to_restore: [],
               total_files_to_restore: 0,
-              checkout_root: undefined,
+              checkout_root: "/repo/parent-should-not-be-used",
+              recovery_checkout_root: "/repo/wt",
             })
           );
         }
         if (path.endsWith("/checkpoints/recover")) {
           recoverPayloads.push(await requestJson(input, init));
-          return jsonResponse({ recovered: true, checkout_root: "/repo/wt", unpinned_refs: 1 });
+          await holdRecover;
+          return jsonResponse({
+            recovered: true,
+            checkout_root: "/repo/wt",
+            unpinned_refs: 0,
+            acknowledged_records: 1,
+            pending_cleanup_refs: 1,
+          });
         }
         return jsonResponse({});
       })
@@ -826,11 +846,15 @@ describe("SessionRewindDialog [UT-026]", () => {
       <UIProvider>
         <QueryClientProvider client={queryClient}>
           <SessionRewindDialog
-            checkoutRoot="/repo/wt"
             onOpenChange={vi.fn()}
             open
             sessionId={SESSION_ID}
-            target={{ messageId: "msg-003", promptPreview: "Recovery", attachmentCount: 0 }}
+            target={{
+              messageId: "msg-003",
+              promptPreview: "Recovery",
+              attachmentCount: 0,
+              checkoutRoot: "/repo/target-should-not-be-used",
+            }}
             workspaceId={WORKSPACE_ID}
           />
         </QueryClientProvider>
@@ -841,13 +865,38 @@ describe("SessionRewindDialog [UT-026]", () => {
     expect(screen.getByTestId("rewind-recover-checkout")).toBeDisabled();
     fireEvent.click(screen.getByTestId("rewind-recovery-acknowledge-checkbox"));
     fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
+
+    // While recovery is in flight, concurrent rewind confirmation is disabled (`CR-005`).
+    await waitFor(() => expect(screen.getByTestId("session-rewind-confirm")).toBeDisabled());
+    expect(screen.getByTestId("session-rewind-cancel")).toBeDisabled();
+
+    releaseRecover();
     await waitFor(() =>
       expect(recoverPayloads).toEqual([{ checkout_root: "/repo/wt", acknowledge: true }])
     );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Checkout recovery acknowledged (1 safety ref pending cleanup)"
+      )
+    );
     unmount();
 
-    // Without checkoutRoot, direct operator to CLI recovery command.
+    // When daemon omits recovery_checkout_root (nested/foreign/nonterminal), never guess checkout_root.
     const queryClient2 = createQueryClient();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(
+          previewFixture({
+            file_restore_eligible: false,
+            file_restore_ineligible_reason: "recovery_incomplete",
+            files_to_restore: [],
+            total_files_to_restore: 0,
+            checkout_root: "/repo",
+          })
+        )
+      )
+    );
     render(
       <UIProvider>
         <QueryClientProvider client={queryClient2}>
@@ -855,7 +904,12 @@ describe("SessionRewindDialog [UT-026]", () => {
             onOpenChange={vi.fn()}
             open
             sessionId={SESSION_ID}
-            target={{ messageId: "msg-003", promptPreview: "Recovery CLI", attachmentCount: 0 }}
+            target={{
+              messageId: "msg-003",
+              promptPreview: "Recovery CLI",
+              attachmentCount: 0,
+              checkoutRoot: "/repo",
+            }}
             workspaceId={WORKSPACE_ID}
           />
         </QueryClientProvider>
@@ -865,6 +919,93 @@ describe("SessionRewindDialog [UT-026]", () => {
     expect(await screen.findByTestId("rewind-recovery-cli-guidance")).toHaveTextContent(
       `compozy session checkpoints recover --workspace ${WORKSPACE_ID}`
     );
+    expect(screen.queryByTestId("rewind-recover-checkout")).not.toBeInTheDocument();
+  });
+
+  // CR-005 (Round 2): a lost rewind response on a recovery_incomplete preview disables checkout
+  // acknowledgment so recovery cannot discard the locked attempt, and exact retry succeeds.
+  it("CR-005: disables checkout recovery while an unresolved rewind attempt is locked and retries unchanged", async () => {
+    const queryClient = createQueryClient();
+    const submittedBodies: SessionRewindRequest[] = [];
+    const recoverCalls = vi.fn();
+    let attempt = 0;
+
+    vi.spyOn(queryClient, "fetchInfiniteQuery").mockResolvedValue({
+      pages: [],
+      pageParams: [undefined],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) {
+          return jsonResponse(
+            previewFixture({
+              file_restore_eligible: false,
+              file_restore_ineligible_reason: "recovery_incomplete",
+              files_to_restore: [],
+              total_files_to_restore: 0,
+              recovery_checkout_root: "/repo/wt",
+            })
+          );
+        }
+        if (path.endsWith("/checkpoints/recover")) {
+          recoverCalls();
+          return jsonResponse({ recovered: true, checkout_root: "/repo/wt", unpinned_refs: 1 });
+        }
+        if (path.endsWith(`/sessions/${SESSION_ID}`)) {
+          return jsonResponse({ session: primarySessionFixture });
+        }
+        if (path.endsWith("/rewind")) {
+          submittedBodies.push((await requestJson(input, init)) as SessionRewindRequest);
+          attempt += 1;
+          if (attempt === 1) {
+            return jsonResponse(
+              {
+                error: "Could not confirm rewind receipt.",
+                code: "rewind_outcome_unknown",
+                details: { retryable: "true" },
+              },
+              503
+            );
+          }
+          return jsonResponse(rewindResultFixture({ files_restored: false, restored_files: [] }));
+        }
+        return jsonResponse({});
+      })
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Locked recovery", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await screen.findByTestId("rewind-recovery-checkout-root");
+    fireEvent.click(screen.getByTestId("session-rewind-confirm"));
+
+    expect(await screen.findByTestId("rewind-error-alert")).toHaveTextContent(
+      "Rewind outcome unconfirmed"
+    );
+    // Recovery controls must be disabled while the rewind attempt is unresolved.
+    expect(screen.getByTestId("rewind-recovery-acknowledge-checkbox")).toBeDisabled();
+    expect(screen.getByTestId("rewind-recover-checkout")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
+    expect(recoverCalls).not.toHaveBeenCalled();
+
+    // Retrying submits the exact original locked request & idempotency_key.
+    fireEvent.click(screen.getByTestId("rewind-retry-attempt"));
+    await waitFor(() => expect(submittedBodies).toHaveLength(2));
+    expect(submittedBodies[1]).toEqual(submittedBodies[0]);
+    expect(recoverCalls).not.toHaveBeenCalled();
   });
 
   // CR-015: daemon ineligible reason strings (`capture_failed`, `disabled`) map to specific copy.

@@ -218,7 +218,8 @@ export function mapRewindErrorToState(
           attemptLocked: false,
           blocksConfirm: true,
         };
-      case "rewind_recovery_incomplete":
+      case "rewind_recovery_incomplete": {
+        const recoveryCheckoutRoot = error.details?.recovery_checkout_root?.trim() || undefined;
         return {
           code,
           title: "Previous file restore needs recovery",
@@ -228,8 +229,10 @@ export function mapRewindErrorToState(
           canSwitchToConversationOnly: options.mode === "files",
           attemptLocked: false,
           canRecoverCheckout: true,
+          ...(recoveryCheckoutRoot ? { recoveryCheckoutRoot } : {}),
           blocksConfirm: true,
         };
+      }
       case "rewind_file_restore_failed": {
         const rolledBack = error.details?.rolled_back === "true";
         return {

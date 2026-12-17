@@ -162,6 +162,10 @@ export function parsePreviewResponse(value: unknown): SessionRewindPreviewRespon
     total_files_to_restore: asNumber(value.total_files_to_restore),
     ...(skippedPaths ? { skipped_paths: skippedPaths } : {}),
     ...(typeof value.checkout_root === "string" ? { checkout_root: value.checkout_root } : {}),
+    ...(typeof value.recovery_checkout_root === "string" &&
+    value.recovery_checkout_root.trim() !== ""
+      ? { recovery_checkout_root: value.recovery_checkout_root.trim() }
+      : {}),
   };
 }
 
@@ -173,10 +177,25 @@ export function isSessionRewindResult(value: unknown): value is SessionRewindRes
 }
 
 export function isRecoverResponse(value: unknown): value is RecoverCheckoutRewindResponse {
-  return (
-    isRecord(value) &&
-    typeof value.recovered === "boolean" &&
-    typeof value.checkout_root === "string" &&
-    typeof value.unpinned_refs === "number"
-  );
+  if (
+    !isRecord(value) ||
+    typeof value.recovered !== "boolean" ||
+    typeof value.checkout_root !== "string" ||
+    typeof value.unpinned_refs !== "number"
+  ) {
+    return false;
+  }
+  if (
+    value.acknowledged_records !== undefined &&
+    (typeof value.acknowledged_records !== "number" || !Number.isFinite(value.acknowledged_records))
+  ) {
+    return false;
+  }
+  if (
+    value.pending_cleanup_refs !== undefined &&
+    (typeof value.pending_cleanup_refs !== "number" || !Number.isFinite(value.pending_cleanup_refs))
+  ) {
+    return false;
+  }
+  return true;
 }
