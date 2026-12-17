@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,12 +25,47 @@ func ProfileLayerDirectory(home HomePaths, profileName string) string {
 //
 // An empty profile name owns no layer, and the caller decides what that means for its
 // own scope.
-func ProfileLayerPresent(home HomePaths, profileName string) bool {
+//
+// The stat is I/O, so the caller's context owns it: a canceled caller stops before the
+// filesystem is touched.
+func ProfileLayerPresent(ctx context.Context, home HomePaths, profileName string) bool {
 	trimmed := strings.TrimSpace(profileName)
 	if trimmed == "" {
 		return false
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return false
+	}
 	info, err := os.Stat(ProfileLayerDirectory(home, trimmed))
+	if err != nil {
+		return false
+	}
+	return info.IsDir()
+}
+
+// ProfileLayerDirectoryPresent reports whether one explicit profile layer directory exists.
+//
+// A caller that resolves the layer itself — a rename that failed after the database
+// carried the new name leaves the layer under the previous directory — checks the
+// directory it actually resolved instead of a name that no longer points at it.
+//
+// The stat is I/O, so the caller's context owns it: a canceled caller stops before the
+// filesystem is touched.
+func ProfileLayerDirectoryPresent(ctx context.Context, dir string) bool {
+	trimmed := strings.TrimSpace(dir)
+	if trimmed == "" {
+		return false
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	info, err := os.Stat(trimmed)
 	if err != nil {
 		return false
 	}

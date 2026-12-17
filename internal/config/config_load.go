@@ -76,6 +76,10 @@ func withoutValidation() LoadOption {
 
 // Load reads defaults, global config, optional profile layers, and the optional workspace overlay.
 // Workspace overlays are loaded only when WithWorkspaceRoot supplies an explicit root.
+//
+// The entry point predates the context-aware loaders and carries no context of its own, so it
+// is the compatibility boundary that owns the context of this read. A caller that owns a
+// request must use LoadForHomeContext instead.
 func Load(opts ...LoadOption) (Config, error) {
 	options := loadOptions{}
 	for _, opt := range opts {
@@ -84,6 +88,7 @@ func Load(opts ...LoadOption) (Config, error) {
 		}
 	}
 
+	ctx := context.Background()
 	workspaceRoot, err := resolveWorkspaceRoot(options.workspaceRoot)
 	if err != nil {
 		return Config{}, err
@@ -100,7 +105,7 @@ func Load(opts ...LoadOption) (Config, error) {
 				state:     state,
 			}
 		}
-		dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
+		dotenvLookup, err := loadDotEnvLookupContext(ctx, workspaceRoot)
 		if err != nil {
 			return Config{}, err
 		}
@@ -116,6 +121,7 @@ func Load(opts ...LoadOption) (Config, error) {
 	}
 
 	return loadWithHomeCached(
+		ctx,
 		homePaths,
 		workspaceRoot,
 		options,
@@ -127,6 +133,10 @@ func Load(opts ...LoadOption) (Config, error) {
 
 // LoadForHome reads defaults, global config, optional profile layers, and the optional workspace
 // overlay using the supplied Compozy home layout instead of the ambient process home.
+//
+// The entry point predates the context-aware loaders and carries no context of its own, so it
+// is the compatibility boundary that owns the context of this read. A caller that owns a
+// request must use LoadForHomeContext instead.
 func LoadForHome(homePaths HomePaths, opts ...LoadOption) (Config, error) {
 	options := loadOptions{}
 	for _, opt := range opts {
@@ -135,12 +145,13 @@ func LoadForHome(homePaths HomePaths, opts ...LoadOption) (Config, error) {
 		}
 	}
 
+	ctx := context.Background()
 	workspaceRoot, err := resolveWorkspaceRoot(options.workspaceRoot)
 	if err != nil {
 		return Config{}, err
 	}
 
-	return loadWithHomeCached(homePaths, workspaceRoot, options, nil, false, preloadedDotEnvState{})
+	return loadWithHomeCached(ctx, homePaths, workspaceRoot, options, nil, false, preloadedDotEnvState{})
 }
 
 // LoadForHomeContext reads the same layers as LoadForHome and honors the caller's context while
@@ -187,7 +198,7 @@ func loadWithHomeContext(
 ) (Config, error) {
 	lookup := processEnvLookup
 	if !options.skipDotEnv {
-		dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
+		dotenvLookup, err := loadDotEnvLookupContext(ctx, workspaceRoot)
 		if err != nil {
 			return Config{}, err
 		}

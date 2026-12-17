@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"fmt"
 	"strings"
 )
 
@@ -11,7 +12,26 @@ type preloadedDotEnvState struct {
 	state     cachedFileState
 }
 
+// loadDotEnvLookupContext reads the workspace .env file and honors the caller's context.
+//
+// The read is I/O, so the caller's context owns it: a canceled caller stops before the file
+// is touched instead of parsing a document nobody asked for. The context-free
+// loadDotEnvLookup stays the compatibility entry point for the callers that own no context.
+func loadDotEnvLookupContext(ctx context.Context, workspaceRoot string) (envLookup, error) {
+	if strings.TrimSpace(workspaceRoot) == "" {
+		return nil, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("load .env file: %w", err)
+	}
+	return loadDotEnvLookup(workspaceRoot)
+}
+
 func loadWithHomeCached(
+	ctx context.Context,
 	homePaths HomePaths,
 	workspaceRoot string,
 	options loadOptions,
@@ -19,6 +39,9 @@ func loadWithHomeCached(
 	hasPreloadedLookup bool,
 	preloadedDotEnv preloadedDotEnvState,
 ) (Config, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	trimmedProfile := strings.TrimSpace(options.profileName)
 	canCache := options.windowManagerWarning == nil
 	cacheKey := configLoadCacheKey{
@@ -30,7 +53,7 @@ func loadWithHomeCached(
 		skipDotEnv:                options.skipDotEnv,
 	}
 	if canCache {
-		if cached, ok := defaultConfigLoadCache.get(cacheKey); ok {
+		if cached, ok := defaultConfigLoadCache.getWithContext(ctx, cacheKey); ok {
 			return cached, nil
 		}
 	}
@@ -42,6 +65,7 @@ func loadWithHomeCached(
 	)
 	if canCache {
 		files, cacheable = captureConfigLoadFiles(
+			ctx,
 			homePaths,
 			workspaceRoot,
 			trimmedProfile,
@@ -57,6 +81,7 @@ func loadWithHomeCached(
 	}
 
 	lookup, err := resolveCachedEnvLookup(
+		ctx,
 		workspaceRoot,
 		options.skipDotEnv,
 		preloadedLookup,
@@ -69,7 +94,7 @@ func loadWithHomeCached(
 	}
 
 	cfg, err := loadWithHomeTracked(
-		context.Background(),
+		ctx,
 		homePaths,
 		workspaceRoot,
 		trimmedProfile,
@@ -90,6 +115,7 @@ func loadWithHomeCached(
 }
 
 func resolveCachedEnvLookup(
+	ctx context.Context,
 	workspaceRoot string,
 	skipDotEnv bool,
 	preloadedLookup envLookup,
@@ -101,7 +127,7 @@ func resolveCachedEnvLookup(
 		if skipDotEnv {
 			return procLookup, nil
 		}
-		dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
+		dotenvLookup, err := loadDotEnvLookupContext(ctx, workspaceRoot)
 		if err != nil {
 			return nil, err
 		}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"runtime"
@@ -119,12 +120,14 @@ type configLoadCacheKey struct {
 // nothing — so the cache must neither store nor serve it. Otherwise a read that lands in the
 // window between a rename's database update and its filesystem move would keep serving the
 // global settings after the rename completed.
-func (k configLoadCacheKey) servesProfileLayer() bool {
+//
+// The presence check is I/O, so the caller's context owns it.
+func (k configLoadCacheKey) servesProfileLayer(ctx context.Context) bool {
 	trimmed := strings.TrimSpace(k.profileName)
 	if trimmed == "" {
 		return true
 	}
-	return ProfileLayerPresent(k.homePaths, trimmed)
+	return ProfileLayerPresent(ctx, k.homePaths, trimmed)
 }
 
 type configLoadCacheEntry struct {
@@ -159,28 +162,39 @@ var defaultConfigLoadCache = &configLoadCache{
 	entries: make(map[configLoadCacheKey]*configLoadCacheEntry),
 }
 
+// get returns the cached snapshot of one key.
+//
+// The entry point predates the context-aware loaders and carries no context of its own, so
+// it is the compatibility boundary that owns the context of this read. A caller that owns a
+// request must use getWithContext so the profile-presence check stops with it.
 func (c *configLoadCache) get(key configLoadCacheKey) (Config, bool) {
+	return c.getWithContext(context.Background(), key)
+}
+
+// getWithContext returns the cached snapshot of one key and honors the caller's context
+// while it checks that the profile layer still exists.
+func (c *configLoadCache) getWithContext(ctx context.Context, key configLoadCacheKey) (Config, bool) {
 	c.mu.RLock()
 	entry := c.entries[key]
 	c.mu.RUnlock()
 	if entry == nil || !entry.matches() {
 		return Config{}, false
 	}
-	if !key.servesProfileLayer() {
+	if !key.servesProfileLayer(ctx) {
 		return Config{}, false
 	}
 	entry.accessSeq.Store(c.seq.Add(1))
 	return CloneConfig(&entry.cfg), true
 }
 
-func (c *configLoadCache) getSkills(key configLoadCacheKey) (SkillsConfig, bool) {
+func (c *configLoadCache) getSkills(ctx context.Context, key configLoadCacheKey) (SkillsConfig, bool) {
 	c.mu.RLock()
 	entry := c.entries[key]
 	c.mu.RUnlock()
 	if entry == nil || !entry.matches() {
 		return SkillsConfig{}, false
 	}
-	if !key.servesProfileLayer() {
+	if !key.servesProfileLayer(ctx) {
 		return SkillsConfig{}, false
 	}
 	entry.accessSeq.Store(c.seq.Add(1))
@@ -189,9 +203,13 @@ func (c *configLoadCache) getSkills(key configLoadCacheKey) (SkillsConfig, bool)
 
 // LoadSkillsForHome returns only the Skills section of the effective global config,
 // avoiding a full Config deep-clone on cache hits in workspace scanning hot paths.
+//
+// The entry point predates the context-aware loaders and carries no context of its own, so
+// it is the compatibility boundary that owns the context of this read.
 func LoadSkillsForHome(homePaths HomePaths) (SkillsConfig, error) {
+	ctx := context.Background()
 	key := configLoadCacheKey{homePaths: homePaths}
-	if cached, ok := defaultConfigLoadCache.getSkills(key); ok {
+	if cached, ok := defaultConfigLoadCache.getSkills(ctx, key); ok {
 		return cached, nil
 	}
 	cfg, err := LoadForHome(homePaths)
@@ -258,6 +276,7 @@ func (c *configLoadCache) evictOldestLocked() {
 }
 
 func captureConfigLoadFiles(
+	ctx context.Context,
 	homePaths HomePaths,
 	workspaceRoot string,
 	profileName string,
@@ -274,7 +293,7 @@ func captureConfigLoadFiles(
 		// the view it produces looks exactly like a profile that declares nothing. Caching
 		// that view would keep serving the global settings after the rename completed, so a
 		// load in that window stays uncacheable and the next read resolves the real layer.
-		if !ProfileLayerPresent(homePaths, trimmedProfile) {
+		if !ProfileLayerPresent(ctx, homePaths, trimmedProfile) {
 			return nil, false
 		}
 		paths = append(
