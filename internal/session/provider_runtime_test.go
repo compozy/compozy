@@ -344,12 +344,18 @@ func TestPrepareProviderForStartExposesAuthMetadataAndIsolatedHome(t *testing.T)
 		}
 	})
 
-	t.Run("Should hand the resolved MCP transport to the ACP start", func(t *testing.T) {
-		t.Parallel()
-		manager := &Manager{providerSecrets: fakeProviderSecretResolver{}}
-		for _, transport := range []compozyconfig.MCPServerTransport{
-			"", compozyconfig.MCPServerTransportStdio, compozyconfig.MCPServerTransportHTTP,
-		} {
+	for _, tc := range []struct {
+		name      string
+		transport compozyconfig.MCPServerTransport
+	}{
+		{name: "Should preserve an unset MCP transport at ACP start"},
+		{name: "Should pass the stdio MCP transport to ACP start", transport: compozyconfig.MCPServerTransportStdio},
+		{name: "Should pass the HTTP MCP transport to ACP start", transport: compozyconfig.MCPServerTransportHTTP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			manager := &Manager{providerSecrets: fakeProviderSecretResolver{}}
+			transport := tc.transport
 			config := compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
 				"claude": {SessionMCPTransport: transport},
 			}}
@@ -366,8 +372,8 @@ func TestPrepareProviderForStartExposesAuthMetadataAndIsolatedHome(t *testing.T)
 			if opts.ProviderConfig == nil || opts.ProviderConfig.SessionMCPTransport != transport {
 				t.Fatalf("start provider config = %#v, want MCP transport %q", opts.ProviderConfig, transport)
 			}
-		}
-	})
+		})
+	}
 
 	t.Run(
 		"Should expose provider auth metadata without injecting native credentials",

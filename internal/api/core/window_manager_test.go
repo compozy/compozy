@@ -1674,7 +1674,11 @@ func TestWindowManagerTabsCompatibility(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { _ = os.RemoveAll(socketDir) })
+				t.Cleanup(func() {
+					if err := os.RemoveAll(socketDir); err != nil {
+						t.Errorf("remove socket directory: %v", err)
+					}
+				})
 				var listenConfig net.ListenConfig
 				listener, err := listenConfig.Listen(t.Context(), "unix", filepath.Join(socketDir, "s"))
 				if err != nil {

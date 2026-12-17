@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -270,8 +271,8 @@ func testLoopToolRoots(
 			ws.ID,
 		),
 		Environment: dsl.EnvironmentSpec{Mode: dsl.EnvironmentDirectory, Directory: ".."},
-	}); err == nil {
-		t.Fatal("loop tool escaped the workspace")
+	}); !errors.Is(err, session.ErrValidation) || !strings.Contains(err.Error(), "session cwd escapes root") {
+		t.Fatalf("parent directory returned %v, want workspace containment error", err)
 	}
 }
 
