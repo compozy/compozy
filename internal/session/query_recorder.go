@@ -92,7 +92,7 @@ func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 			}
 		}
 	}
-	if err != nil && !errors.Is(err, store.ErrSchemaBehind) && !readerOpenBoundExpired(ctx, err) {
+	if !writerCanUpgrade(ctx, err) {
 		return err
 	}
 	recorder, cleanup, err := m.openMutationRecorder(ctx, id)
@@ -225,12 +225,15 @@ func (m *Manager) resolveActiveRecorderTarget(
 	return recorderOpenTarget{}, true, nil
 }
 
-// readerOpenBoundExpired reports that the read-only open bound expired while the caller's context
-// is still live. The reader repairs an older transcript projection in place, and a large history
-// can need more time than that bound. The writer then runs the same migration under the caller's
-// context, so a retained history cannot fail every boot on the reader's deadline.
-func readerOpenBoundExpired(ctx context.Context, err error) bool {
-	return errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+// writerCanUpgrade reports whether the writer can repair what the reader open returned. An older
+// schema qualifies. So does a read-only open bound that expired while the caller's context is still
+// live: the reader repairs an older transcript projection in place, and a large history can need
+// more time than that bound. The writer then runs the same migration under the caller's context,
+// so a retained history cannot fail every boot on the reader's deadline.
+func writerCanUpgrade(ctx context.Context, err error) bool {
+	return err == nil ||
+		errors.Is(err, store.ErrSchemaBehind) ||
+		(errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil)
 }
 
 func normalizeRecorderOpenError(sessionID string, err error) error {
