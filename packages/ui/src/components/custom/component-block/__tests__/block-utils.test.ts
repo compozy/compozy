@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { blockImageSrc } from "../block-utils";
+import { blockImageSrc, isHttpsUrl } from "../block-utils";
 
 describe("blockImageSrc", () => {
   it("points an https image at the same-origin daemon proxy and encodes the target", () => {
@@ -14,5 +14,24 @@ describe("blockImageSrc", () => {
     const src = blockImageSrc(raw);
     expect(src.startsWith("/api/image-proxy?url=")).toBe(true);
     expect(new URL(src, "http://localhost").searchParams.get("url")).toBe(raw);
+  });
+});
+
+describe("isHttpsUrl", () => {
+  it("accepts well-formed https URLs including paired surrogate emoji", () => {
+    expect(isHttpsUrl("https://cdn.example/a.png")).toBe(true);
+    expect(isHttpsUrl("https://cdn.example/a-😀.png")).toBe(true);
+  });
+
+  it("rejects strings with an unpaired surrogate that would make encodeURIComponent throw", () => {
+    expect(isHttpsUrl("https://cdn.example/\uD800.png")).toBe(false);
+    expect(isHttpsUrl("https://cdn.example/\uDC00.png")).toBe(false);
+  });
+
+  it("rejects non-https and malformed values", () => {
+    expect(isHttpsUrl("http://cdn.example/a.png")).toBe(false);
+    expect(isHttpsUrl("not-a-url")).toBe(false);
+    expect(isHttpsUrl(null)).toBe(false);
+    expect(isHttpsUrl("")).toBe(false);
   });
 });

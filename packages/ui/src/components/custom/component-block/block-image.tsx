@@ -5,8 +5,9 @@ import { blockImageSrc } from "./block-utils";
 
 // Block images prefer the same-origin daemon proxy, which is CORS-free and fetches without
 // credentials. Some hosted browser deployments authenticate /api with DPoP or a stream ticket
-// that an <img> cannot present; when the proxy cannot load, fall back to the original direct
-// URL so images with permissive hosts keep working (the pre-proxy behavior).
+// that an <img> cannot present; when the proxy cannot load, fall back once to the original direct
+// URL. The direct request keeps crossOrigin="anonymous" so it preserves the original
+// credential-free loading posture (only CORS-enabled hosts then load, as before).
 export function BlockImage({
   src,
   onError,
@@ -22,6 +23,7 @@ export function BlockImage({
     <img
       {...props}
       src={directSrc ?? blockImageSrc(src)}
+      crossOrigin={directSrc ? "anonymous" : undefined}
       onError={event => {
         setDirectSrc(src);
         onError?.(event);
@@ -32,7 +34,7 @@ export function BlockImage({
 
 export function BlockAvatarImage({
   src,
-  onError,
+  onLoadingStatusChange,
   ...props
 }: { src: string } & Omit<ComponentProps<typeof AvatarImage>, "src">) {
   const [directSrc, setDirectSrc] = useState<string | null>(null);
@@ -41,13 +43,16 @@ export function BlockAvatarImage({
     setSeenSrc(src);
     setDirectSrc(null);
   }
+  // Base UI preloads the image and reports failure through loading status rather than the DOM
+  // error event (the <img> is not mounted on a failed preload with keepMounted=false).
   return (
     <AvatarImage
       {...props}
       src={directSrc ?? blockImageSrc(src)}
-      onError={event => {
-        setDirectSrc(src);
-        onError?.(event);
+      crossOrigin={directSrc ? "anonymous" : undefined}
+      onLoadingStatusChange={status => {
+        if (status === "error") setDirectSrc(src);
+        onLoadingStatusChange?.(status);
       }}
     />
   );
