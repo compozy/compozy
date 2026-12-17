@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.10 - 2026-12-17
+
+### Bug Fixes
+
+- Keep streamed transcript text continuous across session.mcp_changed (#2320)
+- Mock process inspection in CLI integration daemon harness (#2321)
+- Avoid the child wake race in session label transport tests
+- Keep one session facets read per catalog wake with labels
+- Refresh label rows in every workspace on label catalog wakes
+
+### Features
+
+- Add session labels with filter, sort and grouping (#2330)
+
+### Performance Improvements
+
+- Optimize CI verification, E2E sharding, flakes, and release pipeline (#2318)
+
 ## 0.8.9 - 2026-12-16
 
 ### Bug Fixes
@@ -2198,6 +2216,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.10]: https://github.com/compozy/compozy/compare/v0.8.9...v0.8.10
 [0.8.9]: https://github.com/compozy/compozy/compare/v0.8.8...v0.8.9
 [0.8.8]: https://github.com/compozy/compozy/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/compozy/compozy/compare/v0.8.6...v0.8.7
