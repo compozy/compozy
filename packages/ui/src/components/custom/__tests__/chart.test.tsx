@@ -49,6 +49,35 @@ describe("Chart", () => {
     expect(tooltip).toHaveTextContent("48K tokens");
   });
 
+  it.each(["stacked", "area", "sparkline"] as const)(
+    "Should announce only the point under inspection in a %s chart",
+    kind => {
+      render(
+        <Chart
+          ariaLabel="Requests"
+          kind={kind}
+          labels={["Monday", "Tuesday"]}
+          series={[{ label: "Requests", values: [12, 48] }]}
+        />
+      );
+      const plot = screen.getByRole("group", { name: /Requests/ });
+      expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
+
+      fireEvent.pointerMove(plot, { clientX: 0, pointerType: "mouse" });
+      expect(screen.getByRole("status")).toHaveTextContent("12");
+      expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+      fireEvent.pointerLeave(plot, { pointerType: "mouse" });
+      expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
+
+      plot.focus();
+      fireEvent.keyDown(plot, { key: "End" });
+      expect(screen.getByRole("status")).toHaveTextContent("48");
+      expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
+      fireEvent.blur(plot);
+      expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
+    }
+  );
+
   describe("keyboard heatmap inspection", () => {
     afterEach(() => {
       vi.restoreAllMocks();
@@ -86,6 +115,7 @@ describe("Chart", () => {
         />
       );
       const group = screen.getByRole("group", { name: /Requests by worker/ });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
       group.focus();
       fireEvent.keyDown(group, { key: "ArrowLeft" });
       const tooltip = screen.getByRole("status");

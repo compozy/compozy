@@ -97,14 +97,15 @@ function StackedTooltip({
 }) {
   return (
     <div
-      aria-live="polite"
+      aria-hidden={!active}
+      aria-live={active ? "polite" : undefined}
       className={cn(
         "pointer-events-none absolute top-0 z-20 w-max max-w-[min(260px,calc(100cqw-8px))] min-w-[min(156px,calc(100cqw-8px))] rounded-lg bg-popover px-2.5 py-2 shadow-pop transition-opacity duration-150",
         active ? "opacity-100" : "opacity-0"
       )}
       data-slot="chart-tooltip"
       ref={tipRef}
-      role="status"
+      role={active ? "status" : undefined}
       style={{
         left: `${xPercent}%`,
         transform: `translateX(calc(${flip ? "-100% - 14px" : "14px"} + var(--chart-tip-nudge, 0px)))`,

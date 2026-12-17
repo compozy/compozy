@@ -115,13 +115,14 @@ interface TrendTooltipProps {
 function SparkTag({ active, flip, xPercent, leadY, head, lead, fmt, tipRef }: TrendTooltipProps) {
   return (
     <div
-      aria-live="polite"
+      aria-hidden={!active}
+      aria-live={active ? "polite" : undefined}
       className={cn(
         "pointer-events-none absolute z-20 flex w-max max-w-full items-baseline gap-1.5 rounded-xs bg-fg-strong px-1.5 py-0.5 text-count leading-4 whitespace-nowrap text-canvas transition-[left,top,opacity] duration-150",
         active ? "opacity-100" : "opacity-0"
       )}
       ref={tipRef}
-      role="status"
+      role={active ? "status" : undefined}
       style={{
         left: `${xPercent}%`,
         top: `${leadY}%`,
@@ -146,14 +147,15 @@ export function TrendTooltip(props: TrendTooltipProps) {
 
   return (
     <div
-      aria-live="polite"
+      aria-hidden={!active}
+      aria-live={active ? "polite" : undefined}
       className={cn(
         "pointer-events-none absolute -top-2 z-20 w-max max-w-[min(300px,calc(100cqw-8px))] min-w-[min(148px,calc(100cqw-8px))] rounded-lg bg-popover px-2.5 py-2 shadow-pop transition-[left,opacity] duration-150",
         active ? "opacity-100" : "opacity-0"
       )}
       data-slot="chart-tooltip"
       ref={tipRef}
-      role="status"
+      role={active ? "status" : undefined}
       style={{
         left: `${xPercent}%`,
         transform: `translateX(calc(${flip ? "-100% - 14px" : "14px"} + var(--chart-tip-nudge, 0px)))`,

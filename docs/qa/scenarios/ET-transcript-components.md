@@ -150,3 +150,9 @@ in streamed and replayed frames.
 
 E2E-004 covers the visible card and circuit-breaker notice with
 `internal/components/testdata/live-run-fixture.ts`.
+
+### Inline code next to punctuation
+
+1. Open the Markdown Inline Punctuation story in both themes at narrow and wide widths.
+2. Check the parentheses around both test suites, the period after the selector, and the colon after the version.
+3. Compare normal and compact prose. Each code background stays legible. No extra space separates punctuation from the code.
