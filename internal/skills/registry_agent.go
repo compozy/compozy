@@ -107,7 +107,7 @@ func (r *Registry) ForAgentDefSession(
 			resolved,
 			agent,
 			sessionID,
-			applyProfileSkillsScope(sortedOwnedSkillList(skillsByName), resolved),
+			r.applyProfileSkillsScope(sortedOwnedSkillList(skillsByName), resolved),
 		)
 	}
 
@@ -152,7 +152,7 @@ func (r *Registry) ForAgentDefSession(
 		resolved,
 		agent,
 		sessionID,
-		applyProfileSkillsScope(sortedOwnedSkillList(skillsByName), resolved),
+		r.applyProfileSkillsScope(sortedOwnedSkillList(skillsByName), resolved),
 	)
 }
 

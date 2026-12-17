@@ -219,5 +219,9 @@ func cloneRegistryConfig(cfg RegistryConfig) RegistryConfig {
 	cloned := cfg
 	cloned.GlobalSkillRoots = append([]compozyconfig.SkillRootSpec(nil), cfg.GlobalSkillRoots...)
 	cloned.DisabledSkills = append([]string(nil), cfg.DisabledSkills...)
+	if cfg.SkillsEnabled != nil {
+		enabled := *cfg.SkillsEnabled
+		cloned.SkillsEnabled = &enabled
+	}
 	return cloned
 }

@@ -81,7 +81,7 @@ func (r *Registry) CommandCandidatesForAgentDefSession(
 	// workspace projection and the agent projection. The switch lands last, after the bundled
 	// runtime skill is restored into the candidate map and after every disabled list is
 	// applied, so the reserved runtime skill cannot outlive an explicit skills-off.
-	all = applyProfileSkillsScope(all, resolved)
+	all = r.applyProfileSkillsScope(all, resolved)
 	all, err = r.projectAgentSkillActivation(ctx, resolved, agent, sessionID, all)
 	if err != nil {
 		return nil, err

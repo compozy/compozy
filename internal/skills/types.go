@@ -247,4 +247,11 @@ type RegistryConfig struct {
 	GlobalSkillRoots []compozyconfig.SkillRootSpec
 	GlobalAgentsDir  string
 	DisabledSkills   []string
+	// SkillsEnabled is the installation-wide switch the profile-free base declares. A scope
+	// that carries no configuration layer of its own inherits it, so the switch keeps its
+	// effect even when another scope enabled skills and the registry exists.
+	//
+	// A nil value means the registry was not told the installation-wide choice, so a scope
+	// without its own layer keeps the skills it would have had before.
+	SkillsEnabled *bool
 }

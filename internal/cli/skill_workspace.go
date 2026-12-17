@@ -53,6 +53,7 @@ func loadSkillCommandContext(ctx context.Context, deps commandDeps, agentName st
 		GlobalSkillRoots: compozyconfig.ResolveGlobalSkillRoots(&runtime.Config.Skills, runtime.HomePaths),
 		GlobalAgentsDir:  runtime.HomePaths.AgentsDir,
 		DisabledSkills:   append([]string(nil), runtime.Config.Skills.DisabledSkills...),
+		SkillsEnabled:    new(runtime.Config.Skills.Enabled),
 	})
 	if err := registry.LoadAll(ctx); err != nil {
 		return skillCommandContext{}, fmt.Errorf("cli: load skill registry: %w", err)

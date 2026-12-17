@@ -37,8 +37,9 @@ func (d *Daemon) bootFinalize(ctx context.Context, state *bootState) error {
 // config the resolver loads. The base is passed in rather than loaded here so boot and every live
 // apply use the same captured generation instead of rereading the global file.
 //
-// The base carries no scope's skills switch either: the switch is a per-scope choice, and every
-// scope applies its own effective value in its own projection.
+// The base carries no scope's own skills switch: the switch is a per-scope choice, and every
+// scope applies its own effective value in its own projection. The base's installation-wide
+// switch does travel with it, because a scope that carries no layer of its own inherits it.
 func (d *Daemon) skillsRegistryConfig(base *compozyconfig.Config) skills.RegistryConfig {
 	cfg := compozyconfig.DefaultWithHome(d.homePaths)
 	if base != nil {
@@ -50,6 +51,7 @@ func (d *Daemon) skillsRegistryConfig(base *compozyconfig.Config) skills.Registr
 		GlobalSkillRoots: compozyconfig.ResolveGlobalSkillRoots(&cfg.Skills, d.homePaths),
 		GlobalAgentsDir:  d.homePaths.AgentsDir,
 		DisabledSkills:   append([]string(nil), cfg.Skills.DisabledSkills...),
+		SkillsEnabled:    new(cfg.Skills.Enabled),
 	}
 }
 

@@ -31,7 +31,7 @@ func (r *Registry) ForWorkspace(ctx context.Context, resolved *workspacepkg.Reso
 	// The scope's own layer decides whether its skills are on. A profile that turned skills
 	// off reaches only the scopes resolved under that profile; every other profile keeps its
 	// skills, because the shared registry serves all of them.
-	skills = applyProfileSkillsScope(skills, resolved)
+	skills = r.applyProfileSkillsScope(skills, resolved)
 	return r.projectSkillActivation(ctx, skills, ActivationTarget{
 		ProfileID:   resolvedSkillProfileID(resolved),
 		WorkspaceID: resourceWorkspaceKey(resolved),
