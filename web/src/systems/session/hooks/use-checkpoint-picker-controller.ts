@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useSelector, useStore } from "@xstate/store-react";
+import { useEffect, useEffectEvent } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useDebouncedValue } from "@/hooks/use-debounced-input";
@@ -13,6 +14,7 @@ import { sessionKeys } from "../lib/query-keys";
 import { DEFAULT_CHECKPOINTS_PAGE_LIMIT } from "../lib/session-checkpoints-options";
 import { formatCheckpointRelativeTime } from "../lib/session-rewind-copy";
 import type { SessionCheckpointItem } from "../lib/session-rewind-types";
+import { sessionCheckpointPickerStoreLogic } from "../stores/session-rewind-store";
 import { useSessionCheckpoints } from "./use-session-checkpoints";
 
 function isStaleCursorApiError(error: unknown): boolean {
@@ -110,8 +112,8 @@ async function loadNextCheckpointPage({
 
 /**
  * Controller hook for `SessionCheckpointPickerDialog` (`_uiux.md` S3).
- * Debounces server-side search `q`, suspends selection while search is pending,
- * and auto-resets pagination from page 1 on `409 checkpoint_cursor_stale`.
+ * Owns search query and stale-cursor state in `sessionCheckpointPickerStoreLogic` (XState Store),
+ * suspends selection while search is pending, and resets pagination on `409 checkpoint_cursor_stale`.
  */
 export function useCheckpointPickerController({
   open,
@@ -128,8 +130,9 @@ export function useCheckpointPickerController({
 }) {
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
-  const [query, setQuery] = useState(initialQuery);
-  const [staleRefreshing, setStaleRefreshing] = useState(false);
+  const store = useStore(sessionCheckpointPickerStoreLogic, { initialQuery });
+  const query = useSelector(store, state => state.context.query);
+  const staleRefreshing = useSelector(store, state => state.context.staleRefreshing);
   const debouncedQuery = useDebouncedValue(query, 180);
 
   const checkpointsQuery = useSessionCheckpoints(workspaceId, sessionId, {
@@ -164,7 +167,7 @@ export function useCheckpointPickerController({
       hasNextPage: checkpointsQuery.hasNextPage === true,
       fetchNextPage: () => checkpointsQuery.fetchNextPage(),
       resetCurrentPage,
-      setStaleRefreshing,
+      setStaleRefreshing: refreshing => store.trigger.staleRefreshingChanged({ refreshing }),
     });
   };
 
@@ -182,7 +185,7 @@ export function useCheckpointPickerController({
   return {
     checkpoints,
     query,
-    setQuery,
+    setQuery: (nextQuery: string) => store.trigger.queryChanged({ query: nextQuery }),
     searchPending,
     loading: checkpointsQuery.isPending && checkpoints.length === 0,
     loadingMore: checkpointsQuery.isFetchingNextPage,

@@ -1,0 +1,245 @@
+import type { RefObject } from "react";
+
+import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
+import type { ComputerId } from "@/lib/computer-scope";
+import {
+  SessionComposerAgentControl,
+  SessionComposerMCP,
+  SessionComposerMonitors,
+  SessionComposerProcesses,
+  SessionComposerSubagents,
+  SessionContextControl,
+  SessionEnvironmentControl,
+  SessionMoveComposerSlot,
+  SessionMoveRequestDock,
+  SessionReportSendContext,
+  SessionRewindContext,
+  SupersededNotice,
+  type SessionCommandMenuCatalog,
+  type SessionEnvironmentControlHandle,
+  type SessionInspectorProps,
+  type SessionPayload,
+  type SessionRewindRequestHandler,
+} from "@/systems/session";
+import { requestSessionInspectorSection } from "@/systems/session/hooks/use-session-inspector-focus";
+import { sessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
+
+import type { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
+import { SessionThread } from "./session-thread-lazy";
+import { SessionRemoteComposerBanner, SessionWindowNotice } from "./session-window-notices";
+import type { sessionWindowThreadAccess } from "./session-window-thread-access";
+import type { useSessionWindowController } from "./use-session-window-controller";
+import type { useSessionWindowDerive } from "./use-session-window-derive";
+
+type SessionWindowPage = ReturnType<typeof useSessionWindowController>;
+type SessionWindowDerive = ReturnType<typeof useSessionWindowDerive>;
+type SessionWindowReplacements = ReturnType<typeof useSessionWindowReplacements>;
+
+function subagentOriginProps(
+  origin: SessionWindowDerive["subagentOrigin"],
+  sidebar: SessionWindowPage["sidebar"],
+  workspaceId: string,
+  computerId: ComputerId
+) {
+  if (!origin) return origin;
+  const parent = origin.parent ?? null;
+  return {
+    parent,
+    onOpenParent: parent
+      ? () =>
+          sidebar.openSession(
+            { sessionId: parent.id, agentName: parent.agentName, workspaceId, computerId },
+            { newWindow: false }
+          )
+      : undefined,
+  };
+}
+
+export interface SessionWindowThreadPaneProps {
+  agentName: string;
+  sessionId: string;
+  session: SessionPayload;
+  workspaceId: string;
+  computerId: ComputerId;
+  page: SessionWindowPage;
+  derive: SessionWindowDerive;
+  threadAccess: ReturnType<typeof sessionWindowThreadAccess>;
+  environmentControl: RefObject<SessionEnvironmentControlHandle | null>;
+  openSubagent: NonNullable<SessionInspectorProps["onOpenSubagent"]>;
+  deadSession: SessionWindowReplacements["deadSession"];
+  agentSwitch: SessionWindowReplacements["agentSwitch"];
+  commandCatalog: SessionCommandMenuCatalog | undefined;
+  submitInterceptor: SessionComposerSubmitInterceptor;
+  requestRewind: SessionRewindRequestHandler | null;
+  onCommandAction: (token: string) => boolean;
+}
+
+/** Main thread column inside `SessionWindowContent`: notices, transcript, composer, and banners. */
+export function SessionWindowThreadPane({
+  agentName,
+  sessionId,
+  session,
+  workspaceId,
+  computerId,
+  page,
+  derive,
+  threadAccess,
+  environmentControl,
+  openSubagent,
+  deadSession,
+  agentSwitch,
+  commandCatalog,
+  submitInterceptor,
+  requestRewind,
+  onCommandAction,
+}: SessionWindowThreadPaneProps) {
+  const {
+    controls,
+    inspector,
+    sidebar,
+    sessionContext,
+    commandCatalogStatus,
+    refreshCommandCatalog,
+    promptRuntimeSnapshot,
+    worktreeBinding,
+    onSendPrompt,
+    successorId,
+    alwaysOnMain,
+    remoteEntitlementPausedComputerName,
+    remoteOfflineComputerName,
+  } = page;
+  const promptImageCapability = sessionPromptCapability(
+    session,
+    "prompt_image",
+    promptRuntimeSnapshot
+  );
+  const promptEmbeddedContextCapability = sessionPromptCapability(
+    session,
+    "prompt_embedded_context",
+    promptRuntimeSnapshot
+  );
+  const sessionTitle = session.name ?? sessionId;
+  const workspaceName = session.workspace_path ?? workspaceId;
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {session.replaced_by_session_id ? null : (
+        <SessionWindowNotice
+          agentName={agentName}
+          controls={controls}
+          isForking={deadSession.isForking}
+          onFork={deadSession.fork}
+          session={session}
+          sessionId={sessionId}
+        />
+      )}
+      <SessionReportSendContext value={successorId ? null : onSendPrompt}>
+        <SessionRewindContext value={requestRewind}>
+          <SessionThread
+            {...threadAccess}
+            sessionId={sessionId}
+            workspaceId={workspaceId}
+            agentName={agentName}
+            acpSessionId={session.runtime.acp_session_id}
+            sessionState={session.state}
+            failure={session.failure}
+            statusSession={session}
+            stopCompletionNote={controls.stopCompletionNote}
+            onCancelPrompt={controls.handleCancelPrompt}
+            onQueuePrompt={controls.handleQueuePrompt}
+            onSteerPrompt={controls.handleSteerPrompt}
+            isBusyInputPending={controls.isBusyInputPending}
+            isSessionRunning={controls.isSessionRunning}
+            stopPhase={controls.stopPhase}
+            allowBusyInput={controls.allowBusyInput}
+            busyInputDefaultMode={controls.busyInputDefaultMode}
+            queuedPrompts={controls.queuedPrompts}
+            onRemoveQueuedPrompt={controls.handleRemoveQueuedPrompt}
+            onReplaceQueuedPrompt={controls.handleReplaceQueuedPrompt}
+            onSteerQueuedPrompt={controls.handleSteerQueuedPrompt}
+            onClearQueue={controls.handleClearQueue}
+            queueCap={controls.queueCap}
+            unconfirmedSends={controls.unconfirmedSends}
+            onRetryUnconfirmedSend={controls.handleRetryUnconfirmedSend}
+            onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
+            messageTrail={!alwaysOnMain}
+            moveDock={
+              <SessionMoveRequestDock
+                agentName={agentName}
+                computerId={computerId}
+                openInThisWindow={sidebar.onSelectSession}
+                session={session}
+              />
+            }
+            contextControl={
+              // The daemon rotates an always-on main when its context runs out and files a report.
+              alwaysOnMain ? undefined : (
+                <SessionContextControl
+                  context={sessionContext.context}
+                  open={inspector.open}
+                  onToggle={inspector.toggle}
+                />
+              )
+            }
+            mcpControl={<SessionComposerMCP session={session} />}
+            subagentControl={<SessionComposerSubagents session={session} onOpen={openSubagent} />}
+            monitorControl={<SessionComposerMonitors session={session} />}
+            processControl={<SessionComposerProcesses session={session} />}
+            runtimeControl={
+              <SessionComposerAgentControl
+                agentSwitch={agentSwitch}
+                canPrompt={controls.canPrompt}
+              />
+            }
+            environmentControl={
+              <SessionEnvironmentControl
+                ref={environmentControl}
+                binding={worktreeBinding}
+                computerId={computerId}
+                sessionId={sessionId}
+                sessionTitle={sessionTitle}
+                workspaceId={workspaceId}
+                workspaceName={workspaceName}
+              />
+            }
+            commandCatalog={commandCatalog}
+            commandCatalogStatus={commandCatalogStatus}
+            onCommandCatalogOpen={refreshCommandCatalog}
+            onCommandAction={onCommandAction}
+            submitInterceptor={submitInterceptor}
+            promptImageCapability={promptImageCapability}
+            promptEmbeddedContextCapability={promptEmbeddedContextCapability}
+            subagentNavigation={{
+              openSession: sidebar.openSession,
+              // "and N more" lands on the inspector's Subagents section, as the chip does.
+              showSubagents: () => requestSessionInspectorSection(sessionId, "subagents"),
+            }}
+            subagentOrigin={subagentOriginProps(
+              derive.subagentOrigin,
+              sidebar,
+              workspaceId,
+              computerId
+            )}
+          />
+        </SessionRewindContext>
+      </SessionReportSendContext>
+      <SessionMoveComposerSlot
+        computerId={computerId}
+        openInThisWindow={sidebar.onSelectSession}
+        session={session}
+      />
+      <SessionRemoteComposerBanner
+        entitlementPausedComputerName={remoteEntitlementPausedComputerName}
+        offlineComputerName={remoteOfflineComputerName}
+      />
+      {successorId ? (
+        <SupersededNotice
+          onOpenCurrent={() => {
+            if (session.replaced_by_session_id) derive.onOpenOriginSource(successorId);
+            else sidebar.onSelectSession({ ...session, id: successorId });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
