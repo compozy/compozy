@@ -59,12 +59,13 @@ func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
 		// The workspace-profile overlay is read after the workspace MCP sidecar, so it needs its
 		// own checkpoint. The fixture writes a malformed overlay on purpose: without the
 		// checkpoint the canceled load reads it and reports the parse error instead of the
-		// cancellation.
+		// cancellation. The limit counts the checkpoints the load performs before it reaches
+		// that one, including the workspace .env read that precedes every layer.
 		homePaths := configLoadTestHome(t)
 		workspaceRoot := filepath.Join(t.TempDir(), "workspace")
 		writeFile(t, workspaceConfigFile(workspaceRoot), "[subagents]\nresult_max_chars = 30000\n")
 		writeFile(t, workspaceProfileConfigFile(workspaceRoot, "pv1"), "[skills\ndisabled_skills = [\n")
-		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 9}
+		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 10}
 		_, err := LoadForHomeContext(
 			ctx,
 			homePaths,

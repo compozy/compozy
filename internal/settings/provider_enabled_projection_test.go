@@ -205,15 +205,19 @@ func TestReloadEnabledProjectionValidatesTheGlobalLayer(t *testing.T) {
 
 	t.Run("Should warn and keep the reload pending when the global projection is invalid", func(t *testing.T) {
 		t.Parallel()
-		// The global default is codex and the profile selects claude, so the read view and the
-		// reconciled snapshot stay valid. The global base keeps its codex default while the
-		// split disables codex there, so the base alone is invalid: the split must not install
-		// it, because a later profile switch rebuilds the view from that base.
+		// The global default moves to claude, so the desired config is valid, and the profile
+		// selects claude too, so the read view and the reconciled snapshot stay valid. The
+		// active global base still names codex as its default, and the split disables codex
+		// there, so the base alone is invalid: the split must not install it, because a later
+		// profile switch rebuilds the view from that base.
 		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [defaults]
 provider = "claude"
+
+[providers.codex]
+enabled = false
 `)
-		writeFile(t, homePaths.ConfigFile, enabledBaseConfig()+`
+		writeFile(t, homePaths.ConfigFile, pendingDefaultConfig()+`
 [providers.codex]
 enabled = false
 `)
@@ -239,9 +243,12 @@ enabled = false
 		// later profile switch rebuilds the view from that valid base without an error.
 		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [defaults]
-agent = "profile-agent"
+provider = "claude"
+
+[providers.codex]
+enabled = false
 `)
-		writeFile(t, homePaths.ConfigFile, enabledBaseConfig()+"\n[providers.codex]\nenabled = false\n")
+		writeFile(t, homePaths.ConfigFile, pendingDefaultConfig()+"\n[providers.codex]\nenabled = false\n")
 
 		result, err := settingsService.Reload(t.Context())
 		if err != nil {
