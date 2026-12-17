@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { createDeferred } from "@/test/event-recorder";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import { subagentRevealStore } from "@/systems/session";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
@@ -650,13 +651,37 @@ describe("SessionThread navigation host", () => {
           disconnect() {}
         }
       );
-      renderNavigationThread({ messageTrail, computerId });
+      const { queryClient } = renderNavigationThread({ messageTrail, computerId });
       await screen.findByText("Ship it.");
       if (shown) {
         expect(await screen.findByTestId("session-message-trail")).toBeInTheDocument();
         expect(log.outlineRequests).toBeGreaterThan(0);
         const prefix = computerId === "local" ? "" : `/c/${computerId}`;
         expect(log.outlinePaths).toEqual(new Set([`${prefix}${SESSION_PATH}/transcript/outline`]));
+
+        const key = sessionKeys.forComputer(computerId).transcriptOutline(WORKSPACE_ID, SESSION_ID);
+        const pending = createDeferred<void>();
+        const deletion = queryClient.getMutationCache().build(queryClient, {
+          mutationKey: sessionKeys.deletions(),
+          mutationFn: (_target: { id: string; computerId: string }) => pending.promise,
+        });
+        let completion!: Promise<unknown>;
+        await act(async () => {
+          completion = deletion.execute({ id: SESSION_ID, computerId }).catch(() => undefined);
+        });
+        await waitFor(() =>
+          expect(queryClient.getQueryCache().find({ queryKey: key })?.isActive()).toBe(false)
+        );
+        const before = log.outlineRequests;
+        await act(async () => {
+          await queryClient.invalidateQueries({ queryKey: key });
+        });
+        expect(log.outlineRequests).toBe(before);
+        await act(async () => {
+          pending.reject(new Error("Deletion refused"));
+          await completion;
+        });
+        await waitFor(() => expect(log.outlineRequests).toBeGreaterThan(before));
       } else {
         expect(screen.queryByTestId("session-message-trail")).toBeNull();
         expect(log.outlineRequests).toBe(0);

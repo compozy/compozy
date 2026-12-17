@@ -132,10 +132,15 @@ export async function fetchVerifiedArchivedLabels(
   );
 }
 
+export function isRemoteLabelCatalogPaused(error: unknown): boolean {
+  return (
+    isSessionLabelUnsupportedError(error) ||
+    (error instanceof SessionLabelApiError && error.code === "computer_not_found")
+  );
+}
+
 function remoteLabelCatalogInterval(error: unknown): number | false {
-  if (isSessionLabelUnsupportedError(error)) return false;
-  if (error instanceof SessionLabelApiError && error.code === "computer_not_found") return false;
-  return REMOTE_SESSION_REFETCH_MS;
+  return isRemoteLabelCatalogPaused(error) ? false : REMOTE_SESSION_REFETCH_MS;
 }
 
 /** Active catalog definitions for one computer and profile. */

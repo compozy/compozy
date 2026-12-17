@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -9,7 +9,8 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
-import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import type { ComputerPayload } from "@/systems/computers";
 
 import {
   editSessionLabelCatalog,
@@ -23,6 +24,7 @@ import { sessionKeys } from "../lib/query-keys";
 import {
   invalidateSessionLabelCatalog,
   invalidateSessionRootLabels,
+  isRemoteLabelCatalogPaused,
   sessionArchivedLabelsOptions,
   sessionLabelCatalogOptions,
   sessionRootLabelsOptions,
@@ -88,6 +90,39 @@ function deriveLabelCatalogView(
     unsupported,
     forbidden,
   };
+}
+
+type LabelCatalogComputer = Pick<
+  ComputerPayload,
+  "id" | "status" | "version" | "last_connected_at"
+>;
+
+/** The shell receives registry updates even when the local session stream stays connected. */
+export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogComputer[]) {
+  const queryClient = useQueryClient();
+  const previous = useRef<Map<string, LabelCatalogComputer> | null>(null);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = new Map(computers.map(computer => [computer.id, computer]));
+    if (!before) return;
+    for (const computer of computers) {
+      if (!isRemoteComputerId(computer.id) || computer.status !== "connected") continue;
+      const last = before.get(computer.id);
+      if (
+        last?.status === "connected" &&
+        last.version === computer.version &&
+        last.last_connected_at === computer.last_connected_at
+      )
+        continue;
+      void queryClient.invalidateQueries(
+        {
+          queryKey: sessionKeys.forComputer(computer.id).labelCatalogs(),
+          predicate: query => isRemoteLabelCatalogPaused(query.state.error),
+        },
+        { cancelRefetch: false }
+      );
+    }
+  }, [computers, queryClient]);
 }
 
 export function useSessionLabelCatalog({

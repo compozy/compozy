@@ -46,6 +46,7 @@ own section, and counts and state icons remain visible when present.
 
 Open a remote child from Together in a wide window. Observe requests during loading and after the transcript appears.
 Check that the detail and outline requests use the owning computer. The local daemon must receive no local request for that child.
+Start a deletion and invalidate the outline. Check that the viewport and trail pause reads until a failed deletion restores the session.
 
 ## Session labels
 
@@ -59,4 +60,6 @@ fallback under an active label filter. See [the integrated label walk](ET-sessio
 
 Check two profiles on a peer without the label route. After the initial unsupported response,
 observe two refresh intervals. The client must stop periodic label requests to that peer.
-Check that healthy peers still refresh. Restore support and reconnect. Check that labels return.
+Check that healthy peers still refresh. Keep Label Settings open on the archived view.
+Upgrade the affected peer without a manual refresh. Check that the version change restores both catalogs.
+Repeat with only the archived route unavailable. Check that the other computer receives no additional request.

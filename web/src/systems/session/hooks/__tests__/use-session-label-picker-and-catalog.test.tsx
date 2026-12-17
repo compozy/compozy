@@ -21,7 +21,11 @@ import type {
   SessionRootLabelsResponse,
 } from "../../lib/session-labels-types";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import { useSessionRootLabelsMutation } from "../use-session-label-catalog";
+import {
+  useSessionLabelCatalog,
+  useSessionLabelCatalogRecovery,
+  useSessionRootLabelsMutation,
+} from "../use-session-label-catalog";
 import { useSessionLabelPicker } from "../use-session-label-picker";
 
 function jsonResp(body: unknown, status = 200) {
@@ -87,6 +91,65 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it.each(["both", "archived"])(
+    "Should resume paused catalogs (%s) when only the remote version changes",
+    async unavailable => {
+      const client = new QueryClient();
+      const peer = {
+        id: "cmp_remote",
+        version: "0.8.0",
+        status: "connected",
+        last_connected_at: null,
+      };
+      const other = { ...peer, id: "cmp_other" };
+      const reads: string[] = [];
+      let upgraded = false;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL(String(input), "http://localhost");
+        const archived = url.searchParams.has("archived");
+        const target = url.pathname === "/c/cmp_remote/api/session-labels";
+        reads.push(`${target ? "remote" : "other"}-${archived ? "archived" : "active"}`);
+        if (!target || (!upgraded && (unavailable === "both" || archived))) {
+          return jsonResp({ code: "route_not_found" }, 404);
+        }
+        return jsonResp(
+          archived ? { ...CATALOG, labels: [{ ...URGENT, archived: true }] } : CATALOG
+        );
+      });
+      const { result, rerender } = renderHook(
+        ({ version }) => {
+          useSessionLabelCatalogRecovery([{ ...peer, version }, other]);
+          const remote = useSessionLabelCatalog({ computerId: peer.id, includeArchived: true });
+          const second = useSessionLabelCatalog({ computerId: other.id });
+          return { remote, second };
+        },
+        { wrapper: makeWrapper(client), initialProps: { version: peer.version } }
+      );
+      await waitFor(() => {
+        expect(result.current.remote.unsupported).toBe(true);
+        expect(result.current.second.unsupported).toBe(true);
+        expect(result.current.remote.isFetching).toBe(false);
+        expect(result.current.remote.isLoadingArchived).toBe(false);
+      });
+      const before = reads.length;
+      rerender({ version: peer.version });
+      expect(reads).toHaveLength(before);
+      upgraded = true;
+      rerender({ version: "0.9.0" });
+      await waitFor(() => {
+        expect(result.current.remote.unsupported).toBe(false);
+        expect(result.current.remote.catalog?.revision).toBe(CATALOG.revision);
+        expect(result.current.remote.archivedLabels).toHaveLength(1);
+      });
+      expect(result.current.second.unsupported).toBe(true);
+      expect(reads.filter(read => read === "other-active")).toHaveLength(1);
+      expect(reads.filter(read => read === "remote-active")).toHaveLength(
+        unavailable === "both" ? 2 : 1
+      );
+      expect(reads.filter(read => read === "remote-archived")).toHaveLength(2);
+    }
+  );
 
   it("Should clear stale optimistic state after a 409 conflict and retry against fresh server revision preserving external edits (#103)", async () => {
     const client = new QueryClient({
