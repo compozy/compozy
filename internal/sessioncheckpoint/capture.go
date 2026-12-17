@@ -118,7 +118,7 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	result.CheckoutRoot = root
 	top, err := c.source.value(ctx, "rev-parse", "--show-toplevel")
 	if err != nil {
-		if ctx.Err() == nil && (errors.Is(err, exec.ErrNotFound) || exited(err, 128)) {
+		if ctx.Err() == nil && (errors.Is(err, exec.ErrNotFound) || errors.Is(err, errNotRepository)) {
 			result.UnavailableReason = notGit
 			return result, nil
 		}
@@ -158,7 +158,7 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	if len(status) == 0 && c.tree != "" && len(skipped) == 0 && !files.dirty {
 		result.TreeOID = c.tree
 	} else {
-		result.TreeOID, err = c.writeTree(ctx, files.entries, scratch)
+		result.TreeOID, err = c.writeTree(ctx, files, scratch)
 		if err != nil {
 			return result, err
 		}

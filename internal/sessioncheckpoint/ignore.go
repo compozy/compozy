@@ -99,10 +99,15 @@ func (c checkout) excludes(ctx context.Context, rules *[]string) error {
 	if err != nil {
 		return err
 	}
+	start := len(*rules)
 	if c.source.excludes != os.DevNull {
 		if err := appendRule(rules, "", c.source.excludes, c.excludesConfigured); err != nil {
 			return err
 		}
+	}
+	// The first unnamed rule is global. Reserve its position when only info/exclude exists.
+	if len(*rules) == start {
+		*rules = append(*rules, "", "")
 	}
 	return appendRule(rules, "", exclude, false)
 }
@@ -172,28 +177,24 @@ func (g gitRepo) baselineIgnored(ctx context.Context, rules, names []string) (_ 
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	g.workTree = filepath.Join(scratch, "source")
-	g.index = filepath.Join(scratch, "index")
+	g.gitDir = filepath.Join(g.workTree, ".git")
+	g.excludes = os.DevNull
 	g.dir = filepath.Join(g.workTree, filepath.FromSlash(scope))
+	if _, err := (gitRepo{dir: scratch}).run(ctx, "init", "--quiet", "--template=", g.workTree); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(g.dir, 0o700); err != nil {
 		return nil, err
 	}
-	var excludes []byte
 	for i := 1; i < len(rules); i += 2 {
 		data, err := base64.StdEncoding.DecodeString(rules[i+1])
 		if err != nil {
 			return nil, err
 		}
-		name := rules[i]
-		if name == "" {
-			excludes = append(excludes, data...)
-			excludes = append(excludes, '\n')
-			continue
+		file, err := g.ruleFile(scratch, rules[i], i)
+		if err != nil {
+			return nil, err
 		}
-		local, err := localPath(name)
-		if err != nil || path.Base(name) != ".gitignore" {
-			return nil, ErrSkippedPathConflict
-		}
-		file := filepath.Join(g.workTree, local)
 		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			return nil, err
 		}
@@ -201,9 +202,25 @@ func (g gitRepo) baselineIgnored(ctx context.Context, rules, names []string) (_ 
 			return nil, err
 		}
 	}
-	g.excludes = filepath.Join(scratch, "excludes")
-	if err := os.WriteFile(g.excludes, excludes, 0o600); err != nil {
-		return nil, err
-	}
 	return g.ignored(ctx, names)
+}
+
+// Git handles the byte order mark and precedence of each exclude source independently.
+func (g *gitRepo) ruleFile(scratch, name string, index int) (string, error) {
+	if name == "" {
+		switch index {
+		case 1:
+			g.excludes = filepath.Join(scratch, "excludes")
+			return g.excludes, nil
+		case 3:
+			return filepath.Join(g.gitDir, "info", "exclude"), nil
+		default:
+			return "", ErrSkippedPathConflict
+		}
+	}
+	local, err := localPath(name)
+	if err != nil || path.Base(name) != ".gitignore" {
+		return "", ErrSkippedPathConflict
+	}
+	return filepath.Join(g.workTree, local), nil
 }

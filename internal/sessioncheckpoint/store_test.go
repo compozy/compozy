@@ -25,7 +25,8 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := newFixtureWithGlobalExcludes(t)
-	f.git(f.root, "config", "core.excludesFile", os.DevNull)
+	f.write(".git/test-excludes", "")
+	f.git(f.root, "config", "core.excludesFile", filepath.Join(f.root, ".git", "test-excludes"))
 	return f
 }
 
@@ -187,6 +188,37 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("Should distinguish a missing recovery ref from a broken ref", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("tracked", "original")
+		base := f.capture("")
+		defer f.lock(base)()
+		ref := RecoveryRef("session", "request")
+		if err := f.store.PinTree(t.Context(), f.root, ref, base.TreeOID); err != nil {
+			t.Fatal(err)
+		}
+		if removed, err := f.store.UnpinRecoveryRef(t.Context(), f.root, ref, base.TreeOID); err != nil || !removed {
+			t.Fatalf("valid ref = %t, %v", removed, err)
+		}
+		if removed, err := f.store.UnpinRecoveryRef(t.Context(), f.root, ref, base.TreeOID); err != nil || removed {
+			t.Fatalf("absent ref = %t, %v", removed, err)
+		}
+		if err := f.store.PinTree(t.Context(), f.root, ref, base.TreeOID); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(f.store.shadow(f.root).dir, filepath.FromSlash(ref))
+		if err := os.WriteFile(file, []byte("broken\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if removed, err := f.store.UnpinRecoveryRef(t.Context(), f.root, ref, base.TreeOID); err == nil || removed {
+			t.Fatalf("broken ref = %t, %v", removed, err)
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != "broken\n" {
+			t.Fatalf("ref after failed release = %q, %v", data, err)
+		}
+	})
+
 	t.Run("Should hash raw identifiers and retain a shared tree and recovery pin through GC", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -252,6 +284,40 @@ func TestStore(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should capture same-size edits that Git misses when it ignores ctime", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.git(f.root, "config", "core.trustctime", "false")
+		stamp := time.Unix(123456789, 0)
+		write := func(data string) {
+			t.Helper()
+			f.write("a", data)
+			if err := os.Chtimes(filepath.Join(f.root, "a"), stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("before")
+		f.commit()
+		write("edited")
+		if status := f.git(f.root, "status", "--porcelain=v1"); status != "" {
+			t.Fatalf("expected a clean Git status, got %q", status)
+		}
+		base := f.capture("")
+		if got := f.git(f.store.shadow(f.root).dir, "show", base.RefName+":a"); got != "edited" {
+			t.Fatalf("captured stale index bytes = %q", got)
+		}
+	})
+
+	t.Run("Should return the Git error for malformed checkout configuration", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write(".git/config", "[broken\n")
+		got, err := f.store.CaptureBaseline(t.Context(), f.root, BaselineRef("s", "m"), CaptureOptions{})
+		if !exited(err, 128) || got.UnavailableReason != "" || got.RefName != "" || got.TreeOID != "" {
+			t.Fatalf("malformed Git configuration = %+v, %v", got, err)
+		}
+	})
 
 	t.Run("Should preserve original line endings when Git reports a clean normalized tree", func(t *testing.T) {
 		t.Parallel()

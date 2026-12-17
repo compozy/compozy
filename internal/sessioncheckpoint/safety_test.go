@@ -14,6 +14,38 @@ import (
 func TestRestoreExclusions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should stop an untracked file that grows after inventory at the byte limit", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("tracked", "original")
+		f.commit()
+		f.write("tracked", "changed tracked file")
+		f.write("grows", "1234")
+		opts := CaptureOptions{MaxUntrackedFileBytes: 4}
+		base, err := f.store.CaptureBaseline(t.Context(), f.root, BaselineRef("s", "m"), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shadow := f.store.shadow(f.root)
+		if f.git(shadow.dir, "show", base.RefName+":grows") != "1234" ||
+			f.git(shadow.dir, "show", base.RefName+":tracked") != "changed tracked file" {
+			t.Fatal("capture applied the untracked limit to the wrong files")
+		}
+		defer f.lock(base)()
+		c := checkout{source: gitRepo{dir: f.root, excludes: os.DevNull}, shadow: shadow, top: f.root, scope: "."}
+		files, _, _, err := c.inventory(t.Context(), nil, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.write("grows", "12345678")
+		scratch := t.TempDir()
+		c.shadow.index = filepath.Join(scratch, "index")
+		c.shadow.workTree = scratch
+		if tree, err := c.writeTree(t.Context(), files, scratch); !errors.Is(err, errUntrackedFileTooLarge) || tree != "" {
+			t.Fatalf("oversized copy = %q, %v", tree, err)
+		}
+	})
+
 	t.Run("Should preserve oversized untracked files in both size transitions", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -130,6 +162,27 @@ func TestRestoreExclusions(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should preserve the BOM and precedence of repository excludes after global excludes", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write(".git/test-excludes", "*.private\n")
+		f.write(".git/info/exclude", "\ufeff*.secret\n!shared.private\n")
+		f.write("src/a.secret", "repository")
+		f.write("src/b.private", "global")
+		f.write("src/tracked", "original")
+		f.commit()
+		base := f.capture("src")
+		f.write(".git/test-excludes", "")
+		f.write(".git/info/exclude", "")
+		f.write("src/shared.private", "public")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		if plan.SkippedConflict != "a.secret" || len(plan.Diff.Files) != 1 ||
+			plan.Diff.Files[0].Path != "shared.private" {
+			t.Fatalf("incorrect baseline excludes = %+v", plan)
+		}
+	})
 
 	t.Run("Should block current ignore rules during planning and during compensation", func(t *testing.T) {
 		t.Parallel()
