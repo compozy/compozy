@@ -128,7 +128,11 @@ func readArtifacts(
 		return nil, fmt.Errorf("%w: open workspace docs/design: %w", errWorkspaceUnavailable, err)
 	}
 	defer func() { err = errors.Join(err, designs.Close()) }()
-	documents = make([]lintDocument, 0, len(paths))
+	return readArtifactFiles(ctx, designs, paths)
+}
+
+func readArtifactFiles(ctx context.Context, designs *fileutil.Directory, paths []string) ([]lintDocument, error) {
+	documents := make([]lintDocument, 0, len(paths))
 	seen := make(map[string]bool, len(paths))
 	total := 0
 	for _, name := range paths {
