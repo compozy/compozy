@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -236,4 +237,187 @@ func TestRewindTurnFences(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRewindEligibility(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a completed move before any transcript mutation", func(t *testing.T) {
+		t.Parallel()
+		f := newMovedForkFixture(t, false, nil)
+		f.complete(t)
+		_, err := f.h.manager.RewindConversation(t.Context(), f.source.ID, ConversationRewindOptions{MessageID: "target", IdempotencyKey: "moved"})
+		if _, ok := errors.AsType[*ErrSessionMoved](err); !ok {
+			t.Fatalf("moved = %v", err)
+		}
+	})
+	t.Run("Should preserve an archived session", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		s := h.newDeriveSource(t)
+		req := h.rewindOpts(t, s.ID, "Start the migration", "archive")
+		if _, err := h.manager.Archive(t.Context(), h.workspaceID, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.RewindConversation(t.Context(), s.ID, req); !errors.Is(err, ErrSessionArchived) {
+			t.Fatalf("archived = %v", err)
+		}
+		page := checkpointPage(t, h.manager, s.ID, 2)
+		if page.RewindEligible || page.RewindIneligibleReason != "session_archived" {
+			t.Fatalf("archive eligibility = %+v", page)
+		}
+	})
+	for _, kind := range []string{"spawn", "goal", "system"} {
+		t.Run("Should refuse a managed "+kind+" session in preview and commit", func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			s := createSession(t, h)
+			stopCheckpointHarness(t, h, s.ID)
+			checkpointPrompts(t, h, s.ID, "managed target")
+			switch kind {
+			case "goal":
+				_, _, err := h.manager.appendDurableSessionEvent(t.Context(), s.ID, store.SessionEvent{
+					ID: "goal", SessionID: s.ID, TurnID: "goal-turn", Type: EventTypeGoalSnapshotChanged, Content: `{"run_id":"running"}`, Timestamp: time.Now().UTC()})
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "spawn":
+				s.mu.Lock()
+				s.Lineage = &store.SessionLineage{Kind: store.LineageKindSpawn, SpawnRole: "worker"}
+				s.mu.Unlock()
+			case "system":
+				s.mu.Lock()
+				s.Type = SessionTypeSystem
+				s.mu.Unlock()
+			}
+			page := checkpointPage(t, h.manager, s.ID, 1)
+			if page.RewindEligible || page.RewindIneligibleReason != "rewind_managed_session" {
+				t.Fatalf("managed eligibility = %+v", page)
+			}
+			mid := page.Checkpoints[0].MessageID
+			if _, err := h.manager.PreviewRewind(t.Context(), s.ID, PreviewRewindOptions{MessageID: mid}); !errors.Is(err, ErrConversationRewindManaged) {
+				t.Fatalf("preview = %v", err)
+			}
+			if _, err := h.manager.RewindConversation(t.Context(), s.ID, ConversationRewindOptions{MessageID: mid, IdempotencyKey: "managed"}); !errors.Is(err, ErrConversationRewindManaged) || h.driver.stopCalls != 0 {
+				t.Fatalf("commit = %v", err)
+			}
+		})
+	}
+}
+
+func TestRewindRunningTurnBoundary(t *testing.T) {
+	t.Parallel()
+	t.Run("Should leave a newer steer intact without requesting cancellation", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		stopCheckpointHarness(t, h, s.ID)
+		stream := make(chan acp.AgentEvent)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return stream, nil }
+		output, err := h.manager.Prompt(t.Context(), s.ID, "head")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := checkpointPreviewFor(t, h.manager, s.ID, checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0].MessageID)
+		req := checkpointRequest(p, "before-steer")
+		req.StopIfRunning, req.ExpectedTurnID = true, p.ActiveTurnID
+		input := func(name string) promptRequest {
+			t.Helper()
+			entry := store.SessionInputQueueEntry{ID: name, SessionID: s.ID, MessageID: "message-" + name, Text: name, EventID: "event-" + name, TargetTurnID: p.ActiveTurnID}
+			r, err := h.manager.injectedSteerInputRequest(s, &entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		h.manager.recordBatchedPromptInputs(t.Context(), s, []batchedPromptInput{{request: input("follower"), message: "follower"}})
+		steer := input("steer")
+		if err := h.manager.recordPromptInputEvent(t.Context(), s, &steer); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.RewindConversation(t.Context(), s.ID, req); !errors.Is(err, ErrConversationRewindFenceConflict) || h.driver.cancelCalls != 0 {
+			t.Fatalf("steer race = %v", err)
+		}
+		page := checkpointPage(t, h.manager, s.ID, 3)
+		for _, row := range page.Checkpoints[:2] {
+			preview := checkpointPreviewFor(t, h.manager, s.ID, row.MessageID)
+			if row.FileState != "unavailable" || row.UnavailableReason != "mid_turn_boundary" || preview.FileRestoreEligible || preview.FileRestoreIneligibleReason != "mid_turn_boundary" {
+				t.Fatalf("boundary = %+v, preview = %+v", row, preview)
+			}
+		}
+		emitDonePromptEvents(stream, s.Info().ACPSessionID, p.ActiveTurnID)
+		close(stream)
+		collectEvents(t, output)
+	})
+	t.Run("Should retain history if cancellation does not settle before the deadline", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		stopCheckpointHarness(t, h, s.ID)
+		stream := make(chan acp.AgentEvent)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return stream, nil }
+		h.driver.cancelHook = func(*fakeProcess) error { cancel(); return nil }
+		output, err := h.manager.Prompt(t.Context(), s.ID, "still running")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := checkpointPreviewFor(t, h.manager, s.ID, checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0].MessageID)
+		req := checkpointRequest(p, "cancel-timeout")
+		req.StopIfRunning, req.ExpectedTurnID = true, p.ActiveTurnID
+		_, err = h.manager.RewindConversation(ctx, s.ID, req)
+		close(stream)
+		collectEvents(t, output)
+		if !errors.Is(err, ErrConversationRewindStopTimeout) {
+			t.Fatalf("cancellation = %v", err)
+		}
+		checkpointPage(t, h.manager, s.ID, 1)
+	})
+}
+
+func TestRewindReplayBudget(t *testing.T) {
+	t.Parallel()
+	for _, available := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should bound replay after two cuts with history access %t", available), func(t *testing.T) {
+			t.Parallel()
+			epoch := newFakeTranscriptEpochStore()
+			h := newHarness(t, WithTranscriptEpochStore(epoch))
+			s := createSession(t, h)
+			stopCheckpointHarness(t, h, s.ID)
+			for i := range 6 {
+				checkpointPrompts(t, h, s.ID, fmt.Sprintf("retain-%d ", i)+strings.Repeat("x", 2000))
+			}
+			checkpointPrompts(t, h, s.ID, "drop-1", "drop-2")
+			for n := 8; n > 6; n-- {
+				cp := checkpointPage(t, h.manager, s.ID, n).Checkpoints[0]
+				p := checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID)
+				if _, err := h.manager.RewindConversation(t.Context(), s.ID, checkpointRequest(p, cp.PromptPreview)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+				t.Fatal(err)
+			}
+			h.manager = newManagerWithHarness(t, h, WithTranscriptEpochStore(epoch))
+			resumed, err := h.manager.Resume(t.Context(), s.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkpointPage(t, h.manager, s.ID, 6)
+			ws, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws.Config.Session.Derive.MaxReplayBytes = 8192
+			ws.Config.Session.Derive.MaxMessageBytes = 16384
+			block, _, err := h.manager.buildResumeReplay(t.Context(), resumed, rebuildReplayContext{workspace: &ws, historyAvailable: available, reason: "conversation_rewind"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			msgs := resumeReplayMessagesFromPrompt(t, block)
+			if replayArrayBytes(msgs) > 8192 || !strings.Contains(block, "retain-0") || strings.Contains(block, "drop-") || strings.Contains(block, "compozy__session_history tool") != available {
+				t.Fatalf("replay = %s", block)
+			}
+		})
+	}
 }

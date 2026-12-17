@@ -194,3 +194,155 @@ func TestCheckpointCaptureBoundaries(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckpointPlanDrift(t *testing.T) {
+	t.Parallel()
+	t.Run("Should detect insertion, removal and substitution across preview pages", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		cfg := config.DefaultSessionCheckpointsConfig()
+		cfg.CaptureTimeout = 30 * time.Second
+		if err := h.manager.SetSessionCheckpoints(cfg); err != nil {
+			t.Fatal(err)
+		}
+		checkpointPrompts(t, h, s.ID, "large plan")
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		for i := range 201 {
+			checkpointWrite(t, root, fmt.Sprintf("file-%03d", i), "new")
+		}
+		preview := checkpointPreviewFor(t, h.manager, s.ID, cp.MessageID)
+		if !preview.FilesTruncated || preview.TotalFilesToRestore != 201 || len(preview.FilesToRestore) != 200 || preview.FilesNextCursor == "" {
+			t.Fatalf("page size = %d, total = %d, reason = %s", len(preview.FilesToRestore), preview.TotalFilesToRestore, preview.FileRestoreIneligibleReason)
+		}
+		opts := PreviewRewindOptions{MessageID: cp.MessageID, FilesCursor: preview.FilesNextCursor}
+		tail, err := h.manager.PreviewRewind(t.Context(), s.ID, opts)
+		if err != nil || len(tail.FilesToRestore) != 1 || tail.FilesTruncated || tail.RestorePlanDigest != preview.RestorePlanDigest {
+			t.Fatalf("tail = %+v, %v", tail, err)
+		}
+		drift := func() {
+			t.Helper()
+			if _, err := h.manager.PreviewRewind(t.Context(), s.ID, opts); !errors.Is(err, ErrRewindPlanChanged) {
+				t.Fatalf("changed file cursor = %v", err)
+			}
+		}
+		checkpointWrite(t, root, "extra", "insert")
+		drift()
+		if err := os.Remove(filepath.Join(root, "file-000")); err != nil {
+			t.Fatal(err)
+		}
+		drift()
+		if err := os.Remove(filepath.Join(root, "extra")); err != nil {
+			t.Fatal(err)
+		}
+		drift()
+	})
+	t.Run("Should refuse an edit saved during provider shutdown", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		req := checkoutRewindRequest(t, h, s)
+		h.driver.stopHook = func(proc *fakeProcess) error {
+			err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("saved on exit"), 0o600)
+			proc.exit()
+			return err
+		}
+		_, err := h.manager.RewindConversation(t.Context(), s.ID, req)
+		if !errors.Is(err, ErrRewindPlanChanged) || ErrRewindPlanChanged.Details["refresh_preview"] != "true" {
+			t.Fatalf("shutdown edit = %v", err)
+		}
+		requireCheckpointFile(t, root, "tracked.txt", "saved on exit")
+		checkpointPage(t, h.manager, s.ID, 2)
+	})
+}
+
+func TestCheckpointQueueOrdering(t *testing.T) {
+	t.Parallel()
+	t.Run("Should finish the first capture before the queued provider dispatch", func(t *testing.T) {
+		t.Parallel()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db), WithSessionCheckpoints(CheckpointDependencies{
+			Config: config.DefaultSessionCheckpointsConfig(), History: db, Recovery: db, LiveProcesses: emptyCheckoutProcesses,
+		}))
+		registerManagerInputQueueWorkspace(t, db, h)
+		initIsolationCheckout(t, h.workspace)
+		s := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, s)
+		stopCheckpointHarness(t, h, s.ID)
+		first := make(chan acp.AgentEvent, 2)
+		second := make(chan store.SessionCheckpoint, 1)
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if req.Message == "first" {
+				return first, nil
+			}
+			repo, ok := s.recorderHandle().(store.CheckpointRepository)
+			if !ok {
+				return nil, errors.New("missing checkpoint repository")
+			}
+			rows, err := repo.CheckpointRefs(t.Context())
+			if err != nil || len(rows) != 2 {
+				return nil, fmt.Errorf("read checkpoint refs: %d rows, %v", len(rows), err)
+			}
+			second <- rows[1]
+			return completedSyntheticPromptEvents(req.TurnID), nil
+		}
+		stream, err := h.manager.Prompt(t.Context(), s.ID, "first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkpointWrite(t, h.workspace, "tracked.txt", "queued\n")
+		if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{ID: "next", SessionID: s.ID, Text: "second", QueueCap: 2, Now: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+		emitDonePromptEvents(first, s.Info().ACPSessionID, s.CurrentTurnID())
+		close(first)
+		collectEvents(t, stream)
+		select {
+		case observed := <-second:
+			if observed.AfterTreeOID == "" || observed.FilesChanged != 1 {
+				t.Fatalf("first turn at queued dispatch = %+v", observed)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("queued provider did not receive the prompt")
+		}
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := h.manager.checkpointRefs(t.Context(), s.ID)
+		if err != nil || len(rows) != 2 || rows[0].BaselineTreeOID != rows[1].AfterTreeOID || rows[0].AfterTreeOID == "" {
+			t.Fatalf("turn boundary = %+v, %v", rows, err)
+		}
+	})
+	t.Run("Should share one after snapshot when cancellation and the pump both settle", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		source := make(chan acp.AgentEvent)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return source, nil }
+		h.driver.cancelHook = func(*fakeProcess) error { close(source); return nil }
+		stream, err := h.manager.Prompt(t.Context(), s.ID, "cancel")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.mu.RLock()
+		capture, turn := s.currentCheckpoint, s.currentTurnID
+		s.mu.RUnlock()
+		if capture == nil {
+			t.Fatal("missing active checkpoint")
+		}
+		checkpointWrite(t, root, "tracked.txt", "during")
+		if err := h.manager.CancelTurn(t.Context(), s.ID, turn, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.manager.AwaitTurnQuiesced(t.Context(), s.ID, turn); err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		after := capture.row.AfterTreeOID
+		checkpointWrite(t, root, "tracked.txt", "after")
+		h.manager.finalizeTurnCheckpoint(capture)
+		if after == "" || capture.row.AfterTreeOID != after || capture.row.FilesChanged != 1 {
+			t.Fatalf("duplicate finalization changed the snapshot: %+v", capture.row)
+		}
+	})
+}

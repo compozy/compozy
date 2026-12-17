@@ -1,14 +1,13 @@
 package session
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/compozy/compozy/internal/config"
-	"github.com/compozy/compozy/internal/sessionprocess"
+
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -26,14 +25,9 @@ func newCheckpointHarness(t *testing.T) (*harness, *Session, string) {
 	})
 	h := newHarness(t, WithSessionCheckpoints(CheckpointDependencies{
 		Config: config.DefaultSessionCheckpointsConfig(), History: db, Recovery: db,
-		LiveProcesses: func(context.Context) (sessionprocess.Snapshot, error) {
-			return sessionprocess.Snapshot{Supported: true}, nil
-		},
+		LiveProcesses: emptyCheckoutProcesses,
 	}))
-	checkpointGit(t, h.workspace, "init", "--quiet")
-	checkpointWrite(t, h.workspace, "tracked.txt", "initial\n")
-	checkpointGit(t, h.workspace, "add", "tracked.txt")
-	checkpointGit(t, h.workspace, "-c", "user.name=Checkpoint", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "initial")
+	initIsolationCheckout(t, h.workspace)
 	return h, createSession(t, h), h.workspace
 }
 
