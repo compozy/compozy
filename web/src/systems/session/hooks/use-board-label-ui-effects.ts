@@ -215,7 +215,7 @@ export async function runDirectBoardLabelMove(options: {
     const message = err instanceof Error ? err.message : "Couldn't move session.";
     updateUi({
       boardNotice: { tone: "error", text: message },
-      focusMoveCard: { seq: nextFocusSeq(), cardId: card.id, sourceBucketId },
+      focusMoveCard: { seq: nextFocusSeq(), cardId: card.id, cardComputer, sourceBucketId },
     });
     void queryClient.invalidateQueries({
       queryKey: sessionKeys.forComputer(cardComputer).lists(),

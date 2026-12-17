@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useRef, type MouseEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+} from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { sessionOwnerKeyFor } from "@/systems/session/lib/session-row-ref";
@@ -34,6 +41,8 @@ interface BoardCard extends SessionWindowSidebarTarget {
   occurrence: string;
   element: HTMLElement;
 }
+
+type CardLocation = Pick<BoardCard, "id" | "occurrence">;
 
 const CARD_SELECTOR = "[data-session-id]";
 
@@ -95,13 +104,13 @@ function successorCandidates(
   sessionId: string,
   occurrence: string | null,
   leaving: ReadonlySet<string> = new Set()
-): string[] {
+): CardLocation[] {
   // The removed card may sit in a folded column: find it among every card, land on a visible one.
   const everyCard = boardCards(board, { visible: false });
   const removed = sessionCard(everyCard, sessionId, occurrence);
   const position = removed ? everyCard.indexOf(removed) : -1;
   if (position < 0) return [];
-  const visibleIds = new Set(boardCards(board).map(card => card.id));
+  const visible = new Set(boardCards(board).map(card => card.occurrence));
   const column = everyCard[position]!.element.closest("section");
   const siblings = column ? everyCard.filter(card => column.contains(card.element)) : [];
   const inColumn = siblings.indexOf(everyCard[position]!);
@@ -110,15 +119,32 @@ function successorCandidates(
     ...siblings.slice(0, inColumn).reverse(),
     ...everyCard.slice(position + 1),
     ...everyCard.slice(0, position).reverse(),
-  ].flatMap(card => (card.id !== sessionId && visibleIds.has(card.id) ? [card.id] : []));
-  const unique = [...new Set(ordered)];
-  return [...unique.filter(id => !leaving.has(id)), ...unique.filter(id => leaving.has(id))];
+  ].filter(card => card.id !== sessionId && visible.has(card.occurrence));
+  const unique = [
+    ...new Map(ordered.map(({ id, occurrence }) => [occurrence, { id, occurrence }])).values(),
+  ];
+  return [
+    ...unique.filter(card => !leaving.has(card.id)),
+    ...unique.filter(card => leaving.has(card.id)),
+  ];
 }
 
-/** The first candidate still visible on the board. */
-function firstOnBoard(board: HTMLElement | null, candidates: readonly string[]): string | null {
-  const visibleIds = new Set(boardCards(board).map(card => card.id));
-  return candidates.find(id => visibleIds.has(id)) ?? null;
+/** Return to the same column even when a successor also appears in another column. */
+function firstOnBoard(
+  board: HTMLElement | null,
+  candidates: readonly CardLocation[]
+): CardLocation | null {
+  const visible = new Set(boardCards(board).map(card => card.occurrence));
+  return candidates.find(card => visible.has(card.occurrence)) ?? null;
+}
+
+function landFocus(board: RefObject<HTMLElement | null>, landing: RefObject<CardLocation | null>) {
+  const target = landing.current;
+  if (!target) return;
+  landing.current = null;
+  requestAnimationFrame(() =>
+    cardFocusTarget(board.current, target.id, target.occurrence)?.focus()
+  );
 }
 
 /**
@@ -204,20 +230,19 @@ export function useSessionBoardDrawer({
    */
   const occurrenceRef = useRef<string | null>(null);
   /** The card to land on after a lifecycle close; `null` lands on the drawer's own card. */
-  const landingRef = useRef<string | null>(null);
+  const landingRef = useRef<CardLocation | null>(null);
   const pressRef = useRef<{ target: EventTarget; x: number; y: number } | null>(null);
   /**
    * The landing chosen when an archive or delete was requested: by the time the daemon
    * confirms it, a delete has already taken the card off the board.
    */
-  const requestedLandingRef = useRef<{ sessionId: string; candidates: string[] } | null>(null);
+  const requestedLandingRef = useRef<{ sessionId: string; candidates: CardLocation[] } | null>(
+    null
+  );
   /** The session the drawer shows, kept after it closes: a delete closes it before it confirms. */
   const shownRef = useRef<string | null>(null);
   /** Whether the drawer is open now; a removal confirms asynchronously, after renders moved on. */
   const openRef = useRef(open);
-
-  const cardElement = (id: string | null) =>
-    cardFocusTarget(boardRef.current, id, id === sessionKey ? occurrenceRef.current : null);
 
   const setOpen = (next: boolean) => {
     const win = manager.getState().windows[windowId];
@@ -266,11 +291,7 @@ export function useSessionBoardDrawer({
       shownRef.current = sessionKey;
       return;
     }
-    const landing = landingRef.current;
-    if (landing === null) return;
-    landingRef.current = null;
-    const occurrence = landing === sessionKey ? occurrenceRef.current : null;
-    requestAnimationFrame(() => cardFocusTarget(boardRef.current, landing, occurrence)?.focus());
+    landFocus(boardRef, landingRef);
   }, [open, sessionKey]);
 
   return {
@@ -278,7 +299,12 @@ export function useSessionBoardDrawer({
     close,
     step,
     /** Focus on close: the card a lifecycle close chose, else the card of the drawer's session. */
-    returnFocus: () => cardElement(landingRef.current ?? sessionKey),
+    returnFocus: () =>
+      cardFocusTarget(
+        boardRef.current,
+        landingRef.current?.id ?? sessionKey,
+        landingRef.current?.occurrence ?? occurrenceRef.current
+      ),
     /** Archive, Later or delete of the drawer's session, from the drawer or a card: close and land below. */
     onSessionRemoved: (
       session: { id: string; computerId?: ComputerId },
@@ -296,7 +322,7 @@ export function useSessionBoardDrawer({
       );
       // Later closes the drawer here; an archive or delete retires this window's session, which
       // closes the drawer with it — possibly already, in which case focus moves now.
-      if (!openRef.current) landFocus();
+      if (!openRef.current) landFocus(boardRef, landingRef);
       else if (action === "later") close();
     },
     /** The card verbs, remembering where focus lands should they remove the drawer's session. */

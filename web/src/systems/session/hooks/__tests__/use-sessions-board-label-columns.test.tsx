@@ -37,6 +37,7 @@ import { useSessionsBoardLabelColumns } from "../use-sessions-board-label-column
 import { SessionsBoard } from "../../components/session-board/sessions-board";
 import { SessionsBoardLabelColumns } from "../../components/session-board/sessions-board-label-columns";
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type { BoardStatusLabelLane } from "../../lib/session-board-status-label-lanes";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
@@ -2189,6 +2190,77 @@ describe("Kanban label moves for Multiple groups", () => {
     expect(calls.every(call => call.method === "PATCH" && call.url.includes("/labels"))).toBe(true);
   });
 
+  it("Should keep keyboard focus on the correct computer when Together shows matching session IDs", async () => {
+    const user = userEvent.setup();
+    const peerCatalog = { ...LOCAL_MULTI, computerId: "cmp_peer", computerName: "Peer" };
+    const calls = stubLabelPatches();
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const peer = computerId === peerCatalog.computerId;
+      const moved = peer && calls.length > 0;
+      const root = {
+        ...multiRoot,
+        computerId,
+        name: peer ? "Peer review" : "Local review",
+        label_last_activity_at: peer ? "2026-12-17T10:00:00Z" : "2026-12-17T11:00:00Z",
+        session_labels: moved ? [approve!, reference!] : multiRoot.session_labels,
+      };
+      const inBucket =
+        filters?.label_bucket === "ll-approve" || (!moved && filters?.label_bucket === "ll-decide");
+      return makePage(inBucket ? [root] : [], {
+        label_catalog_revision: "c8",
+        label_buckets: [
+          { label_id: "ll-approve", total: 1 },
+          { label_id: "ll-decide", total: moved ? 0 : 1 },
+          { label_id: null, total: 0 },
+        ],
+      });
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <SessionsBoardLabelColumns
+          together
+          scope={{ kind: "all" }}
+          lens={{ profile: "default" }}
+          currentSessionId={sessionRowKeyFor({
+            id: multiRoot.id,
+            computerId: peerCatalog.computerId,
+          })}
+          labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: NEEDS_REF }}
+          labelSources={makeLabelSources([LOCAL_MULTI, peerCatalog])}
+          onLabelViewChange={vi.fn()}
+          onToggleFold={vi.fn()}
+          workspaceNameOf={() => "storefront"}
+          onOpen={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    const target = within(await screen.findByTestId("board-label-column-ll-approve"));
+    const source = within(await screen.findByTestId("board-label-column-ll-decide"));
+    const peerMove = "Move Peer review to column";
+    const trigger = await source.findByRole("button", { name: peerMove });
+    expect(await target.findByRole("button", { name: /^Local review/ })).not.toHaveAttribute(
+      "aria-current",
+      "true"
+    );
+    expect(await target.findByRole("button", { name: /Peer review/, current: true })).toBeVisible();
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByTestId("board-label-card-move-sess-multi-to-ll-approve"));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toEqual({
+      expected_revision: "r1",
+      catalog_revision: "c8",
+      remove: ["ll-decide"],
+    });
+    await waitFor(() => expect(target.getByRole("button", { name: peerMove })).toHaveFocus());
+    expect(source.queryByRole("button", { name: peerMove })).toBeNull();
+    expect(source.getByRole("button", { name: "Move Local review to column" })).toBeVisible();
+    client.clear();
+  });
+
   it("Should move a card between Status label swimlanes with drag and Move to lane", async () => {
     const calls = stubLabelPatches();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -2213,7 +2285,6 @@ describe("Kanban label moves for Multiple groups", () => {
       lane("ll-approve", "Approve"),
       lane("ll-decide", "Decide"),
       lane("ll-test", "Test"),
-      lane(null, "No Needs me"),
     ];
     const keyOf = (name: string) => lanes.find(l => l.name === name)!.key;
 
@@ -2255,6 +2326,25 @@ describe("Kanban label moves for Multiple groups", () => {
       await result.current.move(multiRoot, keyOf("Decide"), keyOf("Approve"));
     });
     expect(calls[1]?.body).toEqual({
+      expected_revision: "r1",
+      catalog_revision: "c8",
+      remove: ["ll-approve"],
+    });
+
+    // Neither Feedback nor No Needs me has a visible lane. Both remain keyboard destinations.
+    const feedback = result.current.targets.find(target => target.label === "Feedback")!;
+    const missing = result.current.targets.find(target => target.label === "No Needs me")!;
+    await act(async () => {
+      await result.current.move(multiRoot, feedback.key, keyOf("Decide"));
+      await result.current.move(multiRoot, missing.key, keyOf("Approve"));
+    });
+    expect(calls[2]?.body).toEqual({
+      expected_revision: "r1",
+      catalog_revision: "c8",
+      add: ["ll-feedback"],
+      remove: ["ll-decide"],
+    });
+    expect(calls[3]?.body).toEqual({
       expected_revision: "r1",
       catalog_revision: "c8",
       remove: ["ll-approve"],

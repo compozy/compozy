@@ -30,7 +30,11 @@ import {
   type BoardLabelMoveOption,
 } from "../../lib/session-board-label-move-plan";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
-import { sessionSectionKey, sessionComputerOf } from "../../lib/session-row-ref";
+import {
+  sessionSectionKey,
+  sessionComputerOf,
+  sessionOwnerKeyFor,
+} from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { buildBoardLabelDescendantTree } from "../../lib/session-board-label-tree";
@@ -59,6 +63,9 @@ export interface SessionBoardLabelCardProps {
 
 function formatMoveOptionLabel(option: BoardLabelMoveOption) {
   const { plan, column } = option;
+  if ((plan.kind === "set" && plan.skipAdd) || (plan.kind === "clear" && plan.removeLabelIds)) {
+    return `${column.label} · ${plan.preview}`;
+  }
   return plan.kind === "clear" || plan.kind === "set" || plan.kind === "remote_create"
     ? plan.preview
     : column.label;
@@ -279,9 +286,11 @@ function deriveBoardLabelCardMeta({
   const draggable = !readOnly && !pending && owner;
   const statusCol = resolveCardMetaStatusColumn(root);
   const moveOptions = readOnly ? [] : collectBoardLabelMoveOptions(columns, planMoveToColumn);
-  const current = currentSessionId !== null && currentSessionId?.endsWith(root.id);
+  const ownerKey = sessionOwnerKeyFor(root, resolvedComputer);
+  const current = currentSessionId === ownerKey;
   return {
     resolvedComputer,
+    ownerKey,
     descendantTree,
     rollup,
     directChildCount,
@@ -337,6 +346,7 @@ export function SessionBoardLabelCard({
       }
       onDragEnd={() => onDragEndCard?.()}
       data-testid={`board-label-card-${root.id}`}
+      data-label-owner={meta.ownerKey}
       data-pending={pending ? "true" : undefined}
       aria-busy={pending || undefined}
       className={cn(
