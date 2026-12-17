@@ -1007,26 +1007,28 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 			if tc.steer {
 				wantTurn = "origin"
 			}
-			timer := time.NewTimer(3 * time.Second)
-			defer timer.Stop()
-			for _, want := range []string{"first", "second"} {
-				for {
-					select {
-					case ev, ok := <-resumed:
-						if !ok {
-							t.Fatal("stream closed before both messages")
-						}
-						if ev.Type != EventTypeAgentMessage {
-							continue
-						}
-						if ev.TurnID != wantTurn || ev.Text != want {
-							t.Fatalf("got %q on %q, want %q on %q", ev.Text, ev.TurnID, want, wantTurn)
-						}
-					case <-timer.C:
-						t.Fatal("resume dropped a message")
+			// The ingest gate can combine adjacent chunks. Drain the complete stream
+			// to catch duplicate text as well as a missing or misrouted chunk.
+			if !tc.steer {
+				proc.endPrompt(proc.currentPrompt())
+				for _, event := range collectEvents(t, old.events) {
+					if event.Type == EventTypeAgentMessage {
+						t.Fatalf("the original run received resumed text %q", event.Text)
 					}
-					break
 				}
+			}
+			var text strings.Builder
+			for _, event := range collectEvents(t, resumed) {
+				if event.Type != EventTypeAgentMessage {
+					continue
+				}
+				if event.TurnID != wantTurn {
+					t.Fatalf("got %q on %q, want turn %q", event.Text, event.TurnID, wantTurn)
+				}
+				text.WriteString(event.Text)
+			}
+			if got := text.String(); got != "firstsecond" {
+				t.Fatalf("got %q, want both messages in order exactly once", got)
 			}
 			if proc.idleUpdatesDropped.Load() != 0 {
 				t.Fatal("dropped an update at the boundary")
