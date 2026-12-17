@@ -253,8 +253,12 @@ export function RewindRecoveryPanel({
 }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const checkboxId = useId();
-  const normalizedRoot = recoveryCheckoutRoot?.trim() ?? "";
-  const canAcknowledgeInUi = normalizedRoot.length > 0 && (Boolean(onRecoverCheckout) || disabled);
+  const exactRoot =
+    typeof recoveryCheckoutRoot === "string" && recoveryCheckoutRoot.trim().length > 0
+      ? recoveryCheckoutRoot
+      : "";
+  const hasEdgeWhitespace = exactRoot !== exactRoot.trim();
+  const canAcknowledgeInUi = exactRoot.length > 0 && (Boolean(onRecoverCheckout) || disabled);
   const cliWorkspace = workspaceId?.trim() || "<workspace-id>";
 
   return (
@@ -273,12 +277,32 @@ export function RewindRecoveryPanel({
         <>
           <div className="rounded-sm border border-line-soft bg-surface-1 px-2.5 py-1.5">
             <span className="block text-eyebrow text-subtle">Affected checkout</span>
-            <code
-              className="font-mono text-mono-id break-all text-fg"
-              data-testid="rewind-recovery-checkout-root"
-            >
-              {normalizedRoot}
-            </code>
+            <span className="inline-flex max-w-full items-baseline font-mono text-mono-id break-all text-fg">
+              {hasEdgeWhitespace ? (
+                <span aria-hidden="true" className="select-none text-subtle">
+                  &ldquo;
+                </span>
+              ) : null}
+              <code
+                className="font-mono text-mono-id whitespace-pre-wrap break-all text-fg"
+                data-testid="rewind-recovery-checkout-root"
+              >
+                {exactRoot}
+              </code>
+              {hasEdgeWhitespace ? (
+                <span aria-hidden="true" className="select-none text-subtle">
+                  &rdquo;
+                </span>
+              ) : null}
+            </span>
+            {hasEdgeWhitespace ? (
+              <span
+                className="mt-1 block text-eyebrow text-muted-foreground"
+                data-testid="rewind-recovery-whitespace-hint"
+              >
+                Path contains leading or trailing whitespace.
+              </span>
+            ) : null}
           </div>
           <label
             className="flex cursor-pointer items-start gap-2 text-form-hint text-fg-2"

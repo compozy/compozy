@@ -219,7 +219,11 @@ export function mapRewindErrorToState(
           blocksConfirm: true,
         };
       case "rewind_recovery_incomplete": {
-        const recoveryCheckoutRoot = error.details?.recovery_checkout_root?.trim() || undefined;
+        const rawRecoveryRoot = error.details?.recovery_checkout_root;
+        const recoveryCheckoutRoot =
+          typeof rawRecoveryRoot === "string" && rawRecoveryRoot.trim().length > 0
+            ? rawRecoveryRoot
+            : undefined;
         return {
           code,
           title: "Previous file restore needs recovery",

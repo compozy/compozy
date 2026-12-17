@@ -164,7 +164,7 @@ export function parsePreviewResponse(value: unknown): SessionRewindPreviewRespon
     ...(typeof value.checkout_root === "string" ? { checkout_root: value.checkout_root } : {}),
     ...(typeof value.recovery_checkout_root === "string" &&
     value.recovery_checkout_root.trim() !== ""
-      ? { recovery_checkout_root: value.recovery_checkout_root.trim() }
+      ? { recovery_checkout_root: value.recovery_checkout_root }
       : {}),
   };
 }

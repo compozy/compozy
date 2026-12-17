@@ -1877,14 +1877,14 @@ describe("rewindSession", () => {
       files_next_cursor: "",
       files_truncated: false,
       total_files_to_restore: 1,
-      recovery_checkout_root: "/tmp/wt",
+      recovery_checkout_root: "/work/repo ",
     });
     const preview = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
       message_id: "msg-1",
       files_limit: 200,
     });
     expect(preview.restore_plan_digest).toBe("sha256:digest");
-    expect(preview.recovery_checkout_root).toBe("/tmp/wt");
+    expect(preview.recovery_checkout_root).toBe("/work/repo ");
     await expectFetchRequest({
       callIndex: 1,
       method: "POST",
