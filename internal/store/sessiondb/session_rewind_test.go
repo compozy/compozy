@@ -282,6 +282,19 @@ func testCheckpointSearch(t *testing.T) {
 	if err != nil || len(current) != 1 || current[0].MessageID != "message-1" {
 		t.Fatalf("remaining = %+v, %v", current, err)
 	}
+	reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reader.Close(testutil.Context(t)); err != nil {
+			t.Error(err)
+		}
+	})
+	matches, err := reader.ListCheckpoints(ctx, "PáTh_100%", 0, 2)
+	if err != nil || len(matches) != 1 || matches[0].MessageID != "message-1" {
+		t.Fatalf("read-only Unicode search = %+v, %v", matches, err)
+	}
 }
 
 func saveTestCheckpoint(t *testing.T, db *SessionDB, id string, at time.Time) store.SessionCheckpoint {
@@ -328,9 +341,12 @@ func testCheckpointLifecycle(t *testing.T) {
 	third := saveTestCheckpoint(t, db, "three", at.Add(2*time.Hour))
 	recordRewindPrompt(t, db, third.TurnID, "steer", "steer")
 	current, found, err := repo.CheckpointForTurn(ctx, third.TurnID)
-	if err != nil || !found || current.MessageID != third.MessageID || current.BaselineIgnoreRulesJSON != third.BaselineIgnoreRulesJSON ||
-		current.SkippedPathsJSON != third.SkippedPathsJSON || current.ChangedFilesJSON != third.ChangedFilesJSON ||
-		current.CreatedAt != third.CreatedAt || current.UpdatedAt != third.UpdatedAt ||
+	if err != nil || !found || current.MessageID != third.MessageID ||
+		current.BaselineIgnoreRulesJSON != third.BaselineIgnoreRulesJSON ||
+		current.SkippedPathsJSON != third.SkippedPathsJSON ||
+		current.ChangedFilesJSON != third.ChangedFilesJSON ||
+		current.CreatedAt != third.CreatedAt ||
+		current.UpdatedAt != third.UpdatedAt ||
 		current.FilesChanged != 1 ||
 		current.Insertions != 7 ||
 		current.Deletions != 3 ||

@@ -204,7 +204,8 @@ func requireNativeCheckpointReads(t *testing.T, list, preview toolspkg.ToolResul
 	if err := json.Unmarshal(preview.Structured, &plan); err != nil {
 		t.Fatal(err)
 	}
-	if plan.TargetMessageID != "msg" || plan.MaxSequence != 7 || !plan.HasHiddenConflicts || len(plan.ConflictingSessions) != 1 ||
+	if plan.TargetMessageID != "msg" || plan.MaxSequence != 7 || !plan.HasHiddenConflicts ||
+		len(plan.ConflictingSessions) != 1 ||
 		plan.ConflictingSessions[0].SessionID != "visible" ||
 		plan.FileRestoreEligible != read ||
 		(plan.RestorePlanDigest != "") != read ||
