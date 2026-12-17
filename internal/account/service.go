@@ -200,7 +200,7 @@ func (s *Service) signedOutLocked(ctx context.Context, state State, reason strin
 	}
 	s.sendProgressLocked(SignInEvent{State: string(state), SignedOutReason: reason})
 	if previous.Source == SourceSession && previous.AccountID != "" {
-		if err := s.credentials.removeSession(previous.AccountID); err != nil {
+		if err := s.credentials.removeSession(ctx, previous.AccountID); err != nil {
 			s.logger.WarnContext(ctx, "Signed-out account credential could not be removed", "error", err)
 		}
 	}
@@ -383,7 +383,7 @@ func (s *Service) rotateSession(current Installation, session deviceSession, now
 	if err != nil || session.unsaved {
 		return session, err
 	}
-	rotationID, err := s.credentials.refreshRotation(current.AccountID, session.refresh)
+	rotationID, err := s.credentials.refreshRotation(s.ctx, current.AccountID, session.refresh)
 	if err != nil {
 		return session, err
 	}

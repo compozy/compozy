@@ -10,7 +10,9 @@
   On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
   Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.
 - **Isolation and storage.** A worktree stays bound to its workspace and profile. Web discards protected rows when access ends.
-  Selection and continuation checks use existing lineage records. No database schema or user file format changes.
+  Selection and continuation checks use existing lineage records. Local database and user file formats stay the same.
+  Cloud migration 14 adds one recovery record per rotating session. It stores two digests and the rotation epoch.
+  Deleting the session deletes the record. Legacy writes cannot reuse a record from a different successor.
   The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
 - **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.
   It does not forward credentials. MCP reads add an optional failure class. OpenAPI and both SDKs include these changes.

@@ -85,7 +85,12 @@ The Windows packages cross-compiled for amd64. The local machine did not run the
 The account test used a real daemon, a local cloud replica and PostgreSQL. The proxy lost the first response after commit.
 The settings route returned 200 during the interruption and after recovery. The device list retained the original device.
 The cloud recorded one rotation across both requests. The clock advanced by 18 hours. It does not simulate the Mac power controller or change a production sign-in.
-The cloud service must deploy the refresh change for long interruptions.
+Three other integration cases returned HTTP 401 before the fix. They passed after the change.
+They cover an epoch change from a different device, a sign-out with the immediate predecessor and mixed refresh clients.
+The cloud now stores the operation digest and the rotation epoch with the successor digest. The credential format stays the same.
+In a PostgreSQL upgrade check, migration 14 preserved the existing session and created no synthetic operations.
+Deleting the session also deleted its recovery record. The account and daemon checks passed 49 / 0 / 0.
+Apply cloud migration 14 before the server rollout. Long interruptions require the new server on all replicas.
 The original Antigravity configuration was unavailable. The CLI tests cover both standard login and the obsolete command override.
 
 ### Adapter installation

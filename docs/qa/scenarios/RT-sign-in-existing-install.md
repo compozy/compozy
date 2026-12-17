@@ -32,3 +32,6 @@ Tab through Devices, New sign-ins and Account tokens. Check that long names wrap
 3. Check that the computer stays signed in. Verify that the cloud recorded one rotation.
 4. Repeat with a different operation ID for the old credential. Expect session revocation and a reason in the daemon log.
 5. Check that the log contains no credentials or operation IDs.
+6. Repeat after another device changes the account security epoch. Recover the same successor for the active device.
+7. Repeat with a sign-out within two minutes of the lost reply. Verify one sign-out event and no reuse event.
+8. Test both rotation orders with a client that omits the ID. Only the original two-minute window applies to legacy retries.

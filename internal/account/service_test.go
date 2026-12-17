@@ -309,11 +309,18 @@ func TestAccountRefresh(t *testing.T) {
 		if len(rotations) != 3 || rotations[0] == "" || rotations[0] != rotations[1] || rotations[1] == rotations[2] {
 			t.Fatal("a retry must keep its operation ID until the next rotation")
 		}
-		if err := s.credentials.removeSession(testAccountID); err != nil {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := s.credentials.refreshRotation(ctx, testAccountID, "next"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled rotation returned %v", err)
+		}
+		if err := s.credentials.removeSession(ctx, testAccountID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.credentials.read(rotationEntry, testAccountID); !errors.Is(err, keyring.ErrNotFound) {
-			t.Fatalf("pending rotation survived sign-out: %v", err)
+		for _, entry := range []string{refreshEntry, rotationEntry} {
+			if _, err := s.credentials.read(entry, testAccountID); !errors.Is(err, keyring.ErrNotFound) {
+				t.Fatalf("entry %s survived sign-out: %v", entry, err)
+			}
 		}
 	})
 

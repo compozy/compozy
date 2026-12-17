@@ -27,6 +27,74 @@ import (
 func TestCloudDeviceSessions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should recover the current rotation after a different device changes the account epoch", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		key, jwk := newDeviceKey(t)
+		token := newEnrollment(t, f, auth.GitHub, providerProfile{email: "epoch@example.test", verified: true}, false)
+		first := f.enroll(t, token, key, enrollInput(jwk))
+		request := remoteproto.DeviceRefreshRequest{RotationID: auth.Secret()}
+		rotate := func() remoteproto.DeviceSessionTokens {
+			t.Helper()
+			response := f.deviceRequest(t, http.MethodPost, refreshPath, first.RefreshToken, key, request)
+			response.expect(t, http.StatusOK, "refresh_token")
+			return authJSON[remoteproto.DeviceSessionTokens](t, response)
+		}
+		lost := rotate()
+		// A different device can increment the account epoch without revoking this session.
+		f.db.Exec(t, "UPDATE %s.accounts SET security_epoch = security_epoch + 1")
+		f.clock.Advance(18 * time.Hour)
+		if retry := rotate(); retry.RefreshToken != lost.RefreshToken || retry.AccessToken == lost.AccessToken {
+			t.Fatal("retry changed the committed successor or kept the expired access token")
+		}
+		f.deviceRequest(t, http.MethodPost, refreshPath, lost.RefreshToken, key, nil).
+			expect(t, http.StatusOK, "refresh_token")
+		f.deviceRequest(t, http.MethodPost, refreshPath, first.RefreshToken, key, request).
+			expect(t, http.StatusUnauthorized, "session_invalid")
+	})
+
+	t.Run("Should sign out with the immediate predecessor during the retry window", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		key, jwk := newDeviceKey(t)
+		token := newEnrollment(t, f, auth.GitHub, providerProfile{email: "logout@example.test", verified: true}, false)
+		first := f.enroll(t, token, key, enrollInput(jwk))
+		f.deviceRequest(t, http.MethodPost, refreshPath, first.RefreshToken, key,
+			remoteproto.DeviceRefreshRequest{RotationID: auth.Secret()}).
+			expect(t, http.StatusOK, "refresh_token")
+		f.deviceRequest(t, http.MethodPost, logoutPath, first.RefreshToken, key, nil).
+			expect(t, http.StatusNoContent, "")
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'device_session_signed_out'", 1)
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE details_json->>'reason' = 'refresh_reuse'", 0)
+	})
+
+	t.Run("Should retain the original grace window across cloud versions", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		key, jwk := newDeviceKey(t)
+		token := newEnrollment(t, f, auth.GitHub, providerProfile{email: "mixed@example.test", verified: true}, false)
+		first := f.enroll(t, token, key, enrollInput(jwk))
+		request := remoteproto.DeviceRefreshRequest{RotationID: auth.Secret()}
+		rotate := func(previous string, input any) remoteproto.DeviceSessionTokens {
+			t.Helper()
+			response := f.deviceRequest(t, http.MethodPost, refreshPath, previous, key, input)
+			response.expect(t, http.StatusOK, "refresh_token")
+			return authJSON[remoteproto.DeviceSessionTokens](t, response)
+		}
+		current := rotate(first.RefreshToken, request)
+		// A client without a rotation ID uses the same derivation as the previous cloud version.
+		if older := rotate(first.RefreshToken, nil); older.RefreshToken != current.RefreshToken {
+			t.Fatal("legacy retry lost the new successor")
+		}
+		next := rotate(current.RefreshToken, nil)
+		if modern := rotate(current.RefreshToken, request); modern.RefreshToken != next.RefreshToken {
+			t.Fatal("new retry lost the legacy successor")
+		}
+		f.clock.Advance(18 * time.Hour)
+		f.deviceRequest(t, http.MethodPost, refreshPath, current.RefreshToken, key, request).
+			expect(t, http.StatusUnauthorized, "session_invalid")
+	})
+
 	t.Run("Should recover only the same interrupted rotation after sleep", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixture(t)

@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -101,7 +102,10 @@ func (c *credentials) deviceKey(id string, create bool) (*ecdsa.PrivateKey, erro
 }
 
 // Persist the operation before the request. A lost response must not start a new rotation.
-func (c *credentials) refreshRotation(id, refresh string) (string, error) {
+func (c *credentials) refreshRotation(ctx context.Context, id, refresh string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	digest := sha256.Sum256([]byte(refresh))
 	prefix := base64.RawURLEncoding.EncodeToString(digest[:]) + "."
 	stored, err := c.read(rotationEntry, id)
@@ -115,6 +119,9 @@ func (c *credentials) refreshRotation(id, refresh string) (string, error) {
 		}
 		return operation, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	var random [32]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", errKeyring
@@ -123,7 +130,8 @@ func (c *credentials) refreshRotation(id, refresh string) (string, error) {
 	return operation, c.write(rotationEntry, id, prefix+operation)
 }
 
-func (c *credentials) removeSession(id string) error {
+// The keyring has no cancellation API. After sign-out, complete both deletions even if the caller cancels.
+func (c *credentials) removeSession(_ context.Context, id string) error {
 	return errors.Join(c.remove(refreshEntry, id), c.remove(rotationEntry, id))
 }
 
