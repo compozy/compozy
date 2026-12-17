@@ -152,19 +152,8 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 			if err == nil && result.state == wakeRefused {
 				err = recordWakeRefusal(ctx, tx, w, result.reason)
 			}
-			if err == nil && result.state == wakeConsumed && result.reason != "" &&
-				w.target != roleLead && w.lastError != readCancelPending && w.lastError != pauseCancelPending {
-				_, err = tx.ExecContext(
-					ctx,
-					`INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message)
-					SELECT swarm_id, 'wake:' || ?, 'The wake for ' || name || ' ended with status ' || ? || '.'
-					FROM members WHERE swarm_id = ? AND name = ? AND state = 'live' AND read_seq < ?`,
-					w.id,
-					result.reason,
-					w.swarmID,
-					w.target,
-					w.firstUnread,
-				)
+			if err == nil && result.state == wakeConsumed && result.reason != "" {
+				err = recordUnreadWakeFailure(ctx, tx, w, result.reason)
 			}
 			if err == nil && result.replayAfter > 0 {
 				err = reserveUnreadSuccessor(ctx, tx, w, result.replayAfter)
@@ -173,6 +162,17 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 		return err
 	})
 	return updated, err
+}
+
+func recordUnreadWakeFailure(ctx context.Context, tx *sql.Tx, w wake, reason string) error {
+	if w.target == roleLead || w.lastError == readCancelPending || w.lastError == pauseCancelPending {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT swarm_id, 'wake:' || ?, 'The wake for ' || name || ' ended with status ' || ? || '.'
+		FROM members WHERE swarm_id = ? AND name = ? AND state = 'live' AND read_seq < ?`,
+		w.id, reason, w.swarmID, w.target, w.firstUnread)
+	return err
 }
 
 func consumeReadWake(ctx context.Context, q feedQuery, a actor, through int) error {

@@ -2973,6 +2973,25 @@ func prepareAdmittedReplyTestInput(
 
 // Invariant: continuation reconciliation retains every top-level terminal that could answer the watch.
 func TestReplyWatchFollowUpTerminalSelection(t *testing.T) {
+	t.Run("Should retain an operator answer after a peer steers the turn", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, w, open := replyFollowUpFixture(t)
+		open.Store(false)
+		recordReplyEvent(t, h, target, acp.AgentEvent{
+			Type: acp.EventTypeUserMessage, TurnID: "mixed", Text: "finish the report",
+		})
+		recordReplyEvent(t, h, target, acp.AgentEvent{
+			Type: acp.EventTypeUserMessage, TurnID: "mixed", Text: "include the last run",
+		}.WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind: "session", SessionID: "peer", WorkspaceID: h.workspaceID, Hop: 1,
+		}))
+		recordReplyCompletion(t, h, target, "mixed", "final report", acp.EventTypeDone)
+		service.OnTurnSettled(t.Context(), target.ID, "mixed")
+		wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+		if !strings.Contains(wake.Text, "final report") {
+			t.Fatalf("follow-up = %q", wake.Text)
+		}
+	})
 	t.Run("Should preserve a terminal committed during the work check", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w, _ := replyFollowUpFixture(t)

@@ -312,7 +312,8 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 	badge := BadgeForInfo(info)
 	reason, attention := spawnWakeReasonForBadge(badge)
 	if !attention || reason != SpawnWakeReasonNeedsAttention ||
-		(meta.Kind == SpawnWakeKindEndedEarly && (!EndedEarlyAttention(info, badge) || m.hasPendingChildInput(ctx, info.ID))) ||
+		(meta.Kind == SpawnWakeKindEndedEarly &&
+			(!EndedEarlyAttention(info, badge) || m.hasPendingChildInput(ctx, info.ID))) ||
 		store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID != creatorID ||
 		spawnWakeEventID(info, SpawnWakeReasonNeedsAttention) != meta.WakeEventID ||
 		m.spawnWakeCovered(creatorID, info, badge) {

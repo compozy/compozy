@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -106,39 +107,18 @@ func (s *replyWatchService) latestReplyTerminal(
 		if err != nil {
 			return store.SessionEvent{}, err
 		}
-		for i := len(events) - 1; i >= 0; i-- {
-			event := events[i]
+		for _, event := range slices.Backward(events) {
 			if event.Sequence <= w.FollowUpAfter {
 				return store.SessionEvent{}, nil
 			}
 			if event.TurnID == "" {
 				return event, nil
 			}
-			// Operator turns can settle an outstanding wait. An unrelated peer message
-			// must not supply the answer unless this turn also consumed a wake.
-			inputs, err := s.manager.Events(ctx, w.TargetSessionID, store.EventQuery{
-				TurnID: event.TurnID, TopLevelOnly: true, Type: acp.EventTypeUserMessage, Limit: 1,
-			})
+			eligible, err := s.canAnswerFollowUp(ctx, w.TargetSessionID, event.TurnID)
 			if err != nil {
 				return store.SessionEvent{}, err
 			}
-			if len(inputs) == 0 {
-				return event, nil
-			}
-			input, err := transcript.UnmarshalAgentEvent(inputs[0].Content)
-			if err != nil {
-				return store.SessionEvent{}, err
-			}
-			if origin := input.PromptOrigin(); origin == nil || origin.Kind == acp.PromptOriginKindOperator {
-				return event, nil
-			}
-			wakes, err := s.manager.Events(ctx, w.TargetSessionID, store.EventQuery{
-				TurnID: event.TurnID, TopLevelOnly: true, Type: acp.EventTypeSyntheticReentry, Limit: 1,
-			})
-			if err != nil {
-				return store.SessionEvent{}, err
-			}
-			if len(wakes) > 0 {
+			if eligible {
 				return event, nil
 			}
 		}
@@ -146,6 +126,37 @@ func (s *replyWatchService) latestReplyTerminal(
 			return store.SessionEvent{}, nil
 		}
 		query.BeforeSequence = events[0].Sequence
+	}
+}
+
+// Exclude only turns with peer inputs alone. A steer can share a turn with an operator input or a wake.
+func (s *replyWatchService) canAnswerFollowUp(ctx context.Context, sessionID, turnID string) (bool, error) {
+	query := store.EventQuery{
+		TurnID: turnID, TopLevelOnly: true, Forward: true, Limit: 16,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
+	}
+	for {
+		inputs, err := s.manager.Events(ctx, sessionID, query)
+		if err != nil {
+			return false, err
+		}
+		for _, event := range inputs {
+			if event.Type == acp.EventTypeSyntheticReentry {
+				return true, nil
+			}
+			input, err := transcript.UnmarshalAgentEvent(event.Content)
+			if err != nil {
+				return false, err
+			}
+			if origin := input.PromptOrigin(); origin == nil || origin.Kind == acp.PromptOriginKindOperator {
+				return true, nil
+			}
+		}
+		if len(inputs) < query.Limit {
+			// Older transcripts can lack input events.
+			return len(inputs) == 0 && query.AfterSequence == 0, nil
+		}
+		query.AfterSequence = inputs[len(inputs)-1].Sequence
 	}
 }
 

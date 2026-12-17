@@ -77,6 +77,12 @@ type ReplyWatchFire struct {
 	InterimWait   string
 }
 
+// SameRoute limits shared delivery to a single sender and target in their original workspaces.
+func (w ReplyWatch) SameRoute(other ReplyWatch) bool {
+	return w.WorkspaceID == other.WorkspaceID && w.SenderSessionID == other.SenderSessionID &&
+		w.TargetWorkspaceID == other.TargetWorkspaceID && w.TargetSessionID == other.TargetSessionID
+}
+
 // WakeMessageID is the queue identity for the watch's currently fired delivery.
 func (w ReplyWatch) WakeMessageID() string {
 	id := "prompt-reply:" + w.ID

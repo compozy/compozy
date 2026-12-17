@@ -298,31 +298,12 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err := checkSessionInputQueueCap(ctx, exec, entry); err != nil {
 			return err
 		}
-		// Validate the full group under the write lock before consuming any watch.
-		group := make([]store.ReplyWatch, 0, len(peers))
-		for _, peer := range peers {
-			row, err := q.GetReplyWatch(ctx, peer)
-			if err != nil {
-				return err
-			}
-			other, err := replyWatchFromSQL(row)
-			if err != nil {
-				return err
-			}
-			if other.State != store.ReplyWatchFired || other.InterimWait != "" ||
-				other.WorkspaceID != watch.WorkspaceID || other.SenderSessionID != watch.SenderSessionID ||
-				other.TargetWorkspaceID != watch.TargetWorkspaceID || other.TargetSessionID != watch.TargetSessionID ||
-				other.TurnID == "" || other.TurnID != watch.TurnID || other.Outcome != watch.Outcome {
-				return nil
-			}
-			group = append(group, other)
-		}
-		n, err := g.finishReplyWatchDelivery(ctx, q, watch, entry.ID)
-		if err != nil || n == 0 {
+		group, err := loadReplyDeliveryGroup(ctx, q, watch, peers)
+		if err != nil || len(group) == 0 {
 			return err
 		}
-		for _, other := range group {
-			n, err := g.finishReplyWatchDelivery(ctx, q, other, entry.ID)
+		for _, member := range group {
+			n, err := g.finishReplyWatchDelivery(ctx, q, member, entry.ID)
 			if err != nil {
 				return err
 			}
@@ -337,6 +318,31 @@ func (g *SessionRepo) DeliverReplyWatch(
 		return nil
 	})
 	return delivered && err == nil, err
+}
+
+// Validate the full group under the write lock before consuming any watch.
+// A stale group must leave all remaining watches available for reconciliation.
+func loadReplyDeliveryGroup(
+	ctx context.Context, q *sqlcgen.Queries, watch store.ReplyWatch, peers []string,
+) ([]store.ReplyWatch, error) {
+	group := make([]store.ReplyWatch, 1, 1+len(peers))
+	group[0] = watch
+	for _, id := range peers {
+		row, err := q.GetReplyWatch(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		other, err := replyWatchFromSQL(row)
+		if err != nil {
+			return nil, err
+		}
+		if other.State != store.ReplyWatchFired || other.InterimWait != "" || !watch.SameRoute(other) ||
+			other.TurnID == "" || other.TurnID != watch.TurnID || other.Outcome != watch.Outcome {
+			return nil, nil
+		}
+		group = append(group, other)
+	}
+	return group, nil
 }
 
 func validateReplyWakeInput(id string, entry store.SessionInputQueueInsert) error {

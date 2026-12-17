@@ -20,19 +20,8 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	if err != nil || len(group) == 0 {
 		return err
 	}
-	w = group[0]
+	w, peers := groupedReplyWake(group)
 	id = w.ID
-	var peers, labels []string
-	if len(group) > 1 {
-		for _, member := range group {
-			if member.ID != id {
-				peers = append(peers, member.ID)
-			}
-			labels = append(labels, fmt.Sprintf("%s (%s)", member.MessageID, member.ID))
-			w.Hop = max(w.Hop, member.Hop)
-		}
-		w.MessageID = strings.Join(labels, ", ")
-	}
 	sender, ready, err := s.replySenderReady(ctx, w)
 	if err != nil || !ready {
 		return err
@@ -109,6 +98,24 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	return nil
 }
 
+func groupedReplyWake(group []store.ReplyWatch) (store.ReplyWatch, []string) {
+	w := group[0]
+	if len(group) == 1 {
+		return w, nil
+	}
+	peers := make([]string, 0, len(group)-1)
+	labels := make([]string, 0, len(group))
+	for _, member := range group {
+		if member.ID != w.ID {
+			peers = append(peers, member.ID)
+		}
+		labels = append(labels, fmt.Sprintf("%s (%s)", member.MessageID, member.ID))
+		w.Hop = max(w.Hop, member.Hop)
+	}
+	w.MessageID = strings.Join(labels, ", ")
+	return w, peers
+}
+
 // Wait for the other consuming watches to fire. A later reconciliation retries the whole group.
 func (s *replyWatchService) replyDeliveryGroup(ctx context.Context, w store.ReplyWatch) ([]store.ReplyWatch, error) {
 	if w.TurnID == "" || (w.Outcome != store.ReplyOutcomeCompleted && w.Outcome != store.ReplyOutcomeFailed &&
@@ -121,8 +128,7 @@ func (s *replyWatchService) replyDeliveryGroup(ctx context.Context, w store.Repl
 	}
 	group := []store.ReplyWatch{w}
 	for _, peer := range rows {
-		if peer.ID == w.ID || peer.WorkspaceID != w.WorkspaceID || peer.TargetWorkspaceID != w.TargetWorkspaceID ||
-			peer.SenderSessionID != w.SenderSessionID {
+		if peer.ID == w.ID || !w.SameRoute(peer) {
 			continue
 		}
 		if peer.State == store.ReplyWatchArmed {

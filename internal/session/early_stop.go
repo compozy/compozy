@@ -169,9 +169,7 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 				continue
 			}
 			if event.Type == acp.EventTypeToolResult {
-				name := strings.TrimPrefix(cmp.Or(decoded.ToolName(), decoded.ProviderToolName()), "MCP Tool ")
-				if toolmeta.NormalizeHostedToolName(name) == "ext__swarm__done" &&
-					!decoded.ToolError() && decoded.ToolStatus() == "completed" {
+				if completedSwarmAssignment(decoded) {
 					completedAssignment = event.Sequence
 				}
 				continue
@@ -195,6 +193,12 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 		}
 		query.AfterSequence = page[len(page)-1].Sequence
 	}
+}
+
+func completedSwarmAssignment(event acp.AgentEvent) bool {
+	name := strings.TrimPrefix(cmp.Or(event.ToolName(), event.ProviderToolName()), "MCP Tool ")
+	return toolmeta.NormalizeHostedToolName(name) == "ext__swarm__done" &&
+		!event.ToolError() && event.ToolStatus() == "completed"
 }
 
 type creatorSteerInput struct {

@@ -136,8 +136,8 @@ var retryDelay = regexp.MustCompile(`(?i)\bretry[- ]after[: ]+([0-9.hms]+)\b`)
 
 // Only the typed failure and a validated duration may cross into a lead notice.
 func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event contracts.SessionEvent) error {
-	fields, _ := event.Data.(map[string]any)
-	if turnEventString(fields["provider_error"], "code") != "provider_rate_limited" {
+	fields, ok := event.Data.(map[string]any)
+	if !ok || turnEventString(fields["provider_error"], "code") != "provider_rate_limited" {
 		return nil
 	}
 	message := name + " reached the provider rate limit."
