@@ -74,6 +74,11 @@ func (s *Service) remove(
 	if err != nil {
 		return nil, fmt.Errorf("worktree: read removal target: %w", err)
 	}
+	releaseCheckout, err := s.enterCheckout(ctx, item.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseCheckout()
 	item, err = s.reconcileRemovalOnAccess(ctx, item)
 	if err != nil {
 		return nil, err

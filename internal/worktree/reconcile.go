@@ -68,6 +68,11 @@ func (s *Service) RecoverCreations(ctx context.Context) error {
 // returns the record to the user and is logged; one worktree must not fail
 // daemon startup.
 func (s *Service) recoverRemoval(ctx context.Context, item Worktree) error {
+	releaseCheckout, err := s.enterCheckout(ctx, item.Path)
+	if err != nil {
+		return err
+	}
+	defer releaseCheckout()
 	refusalResult, err := s.removeFenced(ctx, item, removalMode{
 		keepBranch: item.RemovalKeepsBranch, guarded: item.RemovalGuarded, landedIn: item.RemovalLandedIn,
 	})
