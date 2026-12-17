@@ -4,6 +4,7 @@ import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/co
 import {
   fetchSessionLabelCatalog,
   fetchSessionRootLabels,
+  isSessionLabelUnsupportedError,
   SessionLabelApiError,
   type SessionRootLabelsScope,
 } from "../adapters/session-labels-api";
@@ -131,6 +132,13 @@ export async function fetchVerifiedArchivedLabels(
   );
 }
 
+function remoteLabelCatalogInterval(query: { state: { error: unknown } }): number | false {
+  const { error } = query.state;
+  if (isSessionLabelUnsupportedError(error)) return false;
+  if (error instanceof SessionLabelApiError && error.code === "computer_not_found") return false;
+  return REMOTE_SESSION_REFETCH_MS;
+}
+
 /** Active catalog definitions for one computer and profile. */
 export function sessionLabelCatalogOptions(
   profile: string | undefined,
@@ -148,7 +156,7 @@ export function sessionLabelCatalogOptions(
         computerId
       ),
     staleTime: 10_000,
-    ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
+    ...(remote ? { refetchInterval: remoteLabelCatalogInterval } : {}),
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -180,7 +188,7 @@ export function sessionArchivedLabelsOptions(
     getNextPageParam: page =>
       page.page?.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
     staleTime: 10_000,
-    ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
+    ...(remote ? { refetchInterval: remoteLabelCatalogInterval } : {}),
     refetchOnWindowFocus: false,
     retry: false,
   });

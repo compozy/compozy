@@ -11,7 +11,7 @@ import type {
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import type { SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef } from "../../lib/session-labels-types";
-import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
+import { sessionListLabelFold } from "../../lib/session-list-label-sections-helpers";
 import {
   formatLabelBucketAriaLabel,
   labelBucketEffectiveCount,
@@ -335,7 +335,7 @@ export function SessionListLabelSectionFrame({
         bucket={bucket}
         collapsed={collapsed}
         displayCount={metrics.displayCount}
-        onToggle={() => view.toggleLabelFold?.(foldKey, false)}
+        onToggle={() => view.toggleLabelFold?.(foldKey, view.foldAll === "collapsed")}
         testIdPrefix={testIdPrefix}
       />
 
@@ -397,8 +397,7 @@ export function OfflineLabelSectionList({
         )
       ) : (
         offlineBuckets.map(({ bucket, sessions }) => {
-          const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
-          const collapsed = view.labelView?.folds[foldKey] === true;
+          const { foldKey, collapsed } = sessionListLabelFold(view, groupRef, bucket.foldBucketId);
           const offlineCatalog = {
             sessions,
             total: undefined,

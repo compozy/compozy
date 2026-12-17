@@ -51,13 +51,16 @@ export function toggleSessionSidebarLabelFold(
   });
 }
 
-/** Resets every per-view label fold exception while keeping active filters, sort, and grouping. */
+/** Group commands reset list sections and board lanes. Board columns fold independently. */
 export function clearSessionSidebarLabelFolds(
   labelViews: Readonly<Record<string, SessionLabelViewState>>
 ): Record<string, SessionLabelViewState> {
   const clearedLabelViews: Record<string, SessionLabelViewState> = {};
   for (const [key, entry] of Object.entries(labelViews)) {
-    const cleared: SessionLabelViewState = { ...entry, folds: {} };
+    const folds = Object.fromEntries(
+      Object.entries(entry.folds).filter(([key]) => key.startsWith("board-column:"))
+    );
+    const cleared: SessionLabelViewState = { ...entry, folds };
     if (!isSessionLabelViewEmpty(cleared)) clearedLabelViews[key] = cleared;
   }
   return clearedLabelViews;

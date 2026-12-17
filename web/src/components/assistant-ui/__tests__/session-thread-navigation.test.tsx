@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import { subagentRevealStore } from "@/systems/session";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
@@ -180,6 +181,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 interface FetchLog {
   olderPageRequests: number;
   outlineRequests?: number;
+  outlinePaths?: Set<string>;
   searchRequests: string[];
 }
 
@@ -203,7 +205,7 @@ function createFetchMock(
       typeof input === "string" ? input : input instanceof URL ? input : input.url,
       "http://localhost"
     );
-    const { pathname } = url;
+    const pathname = url.pathname.replace(/^\/c\/cmp_remote\//, "/");
     if (pathname === "/api/sessions") return jsonResponse({ sessions: [primarySessionFixture] });
     if (pathname === SESSION_PATH) return jsonResponse({ session: primarySessionFixture });
     if (pathname === `${SESSION_PATH}/transcript`) {
@@ -221,6 +223,7 @@ function createFetchMock(
     if (pathname === `${SESSION_PATH}/transcript/outline`) {
       if (log.outlineRequests === undefined) return jsonResponse({ entries: [] });
       log.outlineRequests += 1;
+      log.outlinePaths?.add(url.pathname);
       return jsonResponse(TRAIL_OUTLINE);
     }
     if (pathname === `${SESSION_PATH}/clarifications`) return jsonResponse({ clarifications: [] });
@@ -231,11 +234,13 @@ function createFetchMock(
 }
 
 function renderNavigationThread({
+  computerId = "local",
   isSessionRunning = false,
   frame,
   page = HEAD_PAGE,
   messageTrail,
 }: {
+  computerId?: string;
   isSessionRunning?: boolean;
   frame?: { focused: boolean };
   page?: Page;
@@ -245,30 +250,32 @@ function renderNavigationThread({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
   queryClient.setQueryData<SessionTranscriptData>(
-    sessionKeys.transcript(WORKSPACE_ID, SESSION_ID),
+    sessionKeys.forComputer(computerId).transcript(WORKSPACE_ID, SESSION_ID),
     {
       pageParams: [undefined],
       pages: [page],
     }
   );
   const thread = (running: boolean) => (
-    <QueryClientProvider client={queryClient}>
-      <SessionChatRuntimeProvider
-        liveTailEnabled={false}
-        sessionId={SESSION_ID}
-        workspaceId={WORKSPACE_ID}
-      >
-        <SessionThread
-          agentName={primarySessionFixture.agent_name}
-          canPrompt
-          isSessionRunning={running}
-          messageTrail={messageTrail}
-          onCancelPrompt={() => {}}
+    <ComputerScopeContext value={computerId}>
+      <QueryClientProvider client={queryClient}>
+        <SessionChatRuntimeProvider
+          liveTailEnabled={false}
           sessionId={SESSION_ID}
-          statusSession={primarySessionFixture}
-        />
-      </SessionChatRuntimeProvider>
-    </QueryClientProvider>
+          workspaceId={WORKSPACE_ID}
+        >
+          <SessionThread
+            agentName={primarySessionFixture.agent_name}
+            canPrompt
+            isSessionRunning={running}
+            messageTrail={messageTrail}
+            onCancelPrompt={() => {}}
+            sessionId={SESSION_ID}
+            statusSession={primarySessionFixture}
+          />
+        </SessionChatRuntimeProvider>
+      </QueryClientProvider>
+    </ComputerScopeContext>
   );
   const wrap = (running: boolean) =>
     frame ? (
@@ -617,11 +624,13 @@ describe("SessionThread navigation host", () => {
   // Invariant (#1303): the trail and its outline read follow `messageTrail`; on by default.
   // Owner: viewport host.
   it.each([
-    { messageTrail: undefined, shown: true },
-    { messageTrail: false, shown: false },
+    { messageTrail: undefined, shown: true, computerId: "local" },
+    { messageTrail: undefined, shown: true, computerId: "cmp_remote" },
+    { messageTrail: false, shown: false, computerId: "local" },
   ])(
-    "Should mount the message trail only when messageTrail is $messageTrail",
-    async ({ messageTrail, shown }) => {
+    "Should mount the message trail on $computerId when messageTrail is $messageTrail",
+    async ({ messageTrail, shown, computerId }) => {
+      log.outlinePaths = new Set();
       log.outlineRequests = 0;
       // A pane wide enough for the trail, measured as soon as it is observed.
       const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
@@ -641,11 +650,13 @@ describe("SessionThread navigation host", () => {
           disconnect() {}
         }
       );
-      renderNavigationThread({ messageTrail });
+      renderNavigationThread({ messageTrail, computerId });
       await screen.findByText("Ship it.");
       if (shown) {
         expect(await screen.findByTestId("session-message-trail")).toBeInTheDocument();
         expect(log.outlineRequests).toBeGreaterThan(0);
+        const prefix = computerId === "local" ? "" : `/c/${computerId}`;
+        expect(log.outlinePaths).toEqual(new Set([`${prefix}${SESSION_PATH}/transcript/outline`]));
       } else {
         expect(screen.queryByTestId("session-message-trail")).toBeNull();
         expect(log.outlineRequests).toBe(0);

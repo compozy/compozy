@@ -17,6 +17,7 @@ import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-s
 import type { SessionPayload } from "../../types";
 import { sessionKeys } from "../query-keys";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
+import { sessionListGroupRowsLogic } from "../session-list-group-rows";
 import { sessionRowKey } from "../session-row-ref";
 import {
   buildSharedLabelFacets,
@@ -459,6 +460,55 @@ describe("Together layout helpers (T-F6)", () => {
       const bounded = mergeTogetherFlatRows(pending, sort);
       expect(bounded.rows.map(row => row.session)).toEqual([running, peer]);
       expect(bounded.next?.nextCursor).toBe("peer-2");
+    }
+  );
+
+  it.each(["flat", "grouped", "label sort"])(
+    "Should settle selection for an archived child and refresh its context parent in Together (%s)",
+    mode => {
+      const source = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+      const parent = makeSession({ id: "parent" });
+      const child = makeSession({
+        id: "child",
+        archived_at: "2026-04-11T00:00:00.000Z",
+        lineage: { kind: "spawn", parent_session_id: parent.id } as SessionPayload["lineage"],
+        label_root_id: parent.id,
+        label_sort_key: {
+          value_id: "urgent",
+          archived: false,
+          position: 0,
+          root_id: parent.id,
+          created_at: parent.created_at,
+        },
+      });
+      const store = sessionListGroupRowsLogic.createStore();
+      const publish = (ancestor: SessionPayload) => {
+        const entries = [
+          { source, sessions: [child], ancestors: [ancestor], hasMore: false, nextCursor: null },
+        ];
+        const merged =
+          mode === "flat"
+            ? mergeTogetherFlatRows(entries, "created")
+            : mode === "grouped"
+              ? mergeTogetherThreadUnits(entries, "created")
+              : mergeTogetherLabelThreads(entries, { facet: undefined, sourceOrder: [source.key] });
+        const sessions = merged.rows.map(row => row.session);
+        store.trigger.published({
+          key: mode,
+          rows: { rank: "0000", sessions, visibleOrder: sessions.map(row => row.id), pair: null },
+        });
+        return store.getSnapshot().context.groups;
+      };
+
+      const initial = publish(parent);
+      expect(initial[mode]?.sessions).toMatchObject([
+        { id: "parent", listContext: true },
+        { id: "child" },
+      ]);
+      expect(publish(parent)).toBe(initial);
+      expect(parent.listContext).toBeUndefined();
+      const refreshed = publish({ ...parent, name: "Renamed" });
+      expect(refreshed[mode]?.sessions[0]?.name).toBe("Renamed");
     }
   );
 

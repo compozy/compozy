@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ComponentPropsWithoutRef, useRef } from "react";
 
+import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { cn } from "@/lib/utils";
 
 import { SessionNavigationTargetContext } from "./hooks/session-navigation-target-context";
@@ -57,11 +58,12 @@ export function ThreadViewport({
     transcript,
     workspaceId,
   } = useThreadViewport({ contentRef, isSessionRunning, sessionId, viewportRef });
+  const computerId = useCurrentComputerId();
   const trailEnabled = messageTrail && Boolean(workspaceId) && navigation.trail.enabled;
   // Reads the trail's own cached outline: the gutter opens only when the trail
   // actually renders, so short sessions keep a centred transcript.
   const outline = useQuery(
-    sessionTranscriptOutlineOptions(workspaceId ?? "", sessionId, trailEnabled)
+    sessionTranscriptOutlineOptions(workspaceId ?? "", sessionId, trailEnabled, computerId)
   );
   const trailVisible = trailEnabled && (outline.data?.entries.length ?? 0) >= TRAIL_MIN_ENTRIES;
 

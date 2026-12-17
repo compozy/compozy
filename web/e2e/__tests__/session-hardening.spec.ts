@@ -2115,6 +2115,26 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
         win1Sidebar.getByTestId(`session-sidebar-label-section-${labelIds.High}`)
       ).toHaveCount(0);
 
+      const chooseFold = async (choice: "collapsed" | "groups" | "expanded") => {
+        await win1Sidebar.getByTestId("session-sidebar-fold-trigger").click();
+        await appPage.getByTestId(`session-sidebar-fold-${choice}`).click();
+      };
+      const urgentToggle = urgentSection.getByRole("button", { name: /^Urgent,/ });
+      const noneToggle = noneSection.getByRole("button", { name: /^No Priority,/ });
+      await chooseFold("collapsed");
+      await expect(urgentToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(noneToggle).toHaveAttribute("aria-expanded", "false");
+      await browserArtifacts.captureScreenshot("session-labels-list-collapsed", appPage);
+      await urgentToggle.click();
+      await expect(urgentToggle).toHaveAttribute("aria-expanded", "true");
+      await expect(noneToggle).toHaveAttribute("aria-expanded", "false");
+      await chooseFold("groups");
+      await expect(noneToggle).toHaveAttribute("aria-expanded", "true");
+      await urgentToggle.click();
+      await expect(urgentToggle).toHaveAttribute("aria-expanded", "false");
+      await chooseFold("expanded");
+      await expect(urgentToggle).toHaveAttribute("aria-expanded", "true");
+
       // Page the missing bucket (No Priority) across both workspaces with real cursor continuation.
       const missingLoadMore = noneSection.getByRole("button", { name: "Load more" });
       await expect(missingLoadMore).toBeVisible();

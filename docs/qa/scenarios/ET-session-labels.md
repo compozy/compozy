@@ -46,6 +46,16 @@ The [computer states scenario](RT-sessions-by-computer-states.md) covers differe
 between peers. The [scope scenario](RT-session-catalog-server-scope.md) covers denial
 and replay.
 
+## Fold label groups in the session list
+
+1. Group by Priority. Include Urgent and No Priority sections.
+2. Choose **Collapse all**. Check that both sections hide their rows.
+3. Open Urgent with one click. Check that No Priority stays closed.
+4. Choose **Expand groups**. Check that both sections open and child lists stay closed.
+5. Close Urgent. Choose **Expand all**. Check that both sections and their child lists open.
+6. Repeat with one profile, multiple profiles, Together and cached offline rows.
+7. Check that the second window and the Kanban column folds keep their previous state.
+
 ## Picker stays next to a regrouped row
 
 Group the session list by a Single label group. Right-click a root, select **Labels**

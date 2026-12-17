@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
+import { SessionLabelApiError } from "../../adapters/session-labels-api";
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type {
@@ -65,6 +66,7 @@ import {
   sessionLabelCatalogOptions,
   sessionRootLabelsOptions,
 } from "../session-labels-query-options";
+import type { SessionLabelCatalogResponse } from "../session-labels-types";
 import { normalizeSessionListFilters } from "../session-list-query";
 import { sessionProcessesOptions } from "../session-processes-query-options";
 import {
@@ -1069,6 +1071,46 @@ describe("session detail cache deduplication, delta coalescing, bounds, and memo
     ];
     expect(indexTranscriptSequences(entries)).toBe(indexTranscriptSequences(entries));
   });
+
+  it.each([
+    { code: "route_not_found", status: 404, polls: false },
+    { code: undefined, status: 405, polls: false },
+    { code: "computer_not_found", status: 404, polls: false },
+    { code: "profile_not_found", status: 404, polls: true },
+    { code: "session_labels_unavailable", status: 503, polls: true },
+  ])(
+    "Should set remote catalog polling to $polls for $status $code and recover after refresh",
+    async ({ code, status, polls }) => {
+      vi.useFakeTimers();
+      const client = new QueryClient();
+      const catalog: SessionLabelCatalogResponse = { revision: "c1", groups: [], labels: [] };
+      const fetchCatalog = vi
+        .fn(async () => catalog)
+        .mockRejectedValueOnce(
+          new SessionLabelApiError("Catalog unavailable", status, undefined, { code })
+        );
+      const observer = new QueryObserver(client, {
+        ...sessionLabelCatalogOptions("default", "cmp_omarchy"),
+        queryFn: fetchCatalog,
+      });
+      const unsubscribe = observer.subscribe(() => {});
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(observer.getCurrentResult().isError).toBe(true);
+        await vi.advanceTimersByTimeAsync(REMOTE_SESSION_REFETCH_MS);
+        expect(fetchCatalog).toHaveBeenCalledTimes(polls ? 2 : 1);
+        await observer.refetch();
+        expect(observer.getCurrentResult().data).toEqual(catalog);
+        const before = fetchCatalog.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(REMOTE_SESSION_REFETCH_MS);
+        expect(fetchCatalog).toHaveBeenCalledTimes(before + 1);
+      } finally {
+        unsubscribe();
+        client.clear();
+        vi.useRealTimers();
+      }
+    }
+  );
 
   // UT-003: Distinct base identities only for stable label query inputs; preserve label_sort_order
   // sequence without sorting; cursor stays outside the base key.

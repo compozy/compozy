@@ -21,7 +21,6 @@ import {
   type SharedLabelFacet,
 } from "../../lib/session-labels-model";
 import type { SessionLabelRef, SessionLabelSourceCatalog } from "../../lib/session-labels-types";
-import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import {
   missingGroupDisplayName,
   resolveSingleProfileLabelBuckets,
@@ -31,6 +30,7 @@ import {
   evaluateSingleProfileHeadState,
   resolveLabelSectionsProfileMode,
   resolveSingleProfileHeadPlan,
+  sessionListLabelFold,
 } from "../../lib/session-list-label-sections-helpers";
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
 import { sessionListSortParam } from "../../lib/session-list-preferences";
@@ -71,8 +71,7 @@ function SingleProfileLabelSection({
   props: SessionListSingleBodyProps;
 }) {
   const { view } = props;
-  const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
-  const collapsed = view.labelView?.folds[foldKey] === true;
+  const { foldKey, collapsed } = sessionListLabelFold(view, groupRef, bucket.foldBucketId);
   const computerId = view.computerId ?? LOCAL_COMPUTER_ID;
 
   const sectionFilters: SessionListFilters = {

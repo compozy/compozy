@@ -32,12 +32,19 @@ export function withCatalogAncestors<Row>(
 type CatalogRows = Pick<SessionCatalogPageResponse, "sessions" | "ancestors">;
 
 const EMPTY_CATALOG_ROWS: SessionPayload[] = [];
+const contextRows = new WeakMap<SessionPayload, SessionPayload>();
 const pageRows = new WeakMap<CatalogRows, SessionPayload[]>();
 const pagesRows = new WeakMap<readonly CatalogRows[], SessionPayload[]>();
 
 /** An ancestor row read only to hold rows of the list: the row view draws it as context. */
 export function asListContext(session: SessionPayload): SessionPayload {
-  return session.listContext ? session : { ...session, listContext: true };
+  if (session.listContext) return session;
+  // Together merges pages on each render. Selection compares individual rows by reference.
+  const cached = contextRows.get(session);
+  if (cached) return cached;
+  const row: SessionPayload = { ...session, listContext: true };
+  contextRows.set(session, row);
+  return row;
 }
 
 export function sessionCatalogPageRows(page: CatalogRows | undefined): SessionPayload[] {

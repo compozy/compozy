@@ -42,6 +42,11 @@ confirm the text wraps without horizontal scrolling or covering an action. Tab t
 **Retry** and **Reconnect** controls. Check that focus stays visible, the disclosure only folds its
 own section, and counts and state icons remain visible when present.
 
+## Remote session reads
+
+Open a remote child from Together in a wide window. Observe requests during loading and after the transcript appears.
+Check that the detail and outline requests use the owning computer. The local daemon must receive no local request for that child.
+
 ## Session labels
 
 Use opposite Priority orders on two computers. In Together, compare the first thread
@@ -51,3 +56,7 @@ verify that cached rows disappear. Reconnect with access restored, refresh defin
 counts and first pages, then edit. Test an older peer without the catalog route separately
 from a denied or failed read. Keep ordinary browsing available and reject an unfiltered
 fallback under an active label filter. See [the integrated label walk](ET-session-labels.md).
+
+Check two profiles on a peer without the label route. After the initial unsupported response,
+observe two refresh intervals. The client must stop periodic label requests to that peer.
+Check that healthy peers still refresh. Restore support and reconnect. Check that labels return.
