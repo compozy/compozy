@@ -383,3 +383,11 @@ independently of whether the stop caller or process watcher finalizes it.
 3. Have a member complete `ext__swarm__done` and end its turn. Verify the lead receives the completion report.
 4. Verify no extra `needs_attention` wake arrives. Repeat with a failed tool call and no other work.
 5. Verify the failed call does not suppress early-stop supervision.
+
+## Recover an unanswered clarification turn
+
+1. Answer an asynchronous clarification after the child finishes its initial prompt.
+2. Make the queue lookup fail when the resumed turn ends without an answer.
+3. Restore the queue. Verify the creator receives one warning for the resumed turn.
+4. Repeat with a daemon restart before the retry. Verify the original prompt does not run again.
+5. Repeat with a completion monitor that fires before the retry. Verify the monitor supplies the only wake.

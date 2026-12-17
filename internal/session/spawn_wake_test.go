@@ -1708,6 +1708,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 
 	for _, outcome := range []string{
 		"recovery", "settled monitor", "restart", "restart with monitor", "queued input", "new turn",
+		"async answer", "restart after async answer",
 	} {
 		t.Run("Should recheck an unanswered settlement after queue failure and "+outcome, func(t *testing.T) {
 			t.Parallel()
@@ -1730,6 +1731,33 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 				return out, nil
 			}
 			promptChild(t, h, child)
+			dispatched := child.Meta().RestartBoundary
+			if dispatched == nil || dispatched.TurnID == "" {
+				t.Fatal("missing dispatch checkpoint")
+			}
+			turnID := dispatched.TurnID
+			if strings.HasSuffix(outcome, "async answer") {
+				events := make(chan acp.AgentEvent, 1)
+				starter := &resumeFakeStarter{events: events}
+				if err := h.manager.handleAsyncClarifyResume(t.Context(), child.ID, starter, "Proceed"); err != nil {
+					t.Fatal(err)
+				}
+				turnID = child.CurrentTurnID()
+				prior := child.Meta().EarlyStopRetry
+				events <- acp.AgentEvent{
+					Type: acp.EventTypeDone, SessionID: child.ID, TurnID: turnID, Timestamp: h.manager.now(),
+					StopReason: string(acp.PromptStopReasonEndTurn), PromptStopReason: acp.PromptStopReasonEndTurn,
+				}
+				starter.closeEvents()
+				drain, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				if err := h.manager.WaitForPromptDrains(drain); err != nil {
+					t.Fatal(err)
+				}
+				if turnID == "" || turnID == dispatched.TurnID || prior.TurnID != "" {
+					t.Fatalf("async turn %q retained the previous decision: %+v", turnID, prior)
+				}
+			}
 			supervise := func() {
 				t.Helper()
 				if err := h.manager.Supervise(t.Context(), h.manager.now()); err != nil {
@@ -1745,8 +1773,14 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 				t.Fatal("missing settled revision")
 			}
 			meta, err := h.manager.readMetaWithContext(t.Context(), child.ID)
-			if err != nil || meta.RestartBoundary == nil || meta.RestartBoundary.EarlyStopCreatorID != parent.ID {
-				t.Fatalf("missing deferred classification: %+v, %v", meta.RestartBoundary, err)
+			if err != nil || meta.RestartBoundary == nil || meta.RestartBoundary.TurnID != dispatched.TurnID ||
+				meta.EarlyStopRetry.TurnID != turnID || meta.EarlyStopRetry.CreatorID != parent.ID {
+				t.Fatalf(
+					"dispatch = %+v, deferred classification = %+v, %v",
+					meta.RestartBoundary,
+					meta.EarlyStopRetry,
+					err,
+				)
 			}
 			queue.unavailable.Store(false)
 			if restart {
@@ -1782,7 +1816,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 						info.TranscriptEpoch == settled.TranscriptEpoch &&
 						info.LastSettledRevision == settled.LastSettledRevision
 				})
-			case "recovery", "restart":
+			case "recovery", "restart", "async answer", "restart after async answer":
 				want = 1
 			case "queued input":
 				if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
@@ -1810,12 +1844,14 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 				t.Fatalf("alarms after %s = %+v, want %d", outcome, wakes, want)
 			}
 			if mark := child.Info().EndedEarlyTurnID; (want == 0 && mark != "") ||
-				(want == 1 && mark != meta.RestartBoundary.TurnID) {
+				(want == 1 && mark != turnID) {
 				t.Fatalf("early-stop turn after %s = %q", outcome, mark)
 			}
 			current, err := h.manager.readMetaWithContext(t.Context(), child.ID)
-			if err != nil || current.RestartBoundary == nil || current.RestartBoundary.EarlyStopCreatorID != "" {
-				t.Fatalf("unresolved classification: %+v, %v", current.RestartBoundary, err)
+			if err != nil || current.RestartBoundary == nil ||
+				current.EarlyStopRetry != (store.SessionEarlyStopRetry{}) ||
+				(outcome != "new turn" && current.RestartBoundary.TurnID != dispatched.TurnID) {
+				t.Fatalf("unresolved classification: %+v, %v", current.EarlyStopRetry, err)
 			}
 		})
 	}

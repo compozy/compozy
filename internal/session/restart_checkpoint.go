@@ -37,6 +37,7 @@ func (m *Manager) recordRestartBoundary(active *Session, req promptRequest) erro
 	checkpoint.Delivery, checkpoint.PolicyDigest = string(req.delivery), digest
 	active.mu.Lock()
 	active.restartBoundary = store.CloneSessionRestartCheckpoint(&checkpoint)
+	active.earlyStopRetry = store.SessionEarlyStopRetry{}
 	active.mu.Unlock()
 	return m.persistSessionMetadataOnly(active)
 }

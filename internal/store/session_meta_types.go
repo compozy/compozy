@@ -92,6 +92,7 @@ type SessionMeta struct {
 	// RestartBoundary snapshots the last dispatched turn without adding transcript events.
 	// Older metadata omits it and is recovered from the existing prompt history.
 	RestartBoundary *SessionRestartCheckpoint `json:"restart_boundary,omitzero"`
+	EarlyStopRetry  SessionEarlyStopRetry     `json:"early_stop_retry,omitzero"`
 	// Derivation and ImportedContext describe sessions created by continue, fork, or move.
 	Derivation      *SessionDerivation      `json:"derivation,omitzero"`
 	ImportedContext *SessionImportedContext `json:"imported_context,omitzero"`
@@ -110,20 +111,25 @@ type SessionMeta struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
+// SessionEarlyStopRetry identifies an unanswered settlement independently of the
+// last dispatched prompt. An async clarification can start a turn without a dispatch.
+type SessionEarlyStopRetry struct {
+	TurnID          string `json:"turn_id"`
+	CreatorID       string `json:"creator_id"`
+	TranscriptEpoch int64  `json:"transcript_epoch"`
+}
+
 // SessionRestartCheckpoint binds recovery to the policy and route accepted at dispatch.
 type SessionRestartCheckpoint struct {
-	// An inconclusive input lookup defers classification of this turn until supervision can retry.
-	EarlyStopCreatorID string                `json:"early_stop_creator_id,omitempty"`
-	EarlyStopEpoch     int64                 `json:"early_stop_epoch,omitempty"`
-	TurnID             string                `json:"turn_id"`
-	RuntimeRevision    int64                 `json:"runtime_revision,omitempty"`
-	Delivery           string                `json:"delivery,omitempty"`
-	PolicyDigest       string                `json:"policy_digest,omitempty"`
-	Route              *SessionAcceptedRoute `json:"route,omitzero"`
-	Permissions        string                `json:"permissions,omitempty"`
-	WorktreeID         string                `json:"worktree_id,omitempty"`
-	CWD                string                `json:"cwd,omitempty"`
-	Reason             string                `json:"reason,omitempty"`
+	TurnID          string                `json:"turn_id"`
+	RuntimeRevision int64                 `json:"runtime_revision,omitempty"`
+	Delivery        string                `json:"delivery,omitempty"`
+	PolicyDigest    string                `json:"policy_digest,omitempty"`
+	Route           *SessionAcceptedRoute `json:"route,omitzero"`
+	Permissions     string                `json:"permissions,omitempty"`
+	WorktreeID      string                `json:"worktree_id,omitempty"`
+	CWD             string                `json:"cwd,omitempty"`
+	Reason          string                `json:"reason,omitempty"`
 }
 
 // CloneSessionRestartCheckpoint isolates a persisted recovery snapshot from later routing changes.

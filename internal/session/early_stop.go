@@ -160,26 +160,22 @@ func (m *Manager) classifyEarlyStopQueue(ctx context.Context, target *Session, t
 	return err == nil
 }
 
-// The dispatch checkpoint already identifies the turn. The next prompt replaces it,
-// so a retry cannot outlive the turn or transfer to another creator or transcript.
+// An async answer can start a new turn under the preceding prompt's binding.
+// Keep the settlement identity separate so a retry never changes the dispatch checkpoint.
 func (m *Manager) updateEarlyStopRetry(ctx context.Context, target *Session, turnID string) {
 	target.mu.Lock()
-	boundary := target.restartBoundary
-	if boundary == nil || (turnID != "" && boundary.TurnID != turnID) {
-		target.mu.Unlock()
-		return
-	}
-	var creator string
-	var epoch int64
+	var retry store.SessionEarlyStopRetry
 	if turnID != "" {
-		creator = store.NormalizeSessionLineage(target.ID, target.Lineage).ParentSessionID
-		epoch = target.TranscriptEpoch
+		retry = store.SessionEarlyStopRetry{
+			TurnID: turnID, CreatorID: store.NormalizeSessionLineage(target.ID, target.Lineage).ParentSessionID,
+			TranscriptEpoch: target.TranscriptEpoch,
+		}
 	}
-	if creator == boundary.EarlyStopCreatorID && epoch == boundary.EarlyStopEpoch {
+	if retry == target.earlyStopRetry {
 		target.mu.Unlock()
 		return
 	}
-	boundary.EarlyStopCreatorID, boundary.EarlyStopEpoch = creator, epoch
+	target.earlyStopRetry = retry
 	target.mu.Unlock()
 	if err := m.persistSessionMetadataOnly(target); err != nil {
 		m.sessionLogger(target).ErrorContext(ctx, "session: persist early-stop retry failed",
@@ -189,13 +185,10 @@ func (m *Manager) updateEarlyStopRetry(ctx context.Context, target *Session, tur
 
 func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Session) bool {
 	target.mu.RLock()
-	if target.restartBoundary == nil || target.restartBoundary.EarlyStopCreatorID == "" {
-		target.mu.RUnlock()
-		return false
-	}
-	pending := *target.restartBoundary
+	pending := target.earlyStopRetry
+	busy := target.currentTurnID != ""
 	target.mu.RUnlock()
-	if target.CurrentTurnID() != "" {
+	if pending.TurnID == "" || busy {
 		return false
 	}
 	info := target.Info()
@@ -203,18 +196,17 @@ func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Sess
 		return false
 	}
 	// The completion monitor may have fired since settlement. Match its exact occurrence.
-	if !earlyStopRetryMatches(info, &pending) || !m.earlyStopEligible(ctx, info, pending.TurnID) ||
-		m.spawnWakeCovered(pending.EarlyStopCreatorID, info, BadgeDone) {
+	if !earlyStopRetryMatches(info, pending) || !m.earlyStopEligible(ctx, info, pending.TurnID) ||
+		m.spawnWakeCovered(pending.CreatorID, info, BadgeDone) {
 		m.updateEarlyStopRetry(ctx, target, "")
 		return false
 	}
 	return m.classifyEarlyStopQueue(ctx, target, pending.TurnID)
 }
 
-func earlyStopRetryMatches(info *Info, boundary *store.SessionRestartCheckpoint) bool {
-	return boundary != nil && boundary.TurnID != "" && boundary.EarlyStopCreatorID != "" &&
-		boundary.EarlyStopCreatorID == restartResumeParent(info) && boundary.EarlyStopEpoch == info.TranscriptEpoch &&
-		info.EndedEarlyTurnID == ""
+func earlyStopRetryMatches(info *Info, retry store.SessionEarlyStopRetry) bool {
+	return retry.TurnID != "" && retry.CreatorID != "" && retry.CreatorID == restartResumeParent(info) &&
+		retry.TranscriptEpoch == info.TranscriptEpoch && info.EndedEarlyTurnID == ""
 }
 
 // turnEndedEarly applies the early-stop trigger: a child or orchestrated session ended
