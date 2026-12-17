@@ -460,6 +460,54 @@ describe("ComponentBlock", () => {
     }
   });
 
+  it("Should use only the current host image and release it on replacement and unmount", async () => {
+    const create = vi.fn(() => "blob:component-image");
+    const revoke = vi.fn();
+    let resolveOld!: (blob: Blob) => void;
+    const pending = new Promise<Blob>(resolve => {
+      resolveOld = resolve;
+    });
+    const loadImage = vi.fn((_url: string, _signal: AbortSignal) =>
+      Promise.resolve(new Blob(["image"]))
+    );
+    loadImage.mockReturnValueOnce(pending);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL = create;
+        static override revokeObjectURL = revoke;
+      }
+    );
+    const view = (url: string) => (
+      <ComponentBlock
+        loadImage={loadImage}
+        block={cardBlock([{ type: "image", props: { url, alt: "Chart" } }])}
+      />
+    );
+    try {
+      const { rerender, unmount } = render(view("https://cdn.example/old.png"));
+      const image = () => screen.getByAltText("Chart");
+      expect(image()).not.toHaveAttribute("src");
+      rerender(view("https://cdn.example/current.png"));
+      expect(loadImage.mock.calls[0]?.[1].aborted).toBe(true);
+      resolveOld(new Blob(["late"]));
+      await waitFor(() => expect(image()).toHaveAttribute("src", "blob:component-image"));
+      expect(create).toHaveBeenCalledTimes(1);
+      loadImage.mockRejectedValueOnce(new Error("Not found"));
+      rerender(view("https://cdn.example/missing.png"));
+      expect(image()).not.toHaveAttribute("src");
+      expect(revoke).toHaveBeenCalledWith("blob:component-image");
+
+      rerender(view("https://cdn.example/final.png"));
+      await waitFor(() => expect(image()).toHaveAttribute("src", "blob:component-image"));
+      unmount();
+      expect(revoke).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // UT-042
   it("Should show the snapshot with the paused notice when live updates break", () => {
     const { container } = render(

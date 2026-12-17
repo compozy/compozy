@@ -9,6 +9,16 @@ import (
 	"strings"
 )
 
+// ReloadSettings Reconcile config.toml with the daemon active generation
+func (c *Client) ReloadSettings(ctx context.Context) (*SettingsApplyResponse, error) {
+	path := "/api/settings/reload"
+	var out SettingsApplyResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RemoveAgentMemoryParams carries the path, query, and header parameters.
 type RemoveAgentMemoryParams struct {
 	Name      string  `url:"name"`

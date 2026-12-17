@@ -3475,6 +3475,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/session-components/image": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read a public HTTPS image for the local transcript */
+    post: operations["readComponentImage"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/session-labels": {
     parameters: {
       query?: never;
@@ -10982,6 +10999,9 @@ export interface components {
       prepared_receipt_digest: string;
       protocol: string;
       session_id: string;
+    };
+    ComponentImageRequest: {
+      url: string;
     };
     Computer: {
       account_id: string;
@@ -44332,6 +44352,58 @@ export interface operations {
       };
       /** @description Scheduler service is not configured */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readComponentImage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ComponentImageRequest"];
+      };
+    };
+    responses: {
+      /** @description Raster image */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Invalid image request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unsupported image type or size */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Image unavailable */
+      502: {
         headers: {
           [name: string]: unknown;
         };

@@ -9,6 +9,19 @@ import (
 	"strings"
 )
 
+// ReadTerminalParams carries the path, query, and header parameters.
+type ReadTerminalParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	View        *string `url:"view"`
+	MaxBytes    *int    `url:"max_bytes"`
+	Grep        *string `url:"grep"`
+	SinceSeq    *string `url:"since_seq"`
+	From        *int    `url:"from"`
+	To          *int    `url:"to"`
+	Profile     *string `url:"profile"`
+}
+
 // ReadTerminal Read bounded untrusted terminal output
 func (c *Client) ReadTerminal(ctx context.Context, params ReadTerminalParams) (*TerminalReadResponse, error) {
 	path := "/api/workspaces/{workspace_id}/terminals/{id}/read"
@@ -431,16 +444,6 @@ func (c *Client) ReloadDevExtension(ctx context.Context, params ReloadDevExtensi
 	}
 	var out ExtensionResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReloadSettings Reconcile config.toml with the daemon active generation
-func (c *Client) ReloadSettings(ctx context.Context) (*SettingsApplyResponse, error) {
-	path := "/api/settings/reload"
-	var out SettingsApplyResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

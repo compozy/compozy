@@ -153,6 +153,16 @@ func (c *Client) QueryTerminalJournal(ctx context.Context, params QueryTerminalJ
 	return &out, nil
 }
 
+// ReadComponentImage Read a public HTTPS image for the local transcript Experimental: pin the exact SDK version.
+func (c *Client) ReadComponentImage(ctx context.Context, body ComponentImageRequest) (*[]byte, error) {
+	path := "/api/session-components/image"
+	var out []byte
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReadExtensionAssetParams carries the path, query, and header parameters.
 type ReadExtensionAssetParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -427,17 +437,4 @@ func (c *Client) ReadSessionPanel(ctx context.Context, params ReadSessionPanelPa
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ReadTerminalParams carries the path, query, and header parameters.
-type ReadTerminalParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	View        *string `url:"view"`
-	MaxBytes    *int    `url:"max_bytes"`
-	Grep        *string `url:"grep"`
-	SinceSeq    *string `url:"since_seq"`
-	From        *int    `url:"from"`
-	To          *int    `url:"to"`
-	Profile     *string `url:"profile"`
 }

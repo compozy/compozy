@@ -4,11 +4,12 @@
  *   `failed` cross, `upcoming` hollow circle) for deliveries, deploys, and pipelines;
  * - `agenda`: time-rail rows with a quiet indicator bar, people avatars, and a tag.
  */
+import { BlockImage } from "./image-node";
 import { Check, X } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
-import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from "../../../avatar";
+import { Avatar, AvatarFallback, AvatarGroup } from "../../../avatar";
 import { Pill, PillDot } from "../../pill";
-import { BLOCK_IMAGE_REQUEST, initials, isHttpsUrl } from "../block-utils";
+import { initials, isHttpsUrl } from "../block-utils";
 import type { TimelineEntry, TimelineNode, TimelinePerson, TimelineState } from "../types";
 import { BadgeNodeView } from "./badge-node";
 
@@ -38,9 +39,7 @@ function keyEntries(entries: readonly TimelineEntry[]): KeyedEntry[] {
 function PersonAvatar({ person }: { person: TimelinePerson }) {
   return (
     <Avatar className="shrink-0" size="sm" title={person.name}>
-      {isHttpsUrl(person.image) ? (
-        <AvatarImage alt={person.name} {...BLOCK_IMAGE_REQUEST} src={person.image} />
-      ) : null}
+      {isHttpsUrl(person.image) ? <BlockImage avatar alt={person.name} src={person.image} /> : null}
       <AvatarFallback className="group-data-[size=sm]/avatar:text-count">
         {initials(person.name)}
       </AvatarFallback>

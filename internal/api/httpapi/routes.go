@@ -36,6 +36,12 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		registerAppSDKRoutes(api, handlers)
 		core.RegisterIngressRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		core.RegisterMigrationNoticeRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
+		api.POST(
+			"/session-components/image",
+			sameOriginFetchGuard,
+			handlers.privilegedMutationGuard(),
+			componentImageHandler(),
+		)
 		registerOperatorRoutes(operator, handlers)
 		registerResourceRoutes(api, handlers)
 	})

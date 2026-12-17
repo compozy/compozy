@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/compozy/compozy/internal/extensionassets"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -371,4 +374,102 @@ func writeLocalStaticDist(t *testing.T, indexMarker string, assets map[string]st
 		}
 	}
 	return distDir
+}
+
+// The local renderer can read only public raster images. The peer, the image
+// host and redirect targets never receive the operator's request headers.
+func TestComponentImageRoute(t *testing.T) {
+	const path = "/api/session-components/image"
+	engine := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+	for _, raw := range []string{
+		"http://images.example/a", "file:///tmp/a", "https://localhost/a",
+		"https://name:pass@images.example/a", "https://10.0.0.1/a",
+		"https://[::1]/a", "https://[::ffff:127.0.0.1]/a", "https://169.254.1.2/a",
+	} {
+		body := mustJSONBody(t, map[string]string{"url": raw})
+		res := performRequest(t, engine, http.MethodPost, path, body)
+		if res.Code != http.StatusBadRequest || strings.Contains(res.Body.String(), raw) {
+			t.Errorf("destination %q: got %d %s", raw, res.Code, res.Body.String())
+		}
+	}
+	raw := "https://images.example/a?token=private"
+	payload := mustJSONBody(t, map[string]string{"url": raw})
+	res := performRequestWithHeaders(
+		t,
+		engine,
+		http.MethodPost,
+		path,
+		payload,
+		map[string]string{"Sec-Fetch-Site": "cross-site"},
+	)
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("cross-site image: got %d", res.Code)
+	}
+	png := []byte("\x89PNG\r\n\x1a\n")
+	for _, tc := range []struct {
+		name, location, media string
+		data                  []byte
+		want, requests        int
+	}{
+		{"no CORS", "", "image/png", png, 200, 1},
+		{"binary delivery", "", "application/octet-stream", png, 200, 1},
+		{"redirect", "https://cdn.example/b", "image/png", png, 200, 2},
+		{"private redirect", "https://192.168.0.1/b", "", nil, 502, 1},
+		{"insecure redirect", "http://example.org/b", "", nil, 502, 1},
+		{"loop", raw, "", nil, 502, 4},
+		{"error", "", "", nil, 502, 1},
+		{"markup", "", "image/png", []byte("<svg/>"), 415, 1},
+		{"declared HTML", "", "text/html", png, 415, 1},
+		{"large stream", "", "image/png", bytes.Repeat(png, extensionassets.MaxImageBytes/len(png)+1), 415, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			count := 0
+			rt := componentImageTransport(func(req *http.Request) (*http.Response, error) {
+				count++
+				for _, key := range []string{"Cookie", "Authorization", "Referer", "Origin"} {
+					if req.Header.Get(key) != "" {
+						t.Errorf("sent %s", key)
+					}
+				}
+				if _, bounded := req.Context().Deadline(); !bounded || req.Method != http.MethodGet {
+					t.Error("expected a GET with a deadline")
+				}
+				result := &http.Response{
+					Request:       req,
+					StatusCode:    200,
+					Header:        make(http.Header),
+					Body:          io.NopCloser(bytes.NewReader(tc.data)),
+					ContentLength: -1,
+				}
+				result.Header.Set("Content-Type", tc.media)
+				result.Header.Set("Set-Cookie", "destination=cookie")
+				if tc.location != "" && req.URL.String() == raw {
+					result.StatusCode = http.StatusFound
+					result.Header.Set("Location", tc.location)
+				} else if tc.data == nil {
+					result.StatusCode = http.StatusNotFound
+				}
+				return result, nil
+			})
+			router := gin.New()
+			router.POST(path, serveComponentImage(rt))
+			response := performRequestWithHeaders(t, router, http.MethodPost, path, payload, map[string]string{
+				"Cookie": "private=session", "Referer": "https://app.example/", "Authorization": "Bearer private",
+			})
+			if response.Code != tc.want || count != tc.requests || response.Header().Get("Set-Cookie") != "" ||
+				strings.Contains(response.Body.String(), "private") {
+				t.Errorf("got status %d after %d requests", response.Code, count)
+			}
+			if tc.want == http.StatusOK &&
+				(!bytes.Equal(response.Body.Bytes(), png) || response.Header().Get("Content-Type") != "image/png") {
+				t.Error("image or media type changed")
+			}
+		})
+	}
+}
+
+type componentImageTransport func(*http.Request) (*http.Response, error)
+
+func (rt componentImageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return rt(req)
 }

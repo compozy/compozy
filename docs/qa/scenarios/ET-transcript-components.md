@@ -156,3 +156,12 @@ E2E-004 covers the visible card and circuit-breaker notice with
 1. Open the Markdown Inline Punctuation story in both themes at narrow and wide widths.
 2. Check the parentheses around both test suites, the period after the selector, and the colon after the version.
 3. Compare normal and compact prose. Each code background stays legible. No extra space separates punctuation from the code.
+
+### Public images without CORS headers
+
+1. Open a browser session and the same transcript in Electron.
+2. Render an OpenUI Image node with a public HTTPS PNG. Select a host without a CORS policy.
+3. Check that both clients display the image. The browser must request only the local daemon.
+4. Check the host request and any redirect. Neither request must include cookies, credentials, or a referrer.
+5. Try a non-HTTPS URL, an unavailable image, a private address, an HTML response, and an image larger than 10 MiB.
+6. Check that each invalid image leaves the other content visible. Verify that the client never requests the rejected URL directly.

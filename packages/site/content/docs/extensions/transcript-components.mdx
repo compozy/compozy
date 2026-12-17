@@ -293,7 +293,9 @@ Use the column keys as the keys of `cells`. Use the same row format for totals.
 
 Enabled extension components with `args` appear under `Ext_<Extension>_<Name>`. The daemon
 resolves each extension node once per message position and keeps its snapshot in the transcript.
-Use `Link(title, url)` and `Copy(title, text)` for agent-authored actions and HTTPS URLs for images.
+Use `Link(title, url)` and `Copy(title, text)` for agent-authored actions.
+Use public HTTPS URLs for images. The local daemon reads PNG, JPEG, WebP, and GIF files up to 10 MiB.
+The host needs no CORS configuration. Requests omit cookies and referrers. Private addresses and redirects to private addresses are blocked.
 The fence supports static composition. OpenUI queries, mutations, runtime actions, and state
 variables produce no output.
 
