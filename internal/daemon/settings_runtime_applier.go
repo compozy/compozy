@@ -17,6 +17,7 @@ type daemonSettingsRuntimeApplier struct {
 func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	ctx context.Context,
 	snap *compozyconfig.Config,
+	base *compozyconfig.Config,
 ) []settingspkg.ApplyFailure {
 	if a.daemon == nil || a.state == nil || snap == nil {
 		return nil
@@ -44,7 +45,7 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if failure := a.applyAttentionConfigChange(&previous, &next); failure != nil {
 		return a.rollbackRuntimeDependencies(ctx, &previous, &next, []settingspkg.ApplyFailure{*failure})
 	}
-	if failures := a.applySkillSourceConfigChange(ctx, &previous, &next); len(failures) > 0 {
+	if failures := a.applySkillSourceConfigChange(ctx, &previous, &next, base); len(failures) > 0 {
 		if rollback := a.applyAttentionConfigChange(&next, &previous); rollback != nil {
 			failures = append(failures, *rollback)
 		}
@@ -91,9 +92,9 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 // previousActiveConfig uses the fully projected Settings snapshot, including user sidecars at boot.
 func (a daemonSettingsRuntimeApplier) previousActiveConfig(ctx context.Context) (compozyconfig.Config, error) {
 	if active, ok := a.state.deps.Settings.(interface {
-		ActiveConfig(context.Context) (compozyconfig.Config, error)
+		ReconciledConfig(context.Context) (compozyconfig.Config, error)
 	}); ok {
-		return active.ActiveConfig(ctx)
+		return active.ReconciledConfig(ctx)
 	}
 	a.daemon.mu.Lock()
 	defer a.daemon.mu.Unlock()

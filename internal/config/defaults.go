@@ -77,6 +77,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 			Sources:       []string{SkillSourceAgents},
 			CustomSources: []string{},
 			PollInterval:  defaultSkillsPollInterval,
+			loaded:        true,
 		},
 		Extensions: defaultExtensionsConfig(),
 		Tools:      DefaultToolsConfig(),

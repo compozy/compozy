@@ -1,6 +1,10 @@
 package settings
 
-import "context"
+import (
+	"context"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+)
 
 func (s *service) recordWindowManagerSectionApply(
 	ctx context.Context,
@@ -10,23 +14,23 @@ func (s *service) recordWindowManagerSectionApply(
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	nextActiveConfig := cloneActiveConfig(&state.config)
-	nextActiveConfig.WindowManager = cloneWindowManagerConfig(desiredConfig.WindowManager)
-	nextActiveConfig.CmdPalette.Aliases = cloneAliases(desiredConfig.CmdPalette.Aliases)
-	nextActiveHash, err := hashConfigSnapshot(&nextActiveConfig)
-	if err != nil {
-		return ApplyResult{}, err
-	}
-	return s.recordProjectedMutationApply(
+	projection, err := s.projectedActiveProjection(
 		ctx,
-		result,
 		&state,
-		desiredHash,
-		nextActiveHash,
-		&nextActiveConfig,
+		&desired,
+		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {
+			next := cloneActiveConfig(active)
+			next.WindowManager = cloneWindowManagerConfig(desiredConfig.WindowManager)
+			next.CmdPalette.Aliases = cloneAliases(desiredConfig.CmdPalette.Aliases)
+			return next, nil
+		},
 	)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	return s.recordProjectedMutationApply(ctx, result, &state, desired.viewHash, &projection)
 }

@@ -64,6 +64,31 @@ func recoverProfiles(ctx context.Context, state *bootState) error {
 	return state.profiles.Recover(ctx)
 }
 
+// settleBootRememberedProfile completes the lifecycle operation that reserves the
+// installation's remembered profile when the operation only touches the profile
+// directory.
+//
+// The boot reads the remembered profile's config layer before the recovery that resumes
+// interrupted operations runs, because that read needs the profile's directory under its
+// final name. A rename a previous daemon left between the database update and the
+// filesystem move keeps the layer under the previous directory name, so the read would
+// load the profile's config from the wrong directory.
+//
+// An operation that needs the runtime the daemon wires later — a desktop purge, a
+// terminal journal sweep, a tool artifact sweep — stays with the recovery that runs
+// after those dependencies exist, and an operation that already failed stays for the
+// operator to retry.
+//
+// A settle that fails is reported to the caller instead of being swallowed, and the caller
+// decides what to do with it: the boot continues, because the operator's recovery path is
+// `compozy profile ops retry`, and that command needs a running daemon.
+func settleBootRememberedProfile(ctx context.Context, state *bootState) error {
+	if state == nil || state.profiles == nil {
+		return nil
+	}
+	return state.profiles.SettleRememberedProfile(ctx)
+}
+
 // profileDesktopPartitions bridges profile deletion to the per-profile window
 // managers, which are composed after the profile manager itself.
 type profileDesktopPartitions struct {

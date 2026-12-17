@@ -13,6 +13,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	skillspkg "github.com/compozy/compozy/internal/skills"
@@ -31,6 +32,18 @@ type WorkspaceResolver interface {
 // ProfileResolver resolves an active profile name to its stable owner id.
 type ProfileResolver interface {
 	AvailableProfileID(ctx context.Context, name string) (string, error)
+}
+
+// ActiveProfileResolver resolves the installation-wide profile whose config layer is active
+// and the lifecycle operation that still reserves it.
+//
+// The daemon reads it per request, so `compozy profile use` applies to the next config read
+// instead of waiting for a restart or a new generation.
+//
+// The layer carries the unresolved verdict: a profile whose layer cannot be resolved must
+// fail the read loudly instead of degrading to a global-only view that looks final.
+type ActiveProfileResolver interface {
+	ActiveProfileLayer(ctx context.Context) (profilepkg.ActiveLayer, error)
 }
 
 // AttentionWorkspaceMuteStore persists workspace mutes by stable profile owner.
@@ -162,8 +175,13 @@ type MCPCachedRuntimeProvider interface {
 
 // ConfigRuntimeApplier reconciles a validated config snapshot with daemon-owned runtime state.
 type ConfigRuntimeApplier interface {
-	// ApplyActiveConfig installs a fully projected next-active snapshot, not the persisted desired config.
-	ApplyActiveConfig(ctx context.Context, snap *compozyconfig.Config) []ApplyFailure
+	// ApplyActiveConfig installs a fully projected next-active snapshot, not the persisted desired
+	// config. base is the profile-free global layer captured for the same generation.
+	ApplyActiveConfig(
+		ctx context.Context,
+		snap *compozyconfig.Config,
+		base *compozyconfig.Config,
+	) []ApplyFailure
 }
 
 // ProviderSecretStore stores provider-bound secrets and returns redacted metadata.
@@ -198,6 +216,7 @@ type Dependencies struct {
 	ShellScopeRevisions         ShellScopeRevisionStore
 	WorkspaceResolver           WorkspaceResolver
 	ProfileResolver             ProfileResolver
+	ActiveProfileResolver       ActiveProfileResolver
 	AttentionWorkspaceMutes     AttentionWorkspaceMuteStore
 	GeneralRuntime              GeneralRuntimeProvider
 	SkillsRuntime               SkillsRuntime
@@ -244,6 +263,7 @@ type service struct {
 	homePaths                   compozyconfig.HomePaths
 	workspaceResolver           WorkspaceResolver
 	profileResolver             ProfileResolver
+	activeProfileResolver       ActiveProfileResolver
 	attentionWorkspaceMutes     AttentionWorkspaceMuteStore
 	generalRuntime              GeneralRuntimeProvider
 	skillsRuntime               SkillsRuntime
@@ -313,6 +333,7 @@ func NewService(homePaths compozyconfig.HomePaths, deps Dependencies) (Service, 
 		homePaths:                   homePaths,
 		workspaceResolver:           deps.WorkspaceResolver,
 		profileResolver:             deps.ProfileResolver,
+		activeProfileResolver:       deps.ActiveProfileResolver,
 		attentionWorkspaceMutes:     deps.AttentionWorkspaceMutes,
 		shellScopeRevisions:         deps.ShellScopeRevisions,
 		generalRuntime:              deps.GeneralRuntime,

@@ -18,12 +18,37 @@ type stagedSkillResourceRepublisher interface {
 	SyncSkillsStaged(context.Context) (func(context.Context) error, error)
 }
 
+// skillsEnabledForConfig reports whether a config snapshot enables skills.
+//
+// The switch is a per-scope choice, so a snapshot states it for the scope it was resolved for.
+func skillsEnabledForConfig(cfg *compozyconfig.Config) bool {
+	if cfg == nil {
+		return false
+	}
+	return cfg.Skills.Enabled
+}
+
 func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 	ctx context.Context,
 	previous *compozyconfig.Config,
 	next *compozyconfig.Config,
+	base *compozyconfig.Config,
 ) []settingspkg.ApplyFailure {
-	if a.state.skillsRegistry == nil || !skillSourceApplyRequired(ctx, previous, next) {
+	if a.state.skillsRegistry == nil {
+		// The shared registry is created whenever some scope can have skills enabled, so a nil
+		// registry means no scope can. A change that would turn skills on for a scope cannot be
+		// published live, and the daemon keeps serving the scopes that already had them: the
+		// registry is shared, so destroying it would strip the skills of every other profile.
+		// The pending restart reports the change instead of silently dropping it.
+		if skillsEnabledForConfig(next) && !skillsEnabledForConfig(previous) {
+			return skillSourceApplyFailures(errors.New(
+				"daemon: skills cannot be enabled live because the shared skills registry is not running",
+			))
+		}
+		return nil
+	}
+	registryConfig := a.daemon.skillsRegistryConfig(base)
+	if !skillSourceApplyRequired(ctx, previous, next, a.state.skillsRegistry, registryConfig) {
 		return nil
 	}
 	if a.state.workspaceResolver != nil {
@@ -37,7 +62,7 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 	needsPublication, err := a.state.skillsRegistry.ApplyConfigGeneration(
 		ctx,
 		generation,
-		a.daemon.skillsRegistryConfig(next),
+		registryConfig,
 	)
 	if err != nil {
 		return skillSourceApplyFailures(a.state.skillsRegistry.SourceApplyFailureError(ctx, generation, err))
@@ -65,16 +90,37 @@ func (a daemonSettingsRuntimeApplier) applySkillSourceConfigChange(
 	return nil
 }
 
+// skillSourceApplyRequired reports whether the shared registry must be rebuilt. The registry
+// publishes the profile-free global base, so the candidate base is compared against the policy the
+// registry actually installed: a global-only change is invisible in the profile-aware snapshots and
+// would otherwise leave the registry on the previous base while Settings records the new one.
 func skillSourceApplyRequired(
 	ctx context.Context,
 	previous *compozyconfig.Config,
 	next *compozyconfig.Config,
+	registry *skillspkg.Registry,
+	candidate skillspkg.RegistryConfig,
 ) bool {
 	if skillRegistryConfigChanged(previous, next) {
 		return true
 	}
+	if registryBaseChanged(registry, candidate) {
+		return true
+	}
 	scope := skillspkg.SourceEventCorrelationFromContext(ctx).Scope
 	return scope == string(settingspkg.ScopeProfile) || scope == string(settingspkg.ScopeWorkspace)
+}
+
+// registryBaseChanged reports whether the registry still carries the candidate profile-free base.
+func registryBaseChanged(registry *skillspkg.Registry, candidate skillspkg.RegistryConfig) bool {
+	if registry == nil {
+		return false
+	}
+	installedDisabled, installedRoots := registry.InstalledGlobalPolicy()
+	if !slices.Equal(installedDisabled, candidate.DisabledSkills) {
+		return true
+	}
+	return !slices.Equal(installedRoots, candidate.GlobalSkillRoots)
 }
 
 func (a daemonSettingsRuntimeApplier) abortAndRestoreSkillSources(

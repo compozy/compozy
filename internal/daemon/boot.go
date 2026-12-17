@@ -66,6 +66,9 @@ type bootState struct {
 	agentInstances      *core.AgentInstanceAPI
 	subagents           session.SubagentService
 	cfg                 compozyconfig.Config
+	// profileFreeCfg is the boot config before the remembered profile layer. The shared skills
+	// registry reads this base so one profile cannot disable skills for another.
+	profileFreeCfg      compozyconfig.Config
 	logger              *slog.Logger
 	closeLogger         func() error
 	lock                *Lock
@@ -312,21 +315,35 @@ func (d *Daemon) beginBoot() error {
 func (d *Daemon) bootPromptProviders(ctx context.Context, state *bootState) error {
 	var appendProviders []session.PromptProvider
 
-	if state.cfg.Skills.Enabled {
+	// The shared registry outlives one profile: every workspace and session reads from it,
+	// whatever profile they belong to. Its creation is therefore gated on whether ANY scope can
+	// have skills enabled, never on the remembered profile's layer — a profile that turns skills
+	// off must not strip the skills of every other profile, and the live updates that follow a
+	// profile switch cannot rebuild a registry that was never created.
+	if d.skillsEnabledForAnyScope(ctx, state) {
 		provider, err := d.bootSkillsPromptProvider(ctx, state)
 		if err != nil {
 			return err
 		}
 		appendProviders = append(appendProviders, provider)
 	}
-	return d.bootHarnessPromptRuntime(state, appendProviders)
+	if err := d.bootHarnessPromptRuntime(state, appendProviders); err != nil {
+		return err
+	}
+	if state.skillsRegistry != nil {
+		state.skillsRegistry.SetEventSummaryStore(state.registry)
+	}
+	if state.harnessRecorder != nil {
+		state.harnessRecorder.SetStore(state.registry)
+	}
+	return nil
 }
 
 func (d *Daemon) bootSkillsPromptProvider(
 	ctx context.Context,
 	state *bootState,
 ) (session.PromptProvider, error) {
-	skillsCfg := d.skillsRegistryConfig(&state.cfg)
+	skillsCfg := d.skillsRegistryConfig(&state.profileFreeCfg)
 	state.skillsRegistry = skills.NewRegistry(
 		skillsCfg,
 		skills.WithLogger(state.logger),

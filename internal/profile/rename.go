@@ -43,18 +43,33 @@ func (m *Manager) Rename(
 	}
 	var plan RenamePlan
 	var renamed Profile
+	// The write side of nameMu spans the database update and the filesystem move. A reader that
+	// resolves the remembered profile must never observe the new name while the profile's config
+	// layer still lives under the previous directory name: it would read an empty layer and keep
+	// that view as if it were final.
+	m.nameMu.Lock()
 	err = m.write(ctx, "rename profile", func(exec globaldb.ProfileWriteExecutor) error {
 		return m.renameProfileWrite(ctx, exec, name, newName, opts.PlanRevision, opID, &plan, &renamed)
 	})
 	if err != nil {
+		m.nameMu.Unlock()
 		if errors.Is(err, ErrPlanStale) {
 			m.recordEvent(eventspkg.ProfilePlanStale, renamed, opID)
 		}
 		return RenameResult{}, err
 	}
-	if err := m.finalizeOperation(context.WithoutCancel(ctx), opID, false); err != nil {
+	// The window the lock protects: the database already carries the new name, and the
+	// directory that carries the profile's config layer has not moved yet.
+	if hook := m.renameWindowHook; hook != nil {
+		hook()
+	}
+	// The finalize runs the journaled step that moves the directory carrying the profile's
+	// config layer, so it stays inside the same write lock.
+	if err := m.finalizeOperationSteps(context.WithoutCancel(ctx), opID, false); err != nil {
+		m.nameMu.Unlock()
 		return RenameResult{}, err
 	}
+	m.nameMu.Unlock()
 	result := RenameResult{DormantPlacements: plan.DormantPlacements}
 	result.RepoResults = m.applyRepoRenames(plan.RepoCandidates, name, newName, opts.Repos)
 	m.recordEventWithPreviousName(eventspkg.ProfileRenamed, renamed, name, opID)

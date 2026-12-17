@@ -1,8 +1,10 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -20,6 +22,134 @@ var profileOverlayDeniedPaths = [][]string{
 	toolSurfaceToolsClarifyTimeoutSegments,
 	mcpStdioConfigSegments,
 	mcpStatusProbeTimeoutSegments,
+}
+
+// ApplyProfileLayer layers one active profile's config and MCP sidecar declarations onto an
+// already-loaded daemon config snapshot, then normalizes paths. It never rereads the global
+// config file, so a caller rebuilding a read view cannot pick up pending global writes.
+//
+// The caller's context owns the read: the layer stops at the next boundary once the context
+// is canceled, and a canceled read never reports success.
+func ApplyProfileLayer(ctx context.Context, home HomePaths, profileName string, cfg *Config) error {
+	if cfg == nil {
+		return errors.New("config: destination config is required")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("validate profile name: %w", err)
+	}
+	if err := ValidateResourceProfileName(profileName); err != nil {
+		return fmt.Errorf("validate profile name: %w", err)
+	}
+	return applyProfileLayerOverlay(
+		ctx,
+		profileConfigFile(home, profileName),
+		profileMCPJSONFile(home, profileName),
+		cfg,
+	)
+}
+
+// ProfileLayerResult reports what one profile layer read produced.
+type ProfileLayerResult struct {
+	// Present is true when the profile's layer directory exists.
+	Present bool
+}
+
+// ApplyProfileLayerWithPresence layers one active profile's config layer onto the supplied
+// config and reports whether the profile's layer directory exists.
+//
+// The presence is read BEFORE the overlay is applied, so a directory that vanishes between
+// the two reads is reported as missing instead of leaving an empty layer that only looks
+// final. A caller that owns the layer's location decides what a missing directory means:
+// the profile owns no layer, or the layer moved away from the name it was read under.
+func ApplyProfileLayerWithPresence(
+	ctx context.Context,
+	home HomePaths,
+	profileName string,
+	cfg *Config,
+) (ProfileLayerResult, error) {
+	result := ProfileLayerResult{}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if trimmed := strings.TrimSpace(profileName); trimmed != "" {
+		result.Present = ProfileLayerPresent(ctx, home, trimmed)
+	}
+	if err := ApplyProfileLayer(ctx, home, profileName, cfg); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+// ApplyProfileLayerFromDirectory layers the config and MCP sidecar declarations that one
+// explicit profile layer directory carries onto the supplied config.
+//
+// A caller that knows where the layer actually lives reads it through this function. A
+// rename that failed after the database carried the new name leaves the layer under the
+// previous directory, and that directory is the only place the profile's overrides still
+// exist.
+//
+// The directory must exist: a missing directory means the layer is not there, and an empty
+// overlay would silently drop the profile's overrides instead of reporting the loss.
+func ApplyProfileLayerFromDirectory(ctx context.Context, dir string, cfg *Config) error {
+	if cfg == nil {
+		return errors.New("config: destination config is required")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	trimmed := strings.TrimSpace(dir)
+	if trimmed == "" {
+		return errors.New("config: profile layer directory is required")
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("load profile config overlay: %w", err)
+	}
+	if !ProfileLayerDirectoryPresent(ctx, trimmed) {
+		return fmt.Errorf(
+			"load profile config overlay: profile layer directory %q does not exist",
+			trimmed,
+		)
+	}
+	return applyProfileLayerOverlay(
+		ctx,
+		filepath.Join(trimmed, ConfigName),
+		filepath.Join(trimmed, MCPJSONName),
+		cfg,
+	)
+}
+
+// applyProfileLayerOverlay applies one profile layer's config file and MCP sidecar onto the
+// supplied config, then normalizes the paths the overlay carried.
+//
+// The caller's context owns the read: every stage stops at the next boundary once the
+// context is canceled, and a canceled read never reports success.
+func applyProfileLayerOverlay(ctx context.Context, configPath, mcpPath string, cfg *Config) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("load profile config overlay: %w", err)
+	}
+	if err := applyProfileConfigOverlayFile(configPath, cfg, RoleFieldSourceProfile); err != nil {
+		return fmt.Errorf("load profile config overlay: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("load profile MCP sidecar: %w", err)
+	}
+	if err := ApplyConfigMCPSidecarFile(mcpPath, cfg); err != nil {
+		return fmt.Errorf("load profile MCP sidecar: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("normalize profile config paths: %w", err)
+	}
+	if err := normalizeConfigPaths(cfg); err != nil {
+		return fmt.Errorf("normalize profile config paths: %w", err)
+	}
+	// The last checkpoint: a read canceled while it ran must not report success.
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("load profile config: %w", err)
+	}
+	return nil
 }
 
 func applyProfileConfigOverlayFile(path string, dst *Config, source string) error {

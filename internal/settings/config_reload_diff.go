@@ -8,7 +8,13 @@ import (
 )
 
 func classifyReloadLifecycle(current *compozyconfig.Config, desired *compozyconfig.Config) lifecycle.Lifecycle {
-	changed := reloadChangedPaths(current, desired)
+	return classifyReloadPaths(reloadChangedPaths(current, desired))
+}
+
+// classifyReloadPaths aggregates the lifecycle of every path a reload changed. An empty or
+// unknown diff stays restart-required, so a reload never silently applies a change it could
+// not classify.
+func classifyReloadPaths(changed []string) lifecycle.Lifecycle {
 	if len(changed) == 0 {
 		return lifecycle.RestartRequired
 	}

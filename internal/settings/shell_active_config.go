@@ -1,6 +1,10 @@
 package settings
 
-import "context"
+import (
+	"context"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+)
 
 func (s *service) recordShellSectionApply(
 	ctx context.Context,
@@ -10,22 +14,22 @@ func (s *service) recordShellSectionApply(
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	nextActiveConfig := cloneActiveConfig(&state.config)
-	nextActiveConfig.Shell = desiredConfig.Shell
-	nextActiveHash, err := hashConfigSnapshot(&nextActiveConfig)
-	if err != nil {
-		return ApplyResult{}, err
-	}
-	return s.recordProjectedMutationApply(
+	projection, err := s.projectedActiveProjection(
 		ctx,
-		result,
 		&state,
-		desiredHash,
-		nextActiveHash,
-		&nextActiveConfig,
+		&desired,
+		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {
+			next := cloneActiveConfig(active)
+			next.Shell = desiredConfig.Shell
+			return next, nil
+		},
 	)
+	if err != nil {
+		return ApplyResult{}, err
+	}
+	return s.recordProjectedMutationApply(ctx, result, &state, desired.viewHash, &projection)
 }

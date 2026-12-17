@@ -2764,6 +2764,7 @@ type providerModelCurationRuntimeApplier struct {
 func (a *providerModelCurationRuntimeApplier) ApplyActiveConfig(
 	_ context.Context,
 	cfg *compozyconfig.Config,
+	_ *compozyconfig.Config,
 ) []ApplyFailure {
 	a.calls++
 	if cfg == nil {
@@ -2922,6 +2923,7 @@ func providerModelCurationTestService(
 func (f *fakeConfigRuntimeApplier) ApplyActiveConfig(
 	_ context.Context,
 	cfg *compozyconfig.Config,
+	_ *compozyconfig.Config,
 ) []ApplyFailure {
 	f.calls++
 	if cfg != nil {

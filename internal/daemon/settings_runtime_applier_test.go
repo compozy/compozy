@@ -51,6 +51,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 							ApplyActiveConfig(
 								t.Context(),
 								&next,
+								&next,
 							)
 						wantModes := []string{"queue"}
 						wantPublished := "queue"
@@ -74,6 +75,79 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should apply the captured global base to live skill changes", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeDaemonSkill(t, homePaths.SkillsDir, "review", "Review")
+		stale := testConfig(t, homePaths)
+		next := stale
+		next.Skills.DisabledSkills = []string{"review"}
+		registry := skillspkg.NewRegistry(skillspkg.RegistryConfig{})
+		daemonInstance := &Daemon{
+			config:     stale,
+			homePaths:  homePaths,
+			loadConfig: func() (compozyconfig.Config, error) { return stale, nil },
+		}
+		failures := daemonSettingsRuntimeApplier{
+			daemon: daemonInstance,
+			state:  &bootState{cfg: stale, skillsRegistry: registry},
+		}.ApplyActiveConfig(t.Context(), &next, &next)
+		if len(failures) != 0 {
+			t.Fatalf("ApplyActiveConfig() failures = %#v, want none", failures)
+		}
+		skill, ok := registry.Get("review")
+		if !ok {
+			t.Fatal("review skill missing from the live projection")
+		}
+		if skill.Enabled {
+			t.Fatal("review stayed enabled, want the applied generation's disabled list")
+		}
+	})
+
+	t.Run("Should apply a global base change the profile-aware snapshots hide", func(t *testing.T) {
+		t.Parallel()
+
+		// Invariant: the shared registry publishes the profile-free global base, so a global-only
+		// change must rebuild the registry even when the profile-aware snapshots are unchanged.
+		// Owner: daemon settings runtime applier; canonical suite: settings_runtime_applier_test.go.
+		homePaths := testHomePaths(t)
+		writeDaemonSkill(t, homePaths.SkillsDir, "review", "Review")
+		writeDaemonSkill(t, homePaths.SkillsDir, "global-only", "Global only")
+		// The profile overlay owns the disabled list, so the profile-aware snapshot stays identical
+		// while the global base changes underneath it.
+		profileAware := testConfig(t, homePaths)
+		profileAware.Skills.DisabledSkills = []string{"review"}
+		installedBase := testConfig(t, homePaths)
+
+		daemonInstance := &Daemon{
+			config:     profileAware,
+			homePaths:  homePaths,
+			loadConfig: func() (compozyconfig.Config, error) { return profileAware, nil },
+		}
+		registry := skillspkg.NewRegistry(daemonInstance.skillsRegistryConfig(&installedBase))
+		if err := registry.LoadAll(t.Context()); err != nil {
+			t.Fatalf("LoadAll() error = %v", err)
+		}
+		// The global base now disables a skill the profile-aware snapshot does not mention.
+		nextBase := testConfig(t, homePaths)
+		nextBase.Skills.DisabledSkills = []string{"global-only"}
+		failures := daemonSettingsRuntimeApplier{
+			daemon: daemonInstance,
+			state:  &bootState{cfg: profileAware, skillsRegistry: registry},
+		}.ApplyActiveConfig(t.Context(), &profileAware, &nextBase)
+		if len(failures) != 0 {
+			t.Fatalf("ApplyActiveConfig() failures = %#v, want none", failures)
+		}
+		skill, ok := registry.Get("global-only")
+		if !ok {
+			t.Fatal("global-only skill missing from the live projection")
+		}
+		if skill.Enabled {
+			t.Fatal("global-only stayed enabled, want the captured global base to disable it")
+		}
+	})
+
 	t.Run("Should roll back staged skill resources when generation commit fails", func(t *testing.T) {
 		t.Parallel()
 
@@ -100,7 +174,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		failures := daemonSettingsRuntimeApplier{
 			daemon: &Daemon{},
 			state:  &bootState{cfg: previous, skillsRegistry: registry, agentSkillResources: publisher},
-		}.ApplyActiveConfig(t.Context(), &next)
+		}.ApplyActiveConfig(t.Context(), &next, &next)
 		if len(failures) != 1 || failures[0].Subsystem != "skill_sources" {
 			t.Fatalf("ApplyActiveConfig() failures = %#v, want skill_sources failure", failures)
 		}
@@ -134,7 +208,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		failures := daemonSettingsRuntimeApplier{
 			daemon: daemonInstance,
 			state:  &bootState{cfg: previous, sessions: sessions},
-		}.ApplyActiveConfig(t.Context(), &next)
+		}.ApplyActiveConfig(t.Context(), &next, &next)
 		if len(failures) != 0 {
 			t.Fatalf("ApplyActiveConfig() failures = %#v, want none", failures)
 		}
@@ -160,7 +234,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		failures := daemonSettingsRuntimeApplier{
 			daemon: daemonInstance,
 			state:  &bootState{cfg: previous, sessions: sessions},
-		}.ApplyActiveConfig(t.Context(), &next)
+		}.ApplyActiveConfig(t.Context(), &next, &next)
 		if len(failures) != 1 || failures[0].Subsystem != "attention" {
 			t.Fatalf("ApplyActiveConfig() failures = %#v, want attention failure", failures)
 		}
@@ -216,7 +290,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		failures := daemonSettingsRuntimeApplier{
 			daemon: &Daemon{providerPreStarter: ownerStarter},
 			state:  &bootState{cfg: cfg},
-		}.ApplyActiveConfig(t.Context(), &cfg)
+		}.ApplyActiveConfig(t.Context(), &cfg, &cfg)
 		if len(failures) != 0 {
 			t.Fatalf("ApplyActiveConfig() failures = %#v, want none", failures)
 		}
@@ -274,6 +348,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		failures := (daemonSettingsRuntimeApplier{daemon: &Daemon{config: boot}, state: state}).ApplyActiveConfig(
 			t.Context(),
 			&active,
+			&active,
 		)
 		if len(failures) != 1 || len(publisher.configs) != 2 {
 			t.Fatalf("rollback not exercised: %+v", failures)
@@ -304,7 +379,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 				cfg:              previous,
 				toolMCPResources: publisher,
 			},
-		}.ApplyActiveConfig(t.Context(), &next)
+		}.ApplyActiveConfig(t.Context(), &next, &next)
 		if len(publisher.configs) != 2 {
 			t.Fatalf("MCP SyncConfig calls = %d, want 2 (apply + rollback)", len(publisher.configs))
 		}
@@ -347,7 +422,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 			toolMCPResources: &recordingToolMCPPublisher{errors: []error{errors.New("sync boom"), nil}},
 		}
 		failures := daemonSettingsRuntimeApplier{daemon: &Daemon{}, state: state}.
-			ApplyActiveConfig(t.Context(), &next)
+			ApplyActiveConfig(t.Context(), &next, &next)
 		if len(failures) != 1 || failures[0].Subsystem != "mcp" {
 			t.Fatalf("ApplyActiveConfig(failed) failures = %#v", failures)
 		}
@@ -375,7 +450,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 
 		state.toolMCPResources = nil
 		failures = daemonSettingsRuntimeApplier{daemon: &Daemon{}, state: state}.
-			ApplyActiveConfig(t.Context(), &next)
+			ApplyActiveConfig(t.Context(), &next, &next)
 		if len(failures) != 0 {
 			t.Fatalf("ApplyActiveConfig(success) failures = %#v", failures)
 		}
@@ -423,7 +498,8 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 				return errors.New("mcp sync boom")
 			}),
 		}
-		failures := daemonSettingsRuntimeApplier{daemon: &Daemon{}, state: state}.ApplyActiveConfig(t.Context(), &next)
+		failures := daemonSettingsRuntimeApplier{daemon: &Daemon{}, state: state}.
+			ApplyActiveConfig(t.Context(), &next, &next)
 		if syncCalls != 2 {
 			t.Fatalf("MCP Sync calls = %d, want 2 (apply + rollback)", syncCalls)
 		}
@@ -496,7 +572,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 				}
 				next := previous
 				next.Extensions.Trust.AllowUnverified = !previous.Extensions.Trust.AllowUnverified
-				failures := applier.ApplyActiveConfig(t.Context(), &next)
+				failures := applier.ApplyActiveConfig(t.Context(), &next, &next)
 				if (len(failures) > 0) != failSync {
 					t.Fatalf("failures = %v, want failure %t", failures, failSync)
 				}
@@ -568,7 +644,7 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 					return nil
 				}),
 			},
-		}.ApplyActiveConfig(t.Context(), &next)
+		}.ApplyActiveConfig(t.Context(), &next, &next)
 		if len(failures) != 1 || failures[0].Subsystem != "mcp" {
 			t.Fatalf("ApplyActiveConfig() failures = %#v, want one mcp failure", failures)
 		}

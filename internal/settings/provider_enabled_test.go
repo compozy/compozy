@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -458,6 +459,62 @@ enabled = false
 		}
 		if activeProviderDisabled(t, service, "codex") {
 			t.Fatal("active config disabled codex, want active state untouched")
+		}
+	})
+
+	t.Run("Should apply a global enabled change that the active profile hides", func(t *testing.T) {
+		t.Parallel()
+
+		// The active profile pins claude to disabled, so the global enabled change is invisible
+		// in the read view. The reload must still apply it to the global base instead of
+		// discarding it because the view hash did not move, and the restart-required command
+		// change must stay pending.
+		svc, homePaths := newProviderEnabledTestService(t, enabledBaseConfig())
+		resolver := &activeProfileStub{name: "pv1"}
+		svc.(*service).activeProfileResolver = resolver
+		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), `
+[providers.claude]
+enabled = false
+`)
+		if _, err := svc.ActiveConfig(t.Context()); err != nil {
+			t.Fatalf("ActiveConfig() error = %v", err)
+		}
+		writeFile(t, homePaths.ConfigFile, enabledBaseConfig()+`
+[providers.claude]
+enabled = false
+
+[providers.codex]
+command = "codex-alt --acp"
+`)
+
+		result, err := svc.Reload(t.Context())
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if !result.Applied {
+			t.Fatalf("Reload() = applied %v, want the hidden global enabled change applied", result.Applied)
+		}
+		if !result.RestartRequired {
+			t.Fatal("Reload() restart = false, want the pending command change still reported")
+		}
+		resolver.setName(compozyconfig.DefaultProfileDirName)
+		if !activeProviderDisabled(t, svc, "claude") {
+			t.Fatal("active config kept claude enabled, want the hidden global disable applied")
+		}
+		active, err := svc.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() error = %v", err)
+		}
+		activeProvider, err := active.ResolveProvider("codex")
+		if err != nil {
+			t.Fatalf("ResolveProvider(codex) error = %v", err)
+		}
+		if activeProvider.Command == "codex-alt --acp" {
+			t.Fatalf("active codex command = %q, want the restart-required command left pending",
+				activeProvider.Command)
+		}
+		if pending, err := svc.HasPendingConfigRestart(t.Context()); err != nil || !pending {
+			t.Fatalf("HasPendingConfigRestart() = %v, %v, want the command change still pending", pending, err)
 		}
 	})
 }

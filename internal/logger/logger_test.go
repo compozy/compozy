@@ -2,117 +2,130 @@ package logger
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/redact"
 )
 
 func TestNewWritesStructuredLogsToFile(t *testing.T) {
-	logFile := filepath.Join(t.TempDir(), "logs", "compozy.log")
+	t.Parallel()
 
-	log, closeFn, err := New(WithLevel("debug"), WithFile(logFile), WithMirrorToStderr(false))
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
+	t.Run("Should write the structured log record to the log file", func(t *testing.T) {
+		t.Parallel()
 
-	log.Info("hello", "component", "test")
+		logFile := filepath.Join(t.TempDir(), "logs", "compozy.log")
 
-	if err := closeFn(); err != nil {
-		t.Fatalf("closeFn() error = %v", err)
-	}
+		log, closeFn, err := New(WithLevel("debug"), WithFile(logFile), WithMirrorToStderr(false))
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
 
-	data, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatalf("ReadFile() error = %v", err)
-	}
-	if !strings.Contains(string(data), `"msg":"hello"`) {
-		t.Fatalf("log file = %q, want hello message", string(data))
-	}
+		log.Info("hello", "component", "test")
+
+		if err := closeFn(); err != nil {
+			t.Fatalf("closeFn() error = %v", err)
+		}
+
+		data, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatalf("ReadFile() error = %v", err)
+		}
+		if !strings.Contains(string(data), `"msg":"hello"`) {
+			t.Fatalf("log file = %q, want hello message", string(data))
+		}
+	})
 }
 
 func TestNewRedactsMessageAndContentAttributesWithoutChangingCorrelation(t *testing.T) {
 	t.Parallel()
 
-	logFile := filepath.Join(t.TempDir(), "logs", "compozy.log")
-	log, closeFn, err := New(WithFile(logFile), WithMirrorToStderr(false))
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	t.Cleanup(func() {
+	t.Run("Should redact the message and content attributes without changing the correlation", func(t *testing.T) {
+		t.Parallel()
+
+		logFile := filepath.Join(t.TempDir(), "logs", "compozy.log")
+		log, closeFn, err := New(WithFile(logFile), WithMirrorToStderr(false))
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := closeFn(); err != nil {
+				t.Errorf("closeFn() error = %v", err)
+			}
+		})
+
+		secret := "sk-ant-api03-abcdefghijklmnopqrstuv"
+		wantEnvelope := map[string]string{
+			"claim_token_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			"session_id":       "550e8400-e29b-41d4-a716-446655440000",
+			"run_id":           "62f82910-18ca-4f2e-aa4a-54dcde9fe761",
+		}
+		log.Info(
+			"provider returned "+secret,
+			"detail", "tool output "+secret,
+			"payload", map[string]any{
+				"content":          "nested tool output " + secret,
+				"claim_token_hash": wantEnvelope["claim_token_hash"],
+			},
+			"claim_token_hash", wantEnvelope["claim_token_hash"],
+			"session_id", wantEnvelope["session_id"],
+			"run_id", wantEnvelope["run_id"],
+		)
 		if err := closeFn(); err != nil {
-			t.Errorf("closeFn() error = %v", err)
+			t.Fatalf("closeFn() error = %v", err)
+		}
+		closeFn = func() error { return nil }
+
+		data, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatalf("os.ReadFile() error = %v", err)
+		}
+		var record map[string]any
+		if err := json.Unmarshal(data, &record); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v log=%s", err, data)
+		}
+		for _, key := range []string{"msg", "detail"} {
+			value, ok := record[key].(string)
+			if !ok {
+				t.Fatalf("log[%q] = %#v, want string", key, record[key])
+			}
+			if strings.Contains(value, secret) || !strings.Contains(value, "[REDACTED]") {
+				t.Fatalf("log[%q] = %q, want secret redacted", key, value)
+			}
+		}
+		for key, want := range wantEnvelope {
+			if got, ok := record[key].(string); !ok || got != want {
+				t.Fatalf("log[%q] = %#v, want intact %q", key, record[key], want)
+			}
+		}
+		payload, ok := record["payload"].(map[string]any)
+		if !ok {
+			t.Fatalf("log[payload] = %#v, want object", record["payload"])
+		}
+		content, ok := payload["content"].(string)
+		if !ok || strings.Contains(content, secret) || !strings.Contains(content, "[REDACTED]") {
+			t.Fatalf("log[payload][content] = %#v, want secret redacted", payload["content"])
+		}
+		if got, ok := payload["claim_token_hash"].(string); !ok || got != wantEnvelope["claim_token_hash"] {
+			t.Fatalf(
+				"log[payload][claim_token_hash] = %#v, want intact %q",
+				payload["claim_token_hash"],
+				wantEnvelope["claim_token_hash"],
+			)
 		}
 	})
-
-	secret := "sk-ant-api03-abcdefghijklmnopqrstuv"
-	wantEnvelope := map[string]string{
-		"claim_token_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		"session_id":       "550e8400-e29b-41d4-a716-446655440000",
-		"run_id":           "62f82910-18ca-4f2e-aa4a-54dcde9fe761",
-	}
-	log.Info(
-		"provider returned "+secret,
-		"detail", "tool output "+secret,
-		"payload", map[string]any{
-			"content":          "nested tool output " + secret,
-			"claim_token_hash": wantEnvelope["claim_token_hash"],
-		},
-		"claim_token_hash", wantEnvelope["claim_token_hash"],
-		"session_id", wantEnvelope["session_id"],
-		"run_id", wantEnvelope["run_id"],
-	)
-	if err := closeFn(); err != nil {
-		t.Fatalf("closeFn() error = %v", err)
-	}
-	closeFn = func() error { return nil }
-
-	data, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatalf("os.ReadFile() error = %v", err)
-	}
-	var record map[string]any
-	if err := json.Unmarshal(data, &record); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v log=%s", err, data)
-	}
-	for _, key := range []string{"msg", "detail"} {
-		value, ok := record[key].(string)
-		if !ok {
-			t.Fatalf("log[%q] = %#v, want string", key, record[key])
-		}
-		if strings.Contains(value, secret) || !strings.Contains(value, "[REDACTED]") {
-			t.Fatalf("log[%q] = %q, want secret redacted", key, value)
-		}
-	}
-	for key, want := range wantEnvelope {
-		if got, ok := record[key].(string); !ok || got != want {
-			t.Fatalf("log[%q] = %#v, want intact %q", key, record[key], want)
-		}
-	}
-	payload, ok := record["payload"].(map[string]any)
-	if !ok {
-		t.Fatalf("log[payload] = %#v, want object", record["payload"])
-	}
-	content, ok := payload["content"].(string)
-	if !ok || strings.Contains(content, secret) || !strings.Contains(content, "[REDACTED]") {
-		t.Fatalf("log[payload][content] = %#v, want secret redacted", payload["content"])
-	}
-	if got, ok := payload["claim_token_hash"].(string); !ok || got != wantEnvelope["claim_token_hash"] {
-		t.Fatalf(
-			"log[payload][claim_token_hash] = %#v, want intact %q",
-			payload["claim_token_hash"],
-			wantEnvelope["claim_token_hash"],
-		)
-	}
 }
 
 func TestNewWithFileRotation(t *testing.T) {
@@ -170,41 +183,53 @@ func TestNewWithFileRotation(t *testing.T) {
 func TestParseLevelRejectsUnsupportedValue(t *testing.T) {
 	t.Parallel()
 
-	if _, err := ParseLevel("trace"); err == nil {
-		t.Fatal("ParseLevel() error = nil, want non-nil")
-	}
+	t.Run("Should reject an unsupported level", func(t *testing.T) {
+		t.Parallel()
+
+		if _, err := ParseLevel("trace"); err == nil {
+			t.Fatal("ParseLevel() error = nil, want non-nil")
+		}
+	})
 }
 
 func TestParseLevelAcceptsConfiguredValues(t *testing.T) {
 	t.Parallel()
 
-	tests := []string{"", "debug", "info", "warn", "error"}
-	for _, tt := range tests {
-		if _, err := ParseLevel(tt); err != nil {
-			t.Fatalf("ParseLevel(%q) error = %v", tt, err)
+	t.Run("Should accept the configured levels", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []string{"", "debug", "info", "warn", "error"}
+		for _, tt := range tests {
+			if _, err := ParseLevel(tt); err != nil {
+				t.Fatalf("ParseLevel(%q) error = %v", tt, err)
+			}
 		}
-	}
+	})
 }
 
 func TestNewWithoutFileStillBuildsLogger(t *testing.T) {
 	t.Parallel()
 
-	log, closeFn, err := New(WithMirrorToStderr(false))
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	if log == nil {
-		t.Fatal("New() logger = nil")
-	}
-	if err := closeFn(); err != nil {
-		t.Fatalf("closeFn() error = %v", err)
-	}
+	t.Run("Should build the logger without a log file", func(t *testing.T) {
+		t.Parallel()
+
+		log, closeFn, err := New(WithMirrorToStderr(false))
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		if log == nil {
+			t.Fatal("New() logger = nil")
+		}
+		if err := closeFn(); err != nil {
+			t.Fatalf("closeFn() error = %v", err)
+		}
+	})
 }
 
 func TestMirrorToStderrHelpers(t *testing.T) {
 	t.Parallel()
 
-	t.Run("ShouldDisableMirrorWhenEnvExplicitlyFalse", func(t *testing.T) {
+	t.Run("Should disable the mirror when the env explicitly says false", func(t *testing.T) {
 		t.Parallel()
 
 		getenv := func(string) string {
@@ -215,7 +240,7 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 		}
 	})
 
-	t.Run("ShouldDefaultMirrorWhenEnvUnset", func(t *testing.T) {
+	t.Run("Should default the mirror when the env is unset", func(t *testing.T) {
 		t.Parallel()
 
 		getenv := func(string) string {
@@ -226,7 +251,7 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 		}
 	})
 
-	t.Run("ShouldInjectDetachedEnvOverride", func(t *testing.T) {
+	t.Run("Should inject the detached env override", func(t *testing.T) {
 		t.Parallel()
 
 		sandbox := WithMirrorToStderrEnv([]string{"PATH=/usr/bin"}, false)
@@ -235,6 +260,68 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 			t.Fatalf("WithMirrorToStderrEnv(false) = %q, want COMPOZY_INTERNAL_LOG_MIRROR_STDERR=0", joined)
 		}
 	})
+}
+
+// Invariant: a logger built during boot, before the active profile can change
+// redact.enabled, must still honor the process snapshot taken afterwards. Owner: logger.
+func TestLoggerUsesProcessSnapshotResolvedAfterConstruction(t *testing.T) {
+	const helperEnv = "COMPOZY_TEST_LOG_SNAPSHOT_AFTER_CONSTRUCTION"
+	if os.Getenv(helperEnv) == "1" {
+		// The helper process owns the snapshot: the case freezes the process-wide
+		// redaction setting, so it must not run beside other tests.
+		t.Run("Should honor the process snapshot resolved after the construction", func(t *testing.T) {
+			assertLoggerSnapshotResolvedAfterConstruction(t)
+		})
+		return
+	}
+
+	t.Parallel()
+	t.Run("Should honor the process snapshot resolved after the construction", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(
+			ctx,
+			os.Args[0],
+			"-test.run=^TestLoggerUsesProcessSnapshotResolvedAfterConstruction$",
+		)
+		cmd.Env = append(os.Environ(), helperEnv+"=1")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("logger snapshot helper error = %v\n%s", err, output)
+		}
+	})
+}
+
+// assertLoggerSnapshotResolvedAfterConstruction proves the case inside the helper process:
+// the logger is built first, the process snapshot is taken afterwards, and the log file
+// carries the unredacted provider secret while the exact claim token stays redacted.
+func assertLoggerSnapshotResolvedAfterConstruction(t *testing.T) {
+	t.Helper()
+
+	logFile := filepath.Join(t.TempDir(), "logs", "compozy.log")
+	log, closeFn, err := New(WithFile(logFile), WithMirrorToStderr(false))
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	// The snapshot is taken after construction, mirroring the daemon boot order.
+	redact.SnapshotEnabled(false)
+	const providerSecret = "AIza1234567890abcdefghijklmnopqrstuvwxyzABCD"
+	const claimSecret = "compozy_claim_boot_snapshot_secret"
+	log.Info("provider " + providerSecret + " claim " + claimSecret)
+	if err := closeFn(); err != nil {
+		t.Fatalf("closeFn() error = %v", err)
+	}
+	data, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	if !strings.Contains(string(data), providerSecret) {
+		t.Fatalf("log = %q, want heuristic redaction disabled after the snapshot", string(data))
+	}
+	if strings.Contains(string(data), claimSecret) {
+		t.Fatalf("log = %q, want exact claim token redaction to stay active", string(data))
+	}
 }
 
 type privateLogValue struct {
@@ -266,7 +353,9 @@ type formattedLogKey string
 
 func (k *formattedLogKey) Format(state fmt.State, _ rune) {
 	// fmt supplies an in-memory buffer whose writes cannot fail in this fixture.
-	_, _ = io.WriteString(state, string(*k))
+	if _, err := io.WriteString(state, string(*k)); err != nil {
+		panic(fmt.Sprintf("logger: formatted key write error = %v", err))
+	}
 }
 
 type appendingLogKey struct{ Label string }

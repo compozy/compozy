@@ -28,6 +28,10 @@ const (
 
 const lifecycleOperationRetentionWindow = 30 * 24 * time.Hour
 
+// opKindRename names the lifecycle operation that renames a profile. A rename moves the
+// profile's directory, so it runs under the name write lock.
+const opKindRename = "rename"
+
 const (
 	opStatusApplied    = "applied"
 	opStatusFinalizing = "finalizing"

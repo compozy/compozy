@@ -69,7 +69,10 @@ type Registry struct {
 	globalVersion    atomic.Int64
 	configGeneration atomic.Int64
 
-	cfg                         RegistryConfig
+	cfg RegistryConfig
+	// appliedBase is the profile-free base the last committed generation installed. It is written
+	// only by the generation-apply paths, so the in-memory skill toggle cannot make it drift.
+	appliedBase                 RegistryConfig
 	pendingConfig               *RegistryConfig
 	pendingGeneration           int64
 	pendingProjection           *resourceSkillProjection
@@ -133,6 +136,7 @@ func NewRegistry(cfg RegistryConfig, opts ...Option) *Registry {
 		discoveryCache:                            make(map[string]*discoveryCacheEntry),
 		pendingWorkspaceDiagnostics:               make(map[string][]SkillDiagnostic),
 		cfg:                                       cfg,
+		appliedBase:                               cloneRegistryConfig(cfg),
 		logger:                                    slog.Default(),
 		now:                                       time.Now,
 	}

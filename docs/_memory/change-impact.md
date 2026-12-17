@@ -49,6 +49,160 @@ cross-surface details.
 - **Compatibility and isolation.** No schema, route, DTO, config key, hook, extension SDK, or native tool ID changes. Report calls still validate workspace, Run, prompt, control, and binding identity.
 - **Web, docs, official skill, and QA.** No Web change. The site and official skill describe the report tool lifecycle. `LP-goal-command-judge` records the live provider walk status.
 
+## Active profile config layer for effective runtime — 2026-12-09
+
+Owner: profile-runtime, branch `spec/profile-runtime`.
+
+- **Runtime / native tools / CLI / HTTP / UDS:** no route, flag, config key, DTO, OpenAPI, SDK,
+  native tool ID or output shape changes. The daemon active config now loads the remembered
+  profile's config layer, so global `agent info`/`agent list` project the same
+  `effective_runtime` a profile preset declares, and the active generation hash covers that
+  layer. `--profile` keeps selecting the resource catalog. `config get|show` and
+  `profile use|list|create|delete` are unchanged.
+- **Config / compatibility / isolation:** layer precedence stays global → profile → workspace →
+  workspace profile. The remembered profile is read per request, so `profile use` applies to the
+  next read without a restart or reload; an absent, default, or archived selection uses the
+  global-only config, while resolver or storage errors propagate to the caller. Switching the
+  profile rebuilds only the read view and its generation; it never promotes unrelated pending
+  global settings into the active base. Reload compares the candidate read view with the last
+  reconciled snapshot and the global layers separately, while pending-restart detection compares
+  the global layer and the read view separately, so a profile overlay cannot mask a blocked global
+  change. A profile config edit remains a restart-required apply until the next boot, even if the
+  read view already shows the new value. The shared skills registry keeps a profile-free base
+  disabled list: the remembered profile's `skills.disabled_skills` reach only scopes resolved under
+  that profile and never union into another profile or workspace. The live skills apply gate
+  compares the captured profile-free base against the policy the registry actually installed
+  (`Registry.InstalledGlobalPolicy`), because a global-only change to `skills.disabled_skills` is
+  invisible in the profile-aware snapshots and would otherwise leave the registry on the previous
+  base while Settings records the new global layer as applied. The context-aware config loader
+  (`LoadForHomeContext`) observes the caller's context before every layer read, including the
+  workspace-profile overlay, so a canceled request stops at the next layer boundary and a
+  malformed overlay cannot replace the cancellation with a parse error. Every cancellation
+  checkpoint wraps the context error with the stage it stopped at (`load global config`,
+  `load workspace profile config`, and the sibling layers), so the error names the canceled
+  stage while `errors.Is(err, context.Canceled)` still holds. The remembered profile's config
+  layer survives an interrupted lifecycle operation: a profile a rename left reserved between
+  the database update and the filesystem move still owns its config layer, so the boot reads
+  that layer instead of refusing the profile and failing every restart. The boot settles such
+  an operation before the layer read, because the layer lives in the profile's directory and
+  an interrupted rename keeps it under the previous directory name. The reservation gate for
+  new work is unchanged: `Resolve` still rejects a reserved profile for session and agent
+  ownership. No SQLite shape, secret, or workspace-boundary change.
+- **Profile layer context and error contract (profile-runtime reviewer round):** the profile
+  layer read observes the caller's context. `ApplyProfileLayer` and `ProfileLayerPresent` take
+  `ctx` as their first parameter, check cancellation before each file read and before
+  returning success, and wrap every failure with the operation that failed (`validate profile
+  name`, `load profile config overlay`, `load profile MCP sidecar`, `normalize profile config
+  paths`), so a canceled request stops the read instead of completing it and reporting a layer
+  nobody asked for. The cached load path propagates the caller's context instead of creating a
+  fresh `context.Background()` mid-path; `Load`, `LoadForHome` and `LoadSkillsForHome` remain
+  the compatibility entry points that own the context of their own read. The Settings read view
+  follows the same rule: a canceled request cannot advance the active generation, and a profile
+  switch checks cancellation before it mutates the cached state. `errors.Is(err,
+  context.Canceled)` still holds for every wrapped cancellation, so the API transport keeps its
+  client-closed classification.
+- **Settings projection split (profile-runtime reviewer round):** a live partial apply projects
+  the read view from the previous view with only the allowed mutation, instead of rebuilding it
+  from the entire current profile file. An unrelated pending profile edit — a provider command
+  waiting for a restart — therefore no longer reaches the published read view before the
+  reconciled snapshot holds it. A profile name change still applies the new profile's whole
+  overlay. A projected configuration that fails validation is a pending change, not a broken
+  file: the reload reports it with a warning and keeps the change pending, while an unreadable
+  profile layer and other operational failures still reach the caller as errors. The projected
+  global base is validated on the same path, because the base is what a later profile switch
+  rebuilds the read view from, and a profile switch validates that base before publishing a view.
+- **Shared skills registry scope (profile-runtime reviewer round):** the shared registry is
+  created whenever any scope can have skills enabled, not only when the profile-free base
+  enables them. A profile that turns skills on while the global base keeps them off now gets its
+  skills, and the registry is still built from the profile-free base, so the per-scope switch
+  keeps landing in each scope's own projection and one profile never strips another profile's
+  skills. A live change that would turn skills on while no registry is running is reported as an
+  apply failure instead of being dropped silently.
+- **Rename window (profile-runtime rename name lock):** the remembered profile's name and the
+  directory that carries its config layer now move together. The name lookup takes the read side
+  of a read-write lock, and a rename takes the write side across the database update and the
+  filesystem move, so no read observes the new name while the layer still lives under the previous
+  directory name. A config load whose profile layer directory is absent is never cached and never
+  served from the cache: that view is indistinguishable from a profile that declares nothing, so
+  caching it would keep serving the global settings after the rename completed. A profile whose
+  directory exists keeps its cached view, so the cache still serves the profile's layer without
+  rereading it. No SQLite shape, secret, or workspace-boundary change.
+- **Shared skills registry (profile-runtime skills scope):** the shared registry outlives one
+  profile, so its creation is gated on the profile-free base and never on the remembered
+  profile's layer. A profile with `[skills] enabled = false` therefore reaches only the scopes
+  resolved under that profile: the registry still exists, and every other profile keeps its
+  skills. The live updates that follow a profile switch cannot rebuild a registry that was never
+  created, so the base that decides the registry's existence must not carry a profile's choice.
+  A scope that carries no configuration layer of its own inherits the shared base, so a scope
+  that was never loaded never reads as "skills are off"; the skills section records whether it
+  came from a real layer. No SQLite shape, secret, or workspace-boundary change.
+- **Shared skills registry (profile-runtime skills scope, agent projection):** the scope's
+  skills-off switch now lands last on the agent projection and on the slash-command candidate
+  projection, exactly as it already did on the workspace projection. The bundled runtime skill
+  is reserved by design — the canonical bundled definition wins over any authored copy of the
+  same name — but that reservation is not a way around an explicit `skills.enabled = false`:
+  the switch is applied after the runtime restore, so a profile that turned skills off no
+  longer receives the bundled runtime skill in its agent prompt or as an invocable command. A
+  profile that never declared the switch keeps it. The exported `MarkSkillsLoaded` setter was
+  dead — no caller ever marked a section as loaded, and the built-in default layer already
+  marks it — so it is removed and the flag keeps its package-private shape. No route, flag,
+  config key, DTO, SQLite shape, secret, or workspace-boundary change.
+- **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
+  profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
+  records the redaction, skills-isolation and cancellation additions; no route, flag or payload
+  shape changed.
+- **Tests:** `internal/settings/config_apply_state_test.go` covers the profile layer, default,
+  no-profile, hash/generation, lookup-error recovery, reload after a switch, partial applies
+  re-projecting only the allowed field over the active global base, a managed profile edit staying
+  pending until boot, and a profile overlay not masking a pending global field;
+  `internal/api/core/agent_handlers_test.go` covers the global, `--profile` and workspace reads;
+  `agent_conversions_test.go` pins config-get parity; `internal/cli/config_display_test.go` guards
+  the CLI profile-scope read; `internal/daemon/boot_finalize_test.go` proves the registry base
+  stays profile-free and two profiles keep their skill-disabled lists isolated;
+  `internal/api/core/skills_scope_test.go` proves a profile-only skill read applies that profile's
+  disabled list; `internal/daemon/settings_runtime_applier_test.go` proves a live skill change
+  uses the captured profile-free generation instead of the boot loader, and that a global base
+  change the profile-aware snapshots hide still rebuilds the registry;
+  `internal/config/config_load_test.go` proves the context-aware load stops at the next layer
+  boundary on cancellation, refuses to read the workspace-profile overlay after the cancellation,
+  never reports success for a canceled caller, and reports the canceled stage while keeping the
+  cancellation matchable with `errors.Is`.
+- **Boot recovery (profile-runtime interrupted rename):** `internal/profile/remembered_profile_test.go`
+  proves the interrupted rename settles before the layer read, that a reserved profile keeps its
+  config layer while `Resolve` still refuses it for new work, and that a runtime-bound or failed
+  operation stays for the later recovery; `internal/daemon/boot_profile_layer_test.go` proves the
+  boot applies the layer after settling the interrupted rename, keeps the layer on a reserved
+  profile, and still fails the boot on a genuine resolution failure.
+- **Rename window (profile-runtime rename name lock):** `internal/profile/rename_name_lock_test.go`
+  proves a rename holds the name write lock across the database update and the directory move,
+  that a reader that starts inside that window waits for the rename instead of answering with
+  the new name early, that parallel readers stay parallel, and that the rename never deadlocks
+  against a reader. The rename exposes one test-only hook that runs inside its locked window,
+  so the window is observed exactly rather than by scheduling.
+  `internal/config/profile_layer_cache_test.go` proves a load whose profile layer directory is
+  absent never enters the cache and never serves the empty view, that a present profile layer
+  stays cached, and that a removed profile layer stops being served.
+- **Shared skills registry (profile-runtime skills scope):**
+  `internal/daemon/boot_skills_profile_scope_test.go` proves a profile with
+  `skills.enabled = false` keeps its own skills disabled while another profile keeps them
+  enabled, that the boot still creates the shared registry when the remembered profile turns
+  skills off, that a scope without a configuration layer keeps the shared base, and that the
+  bundled runtime skill stays out of the agent prompt for a skills-off profile while a profile
+  that never declared the switch keeps it.
+  `internal/skills/registry_profile_scope_test.go` proves the switch reaches the bundled
+  runtime skill on the agent projection, on the workspace projection, and on the slash-command
+  candidate projection, and that one profile's switch never reaches another profile's skills.
+- **Reviewer round suites (profile-runtime):** `internal/config/profile_layer_context_test.go`
+  proves the profile layer read stops on a canceled context, that each boundary reports the
+  operation it stopped at, and that a live context still applies the layer.
+  `internal/settings/config_apply_state_context_test.go` proves a canceled read leaves the active
+  generation untouched and never initializes the cache. `internal/settings/provider_enabled_projection_test.go`
+  proves a pending profile edit stays out of the live read view, that a profile switch still
+  applies the whole new layer, that an invalid projection warns and keeps the reload pending,
+  that an unreadable profile layer still fails the reload, and that the global base is validated
+  before it is published. `internal/daemon/boot_skills_enabled_scope_test.go` proves the shared
+  registry is created when only a profile enables skills and stays absent when no scope does.
+
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 
 - **Native tools:** six new IDs in the `sessions` toolset. `compozy__session_computer_move_propose` (agent proposal, risk `write`, not forwardable) and `compozy__session_computer_move_status` (risk `read`, forwardable with `sessions:operate`, never adopts) are agent-usable. `compozy__session_computer_move_start`, `_confirm`, `_cancel` and `_release_checkout` are operator-only: the calling side refuses an agent caller or app token with `move_operator_only` before it calls or forwards. `_release_checkout` is forwardable with `sessions:operate` + `files:write`. `compozy__session_describe`, `_list` and `_status` add `computer_move` and `computer_move_request`; `_list` hides prepared targets; `compozy__session_fork` accepts a sealed source and returns `code_source`, `forked_from_moved` and `uncommitted_unavailable`. Gated write tools return `session_moved` or `session_move_in_progress`.
