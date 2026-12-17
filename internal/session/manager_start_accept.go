@@ -117,12 +117,7 @@ func (m *Manager) acceptSessionStart(
 		)
 	}
 
-	if spec.startAction == sessionStartActionCreate {
-		// Missing evidence blocks the child exemption without discarding a durable session.
-		if err := m.recordCheckoutActivity(acceptCtx, spec.sessionID, spec.cwd, true); err != nil {
-			m.sessionLogger(session).Warn("session: cannot record initial checkout", "error", err)
-		}
-	}
+	m.recordInitialCheckout(acceptCtx, spec, session)
 	run.releaseCheckout = releaseCheckout
 	return &acceptedSessionStart{
 		spec: spec, runtime: runtime, session: session, storage: storage, run: run,

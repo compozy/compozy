@@ -46,7 +46,7 @@ func (s *Service) RemoveDiscovered(
 	if strings.TrimSpace(path) == "" {
 		return nil, refusal(ErrRefInvalid, "path is required")
 	}
-	releaseCheckout, err := s.enterCheckout(ctx, path)
+	releaseCheckout, err := s.enterCheckout(ctx, canonicalComparablePath(path))
 	if err != nil {
 		return nil, err
 	}

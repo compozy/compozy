@@ -60,6 +60,15 @@ func (m *Manager) enterUnarchiveCheckouts(ctx context.Context, workspaceID, sid 
 	return releaseAll, nil
 }
 
+func (m *Manager) recordInitialCheckout(ctx context.Context, spec *sessionStartSpec, session *Session) {
+	if spec.startAction == sessionStartActionCreate {
+		// Missing evidence blocks the child exemption without discarding a durable session.
+		if err := m.recordCheckoutActivity(ctx, spec.sessionID, spec.cwd, true); err != nil {
+			m.sessionLogger(session).Warn("session: cannot record initial checkout", "error", err)
+		}
+	}
+}
+
 func (m *Manager) recordCheckoutTurn(ctx context.Context, sid, cwd string) error {
 	if m.checkpoints == nil || m.checkpoints.history == nil {
 		return nil

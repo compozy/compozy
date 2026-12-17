@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -22,7 +23,7 @@ type checkoutOwner struct {
 func (m *Manager) checkCheckoutIsolation(
 	ctx context.Context, sid, root string, since time.Time, access CheckpointAccess,
 ) ([]CheckpointConflict, bool, error) {
-	scope, err := canonicalDirectory(root)
+	scope, err := fileutil.CanonicalExistingDirectoryExact(root)
 	if err != nil {
 		return nil, false, ErrRewindCheckoutUnavailable
 	}
@@ -35,22 +36,12 @@ func (m *Manager) checkCheckoutIsolation(
 		return nil, true, nil
 	}
 
-	// A row before the baseline proves that tracking already covered this binding.
-	history, err := m.checkpoints.history.ListCheckoutActivity(ctx, time.Time{})
+	activity, missing, err := m.checkoutHistory(ctx, sid, scope, since, owners)
 	if err != nil {
 		return nil, false, err
 	}
-	activity := make(map[string][]store.CheckoutActivity)
-	for _, row := range history {
-		if row.SessionID != sid && CheckoutPathsOverlap(scope, row.CheckoutRoot) {
-			activity[row.SessionID] = append(activity[row.SessionID], row)
-			if _, exists := owners[row.SessionID]; !exists && !row.LastTurnAt.Before(since) && !row.ReadOnlyProven {
-				hidden = true
-			}
-		}
-	}
 	processes, unknown := m.checkoutProcesses(ctx, scope)
-	hidden = hidden || unknown
+	hidden = hidden || unknown || missing
 	for id, overlaps := range processes {
 		if _, known := owners[id]; overlaps && (!known || id == sid) {
 			hidden = true
@@ -77,6 +68,58 @@ func (m *Manager) checkCheckoutIsolation(
 	return conflicts, hidden, ctx.Err()
 }
 
+func (m *Manager) checkoutHistory(
+	ctx context.Context, sid, scope string, since time.Time, owners map[string]checkoutOwner,
+) (map[string][]store.CheckoutActivity, bool, error) {
+	// The store computes write evidence relative to the supplied baseline.
+	history, err := m.checkpoints.history.ListCheckoutActivity(ctx, since)
+	if err != nil {
+		return nil, false, err
+	}
+	activity := make(map[string][]store.CheckoutActivity)
+	hidden := false
+	for _, row := range history {
+		if row.SessionID != sid && CheckoutPathsOverlap(scope, row.CheckoutRoot) {
+			activity[row.SessionID] = append(activity[row.SessionID], row)
+			if _, exists := owners[row.SessionID]; !exists && !row.LastTurnAt.Before(since) && !row.ReadOnlyProven {
+				hidden = true
+			}
+		}
+	}
+	// An earlier record distinguishes a tracked, idle child from an unknown binding.
+	for id, owner := range owners {
+		if !owner.childOf(owners[sid]) || !CheckoutPathsOverlap(scope, owner.cwd) || owner.tracked(activity[id]) {
+			continue
+		}
+		prior, err := m.checkpoints.history.ListCheckoutActivity(ctx, time.Time{})
+		if err != nil {
+			return nil, false, err
+		}
+		for _, row := range prior {
+			if row.LastTurnAt.Before(since) && row.CheckoutRoot == owners[row.SessionID].cwd {
+				activity[row.SessionID] = append(activity[row.SessionID], row)
+			}
+		}
+		break
+	}
+	return activity, hidden, nil
+}
+
+func (o checkoutOwner) tracked(history []store.CheckoutActivity) bool {
+	for _, row := range history {
+		if row.CheckoutRoot == o.cwd {
+			return true
+		}
+	}
+	return false
+}
+
+func (o checkoutOwner) childOf(target checkoutOwner) bool {
+	lineage := o.info.Lineage
+	return (isSideLineage(lineage) || isSubagentLineage(lineage)) &&
+		lineage.ParentSessionID == target.info.ID && o.sameScope(target)
+}
+
 func (o checkoutOwner) sameScope(target checkoutOwner) bool {
 	return o.info.WorkspaceID == target.info.WorkspaceID &&
 		normalizeCreateProfileID(o.info.ProfileID) == normalizeCreateProfileID(target.info.ProfileID)
@@ -86,13 +129,9 @@ func (o checkoutOwner) conflictsWith(
 	target checkoutOwner, scope string, since time.Time, history []store.CheckoutActivity, processes map[string]bool,
 ) bool {
 	overlap := CheckoutPathsOverlap(scope, o.cwd)
-	known := false
 	for _, row := range history {
 		if row.LastTurnAt.IsZero() {
 			return true
-		}
-		if row.CheckoutRoot == o.cwd {
-			known = true
 		}
 		if !row.LastTurnAt.Before(since) {
 			if !row.ReadOnlyProven {
@@ -108,14 +147,15 @@ func (o checkoutOwner) conflictsWith(
 	if !overlap {
 		return false
 	}
+	return !o.childOf(target) || live || !o.tracked(history) || !o.idle()
+}
+
+func (o checkoutOwner) idle() bool {
 	info := o.info
-	child := (isSideLineage(info.Lineage) || isSubagentLineage(info.Lineage)) &&
-		info.Lineage.ParentSessionID == target.info.ID && o.sameScope(target)
-	idle := (info.State == StateStopped || info.State == StateActive) &&
+	return (info.State == StateStopped || info.State == StateActive) &&
 		!info.Prompting && info.ActiveTurnID == "" && !info.PendingPermission && len(info.PendingInteractions) == 0 &&
 		!info.StopVerificationFailed && info.RuntimeStatus != RuntimeStatusBinding &&
 		info.RuntimeStatus != RuntimeStatusRecovering && info.RuntimeStatus != RuntimeStatusReconfiguring
-	return !child || !idle || live || !known
 }
 
 // Keep owners with a live process even if its current directory is no longer the session directory.
@@ -139,7 +179,7 @@ func checkoutProcessOwners(scope string, processes []sessionprocess.Process) map
 		}
 		sid := process.Owner.SessionID
 		if process.CWD == "" {
-			owners[sid] = owners[sid] || sid == ""
+			owners[sid] = true
 			continue
 		}
 		cwd, err := checkoutPath(process.CWD)
