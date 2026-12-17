@@ -26,6 +26,8 @@ vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionFacets: vi.fn(),
 }));
 
+import { computerRegistryKeys } from "@/systems/computers";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import {
   LOCAL_COMPUTER,
@@ -52,6 +54,7 @@ import type { ComputerSessionsSource } from "../use-computer-sessions-sources";
 import { useArchiveSession } from "../use-session-actions";
 import { useSessionPinActions } from "../use-session-pin-actions";
 import { useMultiComputerPinned } from "../use-multi-computer-pinned";
+import { useRemoteSessionsFanout } from "../use-remote-sessions-fanout";
 import { useSessionFolders } from "../use-session-folders";
 
 function wrap(client: QueryClient) {
@@ -62,6 +65,69 @@ function wrap(client: QueryClient) {
 describe("Remote folders (T-F11), multi-computer Pinned (T-F12), ownership and cross-computer batches", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["scope removed", "device revoked"])(
+    "Should evict palette pages without a List or board when a peer loses access (%s)",
+    async cause => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const peer = (id: string) =>
+        makeComputerFixture({
+          id,
+          name: id,
+          enabled: true,
+          status: "connected",
+          scopes: ["sessions:operate"],
+          diagnosis: null,
+        });
+      const studio = peer("cmp_studio");
+      const other = peer("cmp_office");
+      const setPeers = (first: object, second: object) =>
+        client.setQueryData(computerRegistryKeys.list(), {
+          ...DEFAULT_COMPUTERS_LIST,
+          computers: [first, second],
+        });
+      setPeers(studio, other);
+      const read = vi
+        .mocked(fetchSessionCatalogPage)
+        .mockImplementation(async (_filters, _signal, computerId) => ({
+          sessions: [{ ...primarySessionFixture, id: "shared", name: computerId ?? "local" }],
+          page: { has_more: false, limit: 50, total: 1 },
+        }));
+      const { result, unmount } = renderHook(() => useRemoteSessionsFanout({}), {
+        wrapper: wrap(client),
+      });
+      await waitFor(() => expect(result.current.remoteSessions).toHaveLength(2));
+      const denied =
+        cause === "device revoked"
+          ? { ...studio, status: "needs_attention", diagnosis: { code: "device_revoked" } }
+          : { ...studio, scopes: ["files:read"] };
+      act(() => {
+        setPeers(denied, other);
+      });
+      await waitFor(() =>
+        expect(result.current.remoteSessions.map(row => row.computerId)).toEqual([other.id])
+      );
+      const prefix = sessionKeys.forComputer(studio.id).all;
+      expect(client.getQueriesData({ queryKey: prefix })).toHaveLength(0);
+      expect([...result.current.computerBySessionId.values()].map(c => c.id)).toEqual([other.id]);
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: prefix });
+      });
+      expect(read.mock.calls.filter(([, , id]) => id === studio.id)).toHaveLength(1);
+      act(() => {
+        setPeers({ ...studio, status: "offline" }, { ...other, status: "offline" });
+      });
+      await waitFor(() => expect(result.current.remoteSessions[0]?.offline).toBe(true));
+      expect(result.current.remoteSessions.map(row => row.computerId)).toEqual([other.id]);
+      act(() => {
+        setPeers(studio, other);
+      });
+      await waitFor(() => expect(result.current.remoteSessions).toHaveLength(2));
+      expect(read.mock.calls.filter(([, , id]) => id === studio.id)).toHaveLength(2);
+      unmount();
+      client.clear();
+    }
+  );
 
   it("Should return cached folders without issuing network requests when readOnly is true (F10/F11)", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
