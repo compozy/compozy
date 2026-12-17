@@ -149,6 +149,16 @@ The first local runs also exposed macOS path differences and a cleanup race. The
 - A cancelled computer move released the monitor input before its turn started.
   An immediate prompt could enter the queue with HTTP 202. The test now waits for the assistant reply and an idle turn.
   It still requires HTTP 200 and a new assistant reply. Both daemons stop before project cleanup. The move suites passed 18 / 0 / 0.
+- A temporary directory alias on macOS changed the expected location of a retained skill.
+  The fixture now resolves its root before each test. A separate window manager fixture uses a short socket name.
+  The socket tests passed 30 / 0 / 0 under the canonical path. The four affected suites passed 66 / 0 / 1 under the alias.
+- The update test started the observation deadline before it wrote the daemon records.
+  Eight observations had no time left after the writes. The test now starts its one-second budget after setup.
+  With a 1.05-second setup delay, all three cases and both parents failed before the change. All five passed after it.
+  Forty repetitions without the delay passed 520 / 0 / 0. The production deadline did not change.
+- The group priority test could change priority before the shell finished its launch.
+  Six of 350 repetitions failed on macOS. The fixture now waits for the group leader before it checks both priority changes.
+  The same 350 repetitions passed 1,750 / 0 / 350. Only the Linux inheritance case skipped.
 - On macOS, the system sleep process exposed none of the four session markers to the group scan.
   The test child now reports its PID after it starts. The scanner saw all four markers before and after the launcher exited.
   Reconciliation waited for the child to exit. The test passed 20 / 0 / 0 over ten runs. The Observe package passed 162 / 0 / 0.

@@ -269,10 +269,13 @@ func TestSetProcessGroupNiceness(t *testing.T) {
 	t.Run("Should leave a group already niced above the target unchanged", func(t *testing.T) {
 		t.Parallel()
 
-		// The shell blocks on a builtin read of fd 3 until cleanup, so the group stays a
-		// single live process: a fork in flight during the first call would keep the
-		// old niceness and make the second call try to lower the group.
-		pgid := startNicenessProcessGroup(t, "read hold <&3").pgid
+		// Wait for the leader to finish exec before the first priority change.
+		// The shell blocks on fd 3 and stays the only group member until cleanup.
+		group := startNicenessProcessGroup(t, "echo $$; read hold <&3")
+		pgid := group.pgid
+		if pid := group.readPID(t); pid != pgid {
+			t.Fatalf("shell pid = %d, want group leader %d", pid, pgid)
+		}
 		higher := max(9, testProcessGroupNiceness(t, pgid)+2)
 		if higher > maxTestNiceness {
 			t.Skipf("group niceness leaves no room above target %d", higher-2)
