@@ -7,18 +7,18 @@
   `start_sequence` with server-side full-prompt search `q`),
   `POST /api/workspaces/{workspace_id}/sessions/{id}/rewind/preview` (versioned paged file diff
   with `files_cursor` and `restore_plan_digest`), and
-  `POST /api/workspaces/{workspace_id}/sessions/{id}/checkpoints/recover` (operator checkout
-  recovery). Extended `POST .../rewind` preserves legacy 5-field request hashes via `omitempty`,
-  removes the archived-gap block (`BUG-20260929`), and supports repeatable multi-turn rewinds,
-  expected-turn stop-and-rewind, crossing steer-entry reconstruction, and missing-worktree
-  conversation cuts. CLI adds `compozy session checkpoints` (plus `recover`) and updates
-  `compozy session rewind`. OpenAPI, Go SDK, TypeScript SDK, native catalog, and generated CLI
-  docs are co-shipped via `make codegen`.
+  `POST /api/workspaces/{workspace_id}/checkpoints/recover` (operator checkout recovery).
+  Extended `POST .../rewind` preserves legacy 5-field request hashes via `omitempty`, removes the
+  archived-gap block (`BUG-20260929`), and supports repeatable multi-turn rewinds, expected-turn
+  stop-and-rewind, crossing steer-entry reconstruction, and missing-worktree conversation cuts.
+  CLI adds `compozy session checkpoints` (plus `recover`) and updates `compozy session rewind`.
+  OpenAPI, Go SDK, TypeScript SDK, native catalog, and generated CLI docs are co-shipped via
+  `make codegen`.
 - **Extensibility, hooks, and config.** Added `[session.checkpoints]` configuration keys
-  (`enabled`, `max_file_bytes`, `max_snapshots_per_session`, `retention_days`,
-  `exclude_patterns`) exposed through config surfaces. Additive `conversation_rewound` audit
-  fields record discarded counts, stop state, and restored files. No new veto hook or extension
-  SDK host API.
+  (`enabled`, `capture_timeout`, `max_untracked_file_bytes`, `max_checkpoints_per_session`,
+  `retention`) exposed through config surfaces. Additive `conversation_rewound` audit fields
+  record discarded counts, stop state, and restored files. No new veto hook or extension SDK
+  host API.
 - **User state and isolation.** Append-only session migrations `00014` (finalized rewind receipt
   columns backfilled from `events.id = 'rewind:' || key`) and `00015` (`session_checkpoints` side
   table) plus global migration `00256` (`checkout_rewind_recovery`, `session_checkout_activity`)
