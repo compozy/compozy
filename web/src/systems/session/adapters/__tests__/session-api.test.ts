@@ -80,6 +80,10 @@ import {
   renameSession,
   promoteSessionInputToSteer,
   replaceSessionInput,
+  isAuthoritativeRewindRefusal,
+  listSessionCheckpoints,
+  previewSessionRewind,
+  recoverCheckoutRewind,
   rewindSession,
   sendSessionPrompt,
   setSessionParent,
@@ -1700,6 +1704,165 @@ describe("rewindSession", () => {
       method: "POST",
       path: "/api/workspaces/ws_alpha/sessions/sess-001/rewind?profile=design",
       signal: controller.signal,
+    });
+  });
+
+  it("distinguishes 404 session_not_found from 404 rewind_target_not_found and decodes details.rolled_back", async () => {
+    mockJsonResponse(
+      { error: "Checkpoint message not found in this session.", code: "rewind_target_not_found" },
+      { status: 404 }
+    );
+    const targetErr = await rewindSession(
+      WORKSPACE_ID,
+      "sess-001",
+      "design",
+      {
+        expected_epoch: 1,
+        expected_generation: 1,
+        expected_max_sequence: 5,
+        idempotency_key: "k-1",
+        message_id: "missing-msg",
+      },
+      new AbortController().signal
+    ).catch((err: unknown) => err);
+    expect(targetErr).toBeInstanceOf(SessionApiError);
+    expect(targetErr).not.toBeInstanceOf(SessionNotFoundError);
+    expect((targetErr as SessionApiError).code).toBe("rewind_target_not_found");
+    expect(isAuthoritativeRewindRefusal(targetErr)).toBe(true);
+
+    mockJsonResponse({ error: "Session not found.", code: "session_not_found" }, { status: 404 });
+    await expect(
+      rewindSession(
+        WORKSPACE_ID,
+        "sess-missing",
+        "design",
+        {
+          expected_epoch: 1,
+          expected_generation: 1,
+          expected_max_sequence: 5,
+          idempotency_key: "k-2",
+          message_id: "msg-1",
+        },
+        new AbortController().signal
+      )
+    ).rejects.toBeInstanceOf(SessionNotFoundError);
+
+    mockJsonResponse(
+      {
+        error: "Could not restore workspace files.",
+        code: "rewind_file_restore_failed",
+        details: { rolled_back: "true" },
+      },
+      { status: 500 }
+    );
+    const rolledBackErr = await rewindSession(
+      WORKSPACE_ID,
+      "sess-001",
+      "design",
+      {
+        expected_epoch: 1,
+        expected_generation: 1,
+        expected_max_sequence: 5,
+        idempotency_key: "k-3",
+        message_id: "msg-1",
+        restore_files: true,
+        expected_restore_plan_digest: "sha256:abc",
+      },
+      new AbortController().signal
+    ).catch((err: unknown) => err);
+    expect(rolledBackErr).toBeInstanceOf(SessionApiError);
+    expect((rolledBackErr as SessionApiError).details?.rolled_back).toBe("true");
+    expect(isAuthoritativeRewindRefusal(rolledBackErr)).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("failed", 500, "sess-001", {
+          code: "rewind_file_restore_failed",
+          details: { rolled_back: "false" },
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("timeout", 408, "sess-001", { code: "rewind_plan_changed" })
+      )
+    ).toBe(false);
+  });
+
+  it("lists checkpoints with server search, previews rewind with files_cursor, and recovers checkout", async () => {
+    mockJsonResponse({
+      session_id: "sess-001",
+      transcript_epoch: 2,
+      generation: 9,
+      max_sequence: 80,
+      rewind_eligible: true,
+      rewind_ineligible_reason: "",
+      file_restore_supported: true,
+      file_restore_eligible: true,
+      file_restore_ineligible_reason: "",
+      has_hidden_conflicts: false,
+      conflicting_sessions: [],
+      checkpoints: [],
+      next_cursor: "cur-2",
+    });
+    const list = await listSessionCheckpoints(WORKSPACE_ID, "sess-001", {
+      q: "auth",
+      limit: 25,
+      cursor: "cur-1",
+    });
+    expect(list.next_cursor).toBe("cur-2");
+    await expectFetchRequest({
+      callIndex: 0,
+      method: "GET",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/checkpoints?q=auth&limit=25&cursor=cur-1",
+    });
+
+    mockJsonResponse({
+      target_message_id: "msg-1",
+      target_prompt_preview: "Auth fix",
+      target_attachment_count: 0,
+      transcript_epoch: 2,
+      generation: 9,
+      max_sequence: 80,
+      discarded_turns: 2,
+      discarded_messages: 4,
+      active_turn_running: false,
+      active_turn_id: "",
+      has_open_decision: false,
+      pending_inputs: 0,
+      file_restore_eligible: true,
+      file_restore_ineligible_reason: "",
+      has_hidden_conflicts: false,
+      conflicting_sessions: [],
+      head_moved: false,
+      restore_plan_digest: "sha256:digest",
+      files_to_restore: [{ path: "a.ts", action: "modified", insertions: 3, deletions: 1 }],
+      files_next_cursor: "",
+      files_truncated: false,
+      total_files_to_restore: 1,
+    });
+    const preview = await previewSessionRewind(WORKSPACE_ID, "sess-001", {
+      message_id: "msg-1",
+      files_limit: 200,
+    });
+    expect(preview.restore_plan_digest).toBe("sha256:digest");
+    await expectFetchRequest({
+      callIndex: 1,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/rewind/preview",
+      body: { message_id: "msg-1", files_limit: 200 },
+    });
+
+    mockJsonResponse({ recovered: true, checkout_root: "/tmp/wt", unpinned_refs: 1 });
+    const recovered = await recoverCheckoutRewind(WORKSPACE_ID, {
+      checkout_root: "/tmp/wt",
+      acknowledge: true,
+    });
+    expect(recovered.recovered).toBe(true);
+    await expectFetchRequest({
+      callIndex: 2,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/checkpoints/recover",
+      body: { checkout_root: "/tmp/wt", acknowledge: true },
     });
   });
 });

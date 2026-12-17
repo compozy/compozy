@@ -100,6 +100,11 @@ import {
   SessionForkContext,
   type SessionForkRequest,
 } from "@/systems/session/contexts/session-fork-context-value";
+import {
+  SessionRewindContext,
+  type SessionRewindRequestHandler,
+} from "@/systems/session/contexts/session-rewind-context-value";
+import { notifySessionRewindCommitted } from "@/systems/session/lib/session-rewind-committed";
 import { continuedSessionFixture } from "@/systems/session/mocks/derive-fixtures";
 import {
   STEER_WAKE_TURN,
@@ -526,6 +531,9 @@ interface ThreadStateOptions {
   origin?: SessionOriginContextValue | null;
   /** The Fork dialog host's request; absent outside a host ("Fork from here" hides). */
   forkRequest?: SessionForkRequest | null;
+  /** The Rewind dialog host's request; absent outside a host ("Rewind to here" hides). */
+  rewindRequest?: SessionRewindRequestHandler | null;
+  submitInterceptor?: ComponentProps<typeof SessionThread>["submitInterceptor"];
   subagentNavigation?: ComponentProps<typeof SessionThread>["subagentNavigation"];
   /** Rendered as a side chat's thread inside the main window's derive hosts (S6). */
   sideChat?: boolean;
@@ -554,6 +562,8 @@ function threadStateElement(
     mcpControl,
     origin = null,
     forkRequest = null,
+    rewindRequest = null,
+    submitInterceptor,
     subagentNavigation = null,
     sideChat = false,
   }: ThreadStateOptions
@@ -604,6 +614,7 @@ function threadStateElement(
       contextControl={contextControl}
       subagentControl={subagentControl}
       mcpControl={mcpControl}
+      submitInterceptor={submitInterceptor}
       subagentNavigation={subagentNavigation}
     />
   );
@@ -623,7 +634,9 @@ function threadStateElement(
         >
           <SessionOriginContext value={origin}>
             <SessionForkContext value={forkRequest}>
-              {sideChat ? <SessionSideThreadBoundary>{thread}</SessionSideThreadBoundary> : thread}
+              <SessionRewindContext value={rewindRequest}>
+                {sideChat ? <SessionSideThreadBoundary>{thread}</SessionSideThreadBoundary> : thread}
+              </SessionRewindContext>
             </SessionForkContext>
           </SessionOriginContext>
         </SessionTranscriptThreadProvider>
@@ -2904,6 +2917,130 @@ describe("SessionThread transcript states", () => {
 
     await waitFor(() => expect(screen.getByTestId("user-message-fork")).toBeDisabled());
     expect(screen.getByTestId("user-message-rewind")).toBeEnabled();
+  });
+
+  // UT-028 (S4, US-001, US-003, US-007): Rewind to here appears alongside Fork and Edit on
+  // durable text messages, stays visible with Fork on attachment-only messages (omitting Copy &
+  // Edit), separates open decisions (enabled for Stop and rewind) from queued inputs (disabled),
+  // and exits active Edit mode cleanly without overwriting an unsent composer draft.
+  it("Should expose Rewind to here on text and attachment-only user messages and separate open decisions from pending inputs [UT-028]", async () => {
+    const rewindRequest = vi.fn<SessionRewindRequestHandler>();
+    const forkRequest = vi.fn<SessionForkRequest>();
+    const baseFetch = createFetchMock();
+    const clarificationsPath = `/api/workspaces/${primarySessionFixture.workspace_id}/sessions/${primarySessionFixture.id}/clarifications`;
+    const inputsPath = `/api/workspaces/${primarySessionFixture.workspace_id}/sessions/${primarySessionFixture.id}/prompt/queue`;
+
+    let pendingClarifications: unknown[] = [{ id: "clar-1", question: "Continue?" }];
+    let pendingInputs: unknown[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const pathname = getPathname(input);
+        if (pathname === clarificationsPath) {
+          return jsonResponse({ clarifications: pendingClarifications });
+        }
+        if (pathname === inputsPath) {
+          return jsonResponse({ inputs: pendingInputs });
+        }
+        return baseFetch(input, init);
+      })
+    );
+
+    const attachmentOnlyUser: SessionMessage = {
+      id: "transcript_user_attach_only",
+      role: "user",
+      parts: [
+        {
+          type: "data-compozy-attachment",
+          data: {
+            bytes: 1024,
+            id: "att-rewind-only",
+            kind: "file",
+            mime_type: "text/plain",
+            name: "explain-plan.sql",
+          },
+        },
+      ],
+    } as SessionMessage;
+
+    const messages = toReadonlyThreadMessages([
+      sessionTranscriptFixture[0]!,
+      sessionTranscriptFixture[1]!,
+      attachmentOnlyUser,
+    ]);
+
+    const queryClient = createQueryClient();
+    const view = renderThreadState(
+      {
+        status: "success",
+        messages,
+        durableMessageIds: ["transcript_user_001", "transcript_user_attach_only"],
+        forkRequest,
+        rewindRequest,
+      },
+      queryClient
+    );
+
+    // Open clarification disables Fork from here, but keeps Rewind to here enabled for Stop and rewind.
+    await waitFor(() => expect(screen.getAllByTestId("user-message-fork")[0]).toBeDisabled());
+    const rewindButtons = screen.getAllByTestId("user-message-rewind-to-here");
+    expect(rewindButtons).toHaveLength(2);
+    expect(rewindButtons[0]).toBeEnabled();
+    expect(rewindButtons[1]).toBeEnabled();
+
+    // Text message has Copy + Fork + Edit + Rewind to here; attachment-only omits Copy and Edit.
+    const actionRows = screen.getAllByTestId("user-message-actions");
+    expect(actionRows).toHaveLength(2);
+    expect(within(actionRows[0]!).getByTestId("user-message-actions-copy")).toBeInTheDocument();
+    expect(within(actionRows[0]!).getByTestId("user-message-rewind")).toBeInTheDocument();
+    expect(within(actionRows[1]!).queryByTestId("user-message-actions-copy")).not.toBeInTheDocument();
+    expect(within(actionRows[1]!).queryByTestId("user-message-rewind")).not.toBeInTheDocument();
+    expect(within(actionRows[1]!).getByTestId("user-message-fork")).toBeInTheDocument();
+    expect(within(actionRows[1]!).getByTestId("user-message-rewind-to-here")).toBeInTheDocument();
+
+    fireEvent.click(rewindButtons[1]!);
+    expect(rewindRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "transcript_user_attach_only",
+        promptPreview: "",
+        attachmentCount: 1,
+      })
+    );
+
+    // Queued pending inputs disable Rewind to here (`hasPendingInputs`).
+    pendingClarifications = [];
+    pendingInputs = [
+      {
+        id: "inp-q1",
+        session_id: primarySessionFixture.id,
+        text: "Queued follow-up",
+        mode: "queue",
+        delivery: "after_turn",
+        status: "queued",
+        queue_generation: 1,
+        enqueued_at: "2026-12-17T18:00:00Z",
+      },
+    ];
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: sessionKeys.inputQueue(fixtureWorkspaceId(), primarySessionFixture.id),
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getAllByTestId("user-message-rewind-to-here")[0]).toBeDisabled()
+    );
+
+    // Clicking Edit message enters edit mode; committing a direct rewind exits edit mode cleanly.
+    fireEvent.click(screen.getByTestId("user-message-rewind"));
+    expect(await screen.findByRole("button", { name: "Cancel edit" })).toBeInTheDocument();
+    act(() => {
+      notifySessionRewindCommitted(primarySessionFixture.id);
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+    );
+    view.unmount();
   });
 
   // Invariant: user prose links permit only safe external protocols and leave
@@ -6025,6 +6162,37 @@ describe("SessionThread composer running semantics", () => {
       "false"
     );
     expect(screen.queryByTestId("terminal-quote-lines")).not.toBeInTheDocument();
+  });
+
+  // UT-027 / US-006.EC-4: submitting `/rewind` intercepts without sending a prompt,
+  // clears only the `/rewind` command text, and keeps attached files intact when canceled.
+  it("clears /rewind text while preserving composer attachments on submit interception [UT-027]", async () => {
+    const onOpenPicker = vi.fn();
+    renderComposer({
+      isSessionRunning: false,
+      submitInterceptor: {
+        claims: text => /^\/rewind(?:\s|$)/.test(text.trim()),
+        submit: ({ text }) => {
+          onOpenPicker(text.trim());
+          return true;
+        },
+      },
+    });
+    await screen.findByTestId("composer-input");
+    await act(async () => {
+      await requireComposerAui().composer.addAttachment(pngFile("keep-me.png"));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-attachment-tile")).toHaveAttribute("data-state", "ready")
+    );
+    await setComposerText("/rewind");
+    const editable = await findComposerEditable();
+    fireEvent.keyDown(editable, { key: "Enter" });
+
+    await waitFor(() => expect(onOpenPicker).toHaveBeenCalledExactlyOnceWith("/rewind"));
+    await waitFor(() => expect(composerText()).toBe(""));
+    expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(1);
+    expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("keep-me.png");
   });
 
   // Invariant: decorating URL text never changes the authored draft, including

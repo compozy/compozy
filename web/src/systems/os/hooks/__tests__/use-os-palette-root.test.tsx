@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { sessionLinkDialogStore } from "@/systems/session/hooks/use-session-link-dialog";
 import { sessionParentPickerStore } from "@/systems/session/hooks/use-session-parent-picker";
 import { subscribeSessionSameSetup } from "@/systems/session/lib/session-same-setup-request";
+import { subscribeSessionRewindPicker } from "@/systems/session/lib/session-rewind-request";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -1589,6 +1590,29 @@ describe("useOsPaletteRoot", () => {
     }
     // The window stops listening (the session was archived): the row leaves at once.
     expect(result.current.entities.sameSetupSessionId).toBeNull();
+  });
+
+  it("Should offer Rewind to checkpoint in This session only while a rewind-eligible window listens [S5]", () => {
+    const onOpenChange = vi.fn();
+    const { result } = renderRoot(true, onOpenChange);
+
+    act(() => result.current.setQuery("rewind"));
+    expect(result.current.entities.rewindSessionId).toBeNull();
+
+    const requested = vi.fn();
+    let unsubscribe = () => {};
+    act(() => {
+      unsubscribe = subscribeSessionRewindPicker("session:focused", requested);
+    });
+    try {
+      expect(result.current.entities.rewindSessionId).toBe("session:focused");
+      act(() => result.current.rewindSession("session:focused"));
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(requested).toHaveBeenCalledOnce();
+    } finally {
+      act(() => unsubscribe());
+    }
+    expect(result.current.entities.rewindSessionId).toBeNull();
   });
 
   it("Should render contextual Go to tab results, attention, and no empty group [UT-100]", () => {
