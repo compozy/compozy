@@ -178,7 +178,8 @@ func (s *Store) UnpinRefs(ctx context.Context, checkoutRoot string, refNames []s
 		seen[name] = true
 		fmt.Fprintf(&commands, "delete %s\x00\x00", name)
 	}
-	_, err := s.shadow(checkoutRoot).input(ctx, strings.NewReader(commands.String()), "update-ref", "--no-deref", "-z", "--stdin")
+	_, err := s.shadow(checkoutRoot).
+		input(ctx, strings.NewReader(commands.String()), "update-ref", "--no-deref", "-z", "--stdin")
 	return err
 }
 

@@ -93,7 +93,12 @@ func exited(err error, code int) bool {
 }
 
 // Reuse the file reader's filter policy with the same isolated environment as the source probe.
-func (g gitRepo) RunStreaming(ctx context.Context, dir string, emit worktree.GitOutputHandler, args ...string) ([]byte, []byte, error) {
+func (g gitRepo) RunStreaming(
+	ctx context.Context,
+	dir string,
+	emit worktree.GitOutputHandler,
+	args ...string,
+) ([]byte, []byte, error) {
 	g.dir = dir
 	data, err := g.run(ctx, args...)
 	if err == nil {

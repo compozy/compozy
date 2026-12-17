@@ -24,7 +24,11 @@ func (s *Store) CaptureBaseline(ctx context.Context, cwd, refName string, opts C
 	return s.capture(ctx, cwd, refName, opts)
 }
 
-func (s *Store) CaptureAfter(ctx context.Context, checkoutRoot, refName string, opts CaptureOptions) (CaptureResult, error) {
+func (s *Store) CaptureAfter(
+	ctx context.Context,
+	checkoutRoot, refName string,
+	opts CaptureOptions,
+) (CaptureResult, error) {
 	return s.capture(ctx, checkoutRoot, refName, opts)
 }
 
@@ -81,7 +85,7 @@ func (s *Store) broad(root string) (bool, error) {
 	if err != nil || root == home {
 		return true, err
 	}
-	for _, dir := range []string{filepath.Dir(s.dir), os.Getenv("COMPOZY_HOME")} {
+	for _, dir := range []string{filepath.Dir(s.dir), s.dir, os.Getenv("COMPOZY_HOME")} {
 		if dir == "" {
 			continue
 		}
@@ -119,28 +123,8 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 		}
 		return result, err
 	}
-	c.top, err = fileutil.CanonicalExistingDirectoryExact(top)
-	if err != nil {
+	if err := c.discover(ctx, top); err != nil {
 		return result, err
-	}
-	scope, err := filepath.Rel(c.top, root)
-	if err != nil || !filepath.IsLocal(scope) {
-		return result, errors.New("checkpoint scope is outside the Git worktree")
-	}
-	c.scope = filepath.ToSlash(scope)
-	c.head, err = c.source.value(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
-	if err != nil && !exited(err, 1) {
-		return result, err
-	}
-	if c.head != "" {
-		subdir := strings.TrimPrefix(c.scope, "./")
-		if c.scope == "." {
-			subdir = ""
-		}
-		c.tree, err = c.source.value(ctx, "rev-parse", "--verify", "--quiet", c.head+":"+subdir)
-		if err != nil && !exited(err, 1) {
-			return result, err
-		}
 	}
 	result.HeadSHA = c.head
 	status, err := (gitRepo{dir: c.top}).status(ctx, c.scope)
@@ -177,6 +161,34 @@ func (s *Store) snapshot(ctx context.Context, root string, opts CaptureOptions) 
 	return result, nil
 }
 
+func (c *checkout) discover(ctx context.Context, top string) error {
+	var err error
+	c.top, err = fileutil.CanonicalExistingDirectoryExact(top)
+	if err != nil {
+		return err
+	}
+	scope, err := filepath.Rel(c.top, c.source.dir)
+	if err != nil || !filepath.IsLocal(scope) {
+		return errors.New("checkpoint scope is outside the Git worktree")
+	}
+	c.scope = filepath.ToSlash(scope)
+	c.head, err = c.source.value(ctx, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil && !exited(err, 1) {
+		return err
+	}
+	if c.head != "" {
+		subdir := c.scope
+		if c.scope == "." {
+			subdir = ""
+		}
+		c.tree, err = c.source.value(ctx, "rev-parse", "--verify", "--quiet", c.head+":"+subdir)
+		if err != nil && !exited(err, 1) {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c checkout) initialize(ctx context.Context) error {
 	if _, err := os.Stat(filepath.Join(c.shadow.dir, "HEAD")); err == nil {
 		return nil
@@ -187,7 +199,15 @@ func (c checkout) initialize(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = (gitRepo{dir: c.shadow.dir}).run(ctx, "init", "--bare", "--quiet", "--template=", "--object-format="+format, ".")
+	_, err = (gitRepo{dir: c.shadow.dir}).run(
+		ctx,
+		"init",
+		"--bare",
+		"--quiet",
+		"--template=",
+		"--object-format="+format,
+		".",
+	)
 	return err
 }
 
@@ -212,7 +232,15 @@ func (c *checkout) seed(ctx context.Context, scratch string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, pack.Close()) }()
-	if err := c.source.stream(ctx, strings.NewReader(c.tree+"\n"), pack, "pack-objects", "--stdout", "--revs", "--quiet"); err != nil {
+	if err := c.source.stream(
+		ctx,
+		strings.NewReader(c.tree+"\n"),
+		pack,
+		"pack-objects",
+		"--stdout",
+		"--revs",
+		"--quiet",
+	); err != nil {
 		return err
 	}
 	if _, err := pack.Seek(0, io.SeekStart); err != nil {

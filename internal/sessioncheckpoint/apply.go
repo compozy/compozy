@@ -33,7 +33,11 @@ var _ error = (*ApplyError)(nil)
 func (e *ApplyError) Error() string { return fmt.Sprintf("checkpoint restore failed: %v", e.Err) }
 func (e *ApplyError) Unwrap() error { return e.Err }
 
-func (s *Store) RestoreToBaseline(ctx context.Context, checkoutRoot, baselineTreeOID string, changes []FileChange) error {
+func (s *Store) RestoreToBaseline(
+	ctx context.Context,
+	checkoutRoot, baselineTreeOID string,
+	changes []FileChange,
+) error {
 	var applied []string
 	for _, change := range changes {
 		wrote, err := s.apply(ctx, checkoutRoot, change.currentTree, baselineTreeOID, change.Path, ApplyHooks{})
@@ -48,7 +52,11 @@ func (s *Store) RestoreToBaseline(ctx context.Context, checkoutRoot, baselineTre
 }
 
 // ApplyChange verifies one transition. The caller holds the checkout lock and owns recovery.
-func (s *Store) ApplyChange(ctx context.Context, checkoutRoot, fromTreeOID, toTreeOID, path string, hooks ApplyHooks) error {
+func (s *Store) ApplyChange(
+	ctx context.Context,
+	checkoutRoot, fromTreeOID, toTreeOID, path string,
+	hooks ApplyHooks,
+) error {
 	wrote, err := s.apply(ctx, checkoutRoot, fromTreeOID, toTreeOID, path, hooks)
 	if err == nil {
 		return nil
@@ -67,7 +75,11 @@ type transition struct {
 	root          *os.Root
 }
 
-func (s *Store) apply(ctx context.Context, checkoutRoot, from, to, name string, hooks ApplyHooks) (wrote bool, err error) {
+func (s *Store) apply(
+	ctx context.Context,
+	checkoutRoot, from, to, name string,
+	hooks ApplyHooks,
+) (wrote bool, err error) {
 	local, err := localPath(name)
 	if err != nil {
 		return false, err
@@ -91,7 +103,7 @@ func (s *Store) apply(ctx context.Context, checkoutRoot, from, to, name string, 
 	if err := t.guard(ctx); err != nil {
 		return false, err
 	}
-	live, err := t.current()
+	live, err := t.current(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -120,7 +132,20 @@ func (s *Store) apply(ctx context.Context, checkoutRoot, from, to, name string, 
 }
 
 func (t *transition) load(ctx context.Context, g gitRepo, from, to string) error {
-	data, err := g.run(ctx, "diff-tree", "--no-commit-id", "--no-renames", "--no-abbrev", "--raw", "-r", "-z", from, to, "--", t.name)
+	data, err := g.run(
+		ctx,
+		"diff-tree",
+		"--no-commit-id",
+		"--no-renames",
+		"--no-abbrev",
+		"--raw",
+		"-r",
+		"-z",
+		from,
+		to,
+		"--",
+		t.name,
+	)
 	if err != nil {
 		return err
 	}
@@ -178,40 +203,43 @@ func (t transition) parents() error {
 	return nil
 }
 
-func (t transition) current() (treeEntry, error) {
-	info, err := t.root.Lstat(t.local)
+func (t transition) current(ctx context.Context) (treeEntry, error) {
+	return workingEntry(ctx, t.root, t.local, max(len(t.before.oid), len(t.after.oid)))
+}
+
+func workingEntry(ctx context.Context, root *os.Root, local string, width int) (treeEntry, error) {
+	info, err := root.Lstat(local)
 	if errors.Is(err, os.ErrNotExist) {
 		return treeEntry{}, nil
 	}
 	if err != nil {
 		return treeEntry{}, err
 	}
-	width := max(len(t.before.oid), len(t.after.oid))
 	if info.Mode()&os.ModeSymlink != 0 {
-		link, err := t.root.Readlink(t.local)
+		link, err := root.Readlink(local)
 		if err != nil {
 			return treeEntry{}, err
 		}
-		return blobIdentity(strings.NewReader(link), int64(len(link)), width, symlink)
+		return blobIdentity(ctx, strings.NewReader(link), int64(len(link)), width, symlink)
 	}
 	if !info.Mode().IsRegular() {
 		return treeEntry{}, ErrSkippedPathConflict
 	}
-	file, err := fileutil.OpenRegularFile(filepath.Join(t.root.Name(), t.local))
+	file, err := fileutil.OpenRegularFile(filepath.Join(root.Name(), local))
 	if err != nil {
 		return treeEntry{}, err
 	}
-	entry, err := blobIdentity(file, info.Size(), width, gitMode(info))
+	entry, err := blobIdentity(ctx, file, info.Size(), width, gitMode(info))
 	return entry, errors.Join(err, file.Close())
 }
 
-func blobIdentity(reader io.Reader, size int64, width int, mode string) (treeEntry, error) {
+func blobIdentity(ctx context.Context, reader io.Reader, size int64, width int, mode string) (treeEntry, error) {
 	digest := sha256.New()
 	if width == 40 {
 		digest = sha1.New() // #nosec G401 -- Compare the Git object ID in the source repository format.
 	}
 	fmt.Fprintf(digest, "blob %d\x00", size)
-	count, err := io.Copy(digest, reader)
+	count, err := copyContext(ctx, digest, reader)
 	if err != nil {
 		return treeEntry{}, err
 	}
@@ -228,7 +256,7 @@ func (t transition) verify(ctx context.Context) error {
 	if err := t.parents(); err != nil {
 		return err
 	}
-	live, err := t.current()
+	live, err := t.current(ctx)
 	if err != nil {
 		return err
 	}

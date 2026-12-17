@@ -1,0 +1,280 @@
+package sessioncheckpoint
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestRestoreExclusions(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve oversized untracked files in both size transitions", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("tracked", "tracked")
+		f.commit()
+		f.write("shrinks", "small")
+		f.write("grows", "small")
+		if err := os.Truncate(filepath.Join(f.root, "shrinks"), 3<<20); err != nil {
+			t.Fatal(err)
+		}
+		base := f.capture("")
+		if !slices.Equal(base.SkippedPaths, []string{"shrinks"}) {
+			t.Fatalf("excluded paths = %v", base.SkippedPaths)
+		}
+		if err := os.Truncate(filepath.Join(f.root, "shrinks"), 1<<20); err != nil {
+			t.Fatal(err)
+		}
+		defer f.lock(base)()
+		if plan := f.plan(base); plan.SkippedConflict != "shrinks" || len(plan.Diff.Files) != 0 {
+			t.Fatalf("unsafe deletion: %+v", plan)
+		}
+		if err := os.Truncate(filepath.Join(f.root, "grows"), 3<<20); err != nil {
+			t.Fatal(err)
+		}
+		plan := f.plan(base)
+		if plan.SkippedConflict != "grows" || !slices.Equal(plan.SkippedPaths, []string{"grows"}) ||
+			len(plan.Diff.Files) != 0 {
+			t.Fatalf("unsafe overwrite: %+v", plan)
+		}
+	})
+
+	t.Run("Should reject a nested repository that becomes an ordinary directory", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("tracked", "base")
+		f.commit()
+		f.write("nested/a", "private")
+		nested := filepath.Join(f.root, "nested")
+		f.git(nested, "init", "--quiet", "--template=")
+		base := f.capture("")
+		if !slices.Equal(base.SkippedPaths, []string{"nested"}) {
+			t.Fatalf("excluded paths = %v", base.SkippedPaths)
+		}
+		if err := os.Rename(filepath.Join(nested, ".git"), filepath.Join(t.TempDir(), "metadata")); err != nil {
+			t.Fatal(err)
+		}
+		defer f.lock(base)()
+		if plan := f.plan(
+			base,
+		); plan.SkippedConflict != "nested/a" || len(plan.Diff.Files) != 0 ||
+			f.read("nested/a") != "private" {
+			t.Fatalf("unsafe directory restore: %+v", plan)
+		}
+	})
+
+	for _, tc := range []struct{ name, file, rule string }{
+		{"Should preserve a removed parent ignore rule in a subdirectory", ".gitignore", "/src/data/*.env\n"},
+		{"Should preserve a removed local ignore rule in a subdirectory", "src/data/.gitignore", "*.env\n!public.env\n"},
+		{"Should preserve removed repository excludes in a subdirectory", ".git/info/exclude", "src/data/*.env\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.write("src/data/a", "base")
+			f.write(tc.file, tc.rule)
+			f.write("src/data/local.env", "secret")
+			f.commit()
+			base := f.capture("src")
+			f.write(tc.file, "")
+			f.write("src/data/public.env", "new")
+			defer f.lock(base)()
+			plan := f.plan(base)
+			if plan.SkippedConflict != "data/local.env" {
+				t.Fatalf("missing baseline ignore conflict: %+v", plan)
+			}
+			public := false
+			for _, file := range plan.Diff.Files {
+				if file.Path == "data/local.env" {
+					t.Fatal("restore included a previously ignored file")
+				}
+				if file.Path == "data/public.env" {
+					public = true
+				}
+			}
+			if public != (tc.file == "src/data/.gitignore") {
+				t.Fatalf("incorrect negation handling: %+v", plan)
+			}
+			if f.read("src/data/local.env") != "secret" {
+				t.Fatal("plan modified an ignored file")
+			}
+		})
+	}
+
+	t.Run("Should block current ignore rules during planning and during compensation", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "original")
+		f.commit()
+		base := f.capture("")
+		f.write("a", "manual")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		f.restore(plan)
+		f.write(".gitignore", "a\n")
+		err := f.store.ApplyChange(t.Context(), f.root, base.TreeOID, plan.CurrentTreeOID, "a", ApplyHooks{})
+		if !errors.Is(err, ErrSkippedPathConflict) || f.read("a") != "original" {
+			t.Fatalf("ignored rollback: %v", err)
+		}
+		f.write("a", "manual")
+		if live := f.plan(base); live.SkippedConflict != "a" {
+			t.Fatalf("missing current rule conflict: %+v", live)
+		}
+	})
+}
+
+func TestConditionalApply(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should record intent before publication and report the written path if completion fails",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.write("a", "original")
+			f.commit()
+			base := f.capture("")
+			f.write("a", "modified")
+			defer f.lock(base)()
+			plan := f.plan(base)
+			journalErr := errors.New("journal failed")
+			var records []string
+			hooks := ApplyHooks{
+				Intent:   func() error { records = append(records, "intent "+f.read("a")); return nil },
+				Complete: func() error { records = append(records, "complete "+f.read("a")); return journalErr },
+			}
+			err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID, "a", hooks)
+			failure, ok := errors.AsType[*ApplyError](err)
+			if !ok || !errors.Is(err, journalErr) || !slices.Equal(failure.AppliedPaths, []string{"a"}) ||
+				!slices.Equal(records, []string{"intent modified", "complete original"}) {
+				t.Fatalf("journal = %v, failure = %+v", records, failure)
+			}
+			if err := f.store.ApplyChange(
+				t.Context(),
+				f.root,
+				plan.CurrentTreeOID,
+				base.TreeOID,
+				"a",
+				hooks,
+			); err != nil ||
+				len(records) != 2 {
+				t.Fatalf("replay wrote another change: %v, %v", records, err)
+			}
+			f.write("a", "later edit")
+			err = f.store.ApplyChange(t.Context(), f.root, base.TreeOID, plan.CurrentTreeOID, "a", ApplyHooks{})
+			if !errors.Is(err, ErrPreimageChanged) || f.read("a") != "later edit" {
+				t.Fatalf("unsafe compensation: %v", err)
+			}
+		},
+	)
+
+	t.Run("Should preserve a manual edit after durable intent and reject a failed intent", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("a", "original")
+		f.commit()
+		base := f.capture("")
+		f.write("a", "change")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		failed := errors.New("intent failed")
+		hooks := ApplyHooks{
+			Intent:   func() error { return failed },
+			Complete: func() error { t.Error("unexpected completion"); return nil },
+		}
+		if err := f.store.ApplyChange(
+			t.Context(),
+			f.root,
+			plan.CurrentTreeOID,
+			base.TreeOID,
+			"a",
+			hooks,
+		); !errors.Is(err, failed) ||
+			f.read("a") != "change" {
+			t.Fatalf("failed intent changed the path: %v", err)
+		}
+		hooks.Intent = func() error { f.write("a", "concurrent"); return nil }
+		err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID, "a", hooks)
+		failure, ok := errors.AsType[*ApplyError](err)
+		if !ok || !errors.Is(err, ErrPreimageChanged) || len(failure.AppliedPaths) != 0 || f.read("a") != "concurrent" {
+			t.Fatalf("conditional restore = %+v", failure)
+		}
+	})
+
+	t.Run("Should reject Git metadata and a symlink parent that replaces the planned directory", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("src/a", "original")
+		f.commit()
+		base := f.capture("")
+		f.write("src/a", "planned")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		for _, name := range []string{"/tmp/path", "../x", ".git/index", "sub/.GIT/config", "git~1/HEAD", "x\\..\\.git"} {
+			err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID, name, ApplyHooks{})
+			if !errors.Is(err, ErrSkippedPathConflict) {
+				t.Fatalf("accepted unsafe path %q: %v", name, err)
+			}
+		}
+		outside := t.TempDir()
+		target := filepath.Join(outside, "a")
+		if err := os.WriteFile(target, []byte("planned"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		parent := filepath.Join(f.root, "src")
+		hooks := ApplyHooks{Intent: func() error {
+			if err := os.Rename(parent, filepath.Join(f.root, "old")); err != nil {
+				return err
+			}
+			return os.Symlink(outside, parent)
+		}}
+		err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID, "src/a", hooks)
+		if !errors.Is(err, ErrSkippedPathConflict) {
+			t.Fatalf("symlink parent = %v", err)
+		}
+		if data, err := os.ReadFile(target); err != nil || string(data) != "planned" {
+			t.Fatalf("external file = %q, %v", data, err)
+		}
+	})
+
+	t.Run("Should restore link text and executable mode without writing the target", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("script", "run\n")
+		script := filepath.Join(f.root, "script")
+		if err := os.Chmod(script, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(t.TempDir(), "outside")
+		if err := os.WriteFile(outside, []byte("untouched"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(f.root, "link")
+		if err := os.Symlink("script", link); err != nil {
+			t.Fatal(err)
+		}
+		f.commit()
+		base := f.capture("")
+		f.remove("link")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(script, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		defer f.lock(base)()
+		plan := f.plan(base)
+		f.restore(plan)
+		if got, err := os.Readlink(link); err != nil || got != "script" {
+			t.Fatalf("link = %q, %v", got, err)
+		}
+		if data, err := os.ReadFile(outside); err != nil || string(data) != "untouched" {
+			t.Fatalf("external file = %q, %v", data, err)
+		}
+		if info, err := os.Stat(script); err != nil || info.Mode()&0o100 == 0 {
+			t.Fatalf("script mode = %v, %v", info, err)
+		}
+	})
+}

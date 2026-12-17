@@ -33,6 +33,51 @@ type inventory struct {
 	dirty   bool
 }
 
+// Git status compares normalized data. Check the original bytes when attributes can change a blob.
+func (c checkout) convertedPaths(ctx context.Context, tracked map[string]treeEntry) (map[string]bool, error) {
+	converted := make(map[string]bool)
+	if len(tracked) == 0 {
+		return converted, nil
+	}
+	auto, err := c.source.value(ctx, "config", "--get", "--default=false", "core.autocrlf")
+	if err != nil {
+		return nil, err
+	}
+	var names strings.Builder
+	for name, entry := range tracked {
+		if entry.oid == "" || entry.mode == gitlink {
+			continue
+		}
+		if !strings.EqualFold(auto, "false") {
+			converted[name] = true
+			continue
+		}
+		names.WriteString(name)
+		names.WriteByte(0)
+	}
+	if names.Len() == 0 {
+		return converted, nil
+	}
+	out, err := c.source.input(ctx, strings.NewReader(names.String()), "check-attr", "-z", "--stdin",
+		"text", "eol", "crlf", "ident", "filter", "working-tree-encoding")
+	if err != nil {
+		return nil, err
+	}
+	for data := string(out); data != ""; {
+		name, rest, _ := strings.Cut(data, "\x00")
+		_, rest, _ = strings.Cut(rest, "\x00")
+		value, tail, ok := strings.Cut(rest, "\x00")
+		if !ok {
+			return nil, errors.New("incomplete checkpoint attributes")
+		}
+		if value != "unset" && value != "unspecified" {
+			converted[name] = true
+		}
+		data = tail
+	}
+	return converted, nil
+}
+
 func localPath(name string) (string, error) {
 	local, err := filepath.Localize(name)
 	if err != nil || name == "." || !utf8.ValidString(name) || strings.ContainsAny(name, "\x00\\") {
@@ -47,7 +92,11 @@ func localPath(name string) (string, error) {
 	return local, nil
 }
 
-func (c checkout) inventory(ctx context.Context, status []byte, opts CaptureOptions) (inventory, []string, []string, error) {
+func (c checkout) inventory(
+	ctx context.Context,
+	status []byte,
+	opts CaptureOptions,
+) (inventory, []string, []string, error) {
 	files := inventory{entries: make(map[string]treeEntry)}
 	changed := make(map[string]bool)
 	for record := range strings.SplitSeq(string(status), "\x00") {
@@ -75,6 +124,10 @@ func (c checkout) inventory(ctx context.Context, status []byte, opts CaptureOpti
 		}
 		files.entries[name] = entry
 	}
+	converted, err := c.convertedPaths(ctx, files.entries)
+	if err != nil {
+		return files, nil, nil, err
+	}
 	others, err := c.source.run(ctx, "ls-files", "--others", "--exclude-standard", "-z", "--", ".")
 	if err != nil {
 		return files, nil, nil, err
@@ -89,7 +142,7 @@ func (c checkout) inventory(ctx context.Context, status []byte, opts CaptureOpti
 	if err != nil {
 		return files, nil, nil, err
 	}
-	skipped, dirs, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes)
+	skipped, dirs, err := files.inspect(ctx, root, opts.MaxUntrackedFileBytes, converted)
 	if err = errors.Join(err, root.Close()); err != nil {
 		return files, nil, nil, err
 	}
@@ -97,7 +150,12 @@ func (c checkout) inventory(ctx context.Context, status []byte, opts CaptureOpti
 	return files, skipped, rules, err
 }
 
-func (files inventory) inspect(ctx context.Context, root *os.Root, limit int64) ([]string, map[string]bool, error) {
+func (files *inventory) inspect(
+	ctx context.Context,
+	root *os.Root,
+	limit int64,
+	converted map[string]bool,
+) ([]string, map[string]bool, error) {
 	if limit <= 0 {
 		limit = defaultUntrackedLimit
 	}
@@ -127,7 +185,17 @@ func (files inventory) inspect(ctx context.Context, root *os.Root, limit int64) 
 			continue
 		}
 		if entry.oid != "" {
-			continue
+			if !converted[name] {
+				continue
+			}
+			raw, err := workingEntry(ctx, root, local, len(entry.oid))
+			if err != nil {
+				return nil, nil, err
+			}
+			if raw == entry {
+				continue
+			}
+			files.dirty = true
 		}
 		info, err := root.Lstat(local)
 		if errors.Is(err, os.ErrNotExist) {
@@ -137,7 +205,8 @@ func (files inventory) inspect(ctx context.Context, root *os.Root, limit int64) 
 		if err != nil {
 			return nil, nil, err
 		}
-		if info.IsDir() || (!info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) || (entry.mode == "" && info.Size() > limit) {
+		if info.IsDir() || (!info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) ||
+			(entry.mode == "" && info.Size() > limit) {
 			skipped[name] = true
 			delete(files.entries, name)
 			continue
@@ -201,7 +270,12 @@ func (c checkout) writeTree(ctx context.Context, entries map[string]treeEntry, s
 			return "", err
 		}
 		leaf := strconv.Itoa(len(pending))
-		if err := copyBlob(ctx, filepath.Join(c.source.dir, filepath.FromSlash(name)), filepath.Join(scratch, leaf), entry.mode); err != nil {
+		if err := copyBlob(
+			ctx,
+			filepath.Join(c.source.dir, filepath.FromSlash(name)),
+			filepath.Join(scratch, leaf),
+			entry.mode,
+		); err != nil {
 			return "", err
 		}
 		pending = append(pending, name)
@@ -211,7 +285,14 @@ func (c checkout) writeTree(ctx context.Context, entries map[string]treeEntry, s
 	shadow := c.shadow
 	shadow.dir = scratch
 	if len(pending) > 0 {
-		data, err := shadow.input(ctx, strings.NewReader(paths.String()), "hash-object", "-w", "--no-filters", "--stdin-paths")
+		data, err := shadow.input(
+			ctx,
+			strings.NewReader(paths.String()),
+			"hash-object",
+			"-w",
+			"--no-filters",
+			"--stdin-paths",
+		)
 		if err != nil {
 			return "", err
 		}
@@ -228,7 +309,13 @@ func (c checkout) writeTree(ctx context.Context, entries map[string]treeEntry, s
 		entry := entries[name]
 		fmt.Fprintf(&index, "%s %s\t%s\x00", entry.mode, entry.oid, name)
 	}
-	if _, err := shadow.input(ctx, strings.NewReader(index.String()), "update-index", "-z", "--index-info"); err != nil {
+	if _, err := shadow.input(
+		ctx,
+		strings.NewReader(index.String()),
+		"update-index",
+		"-z",
+		"--index-info",
+	); err != nil {
 		return "", err
 	}
 	return shadow.value(ctx, "write-tree")
@@ -252,14 +339,23 @@ func copyBlob(ctx context.Context, source, target, mode string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, out.Close()) }()
+	_, err = copyContext(ctx, out, file)
+	return err
+}
+
+func copyContext(ctx context.Context, out io.Writer, source io.Reader) (int64, error) {
+	var total int64
 	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return total, err
 		}
-		if _, err := io.CopyN(out, file, 1<<20); errors.Is(err, io.EOF) {
-			return nil
-		} else if err != nil {
-			return err
+		n, err := io.CopyN(out, source, 1<<20)
+		total += n
+		if errors.Is(err, io.EOF) {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
 		}
 	}
 }

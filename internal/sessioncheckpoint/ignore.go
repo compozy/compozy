@@ -19,35 +19,21 @@ var ErrSkippedPathConflict = errors.New("an excluded or unsafe path conflicts wi
 // Keep the source scope and each file separate. Git applies directory precedence and negation on replay.
 func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]string, error) {
 	rules := []string{c.scope}
-	exclude, err := c.source.value(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
-	if err != nil {
+	if err := c.excludes(ctx, &rules); err != nil {
 		return nil, err
-	}
-	global, err := c.source.value(ctx, "config", "--path", "--get", "core.excludesFile")
-	if err != nil && !exited(err, 1) {
-		return nil, err
-	}
-	if global == "" {
-		config, err := os.UserConfigDir()
-		if err != nil {
-			return nil, err
-		}
-		if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-			config = xdg
-		} else if home, err := os.UserHomeDir(); err == nil {
-			config = filepath.Join(home, ".config")
-		}
-		global = filepath.Join(config, "git", "ignore")
-	} else if !filepath.IsAbs(global) {
-		global = filepath.Join(c.top, global)
-	}
-	for _, file := range []string{global, exclude} {
-		if err := appendRule(&rules, "", file); err != nil {
-			return nil, err
-		}
 	}
 	// A directory can contain only ignored files, including its own .gitignore.
-	ignored, err := c.source.run(ctx, "ls-files", "--others", "--ignored", "--directory", "--exclude-standard", "-z", "--", ".")
+	ignored, err := c.source.run(
+		ctx,
+		"ls-files",
+		"--others",
+		"--ignored",
+		"--directory",
+		"--exclude-standard",
+		"-z",
+		"--",
+		".",
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +68,40 @@ func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]stri
 	return rules, nil
 }
 
+func (c checkout) excludes(ctx context.Context, rules *[]string) error {
+	exclude, err := c.source.value(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	if err != nil {
+		return err
+	}
+	global, err := c.source.value(ctx, "config", "--path", "--get", "core.excludesFile")
+	if err != nil && !exited(err, 1) {
+		return err
+	}
+	if global == "" {
+		config, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+			config = xdg
+		} else if home, err := os.UserHomeDir(); err == nil {
+			config = filepath.Join(home, ".config")
+		}
+		global = filepath.Join(config, "git", "ignore")
+	} else if !filepath.IsAbs(global) {
+		global = filepath.Join(c.top, global)
+	}
+	for _, file := range []string{global, exclude} {
+		if file == os.DevNull {
+			continue
+		}
+		if err := appendRule(rules, "", file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func appendRule(rules *[]string, name, file string) error {
 	data, _, err := fileutil.ReadRegularFile(file)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, fileutil.ErrSymlink) {
@@ -100,14 +120,22 @@ func (g gitRepo) ignored(ctx context.Context, names []string) (map[string]bool, 
 		return found, nil
 	}
 	input := strings.NewReader("./" + strings.Join(names, "\x00./") + "\x00")
-	data, err := g.input(ctx, input, "check-ignore", "--no-index", "-z", "--stdin")
+	data, err := g.input(ctx, input, "check-ignore", "--no-index", "--verbose", "-z", "--stdin")
 	if err != nil && !exited(err, 1) {
 		return nil, err
 	}
-	for name := range strings.SplitSeq(string(data), "\x00") {
-		if name != "" {
+	for record := string(data); record != ""; {
+		_, fields, _ := strings.Cut(record, "\x00")
+		_, fields, _ = strings.Cut(fields, "\x00")
+		pattern, fields, _ := strings.Cut(fields, "\x00")
+		name, tail, ok := strings.Cut(fields, "\x00")
+		if !ok || name == "" {
+			return nil, errors.New("invalid checkpoint ignore match")
+		}
+		if !strings.HasPrefix(pattern, "!") {
 			found[strings.TrimPrefix(name, "./")] = true
 		}
+		record = tail
 	}
 	return found, nil
 }

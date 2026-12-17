@@ -18,7 +18,16 @@ func (s *Store) DiffTrees(ctx context.Context, checkoutRoot, fromTreeOID, toTree
 		return DiffStats{}, errors.New("invalid checkpoint tree ID")
 	}
 	shadow := s.shadow(checkoutRoot)
-	args := []string{"diff-tree", "--no-commit-id", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-abbrev", "-r", "-z"}
+	args := []string{
+		"diff-tree",
+		"--no-commit-id",
+		"--no-renames",
+		"--no-ext-diff",
+		"--no-textconv",
+		"--no-abbrev",
+		"-r",
+		"-z",
+	}
 	raw, err := shadow.run(ctx, append(args, "--raw", fromTreeOID, toTreeOID, "--")...)
 	if err != nil {
 		return DiffStats{}, err
@@ -75,7 +84,13 @@ func parseChanges(raw, numbers []byte, from string) (DiffStats, error) {
 		if !ok {
 			return diff, errors.New("missing checkpoint line counts")
 		}
-		change := FileChange{Path: name, Mode: fields[1], Insertions: counts[0], Deletions: counts[1], currentTree: from}
+		change := FileChange{
+			Path:        name,
+			Mode:        fields[1],
+			Insertions:  counts[0],
+			Deletions:   counts[1],
+			currentTree: from,
+		}
 		switch fields[4] {
 		case "M", "T":
 			change.Action = FileActionModified
