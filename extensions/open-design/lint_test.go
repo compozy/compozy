@@ -246,6 +246,22 @@ func TestLintWorkspaceBoundary(t *testing.T) {
 				TrustedWorkspace: tc.scope, Input: lintInput{Paths: []string{tc.path}},
 			})
 			rpcErr, ok := errors.AsType[*compozysdk.RPCError](err)
+			if ok && tc.scope != nil && (tc.scope.Root == root || tc.scope.Root == missingDesign) {
+				var failure struct{ Code, Message string }
+				if err := json.Unmarshal(rpcErr.Data, &failure); err != nil ||
+					failure.Code != "tool_invalid_input" || !strings.Contains(failure.Message, "docs/design/") ||
+					strings.Contains(failure.Message, tc.scope.Root) {
+					t.Fatalf("missing directory must have a deterministic diagnostic: %+v", failure)
+				}
+			}
+			if ok && tc.code == -32602 {
+				var failure struct{ Code, Message string }
+				if err := json.Unmarshal(rpcErr.Data, &failure); err != nil ||
+					failure.Code != "tool_invalid_input" || !strings.Contains(failure.Message, tc.path) ||
+					strings.Contains(failure.Message, valid.Root) {
+					t.Fatalf("invalid artifact must identify the relative path without a transport retry: %+v", failure)
+				}
+			}
 			if !ok || rpcErr.Code != tc.code || len(rpcErr.Data) == 0 {
 				t.Fatalf(
 					"scope=%+v path=%s: error=%+v, want JSON-RPC code %d with diagnostic",

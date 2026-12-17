@@ -52,6 +52,7 @@ func (s *HostedService) bindLaunch(
 		sessionID:       launch.sessionID,
 		profileID:       launch.profileID,
 		workspaceID:     launch.workspaceID,
+		worktreeID:      launch.worktreeID,
 		agentName:       launch.agentName,
 		automation:      launch.automation,
 		expectedBin:     launch.expectedBin,

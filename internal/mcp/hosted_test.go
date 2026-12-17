@@ -1043,6 +1043,7 @@ func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 		launch, err := service.Launch(t.Context(), HostedLaunchRequest{
 			SessionID:   "sess-1",
 			WorkspaceID: "ws-1",
+			WorktreeID:  "tree-1",
 			AgentName:   "codex",
 			Automation:  true,
 		})
@@ -1092,6 +1093,9 @@ func TestHostedServiceProjectionAndCallUseRegistryScope(t *testing.T) {
 			t.Fatalf("Call(session tool before BindRun) error = %v", err)
 		}
 		preRunScope, preRunCall := registry.lastCall(t)
+		if preRunCall.TrustedWorktreeID != "tree-1" {
+			t.Fatalf("hosted call lost the launch worktree: %q", preRunCall.TrustedWorktreeID)
+		}
 		if preRunScope.RunID != "" || preRunScope.Generation != 0 ||
 			preRunCall.RunID != "" || preRunCall.Generation != 0 {
 			t.Fatalf("session call identity = scope:%#v call:%#v, want no active run", preRunScope, preRunCall)

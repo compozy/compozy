@@ -109,6 +109,7 @@ type HostedLaunchRequest struct {
 	SessionID   string
 	ProfileID   string
 	WorkspaceID string
+	WorktreeID  string
 	AgentName   string
 }
 
@@ -166,6 +167,7 @@ type hostedLaunchRecord struct {
 	sessionID        string
 	profileID        string
 	workspaceID      string
+	worktreeID       string
 	agentName        string
 	automation       bool
 	nonceHash        string
@@ -195,6 +197,7 @@ type hostedBindRecord struct {
 	sessionID         string
 	profileID         string
 	workspaceID       string
+	worktreeID        string
 	agentName         string
 	automation        bool
 	expectedBin       string
@@ -279,6 +282,7 @@ func (s *HostedService) Launch(ctx context.Context, req HostedLaunchRequest) (co
 		sessionID:     sessionID,
 		profileID:     strings.TrimSpace(req.ProfileID),
 		workspaceID:   strings.TrimSpace(req.WorkspaceID),
+		worktreeID:    strings.TrimSpace(req.WorktreeID),
 		agentName:     strings.TrimSpace(req.AgentName),
 		automation:    req.Automation,
 		nonceHash:     tokenHash(nonce),

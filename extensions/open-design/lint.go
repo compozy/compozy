@@ -33,7 +33,10 @@ const (
 //go:embed lint.gen.mjs
 var lintProgram string
 
-var errWorkspaceUnavailable = errors.New("open-design: trusted workspace unavailable")
+var (
+	errWorkspaceUnavailable   = errors.New("open-design: trusted workspace unavailable")
+	errDesignDirectoryMissing = errors.New("open-design: docs/design/ does not exist in the selected workspace")
+)
 
 type lintInput struct {
 	Paths []string `json:"paths"`
@@ -51,10 +54,22 @@ func handleLint(ctx context.Context, req compozysdk.ToolRequest[lintInput]) (com
 		if ctx.Err() != nil {
 			return compozysdk.ToolResult{}, ctx.Err()
 		}
+		if errors.Is(err, errDesignDirectoryMissing) {
+			// Preserve the directory error on the SDK wire. Loop dispatch can
+			// still distinguish a missing input from a failed transport.
+			message := errDesignDirectoryMissing.Error()
+			return compozysdk.ToolResult{}, compozysdk.NewRPCError(-32603, "Internal error", map[string]any{
+				"code": "tool_invalid_input", "message": message, "error": message,
+			})
+		}
 		if errors.Is(err, errWorkspaceUnavailable) {
 			return compozysdk.ToolResult{}, compozysdk.NewInternalError(err.Error())
 		}
-		return compozysdk.ToolResult{}, compozysdk.NewInvalidParamsError(err.Error(), nil)
+		// Keep the JSON-RPC classification and give Loop dispatch a deterministic
+		// tool error. Only an unavailable trusted root is a backend failure.
+		return compozysdk.ToolResult{}, compozysdk.NewInvalidParamsError(err.Error(), map[string]any{
+			"code": "tool_invalid_input", "message": err.Error(),
+		})
 	}
 	encoded, err := json.Marshal(documents)
 	if err != nil {
@@ -98,11 +113,17 @@ func readArtifacts(
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	docs, err := root.OpenDirectory("docs")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errDesignDirectoryMissing
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: open workspace docs: %w", errWorkspaceUnavailable, err)
 	}
 	defer func() { err = errors.Join(err, docs.Close()) }()
 	designs, err := docs.OpenDirectory("design")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errDesignDirectoryMissing
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: open workspace docs/design: %w", errWorkspaceUnavailable, err)
 	}
@@ -127,6 +148,13 @@ func readArtifacts(
 		seen[name] = true
 		content, err := readHTML(designs, strings.TrimPrefix(name, "docs/design/"))
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf(
+					"open-design: %s does not exist in the selected workspace: %w",
+					name,
+					os.ErrNotExist,
+				)
+			}
 			return nil, fmt.Errorf("open-design: read %s: %w", name, err)
 		}
 		total += len(content)

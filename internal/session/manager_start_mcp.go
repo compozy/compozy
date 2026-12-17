@@ -59,6 +59,7 @@ func (m *Manager) sessionMCPServers(
 		SessionID:   spec.sessionID,
 		ProfileID:   spec.profileID,
 		WorkspaceID: spec.workspace.ID,
+		WorktreeID:  spec.worktreeID,
 		AgentName:   resolved.Name,
 	})
 	if err != nil {

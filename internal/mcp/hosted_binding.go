@@ -235,15 +235,16 @@ func (s *HostedService) callRecord(
 		return HostedCallResponse{}, ErrHostedRegistryRequired
 	}
 	call := tools.CallRequest{
-		ToolID:        toolID,
-		ToolCallID:    strings.TrimSpace(req.ToolCallID),
-		SessionID:     record.sessionID,
-		WorkspaceID:   record.workspaceID,
-		AgentName:     record.agentName,
-		RunID:         record.runID,
-		Generation:    record.generation,
-		CorrelationID: strings.TrimSpace(req.CorrelationID),
-		Input:         input,
+		ToolID:            toolID,
+		ToolCallID:        strings.TrimSpace(req.ToolCallID),
+		SessionID:         record.sessionID,
+		WorkspaceID:       record.workspaceID,
+		TrustedWorktreeID: record.worktreeID,
+		AgentName:         record.agentName,
+		RunID:             record.runID,
+		Generation:        record.generation,
+		CorrelationID:     strings.TrimSpace(req.CorrelationID),
+		Input:             input,
 	}
 	var turnID string
 	if s.componentRenderer != nil && s.activeTurnID != nil && strings.HasPrefix(toolID.String(), "ext__") {

@@ -95,6 +95,7 @@ func (l hostedMCPLauncherAdapter) Launch(
 		SessionID:   req.SessionID,
 		ProfileID:   req.ProfileID,
 		WorkspaceID: req.WorkspaceID,
+		WorktreeID:  req.WorktreeID,
 		AgentName:   req.AgentName,
 	})
 }
