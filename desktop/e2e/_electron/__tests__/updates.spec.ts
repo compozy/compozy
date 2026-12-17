@@ -520,6 +520,76 @@ test("E2E-016: the real Settings API projects a staged app asset through verifie
   }
 });
 
+test("E2E-016: Stay keeps unsaved edits and a second update can restart with Leave", async ({
+  copyPackagedExecutable,
+  launchDesktop,
+}) => {
+  const fixture = await updateFixture();
+  const packaged = await copyPackagedExecutable(fixture.baseline_executable);
+  const feed = await startMockFeed(fixture);
+  let restoreEnvironment: RestoreEnvironment = () => Promise.resolve();
+  let cleanupCache = () => Promise.resolve();
+  try {
+    cleanupCache = await configureFeed(packaged, feed.url);
+    const digest = await artifactDigest(fixture);
+    const desktop = await launchDesktop({
+      executablePath: packaged.executablePath,
+      environment: await updaterEnvironment(fixture, packaged),
+      prepare: async ({ home }) => {
+        restoreEnvironment = await configureRelaunchHome(home);
+        await seedUpdateCache(home, fixture);
+      },
+    });
+    const product = await desktop.product();
+    await completeOnboarding(product);
+    const promptLog = join(desktop.home, "restart-prompts.log");
+    await desktop.app.evaluate((_electron, path) => {
+      let prompts = 0;
+      Reflect.set(
+        globalThis,
+        "__compozyUnloadPromptObserver",
+        (options: { message: string; buttons: string[] }) => {
+          process.getBuiltinModule("node:fs").appendFileSync(path, `${options.message}\n`);
+          return options.buttons.indexOf(++prompts === 1 ? "Stay" : "Leave");
+        }
+      );
+    }, promptLog);
+    await product.evaluate(() => {
+      Reflect.set(window, "__compozyUnsavedMarker", "kept");
+      window.addEventListener("beforeunload", event => event.preventDefault());
+    });
+    await product
+      .getByTestId("os-desk-empty")
+      .filter({ visible: true })
+      .click({ position: { x: 4, y: 4 } });
+
+    await stageAppOperation(desktop, fixture, digest);
+    await expect
+      .poll(async () => (await history(desktop.home)).at(-1), { timeout: 30_000 })
+      .toMatchObject({
+        app: { consecutive_failures: 0 },
+        last_error: expect.stringContaining("Restart deferred"),
+      });
+    expect(await product.evaluate(() => Reflect.get(window, "__compozyUnsavedMarker"))).toBe(
+      "kept"
+    );
+    expect(await readFile(promptLog, "utf8")).toBe("Leave with unsaved changes?\n");
+
+    await stageAppOperation(desktop, fixture, digest);
+    await waitForShellExit(desktop);
+    expect(await readFile(promptLog, "utf8")).toBe("Leave with unsaved changes?\n".repeat(2));
+    await expect
+      .poll(async () => (await history(desktop.home)).at(-1)?.outcome, { timeout: 30_000 })
+      .toBe("updated");
+  } finally {
+    try {
+      await closeFixture(feed, restoreEnvironment);
+    } finally {
+      await cleanupCache();
+    }
+  }
+});
+
 test("E2E-017: expired installer handoff records old-version truth and a fresh retry succeeds", async ({
   copyPackagedExecutable,
   launchDesktop,

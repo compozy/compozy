@@ -25,6 +25,7 @@ export class AppUpdateConsumer {
   readonly #currentVersion: string;
   readonly #transitions: UpdateTransitionPort;
   readonly #installer: AppUpdateInstaller;
+  readonly #confirmRestart: (() => Promise<boolean>) | undefined;
   readonly #now: () => Date;
   readonly #onError: (error: Error) => void;
   readonly #executorGeneration = randomUUID();
@@ -35,12 +36,14 @@ export class AppUpdateConsumer {
     currentVersion: string;
     transitions: UpdateTransitionPort;
     installer: AppUpdateInstaller;
+    confirmRestart?: () => Promise<boolean>;
     now?: () => Date;
     onError: (error: Error) => void;
   }) {
     this.#currentVersion = options.currentVersion;
     this.#transitions = options.transitions;
     this.#installer = options.installer;
+    this.#confirmRestart = options.confirmRestart;
     this.#now = options.now ?? (() => new Date());
     this.#onError = options.onError;
   }
@@ -169,8 +172,28 @@ export class AppUpdateConsumer {
         "The app installer did not become ready. Retry the update.",
         async signal => await this.#installer.prepareInstall(signal)
       );
+      // Keep the lease while the operator decides. Only the installer runs under the quit deadline.
+      if (this.#confirmRestart) {
+        await updateCurrent(
+          async value => await this.#transitions.fence(identity(value, this.#executorGeneration))
+        );
+      }
+      const restart = (await this.#confirmRestart?.()) ?? true;
       clearInterval(renewal);
       await transitionQueue;
+      if (!restart) {
+        // The journal permits only restarted or failed after handoff. A deferral can retry
+        // immediately and consumes none of the consecutive installer failure budget.
+        await this.#transitions.phase({
+          ...identity(current, this.#executorGeneration),
+          phase: "failed",
+          percent: -1,
+          lastError: "Restart deferred. Save or discard your edits, then retry the update.",
+          outcome: "failed",
+          watchdogDeadline: "clear",
+        });
+        return;
+      }
       await this.#transitions.fence(identity(current, this.#executorGeneration));
       await withInstallerDeadline(
         QUIT_WATCHDOG_MS,

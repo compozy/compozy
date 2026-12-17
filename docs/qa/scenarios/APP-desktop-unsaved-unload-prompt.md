@@ -1,11 +1,11 @@
 ---
 id: APP-desktop-unsaved-unload-prompt
 area: APP
-title: Ask natively before a close, reload or Quit drops unsaved editor changes
+title: Ask natively before a close, reload, restart or Quit drops unsaved editor changes
 persona: Dora
 journey: J-desktop-attach-daily
-expected: When the product page blocks its unload (a dirty agent editor or a retained draft), closing the desktop window, reloading it, or quitting the app shows a native "Leave with unsaved changes?" prompt. Stay, Escape, or a dismissed prompt keeps the page and its edits, and a cancelled Quit keeps the app open. Leave closes or reloads the window, or quits the app.
-entry_points: native desktop main window close button, Command or Control plus R, Command-Q, macOS app menu Quit, boot window Quit
+expected: When the product page blocks its unload (a dirty agent editor or a retained draft), closing the desktop window, reloading it, quitting the app, or restarting for an update shows a native "Leave with unsaved changes?" prompt. Stay, Escape, or a dismissed prompt keeps the page and its edits, and a cancelled Quit keeps the app open. Leave closes or reloads the window, or quits the app.
+entry_points: native desktop main window close button, Command or Control plus R, Command-Q, macOS app menu Quit, boot window Quit, app update restart
 qa_status: pending
 bug_ids:
 fix_status:
@@ -22,4 +22,14 @@ The Electron walk must open an agent editor, make an unsaved edit, and then clos
 
 A reload the app starts itself (a runtime reconnect that serves a new web bundle, or a deep link) also shows the prompt while an edit is unsaved. Stay keeps the current page and its edits, and the app does not ask again for that reconnect or deep link.
 
-Quit (#2205) uses the same prompt. Repeat the walk with Command-Q and with the macOS app menu Quit. Stay keeps the app, the product window, the edit and the runtime connection. Leave quits the app. With no unsaved edit, Quit must stay immediate, with no prompt. The desktop app has no tray menu. A runtime recovery that replaces the window does not ask: it reopens the same route. An app update restart does not ask either. The desktop E2E `E2E-007: Quit asks before it drops unsaved edits` covers Stay and Leave on Quit with a page-armed veto.
+Quit (#2205) uses the same prompt. Repeat the walk with Command-Q and with the macOS app menu Quit. Stay keeps the app, the product window, the edit and the runtime connection. Leave quits the app. With no unsaved edit, Quit must stay immediate, with no prompt. The desktop app has no tray menu. A runtime recovery that replaces the window does not ask: it reopens the same route. The desktop E2E `E2E-007: Quit asks before it drops unsaved edits` covers Stay and Leave on Quit with a page-armed veto.
+
+## App update restart
+
+1. Keep an unsaved edit in the agent editor and start an app update.
+2. Leave the prompt open for more than 30 seconds. Select Stay.
+3. Check that the edit and daemon connection remain. The journal records a deferred restart with no extra installer failure.
+4. Retry the update. Select Leave. Verify that the new app starts.
+5. Repeat with a clean editor. The app must restart without a prompt.
+
+The desktop E2E suite covers both answers with a staged app update. The consumer test checks a 125-second decision.

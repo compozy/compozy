@@ -63,6 +63,68 @@ function nextOperation(
 // Owner: desktop app-update consumer. Canonical suite: app-update-consumer.test.ts.
 describe("app update consumer", () => {
   afterEach(() => vi.useRealTimers());
+  it.each([true, false])("Should renew the lease until the restart answer is %s", async leave => {
+    vi.useFakeTimers();
+    const answer = Promise.withResolvers<boolean>();
+    const confirmRestart = vi.fn(() => answer.promise);
+    let current = stagedOperation();
+    const next = () => (current = nextOperation(current));
+    const phase = vi.fn(
+      async (transition: Parameters<AppUpdateTransitions["phase"]>[0]) =>
+        (current = nextOperation(current, transition.phase, transition.percent))
+    );
+    const renew = vi.fn(async () => next());
+    const fence = vi.fn(async () => current);
+    const quitAndInstall = vi.fn(async () => {});
+    const onError = vi.fn();
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {
+        acquire: async () => next(),
+        recover: async () => next(),
+        renew,
+        fence,
+        phase,
+        progress: async () => next(),
+        verifyArtifact: async () => next(),
+      },
+      installer: {
+        download: async () => ({ artifactPath: "/tmp/app.zip", version: "1.1.0" }),
+        prepareInstall: async () => {},
+        quitAndInstall,
+      },
+      confirmRestart,
+      onError,
+    });
+    const handling = consumer.handle(current);
+
+    await vi.advanceTimersByTimeAsync(125_000);
+    expect(confirmRestart).toHaveBeenCalledOnce();
+    expect(fence).toHaveBeenCalledOnce();
+    expect(renew).toHaveBeenCalledTimes(4);
+    expect(quitAndInstall).not.toHaveBeenCalled();
+    expect(current.app?.phase).toBe("installer-handoff");
+    const renewed = current.revision;
+    answer.resolve(leave);
+    expect(await handling).toBe(true);
+    consumer.stop();
+    expect(onError).not.toHaveBeenCalled();
+    if (leave) {
+      expect(fence).toHaveBeenLastCalledWith(expect.objectContaining({ revision: renewed }));
+      expect(quitAndInstall).toHaveBeenCalledOnce();
+    } else {
+      expect(quitAndInstall).not.toHaveBeenCalled();
+      const last = phase.mock.calls.at(-1)?.[0];
+      expect(last).toMatchObject({
+        revision: renewed,
+        phase: "failed",
+        lastError: expect.stringContaining("Restart deferred"),
+        watchdogDeadline: "clear",
+      });
+      expect(last?.incrementFailures).not.toBe(true);
+    }
+  });
+
   it("Should journal applying and verify the artifact before installer handoff", async () => {
     const calls: string[] = [];
     let acquireIdentity: Parameters<AppUpdateTransitions["acquire"]>[0] | null = null;
