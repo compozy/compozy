@@ -90,6 +90,27 @@ E2E-002 covers positional tables and transcript replay in the acpmock lab. It al
 positions in left-to-right and right-to-left tables. The shared UI tests cover exceptions in the
 block renderer and in the fence host.
 
+## Render an image from a host without CORS headers
+
+1. Upload a PNG to a public image host that sends no `Access-Control-Allow-Origin` header (for
+   example an R2 bucket with no CORS rule). Confirm the URL opens directly in a browser tab.
+2. Ask the agent to render it with an OpenUI `Image` node (and, separately, a `gallery`, `list`
+   image lead, `timeline` person, table person cell, and metadata image) pointing at that URL.
+3. Confirm every image renders in the transcript in both the web UI and the Electron app, instead
+   of showing the fallback. The block requests the same-origin `/api/image-proxy?url=...` route.
+4. Inspect the request the daemon makes to the image host: it carries no `Cookie` and no
+   `Referer`. The browser request to the proxy carries `Referrer-Policy: no-referrer`.
+5. Repeat with an invalid URL, a non-`https:` URL, and a host that returns an error. Confirm the
+   node keeps its fallback / empty slot and never renders a broken or cross-origin document.
+6. Point the proxy at `http://127.0.0.1/`, `http://localhost/`, a private `10.x` address, or
+   `http://169.254.169.254/` (including via a redirect). Confirm the proxy rejects it with 403 and
+   no connection is made to the internal target. Confirm a response over the 10 MiB limit or with
+   a non-image content type is rejected.
+
+The `image_proxy_test.go` suite covers the proxy's credential-free fetch, image type and size
+limits, redirect re-validation, and private/loopback/link-local rejection through the full router;
+the component-block suite covers the proxied source contract for every image node.
+
 ## Run actions from the issue card
 
 1. Configure the fixture's tool policy to require approval. Open its issue card and select

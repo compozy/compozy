@@ -56,13 +56,21 @@ export function blockTone(tone: string | undefined): BlockTone {
 
 /** `true` only for absolute `https:` URLs. Every other scheme renders as plain text or nothing. */
 /**
- * Request attributes of every block image (Business Rule 14): the browser sends no cookies and
- * no referrer. An origin without CORS fails closed, and the node shows its fallback.
+ * Request attributes of every block image (Business Rule 14): no referrer. The image itself is
+ * served same-origin by the daemon image proxy, which fetches the remote host without
+ * credentials and never needs CORS headers.
  */
 export const BLOCK_IMAGE_REQUEST = {
-  crossOrigin: "anonymous",
   referrerPolicy: "no-referrer",
 } as const;
+
+/**
+ * Routes a remote block image through the same-origin daemon proxy. The proxy is what enforces
+ * the no-credentials fetch, so hosts that send no CORS headers still render the image.
+ */
+export function blockImageSrc(url: string): string {
+  return `/api/image-proxy?url=${encodeURIComponent(url)}`;
+}
 
 export function isHttpsUrl(value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0) return false;

@@ -278,6 +278,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/extensions/:name/secrets",
 		"GET /api/hooks/catalog",
 		"GET /api/hooks/events",
+		"GET /api/image-proxy",
 		"GET /api/notifications/attention",
 		"GET /api/tool-approval-grants",
 		"GET /api/workspaces/:workspace_id/hooks/runs",

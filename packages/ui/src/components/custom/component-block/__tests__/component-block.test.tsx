@@ -427,7 +427,7 @@ describe("ComponentBlock", () => {
   });
 
   // Business Rule 14
-  it("Should load every block image without credentials and without a referrer", () => {
+  it("Should route every block image through the same-origin credential-free proxy", () => {
     const { container } = render(
       <ComponentBlock
         block={cardBlock([
@@ -450,12 +450,13 @@ describe("ComponentBlock", () => {
 
     const images = [...container.querySelectorAll("img")];
     expect(images.map(image => image.getAttribute("src"))).toEqual([
-      "https://cdn.example/chart.png",
-      "https://cdn.example/room.png",
-      "https://cdn.example/a.png",
+      `/api/image-proxy?url=${encodeURIComponent("https://cdn.example/chart.png")}`,
+      `/api/image-proxy?url=${encodeURIComponent("https://cdn.example/room.png")}`,
+      `/api/image-proxy?url=${encodeURIComponent("https://cdn.example/a.png")}`,
     ]);
     for (const image of images) {
-      expect(image).toHaveAttribute("crossorigin", "anonymous");
+      // The proxy is same-origin, so no CORS mode is needed; credentials are stripped server-side.
+      expect(image).not.toHaveAttribute("crossorigin");
       expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
     }
   });

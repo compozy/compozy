@@ -11,6 +11,7 @@ import { Pill } from "../../pill";
 import {
   BADGE_PILL_TONE,
   BLOCK_IMAGE_REQUEST,
+  blockImageSrc,
   blockTone,
   isHttpsUrl,
   moreLabel,
@@ -52,7 +53,7 @@ function GalleryTile({ item }: { item: GalleryItem }) {
             decoding="async"
             loading="lazy"
             {...BLOCK_IMAGE_REQUEST}
-            src={item.image}
+            src={blockImageSrc(item.image)}
           />
         ) : null}
         {item.badge ? (

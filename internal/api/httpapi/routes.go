@@ -31,6 +31,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 	operator := operatorRouteGroups{router: api}
 	signIn.RequireSignedIn(core.SignInAnonymous, func() {
 		registerSignedOutOperatorRoutes(operator, handlers)
+		api.GET("/image-proxy", sameOriginFetchGuard, handlers.ImageProxy)
 	})
 	signIn.RequireSignedIn(core.SignInLocal, func() {
 		registerAppSDKRoutes(api, handlers)

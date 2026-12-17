@@ -16,6 +16,7 @@ import {
   BADGE_PILL_TONE,
   BLOCK_IMAGE_REQUEST,
   TONE_TEXT_CLASS,
+  blockImageSrc,
   blockTone,
   formatBlockValue,
   initials,
@@ -81,7 +82,7 @@ function LeadSlot({ lead, check }: { lead?: ListLead; check: boolean }) {
           decoding="async"
           loading="lazy"
           {...BLOCK_IMAGE_REQUEST}
-          src={text}
+          src={blockImageSrc(text)}
         />
       ) : (
         <span aria-hidden="true" className="size-10 shrink-0 rounded-sm bg-surface-2" />

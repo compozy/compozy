@@ -12,6 +12,7 @@ import { Pill } from "../../pill";
 import {
   BADGE_PILL_TONE,
   BLOCK_IMAGE_REQUEST,
+  blockImageSrc,
   blockTone,
   initials,
   isHttpsUrl,
@@ -95,7 +96,9 @@ function PersonCell({ text, image }: { text: string; image?: string }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
       <Avatar className="size-5 shrink-0 data-[size=sm]:size-5" size="sm">
-        {isHttpsUrl(image) ? <AvatarImage alt="" {...BLOCK_IMAGE_REQUEST} src={image} /> : null}
+        {isHttpsUrl(image) ? (
+          <AvatarImage alt="" {...BLOCK_IMAGE_REQUEST} src={blockImageSrc(image)} />
+        ) : null}
         <AvatarFallback className="text-count">{initials(text)}</AvatarFallback>
       </Avatar>
       <span className="truncate">{text}</span>

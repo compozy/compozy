@@ -1,5 +1,5 @@
 import { cn } from "../../../../lib/utils";
-import { BLOCK_IMAGE_REQUEST, isHttpsUrl } from "../block-utils";
+import { BLOCK_IMAGE_REQUEST, blockImageSrc, isHttpsUrl } from "../block-utils";
 import type { ImageNode } from "../types";
 
 /** `image`: an `https:` picture in a hairline frame. Any other URL draws nothing. */
@@ -19,7 +19,7 @@ export function ImageNodeView({ url, alt, aspect = "wide" }: ImageNode["props"])
         decoding="async"
         loading="lazy"
         {...BLOCK_IMAGE_REQUEST}
-        src={url}
+        src={blockImageSrc(url)}
       />
     </figure>
   );

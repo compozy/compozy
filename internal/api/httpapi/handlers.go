@@ -129,12 +129,13 @@ type handlerConfig struct {
 // Handlers expose request/response and SSE endpoints for the Compozy API.
 type Handlers struct {
 	*core.BaseHandlers
-	staticFS        fs.FS
-	hostedCloudMeta []byte
-	resourceAuth    []gin.HandlerFunc
-	Extensions      ExtensionService
-	boundHost       string
-	ingressLimiter  *ingress.RateLimiter
+	staticFS         fs.FS
+	hostedCloudMeta  []byte
+	resourceAuth     []gin.HandlerFunc
+	Extensions       ExtensionService
+	boundHost        string
+	ingressLimiter   *ingress.RateLimiter
+	imageProxyClient imageProxyHTTPClient
 }
 
 func newHandlers(cfg *handlerConfig) *Handlers {
@@ -158,12 +159,13 @@ func newHandlers(cfg *handlerConfig) *Handlers {
 		)
 	}
 	return &Handlers{
-		BaseHandlers:   core.NewBaseHandlers(coreHandlerConfig(cfg, boundHost)),
-		staticFS:       cfg.staticFS,
-		resourceAuth:   append([]gin.HandlerFunc(nil), cfg.resourceAuth...),
-		Extensions:     cfg.extensions,
-		boundHost:      boundHost,
-		ingressLimiter: ingressLimiter,
+		BaseHandlers:     core.NewBaseHandlers(coreHandlerConfig(cfg, boundHost)),
+		staticFS:         cfg.staticFS,
+		resourceAuth:     append([]gin.HandlerFunc(nil), cfg.resourceAuth...),
+		Extensions:       cfg.extensions,
+		boundHost:        boundHost,
+		ingressLimiter:   ingressLimiter,
+		imageProxyClient: newImageProxyClient(),
 	}
 }
 

@@ -8,7 +8,7 @@ import { Check, X } from "../../../../icons";
 import { cn } from "../../../../lib/utils";
 import { Avatar, AvatarFallback, AvatarGroup, AvatarImage } from "../../../avatar";
 import { Pill, PillDot } from "../../pill";
-import { BLOCK_IMAGE_REQUEST, initials, isHttpsUrl } from "../block-utils";
+import { BLOCK_IMAGE_REQUEST, blockImageSrc, initials, isHttpsUrl } from "../block-utils";
 import type { TimelineEntry, TimelineNode, TimelinePerson, TimelineState } from "../types";
 import { BadgeNodeView } from "./badge-node";
 
@@ -39,7 +39,7 @@ function PersonAvatar({ person }: { person: TimelinePerson }) {
   return (
     <Avatar className="shrink-0" size="sm" title={person.name}>
       {isHttpsUrl(person.image) ? (
-        <AvatarImage alt={person.name} {...BLOCK_IMAGE_REQUEST} src={person.image} />
+        <AvatarImage alt={person.name} {...BLOCK_IMAGE_REQUEST} src={blockImageSrc(person.image)} />
       ) : null}
       <AvatarFallback className="group-data-[size=sm]/avatar:text-count">
         {initials(person.name)}
