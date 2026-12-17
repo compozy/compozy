@@ -106,6 +106,23 @@ func TestImageProxyFetchStripsRefererOnRedirect(t *testing.T) {
 	}
 }
 
+func TestImageProxyFetchDropsFragment(t *testing.T) {
+	var upstreamPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamPath = r.URL.Path
+		_, _ = w.Write(testPNG(t))
+	}))
+	defer srv.Close()
+
+	_, _, err := fetchImageProxy(context.Background(), srv.URL+"/chart.png#section", loopbackImageClient(t))
+	if err != nil {
+		t.Fatalf("fetchImageProxy with fragment error = %v", err)
+	}
+	if upstreamPath != "/chart.png" {
+		t.Fatalf("upstream path = %q, want /chart.png (fragment must not be sent)", upstreamPath)
+	}
+}
+
 func TestImageProxyFetchRejectsNonImageContent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

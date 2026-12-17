@@ -235,6 +235,9 @@ func isSpecialUseAddress(address netip.Addr) bool {
 
 var specialUsePrefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
+	// Deprecated IPv4-compatible IPv6 space (::a.b.c.d); distinct from ::ffff:0:0/96,
+	// which carries IPv4-mapped addresses that are unmapped before validation.
+	netip.MustParsePrefix("::/96"),
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("192.0.2.0/24"),

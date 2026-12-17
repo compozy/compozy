@@ -112,8 +112,11 @@ func fetchImageProxy(ctx context.Context, rawURL string, client imageProxyHTTPCl
 	}
 	// The policy-enforced client rejects plain HTTP for every non-loopback destination and
 	// refuses private / loopback / link-local addresses, so production only fetches public HTTPS.
-	// Strip credentials embedded in the target URL so the upstream request stays credential-free.
+	// Strip credentials embedded in the target URL so the upstream request stays credential-free;
+	// a fragment is client-only and must not be forwarded (the policy also rejects it).
 	parsed.User = nil
+	parsed.Fragment = ""
+	parsed.RawFragment = ""
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), http.NoBody)
 	if err != nil {
 		return nil, "", &imageProxyError{Status: http.StatusBadRequest, Message: "invalid image url"}
