@@ -700,6 +700,96 @@ func testWakeReceipt(t *testing.T) {
 			t.Fatalf("late admission was lost or repeated: %+v", host.prompts)
 		}
 	})
+	t.Run("Should bound retries when every timeout has a confirmed missing receipt", func(t *testing.T) {
+		t.Parallel()
+		c, _, host := messageFixture(t, "api")
+		host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			return contracts.SessionPromptResult{}, context.DeadlineExceeded
+		}
+		host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+			return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReceiptMissing: true}, nil
+		}
+		post := requirePost(t, c, postInput{Text: "@api Work", RequestID: "absent"})
+		if len(host.prompts) != maxWakeAttempts || !slices.Equal(post.NotWoken, []wakeOutcome{{"api", wakeLost}}) ||
+			number(t, c.db, "SELECT COUNT(*) FROM members WHERE outstanding_wake_id IS NOT NULL") != 0 {
+			t.Fatalf("missing receipt stayed reserved after %d sends: %+v", len(host.prompts), post)
+		}
+	})
+	t.Run("Should retry an absent receipt with the same key after host recovery", func(t *testing.T) {
+		t.Parallel()
+		c, id, host := messageFixture(t, "api")
+		host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			return contracts.SessionPromptResult{}, context.DeadlineExceeded
+		}
+		requirePost(t, c, postInput{Text: "@api Work", RequestID: "missing"})
+		host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+			return contracts.SessionPromptStatusResult{State: promptStateUnknown, ReceiptMissing: true}, nil
+		}
+		if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
+			t.Fatal(err)
+		}
+		host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "recovered"}, nil
+		}
+		c.invocation = ""
+		if err := recoverAbandonedWakes(t.Context(), c, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if len(host.prompts) != 2 || host.prompts[0].IdempotencyKey != host.prompts[1].IdempotencyKey ||
+			number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state='admitted' AND queue_entry_id='recovered'") != 1 {
+			t.Fatalf("missing receipt was not recovered once: %+v", host.prompts)
+		}
+	})
+	for _, action := range []string{"read", "pause"} {
+		t.Run("Should withdraw a late queued receipt after "+action, func(t *testing.T) {
+			t.Parallel()
+			c, id, host := messageFixture(t, "api")
+			ctx := t.Context()
+			host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+				return contracts.SessionPromptResult{}, context.DeadlineExceeded
+			}
+			requirePost(t, c, postInput{Text: "@api Work", RequestID: "late"})
+			if err := refreshWakeStatuses(ctx, c, id, "sess-api"); err != nil {
+				t.Fatal(err)
+			}
+			if number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE batched = 0") != 1 {
+				t.Fatal("missing unresolved delivery notice")
+			}
+			if action == "read" {
+				if _, err := read(ctx, memberCall(c, "api"), readInput{}); err != nil {
+					t.Fatal(err)
+				}
+				if err := refreshWakeStatuses(ctx, c, id, "sess-api"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+				return contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "late"}, nil
+			}
+			var canceled []string
+			host.onRequest = func(method sdk.HostAPIMethod, in, _ any) (bool, error) {
+				if method != cancelInputMethod {
+					return false, nil
+				}
+				canceled = append(canceled, in.(contracts.SessionInputTargetParams).QueueEntryID)
+				return true, nil
+			}
+			if action == "pause" {
+				if _, err := pause(ctx, c, controlInput{}); err != nil {
+					t.Fatal(err)
+				}
+				if number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state='held' AND send_epoch=1") != 1 {
+					t.Fatal("pause did not rotate the canceled receipt")
+				}
+			} else if err := refreshWakeStatuses(ctx, c, id, "sess-api"); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(canceled, []string{"late"}) || len(host.prompts) != 1 ||
+				number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE batched = 0") != 0 {
+				t.Fatalf("stale notice or incorrect cancellation after %s: %v", action, canceled)
+			}
+		})
+	}
 	t.Run("Should reconcile the first attempt when a retry conflicts", func(t *testing.T) {
 		t.Parallel()
 		c, _, host := messageFixture(t, "api")

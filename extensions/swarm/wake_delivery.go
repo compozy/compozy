@@ -64,7 +64,8 @@ func sendClaimedWake(ctx context.Context, c call, w wake) (bool, error) {
 		w.state = result.state
 		handled, err = withdrawReadWake(settleCtx, c, w, result.queueID)
 	}
-	return updated && !handled && result.state == promptPending && result.reason == "", errors.Join(err, lookupErr)
+	retry := updated && !handled && result.state == promptPending && result.reason == "" && ctx.Err() == nil
+	return retry, errors.Join(err, lookupErr)
 }
 
 func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
@@ -92,7 +93,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 			turnID: admittedTurnID(result), queueID: result.QueueEntryID}, nil
 	}
 	code, _ := hostError(err)
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		code = wakeUncertain
 	}
 	// A retry can race the receipt of an earlier attempt. Only a durable
@@ -163,7 +164,7 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, code string) (wakeS
 	if status.State != promptStateUnknown {
 		return admissionSettlement(status), nil
 	}
-	if code == wakeUncertain {
+	if (code == wakeUncertain || code == wakeIdentityConflict) && !status.ReceiptMissing {
 		// A timeout ends the host call, but the daemon may still be committing
 		// the admission. The next status refresh resolves the same reservation.
 		return wakeSettlement{state: promptSending, reason: wakeUncertain}, nil
@@ -174,10 +175,17 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, code string) (wakeS
 	if code == "invocation_not_found" {
 		return wakeSettlement{state: promptPending, reason: wakeInvocationExpired}, nil
 	}
-	if w.attempt >= maxWakeAttempts || ctx.Err() != nil {
+	if ctx.Err() != nil && !status.ReceiptMissing {
 		return wakeSettlement{state: wakeLost, reason: wakeLost}, nil
 	}
-	return wakeSettlement{state: promptPending}, nil
+	return retryMissingWake(w), nil
+}
+
+func retryMissingWake(w wake) wakeSettlement {
+	if w.attempt >= maxWakeAttempts {
+		return wakeSettlement{state: wakeLost, reason: wakeLost}
+	}
+	return wakeSettlement{state: promptPending}
 }
 
 func promptStatus(ctx context.Context, c call, w wake) (contracts.SessionPromptStatusResult, error) {
@@ -256,15 +264,7 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		}
 		result = terminalStatusSettlement(w, status)
 	case status.State == promptStateUnknown:
-		if w.state != promptSending || w.lastError != wakeUncertain {
-			return nil
-		}
-		// Unknown also covers an admission that is still reserved. A feed
-		// read can satisfy it, but another status check cannot prove loss.
-		if read, err := withdrawReadWake(ctx, c, w, ""); read || err != nil {
-			return err
-		}
-		return reportUnconfirmedWake(ctx, c.db, w)
+		return refreshUnknownWake(ctx, c, w, status.ReceiptMissing)
 	case w.state == promptSending:
 		result = admissionSettlement(status)
 	case status.State == promptStateQueued || status.State == turnStateRunning:
@@ -283,6 +283,29 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 	}
 	w.state = result.state
 	_, err = withdrawReadWake(ctx, c, w, result.queueID)
+	return err
+}
+
+func refreshUnknownWake(ctx context.Context, c call, w wake, missing bool) error {
+	if w.state != promptSending || w.lastError != wakeUncertain {
+		return nil
+	}
+	// A read alone cannot release a reservation. The host can still
+	// return a queued receipt that the reader no longer needs.
+	if !missing {
+		return reportUnconfirmedWake(ctx, c.db, w)
+	}
+	if read, err := withdrawReadWake(ctx, c, w, ""); read || err != nil {
+		return err
+	}
+	result := retryMissingWake(w)
+	updated, err := settleWake(ctx, c.db, w, result)
+	if err != nil || !updated || result.state != promptPending {
+		return err
+	}
+	// A read may have committed between the initial check and the retry.
+	w.state = result.state
+	_, err = withdrawReadWake(ctx, c, w, "")
 	return err
 }
 

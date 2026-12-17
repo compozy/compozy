@@ -150,15 +150,23 @@ func cancelSwarmInput(ctx context.Context, c call, w wake, entryID string) error
 }
 
 func holdCanceledWake(ctx context.Context, db *swarmStore, w wake) error {
-	_, err := db.ExecContext(ctx, `UPDATE outbox SET
-		state = CASE WHEN state = 'consumed' THEN state ELSE 'held' END,
-		send_epoch = send_epoch + (state <> 'consumed'), attempt = 0,
-		idempotency_key = CASE WHEN state = 'consumed' THEN idempotency_key
-			ELSE 'swarm:' || swarm_id || ':wake:' || id || ':' || (send_epoch + 1) END,
-		settled_at = CASE WHEN state = 'consumed' THEN settled_at END,
-		disposition = NULL, queue_entry_id = NULL, turn_id = NULL, last_error = NULL
-		WHERE id = ? AND idempotency_key = ? AND last_error = ?`, w.id, w.key, pauseCancelPending)
-	return err
+	return db.write(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE outbox SET
+			state = CASE WHEN state = 'consumed' THEN state ELSE 'held' END,
+			send_epoch = send_epoch + (state <> 'consumed'), attempt = 0,
+			idempotency_key = CASE WHEN state = 'consumed' THEN idempotency_key
+				ELSE 'swarm:' || swarm_id || ':wake:' || id || ':' || (send_epoch + 1) END,
+			settled_at = CASE WHEN state = 'consumed' THEN settled_at END,
+			disposition = NULL, queue_entry_id = NULL, turn_id = NULL, last_error = NULL
+			WHERE id = ? AND idempotency_key = ? AND last_error = ?`, w.id, w.key, pauseCancelPending)
+		if err != nil {
+			return fmt.Errorf("swarm %s: hold canceled wake %d: %w", w.swarmID, w.id, err)
+		}
+		if count, err := result.RowsAffected(); err != nil || count == 0 {
+			return err
+		}
+		return clearUnconfirmedWake(ctx, tx, w)
+	})
 }
 
 // The lead cannot prompt itself. Return the pointer inline and keep recovery armed until the read commits.
@@ -217,6 +225,11 @@ func cancelMemberWakes(ctx context.Context, tx *sql.Tx, id, name string) error {
 		id, name, name)
 	if err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM provider_notice_events WHERE swarm_id = ? AND batched = 0
+		AND event_key IN (SELECT 'unconfirmed:' || idempotency_key FROM outbox
+			WHERE swarm_id = ? AND (? = '' OR target_name = ?) AND state = 'canceled')`, id, id, name, name); err != nil {
+		return fmt.Errorf("swarm %s: clear canceled wake notices for %s: %w", id, name, err)
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE members SET outstanding_wake_id = NULL
 		WHERE swarm_id = ? AND (? = '' OR name = ?)`, id, name, name)

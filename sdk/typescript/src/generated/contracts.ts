@@ -4927,6 +4927,7 @@ export type PromptAdmissionState =
   | "canceled";
 
 export interface SessionPromptStatusResult {
+  receipt_missing?: boolean;
   state: PromptAdmissionState;
   turn_id?: string;
   queue_entry_id?: string;

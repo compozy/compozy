@@ -16,6 +16,30 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+type promptReceiptKey struct {
+	session, key string
+}
+
+// A timed-out host request can still reserve its key after workspace and origin
+// checks. Track it from validation through admission, including concurrent retries.
+func (h *HostAPIHandler) trackPromptAdmission(sessionID, key string) func() {
+	id := promptReceiptKey{strings.TrimSpace(sessionID), strings.TrimSpace(key)}
+	h.promptMu.Lock()
+	if h.inFlightPrompts == nil {
+		h.inFlightPrompts = make(map[promptReceiptKey]int)
+	}
+	h.inFlightPrompts[id]++
+	h.promptMu.Unlock()
+	return func() {
+		h.promptMu.Lock()
+		defer h.promptMu.Unlock()
+		h.inFlightPrompts[id]--
+		if h.inFlightPrompts[id] == 0 {
+			delete(h.inFlightPrompts, id)
+		}
+	}
+}
+
 func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params hostAPISessionPromptParams
 	if err := decodeHostAPIParams(raw, &params); err != nil {
@@ -24,6 +48,7 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 	if err := validateHostAPIPrompt(params); err != nil {
 		return nil, invalidParamsRPCError(err)
 	}
+	defer h.trackPromptAdmission(params.SessionID, params.IdempotencyKey)()
 	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
 		return nil, err
@@ -208,6 +233,10 @@ func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw jso
 	if !ok {
 		return nil, unavailableRPCError(ErrPromptAdmissionStatusUnsupported)
 	}
+	// Sample before the durable read. A concurrent commit can finish during the query.
+	h.promptMu.Lock()
+	inFlight := h.inFlightPrompts[promptReceiptKey{info.ID, key}] > 0
+	h.promptMu.Unlock()
 	result, err := manager.PromptAdmissionStatus(ctx, info.WorkspaceID, info.ID, key)
 	if errors.Is(err, ErrPromptAdmissionStatusUnsupported) {
 		return nil, unavailableRPCError(err)
@@ -215,6 +244,7 @@ func (h *HostAPIHandler) handleSessionsPromptStatus(ctx context.Context, raw jso
 	if err != nil {
 		return nil, err
 	}
+	result.ReceiptMissing = result.ReceiptMissing && !inFlight
 	return extensioncontract.SessionPromptStatusResult(result), nil
 }
 

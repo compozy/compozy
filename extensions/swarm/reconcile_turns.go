@@ -146,13 +146,25 @@ func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event con
 			message += " The provider requested a retry after " + delay.String() + "."
 		}
 	}
-	// Event pages also contain historical failures. Only notify for the latest live turn.
-	_, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message)
-		SELECT swarm_id, 'rate-limit:' || name || ':' || latest_turn_id, ? FROM members
-		WHERE swarm_id = ? AND name = ? AND state = 'live' AND latest_turn_id = ?
-		ON CONFLICT (swarm_id, event_key) DO NOTHING`, message, id, name, event.TurnID)
+	// The event cursor can advance beyond the latest catalog snapshot. Keep
+	// the safe summary on its turn until both sources identify the same turn.
+	_, err := tx.ExecContext(ctx, `UPDATE turn_spans SET rate_limit = ?
+		WHERE swarm_id = ? AND member_name = ? AND turn_id = ?`, message, id, name, event.TurnID)
 	if err != nil {
-		return fmt.Errorf("swarm %s: report rate limit for member %s turn %s: %w", id, name, event.TurnID, err)
+		return fmt.Errorf("swarm %s: retain rate limit for member %s turn %s: %w", id, name, event.TurnID, err)
+	}
+	return publishCurrentRateLimit(ctx, tx, id, name)
+}
+
+func publishCurrentRateLimit(ctx context.Context, tx *sql.Tx, id, name string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT m.swarm_id, 'rate-limit:' || m.name || ':' || m.latest_turn_id, t.rate_limit
+		FROM members m JOIN turn_spans t ON t.swarm_id = m.swarm_id AND t.member_name = m.name
+			AND t.turn_id = m.latest_turn_id
+		WHERE m.swarm_id = ? AND m.name = ? AND m.state = 'live' AND t.rate_limit IS NOT NULL
+		ON CONFLICT (swarm_id, event_key) DO NOTHING`, id, name)
+	if err != nil {
+		return fmt.Errorf("swarm %s: publish rate limit for member %s: %w", id, name, err)
 	}
 	return nil
 }

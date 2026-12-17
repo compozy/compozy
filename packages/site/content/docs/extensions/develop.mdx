@@ -589,8 +589,10 @@ last stopped it. The host checks the recorded actor during admission and returns
 Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `session_id`, and
 `idempotency_key`. The host verifies workspace and profile ownership. The result includes `state`
 (`queued`, `running`, `completed`, `failed`, `canceled`, or `unknown`) and includes `turn_id`
-and `queue_entry_id` when available. `unknown` means the key has no accepted prompt. After a
-transport failure, read the receipt before attempting delivery again.
+and `queue_entry_id` when available. After a transport failure, read the receipt.
+If `state` is `unknown` and `receipt_missing` is true, the host found no reservation or active request.
+You can retry with the same key and request. Otherwise, keep the key and check again.
+An active request can still commit after a timeout.
 
 During v0.9.x, a background retry can reuse a retained `session-prompt/v5` receipt
 that predates sender attribution. Only completed admissions without an origin, human

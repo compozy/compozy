@@ -388,8 +388,12 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 4. Retire a working member. Verify status omits current activity for that member.
 5. Delay a mention receipt beyond the host timeout. Verify the original admission survives several unknown status checks.
    Expect one lead notice with a direct retry option. Confirm the original receipt without a second send.
+   Read the feed before a delayed queue receipt arrives. Verify the host cancels the queued prompt.
+   Repeat with Pause. Verify the lead receives no stale notice for the canceled prompt.
+   Simulate a timeout without admission. When the host returns `receipt_missing: true`, verify bounded retries with the same key.
 6. If a retry conflicts, check the original receipt. A confirmed queue entry must keep its identity.
 7. Fail the member turn before it reads the feed. Return a provider rate limit with a retry delay.
 8. Verify the lead notice includes the member, feed number, delay, and retry instructions without raw provider details.
 9. Check `wakes.failed` and the member's `rate_limit`. After the delay, post a new mention and let the member reply.
 10. Check that a later successful turn clears the current rate limit.
+11. Return the rate-limit event before the catalog identifies its turn. Verify one notice after the catalog catches up.

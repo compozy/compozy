@@ -21,9 +21,10 @@ const (
 )
 
 type PromptAdmissionStatus struct {
-	State        PromptAdmissionState
-	TurnID       string
-	QueueEntryID string
+	ReceiptMissing bool
+	State          PromptAdmissionState
+	TurnID         string
+	QueueEntryID   string
 }
 
 // PromptAdmissionStatus reports the durable outcome of one prompt for the specified session.
@@ -39,7 +40,7 @@ func (m *Manager) PromptAdmissionStatus(
 		return PromptAdmissionStatus{}, err
 	}
 	if !found || admission.State == store.SessionPromptAdmissionReserved {
-		return PromptAdmissionStatus{State: PromptAdmissionUnknown}, nil
+		return PromptAdmissionStatus{State: PromptAdmissionUnknown, ReceiptMissing: !found}, nil
 	}
 	if admission.Result != nil && admission.Result.QueueEntryID != "" {
 		return m.queuedPromptAdmissionStatus(ctx, sessionID, admission.Result.QueueEntryID)

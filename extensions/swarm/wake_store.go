@@ -141,11 +141,9 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 
 func applyWakeSettlement(ctx context.Context, tx *sql.Tx, w wake, result wakeSettlement) error {
 	var err error
-	if w.lastError == wakeUncertain && result.state != promptSending {
-		_, err = tx.ExecContext(ctx, `DELETE FROM provider_notice_events
-			WHERE swarm_id = ? AND event_key = 'unconfirmed:' || ? AND batched = 0`, w.swarmID, w.key)
-		if err != nil {
-			return fmt.Errorf("swarm %s: clear unconfirmed wake %d: %w", w.swarmID, w.id, err)
+	if w.state == promptSending && result.state != promptSending {
+		if err := clearUnconfirmedWake(ctx, tx, w); err != nil {
+			return err
 		}
 	}
 	switch result.state {
@@ -177,6 +175,15 @@ func applyWakeSettlement(ctx context.Context, tx *sql.Tx, w wake, result wakeSet
 	return err
 }
 
+func clearUnconfirmedWake(ctx context.Context, tx *sql.Tx, w wake) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND event_key = 'unconfirmed:' || ? AND batched = 0`, w.swarmID, w.key)
+	if err != nil {
+		return fmt.Errorf("swarm %s: clear unconfirmed wake %d: %w", w.swarmID, w.id, err)
+	}
+	return nil
+}
+
 func reportUnconfirmedWake(ctx context.Context, db *swarmStore, w wake) error {
 	action := "Use compozy__session_prompt in queue mode to ask the member to read the feed."
 	if w.target == roleLead {
@@ -185,7 +192,9 @@ func reportUnconfirmedWake(ctx context.Context, db *swarmStore, w wake) error {
 	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message)
 		SELECT swarm_id, 'unconfirmed:' || idempotency_key,
 			'The host has not confirmed the wake for ' || target_name || ' from feed #' || first_unread_seq || '. ' || ?
-		FROM outbox WHERE id = ? AND idempotency_key = ? AND state = 'sending' AND last_error = 'uncertain'`,
+		FROM outbox WHERE id = ? AND idempotency_key = ? AND state = 'sending' AND last_error = 'uncertain'
+			AND EXISTS (SELECT 1 FROM members WHERE outstanding_wake_id = outbox.id
+				AND read_seq < MAX(outbox.first_unread_seq, outbox.covered_seq))`,
 		action, w.id, w.key)
 	if err != nil {
 		return fmt.Errorf("swarm %s: report unconfirmed wake %d for member %s: %w", w.swarmID, w.id, w.target, err)
@@ -208,6 +217,14 @@ func recordUnreadWakeFailure(ctx context.Context, tx *sql.Tx, w wake, reason str
 }
 
 func consumeReadWake(ctx context.Context, q feedQuery, a actor, through int) error {
+	// A read resolves the notice, but an in-flight admission can still queue a prompt.
+	if _, err := q.ExecContext(ctx, `DELETE FROM provider_notice_events WHERE swarm_id = ? AND batched = 0
+		AND event_key = (SELECT 'unconfirmed:' || o.idempotency_key FROM members m
+			JOIN outbox o ON o.id = m.outstanding_wake_id WHERE m.swarm_id = ? AND m.name = ?
+			AND o.state = 'sending' AND MAX(o.first_unread_seq, o.covered_seq) <= ?)`,
+		a.swarmID, a.swarmID, a.name, through); err != nil {
+		return fmt.Errorf("swarm %s: clear read wake notice for %s: %w", a.swarmID, a.name, err)
+	}
 	var id int64
 	err := q.QueryRowContext(ctx, `UPDATE outbox SET state = 'consumed',
 		settled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
