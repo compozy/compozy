@@ -156,7 +156,7 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
     }
   );
 
-  it.each(["computer.changed", "stream_reset"])(
+  it.each(["computer.changed", "stream_reset", "stream_reset after disconnect"])(
     "Should resume a paused archive on %s even if the registry refresh fails",
     async event => {
       const client = new QueryClient();
@@ -175,12 +175,17 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       );
       let activeReads = 0;
       let archiveReads = 0;
+      let localReads = 0;
       vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
         const url = new URL(
           input instanceof Request ? input.url : String(input),
           "http://localhost"
         );
         if (url.pathname === "/api/computers") return jsonResp({ error: "Unavailable" }, 503);
+        if (url.pathname === "/api/session-labels") {
+          localReads += 1;
+          return jsonResp({ code: "route_not_found" }, 404);
+        }
         if (!url.searchParams.has("archived")) {
           activeReads += 1;
           return jsonResp(CATALOG);
@@ -195,28 +200,36 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
           const recovery = useSessionLabelCatalogRecovery(registry.enabledComputers);
           useComputersStream(registry.canRead, recovery);
           const catalog = useSessionLabelCatalog({ computerId: peer.id, includeArchived: true });
-          return { registry, catalog };
+          const local = useSessionLabelCatalog();
+          return { registry, catalog, local };
         },
         { wrapper: makeWrapper(client) }
       );
-      await waitFor(() => expect(result.current.catalog.unsupported).toBe(true));
-      const changed = (version: string) => {
+      await waitFor(() => {
+        expect(result.current.catalog.unsupported).toBe(true);
+        expect(result.current.local.unsupported).toBe(true);
+      });
+      const changed = (computer: typeof peer) => {
         act(() => {
           streams[0]!.dispatchEvent(
             new MessageEvent("computer.changed", {
               data: JSON.stringify({
-                data: { computer_id: peer.id, computer: { ...peer, version } },
+                data: { computer_id: peer.id, computer },
               }),
             })
           );
         });
       };
       expect(streams).toHaveLength(1);
-      changed(peer.version);
+      changed(
+        event === "stream_reset after disconnect"
+          ? { ...peer, status: "offline", route_in_use: null }
+          : peer
+      );
       await waitFor(() => expect(result.current.registry.isRefetchError).toBe(true));
       expect(archiveReads).toBe(1);
       if (event === "computer.changed") {
-        changed("0.9.0");
+        changed({ ...peer, version: "0.9.0" });
       } else {
         act(() => {
           streams[0]!.dispatchEvent(new Event("stream_reset"));
@@ -229,6 +242,7 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       expect(result.current.registry.enabledComputers[0]?.version).toBe(peer.version);
       expect(archiveReads).toBe(2);
       expect(activeReads).toBe(1);
+      expect(localReads).toBe(1);
     }
   );
 

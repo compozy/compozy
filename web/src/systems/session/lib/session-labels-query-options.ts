@@ -1,5 +1,10 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
-import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import {
+  isRemoteComputerId,
+  LOCAL_COMPUTER_ID,
+  queryKeyComputerId,
+  type ComputerId,
+} from "@/lib/computer-scope";
 
 import {
   fetchSessionLabelCatalog,
@@ -12,6 +17,7 @@ import { sessionKeys } from "./query-keys";
 import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
 import type { SessionLabelCatalogResponse, SessionLabelPayload } from "./session-labels-types";
 import { invalidateWorkspaceSessionCatalog } from "./session-query-invalidation";
+import { queryKeyHasScope } from "./session-query-policy";
 
 const MAX_VERIFIED_ARCHIVE_PAGES = 500;
 const DEFAULT_VERIFIED_ARCHIVE_PAGE_LIMIT = 100;
@@ -129,6 +135,15 @@ export async function fetchVerifiedArchivedLabels(
     502,
     undefined,
     { code: "session_labels_unavailable" }
+  );
+}
+
+export function isRemoteLabelCatalogKey(key: readonly unknown[]): boolean {
+  const computerId = queryKeyComputerId(key);
+  return (
+    computerId !== null &&
+    isRemoteComputerId(computerId) &&
+    queryKeyHasScope(key, sessionKeys.forComputer(computerId).labelCatalogs())
   );
 }
 

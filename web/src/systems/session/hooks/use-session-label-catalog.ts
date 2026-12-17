@@ -24,6 +24,7 @@ import { sessionKeys } from "../lib/query-keys";
 import {
   invalidateSessionLabelCatalog,
   invalidateSessionRootLabels,
+  isRemoteLabelCatalogKey,
   isRemoteLabelCatalogPaused,
   sessionArchivedLabelsOptions,
   sessionLabelCatalogOptions,
@@ -111,11 +112,12 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
   const queryClient = useQueryClient();
   const reachable = useRef<Map<string, LabelCatalogComputer> | null>(null);
   const resumeCatalogs = useCallback(
-    (id: string) => {
-      const queryKey = sessionKeys.forComputer(id).labelCatalogs();
-      for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
+    (id?: string) => {
+      const queryKey = id ? sessionKeys.forComputer(id).labelCatalogs() : undefined;
+      for (const query of queryClient.getQueryCache().findAll({ queryKey, type: "active" })) {
+        if (!id && !isRemoteLabelCatalogKey(query.queryKey)) continue;
         const resume = (error: unknown) => {
-          if (!isRemoteLabelCatalogPaused(error) || !reachable.current?.has(id)) return;
+          if (!isRemoteLabelCatalogPaused(error) || (id && !reachable.current?.has(id))) return;
           void queryClient.invalidateQueries(
             {
               queryKey: query.queryKey,
@@ -172,9 +174,8 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
     [update]
   );
   const onReset = useCallback(() => {
-    // A replay gap has no computer ID. Probe paused catalogs once, even if the list read fails.
-    if (!reachable.current) return;
-    for (const id of reachable.current.keys()) resumeCatalogs(id);
+    // A replay gap can hide a reconnect. Active remote reads can outlive the last known route.
+    resumeCatalogs();
   }, [resumeCatalogs]);
 
   return { onComputerChanged, onReset };

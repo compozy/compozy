@@ -65,7 +65,9 @@ Upgrade the affected peer without a manual refresh. Check that the version chang
 Repeat with only the archived route unavailable. Check that the other computer receives no additional request.
 Return HTTP 503 for the registry refresh after an upgrade event. Confirm that the affected catalog still recovers.
 Keep the previous computer list until the next successful registry read.
-Repeat with a stream reset instead of the upgrade event. Check that only paused catalogs retry.
+Repeat with a stream reset instead of the upgrade event. Check that only paused remote catalogs retry.
+Send an offline event and omit the reconnect event. Keep the registry unavailable during the reset.
+Confirm that the open archive recovers once. Local catalogs and disabled queries must receive no requests.
 Keep a label picker open during an SSH reconnect with a service warning and an active route.
 Delay the old catalog response until the connection returns. Confirm a late 404 causes one retry.
 Repeat with an archived read in Label Settings on a connected peer. Confirm successful reads do not repeat.
