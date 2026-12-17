@@ -8,6 +8,7 @@ import type { DataScope } from "@/systems/workspace";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import { useBoardLabelColumnPaneData } from "../../hooks/use-sessions-board-label-column-pane";
+import { useSessionsBoardLabelColumnSelection } from "../../hooks/use-sessions-board-view-selection";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import type {
   BoardLabelDropPlan,
@@ -20,7 +21,14 @@ import type {
   SessionLabelViewState,
 } from "../../lib/session-labels-types";
 import type { SessionListSort } from "../../lib/session-list-preferences";
-import { sessionComputerOf, sessionRowKey } from "../../lib/session-row-ref";
+import { withBoardSectionOccurrence } from "../../lib/session-board-occurrence";
+import { sessionListGroupRank } from "../../lib/session-list-group-rows";
+import {
+  sessionComputerOf,
+  sessionRowKey,
+  sessionRowKeyFor,
+  withSessionComputer,
+} from "../../lib/session-row-ref";
 import type { SessionListFilters, SessionPayload } from "../../types";
 import { SessionBoardLabelCard } from "./session-board-label-card";
 import {
@@ -66,6 +74,10 @@ export interface BoardLabelColumnPaneProps {
   ) => BoardLabelDropPlan;
   onMoveCard: (card: SessionPayload, target: SessionBoardLabelColumnIdentity) => void;
   onDeniedSourcesChange?: (columnKey: string, deniedSks: readonly string[]) => void;
+  /** The column's key in the board selection. */
+  selectionKey: string;
+  /** A Multiple group stamps this key on every card, so copies of a root stay apart; else `null`. */
+  occurrenceKey: string | null;
 }
 
 function boardLabelColumnFrameClassName(collapsed: boolean, hoverPlan: BoardLabelDropPlan | null) {
@@ -183,6 +195,18 @@ function BoardLabelColumnDropHint({
 
 type BoardLabelPaneData = ReturnType<typeof useBoardLabelColumnPaneData>;
 
+/** The column's cards as shown: owned by their computer, stamped with the column's occurrence. */
+function paneShownRoots(
+  roots: readonly SessionPayload[],
+  computerId: ComputerId,
+  occurrenceKey: string | null
+): SessionPayload[] {
+  return withBoardSectionOccurrence(
+    roots.map(root => withSessionComputer(root, sessionComputerOf(root, computerId))),
+    occurrenceKey
+  );
+}
+
 function BoardLabelColumnCardsSection({
   props,
   pane,
@@ -192,6 +216,15 @@ function BoardLabelColumnCardsSection({
 }) {
   const { column, columns, computerId, profileId, labelSources } = props;
   const bucketSuffix = column.bucketId ?? "none";
+  const shownRoots = paneShownRoots(pane.roots, computerId, props.occurrenceKey);
+  useSessionsBoardLabelColumnSelection({
+    key: props.selectionKey,
+    rank: sessionListGroupRank([props.columns.indexOf(column)]),
+    sessions: props.readOnly ? [] : shownRoots,
+    fetching: pane.isLoading || pane.isFetchingNextPage,
+    failed: pane.isError,
+  });
+
   if (pane.isLoading && pane.roots.length === 0) {
     return (
       <div className="flex items-center gap-2 px-2 py-4 text-eyebrow text-subtle">
@@ -232,9 +265,11 @@ function BoardLabelColumnCardsSection({
   }
   return (
     <>
-      {pane.roots.map(root => {
+      {pane.roots.map((root, index) => {
         const cardComputer = sessionComputerOf(root, computerId);
         const rootKey = sessionRowKey({ computerId: cardComputer, sessionId: root.id });
+        // The card shows this column's copy of the root; moves still act on the root itself.
+        const shown = shownRoots[index]!;
         const cardCatalog = labelSources.bySourceKey.get(
           sourceCatalogKey(cardComputer, root.profile_name || profileId)
         );
@@ -242,8 +277,8 @@ function BoardLabelColumnCardsSection({
           props.readOnly || cardCatalog?.status === "offline" || cardCatalog?.canManage === false;
         return (
           <SessionBoardLabelCard
-            key={rootKey}
-            root={root as SessionBoardPayload}
+            key={sessionRowKeyFor(shown)}
+            root={shown as SessionBoardPayload}
             descendants={pane.childrenByRoot.get(rootKey) ?? []}
             computerId={cardComputer}
             workspaceName={props.workspaceNameOf(root as SessionBoardPayload)}

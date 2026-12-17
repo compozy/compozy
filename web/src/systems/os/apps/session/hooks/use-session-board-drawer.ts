@@ -1,7 +1,7 @@
-import { useEffect, useEffectEvent, useRef, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, useRef, type MouseEvent, type PointerEvent } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
+import { sessionOwnerKeyFor } from "@/systems/session/lib/session-row-ref";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   SESSION_BOARD_DRAWER_OPEN,
@@ -17,7 +17,6 @@ import {
 } from "../../../lib/session-window-identity";
 import { useOsShell } from "../../../hooks/use-os-shell";
 import type { SessionListRemoval } from "../../../hooks/use-session-list-lifecycle-actions";
-import { adjacentShortcutItem } from "../../../lib/adjacent-shortcut-item";
 import {
   claimSessionBoardDrawerCycle,
   type SessionBoardDrawerCycleDirection,
@@ -26,7 +25,13 @@ import type { SessionWindowSidebarTarget } from "../use-session-window-open-sess
 
 /** A card on screen, read from the board's DOM in visual order (columns, lanes, Archive). */
 interface BoardCard extends SessionWindowSidebarTarget {
+  /** The session's canonical key (computer + session). */
   id: string;
+  /**
+   * The card's own key. A Multiple label group shows a root once per label, so two cards can
+   * share `id` and differ here.
+   */
+  occurrence: string;
   element: HTMLElement;
 }
 
@@ -52,9 +57,11 @@ function boardCards(board: HTMLElement | null, { visible = true } = {}): BoardCa
     const sessionId = element.dataset.sessionId ?? "";
     const computerId = element.dataset.computerId;
     if (!sessionId || (visible && element.closest(FOLDED_COLUMN_SELECTOR))) return [];
+    const id = sessionOwnerKeyFor({ id: sessionId, computerId });
     return [
       {
-        id: sessionRowKeyFor({ id: sessionId, computerId }),
+        id,
+        occurrence: element.dataset.sessionRowKey || id,
         sessionId,
         ...(computerId ? { computerId } : {}),
         agentName: element.dataset.agentName ?? "",
@@ -63,6 +70,18 @@ function boardCards(board: HTMLElement | null, { visible = true } = {}): BoardCa
       },
     ];
   });
+}
+
+/** The session's card: the copy it was opened from when that copy is still on the board. */
+function sessionCard<T extends BoardCard>(
+  cards: readonly T[],
+  sessionId: string | null,
+  occurrence: string | null
+): T | undefined {
+  return (
+    cards.find(card => card.id === sessionId && card.occurrence === occurrence) ??
+    cards.find(card => card.id === sessionId)
+  );
 }
 
 /**
@@ -74,11 +93,13 @@ function boardCards(board: HTMLElement | null, { visible = true } = {}): BoardCa
 function successorCandidates(
   board: HTMLElement | null,
   sessionId: string,
+  occurrence: string | null,
   leaving: ReadonlySet<string> = new Set()
 ): string[] {
   // The removed card may sit in a folded column: find it among every card, land on a visible one.
   const everyCard = boardCards(board, { visible: false });
-  const position = everyCard.findIndex(card => card.id === sessionId);
+  const removed = sessionCard(everyCard, sessionId, occurrence);
+  const position = removed ? everyCard.indexOf(removed) : -1;
   if (position < 0) return [];
   const visibleIds = new Set(boardCards(board).map(card => card.id));
   const column = everyCard[position]!.element.closest("section");
@@ -104,28 +125,40 @@ function firstOnBoard(board: HTMLElement | null, candidates: readonly string[]):
  * Where keyboard focus can land for a session: its card, or — while the card sits in a folded
  * column — that column's expand toggle, the nearest control on screen.
  */
-function cardFocusTarget(board: HTMLElement | null, sessionId: string | null): HTMLElement | null {
+function cardFocusTarget(
+  board: HTMLElement | null,
+  sessionId: string | null,
+  occurrence: string | null
+): HTMLElement | null {
   if (sessionId === null) return null;
-  const card = boardCards(board, { visible: false }).find(item => item.id === sessionId)?.element;
+  const card = sessionCard(boardCards(board, { visible: false }), sessionId, occurrence)?.element;
   const folded = card?.closest(FOLDED_COLUMN_SELECTOR);
   if (!folded) return card ?? null;
   return folded.querySelector<HTMLElement>("button[aria-expanded]");
 }
 
 /**
- * The card Previous/Next lands on. A drawer session that is not on screen (a hidden child,
- * a folded column) starts from the board's ends, so no card is skipped.
+ * The card Previous/Next lands on, wrapping around. A drawer session that is not on screen
+ * (a hidden child, a folded column) starts from the board's ends, so no card is skipped.
+ * A step starts at the copy the session was opened from and passes the session's other copies,
+ * so each step shows another session.
  */
 function steppedCard(
   board: HTMLElement | null,
   sessionId: string | null,
+  occurrence: string | null,
   direction: SessionBoardDrawerCycleDirection
 ): BoardCard | null {
   const cards = boardCards(board);
-  if (cards.some(card => card.id === sessionId)) {
-    return adjacentShortcutItem(cards, sessionId, direction);
+  const current = sessionCard(cards, sessionId, occurrence);
+  if (!current) return (direction === "next" ? cards[0] : cards.at(-1)) ?? null;
+  const start = cards.indexOf(current);
+  const offset = direction === "next" ? 1 : -1;
+  for (let step = 1; step < cards.length; step += 1) {
+    const card = cards[(start + offset * step + cards.length) % cards.length]!;
+    if (card.id !== sessionId) return card;
   }
-  return (direction === "next" ? cards[0] : cards.at(-1)) ?? null;
+  return null;
 }
 
 /** A press on a scrollbar lands on the scroller itself, past its client box. */
@@ -163,8 +196,13 @@ export function useSessionBoardDrawer({
   const computerId = normalizeComputerId(
     typeof routeComputer === "string" ? routeComputer : undefined
   );
-  const sessionKey = sessionId === null ? null : sessionRowKeyFor({ id: sessionId, computerId });
+  const sessionKey = sessionId === null ? null : sessionOwnerKeyFor({ id: sessionId, computerId });
   const boardRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * The card the drawer's session was last opened or stepped from. A Multiple label group can
+   * show the session on several cards: steps and focus continue from this one.
+   */
+  const occurrenceRef = useRef<string | null>(null);
   /** The card to land on after a lifecycle close; `null` lands on the drawer's own card. */
   const landingRef = useRef<string | null>(null);
   const pressRef = useRef<{ target: EventTarget; x: number; y: number } | null>(null);
@@ -178,7 +216,8 @@ export function useSessionBoardDrawer({
   /** Whether the drawer is open now; a removal confirms asynchronously, after renders moved on. */
   const openRef = useRef(open);
 
-  const cardElement = (id: string | null) => cardFocusTarget(boardRef.current, id);
+  const cardElement = (id: string | null) =>
+    cardFocusTarget(boardRef.current, id, id === sessionKey ? occurrenceRef.current : null);
 
   const setOpen = (next: boolean) => {
     const win = manager.getState().windows[windowId];
@@ -201,12 +240,13 @@ export function useSessionBoardDrawer({
   const close = () => setOpen(false);
 
   const step = (direction: SessionBoardDrawerCycleDirection) => {
-    const target = steppedCard(boardRef.current, sessionKey, direction);
+    const target = steppedCard(boardRef.current, sessionKey, occurrenceRef.current, direction);
     if (!target) {
       notifyUser({ message: "No other visible session.", tone: "info" });
       return;
     }
     target.element.scrollIntoView({ block: "nearest", inline: "nearest" });
+    occurrenceRef.current = target.occurrence;
     // Stepping the board is a walk like the session list's: the keyboard stays where it is.
     withoutSessionComposerFocus(() => openSession(target));
   };
@@ -244,7 +284,7 @@ export function useSessionBoardDrawer({
       session: { id: string; computerId?: ComputerId },
       action: SessionListRemoval
     ) => {
-      const removedKey = sessionRowKeyFor(session);
+      const removedKey = sessionOwnerKeyFor(session);
       if (removedKey !== shownRef.current) return;
       const requested = requestedLandingRef.current;
       requestedLandingRef.current = null;
@@ -252,7 +292,7 @@ export function useSessionBoardDrawer({
         boardRef.current,
         requested?.sessionId === removedKey
           ? requested.candidates
-          : successorCandidates(boardRef.current, removedKey)
+          : successorCandidates(boardRef.current, removedKey, occurrenceRef.current)
       );
       // Later closes the drawer here; an archive or delete retires this window's session, which
       // closes the drawer with it — possibly already, in which case focus moves now.
@@ -265,7 +305,7 @@ export function useSessionBoardDrawer({
       const remember = (sessions: readonly { id: string; computerId?: ComputerId }[]) => {
         if (
           sessionKey === null ||
-          !sessions.some(session => sessionRowKeyFor(session) === sessionKey)
+          !sessions.some(session => sessionOwnerKeyFor(session) === sessionKey)
         )
           return;
         requestedLandingRef.current = {
@@ -273,7 +313,8 @@ export function useSessionBoardDrawer({
           candidates: successorCandidates(
             boardRef.current,
             sessionKey,
-            new Set(sessions.map(session => sessionRowKeyFor(session)))
+            occurrenceRef.current,
+            new Set(sessions.map(session => sessionOwnerKeyFor(session)))
           ),
         };
       };
@@ -323,6 +364,14 @@ export function useSessionBoardDrawer({
      * on a card or control, and never while the composer holds unsent input.
      */
     boardPointerHandlers: {
+      /** A card click or Enter remembers which copy of its session the drawer opened from. */
+      onClickCapture: (event: MouseEvent<HTMLElement>) => {
+        const card =
+          event.target instanceof Element ? event.target.closest<HTMLElement>(CARD_SELECTOR) : null;
+        if (card && event.currentTarget.contains(card)) {
+          occurrenceRef.current = card.dataset.sessionRowKey || null;
+        }
+      },
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         pressRef.current = null;
         if (!open || event.button !== 0 || onScrollbar(event)) return;

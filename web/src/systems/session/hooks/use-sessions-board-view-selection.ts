@@ -1,13 +1,16 @@
 import { use, useState, type MouseEvent } from "react";
 import { useSelector } from "@xstate/store-react";
 
+import { isRemoteComputerId } from "@/lib/computer-scope";
+
 import type { SessionListGroupRowsStore } from "../contexts/session-list-group-selection-context-value";
 import {
   SessionsBoardRowsStoreContext,
   SessionsBoardSelectionStoreContext,
 } from "../contexts/sessions-board-selection-context-value";
+import { SessionWritableComputersContext } from "../lib/session-list-computer";
 import { sessionListGroupRank } from "../lib/session-list-group-rows";
-import { sessionRowKeyFor } from "../lib/session-row-ref";
+import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
 import { sessionCheckboxGesture, sessionSelectionGesture } from "../lib/session-selection-gesture";
 import type { SessionPayload } from "../types";
 import { usePublishSessionListGroupRows } from "./use-session-list-group-rows";
@@ -152,4 +155,38 @@ export function useSessionsBoardShelfSelection(
       setOpen(!open);
     },
   };
+}
+
+/**
+ * A label column's cards in the board selection, in on-screen order. A folded column shows no
+ * cards. Cards of a read-only remote computer stay out, as in a Status column. In a Multiple
+ * group each card carries its column's occurrence key, so two copies of a root select apart.
+ */
+export function useSessionsBoardLabelColumnSelection({
+  key,
+  rank,
+  sessions,
+  fetching,
+  failed,
+}: {
+  key: string;
+  rank: string;
+  sessions: readonly SessionPayload[];
+  fetching: boolean;
+  failed: boolean;
+}) {
+  const writable = use(SessionWritableComputersContext);
+  const eligible = sessions.filter(session => {
+    const computerId = sessionComputerOf(session);
+    return !isRemoteComputerId(computerId) || writable === undefined || writable.has(computerId);
+  });
+  usePublishSessionListGroupRows(use(SessionsBoardRowsStoreContext) ?? undefined, key, {
+    rank,
+    sessions: eligible,
+    visibleOrder: eligible.map(session => sessionRowKeyFor(session)),
+    // Folder moves resolve each selected session's own pair (`useSessionsBoardSelection`).
+    pair: null,
+    fetching,
+    failed,
+  });
 }

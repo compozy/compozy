@@ -1,4 +1,4 @@
-import { use, useContext, type ReactNode } from "react";
+import { use, useContext, useRef, type ReactNode } from "react";
 import { Checkbox } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -22,7 +22,12 @@ import {
   SessionListComputerContext,
   SessionWritableComputersContext,
 } from "../../lib/session-list-computer";
-import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
+import { boardCardPart } from "../../lib/session-board-occurrence";
+import {
+  sessionComputerOf,
+  sessionRowKeyFor,
+  withSessionComputer,
+} from "../../lib/session-row-ref";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
 import { AlwaysOnCreatorBadge } from "../always-on/always-on-signals";
@@ -114,6 +119,8 @@ function SessionBoardCardLabelStrip({
 }) {
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroupsLookup = use(SessionLabelGroupsContext);
+  // The strip's own card anchors the picker: another copy of this root shares its DOM ids.
+  const stripRef = useRef<HTMLDivElement>(null);
   const rootLabels =
     !hideLabelMarks && isSessionLabelOwner(session) ? (session.session_labels ?? []) : [];
   if (rootLabels.length === 0) return null;
@@ -125,9 +132,11 @@ function SessionBoardCardLabelStrip({
             targets: [session],
             computerId: effectiveComputerId,
             profileName: session.profile_name,
-            anchorElement: () => document.getElementById(`session-label-marks-${session.id}`),
+            anchorElement: () =>
+              boardCardPart(stripRef.current, `[id="session-label-marks-${session.id}"]`),
             fallbackAnchorElement: () =>
-              document.querySelector<HTMLElement>(
+              boardCardPart(
+                stripRef.current?.parentElement,
                 `[data-testid="session-row-actions-${session.id}"]`
               ),
           })
@@ -136,6 +145,7 @@ function SessionBoardCardLabelStrip({
     <div
       className="flex min-w-0 items-center px-3 pb-2.5"
       data-testid={`session-board-card-labels-${session.id}`}
+      ref={stripRef}
     >
       <SessionLabelMarks
         editable={!readOnly && openLabelPicker !== null}
@@ -200,7 +210,9 @@ function boardCardHasIntegratedLabels(session: SessionBoardPayload, hideLabelMar
 export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
   const effectiveComputerId = props.computerId ?? sessionComputerOf(props.session);
   const session = withSessionComputer(props.session, effectiveComputerId);
-  const rowKey = sessionRowKey({ computerId: effectiveComputerId, sessionId: session.id });
+  // In a Multiple label group each copy of a root carries its own occurrence key, so each
+  // copy selects on its own. Computer lookups and verbs keep the real session id.
+  const rowKey = sessionRowKeyFor(session, effectiveComputerId);
   const computer = lookupSessionComputer(
     useContext(SessionListComputerContext),
     session.id,

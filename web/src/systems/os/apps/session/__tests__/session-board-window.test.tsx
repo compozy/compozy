@@ -8,6 +8,8 @@
 // Selection gestures (#1053) — Cmd/Ctrl-click, Shift-click, any click while a selection is
 // open — never open the drawer; a plain click does. A bulk archive or delete holding the
 // drawer's session closes it and lands focus on a card outside the batch.
+// A Multiple label group shows a root on several cards: steps and focus continue from the copy
+// the drawer opened from, and a step always passes the session's other copies.
 // The drawer renders the session view's own head (published into a drawer-local slot) without
 // replacing the board window's.
 // Owning layer: the OS session app's board window. The drawer primitive's layout, resize and
@@ -39,6 +41,7 @@ import { sessionStore } from "@/systems/session/stores/session-store";
 import { sessionsBoardViewFixture } from "@/systems/session/mocks/sessions-board-view-fixtures";
 import { SESSION_LINK_SETS } from "@/systems/session/mocks/session-links-fixtures";
 import { sessionDetailOptions } from "@/systems/session/lib/query-options";
+import { withSessionOccurrence } from "@/systems/session/lib/session-row-ref";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 const WINDOW_ID = "w-board";
@@ -559,6 +562,62 @@ describe("SessionBoardWindow drawer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Collapse Done" }));
     await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
     expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w1"));
+  });
+
+  it("Should step and return focus from the copy a Multiple label card opened from", async () => {
+    // `w2` carries Approve and Decide: one copy sits before `w3`, the other between `w3` and `d1`.
+    harness.board = sessionsBoardViewFixture(
+      {
+        needs_you: empty,
+        working: {
+          sessions: [
+            card("w1", "working"),
+            withSessionOccurrence(card("w2", "working"), "lane:all:ll-approve"),
+            card("w3", "working"),
+          ],
+        },
+        waiting: empty,
+        in_review: empty,
+        done: {
+          sessions: [
+            withSessionOccurrence(card("w2", "working"), "lane:all:ll-decide"),
+            card("d1", "done"),
+          ],
+          count: 2,
+          hasMore: false,
+        },
+      },
+      { sessions: [], count: 0, hasMore: false }
+    );
+    setRoute("w2", true);
+    const { rerenderBoard } = renderBoard();
+    const drawer = await screen.findByRole("dialog", { name: "Session w2" });
+    const copies = screen.getAllByTestId("session-board-card-w2");
+    expect(copies).toHaveLength(2);
+    expect(copies[0]!.dataset.sessionRowKey).not.toBe(copies[1]!.dataset.sessionRowKey);
+
+    // Without a chosen copy, a step starts at the first one.
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w3"));
+
+    // A click on the second copy moves the start there, in both directions.
+    await userEvent.click(copies[1]!);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+    await userEvent.click(copies[1]!);
+    await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w3"));
+
+    // Closing returns focus to the copy the drawer opened from, not the first one.
+    await userEvent.click(copies[1]!);
+    harness.userRetarget.mockClear();
+    within(drawer).getByLabelText("Composer").focus();
+    await userEvent.keyboard("{Escape}");
+    expect(harness.userRetarget).toHaveBeenCalledExactlyOnceWith(WINDOW_ID, closedRoute("w2"));
+    applyLastRetarget();
+    rerenderBoard();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getAllByTestId("session-board-card-w2")[1]).toHaveFocus());
   });
 
   it("Should step from the board's ends and return focus to the fold when the session is out of sight", async () => {

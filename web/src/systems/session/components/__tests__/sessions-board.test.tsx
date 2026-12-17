@@ -28,6 +28,8 @@
 // outside it retargets; selected cards survive a column move and drop out once gone;
 // a folded column keeps them as hidden; the Archive bar's cards join only while it is open;
 // a toggle re-renders only the cards it changes.
+// Label columns join the same selection. In a Multiple group a root shows in each column of its
+// labels, and each copy selects apart while it still marks the one current session.
 import type { AgentInstancePayload } from "@/systems/agent";
 import { agentInstanceFixture, primaryAgentFixture } from "@/systems/agent/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -2259,6 +2261,117 @@ describe("SessionsBoard label columns (UT-007)", () => {
       )
     );
     qc2.clear();
+  });
+
+  it("Should show a Multiple-group root in each of its label columns as a separately selectable card", async () => {
+    const user = userEvent.setup();
+    const label = (id: string, name: string, groupId: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#3B82F6",
+      group_id: groupId,
+      position,
+      archived: false,
+    });
+    const multiCatalog: SessionLabelSourceCatalog = {
+      ...localCatalog,
+      groups: [
+        { id: "lg-needs", name: "Needs me", name_key: "needs me", mode: "multiple", position: 0 },
+        { id: "lg-flags", name: "Flags", name_key: "flags", mode: "multiple", position: 1 },
+      ],
+      labels: [
+        label("ll-approve", "Approve", "lg-needs", 0),
+        label("ll-decide", "Decide", "lg-needs", 1),
+        label("ll-feedback", "Feedback", "lg-needs", 2),
+        label("ll-test", "Test", "lg-needs", 3),
+        label("ll-reference", "Reference", "lg-flags", 0),
+        label("ll-focus", "Focus", "lg-flags", 1),
+      ],
+    };
+    const groupRef = {
+      computerId: "local" as const,
+      profileId: "default",
+      id: "lg-needs",
+      fallbackGroupMode: "multiple" as const,
+    };
+    // One root carries Approve and Decide: the server lists it in both buckets.
+    const shared = {
+      ...card("shared"),
+      workspace_id: "ws-a",
+      label_root_id: "shared",
+      session_labels: [multiCatalog.labels[0]!, multiCatalog.labels[1]!],
+    };
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => ({
+      sessions:
+        filters?.label_bucket === "ll-approve" || filters?.label_bucket === "ll-decide"
+          ? [shared]
+          : [],
+      ancestors: [],
+      label_catalog_revision: filters?.label_catalog_revision ?? "c3",
+      page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
+      label_buckets: [
+        { label_id: "ll-approve", total: 1 },
+        { label_id: "ll-decide", total: 1 },
+        { label_id: "ll-feedback", total: 0 },
+        { label_id: "ll-test", total: 0 },
+        { label_id: null, total: 0 },
+      ],
+    }));
+    const labelSources = {
+      sources: [multiCatalog],
+      facets: buildSharedLabelFacets([multiCatalog]),
+      bySourceKey: new Map([[sourceCatalogKey("local", "default"), multiCatalog]]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+    const actions: SessionLifecycleActionHandlers = {
+      ...lifecycleActions(),
+      onStopMany: vi.fn(),
+      onArchiveMany: vi.fn(),
+      onUnarchiveMany: vi.fn(),
+      onDeleteMany: vi.fn(),
+    };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderWithTopbar(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardSelection selectionKey="multi-columns" sessionActions={actions} topbar={{}}>
+            <SessionsBoardLabelColumns
+              actions={actions}
+              currentSessionId="shared"
+              scope={{ kind: "project", workspaceId: "ws-a" }}
+              lens={{ profile: "default" }}
+              labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+              labelSources={labelSources}
+              onLabelViewChange={vi.fn()}
+              onToggleFold={vi.fn()}
+              workspaceNameOf={() => null}
+              onOpen={vi.fn()}
+            />
+          </SessionsBoardSelection>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const approve = await screen.findByTestId("board-label-column-ll-approve");
+    const decide = await screen.findByTestId("board-label-column-ll-decide");
+    const approveCopy = await within(approve).findByTestId("session-board-card-shared");
+    const decideCopy = await within(decide).findByTestId("session-board-card-shared");
+
+    // Each copy is its own card, and both mark the drawer's one session as current.
+    expect(approveCopy.dataset.sessionRowKey).not.toBe(decideCopy.dataset.sessionRowKey);
+    expect(approveCopy).toHaveAttribute("aria-current", "true");
+    expect(decideCopy).toHaveAttribute("aria-current", "true");
+
+    // Selecting one copy leaves the other unselected, and the selection counts one card.
+    await user.click(within(approve).getByTestId("session-board-card-select-shared"));
+    expect(approveCopy).toHaveAttribute("aria-pressed", "true");
+    expect(decideCopy).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("sessions-board-selection-count")).toHaveTextContent("1 selected");
+    qc.clear();
   });
 
   it("Should scope remote label columns to matched project workspaces and forward exclude_instance_main", async () => {

@@ -20,9 +20,22 @@ const OCCURRENCE_SEP = "\u0001";
 const section = Symbol("sessionLabelSection");
 type SessionRow = Pick<SessionListTarget, "id" | "computerId"> & { [section]?: string };
 
+// Each page can publish the same rows on every render. Keep the displayed copies stable
+// until their source row changes, so selection updates cannot trigger another publication.
+const occurrences = new WeakMap<object, Map<string, object>>();
+
 /** Keep the section on display copies only. It is never part of a session request. */
 export function withSessionOccurrence<T extends { id: string }>(session: T, sectionKey: string): T {
-  return { ...session, [section]: sectionKey };
+  let copies = occurrences.get(session);
+  if (!copies) {
+    copies = new Map();
+    occurrences.set(session, copies);
+  }
+  const cached = copies.get(sectionKey);
+  if (cached) return cached as T;
+  const copy = { ...session, [section]: sectionKey };
+  copies.set(sectionKey, copy);
+  return copy;
 }
 
 /** Bulk actions use the canonical session even if the operator selected several occurrences. */

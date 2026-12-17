@@ -20,6 +20,10 @@ import {
   formatStatusLaneSourceName,
   type BoardStatusLabelLane,
 } from "../../lib/session-board-status-label-lanes";
+import {
+  boardOccurrenceSectionKey,
+  withBoardSectionOccurrence,
+} from "../../lib/session-board-occurrence";
 import { sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelRef, SessionLabelViewState } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
@@ -29,7 +33,7 @@ import {
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
 import type { SessionListSort } from "../../lib/session-list-preferences";
-import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionOwnerKeyFor, sessionRowKeyFor } from "../../lib/session-row-ref";
 import type { SessionListFilters } from "../../types";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import {
@@ -112,15 +116,14 @@ function computeStatusLaneShownIds({
     collapsedColumns[col.id] === true
       ? []
       : col.sessions.flatMap(session => {
-          const rowKey = sessionRowKeyFor(session);
           const cid = sessionComputerOf(session);
           if (
-            mergedComputerMap.get(rowKey)?.offline ||
+            mergedComputerMap.get(sessionOwnerKeyFor(session))?.offline ||
             (cid && isRemoteComputerId(cid) && writable?.has(cid) === false)
           ) {
             return [];
           }
-          return [rowKey];
+          return [sessionRowKeyFor(session)];
         })
   );
 }
@@ -184,6 +187,7 @@ function SessionsBoardStatusLabelLaneRow({
   actions,
   sourceNames,
   boardPartial,
+  multiple,
 }: {
   lane: BoardStatusLabelLane;
   laneIndex: number;
@@ -205,6 +209,8 @@ function SessionsBoardStatusLabelLaneRow({
   actions?: SessionLifecycleActionHandlers;
   sourceNames: ReadonlyMap<string, string>;
   boardPartial: boolean;
+  /** A Multiple group shows a root in each lane of its labels: each lane stamps its own card keys. */
+  multiple: boolean;
 }) {
   const sidebar = useSessionSidebarState();
   const writable = use(SessionWritableComputersContext);
@@ -226,7 +232,12 @@ function SessionsBoardStatusLabelLaneRow({
   });
 
   const unavailableSpecs = new Set<string>([...failedSpecs, ...deniedSpecs]);
-  const activeColumns = columns ?? [];
+  const occurrenceKey = boardOccurrenceSectionKey(multiple, "lane", bandComputerId, lane.key);
+  const activeColumns = (columns ?? []).map(col =>
+    occurrenceKey === null
+      ? col
+      : { ...col, sessions: withBoardSectionOccurrence(col.sessions, occurrenceKey) }
+  );
   const displayCount = boardStatusLaneEffectiveCount({
     lane,
     unavailableSpecKeys: unavailableSpecs,
@@ -328,6 +339,8 @@ function SessionsBoardStatusLabelLaneRow({
  * Kanban Status label swimlanes (`_uiux.md` §F, `#238`): renders one horizontal swimlane per
  * authoritative bucket of the selected label group (active, used archived, `No {group}`),
  * each holding the 5 runtime Status columns read through `useSessionsBoardStatusLane`.
+ * In a Multiple group a root shows in each lane of its labels, and each lane card is its own
+ * occurrence for selection, keyboard steps and focus.
  */
 export function SessionsBoardStatusLabelLanes({
   scope,
@@ -400,6 +413,7 @@ export function SessionsBoardStatusLabelLanes({
 
   const { notices } = model;
   const sourceNames = sourceDisplayNameMap(labelSources);
+  const multiple = model.facet?.mode === "multiple";
 
   return (
     <div
@@ -444,6 +458,7 @@ export function SessionsBoardStatusLabelLanes({
             laneIndex={rankOffset + index}
             laneSources={model.laneSources}
             lens={lens}
+            multiple={multiple}
             onColumnCollapsedChange={onColumnCollapsedChange}
             onOpen={onOpen}
             onToggleFold={onToggleFold}

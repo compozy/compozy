@@ -6,10 +6,14 @@
 //            5 status columns per open lane with label_view="rows", respect hideChildren and fold
 //            state, drop unavailable profiles from counts with distinct 403/503 handling, and
 //            suspend cleanly during label-column mode without losing the chosen groupBy axis.
+//            In a Multiple group each lane copy of a root is its own card: it selects apart from
+//            its other copies, while current-session marks and verbs stay on the real session.
 // Owning layer: component (systems/session/components/session-board)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+
+import { renderWithTopbar } from "@/test/render-with-topbar";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
@@ -18,6 +22,7 @@ import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
+import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionsBoardView as SessionsBoardModel } from "../../hooks/use-sessions-board";
 import { sessionKeys } from "../../lib/query-keys";
 import type { SessionBoardColumnId, SessionBoardPayload } from "../../lib/session-board-contract";
@@ -34,6 +39,7 @@ import {
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../../types";
 import { SessionsBoard, type SessionsBoardLabelConfig } from "../session-board/sessions-board";
+import { SessionsBoardSelection } from "../session-board/sessions-board-selection";
 
 vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
@@ -1642,5 +1648,121 @@ describe("SessionsBoard Status label swimlanes (#238)", () => {
     expect(within(highLane).getAllByTestId("session-board-card-sess-tog-loc-h1")).toHaveLength(1);
     expect(within(highLane).getAllByTestId("session-board-card-sess-tog-rem-h1")).toHaveLength(1);
     expect(screen.getAllByTestId("session-board-card-sess-tog-rem-u1")).toHaveLength(1);
+  });
+  it("Should render a Multiple-group root in each of its lanes as a separately selectable card bound to one session", async () => {
+    const user = userEvent.setup();
+    const needsMe: SessionLabelRef = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-needs",
+      fallbackGroupMode: "multiple",
+    };
+    const label = (id: string, name: string, groupId: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#3B82F6",
+      group_id: groupId,
+      position,
+      archived: false,
+    });
+    const catalog = makeLocalCatalog({
+      groups: [
+        { id: "lg-needs", name: "Needs me", name_key: "needs me", mode: "multiple", position: 0 },
+        { id: "lg-flags", name: "Flags", name_key: "flags", mode: "multiple", position: 1 },
+      ],
+      labels: [
+        label("ll-approve", "Approve", "lg-needs", 0),
+        label("ll-decide", "Decide", "lg-needs", 1),
+        label("ll-feedback", "Feedback", "lg-needs", 2),
+        label("ll-test", "Test", "lg-needs", 3),
+        label("ll-reference", "Reference", "lg-flags", 0),
+        label("ll-focus", "Focus", "lg-flags", 1),
+      ],
+    });
+    // One root carries Approve and Decide: the server lists it in both buckets.
+    const shared = makeCard("sess-shared", "Shared Root", "working");
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      if (req.limit === 1 && !req.board_column) {
+        return pageResponse([shared], {
+          label_buckets: [
+            { label_id: "ll-approve", total: 1 },
+            { label_id: "ll-decide", total: 1 },
+            { label_id: "ll-feedback", total: 0 },
+            { label_id: "ll-test", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 1, unit: "thread", working: 1, needs_you: 0 },
+        });
+      }
+      if (
+        (req.label_bucket === "ll-approve" || req.label_bucket === "ll-decide") &&
+        req.board_column?.[0] === "working"
+      ) {
+        return pageResponse([shared]);
+      }
+      return pageResponse([]);
+    });
+    const labelSources = makeSources([catalog]);
+    const actions: SessionLifecycleActionHandlers = {
+      pendingAction: null,
+      pendingSessionIds: [],
+      onStop: vi.fn(),
+      onRename: vi.fn(),
+      onArchive: vi.fn(),
+      onUnarchive: vi.fn(),
+      onDelete: vi.fn(),
+      onStopMany: vi.fn(),
+      onArchiveMany: vi.fn(),
+      onUnarchiveMany: vi.fn(),
+      onDeleteMany: vi.fn(),
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderWithTopbar(
+      <QueryClientProvider client={client}>
+        <SessionsBoardSelection selectionKey="multi-lanes" sessionActions={actions} topbar={{}}>
+          <SessionsBoard
+            actions={actions}
+            board={makeBoardModel({ labelSources })}
+            currentSessionId="sess-shared"
+            labelBoard={{
+              scope: { kind: "all" },
+              lens: { profile: "default" },
+              labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: needsMe },
+              labelSources,
+              onLabelViewChange: vi.fn(),
+              onToggleFold: vi.fn(),
+            }}
+            onOpen={vi.fn()}
+          />
+        </SessionsBoardSelection>
+      </QueryClientProvider>
+    );
+
+    const approveLane = await screen.findByTestId("sessions-board-label-lane-ll-approve");
+    const decideLane = screen.getByTestId("sessions-board-label-lane-ll-decide");
+    const approveCopy = await within(approveLane).findByTestId("session-board-card-sess-shared");
+    const decideCopy = await within(decideLane).findByTestId("session-board-card-sess-shared");
+    expect(screen.queryByTestId("sessions-board-label-lane-none")).not.toBeInTheDocument();
+
+    // Each copy is its own card, and both mark the drawer's one session as current.
+    expect(approveCopy.dataset.sessionRowKey).not.toBe(decideCopy.dataset.sessionRowKey);
+    expect(approveCopy.dataset.sessionId).toBe("sess-shared");
+    expect(decideCopy.dataset.sessionId).toBe("sess-shared");
+    expect(approveCopy).toHaveAttribute("aria-current", "true");
+    expect(decideCopy).toHaveAttribute("aria-current", "true");
+
+    // Selecting one copy leaves the other unselected.
+    await user.click(within(approveLane).getByTestId("session-board-card-select-sess-shared"));
+    expect(approveCopy).toHaveAttribute("aria-pressed", "true");
+    expect(decideCopy).toHaveAttribute("aria-pressed", "false");
+
+    // A lane's select-all covers only its own copies.
+    await user.click(approveCopy);
+    expect(approveCopy).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByTestId("sessions-board-label-lane-ll-decide-select"));
+    expect(decideCopy).toHaveAttribute("aria-pressed", "true");
+    expect(approveCopy).toHaveAttribute("aria-pressed", "false");
   });
 });

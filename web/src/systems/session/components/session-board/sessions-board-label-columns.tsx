@@ -8,6 +8,7 @@ import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sou
 import { useSessionsBoardLabelColumns } from "../../hooks/use-sessions-board-label-columns";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import { boardOccurrenceSectionKey } from "../../lib/session-board-occurrence";
 import { formatSharedGroupTitle, sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
@@ -216,6 +217,8 @@ function BoardLabelColumnsNoticeBanners({
  * Kanban label-column mode (`_uiux.md` §F, §H, UT-007): renders one horizontal row of dynamic columns
  * for the active label group, with exact counts, drag & keyboard transitions, linked child
  * disclosure trees, focus recovery, and explicit remote `Create and move` confirmation.
+ * In a Multiple group a root shows in each column of its labels, and each copy is its own
+ * occurrence for selection, keyboard steps and focus.
  */
 export function SessionsBoardLabelColumns({
   scope,
@@ -288,6 +291,7 @@ export function SessionsBoardLabelColumns({
 
   const groupRef = model.groupRef;
   const groupTitle = formatSharedGroupTitle(model.facet, labelSources.facets);
+  const multiple = model.facet?.mode === "multiple";
   const { remoteCreate } = model;
 
   return (
@@ -364,6 +368,13 @@ export function SessionsBoardLabelColumns({
                 void model.executeTransition(card, model.planFor(card, target), target, column)
               }
               onDeniedSourcesChange={model.reportPaneDeniedSources}
+              selectionKey={`label-column:${bandComputerId ?? "all"}:${column.key}`}
+              occurrenceKey={boardOccurrenceSectionKey(
+                multiple,
+                "column",
+                bandComputerId,
+                column.key
+              )}
             />
           );
         })}

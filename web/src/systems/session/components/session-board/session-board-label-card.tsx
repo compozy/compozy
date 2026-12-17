@@ -1,4 +1,4 @@
-import { use, useState } from "react";
+import { use, useRef, useState } from "react";
 import { ArrowRightLeft, ChevronDown, ChevronRight, GripVertical } from "@compozy/ui/icons";
 
 import {
@@ -24,6 +24,7 @@ import type {
   SessionBoardLabelColumnIdentity,
 } from "../../lib/session-board-label-columns";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
+import { boardCardPart } from "../../lib/session-board-occurrence";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
@@ -155,6 +156,8 @@ function BoardLabelCardLabelsRow({
 }) {
   const labelGroupsLookup = use(SessionLabelGroupsContext);
   const openLabelPicker = use(SessionLabelPickerContext);
+  // The row's own card anchors the picker: another copy of this root shares its DOM ids.
+  const rowRef = useRef<HTMLDivElement>(null);
   const labelGroups = labelGroupsLookup?.(resolvedComputer, root.profile_name) ?? [];
   const onOpenPicker =
     !readOnly && openLabelPicker
@@ -163,13 +166,17 @@ function BoardLabelCardLabelsRow({
             targets: [root],
             computerId: resolvedComputer,
             profileName: root.profile_name,
-            anchorElement: () => document.getElementById(`session-label-marks-${root.id}`),
+            anchorElement: () =>
+              boardCardPart(rowRef.current, `[id="session-label-marks-${root.id}"]`),
             fallbackAnchorElement: () =>
-              document.querySelector<HTMLElement>(`[data-testid="session-row-actions-${root.id}"]`),
+              boardCardPart(
+                rowRef.current?.parentElement,
+                `[data-testid="session-row-actions-${root.id}"]`
+              ),
           })
       : undefined;
   return (
-    <div className="flex min-w-0 items-center gap-1.5 px-3 pb-2.5">
+    <div className="flex min-w-0 items-center gap-1.5 px-3 pb-2.5" ref={rowRef}>
       <div className="min-w-0 flex-1">
         <SessionLabelMarks
           sessionId={root.id}
