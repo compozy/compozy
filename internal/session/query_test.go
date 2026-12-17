@@ -4395,6 +4395,7 @@ func TestManagerOpenQueryRecorderValidationAndCleanup(t *testing.T) {
 	}
 
 	// Invariant: startup upgrades only older owned databases through the writer,
+	// including a projection repair that outlasts the reader's open bound,
 	// allows an owned pre-bind session without history, and refuses missing bound
 	// histories while query callers and incompatible databases remain read-only.
 	// Owner: Manager recorder boundary; canonical suite: query_test.go.
@@ -4405,6 +4406,7 @@ func TestManagerOpenQueryRecorderValidationAndCleanup(t *testing.T) {
 		wantWriter bool
 	}{
 		{"older schema", store.ErrSchemaBehind, true},
+		{"projection outlasting the reader bound", fmt.Errorf("store: open legacy transcript for upgrade: %w", context.DeadlineExceeded), true},
 		{"ahead schema", store.ErrSchemaAhead, false},
 		{"unreadable schema", errors.New("unreadable history"), false},
 	} {
