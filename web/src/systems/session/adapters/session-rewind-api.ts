@@ -174,11 +174,17 @@ export const AUTHORITATIVE_REWIND_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "rewind_idempotency_conflict",
 ]);
 
+const AUTHORITATIVE_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 403, 404, 409, 422]);
+
 /**
- * True only when the daemon authoritatively proved nothing committed (explicit allowlist or
- * `rewind_file_restore_failed` with `details.rolled_back === "true"`). Ambiguous failures (408,
- * 429, network disconnect, or 5xx without confirmed rollback) return false so the caller preserves
- * the immutable attempt and `idempotency_key`.
+ * True only when the daemon authoritatively proved nothing committed:
+ * - `rewind_file_restore_failed` with `details.rolled_back === "true"`, or
+ * - `rewind_recovery_incomplete` strictly with HTTP 409 (preflight block), or
+ * - another explicit refusal code paired with a client-refusal HTTP status (400/403/404/409/422).
+ *
+ * Ambiguous failures (408, 429, network disconnect, or ANY 5xx carrying a normally allowlisted
+ * code without confirmed rollback) return false so the caller preserves the immutable attempt
+ * and `idempotency_key` (`_uiux.md` S2, CR-003, CR-005).
  */
 export function isAuthoritativeRewindRefusal(error: unknown): boolean {
   if (!(error instanceof SessionApiError)) return false;
@@ -186,6 +192,10 @@ export function isAuthoritativeRewindRefusal(error: unknown): boolean {
   if (error.code === "rewind_file_restore_failed") {
     return error.details?.rolled_back === "true";
   }
+  if (error.code === "rewind_recovery_incomplete") {
+    return error.status === 409;
+  }
+  if (!AUTHORITATIVE_REFUSAL_STATUSES.has(error.status)) return false;
   return error.code !== null && AUTHORITATIVE_REWIND_REFUSAL_CODES.has(error.code);
 }
 

@@ -4,7 +4,10 @@ import { toast } from "@compozy/ui";
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
 
 import { SessionCheckpointPickerDialog } from "../components/session-checkpoint-picker-dialog";
-import { SessionRewindDialog } from "../components/session-rewind-dialog";
+import {
+  SessionRewindDialog,
+  type UnresolvedRewindAttempt,
+} from "../components/session-rewind-dialog";
 import type { SessionRewindTarget } from "../contexts/session-rewind-context-value";
 import {
   canRewindSession,
@@ -35,7 +38,7 @@ export function withRewindCommandCatalog(
   catalog: SessionCommandMenuCatalog | undefined,
   eligible: boolean
 ): SessionCommandMenuCatalog | undefined {
-  if (!catalog) {
+  if (!catalog || !Array.isArray(catalog.standaloneSections)) {
     if (!eligible) return catalog;
     return {
       standaloneSections: [{ id: "builtin", label: "Built-in", commands: [REWIND_SLASH_COMMAND] }],
@@ -111,10 +114,21 @@ export function useSessionWindowRewind({
     nonce: number;
   }>({ open: false, initialQuery: "", nonce: 0 });
   const [dialogState, setDialogState] = useState<RewindDialogState | null>(null);
+  const [unresolvedAttempt, setUnresolvedAttempt] = useState<UnresolvedRewindAttempt | null>(null);
 
   const openPicker = (initialQuery = "") => {
     if (!eligible) {
       if (refusal) toast.error(refusal);
+      return;
+    }
+    // Keep any unresolved rewind attempt locked across close/reopen (`CR-005`).
+    if (unresolvedAttempt !== null) {
+      setPickerState(current => ({ ...current, open: false }));
+      setDialogState(current => ({
+        target: unresolvedAttempt.target,
+        fromPicker: false,
+        nonce: (current?.nonce ?? 0) + 1,
+      }));
       return;
     }
     setDialogState(null);
@@ -128,6 +142,15 @@ export function useSessionWindowRewind({
   const openForMessage = (target: SessionRewindTarget, fromPicker = false) => {
     if (!eligible) {
       if (refusal) toast.error(refusal);
+      return;
+    }
+    if (unresolvedAttempt !== null) {
+      setPickerState(current => ({ ...current, open: false }));
+      setDialogState(current => ({
+        target: unresolvedAttempt.target,
+        fromPicker: false,
+        nonce: (current?.nonce ?? 0) + 1,
+      }));
       return;
     }
     setPickerState(current => ({ ...current, open: false }));
@@ -193,7 +216,7 @@ export function useSessionWindowRewind({
           checkoutRoot={session.working_dir ?? session.workspace_path}
           key={dialogState.nonce}
           onBack={
-            dialogState.fromPicker
+            dialogState.fromPicker && unresolvedAttempt === null
               ? () => {
                   setDialogState(null);
                   setPickerState(current => ({ ...current, open: true }));
@@ -203,10 +226,12 @@ export function useSessionWindowRewind({
           onOpenChange={open => {
             if (!open) setDialogState(null);
           }}
+          onUnresolvedAttemptChange={setUnresolvedAttempt}
           open
           profileName={session.profile_name}
           sessionId={session.id}
-          target={dialogState.target}
+          target={unresolvedAttempt?.target ?? dialogState.target}
+          unresolvedAttempt={unresolvedAttempt}
           workspaceId={workspaceId}
         />
       ) : null}

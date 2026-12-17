@@ -3,6 +3,7 @@
  * affected file list with 200+ file pagination, and loading skeleton (`_uiux.md` S2).
  */
 import { Paperclip, RefreshCw, TriangleAlert } from "@compozy/ui/icons";
+import { useId, useState } from "react";
 
 import {
   Alert,
@@ -10,6 +11,7 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  Checkbox,
   cn,
   Eyebrow,
   HelpTip,
@@ -230,8 +232,108 @@ export function RewindLoadingBody() {
   );
 }
 
+/**
+ * Explicit operator inspection & acknowledgment panel for interrupted checkout recovery (`CR-006`,
+ * `_dx.md` §4). Shared identically between fresh preview blocks and submit errors so the operator
+ * always inspects disk state and confirms before `acknowledge: true` removes the safety pin.
+ */
+export function RewindRecoveryPanel({
+  checkoutRoot,
+  workspaceId,
+  disabled = false,
+  recoveringCheckout,
+  onRecoverCheckout,
+}: {
+  checkoutRoot?: string;
+  workspaceId?: string;
+  disabled?: boolean;
+  recoveringCheckout: boolean;
+  onRecoverCheckout?: () => void;
+}) {
+  const [acknowledged, setAcknowledged] = useState(false);
+  const checkboxId = useId();
+  const normalizedRoot = checkoutRoot?.trim() ?? "";
+  const canAcknowledgeInUi = normalizedRoot.length > 0 && Boolean(onRecoverCheckout);
+  const cliWorkspace = workspaceId?.trim() || "<workspace-id>";
+
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-md border border-line bg-sunken/70 p-3 text-small-body"
+      data-testid="rewind-recovery-panel"
+    >
+      <p className="font-medium text-fg">Inspect checkout before acknowledging recovery</p>
+      <p className="text-form-hint text-muted-foreground">
+        Acknowledging recovery clears the recovery lock and removes the safety pin. It does not
+        repair or revert files on disk — inspect your checkout (for example,{" "}
+        <code className="font-mono text-mono-id text-fg">git status</code>) first.
+      </p>
+
+      {canAcknowledgeInUi ? (
+        <>
+          <div className="rounded-sm border border-line-soft bg-surface-1 px-2.5 py-1.5">
+            <span className="block text-eyebrow text-subtle">Affected checkout</span>
+            <code
+              className="font-mono text-mono-id break-all text-fg"
+              data-testid="rewind-recovery-checkout-root"
+            >
+              {normalizedRoot}
+            </code>
+          </div>
+          <label
+            className="flex cursor-pointer items-start gap-2 text-form-hint text-fg-2"
+            htmlFor={checkboxId}
+          >
+            <Checkbox
+              checked={acknowledged}
+              className="mt-0.5 shrink-0"
+              data-testid="rewind-recovery-acknowledge-checkbox"
+              disabled={disabled || recoveringCheckout}
+              id={checkboxId}
+              onCheckedChange={checked => setAcknowledged(checked === true)}
+            />
+            <span>
+              I inspected this checkout on disk and understand that acknowledging only removes the
+              safety pin without repairing files.
+            </span>
+          </label>
+          <div className="flex items-center gap-2 pt-0.5">
+            <Button
+              className="bg-popover"
+              data-testid="rewind-recover-checkout"
+              disabled={disabled || recoveringCheckout || !acknowledged}
+              onClick={onRecoverCheckout}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              {recoveringCheckout ? <Spinner aria-hidden="true" className="size-3" /> : null}
+              Acknowledge recovery
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div
+          className="flex flex-col gap-1.5 rounded-sm border border-line-soft bg-surface-1 px-2.5 py-2 text-form-hint text-muted-foreground"
+          data-testid="rewind-recovery-cli-guidance"
+        >
+          <p>
+            The affected checkout path could not be resolved here. Inspect the checkout on disk and
+            acknowledge recovery from the CLI:
+          </p>
+          <code className="font-mono text-mono-id break-all text-fg">
+            compozy session checkpoints recover --workspace {cliWorkspace} --checkout-root
+            &lt;absolute-path&gt; --acknowledge
+          </code>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function RewindErrorAlert({
   error,
+  checkoutRoot,
+  workspaceId,
   submitting,
   recoveringCheckout,
   onRefreshPreview,
@@ -240,6 +342,8 @@ export function RewindErrorAlert({
   onSwitchToConversationOnly,
 }: {
   error: SessionRewindErrorState;
+  checkoutRoot?: string;
+  workspaceId?: string;
   submitting: boolean;
   recoveringCheckout: boolean;
   onRefreshPreview?: () => void;
@@ -250,76 +354,74 @@ export function RewindErrorAlert({
   const showTryAgain = error.attemptLocked === true && Boolean(onRetryAttempt);
   const showRefresh =
     !showTryAgain && Boolean(onRefreshPreview) && error.code !== "session_not_found";
-  const showRecover = error.canRecoverCheckout === true && Boolean(onRecoverCheckout);
+  const showRecoveryPanel = error.canRecoverCheckout === true && !error.attemptLocked;
   const showSwitch =
     !error.attemptLocked &&
     error.canSwitchToConversationOnly &&
     Boolean(onSwitchToConversationOnly);
-  const hasActions = showTryAgain || showRefresh || showRecover || showSwitch;
+  const hasActions = showTryAgain || showRefresh || showSwitch;
 
   return (
-    <Alert data-testid="rewind-error-alert" variant="destructive">
-      <TriangleAlert aria-hidden="true" />
-      <AlertTitle>{error.title}</AlertTitle>
-      <AlertDescription>{error.description}</AlertDescription>
-      {hasActions ? (
-        <AlertActions className="justify-start gap-2 pt-1.5">
-          {showTryAgain ? (
-            <Button
-              className="bg-popover"
-              data-testid="rewind-retry-attempt"
-              disabled={submitting}
-              onClick={onRetryAttempt}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <RefreshCw aria-hidden="true" />
-              Try again
-            </Button>
-          ) : null}
-          {showRefresh ? (
-            <Button
-              className="bg-popover"
-              data-testid="rewind-refresh-preview"
-              disabled={submitting}
-              onClick={onRefreshPreview}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <RefreshCw aria-hidden="true" />
-              Refresh preview
-            </Button>
-          ) : null}
-          {showRecover ? (
-            <Button
-              className="bg-popover"
-              data-testid="rewind-recover-checkout"
-              disabled={submitting || recoveringCheckout}
-              onClick={onRecoverCheckout}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              {recoveringCheckout ? <Spinner aria-hidden="true" className="size-3" /> : null}
-              Recover checkout
-            </Button>
-          ) : null}
-          {showSwitch ? (
-            <Button
-              data-testid="rewind-switch-conversation-only"
-              disabled={submitting}
-              onClick={onSwitchToConversationOnly}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              Switch to conversation only
-            </Button>
-          ) : null}
-        </AlertActions>
+    <div className="flex flex-col gap-3">
+      <Alert data-testid="rewind-error-alert" variant="destructive">
+        <TriangleAlert aria-hidden="true" />
+        <AlertTitle>{error.title}</AlertTitle>
+        <AlertDescription>{error.description}</AlertDescription>
+        {hasActions ? (
+          <AlertActions className="justify-start gap-2 pt-1.5">
+            {showTryAgain ? (
+              <Button
+                className="bg-popover"
+                data-testid="rewind-retry-attempt"
+                disabled={submitting}
+                onClick={onRetryAttempt}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <RefreshCw aria-hidden="true" />
+                Try again
+              </Button>
+            ) : null}
+            {showRefresh ? (
+              <Button
+                className="bg-popover"
+                data-testid="rewind-refresh-preview"
+                disabled={submitting}
+                onClick={onRefreshPreview}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <RefreshCw aria-hidden="true" />
+                Refresh preview
+              </Button>
+            ) : null}
+            {showSwitch ? (
+              <Button
+                data-testid="rewind-switch-conversation-only"
+                disabled={submitting}
+                onClick={onSwitchToConversationOnly}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                Switch to conversation only
+              </Button>
+            ) : null}
+          </AlertActions>
+        ) : null}
+      </Alert>
+
+      {showRecoveryPanel ? (
+        <RewindRecoveryPanel
+          checkoutRoot={checkoutRoot}
+          disabled={submitting}
+          onRecoverCheckout={onRecoverCheckout}
+          recoveringCheckout={recoveringCheckout}
+          workspaceId={workspaceId}
+        />
       ) : null}
-    </Alert>
+    </div>
   );
 }

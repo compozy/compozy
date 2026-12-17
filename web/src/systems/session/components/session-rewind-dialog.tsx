@@ -2,7 +2,6 @@ import { useState } from "react";
 import { toast } from "@compozy/ui";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { createClientId } from "@/lib/client-id";
 
 import { SessionApiError } from "../adapters/session-api-errors";
 import {
@@ -22,12 +21,24 @@ import { useSessionRewind } from "../hooks/use-session-rewind";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { notifySessionRewindCommitted } from "../lib/session-rewind-committed";
 import { mapRewindErrorToState } from "../lib/session-rewind-copy";
-import type {
-  RewindMode,
-  SessionRewindErrorState,
-  SessionRewindPreview,
-} from "../lib/session-rewind-types";
+import {
+  buildLockedRequest,
+  defaultModeForPreview,
+  previewVersionKey,
+  showRewindReceiptToast,
+  toViewPreview,
+} from "../lib/session-rewind-dialog-helpers";
+import type { RewindMode, SessionRewindErrorState } from "../lib/session-rewind-types";
 import { SessionRewindDialogView } from "./session-rewind-dialog-view";
+
+export interface UnresolvedRewindAttempt {
+  target: SessionRewindTarget;
+  request: SessionRewindRequest;
+  mode: RewindMode;
+  preview: SessionRewindPreviewResponse;
+  extraFiles: SessionRewindRestoredFile[];
+  error: SessionRewindErrorState;
+}
 
 export interface SessionRewindDialogProps {
   open: boolean;
@@ -38,112 +49,20 @@ export interface SessionRewindDialogProps {
   /** Session working directory fallback for operator checkout recovery. */
   checkoutRoot?: string;
   target: SessionRewindTarget;
+  /** Session-owned unresolved attempt persisted across dialog close/reopen (`CR-005`). */
+  unresolvedAttempt?: UnresolvedRewindAttempt | null;
+  onUnresolvedAttemptChange?: (attempt: UnresolvedRewindAttempt | null) => void;
   /** Present when opened from `/rewind` picker; renders Back to Checkpoints. */
   onBack?: () => void;
   /** Optional callback invoked after a committed rewind succeeds. */
   onRewound?: (result: SessionRewindResult) => void;
 }
 
-interface LockedRewindAttempt {
-  request: SessionRewindRequest;
-  mode: RewindMode;
-}
-
-function defaultModeForPreview(preview: SessionRewindPreviewResponse): RewindMode {
-  return preview.file_restore_eligible && preview.total_files_to_restore > 0
-    ? "files"
-    : "conversation";
-}
-
-function toViewPreview(
-  raw: SessionRewindPreviewResponse,
-  target: SessionRewindTarget,
-  extraFiles: readonly SessionRewindRestoredFile[],
-  fallbackCheckoutRoot?: string
-): SessionRewindPreview {
-  const combinedFiles =
-    extraFiles.length > 0 ? [...raw.files_to_restore, ...extraFiles] : raw.files_to_restore;
-  return {
-    targetMessageId: raw.target_message_id,
-    targetCheckpointIndex: target.checkpointIndex,
-    targetCreatedAtLabel: target.createdAtLabel ?? "",
-    targetPromptPreview: raw.target_prompt_preview || target.promptPreview,
-    targetAttachmentCount: raw.target_attachment_count || target.attachmentCount,
-    discardedTurns: raw.discarded_turns,
-    discardedMessages: raw.discarded_messages,
-    activeTurnRunning: raw.active_turn_running,
-    hasOpenDecision: raw.has_open_decision,
-    pendingInputs: raw.pending_inputs,
-    fileRestoreEligible: raw.file_restore_eligible,
-    fileRestoreIneligibleReason: raw.file_restore_ineligible_reason,
-    hasHiddenConflicts: raw.has_hidden_conflicts,
-    conflictingSessions: raw.conflicting_sessions.map(item => ({
-      sessionId: item.session_id,
-      title: item.title,
-      state: item.state,
-    })),
-    headMoved: raw.head_moved,
-    checkpointHeadSha: raw.checkpoint_head_sha,
-    currentHeadSha: raw.current_head_sha,
-    filesToRestore: combinedFiles,
-    filesTruncated: raw.files_truncated,
-    totalFilesToRestore: raw.total_files_to_restore,
-    checkoutRoot: raw.checkout_root ?? target.checkoutRoot ?? fallbackCheckoutRoot,
-  };
-}
-
-function buildLockedRequest(
-  preview: SessionRewindPreviewResponse,
-  mode: RewindMode
-): SessionRewindRequest {
-  const restoreFiles = mode === "files";
-  return {
-    message_id: preview.target_message_id,
-    idempotency_key: createClientId(),
-    expected_epoch: preview.transcript_epoch,
-    expected_generation: preview.generation,
-    expected_max_sequence: preview.max_sequence,
-    restore_files: restoreFiles,
-    ...(restoreFiles && preview.restore_plan_digest
-      ? { expected_restore_plan_digest: preview.restore_plan_digest }
-      : {}),
-    ...(preview.active_turn_running
-      ? {
-          stop_if_running: true,
-          ...(preview.active_turn_id ? { expected_turn_id: preview.active_turn_id } : {}),
-        }
-      : {}),
-  };
-}
-
-function showRewindReceiptToast(
-  result: SessionRewindResult,
-  preview: SessionRewindPreviewResponse
-) {
-  const turns = result.rewind.discarded_turns ?? preview.discarded_turns;
-  const turnWord = turns === 1 ? "turn" : "turns";
-  const filesRestored = result.rewind.files_restored === true;
-  const fileCount = result.rewind.restored_files?.length ?? preview.total_files_to_restore;
-  const fileWord = fileCount === 1 ? "file" : "files";
-  const message = filesRestored
-    ? `Rewound ${turns} ${turnWord} and restored ${fileCount} ${fileWord}`
-    : `Rewound ${turns} ${turnWord}`;
-
-  const draftText = result.rewind.draft_text;
-  const hasDraftText = draftText.trim().length > 0;
-  toast.success(message, {
-    ...(hasDraftText
-      ? {
-          action: {
-            label: "Copy discarded prompt",
-            onClick: () => {
-              void navigator.clipboard?.writeText(draftText);
-              toast.message("Discarded prompt copied", { duration: 2500 });
-            },
-          },
-        }
-      : {}),
-  });
+interface FilePaginationState {
+  versionKey: string;
+  extraFiles: SessionRewindRestoredFile[];
+  nextCursor: string | null;
+  allFilesLoaded: boolean;
 }
 
 /**
@@ -159,6 +78,8 @@ export function SessionRewindDialog({
   profileName,
   checkoutRoot,
   target,
+  unresolvedAttempt,
+  onUnresolvedAttemptChange,
   onBack,
   onRewound,
 }: SessionRewindDialogProps) {
@@ -166,34 +87,64 @@ export function SessionRewindDialog({
   const runtime = useSessionRuntimeRenderContext();
   const rewindMutation = useSessionRewind(workspaceId);
   const recoverMutation = useRecoverCheckoutRewind(workspaceId, sessionId, profileName);
+
+  const [localUnresolved, setLocalUnresolved] = useState<UnresolvedRewindAttempt | null>(null);
+  const activeUnresolved =
+    unresolvedAttempt !== undefined ? unresolvedAttempt : localUnresolved;
+  const setActiveUnresolved = (next: UnresolvedRewindAttempt | null) => {
+    if (unresolvedAttempt !== undefined) {
+      onUnresolvedAttemptChange?.(next);
+    } else {
+      setLocalUnresolved(next);
+    }
+  };
+
   const previewQuery = useSessionRewindPreview(workspaceId, sessionId, target.messageId, {
     profile: profileName,
-    enabled: open && target.messageId.length > 0,
+    enabled: open && target.messageId.length > 0 && activeUnresolved === null,
   });
 
   const [selectedMode, setSelectedMode] = useState<RewindMode | null>(null);
-  const [lockedAttempt, setLockedAttempt] = useState<LockedRewindAttempt | null>(null);
   const [submitError, setSubmitError] = useState<SessionRewindErrorState | null>(null);
-  const [extraFiles, setExtraFiles] = useState<SessionRewindRestoredFile[]>([]);
-  const [nextFilesCursor, setNextFilesCursor] = useState<string | null>(null);
-  const [allFilesLoaded, setAllFilesLoaded] = useState(false);
+  const [pagination, setPagination] = useState<FilePaginationState | null>(null);
   const [loadingRemainingFiles, setLoadingRemainingFiles] = useState(false);
 
-  const rawPreview = previewQuery.data ?? null;
+  const rawPreview = activeUnresolved?.preview ?? previewQuery.data ?? null;
+  const effectiveTarget = activeUnresolved?.target ?? target;
+  const currentVersionKey = rawPreview ? previewVersionKey(rawPreview) : null;
+  const matchingPagination =
+    activeUnresolved === null &&
+    currentVersionKey !== null &&
+    pagination !== null &&
+    pagination.versionKey === currentVersionKey
+      ? pagination
+      : null;
+  const effectiveExtraFiles = activeUnresolved
+    ? activeUnresolved.extraFiles
+    : (matchingPagination?.extraFiles ?? []);
+  const combinedFileCount = (rawPreview?.files_to_restore.length ?? 0) + effectiveExtraFiles.length;
+  const effectiveAllFilesLoaded =
+    activeUnresolved !== null ||
+    (rawPreview !== null &&
+      (!rawPreview.files_truncated ||
+        (matchingPagination?.allFilesLoaded === true &&
+          combinedFileCount >= rawPreview.total_files_to_restore)));
+
   const effectiveMode: RewindMode =
-    lockedAttempt?.mode ??
+    activeUnresolved?.mode ??
     selectedMode ??
     (rawPreview ? defaultModeForPreview(rawPreview) : "conversation");
 
   const effectiveCheckoutRoot =
     rawPreview?.checkout_root?.trim() ||
-    target.checkoutRoot?.trim() ||
+    effectiveTarget.checkoutRoot?.trim() ||
     checkoutRoot?.trim() ||
     "";
   const viewPreview = rawPreview
-    ? toViewPreview(rawPreview, target, extraFiles, effectiveCheckoutRoot || undefined)
+    ? toViewPreview(rawPreview, effectiveTarget, effectiveExtraFiles, effectiveCheckoutRoot || undefined)
     : null;
   const activeError: SessionRewindErrorState | null =
+    activeUnresolved?.error ??
     submitError ??
     (previewQuery.isError
       ? mapRewindErrorToState(previewQuery.error, {
@@ -203,13 +154,11 @@ export function SessionRewindDialog({
       : null);
 
   const resetPagination = () => {
-    setExtraFiles([]);
-    setNextFilesCursor(null);
-    setAllFilesLoaded(false);
+    setPagination(null);
   };
 
   const handleRefreshPreview = () => {
-    if (lockedAttempt !== null) return;
+    if (activeUnresolved !== null) return;
     setSubmitError(null);
     setSelectedMode(null);
     resetPagination();
@@ -217,38 +166,66 @@ export function SessionRewindDialog({
   };
 
   const handleLoadRemainingFiles = async () => {
-    if (!rawPreview || loadingRemainingFiles) return;
-    const initialCursor = nextFilesCursor ?? rawPreview.files_next_cursor;
+    if (!rawPreview || activeUnresolved !== null || loadingRemainingFiles) return;
+    const startedVersionKey = previewVersionKey(rawPreview);
+    const initialCursor = matchingPagination?.nextCursor ?? rawPreview.files_next_cursor;
     if (!initialCursor) {
-      setAllFilesLoaded(true);
+      if (combinedFileCount >= rawPreview.total_files_to_restore) {
+        setPagination({
+          versionKey: startedVersionKey,
+          extraFiles: effectiveExtraFiles,
+          nextCursor: null,
+          allFilesLoaded: true,
+        });
+      }
       return;
     }
     setLoadingRemainingFiles(true);
     setSubmitError(null);
     const controller = new AbortController();
     let cursor = initialCursor;
-    const collected: SessionRewindRestoredFile[] = [...extraFiles];
+    const collected: SessionRewindRestoredFile[] = [...effectiveExtraFiles];
     try {
       while (cursor) {
         const page = await previewSessionRewind(
           workspaceId,
           sessionId,
-          { message_id: target.messageId, files_limit: 200, files_cursor: cursor },
+          { message_id: effectiveTarget.messageId, files_limit: 200, files_cursor: cursor },
           controller.signal,
           computerId,
           profileName
         );
+        if (previewVersionKey(page) !== startedVersionKey) {
+          // Reject late/mismatched page for another preview version (`CR-004`).
+          resetPagination();
+          setSubmitError(
+            mapRewindErrorToState(
+              new SessionApiError(
+                "Workspace files changed since the preview. Refresh the preview and confirm again.",
+                409,
+                sessionId,
+                { code: "rewind_plan_changed" }
+              ),
+              { attemptLocked: false, mode: effectiveMode }
+            )
+          );
+          void previewQuery.refetch();
+          return;
+        }
         collected.push(...page.files_to_restore);
-        setExtraFiles([...collected]);
-        if (!page.files_truncated || !page.files_next_cursor) {
-          setNextFilesCursor(null);
-          setAllFilesLoaded(true);
+        const reachedEnd = !page.files_truncated || !page.files_next_cursor;
+        const totalLoaded = rawPreview.files_to_restore.length + collected.length;
+        setPagination({
+          versionKey: startedVersionKey,
+          extraFiles: [...collected],
+          nextCursor: reachedEnd ? null : page.files_next_cursor,
+          allFilesLoaded: reachedEnd && totalLoaded >= rawPreview.total_files_to_restore,
+        });
+        if (reachedEnd) {
           return;
         }
         cursor = page.files_next_cursor;
-        setNextFilesCursor(cursor);
       }
-      setAllFilesLoaded(true);
     } catch (error) {
       if (error instanceof SessionApiError && error.code === "rewind_plan_changed") {
         // Discard all loaded file pages and refresh from page 1 (`_uiux.md` S2).
@@ -267,8 +244,13 @@ export function SessionRewindDialog({
     }
   };
 
-  const submitAttempt = async (attempt: LockedRewindAttempt) => {
-    if (!rawPreview) return;
+  const submitAttempt = async (attempt: {
+    target: SessionRewindTarget;
+    request: SessionRewindRequest;
+    mode: RewindMode;
+    preview: SessionRewindPreviewResponse;
+    extraFiles: SessionRewindRestoredFile[];
+  }) => {
     setSubmitError(null);
     const controller = new AbortController();
     try {
@@ -279,49 +261,59 @@ export function SessionRewindDialog({
         signal: controller.signal,
         lockedRequest: attempt.request,
       });
-      setLockedAttempt(null);
+      setActiveUnresolved(null);
       notifySessionRewindCommitted(sessionId);
       runtime?.resetRuntime?.();
       onOpenChange(false);
-      showRewindReceiptToast(result, rawPreview);
+      showRewindReceiptToast(result, attempt.preview);
       onRewound?.(result);
     } catch (error) {
       const authoritative = isAuthoritativeRewindRefusal(error);
+      const mapped = mapRewindErrorToState(error, {
+        attemptLocked: !authoritative,
+        mode: attempt.mode,
+      });
       if (authoritative) {
-        setLockedAttempt(null);
+        setActiveUnresolved(null);
+        setSubmitError(mapped);
+        if (error instanceof SessionApiError && error.code === "rewind_plan_changed") {
+          resetPagination();
+          void previewQuery.refetch();
+        }
+      } else {
+        // Persist unresolved attempt across close/reopen until an authoritative outcome arrives (`CR-005`).
+        setActiveUnresolved({
+          ...attempt,
+          error: mapped,
+        });
       }
-      if (error instanceof SessionApiError && error.code === "rewind_plan_changed") {
-        resetPagination();
-        void previewQuery.refetch();
-      }
-      setSubmitError(
-        mapRewindErrorToState(error, {
-          attemptLocked: !authoritative,
-          mode: attempt.mode,
-        })
-      );
     }
   };
 
   const handleConfirm = () => {
     if (!rawPreview || rewindMutation.isPending) return;
-    const attempt: LockedRewindAttempt = lockedAttempt ?? {
+    if (activeUnresolved !== null) {
+      void submitAttempt(activeUnresolved);
+      return;
+    }
+    if (effectiveMode === "files" && !effectiveAllFilesLoaded) return;
+    const attempt = {
+      target: effectiveTarget,
       request: buildLockedRequest(rawPreview, effectiveMode),
       mode: effectiveMode,
+      preview: rawPreview,
+      extraFiles: effectiveExtraFiles,
     };
-    if (!lockedAttempt) {
-      setLockedAttempt(attempt);
-    }
     void submitAttempt(attempt);
   };
 
   const handleRetryAttempt = () => {
-    if (!lockedAttempt || rewindMutation.isPending) return;
-    void submitAttempt(lockedAttempt);
+    if (!activeUnresolved || rewindMutation.isPending) return;
+    void submitAttempt(activeUnresolved);
   };
 
   const handleSwitchToConversationOnly = () => {
-    if (lockedAttempt !== null) return;
+    if (activeUnresolved !== null) return;
     setSelectedMode("conversation");
     setSubmitError(null);
   };
@@ -331,8 +323,8 @@ export function SessionRewindDialog({
     void recoverMutation
       .mutateAsync({ checkoutRoot: effectiveCheckoutRoot })
       .then(() => {
-        toast.success("Checkout recovery cleared");
-        setLockedAttempt(null);
+        toast.success("Checkout recovery acknowledged");
+        setActiveUnresolved(null);
         setSubmitError(null);
         resetPagination();
         void previewQuery.refetch();
@@ -346,17 +338,21 @@ export function SessionRewindDialog({
 
   return (
     <SessionRewindDialogView
-      allFilesLoaded={allFilesLoaded}
+      allFilesLoaded={effectiveAllFilesLoaded}
+      checkoutRoot={effectiveCheckoutRoot || undefined}
       error={activeError}
-      loading={previewQuery.isPending || (previewQuery.isFetching && !rawPreview)}
+      loading={
+        activeUnresolved === null &&
+        (previewQuery.isPending || (previewQuery.isFetching && !rawPreview))
+      }
       loadingRemainingFiles={loadingRemainingFiles}
       mode={effectiveMode}
-      modeSwitchDisabled={lockedAttempt !== null}
-      onBack={onBack}
+      modeSwitchDisabled={activeUnresolved !== null}
+      onBack={activeUnresolved !== null ? undefined : onBack}
       onConfirm={handleConfirm}
       onLoadRemainingFiles={() => void handleLoadRemainingFiles()}
       onModeChange={nextMode => {
-        if (lockedAttempt !== null) return;
+        if (activeUnresolved !== null) return;
         setSelectedMode(nextMode);
         if (nextMode === "conversation" && submitError?.canSwitchToConversationOnly) {
           setSubmitError(null);
@@ -365,16 +361,17 @@ export function SessionRewindDialog({
       onOpenChange={onOpenChange}
       onRecoverCheckout={effectiveCheckoutRoot ? handleRecoverCheckout : undefined}
       onRefreshPreview={handleRefreshPreview}
-      onRetryAttempt={lockedAttempt ? handleRetryAttempt : undefined}
+      onRetryAttempt={activeUnresolved ? handleRetryAttempt : undefined}
       onSwitchToConversationOnly={handleSwitchToConversationOnly}
       open={open}
       preview={viewPreview}
       recoveringCheckout={recoverMutation.isPending}
       submitting={rewindMutation.isPending}
-      targetAttachmentCount={rawPreview?.target_attachment_count ?? target.attachmentCount}
-      targetCheckpointIndex={target.checkpointIndex}
-      targetCreatedAtLabel={target.createdAtLabel ?? ""}
-      targetPromptPreview={rawPreview?.target_prompt_preview ?? target.promptPreview}
+      targetAttachmentCount={rawPreview?.target_attachment_count ?? effectiveTarget.attachmentCount}
+      targetCheckpointIndex={effectiveTarget.checkpointIndex}
+      targetCreatedAtLabel={effectiveTarget.createdAtLabel ?? ""}
+      targetPromptPreview={rawPreview?.target_prompt_preview ?? effectiveTarget.promptPreview}
+      workspaceId={workspaceId}
     />
   );
 }

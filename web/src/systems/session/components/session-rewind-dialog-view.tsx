@@ -42,6 +42,7 @@ import {
   RewindErrorAlert,
   RewindFilesSection,
   RewindLoadingBody,
+  RewindRecoveryPanel,
   RewindTargetQuote,
 } from "./session-rewind-dialog-parts";
 
@@ -53,6 +54,8 @@ export interface SessionRewindDialogViewProps {
   targetCreatedAtLabel: string;
   targetPromptPreview: string;
   targetAttachmentCount: number;
+  workspaceId?: string;
+  checkoutRoot?: string;
   loading?: boolean;
   preview: SessionRewindPreview | null;
   mode: RewindMode;
@@ -77,6 +80,8 @@ export interface SessionRewindDialogViewProps {
 
 function RewindReadyBody({
   preview,
+  workspaceId,
+  checkoutRoot,
   mode,
   onModeChange,
   modeSwitchDisabled,
@@ -92,6 +97,8 @@ function RewindReadyBody({
   onSwitchToConversationOnly,
 }: {
   preview: SessionRewindPreview;
+  workspaceId?: string;
+  checkoutRoot?: string;
   mode: RewindMode;
   onModeChange: (mode: RewindMode) => void;
   modeSwitchDisabled: boolean;
@@ -112,6 +119,11 @@ function RewindReadyBody({
   const messageLabel = preview.discardedMessages === 1 ? "message" : "messages";
   const fromSha = shortCommitSha(preview.checkpointHeadSha);
   const toSha = shortCommitSha(preview.currentHeadSha);
+  const resolvedCheckoutRoot = preview.checkoutRoot ?? checkoutRoot;
+  const showPreviewRecoveryPanel =
+    !preview.fileRestoreEligible &&
+    preview.fileRestoreIneligibleReason === "recovery_incomplete" &&
+    !(error?.canRecoverCheckout === true && !error.attemptLocked);
 
   return (
     <div className="flex flex-col gap-4">
@@ -151,6 +163,7 @@ function RewindReadyBody({
 
       {error ? (
         <RewindErrorAlert
+          checkoutRoot={resolvedCheckoutRoot}
           error={error}
           onRecoverCheckout={onRecoverCheckout}
           onRefreshPreview={onRefreshPreview}
@@ -158,6 +171,7 @@ function RewindReadyBody({
           onSwitchToConversationOnly={onSwitchToConversationOnly}
           recoveringCheckout={recoveringCheckout}
           submitting={submitting}
+          workspaceId={workspaceId}
         />
       ) : null}
 
@@ -199,10 +213,21 @@ function RewindReadyBody({
       </section>
 
       {!preview.fileRestoreEligible ? (
-        <Alert data-testid="rewind-file-ineligible-alert" role="status" variant="warning">
-          <TriangleAlert aria-hidden="true" />
-          <AlertDescription>{ineligibleRewindMessage(preview)}</AlertDescription>
-        </Alert>
+        <div className="flex flex-col gap-3">
+          <Alert data-testid="rewind-file-ineligible-alert" role="status" variant="warning">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{ineligibleRewindMessage(preview)}</AlertDescription>
+          </Alert>
+          {showPreviewRecoveryPanel ? (
+            <RewindRecoveryPanel
+              checkoutRoot={resolvedCheckoutRoot}
+              disabled={submitting}
+              onRecoverCheckout={onRecoverCheckout}
+              recoveringCheckout={recoveringCheckout}
+              workspaceId={workspaceId}
+            />
+          ) : null}
+        </div>
       ) : null}
 
       {mode === "files" && preview.fileRestoreEligible && preview.headMoved ? (
@@ -245,6 +270,8 @@ export function SessionRewindDialogView({
   targetCreatedAtLabel,
   targetPromptPreview,
   targetAttachmentCount,
+  workspaceId,
+  checkoutRoot,
   loading = false,
   preview,
   mode,
@@ -263,15 +290,19 @@ export function SessionRewindDialogView({
   onBack,
   onConfirm,
 }: SessionRewindDialogViewProps) {
+  const attemptLocked = error?.attemptLocked === true;
   const activeTurnRunning = preview?.activeTurnRunning === true;
   const queuedBlocked = (preview?.pendingInputs ?? 0) > 0;
-  const truncatedBlocked = mode === "files" && preview?.filesTruncated === true && !allFilesLoaded;
+  const truncatedBlocked =
+    mode === "files" &&
+    preview !== null &&
+    preview.filesTruncated &&
+    (!allFilesLoaded || preview.filesToRestore.length < preview.totalFilesToRestore);
   const errorBlocksConfirm =
-    error !== null &&
-    error.attemptLocked !== true &&
-    (mode === "files" || error.blocksConfirm === true);
+    error !== null && !attemptLocked && (mode === "files" || error.blocksConfirm === true);
   const primaryDisabled =
-    loading || !preview || queuedBlocked || truncatedBlocked || errorBlocksConfirm || submitting;
+    submitting ||
+    (!attemptLocked && (loading || !preview || queuedBlocked || truncatedBlocked || errorBlocksConfirm));
 
   const primaryLabel: ReactNode = submitting
     ? activeTurnRunning
@@ -323,6 +354,7 @@ export function SessionRewindDialogView({
             <RewindLoadingBody />
           ) : !preview && error ? (
             <RewindErrorAlert
+              checkoutRoot={checkoutRoot}
               error={error}
               onRecoverCheckout={onRecoverCheckout}
               onRefreshPreview={onRefreshPreview}
@@ -330,16 +362,18 @@ export function SessionRewindDialogView({
               onSwitchToConversationOnly={onSwitchToConversationOnly}
               recoveringCheckout={recoveringCheckout}
               submitting={submitting}
+              workspaceId={workspaceId}
             />
           ) : !preview ? (
             <RewindLoadingBody />
           ) : (
             <RewindReadyBody
               allFilesLoaded={allFilesLoaded}
+              checkoutRoot={checkoutRoot}
               error={error}
               loadingRemainingFiles={loadingRemainingFiles}
               mode={mode}
-              modeSwitchDisabled={modeSwitchDisabled}
+              modeSwitchDisabled={modeSwitchDisabled || attemptLocked}
               onLoadRemainingFiles={onLoadRemainingFiles}
               onModeChange={onModeChange}
               onRecoverCheckout={onRecoverCheckout}
@@ -349,6 +383,7 @@ export function SessionRewindDialogView({
               preview={preview}
               recoveringCheckout={recoveringCheckout}
               submitting={submitting}
+              workspaceId={workspaceId}
             />
           )}
         </EntityDialogBody>
@@ -360,7 +395,7 @@ export function SessionRewindDialogView({
           {onBack ? (
             <Button
               className="me-auto"
-              disabled={submitting}
+              disabled={submitting || attemptLocked}
               onClick={onBack}
               size="sm"
               type="button"
