@@ -92,15 +92,15 @@ type promptMessageDispatchState struct {
 }
 
 // clearPromptState releases matching turn ownership without erasing a newer turn or runtime capabilities.
-func clearPromptState(session *Session, turnID string) {
+func clearPromptState(session *Session, turnID string) bool {
 	if session == nil {
-		return
+		return false
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	// A late completion must not clear a newer prompt's ownership or draft metadata.
 	if turnID != "" && session.currentTurnID != turnID {
-		return
+		return false
 	}
 	if session.currentPromptCancelTurn == turnID {
 		session.currentPromptCancelTurn = ""
@@ -123,6 +123,7 @@ func clearPromptState(session *Session, turnID string) {
 		close(session.currentPromptDone)
 		session.currentPromptDone = nil
 	}
+	return true
 }
 
 // initPromptTurnReport seeds recovery and the message IDs a turn reports, including batched inputs.

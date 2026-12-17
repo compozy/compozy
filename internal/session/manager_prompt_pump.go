@@ -271,7 +271,11 @@ func (m *Manager) finishPromptPump(
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	if turnState != nil {
 		m.releaseTurnEventSinks(turnState)
-		clearPromptState(session, turnState.turnID)
+		if clearPromptState(session, turnState.turnID) && fatalPromptFailure == nil {
+			// The terminal event and attention wake can reach a fast observer while
+			// the slot still reports a running turn. Publish the released state too.
+			m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, session.Info()))
+		}
 		// The adapter may already have started the accepted answer. Give its
 		// buffered updates a run before the next queued prompt takes the slot.
 		if proc := session.nativeACPProcess(); proc != nil {

@@ -207,6 +207,37 @@ func TestNextPromptPumpEventPrioritizesReadyRuntimeEvents(t *testing.T) {
 // TestPromptStreamsToRecorderAndNotifier verifies ordered durable output and live delivery across replay boundaries.
 func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 	t.Parallel()
+	t.Run("Should notify fast observers after the prompt releases its turn", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		var running, settled atomic.Bool
+		// Read each wake immediately. A subscriber must not depend on a slow queue.
+		h.manager.SetExtensionSessionCatalogObserver(func(event CatalogEvent) {
+			if event.SessionID != active.ID || event.Kind != CatalogEventUpserted {
+				return
+			}
+			info := active.Info()
+			if info.ActiveTurnID != "" && info.Prompting {
+				running.Store(true)
+			} else if running.Load() && info.ActiveTurnID == "" && !info.Prompting {
+				settled.Store(true)
+			}
+		})
+		defer h.manager.SetExtensionSessionCatalogObserver(nil)
+		out, err := h.manager.Prompt(t.Context(), active.ID, "notify on settlement")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, out)
+		if err := h.manager.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !settled.Load() {
+			t.Fatalf("catalog missed the settled session (running observed: %t)", running.Load())
+		}
+	})
 	for _, tc := range []struct {
 		name        string
 		readError   error
