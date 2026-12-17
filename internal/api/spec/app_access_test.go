@@ -245,6 +245,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"readExtensionAsset",
 			"listSessionToolGrants",
 			"revokeSessionToolGrant",
+			"readComponentImage",
 			"openSessionComponentLive",
 			"streamSessionComponentLive",
 			"admitSessionComponentLiveEvent",
