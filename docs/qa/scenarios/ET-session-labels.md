@@ -123,4 +123,5 @@ the picker jumped to `(8, 0)` after the first change. With the fix it stayed at
 5. Reconnect and refresh the full list. Open another group while its first page loads.
 6. Check that List, Together, and Kanban show loading until that request completes.
 7. Fail that request once. Check that the group shows one Retry action without a stream warning.
-8. Retry the request. A new denial must hide the rows again.
+8. At 320 pixels, check that the full action stays inside the sidebar in both themes.
+9. Retry the request. A new denial must hide the rows again.
