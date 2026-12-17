@@ -63,6 +63,7 @@ export interface OsPaletteRootModel {
   moveSession(sessionId: string): void;
   newSessionSameSetup(sessionId: string): void;
   moveToComputer(sessionId: string): void;
+  rewindSession(sessionId: string): void;
   selectWorktree(entry: OsPaletteWorktreeResult): void;
   openDomainRow(row: OsPaletteDomainRow): void;
 }
@@ -98,6 +99,7 @@ function visiblePaletteFallback(
     Boolean(entities.moveSessionId) ||
     Boolean(entities.sameSetupSessionId) ||
     Boolean(entities.moveToComputerSessionId) ||
+    Boolean(entities.rewindSessionId) ||
     domainSections.some(section => section.rows.length > 0);
   return fallback !== null && hasDirectResult ? null : fallback;
 }
@@ -124,6 +126,7 @@ function paletteRowSources({
       ...(entities.moveSessionId ? ["session-move-under"] : []),
       ...(entities.sameSetupSessionId ? ["session-same-setup"] : []),
       ...(entities.moveToComputerSessionId ? ["session-move-to-computer"] : []),
+      ...(entities.rewindSessionId ? ["session-rewind"] : []),
     ],
   };
 }
@@ -257,6 +260,7 @@ export function useOsPaletteRoot({
     moveSession: landing.moveSession,
     newSessionSameSetup: landing.newSessionSameSetup,
     moveToComputer: landing.moveToComputer,
+    rewindSession: landing.rewindSession,
     selectWorktree: landing.selectWorktree,
     openDomainRow,
   };

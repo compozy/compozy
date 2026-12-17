@@ -18,6 +18,7 @@ import {
 } from "@/systems/session";
 import { useSessionRewind } from "@/systems/session/hooks/use-session-rewind";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
+import { subscribeSessionRewindCommitted } from "@/systems/session/lib/session-rewind-committed";
 import type { SessionMessageEdit } from "../session-message-edit-context";
 import type { SessionComposerState } from "./use-session-composer-state";
 
@@ -56,6 +57,15 @@ export function useSessionMessageEdit(composer: SessionComposerState): SessionMe
   useEffect(() => {
     if (composer.composerText.length === 0) store.trigger.canceled();
   }, [composer.composerText, store]);
+  // Confirming a direct checkpoint rewind exits any open Edit message mode cleanly
+  // without touching unrelated composer drafts (`US-007.EC-1`).
+  const runtimeSessionId = runtime?.sessionId;
+  useEffect(() => {
+    if (!runtimeSessionId) return;
+    return subscribeSessionRewindCommitted(runtimeSessionId, () => {
+      store.trigger.canceled();
+    });
+  }, [runtimeSessionId, store]);
 
   return {
     active: state.messageId !== null,

@@ -167,6 +167,8 @@ function SessionRuntimeExtensions({
   const computerId = useCurrentComputerId();
   const {
     expiredInteractions,
+    hasOpenDecision,
+    hasPendingInputs,
     resolvedInteractions,
     resetRuntime,
     rewindBlocked,
@@ -203,6 +205,8 @@ function SessionRuntimeExtensions({
       <SessionRuntimeRenderProvider
         durableMessageIds={transcript.durableMessageIds}
         expiredInteractions={expiredInteractions}
+        hasOpenDecision={hasOpenDecision}
+        hasPendingInputs={hasPendingInputs}
         resolvedInteractions={resolvedInteractions}
         resetRuntime={resetRuntime}
         sendDetachedPrompt={sendDetachedPrompt}
