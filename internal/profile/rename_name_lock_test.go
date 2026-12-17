@@ -71,14 +71,12 @@ func TestRenameHoldsNameLockAcrossDatabaseUpdateAndDirectoryMove(t *testing.T) {
 			}
 		})
 
-		goroutines.Add(1)
-		go func() {
-			defer goroutines.Done()
+		goroutines.Go(func() {
 			_, renameError := manager.Rename(ctx, created.Name, RenameOptions{
 				NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
 			})
 			renameErr <- renameError
-		}()
+		})
 
 		select {
 		case <-windowReached:
@@ -97,16 +95,14 @@ func TestRenameHoldsNameLockAcrossDatabaseUpdateAndDirectoryMove(t *testing.T) {
 
 		// A reader that starts now must wait for the rename: the write side is held, and a
 		// read-write lock blocks new readers behind a writer that is already waiting.
-		goroutines.Add(1)
-		go func() {
-			defer goroutines.Done()
+		goroutines.Go(func() {
 			name, nameErr := manager.ActiveProfileName(ctx)
 			if nameErr != nil {
 				readerDone <- ""
 				return
 			}
 			readerDone <- name
-		}()
+		})
 
 		select {
 		case name := <-readerDone:

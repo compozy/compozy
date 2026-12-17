@@ -16,16 +16,16 @@ func providerEnabledProjectionTestService(
 	profileLayer string,
 ) (Service, compozyconfig.HomePaths) {
 	t.Helper()
-	service, homePaths := newProviderEnabledTestService(t, globalConfig)
+	settingsService, homePaths := newProviderEnabledTestService(t, globalConfig)
 	resolver := &activeProfileStub{name: "pv1"}
-	service.(*service).activeProfileResolver = resolver
+	settingsService.(*service).activeProfileResolver = resolver
 	if profileLayer != "" {
 		writeFile(t, filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName), profileLayer)
 	}
-	if _, err := service.ActiveConfig(t.Context()); err != nil {
+	if _, err := settingsService.ActiveConfig(t.Context()); err != nil {
 		t.Fatalf("ActiveConfig() error = %v", err)
 	}
-	return service, homePaths
+	return settingsService, homePaths
 }
 
 // restartRequiredPortConfig moves the restart-required HTTP port, so a reload that also carries
@@ -43,11 +43,11 @@ func TestPartialApplyKeepsPendingProfileEditsOutOfTheReadView(t *testing.T) {
 
 	t.Run("Should keep a pending profile command edit out of the live read view", func(t *testing.T) {
 		t.Parallel()
-		service, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
+		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [defaults]
 agent = "profile-agent"
 `)
-		before, err := service.ActiveConfig(t.Context())
+		before, err := settingsService.ActiveConfig(t.Context())
 		if err != nil {
 			t.Fatalf("ActiveConfig() error = %v", err)
 		}
@@ -71,7 +71,7 @@ command = "profile-codex-pending"
 enabled = false
 `)
 
-		result, err := service.Reload(t.Context())
+		result, err := settingsService.Reload(t.Context())
 		if err != nil {
 			t.Fatalf("Reload() error = %v", err)
 		}
@@ -81,7 +81,7 @@ enabled = false
 		if !result.RestartRequired {
 			t.Fatal("Reload() restart = false, want the pending port change reported")
 		}
-		after, err := service.ActiveConfig(t.Context())
+		after, err := settingsService.ActiveConfig(t.Context())
 		if err != nil {
 			t.Fatalf("ActiveConfig() error = %v", err)
 		}
@@ -103,7 +103,7 @@ enabled = false
 
 	t.Run("Should apply the whole new profile layer when the profile name changes", func(t *testing.T) {
 		t.Parallel()
-		service, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
+		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [providers.codex]
 command = "pv1-codex"
 `)
@@ -111,10 +111,10 @@ command = "pv1-codex"
 [providers.codex]
 command = "pv2-codex"
 `)
-		resolver := service.(*service).activeProfileResolver.(*activeProfileStub)
+		resolver := settingsService.(*service).activeProfileResolver.(*activeProfileStub)
 		resolver.setName("pv2")
 
-		active, err := service.ActiveConfig(t.Context())
+		active, err := settingsService.ActiveConfig(t.Context())
 		if err != nil {
 			t.Fatalf("ActiveConfig() error = %v", err)
 		}
@@ -143,13 +143,13 @@ func TestReloadEnabledProjectionValidationTakesTheWarningPath(t *testing.T) {
 		t.Parallel()
 		// The active profile inherits the global default provider, so the global default
 		// switch to claude makes the enabled-only projection select a disabled codex.
-		service, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
+		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [defaults]
 agent = "profile-agent"
 `)
 		writeFile(t, homePaths.ConfigFile, pendingDefaultConfig()+"\n[providers.codex]\nenabled = false\n")
 
-		result, err := service.Reload(t.Context())
+		result, err := settingsService.Reload(t.Context())
 		if err != nil {
 			t.Fatalf("Reload() error = %v, want the warning path", err)
 		}
@@ -163,14 +163,14 @@ agent = "profile-agent"
 		if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "not applied live") {
 			t.Fatalf("Reload() warnings = %v, want one live-apply warning", result.Warnings)
 		}
-		if activeProviderDisabled(t, service, "codex") {
+		if activeProviderDisabled(t, settingsService, "codex") {
 			t.Fatal("active config disabled codex, want the active state untouched")
 		}
 	})
 
 	t.Run("Should propagate an operational failure while the profile layer cannot be applied", func(t *testing.T) {
 		t.Parallel()
-		service, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
+		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [defaults]
 agent = "profile-agent"
 `)
@@ -183,7 +183,7 @@ port = 9002
 `)
 		writeFile(t, homePaths.ConfigFile, pendingDefaultConfig()+"\n[providers.codex]\nenabled = false\n")
 
-		result, err := service.Reload(t.Context())
+		result, err := settingsService.Reload(t.Context())
 		if err == nil {
 			t.Fatalf("Reload() = %#v, want the profile loading failure", result)
 		}
@@ -209,7 +209,7 @@ func TestReloadEnabledProjectionValidatesTheGlobalLayer(t *testing.T) {
 		// reconciled snapshot stay valid. The global base keeps its codex default while the
 		// split disables codex there, so the base alone is invalid: the split must not install
 		// it, because a later profile switch rebuilds the view from that base.
-		service, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
+		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [defaults]
 provider = "claude"
 `)
@@ -218,7 +218,7 @@ provider = "claude"
 enabled = false
 `)
 
-		result, err := service.Reload(t.Context())
+		result, err := settingsService.Reload(t.Context())
 		if err != nil {
 			t.Fatalf("Reload() error = %v, want the warning path", err)
 		}
@@ -228,7 +228,7 @@ enabled = false
 		if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "not applied live") {
 			t.Fatalf("Reload() warnings = %v, want one live-apply warning", result.Warnings)
 		}
-		if activeProviderDisabled(t, service, "codex") {
+		if activeProviderDisabled(t, settingsService, "codex") {
 			t.Fatal("active config disabled codex, want the invalid global base left pending")
 		}
 	})
@@ -237,22 +237,22 @@ enabled = false
 		t.Parallel()
 		// The split refuses to install the invalid base, so the active base stays valid — and a
 		// later profile switch rebuilds the view from that valid base without an error.
-		service, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
+		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [defaults]
 agent = "profile-agent"
 `)
 		writeFile(t, homePaths.ConfigFile, enabledBaseConfig()+"\n[providers.codex]\nenabled = false\n")
 
-		result, err := service.Reload(t.Context())
+		result, err := settingsService.Reload(t.Context())
 		if err != nil {
 			t.Fatalf("Reload() error = %v, want the warning path", err)
 		}
 		if result.Applied {
 			t.Fatal("Reload() applied = true, want the invalid global base to stay pending")
 		}
-		resolver := service.(*service).activeProfileResolver.(*activeProfileStub)
+		resolver := settingsService.(*service).activeProfileResolver.(*activeProfileStub)
 		resolver.setName(compozyconfig.DefaultProfileDirName)
-		active, err := service.ActiveConfig(t.Context())
+		active, err := settingsService.ActiveConfig(t.Context())
 		if err != nil {
 			t.Fatalf("ActiveConfig() after switch error = %v, want the valid base to publish", err)
 		}
@@ -265,7 +265,7 @@ agent = "profile-agent"
 		t.Parallel()
 		// The profile pins claude to disabled, so the global enabled change is invisible in
 		// the read view. The global base stays valid, so the change must still apply live.
-		service, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
+		settingsService, homePaths := providerEnabledProjectionTestService(t, enabledBaseConfig(), `
 [providers.claude]
 enabled = false
 `)
@@ -277,7 +277,7 @@ enabled = false
 command = "codex-alt --acp"
 `)
 
-		result, err := service.Reload(t.Context())
+		result, err := settingsService.Reload(t.Context())
 		if err != nil {
 			t.Fatalf("Reload() error = %v", err)
 		}
@@ -290,9 +290,9 @@ command = "codex-alt --acp"
 		if !result.RestartRequired {
 			t.Fatal("Reload() restart = false, want the pending command change reported")
 		}
-		resolver := service.(*service).activeProfileResolver.(*activeProfileStub)
+		resolver := settingsService.(*service).activeProfileResolver.(*activeProfileStub)
 		resolver.setName(compozyconfig.DefaultProfileDirName)
-		if !activeProviderDisabled(t, service, "claude") {
+		if !activeProviderDisabled(t, settingsService, "claude") {
 			t.Fatal("active config kept claude enabled, want the hidden global disable applied")
 		}
 	})

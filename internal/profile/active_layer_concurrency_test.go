@@ -65,14 +65,12 @@ func TestActiveProfileLayerDoesNotDeadlockWithRename(t *testing.T) {
 			}
 		})
 
-		goroutines.Add(1)
-		go func() {
-			defer goroutines.Done()
+		goroutines.Go(func() {
 			_, renameError := manager.Rename(ctx, created.Name, RenameOptions{
 				NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
 			})
 			renameErr <- renameError
-		}()
+		})
 
 		select {
 		case <-windowReached:
@@ -82,12 +80,10 @@ func TestActiveProfileLayerDoesNotDeadlockWithRename(t *testing.T) {
 
 		// The resolution runs while the rename holds the write side of the name lock: it
 		// waits for the rename instead of deadlocking against it.
-		goroutines.Add(1)
-		go func() {
-			defer goroutines.Done()
+		goroutines.Go(func() {
 			_, layerError := manager.ActiveProfileLayer(ctx)
 			layerDone <- layerError
-		}()
+		})
 
 		select {
 		case layerError := <-layerDone:

@@ -58,27 +58,15 @@ func loadWithHomeCached(
 		}
 	}
 
-	var (
-		files     []cachedFileState
-		recorder  *envRecorder
-		cacheable bool
+	files, cacheable, procLookup, recorder := prepareCachedLoad(
+		ctx,
+		homePaths,
+		workspaceRoot,
+		trimmedProfile,
+		options,
+		canCache,
+		preloadedDotEnv,
 	)
-	if canCache {
-		files, cacheable = captureConfigLoadFiles(
-			ctx,
-			homePaths,
-			workspaceRoot,
-			trimmedProfile,
-			options.skipWorkspaceOverlayFiles,
-			options.skipDotEnv,
-			preloadedDotEnv,
-		)
-	}
-	procLookup := processEnvLookup
-	if cacheable {
-		recorder = newEnvRecorder()
-		procLookup = recorder.lookup
-	}
 
 	lookup, err := resolveCachedEnvLookup(
 		ctx,
@@ -112,6 +100,41 @@ func loadWithHomeCached(
 		defaultConfigLoadCache.put(cacheKey, files, recorder.snapshot(), &cfg)
 	}
 	return cfg, nil
+}
+
+// prepareCachedLoad captures the tracked files of one cached load and the environment lookup
+// the load records. The recorder is only installed when the load can be cached, so an
+// uncacheable load keeps the plain process lookup.
+func prepareCachedLoad(
+	ctx context.Context,
+	homePaths HomePaths,
+	workspaceRoot string,
+	trimmedProfile string,
+	options loadOptions,
+	canCache bool,
+	preloadedDotEnv preloadedDotEnvState,
+) ([]cachedFileState, bool, envLookup, *envRecorder) {
+	var (
+		files     []cachedFileState
+		cacheable bool
+	)
+	if canCache {
+		files, cacheable = captureConfigLoadFiles(
+			ctx,
+			homePaths,
+			workspaceRoot,
+			trimmedProfile,
+			options.skipWorkspaceOverlayFiles,
+			options.skipDotEnv,
+			preloadedDotEnv,
+		)
+	}
+	procLookup := processEnvLookup
+	if !cacheable {
+		return files, cacheable, procLookup, nil
+	}
+	recorder := newEnvRecorder()
+	return files, cacheable, recorder.lookup, recorder
 }
 
 func resolveCachedEnvLookup(
