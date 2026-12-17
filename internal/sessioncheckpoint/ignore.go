@@ -68,30 +68,38 @@ func (c checkout) ignoreRules(ctx context.Context, dirs map[string]bool) ([]stri
 	return rules, nil
 }
 
+func (g gitRepo) effectiveExcludes(ctx context.Context) (string, error) {
+	file, err := g.value(ctx, "config", "--path", "--get", "core.excludesFile")
+	if err != nil && !exited(err, 1) {
+		return "", err
+	}
+	if file == "" {
+		config := os.Getenv("XDG_CONFIG_HOME")
+		if config == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", err
+			}
+			config = filepath.Join(home, ".config")
+		}
+		return filepath.Join(config, "git", "ignore"), nil
+	}
+	if filepath.IsAbs(file) {
+		return file, nil
+	}
+	top, err := g.value(ctx, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(top, file), nil
+}
+
 func (c checkout) excludes(ctx context.Context, rules *[]string) error {
 	exclude, err := c.source.value(ctx, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
 	if err != nil {
 		return err
 	}
-	global, err := c.source.value(ctx, "config", "--path", "--get", "core.excludesFile")
-	if err != nil && !exited(err, 1) {
-		return err
-	}
-	if global == "" {
-		config, err := os.UserConfigDir()
-		if err != nil {
-			return err
-		}
-		if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-			config = xdg
-		} else if home, err := os.UserHomeDir(); err == nil {
-			config = filepath.Join(home, ".config")
-		}
-		global = filepath.Join(config, "git", "ignore")
-	} else if !filepath.IsAbs(global) {
-		global = filepath.Join(c.top, global)
-	}
-	for _, file := range []string{global, exclude} {
+	for _, file := range []string{c.source.excludes, exclude} {
 		if file == os.DevNull {
 			continue
 		}
@@ -118,6 +126,13 @@ func (g gitRepo) ignored(ctx context.Context, names []string) (map[string]bool, 
 	found := make(map[string]bool)
 	if len(names) == 0 {
 		return found, nil
+	}
+	if g.excludes == "" {
+		file, err := g.effectiveExcludes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		g.excludes = file
 	}
 	input := strings.NewReader("./" + strings.Join(names, "\x00./") + "\x00")
 	data, err := g.input(ctx, input, "check-ignore", "--no-index", "--verbose", "-z", "--stdin")

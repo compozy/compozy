@@ -239,6 +239,29 @@ func TestConditionalApply(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve a working executable bit when Git ignores mode changes", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.git(f.root, "config", "core.fileMode", "false")
+		f.write("script", "before")
+		f.commit()
+		script := filepath.Join(f.root, "script")
+		if err := os.Chmod(script, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		base := f.capture("")
+		f.write("script", "after")
+		if err := os.Chmod(script, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		defer f.lock(base)()
+		f.restore(f.plan(base))
+		info, err := os.Stat(script)
+		if err != nil || info.Mode()&0o100 == 0 || f.read("script") != "before" {
+			t.Fatalf("restored script = %v, %v", info, err)
+		}
+	})
+
 	t.Run("Should restore link text and executable mode without writing the target", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -275,6 +298,51 @@ func TestConditionalApply(t *testing.T) {
 		}
 		if info, err := os.Stat(script); err != nil || info.Mode()&0o100 == 0 {
 			t.Fatalf("script mode = %v, %v", info, err)
+		}
+	})
+}
+
+// This test changes the process-wide Git config location.
+func TestCheckpointGlobalExcludes(t *testing.T) {
+	t.Run("Should honor custom global excludes during capture, preview and apply", func(t *testing.T) {
+		f := newFixture(t)
+		f.write("tracked", "before")
+		f.commit()
+		dir := t.TempDir()
+		config := filepath.Join(dir, "config")
+		excludes := filepath.Join(dir, "custom-ignore")
+		f.git(f.root, "config", "--file", config, "core.excludesFile", excludes)
+		t.Setenv("GIT_CONFIG_GLOBAL", config)
+		setRule := func(rule string) {
+			t.Helper()
+			if err := os.WriteFile(excludes, []byte(rule), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		setRule("*.private\n")
+		f.write("old.private", "ignored")
+		base := f.capture("")
+		f.write("new.private", "created")
+		f.write("tracked", "manual")
+		defer f.lock(base)()
+		plan := f.plan(base)
+		if len(plan.Diff.Files) != 1 || plan.Diff.Files[0].Path != "tracked" {
+			t.Fatalf("global excludes = %+v", plan)
+		}
+		setRule("tracked\n")
+		err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID, "tracked", ApplyHooks{})
+		if !errors.Is(err, ErrSkippedPathConflict) || f.read("tracked") != "manual" {
+			t.Fatalf("live exclude guard = %v", err)
+		}
+		setRule("")
+		plan = f.plan(base)
+		if plan.SkippedConflict == "" || f.read("new.private") != "created" {
+			t.Fatalf("lost baseline excludes = %+v", plan)
+		}
+		for _, file := range plan.Diff.Files {
+			if file.Path != "tracked" {
+				t.Fatalf("previously ignored file in plan = %+v", file)
+			}
 		}
 	})
 }
