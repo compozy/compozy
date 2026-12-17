@@ -5,7 +5,10 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
 import { accountKeys, type AccountStatusPayload } from "@/systems/account";
 
-import { openComputersStream, type ComputersStreamHandlers } from "../adapters/computers-api";
+import {
+  openComputerRegistryStream,
+  type ComputersStreamHandlers,
+} from "../adapters/computers-api";
 import { computerRegistryKeys } from "../lib/query-keys";
 import { computerDetailOptions, computersListOptions } from "../lib/query-options";
 import { toComputerView, toLocalComputerView } from "../lib/computer-view";
@@ -117,7 +120,7 @@ export function useComputersStream(
   const queryClient = useContext(QueryClientContext);
   useEffect(() => {
     if (!enabled || !queryClient) return;
-    return openComputersStream({
+    return openComputerRegistryStream({
       onComputerChanged: change => {
         void queryClient.invalidateQueries({ queryKey: computerRegistryKeys.all });
         onComputerChanged?.(change);

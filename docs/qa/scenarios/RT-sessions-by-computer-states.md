@@ -71,6 +71,7 @@ Confirm that the open archive recovers once. Local catalogs and disabled queries
 Disconnect the Computers stream before its first event. Reconnect without an event ID.
 Confirm that the paused archive retries once. With an event ID, wait for replay or a reset.
 Return HTTP 503 before the stream opens. Restore the endpoint and confirm recovery without a page reload.
+Confirm that registry recovery does not reopen an earlier Add Computer prompt.
 Close the page during backoff. Confirm that the client makes no further requests.
 Keep a label picker open during an SSH reconnect with a service warning and an active route.
 Delay the old catalog response until the connection returns. Confirm a late 404 causes one retry.

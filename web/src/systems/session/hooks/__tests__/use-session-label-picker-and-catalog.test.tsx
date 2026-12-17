@@ -11,7 +11,12 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
-import { computerRegistryKeys, useComputers, useComputersStream } from "@/systems/computers";
+import {
+  computerRegistryKeys,
+  openComputersStream,
+  useComputers,
+  useComputersStream,
+} from "@/systems/computers";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -243,18 +248,34 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       expect(client.isFetching({ queryKey: computerRegistryKeys.list() })).toBe(0);
       expect(archiveReads).toBe(1);
       if (event === "closed stream") {
+        const onSetup = vi.fn(() => undefined);
+        const stopSetup = openComputersStream({ onComputerSetup: onSetup });
+        const setup = streams[1]!;
+        const frame = new MessageEvent("computer.setup", {
+          lastEventId: "7",
+          data: JSON.stringify({ setup_id: "setup-1" }),
+        });
         vi.useFakeTimers();
         try {
+          setup.dispatchEvent(frame);
+          expect(onSetup).toHaveBeenCalledTimes(1);
+          setup.readyState = ComputerStream.CLOSED;
+          setup.onerror?.(new Event("error"));
+          setup.dispatchEvent(new Event("error"));
           stream.readyState = ComputerStream.CLOSED;
           stream.onerror?.(new Event("error"));
-          await vi.advanceTimersToNextTimerAsync();
-          expect(streams).toHaveLength(2);
+          await vi.advanceTimersByTimeAsync(500);
+          expect(streams).toHaveLength(3);
+          expect(streams[2]!.url).toBe("/api/computers/stream");
         } finally {
+          stopSetup();
           vi.useRealTimers();
         }
         act(() => {
-          streams[1]!.onopen?.(new Event("open"));
+          streams[2]!.onopen?.(new Event("open"));
+          streams[2]!.dispatchEvent(frame);
         });
+        expect(onSetup).toHaveBeenCalledTimes(1);
       } else if (event === "cursorless reconnect") {
         act(reconnect);
       } else {

@@ -334,7 +334,38 @@ export function openComputersStream(
   if (typeof EventSource === "undefined") {
     return () => undefined;
   }
-  const source = createStreamEventSource(options.url ?? "/api/computers/stream", {
+  const source = new EventSource(options.url ?? "/api/computers/stream");
+  const onChanged = (event: MessageEvent<string>) => {
+    handlers.onComputerChanged?.(unwrapComputerEventData(event.data));
+  };
+  const onSetup = (event: MessageEvent<string>) => {
+    handlers.onComputerSetup?.(unwrapComputerEventData(event.data));
+  };
+  const onReset = () => {
+    handlers.onReset?.();
+  };
+  const onError = () => {
+    handlers.onError?.();
+  };
+  source.addEventListener("computer.changed", onChanged);
+  source.addEventListener("computer.setup", onSetup);
+  source.addEventListener("stream_reset", onReset);
+  source.addEventListener("error", onError);
+  return () => {
+    source.removeEventListener("computer.changed", onChanged);
+    source.removeEventListener("computer.setup", onSetup);
+    source.removeEventListener("stream_reset", onReset);
+    source.removeEventListener("error", onError);
+    source.close();
+  };
+}
+
+/** Only registry reads may resume after a terminal closure. Setup prompts must stay on their own stream. */
+export function openComputerRegistryStream(
+  handlers: Pick<ComputersStreamHandlers, "onComputerChanged" | "onReset">
+): () => void {
+  if (typeof EventSource === "undefined") return () => undefined;
+  const source = createStreamEventSource("/api/computers/stream", {
     resumeWithLastEventId: true,
     retryClosedEventSource: true,
   });
@@ -347,21 +378,17 @@ export function openComputersStream(
   };
   source.onerror = () => {
     interrupted = true;
-    handlers.onError?.();
   };
   const onFrame = (event: Event) => {
     if (!(event instanceof MessageEvent)) return;
     hasCursor = Boolean(event.lastEventId);
-    if (event.type === "stream_reset") {
-      handlers.onReset?.();
-      return;
+    if (event.type === "stream_reset") handlers.onReset?.();
+    if (event.type === "computer.changed" && typeof event.data === "string") {
+      handlers.onComputerChanged?.(unwrapComputerEventData(event.data));
     }
-    if (typeof event.data !== "string") return;
-    const handle =
-      event.type === "computer.changed" ? handlers.onComputerChanged : handlers.onComputerSetup;
-    handle?.(unwrapComputerEventData(event.data));
   };
   source.addEventListener("computer.changed", onFrame);
+  // Setup frames advance the shared cursor without initiating any setup action.
   source.addEventListener("computer.setup", onFrame);
   source.addEventListener("stream_reset", onFrame);
   return () => source.close();
