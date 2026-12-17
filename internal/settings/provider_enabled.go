@@ -54,7 +54,7 @@ func (s *service) SetProviderEnabled(
 	if err := validateEnabledProjection(&reconciled); err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
 	}
-	profileProjected, err := s.profileView(&projected, state.profileName)
+	profileProjected, err := s.profileView(ctx, &projected, activeLayerFromState(&state))
 	if err != nil {
 		return ProviderItem{}, ApplyResult{}, unprocessableError(err)
 	}
@@ -175,6 +175,20 @@ func projectProvidersEnabled(
 	return projected
 }
 
+// isProjectionValidationError reports whether the projection failed validation rather than
+// failing to build.
+//
+// The two kinds must not be confused: a partial configuration that does not validate is a
+// pending change the caller warns about, while an unreadable profile layer or a canceled
+// request is an operational failure that must reach the caller as an error.
+func isProjectionValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	_, ok := errors.AsType[*projectionValidationError](err)
+	return ok
+}
+
 // validateEnabledProjection validates a partially applied active config (B-013). A default
 // provider rejection names the pending defaults.provider change.
 func validateEnabledProjection(projected *compozyconfig.Config) error {
@@ -212,11 +226,12 @@ func (s *service) recordProviderEnabledApply(
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desired, err := s.desiredStateForProfile(state.profileName)
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
 	if err != nil {
 		return ApplyResult{}, err
 	}
 	projection, err := s.projectedActiveProjection(
+		ctx,
 		&state,
 		&desired,
 		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {
@@ -224,6 +239,9 @@ func (s *service) recordProviderEnabledApply(
 		},
 	)
 	if err != nil {
+		if isProjectionValidationError(err) {
+			return ApplyResult{}, unprocessableError(err)
+		}
 		return ApplyResult{}, err
 	}
 	if err := validateEnabledProjection(&projection.view); err != nil {
@@ -271,6 +289,10 @@ func reloadEnabledProjectionIDs(state *activeSnapshot, desired *desiredConfigSta
 // providers.*.enabled values apply live while every other path stays pending. An invalid
 // projection is skipped with a warning, and a projection that changes nothing is skipped
 // silently; either way the whole reload stays pending.
+//
+// A projection that fails validation is a partial configuration, so it warns instead of
+// failing the whole reload. A projection that cannot be built at all — an unreadable profile
+// layer, a canceled request — is an operational failure and still propagates.
 func (s *service) reloadWithEnabledProjection(
 	ctx context.Context,
 	state *activeSnapshot,
@@ -278,6 +300,7 @@ func (s *service) reloadWithEnabledProjection(
 	providerIDs []string,
 ) (ApplyResult, []string, bool, error) {
 	projection, err := s.projectedActiveProjection(
+		ctx,
 		state,
 		desired,
 		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {
@@ -285,7 +308,12 @@ func (s *service) reloadWithEnabledProjection(
 		},
 	)
 	if err != nil {
-		return ApplyResult{}, nil, false, err
+		if !isProjectionValidationError(err) {
+			return ApplyResult{}, nil, false, err
+		}
+		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
+			strings.Join(providerIDs, ", "), err)
+		return ApplyResult{}, []string{warning}, false, nil
 	}
 	if err := validateEnabledProjection(&projection.view); err != nil {
 		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
@@ -293,6 +321,13 @@ func (s *service) reloadWithEnabledProjection(
 		return ApplyResult{}, []string{warning}, false, nil
 	}
 	if err := validateEnabledProjection(&projection.reconciled); err != nil {
+		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
+			strings.Join(providerIDs, ", "), err)
+		return ApplyResult{}, []string{warning}, false, nil
+	}
+	// The global base is validated too: it is the layer a later profile switch rebuilds the
+	// view from, so an invalid base would be published as the read view without an error.
+	if err := validateEnabledProjection(&projection.global); err != nil {
 		warning := fmt.Sprintf("providers %s enabled change was not applied live: %v",
 			strings.Join(providerIDs, ", "), err)
 		return ApplyResult{}, []string{warning}, false, nil

@@ -10,25 +10,42 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 )
 
 // activeProfileStub answers the installation-wide profile a config read must layer.
 type activeProfileStub struct {
-	mu   sync.Mutex
-	name string
-	err  error
+	mu    sync.Mutex
+	name  string
+	err   error
+	layer *profilepkg.ActiveLayer
 }
 
-func (s *activeProfileStub) ActiveProfileName(context.Context) (string, error) {
+func (s *activeProfileStub) ActiveProfileLayer(context.Context) (profilepkg.ActiveLayer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.name, s.err
+	if s.err != nil {
+		return profilepkg.ActiveLayer{}, s.err
+	}
+	if s.layer != nil {
+		return *s.layer, nil
+	}
+	return profilepkg.ActiveLayer{ProfileName: s.name}, nil
 }
 
 func (s *activeProfileStub) setName(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.name = name
+	s.layer = nil
+}
+
+// setLayer replaces the resolved layer, so a test can make the remembered profile's layer
+// unresolved after a successful read.
+func (s *activeProfileStub) setLayer(layer profilepkg.ActiveLayer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.layer = &layer
 }
 
 func TestActiveConfigLoadsActiveProfileLayer(t *testing.T) {

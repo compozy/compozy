@@ -9,7 +9,7 @@ func (s *service) HasPendingConfigRestart(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	desired, err := s.desiredStateForProfile(state.profileName)
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
 	if err != nil {
 		return false, err
 	}

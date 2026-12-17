@@ -12,6 +12,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 )
 
 type activeConfigState struct {
@@ -66,19 +67,20 @@ type activeConfigProjector func(
 func (s *service) ensureActiveConfigState(ctx context.Context) (activeSnapshot, error) {
 	// The active profile is read per request: `compozy profile use` must apply to the next
 	// config read, and the cached generation is only reusable while it names the same profile.
-	profileName, err := s.activeProfileName(ctx)
+	layer, err := s.activeProfileLayer(ctx)
 	if err != nil {
 		return activeSnapshot{}, err
 	}
+	profileName := layer.ProfileName
 	s.activeConfig.mu.Lock()
 	defer s.activeConfig.mu.Unlock()
 	if s.activeConfig.initialized && s.activeConfig.profileName == profileName {
 		return s.activeConfigSnapshotLocked(), nil
 	}
 	if !s.activeConfig.initialized {
-		return s.initializeActiveConfigLocked(ctx, profileName)
+		return s.initializeActiveConfigLocked(ctx, layer)
 	}
-	return s.switchActiveProfileLocked(profileName)
+	return s.switchActiveProfileLocked(ctx, layer)
 }
 
 func (s *service) activeConfigSnapshotLocked() activeSnapshot {
@@ -100,9 +102,9 @@ func (s *service) activeConfigSnapshotLocked() activeSnapshot {
 // initializeActiveConfigLocked keeps the boot runtime baseline separate from the profile read view.
 func (s *service) initializeActiveConfigLocked(
 	ctx context.Context,
-	profileName string,
+	layer profilepkg.ActiveLayer,
 ) (activeSnapshot, error) {
-	desired, err := s.desiredStateForProfile(profileName)
+	desired, err := s.desiredStateForProfile(ctx, layer)
 	if err != nil {
 		return activeSnapshot{}, err
 	}
@@ -118,15 +120,32 @@ func (s *service) initializeActiveConfigLocked(
 	s.activeConfig.config = cloneActiveConfig(&desired.view)
 	s.activeConfig.hash = desired.viewHash
 	s.activeConfig.generation = generation
-	s.activeConfig.profileName = profileName
+	s.activeConfig.profileName = layer.ProfileName
 	return s.activeConfigSnapshotLocked(), nil
 }
 
 // switchActiveProfileLocked changes only the read view and its generation. The active global
 // base and the last reconciled snapshot stay untouched, so a profile switch never promotes
 // unrelated pending global settings.
-func (s *service) switchActiveProfileLocked(profileName string) (activeSnapshot, error) {
-	view, err := s.profileView(&s.activeConfig.global, profileName)
+//
+// The caller's context owns the profile read: a canceled request must not advance the
+// generation, so the state mutation waits for a context that is still live.
+//
+// The profile-free base is validated before the overlay. A switch rebuilds the view from that
+// base, so an invalid base would publish an invalid view — a disabled default provider, for
+// instance — without any error. The base carries no profile layer, so the check is the same one
+// the split applies to the global layer.
+//
+// An unresolved layer never rebuilds the view: the profile's overrides would be dropped
+// silently, so the read fails instead of publishing a global-only view.
+func (s *service) switchActiveProfileLocked(
+	ctx context.Context,
+	layer profilepkg.ActiveLayer,
+) (activeSnapshot, error) {
+	if err := validateEnabledProjection(&s.activeConfig.global); err != nil {
+		return activeSnapshot{}, fmt.Errorf("settings: validate active global config: %w", err)
+	}
+	view, err := s.profileView(ctx, &s.activeConfig.global, layer)
 	if err != nil {
 		return activeSnapshot{}, err
 	}
@@ -134,10 +153,15 @@ func (s *service) switchActiveProfileLocked(profileName string) (activeSnapshot,
 	if err != nil {
 		return activeSnapshot{}, err
 	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return activeSnapshot{}, fmt.Errorf("settings: switch active profile: %w", err)
+		}
+	}
 	s.activeConfig.config = view
 	s.activeConfig.hash = hash
 	s.activeConfig.generation++
-	s.activeConfig.profileName = profileName
+	s.activeConfig.profileName = layer.ProfileName
 	return s.activeConfigSnapshotLocked(), nil
 }
 
@@ -188,15 +212,50 @@ func (s *service) advanceActiveConfig(projection *activeProjection, generation i
 	s.activeConfig.profileName = projection.profileName
 }
 
+// projectionValidationError reports that a projected configuration failed validation.
+//
+// A projection is a partial configuration: one allowed mutation over the active state. Its
+// validation failure is therefore a pending change rather than a broken file, and the caller
+// decides whether to warn about it or to fail. The cause is preserved, so errors.Is and
+// errors.As still match the underlying validation error.
+type projectionValidationError struct {
+	cause error
+}
+
+func (e *projectionValidationError) Error() string {
+	return fmt.Sprintf("settings: projected config is invalid: %v", e.cause)
+}
+
+func (e *projectionValidationError) Unwrap() error { return e.cause }
+
+func newProjectionValidationError(cause error) error {
+	return &projectionValidationError{cause: cause}
+}
+
 // projectedActiveProjection reapplies one allowed mutation projection to the active global base
 // and to the last reconciled snapshot, then derives the read view. The base projection takes the
 // desired global layer while the reconciled projection takes the profile-aware view, so
 // unrelated pending desired changes stay out of both snapshots.
+//
+// The read view is projected from the previous view, never rebuilt from the profile file. A
+// partial apply owns one allowed mutation, so a pending edit the profile layer happens to carry
+// must not reach the view before its restart: the view would then expose a command the
+// reconciled snapshot does not hold. A profile switch already rebuilt the view from the whole
+// new profile layer, and that overlay stays.
+//
+// A view that fails validation is a partial configuration, not a broken profile layer, so the
+// error says so and the caller decides whether the change stays pending or fails.
 func (s *service) projectedActiveProjection(
+	ctx context.Context,
 	state *activeSnapshot,
 	desired *desiredConfigState,
 	project activeConfigProjector,
 ) (activeProjection, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return activeProjection{}, fmt.Errorf("settings: project active config: %w", err)
+		}
+	}
 	nextGlobal, err := project(&state.global, &desired.global)
 	if err != nil {
 		return activeProjection{}, err
@@ -205,9 +264,12 @@ func (s *service) projectedActiveProjection(
 	if err != nil {
 		return activeProjection{}, err
 	}
-	view, err := s.profileView(&nextGlobal, state.profileName)
+	nextView, err := project(&state.config, &desired.view)
 	if err != nil {
 		return activeProjection{}, err
+	}
+	if err := validateEnabledProjection(&nextView); err != nil {
+		return activeProjection{}, newProjectionValidationError(err)
 	}
 	globalHash, err := hashConfigSnapshot(&nextGlobal)
 	if err != nil {
@@ -217,7 +279,7 @@ func (s *service) projectedActiveProjection(
 	if err != nil {
 		return activeProjection{}, err
 	}
-	viewHash, err := hashConfigSnapshot(&view)
+	viewHash, err := hashConfigSnapshot(&nextView)
 	if err != nil {
 		return activeProjection{}, err
 	}
@@ -226,7 +288,7 @@ func (s *service) projectedActiveProjection(
 		globalHash:     globalHash,
 		reconciled:     nextReconciled,
 		reconciledHash: reconciledHash,
-		view:           view,
+		view:           nextView,
 		viewHash:       viewHash,
 		profileName:    state.profileName,
 	}, nil
@@ -247,15 +309,28 @@ func (s *service) desiredProjection(desired *desiredConfigState) activeProjectio
 }
 
 // profileView overlays one profile layer on the supplied base without re-reading the global
-// file. An empty profile returns the base unchanged.
-func (s *service) profileView(base *compozyconfig.Config, profileName string) (compozyconfig.Config, error) {
+// file. A profile with no layer returns the base unchanged.
+//
+// The caller's context owns the profile read, so a canceled request stops the read instead
+// of completing it.
+//
+// An unresolved layer never loads: the profile's overrides would be dropped without a
+// trace, so the read fails and names the operation that reserves the profile.
+func (s *service) profileView(
+	ctx context.Context,
+	base *compozyconfig.Config,
+	layer profilepkg.ActiveLayer,
+) (compozyconfig.Config, error) {
+	if err := layer.UnresolvedError(); err != nil {
+		return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", err)
+	}
 	// Deep-clone before the overlay: applying a profile layer writes nested maps, and the
 	// cached global base must stay immutable.
 	view := compozyconfig.CloneConfig(base)
-	if strings.TrimSpace(profileName) == "" {
+	if strings.TrimSpace(layer.ProfileName) == "" {
 		return view, nil
 	}
-	if err := compozyconfig.ApplyProfileLayer(s.homePaths, profileName, &view); err != nil {
+	if err := compozyconfig.ApplyProfileLayer(ctx, s.homePaths, layer.ProfileName, &view); err != nil {
 		return compozyconfig.Config{}, fmt.Errorf("settings: apply active profile: %w", err)
 	}
 	if err := view.Validate(); err != nil {
@@ -266,7 +341,12 @@ func (s *service) profileView(base *compozyconfig.Config, profileName string) (c
 
 // desiredStateForProfile loads the desired global and profile-aware snapshots. The global layer
 // is always read on its own so callers can detect pending global divergence under an overlay.
-func (s *service) desiredStateForProfile(profileName string) (desiredConfigState, error) {
+//
+// The caller's context owns the profile read of the view.
+func (s *service) desiredStateForProfile(
+	ctx context.Context,
+	layer profilepkg.ActiveLayer,
+) (desiredConfigState, error) {
 	global, err := compozyconfig.LoadForHome(s.homePaths)
 	if err != nil {
 		return desiredConfigState{}, fmt.Errorf("settings: load desired config: %w", err)
@@ -275,7 +355,7 @@ func (s *service) desiredStateForProfile(profileName string) (desiredConfigState
 	if err != nil {
 		return desiredConfigState{}, err
 	}
-	view, err := s.profileView(&global, profileName)
+	view, err := s.profileView(ctx, &global, layer)
 	if err != nil {
 		return desiredConfigState{}, err
 	}
@@ -288,41 +368,60 @@ func (s *service) desiredStateForProfile(profileName string) (desiredConfigState
 		globalHash:  globalHash,
 		view:        view,
 		viewHash:    viewHash,
-		profileName: profileName,
+		profileName: layer.ProfileName,
 	}, nil
 }
 
 // currentDesiredConfigHash loads the desired config with the active profile layer, so the hash
 // and every consumer of the desired snapshot see the same effective config.
 func (s *service) currentDesiredConfigHash(ctx context.Context) (string, compozyconfig.Config, error) {
-	profileName, err := s.activeProfileName(ctx)
+	layer, err := s.activeProfileLayer(ctx)
 	if err != nil {
 		return "", compozyconfig.Config{}, err
 	}
-	desired, err := s.desiredStateForProfile(profileName)
+	desired, err := s.desiredStateForProfile(ctx, layer)
 	if err != nil {
 		return "", compozyconfig.Config{}, err
 	}
 	return desired.viewHash, desired.view, nil
 }
 
-// activeProfileName resolves the installation profile that contributes a config layer.
-func (s *service) activeProfileName(ctx context.Context) (string, error) {
+// activeProfileLayer resolves the installation profile that contributes a config layer.
+//
+// An unresolved layer is an error: the profile's overrides cannot be read, so the read must
+// fail loudly instead of degrading to a global-only view that looks final.
+func (s *service) activeProfileLayer(ctx context.Context) (profilepkg.ActiveLayer, error) {
 	if s.activeProfileResolver == nil {
-		return "", nil
+		return profilepkg.ActiveLayer{}, nil
 	}
-	name, err := s.activeProfileResolver.ActiveProfileName(ctx)
+	layer, err := s.activeProfileResolver.ActiveProfileLayer(ctx)
 	if err != nil {
-		return "", fmt.Errorf("settings: resolve active profile: %w", err)
+		return profilepkg.ActiveLayer{}, fmt.Errorf("settings: resolve active profile: %w", err)
 	}
-	name = strings.TrimSpace(name)
-	if name == "" || name == compozyconfig.DefaultProfileDirName {
-		return "", nil
+	if err := layer.UnresolvedError(); err != nil {
+		return profilepkg.ActiveLayer{}, fmt.Errorf("settings: resolve active profile: %w", err)
 	}
-	if err := compozyconfig.ValidateResourceProfileName(name); err != nil {
-		return "", fmt.Errorf("settings: validate active profile: %w", err)
+	layer.ProfileName = strings.TrimSpace(layer.ProfileName)
+	if layer.ProfileName == "" || layer.ProfileName == compozyconfig.DefaultProfileDirName {
+		return profilepkg.ActiveLayer{}, nil
 	}
-	return name, nil
+	if err := compozyconfig.ValidateResourceProfileName(layer.ProfileName); err != nil {
+		return profilepkg.ActiveLayer{}, fmt.Errorf("settings: validate active profile: %w", err)
+	}
+	return layer, nil
+}
+
+// activeLayerFromState rebuilds the resolved layer of an active snapshot.
+//
+// The snapshot only carries the profile's name, and it only exists because the read that
+// produced it resolved the layer successfully: an unresolved layer fails the read before
+// any snapshot is published or reused. The mutation paths therefore read the layer of the
+// profile the snapshot names.
+func activeLayerFromState(state *activeSnapshot) profilepkg.ActiveLayer {
+	if state == nil {
+		return profilepkg.ActiveLayer{}
+	}
+	return profilepkg.ActiveLayer{ProfileName: state.profileName}
 }
 
 func hashConfigSnapshot(cfg *compozyconfig.Config) (string, error) {

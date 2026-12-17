@@ -131,7 +131,7 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desired, err := s.desiredStateForProfile(state.profileName)
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
 	if err != nil {
 		return s.recordFailedApply(ctx, "", ScopeUser, "", lifecycle.RestartRequired, err)
 	}

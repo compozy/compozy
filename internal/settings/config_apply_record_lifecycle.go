@@ -38,7 +38,7 @@ func (s *service) recordMutationApply(ctx context.Context, result MutationResult
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desired, err := s.desiredStateForProfile(state.profileName)
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
 	if err != nil {
 		return ApplyResult{}, err
 	}

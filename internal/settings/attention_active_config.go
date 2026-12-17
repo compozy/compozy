@@ -14,11 +14,12 @@ func (s *service) recordAttentionSectionApply(
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desired, err := s.desiredStateForProfile(state.profileName)
+	desired, err := s.desiredStateForProfile(ctx, activeLayerFromState(&state))
 	if err != nil {
 		return ApplyResult{}, err
 	}
 	projection, err := s.projectedActiveProjection(
+		ctx,
 		&state,
 		&desired,
 		func(active, desiredConfig *compozyconfig.Config) (compozyconfig.Config, error) {

@@ -13,6 +13,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	skillspkg "github.com/compozy/compozy/internal/skills"
@@ -33,11 +34,16 @@ type ProfileResolver interface {
 	AvailableProfileID(ctx context.Context, name string) (string, error)
 }
 
-// ActiveProfileResolver names the installation-wide profile whose config layer is active.
+// ActiveProfileResolver resolves the installation-wide profile whose config layer is active
+// and the lifecycle operation that still reserves it.
+//
 // The daemon reads it per request, so `compozy profile use` applies to the next config read
 // instead of waiting for a restart or a new generation.
+//
+// The layer carries the unresolved verdict: a profile whose layer cannot be resolved must
+// fail the read loudly instead of degrading to a global-only view that looks final.
 type ActiveProfileResolver interface {
-	ActiveProfileName(ctx context.Context) (string, error)
+	ActiveProfileLayer(ctx context.Context) (profilepkg.ActiveLayer, error)
 }
 
 // AttentionWorkspaceMuteStore persists workspace mutes by stable profile owner.
