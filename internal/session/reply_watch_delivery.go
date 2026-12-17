@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
@@ -14,6 +15,23 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	w, err := s.store.GetReplyWatch(ctx, id)
 	if err != nil || w.State != store.ReplyWatchFired {
 		return err
+	}
+	group, err := s.replyDeliveryGroup(ctx, w)
+	if err != nil || len(group) == 0 {
+		return err
+	}
+	w = group[0]
+	id = w.ID
+	var peers, labels []string
+	if len(group) > 1 {
+		for _, member := range group {
+			if member.ID != id {
+				peers = append(peers, member.ID)
+			}
+			labels = append(labels, fmt.Sprintf("%s (%s)", member.MessageID, member.ID))
+			w.Hop = max(w.Hop, member.Hop)
+		}
+		w.MessageID = strings.Join(labels, ", ")
 	}
 	sender, ready, err := s.replySenderReady(ctx, w)
 	if err != nil || !ready {
@@ -73,7 +91,7 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 			Delivery: store.SessionInputDeliveryAfterTurn,
 			Metadata: meta,
 		},
-	}, w.InterimWait != "")
+	}, w.InterimWait != "", peers...)
 	if errors.Is(err, store.ErrSessionInputQueueFull) {
 		s.manager.logger.InfoContext(ctx, "reply_watch.delivery_deferred", "id", id, "reason", "queue_full")
 		return nil
@@ -91,6 +109,54 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 	return nil
 }
 
+// Wait for the other consuming watches to fire. A later reconciliation retries the whole group.
+func (s *replyWatchService) replyDeliveryGroup(ctx context.Context, w store.ReplyWatch) ([]store.ReplyWatch, error) {
+	if w.TurnID == "" || (w.Outcome != store.ReplyOutcomeCompleted && w.Outcome != store.ReplyOutcomeFailed &&
+		w.Outcome != store.ReplyOutcomeCanceled) {
+		return []store.ReplyWatch{w}, nil
+	}
+	rows, err := s.store.ListPendingReplyWatchesByTarget(ctx, w.TargetSessionID)
+	if err != nil {
+		return nil, err
+	}
+	group := []store.ReplyWatch{w}
+	for _, peer := range rows {
+		if peer.ID == w.ID || peer.WorkspaceID != w.WorkspaceID || peer.TargetWorkspaceID != w.TargetWorkspaceID ||
+			peer.SenderSessionID != w.SenderSessionID {
+			continue
+		}
+		if peer.State == store.ReplyWatchArmed {
+			if peer.FollowUpAfter != 0 || s.replyWatchExpired(peer, s.manager.now()) {
+				continue
+			}
+			turn := peer.TurnID
+			if turn == "" {
+				admission, inputs, err := s.store.ReplyWatchEvidence(ctx, peer)
+				if err != nil {
+					return nil, err
+				}
+				turn, err = s.manager.replyMessageTurn(ctx, peer, admission, inputs, false)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if turn == w.TurnID {
+				return nil, nil
+			}
+			continue
+		}
+		if peer.TurnID != w.TurnID || peer.Outcome != w.Outcome {
+			continue
+		}
+		if peer.InterimWait != "" {
+			// Only the latest accepted watch retains the follow-up.
+			peer, group[0] = group[0], peer
+		}
+		group = append(group, peer)
+	}
+	return group, nil
+}
+
 // replyWakeHop is the hop a reply wake carries into the sender: the sender's own hop when it sent the
 // message (the message hop minus one). A completion wake hands control back to the sender, so a sequential
 // orchestration (stage done → dispatch next child) restarts from the sender's depth instead of adding one
@@ -100,12 +166,16 @@ func replyWakeHop(w store.ReplyWatch) int {
 }
 
 func replyWakeText(w store.ReplyWatch, title string) string {
+	outcome := w.Outcome
+	if w.InterimWait != "" {
+		outcome = "interim"
+	}
 	text := fmt.Sprintf(
 		"Session %q (%s) replied to your message %s: %s.\n---\n%s",
 		title,
 		w.TargetSessionID,
 		w.MessageID,
-		w.Outcome,
+		outcome,
 		w.ReplyText,
 	)
 	if w.InterimWait != "" {

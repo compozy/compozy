@@ -262,11 +262,16 @@ func number(t *testing.T, q rowQuery, query string, args ...any) int {
 
 func TestStart(t *testing.T) {
 	t.Parallel()
-	t.Run("Should page current and finished swarms in creation order", func(t *testing.T) {
+	t.Run("Should page an older open swarm before a newer finished swarm", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)
 		first := startTestSwarm(t, p, c)
-		applySQL(t, c.db, "UPDATE swarms SET state = 'finished' WHERE id = ?", first.SwarmID)
+		applySQL(
+			t,
+			c.db,
+			"UPDATE swarms SET state = 'finished', created_at = '2099-01-01T00:00:00Z' WHERE id = ?",
+			first.SwarmID,
+		)
 		second, err := p.start(t.Context(), c, startInput{RequestID: "next-page", Objective: "New swarm"})
 		if err != nil {
 			t.Fatal(err)
@@ -274,6 +279,9 @@ func TestStart(t *testing.T) {
 		page, err := list(t.Context(), c, listInput{Limit: 1})
 		if err != nil || len(page.Swarms) != 1 || page.Swarms[0].SwarmID != second.SwarmID || page.NextCursor == "" {
 			t.Fatalf("first page = %+v, %v", page, err)
+		}
+		if _, err := list(t.Context(), c, listInput{State: stateFinished, Cursor: page.NextCursor}); err == nil {
+			t.Fatal("cursor accepted for a different state filter")
 		}
 		last, err := list(t.Context(), c, listInput{Limit: 1, Cursor: page.NextCursor})
 		if err != nil || len(last.Swarms) != 1 || last.Swarms[0].SwarmID != first.SwarmID || last.NextCursor != "" {

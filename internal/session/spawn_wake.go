@@ -187,6 +187,10 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 	// the parent even when the parent opted out of completion wakes.
 	endedEarly := EndedEarlyAttention(info, badge)
 	if endedEarly {
+		if m.hasPendingChildInput(ctx, info.ID) {
+			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "pending_input", nil)
+			return
+		}
 		if m.spawnWakeCovered(creatorSessionID, info, badge) {
 			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "session_monitor_covers", nil)
 			return
@@ -308,7 +312,7 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 	badge := BadgeForInfo(info)
 	reason, attention := spawnWakeReasonForBadge(badge)
 	if !attention || reason != SpawnWakeReasonNeedsAttention ||
-		(meta.Kind == SpawnWakeKindEndedEarly && !EndedEarlyAttention(info, badge)) ||
+		(meta.Kind == SpawnWakeKindEndedEarly && (!EndedEarlyAttention(info, badge) || m.hasPendingChildInput(ctx, info.ID))) ||
 		store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID != creatorID ||
 		spawnWakeEventID(info, SpawnWakeReasonNeedsAttention) != meta.WakeEventID ||
 		m.spawnWakeCovered(creatorID, info, badge) {

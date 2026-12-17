@@ -130,6 +130,17 @@ func testWakeStatus(t *testing.T) {
 			if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
 				t.Fatal(err)
 			}
+			want := 0
+			if terminal != promptStateCompleted {
+				want = 1
+			}
+			if got := number(
+				t,
+				c.db,
+				"SELECT COUNT(*) FROM provider_notice_events WHERE event_key LIKE 'wake:%'",
+			); got != want {
+				t.Fatalf("lead received %d wake failures for %s, want %d", got, terminal, want)
+			}
 			requirePost(t, c, postInput{Text: "@api Three", RequestID: "three"})
 			if len(host.prompts) != 2 || number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'consumed'") != 1 {
 				t.Fatalf("new wake did not follow terminal status: %v", host.prompts)
@@ -638,6 +649,53 @@ func testOperatorWakeRecovery(t *testing.T) {
 
 func testWakeReceipt(t *testing.T) {
 	t.Parallel()
+	t.Run("Should wait for the durable receipt after an admission timeout", func(t *testing.T) {
+		t.Parallel()
+		c, id, host := messageFixture(t, "api")
+		host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			return contracts.SessionPromptResult{}, context.DeadlineExceeded
+		}
+		post := requirePost(t, c, postInput{Text: "@api Work", RequestID: "timeout"})
+		if !slices.Equal(post.NotWoken, []wakeOutcome{{"api", wakeUncertain}}) {
+			t.Fatalf("timeout = %+v", post)
+		}
+		host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+			if p.IdempotencyKey != host.prompts[0].IdempotencyKey {
+				t.Fatalf("changed key: %s", p.IdempotencyKey)
+			}
+			return contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "late"}, nil
+		}
+		if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
+			t.Fatal(err)
+		}
+		if len(host.prompts) != 1 || number(t, c.db,
+			"SELECT COUNT(*) FROM outbox WHERE state = 'admitted' AND queue_entry_id = 'late'") != 1 {
+			t.Fatalf("late admission was lost or repeated: %+v", host.prompts)
+		}
+	})
+	t.Run("Should reconcile the first attempt when a retry conflicts", func(t *testing.T) {
+		t.Parallel()
+		c, _, host := messageFixture(t, "api")
+		attempt := 0
+		host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			attempt++
+			if attempt == 1 {
+				return contracts.SessionPromptResult{}, errInterrupted
+			}
+			return contracts.SessionPromptResult{}, hostFailure("session_prompt_idempotency_conflict", "")
+		}
+		host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+			if attempt == 1 {
+				return contracts.SessionPromptStatusResult{State: promptStateUnknown}, nil
+			}
+			return contracts.SessionPromptStatusResult{State: promptStateQueued, QueueEntryID: "original"}, nil
+		}
+		post := requirePost(t, c, postInput{Text: "@api Work", RequestID: "retry"})
+		if attempt != 2 || !slices.Equal(post.Woken, []string{"api"}) ||
+			number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state='admitted' AND queue_entry_id='original'") != 1 {
+			t.Fatalf("retry lost the original admission: %+v", post)
+		}
+	})
 	c, _, host := messageFixture(t, "api")
 	host.onPrompt = func(contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
 		return contracts.SessionPromptResult{}, errInterrupted

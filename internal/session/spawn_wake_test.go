@@ -1614,6 +1614,43 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		})
 	}
 
+	t.Run("Should suppress early stop while an accepted wake or message waits", func(t *testing.T) {
+		t.Parallel()
+		h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
+		h.manager.restartInputsHeld.Store(child.ID, true)
+		if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "monitor-wake", SessionID: child.ID, TurnID: "wake-turn", MessageID: "monitor:early", Text: "exit",
+			OwnerKind: store.SessionInputOwnerSynthetic, Now: h.manager.now(), QueueCap: 8,
+			SyntheticPrompt: &store.SessionInputSyntheticPrompt{RunID: "early", Metadata: []byte(`{"kind":"monitor"}`)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		promptChild(t, h, child)
+		if _, wakes := notifier.calls(); len(wakes) != 0 || child.Info().EndedEarlyTurnID != "" {
+			t.Fatalf("pending monitor wake triggered early stop: %+v", wakes)
+		}
+	})
+
+	for _, failed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should classify a swarm completion with failure %t", failed), func(t *testing.T) {
+			t.Parallel()
+			h, _, _, _, child := newEarlyStopHarness(t, "", true, nil)
+			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				out := make(chan acp.AgentEvent, 2)
+				out <- acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: req.TurnID, ToolCallID: "done"}.
+					WithTool("MCP Tool ext__swarm__done", nil, failed).
+					WithProviderToolMetadata("", "MCP Tool ext__swarm__done", "completed")
+				out <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+				close(out)
+				return out, nil
+			}
+			promptChild(t, h, child)
+			if marked := child.Info().EndedEarlyTurnID != ""; marked != failed {
+				t.Fatalf("early stop = %v, want %v", marked, failed)
+			}
+		})
+	}
+
 	// Invariant: answering the creator's current input delivers a review turn without requiring a PR.
 	name := "Should deliver a watched brief and an unwatched creator follow-up but flag an unanswered turn"
 	t.Run(name, func(t *testing.T) {

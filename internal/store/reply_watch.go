@@ -105,7 +105,7 @@ type ReplyWatchStore interface {
 	// SupersedeReplyWatchFollowUps applies the newer watch's completed admission. An empty ID
 	// reapplies all completed admissions during recovery.
 	SupersedeReplyWatchFollowUps(context.Context, string) error
-	DeliverReplyWatch(context.Context, string, SessionInputQueueInsert, bool) (bool, error)
+	DeliverReplyWatch(context.Context, string, SessionInputQueueInsert, bool, ...string) (bool, error)
 	AbandonReplyWatch(context.Context, string, string) (bool, error)
 	ReplyWatchEvidence(context.Context, ReplyWatch) (SessionPromptAdmission, []SessionInputQueueEntry, error)
 	// ReplyWatchByMessage reads the watch armed for one message admitted into a target session.

@@ -114,7 +114,7 @@ func promotableQueuedInput(entry *store.SessionInputQueueEntry) bool {
 					isSpawnWakeMeta(meta) && meta.Kind != SpawnWakeKindChildSettled)
 		}
 	}
-	if !eligible || entry.Mode != store.SessionInputQueueModeQueue ||
+	if !eligible || entry.Mode != store.SessionInputQueueModeQueue || entry.SteerDelivery != "" ||
 		entry.Status != store.SessionInputQueueStatusQueued ||
 		len(entry.SkillInvocations) > 0 ||
 		hasStoredMentions(entry.MentionsJSON) {

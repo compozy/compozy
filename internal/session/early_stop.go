@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -108,6 +109,9 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
 		return false
 	}
+	if m.hasPendingChildInput(ctx, info.ID) {
+		return false
+	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
 	// Before settlement only an active monitor can cover the upcoming completion.
 	if m.spawnWakeCovered(parentID, &Info{ID: info.ID}, BadgeDone) {
@@ -129,15 +133,20 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 	return known && !delivered
 }
 
+func (m *Manager) hasPendingChildInput(ctx context.Context, id string) bool {
+	queue, err := m.InputQueueSummary(ctx, id)
+	return err != nil || queue.PendingInputs > 0
+}
+
 // turnAnsweredCreator requires output after the latest creator input consumed by this turn.
 func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, creatorID, turnID string) (bool, error) {
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endedEarlyAnswerTimeout)
 	defer cancel()
-	query := store.EventQuery{TurnID: turnID, Limit: 200, Forward: true,
-		Types: []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage}}
+	query := store.EventQuery{TurnID: turnID, Limit: 200, Forward: true, TopLevelOnly: true,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage, acp.EventTypeToolResult}}
 	target.mu.RLock()
 	inputs := make(map[string]int64, len(target.creatorSteerInputs))
-	var latestInput, latestAnswer int64
+	var latestInput, latestAnswer, completedAssignment int64
 	if target.creatorSteerTurnID == turnID {
 		for _, input := range target.creatorSteerInputs {
 			inputs[input.messageID] = input.afterSequence
@@ -159,6 +168,14 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			if decoded.ParentToolCallID() != "" {
 				continue
 			}
+			if event.Type == acp.EventTypeToolResult {
+				name := strings.TrimPrefix(cmp.Or(decoded.ToolName(), decoded.ProviderToolName()), "MCP Tool ")
+				if toolmeta.NormalizeHostedToolName(name) == "ext__swarm__done" &&
+					!decoded.ToolError() && decoded.ToolStatus() == "completed" {
+					completedAssignment = event.Sequence
+				}
+				continue
+			}
 			if event.Type == acp.EventTypeUserMessage {
 				origin := decoded.PromptOrigin()
 				if origin != nil && origin.Kind == "session" && origin.SessionID == creatorID {
@@ -174,7 +191,7 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			}
 		}
 		if len(page) < query.Limit {
-			return consumed && latestAnswer > latestInput, nil
+			return completedAssignment > latestInput || consumed && latestAnswer > latestInput, nil
 		}
 		query.AfterSequence = page[len(page)-1].Sequence
 	}

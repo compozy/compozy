@@ -169,3 +169,13 @@ older failed send without `target_workspace_id`. The failed card must preserve i
 permission error. The project reply and Web label walk is verified in the linked 2026-10-31 report; additional authority variants have owning-suite coverage.
 
 QA verification 2026-10-31 (#1102): the targeted isolated project ping/pong, five authorization denials, and live From/Sent/error labels after reload passed. See [scoped report](../reports/2026-10-31-issue-1102-cross-workspace-reply.md) for evidence and coverage limits.
+
+## Group replies by consuming turn and sender
+
+1. Queue two watched messages from A and one from C while B is busy.
+2. Let B consume all three messages in one turn. Run recovery after the turn settles.
+3. Check that A receives one wake with both message IDs, both watch IDs, and one answer.
+4. Check that C receives only its answer. Repeat the answer in a different turn and verify separate delivery.
+5. Have B register a monitor and give an interim answer. Verify the wake says `interim`.
+6. Finish B's monitor turn. Send an unrelated message from C before reconciliation.
+7. Verify A's follow-up contains the monitor answer and excludes C's answer.

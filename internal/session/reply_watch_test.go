@@ -160,7 +160,7 @@ func TestReplyWatchReconcile(t *testing.T) {
 		service.OnQueueEntryTerminal(t.Context(), &canceled)
 		got, err = db.GetReplyWatch(t.Context(), w.ID)
 		if err != nil || got.Outcome != "dropped" ||
-			got.ReplyText != "The message was removed from the queue before it ran." {
+			got.ReplyText != "The target canceled this message before dispatch." {
 			t.Fatalf("drop = %+v, %v", got, err)
 		}
 	})
@@ -1142,6 +1142,35 @@ func TestReplyWatchSteerSupersession(t *testing.T) {
 // Owner: session reply-watch suite (#760).
 func TestReplyWatchBatchedDispatch(t *testing.T) {
 	t.Parallel()
+	t.Run("Should deliver one wake for all messages from one sender in the same turn", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, first := replyWatchFixture(t)
+		h.manager.restartInputsHeld.Store(sender.ID, true)
+		second := registerReplyTestWatch(t, h, db, sender, target, "other")
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "batch"}.WithMessageID(first.MessageID))
+		recordRawReplyEvent(t, h, target, "batch", "other-input", acp.EventTypeUserMessage,
+			`{"type":"user_message","text":"other question","message_id":"other-message"}`)
+		recordReplyCompletion(t, h, target, "batch", "shared answer", acp.EventTypeDone)
+		var races sync.WaitGroup
+		for range 2 {
+			races.Go(func() { service.OnTurnSettled(t.Context(), target.ID, "batch") })
+		}
+		races.Wait()
+		if err := service.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		wake := requireReplyWake(t, h, db, sender, first.ID, store.ReplyWatchDelivered)
+		other := requireReplyWatchState(t, db, second.ID, store.ReplyWatchDelivered)
+		if other.DeliveredInputID != wake.ID || strings.Count(wake.Text, "shared answer") != 1 {
+			t.Fatalf("wakes = %+v, %+v", wake, other)
+		}
+		for _, id := range []string{first.ID, second.ID, first.MessageID, second.MessageID} {
+			if !strings.Contains(wake.Text, id) {
+				t.Fatalf("missing %q in %q", id, wake.Text)
+			}
+		}
+	})
 	t.Run("Should answer three queued agent messages in one turn and fire every watch from it", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, _ := replyWatchFixture(t)
@@ -2453,6 +2482,36 @@ func TestReplyWatchPeriodicSettlement(t *testing.T) {
 
 // Invariant: a watch remains visible and sends exactly one follow-up for the last settled turn.
 func TestReplyWatchFollowUp(t *testing.T) {
+	t.Run("Should exclude a later direct message from a monitor reply", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, w, open := replyFollowUpFixture(t)
+		interim := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchArmed)
+		if strings.Contains(interim.Text, ": completed.") {
+			t.Fatalf("early completion: %q", interim.Text)
+		}
+		open.Store(false)
+		recordReplyCompletion(t, h, target, "wake", "monitor answer", acp.EventTypeDone)
+		recordReplyEvent(
+			t,
+			h,
+			target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "other", Text: "another task"}.
+				WithPromptOrigin(
+					&acp.PromptOriginMeta{
+						Kind:        "session",
+						SessionID:   "another-sender",
+						WorkspaceID: h.workspaceID,
+						Hop:         1,
+					},
+				),
+		)
+		recordReplyCompletion(t, h, target, "other", "unrelated answer", acp.EventTypeDone)
+		service.OnTurnSettled(t.Context(), target.ID, "other")
+		final := requireReplyWatchState(t, db, w.ID, store.ReplyWatchDelivered)
+		if final.TurnID != "wake" || final.ReplyText != "monitor answer" {
+			t.Fatalf("wrong continuation: %+v", final)
+		}
+	})
 	t.Run(
 		"Should retain the watch across intermediate turns and deliver after restart without a settle hook",
 		func(t *testing.T) {

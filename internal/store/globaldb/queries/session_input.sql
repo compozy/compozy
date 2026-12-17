@@ -1,6 +1,12 @@
+-- name: HasQueuedAgentSteer :one
+SELECT EXISTS (SELECT 1 FROM session_input_queue WHERE session_id = sqlc.arg(session_id)
+  AND origin_session_id = sqlc.arg(origin_session_id) AND origin_class = 'agent'
+  AND mode = 'steer' AND status = 'queued');
+
 -- name: CancelPriorSessionSteers :many
 UPDATE session_input_queue
-SET status = sqlc.arg(canceled_status), canceled_at = sqlc.narg(canceled_at), updated_at = sqlc.arg(updated_at)
+SET status = sqlc.arg(canceled_status), superseded_by = sqlc.narg(replacement_id),
+    canceled_at = sqlc.narg(canceled_at), updated_at = sqlc.arg(updated_at)
 WHERE session_id = sqlc.arg(session_id)
   AND mode = sqlc.arg(steer_mode)
   AND status = sqlc.arg(queued_status)
@@ -82,7 +88,8 @@ WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_qu
 
 -- name: DeferBudgetHeldSteer :execrows
 UPDATE session_input_queue
-SET delivery = 'after_turn', steer_delivery = 'after_turn', dispatchable = 1, updated_at = sqlc.arg(now)
+SET delivery = 'after_turn', steer_delivery = 'after_turn', dispatchable = 1, updated_at = sqlc.arg(now),
+    mode = CASE WHEN origin_class = 'agent' THEN 'queue' ELSE mode END
 WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_queue.id = sqlc.arg(id)
   AND status = 'queued' AND mode = 'steer' AND steer_delivery IS NULL AND dispatchable = 0
   AND (owner_kind IS NULL OR owner_kind = 'synthetic')
@@ -91,6 +98,7 @@ WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_qu
 -- name: ResolveSessionSteer :execrows
 UPDATE session_input_queue
 SET status = sqlc.arg(status), steer_delivery = sqlc.arg(steer_delivery),
+    mode = CASE WHEN sqlc.arg(status) = 'queued' AND origin_class = 'agent' THEN 'queue' ELSE mode END,
     dispatchable = CASE WHEN sqlc.arg(status) = 'queued' THEN 1 ELSE 0 END,
     delivery = CASE WHEN sqlc.arg(status) = 'queued' AND (origin_class <> 'human' OR sqlc.arg(steer_delivery) = 'after_turn') THEN 'after_turn' ELSE delivery END,
     turn_id = CASE WHEN sqlc.arg(status) = 'sent' THEN target_turn_id ELSE turn_id END,
@@ -109,6 +117,7 @@ WHERE session_id = sqlc.arg(session_id) AND id = sqlc.arg(id)
 -- name: SettlePendingSessionSteer :execrows
 UPDATE session_input_queue
 SET steer_delivery = sqlc.arg(steer_delivery), updated_at = sqlc.arg(now),
+    mode = CASE WHEN sqlc.arg(steer_delivery) <> 'injected' AND origin_class = 'agent' THEN 'queue' ELSE mode END,
     status = CASE WHEN sqlc.arg(steer_delivery) <> 'injected' THEN 'queued' ELSE 'sent' END,
     dispatchable = CASE WHEN sqlc.arg(steer_delivery) <> 'injected' THEN 1 ELSE 0 END,
     delivery = CASE WHEN sqlc.arg(steer_delivery) = 'after_turn' OR (sqlc.arg(steer_delivery) = 'interrupt_fallback' AND origin_class <> 'human')
@@ -134,7 +143,8 @@ FROM session_input_queue
 WHERE session_id = sqlc.arg(session_id)
   AND (owner_kind IS NULL OR owner_kind != 'goal')
   AND session_generation = sqlc.arg(session_generation)
-  AND status IN (sqlc.arg(queued_status), sqlc.arg(dispatching_status))
+  AND (status IN (sqlc.arg(queued_status), sqlc.arg(dispatching_status))
+    OR (status = 'sent' AND steer_delivery = 'pending_injection' AND origin_class <> 'human'))
 GROUP BY mode, status;
 
 -- name: InsertSessionInputQueueEntry :exec
@@ -253,20 +263,24 @@ WHERE status = 'queued' AND mode = 'steer' AND steer_delivery IS NULL AND dispat
   AND session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = session_input_queue.session_id);
 
 -- name: RecoverUnconfirmedWakeSteers :execrows
+-- A peer injection has no consuming turn until the provider confirms it. A restart loses its completion callback.
 -- Boot recovery: a promoted wake still dispatching, or sent while its injection was pending, never had its
 -- injection confirmed, and its completion watch died with the previous daemon. Its monitors are settled and
 -- will not fire again, so it returns to after-turn delivery; repeating an outcome is safe, losing one is not.
 UPDATE session_input_queue
 SET mode = 'queue', delivery = 'after_turn', steer_delivery = NULL, status = 'queued', dispatchable = 1,
     turn_id = '', target_turn_id = '', sent_at = NULL, dispatch_started_at = NULL, updated_at = sqlc.arg(now)
-WHERE owner_kind = 'synthetic' AND mode = 'steer'
-  AND (status = 'dispatching' OR (status = 'sent' AND steer_delivery = 'pending_injection'))
+WHERE mode = 'steer'
+  AND ((owner_kind = 'synthetic' AND status = 'dispatching')
+    OR ((owner_kind = 'synthetic' OR (owner_kind IS NULL AND origin_class = 'agent'))
+      AND status = 'sent' AND steer_delivery = 'pending_injection'))
   AND session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = session_input_queue.session_id);
 
 -- name: CancelSupersededAgentSessionInputs :many
 -- Supersede: one sender replaces its own older undispatched messages to this target.
 UPDATE session_input_queue
-SET status = 'canceled', dispatchable = 0, canceled_at = sqlc.arg(now), updated_at = sqlc.arg(now)
+SET status = 'canceled', dispatchable = 0, superseded_by = sqlc.arg(replacement_id),
+    canceled_at = sqlc.arg(now), updated_at = sqlc.arg(now)
 WHERE session_id = sqlc.arg(session_id)
   AND origin_class = 'agent'
   AND origin_session_id = sqlc.arg(origin_session_id)
@@ -291,6 +305,7 @@ SET mode = 'steer', delivery = 'interrupt_then_prompt', steer_delivery = NULL, d
     target_turn_id = sqlc.arg(target_turn_id), updated_at = sqlc.arg(now)
 WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_queue.id = sqlc.arg(id)
   AND session_input_queue.status = 'queued' AND session_input_queue.mode = 'queue'
+  AND session_input_queue.steer_delivery IS NULL
   AND ((session_input_queue.origin_class = 'agent' AND session_input_queue.owner_kind IS NULL)
     OR (session_input_queue.owner_kind = 'synthetic'
       AND (json_extract(session_input_queue.synthetic_prompt_json, '$.coalesce_key') IS NOT NULL
@@ -319,9 +334,9 @@ UPDATE session_input_queue
 SET mode = 'queue', delivery = 'after_turn', steer_delivery = NULL, dispatchable = 1, target_turn_id = '',
     status = 'queued', dispatch_started_at = NULL, updated_at = sqlc.arg(now)
 WHERE session_id = sqlc.arg(session_id) AND id = sqlc.arg(id)
-  AND ((origin_class = 'agent' AND owner_kind IS NULL) OR owner_kind = 'synthetic') AND mode = 'steer'
+  AND ((origin_class = 'agent' AND owner_kind IS NULL) OR owner_kind = 'synthetic')
   AND (
-    (status IN ('queued', 'dispatching') AND steer_delivery IS NULL)
+    (mode = 'steer' AND status IN ('queued', 'dispatching') AND steer_delivery IS NULL)
     OR (status = 'queued' AND steer_delivery = 'interrupt_fallback')
   );
 
@@ -345,5 +360,5 @@ RETURNING id;
 -- name: ListSupersededSessionSteers :many
 SELECT * FROM session_input_queue
 WHERE session_id = sqlc.arg(session_id) AND mode = 'steer' AND status = 'canceled'
-  AND superseded_by IS NOT NULL AND id > sqlc.arg(after_id)
+  AND origin_class = 'human' AND superseded_by IS NOT NULL AND id > sqlc.arg(after_id)
 ORDER BY id LIMIT 100;

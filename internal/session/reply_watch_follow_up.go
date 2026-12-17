@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func (s *replyWatchService) reconcileFollowUp(
@@ -96,17 +97,56 @@ func (s *replyWatchService) replyAfterTargetStop(ctx context.Context, w store.Re
 func (s *replyWatchService) latestReplyTerminal(
 	ctx context.Context, w store.ReplyWatch,
 ) (store.SessionEvent, error) {
-	events, err := s.manager.Events(ctx, w.TargetSessionID, store.EventQuery{
+	query := store.EventQuery{
 		Types:        []string{acp.EventTypeDone, acp.EventTypeError, EventTypeSessionStopped},
-		TopLevelOnly: true, ExcludeTurnID: w.TurnID, Limit: 1,
-	})
-	if err != nil {
-		return store.SessionEvent{}, err
+		TopLevelOnly: true, ExcludeTurnID: w.TurnID, Limit: 16,
 	}
-	if len(events) == 0 || events[0].Sequence <= w.FollowUpAfter {
-		return store.SessionEvent{}, nil
+	for {
+		events, err := s.manager.Events(ctx, w.TargetSessionID, query)
+		if err != nil {
+			return store.SessionEvent{}, err
+		}
+		for i := len(events) - 1; i >= 0; i-- {
+			event := events[i]
+			if event.Sequence <= w.FollowUpAfter {
+				return store.SessionEvent{}, nil
+			}
+			if event.TurnID == "" {
+				return event, nil
+			}
+			// Operator turns can settle an outstanding wait. An unrelated peer message
+			// must not supply the answer unless this turn also consumed a wake.
+			inputs, err := s.manager.Events(ctx, w.TargetSessionID, store.EventQuery{
+				TurnID: event.TurnID, TopLevelOnly: true, Type: acp.EventTypeUserMessage, Limit: 1,
+			})
+			if err != nil {
+				return store.SessionEvent{}, err
+			}
+			if len(inputs) == 0 {
+				return event, nil
+			}
+			input, err := transcript.UnmarshalAgentEvent(inputs[0].Content)
+			if err != nil {
+				return store.SessionEvent{}, err
+			}
+			if origin := input.PromptOrigin(); origin == nil || origin.Kind == acp.PromptOriginKindOperator {
+				return event, nil
+			}
+			wakes, err := s.manager.Events(ctx, w.TargetSessionID, store.EventQuery{
+				TurnID: event.TurnID, TopLevelOnly: true, Type: acp.EventTypeSyntheticReentry, Limit: 1,
+			})
+			if err != nil {
+				return store.SessionEvent{}, err
+			}
+			if len(wakes) > 0 {
+				return event, nil
+			}
+		}
+		if len(events) < query.Limit {
+			return store.SessionEvent{}, nil
+		}
+		query.BeforeSequence = events[0].Sequence
 	}
-	return events[0], nil
 }
 
 func (m *Manager) replyContinuationHeader(ctx context.Context, sessionID string) string {

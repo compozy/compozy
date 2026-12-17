@@ -375,3 +375,11 @@ turn while the child's done badge stays unchanged: a transient eligibility looku
 failure must retry, and a reply watch on an older turn must not cover the newer
 completion. Retry injection must fail the first notifier attempt for each child,
 independently of whether the stop caller or process watcher finalizes it.
+
+## Suppress false early stops
+
+1. Finish a child turn while an accepted peer message or a terminal wake waits in its queue.
+2. Verify the parent receives no early-stop warning. Verify the child processes the queued input.
+3. Have a member complete `ext__swarm__done` and end its turn. Verify the lead receives the completion report.
+4. Verify no extra `needs_attention` wake arrives. Repeat with a failed tool call and no other work.
+5. Verify the failed call does not suppress early-stop supervision.

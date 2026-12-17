@@ -251,6 +251,7 @@ func (g *SessionRepo) DeliverReplyWatch(
 	id string,
 	entry store.SessionInputQueueInsert,
 	interim bool,
+	peers ...string,
 ) (delivered bool, err error) {
 	entry = entry.Normalize()
 	if err := validateReplyWakeInput(id, entry); err != nil {
@@ -297,9 +298,37 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err := checkSessionInputQueueCap(ctx, exec, entry); err != nil {
 			return err
 		}
+		// Validate the full group under the write lock before consuming any watch.
+		group := make([]store.ReplyWatch, 0, len(peers))
+		for _, peer := range peers {
+			row, err := q.GetReplyWatch(ctx, peer)
+			if err != nil {
+				return err
+			}
+			other, err := replyWatchFromSQL(row)
+			if err != nil {
+				return err
+			}
+			if other.State != store.ReplyWatchFired || other.InterimWait != "" ||
+				other.WorkspaceID != watch.WorkspaceID || other.SenderSessionID != watch.SenderSessionID ||
+				other.TargetWorkspaceID != watch.TargetWorkspaceID || other.TargetSessionID != watch.TargetSessionID ||
+				other.TurnID == "" || other.TurnID != watch.TurnID || other.Outcome != watch.Outcome {
+				return nil
+			}
+			group = append(group, other)
+		}
 		n, err := g.finishReplyWatchDelivery(ctx, q, watch, entry.ID)
 		if err != nil || n == 0 {
 			return err
+		}
+		for _, other := range group {
+			n, err := g.finishReplyWatchDelivery(ctx, q, other, entry.ID)
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return errors.New("store: reply group changed during delivery")
+			}
 		}
 		if _, err := insertSessionInputQueueEntry(ctx, exec, entry); err != nil {
 			return err

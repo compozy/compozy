@@ -1481,6 +1481,121 @@ func TestGlobalDBSessionInputQueueOriginPolicy(t *testing.T) {
 		}
 	})
 
+	t.Run("Should queue a second admission while the sender still owns a staged steer", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		sessionID := registerInputQueueSession(t, db)
+		now := time.Date(2026, 10, 16, 12, 34, 0, 0, time.UTC)
+		for i, id := range []string{"first", "second"} {
+			req := promptAdmissionRequest("ws-input-queue-workspace", sessionID, id, now)
+			req.Origin, req.Mode = agentOrigin("sender"), store.SessionInputQueueModeSteer
+			admission, entry, created, err := db.StageAdmittedSessionSteer(
+				t.Context(),
+				req,
+				store.SessionInputQueueInsert{
+					ID: id, SessionID: sessionID, Text: id, TargetTurnID: "busy", QueueCap: 10, Now: now,
+					Delivery: store.SessionInputDeliveryInterruptThenPrompt,
+				},
+			)
+			if err != nil || !created || len(entry.SupersededIDs) != 0 {
+				t.Fatalf("stage %s = %+v, %v", id, entry, err)
+			}
+			if i == 1 && (entry.Mode != store.SessionInputQueueModeQueue || !entry.Dispatchable ||
+				admission.Result == nil || admission.Result.Status != store.SessionPromptResultStatusQueued) {
+				t.Fatalf("second admission = %+v, %+v", entry, admission.Result)
+			}
+		}
+		if _, claimed, err := db.ReserveSessionSteer(t.Context(), sessionID, "first", now); err != nil || !claimed {
+			t.Fatalf("lost first steer: %v", err)
+		}
+	})
+
+	t.Run("Should recover an unconfirmed peer injection without reusing its target turn", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		sessionID := registerInputQueueSession(t, db)
+		now := time.Date(2026, 10, 16, 12, 34, 0, 0, time.UTC)
+		entry, err := db.StageSessionSteer(ctx, store.SessionInputQueueInsert{
+			ID: "pending", SessionID: sessionID, TargetTurnID: "busy", Text: "approval", Origin: agentOrigin("sender"),
+			QueueCap: 10, Now: now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, claimed, err := db.ReserveSessionSteer(ctx, sessionID, entry.ID, now); err != nil || !claimed {
+			t.Fatalf("reserve = %v, %v", claimed, err)
+		}
+		if _, err := db.ResolveSessionSteer(
+			ctx,
+			sessionID,
+			entry.ID,
+			store.SteerDeliveryPendingInjection,
+			now,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if summary, err := db.SessionInputQueueSummary(ctx, sessionID); err != nil || summary.PendingActive != 1 {
+			t.Fatalf("pending injection = %+v, %v", summary, err)
+		}
+		if _, err := db.FailStaleDispatchingSessionInputs(ctx, now); err != nil {
+			t.Fatal(err)
+		}
+		recovered, ok, err := db.ClaimNextSessionInput(ctx, sessionID, now)
+		if err != nil || !ok || recovered.ID != entry.ID || recovered.TurnID == "busy" || recovered.Mode != "queue" {
+			t.Fatalf("recovered = %+v, %v, %v", recovered, ok, err)
+		}
+	})
+
+	for _, pending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should retain same-sender fallback with pending injection %t", pending), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			sessionID := registerInputQueueSession(t, db)
+			now := time.Date(2026, 10, 16, 12, 35, 0, 0, time.UTC)
+			stage := func(id string) {
+				t.Helper()
+				_, err := db.StageSessionSteer(ctx, store.SessionInputQueueInsert{
+					ID: id, SessionID: sessionID, TargetTurnID: "busy", Text: id, Origin: agentOrigin("sender"),
+					QueueCap: 10, Now: now,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			stage("first")
+			if _, ok, err := db.ReserveSessionSteer(ctx, sessionID, "first", now); err != nil || !ok {
+				t.Fatalf("reserve = %v, %v", ok, err)
+			}
+			delivery := store.SteerDeliveryInterruptFallback
+			if pending {
+				delivery = store.SteerDeliveryPendingInjection
+			}
+			if _, err := db.ResolveSessionSteer(ctx, sessionID, "first", delivery, now); err != nil {
+				t.Fatal(err)
+			}
+			stage("second")
+			if pending {
+				_, ok, err := db.SettlePendingSessionSteer(
+					ctx,
+					sessionID,
+					"first",
+					store.SteerDeliveryInterruptFallback,
+					now,
+				)
+				if err != nil || !ok {
+					t.Fatalf("settle = %v, %v", ok, err)
+				}
+			}
+			first, ok, err := db.ClaimNextSessionInput(ctx, sessionID, now)
+			if err != nil || !ok || first.ID != "first" || first.Delivery != store.SessionInputDeliveryAfterTurn ||
+				first.TurnID == "busy" {
+				t.Fatalf("fallback claim = %+v, %v, %v", first, ok, err)
+			}
+		})
+	}
+
 	t.Run("Should promote an unchanged agent row as human steering and refuse edits", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -1585,6 +1700,9 @@ func TestGlobalDBSessionInputQueueOriginPolicy(t *testing.T) {
 			if got := statusOf(t, db, sessionID, id); got.Status != want {
 				t.Fatalf("%s status = %q, want %q", id, got.Status, want)
 			}
+		}
+		if got := statusOf(t, db, sessionID, "a1"); got.SupersededBy != latest.ID {
+			t.Fatalf("replacement = %q, want %q", got.SupersededBy, latest.ID)
 		}
 		replayed, entry, created := admitAgent(t, db, sessionID, "a3", "sess-a", true, now.Add(5*time.Second))
 		if created || entry.ID != "a3" || len(entry.SupersededIDs) != 0 ||
