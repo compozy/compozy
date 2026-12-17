@@ -344,24 +344,28 @@ func TestPrepareProviderForStartExposesAuthMetadataAndIsolatedHome(t *testing.T)
 		}
 	})
 
-	t.Run("Should hand the session MCP HTTP bridge choice to the ACP start", func(t *testing.T) {
+	t.Run("Should hand the resolved MCP transport to the ACP start", func(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{providerSecrets: fakeProviderSecretResolver{}}
-		resolved := compozyconfig.ResolvedAgent{
-			Provider:            "copilot",
-			Harness:             compozyconfig.ProviderHarnessACP,
-			AuthMode:            compozyconfig.ProviderAuthModeNativeCLI,
-			EnvPolicy:           compozyconfig.ProviderEnvPolicyFiltered,
-			HomePolicy:          compozyconfig.ProviderHomePolicyOperator,
-			SessionMCP:          true,
-			SessionMCPTransport: compozyconfig.MCPServerTransportHTTP,
-		}
-		opts, err := manager.prepareProviderForStart(t.Context(), &Session{}, resolved, acp.StartOpts{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if opts.ProviderConfig == nil || !opts.ProviderConfig.SessionMCPOverHTTP() {
-			t.Fatalf("start provider config = %#v, want the HTTP session MCP bridge", opts.ProviderConfig)
+		for _, transport := range []compozyconfig.MCPServerTransport{
+			"", compozyconfig.MCPServerTransportStdio, compozyconfig.MCPServerTransportHTTP,
+		} {
+			config := compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
+				"claude": {SessionMCPTransport: transport},
+			}}
+			resolved, err := config.ResolveAgent(compozyconfig.AgentDef{
+				Name: "tester", Provider: "claude", Prompt: "Test the transport.",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts, err := manager.prepareProviderForStart(t.Context(), &Session{}, resolved, acp.StartOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if opts.ProviderConfig == nil || opts.ProviderConfig.SessionMCPTransport != transport {
+				t.Fatalf("start provider config = %#v, want MCP transport %q", opts.ProviderConfig, transport)
+			}
 		}
 	})
 

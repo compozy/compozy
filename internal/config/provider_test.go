@@ -3419,8 +3419,8 @@ reviewer_mode = "review"`, &overlay); err != nil {
 		if err != nil {
 			t.Fatalf("ResolveAgent() error = %v", err)
 		}
-		if agent.SessionMCPTransport != MCPServerTransportHTTP {
-			t.Fatalf("resolved session MCP transport = %q, want http", agent.SessionMCPTransport)
+		if !agent.SessionMCPTransportConfigured || !agent.SessionMCPHTTP {
+			t.Fatal("resolved session MCP transport must preserve the HTTP setting")
 		}
 		// Provider resolution owns preserving both independently configured
 		// launch capabilities when cloning and applying the same overlay.

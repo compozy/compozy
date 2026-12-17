@@ -4151,7 +4151,6 @@ func TestPromptBindFallbackChain(t *testing.T) {
 				t.Fatalf("prompts = %d, want no model prompt or committed runtime after failure", prompts)
 			}
 		})
-
 	}
 	t.Run("Should stop the chain when an attempt is accepted and then fails", func(t *testing.T) {
 		t.Parallel()

@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+const (
+	codexThreadIdle   = "idle"
+	codexThreadActive = "active"
+)
+
 // codexThreadStatusType extracts the codex app-server thread status type
 // ("idle", "active", "systemError", ...) from a session_info_update update
 // payload. The shape is produced by codex-acp's
@@ -30,16 +35,16 @@ func codexThreadStatusType(rawUpdate json.RawMessage) string {
 // to a new turn even before the old prompt RPC finishes draining.
 func (p *AgentProcess) observeCodexThreadStatus(rawUpdate json.RawMessage) {
 	status := codexThreadStatusType(rawUpdate)
-	if status != "idle" && status != "active" {
+	if status != codexThreadIdle && status != codexThreadActive {
 		return
 	}
 	p.promptMu.Lock()
 	active := p.activePrompt
 	if active != nil {
-		active.codexIdle = status == "idle"
+		active.codexIdle = status == codexThreadIdle
 	}
 	p.promptMu.Unlock()
-	if active != nil && status == "idle" {
+	if active != nil && status == codexThreadIdle {
 		if boundary := active.externalBoundary.Load(); boundary != nil {
 			boundary.signalIdle()
 		}

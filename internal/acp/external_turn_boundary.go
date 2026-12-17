@@ -161,11 +161,11 @@ func (b *externalTurnBoundary) noteEvent(event AgentEvent) {
 	storeBoundaryTime(&b.lastActivity, b.cfg.now())
 	if status := codexThreadStatusType(event.Raw); status != "" {
 		switch status {
-		case "idle":
+		case codexThreadIdle:
 			if b.armed.Load() {
 				b.idleSeen.Store(true)
 			}
-		case "active":
+		case codexThreadActive:
 			b.armed.Store(true)
 			b.idleSeen.Store(false)
 		}

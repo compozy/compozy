@@ -234,7 +234,7 @@ func unsetSessionStartEnvKeys(env []string, keys ...string) []string {
 }
 
 func sessionEnvironmentKey(name string) string {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == providerOSWindows {
 		return strings.ToUpper(name)
 	}
 	return name

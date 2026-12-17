@@ -35,24 +35,30 @@ func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay b
 			return err
 		}
 	}
-	if sessionContentUpdate(envelope.SessionUpdate) && p.currentPrompt() == nil {
-		p.observeIdleHostedToolCall(params, envelope.SessionUpdate)
-		p.dropIdleSessionUpdate(envelope.SessionUpdate)
+	return p.handleBoundSessionUpdate(params, raw, envelope.SessionUpdate)
+}
+
+func (p *AgentProcess) handleBoundSessionUpdate(
+	params json.RawMessage, raw wireSessionNotification, kind string,
+) error {
+	if sessionContentUpdate(kind) && p.currentPrompt() == nil {
+		p.observeIdleHostedToolCall(params, kind)
+		p.dropIdleSessionUpdate(kind)
 		return nil
 	}
-	if envelope.SessionUpdate == sessionUpdateUserMessage {
+	if kind == sessionUpdateUserMessage {
 		return nil
 	}
 
-	if envelope.SessionUpdate == sessionUpdateUsage {
-		return p.handleSessionUsageUpdate(raw, envelope.SessionUpdate)
+	if kind == sessionUpdateUsage {
+		return p.handleSessionUsageUpdate(raw, kind)
 	}
 
-	if envelope.SessionUpdate == "compaction_update" || envelope.SessionUpdate == "compaction_summary_chunk" {
-		return p.handleCompactionUpdate(raw, envelope.SessionUpdate)
+	if kind == "compaction_update" || kind == "compaction_summary_chunk" {
+		return p.handleCompactionUpdate(raw, kind)
 	}
-	if !knownSessionUpdate(envelope.SessionUpdate) {
-		p.emitUnknownSessionUpdate(raw, envelope.SessionUpdate)
+	if !knownSessionUpdate(kind) {
+		p.emitUnknownSessionUpdate(raw, kind)
 		return nil
 	}
 
@@ -65,7 +71,7 @@ func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay b
 	// only after the typed notification decode succeeds: an update whose SDK
 	// fields are invalid (e.g. a numeric title) must not mark the boundary idle
 	// and settle a turn the SDK rejects (#2220 review).
-	if envelope.SessionUpdate == sessionUpdateSessionInfo {
+	if kind == sessionUpdateSessionInfo {
 		p.observeCodexThreadStatus(raw.Update)
 	}
 	if notification.Update.ConfigOptionUpdate != nil {
@@ -80,12 +86,12 @@ func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay b
 	if err != nil {
 		return err
 	}
-	if sessionStateUpdate(envelope.SessionUpdate) {
-		return p.emitSessionStateEvent(envelope.SessionUpdate, event)
+	if sessionStateUpdate(kind) {
+		return p.emitSessionStateEvent(kind, event)
 	}
 	event = p.markToolEventPrechecked(event)
 	if !p.emitPromptEvent(event) {
-		p.dropIdleSessionUpdate(envelope.SessionUpdate)
+		p.dropIdleSessionUpdate(kind)
 	}
 	return nil
 }
@@ -110,8 +116,8 @@ func (p *AgentProcess) captureForkSessionUpdate(params json.RawMessage, id acpsd
 func sessionContentUpdate(kind string) bool {
 	switch kind {
 	case sessionUpdateUserMessage,
-		"agent_message_chunk",
-		"agent_thought_chunk",
+		sessionUpdateAgentMessage,
+		sessionUpdateAgentThought,
 		EventTypeToolCall,
 		sessionUpdateToolCallUpdate,
 		EventTypePlan,

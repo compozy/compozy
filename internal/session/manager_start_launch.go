@@ -179,7 +179,7 @@ func (m *Manager) prepareHostedMCPStartup(
 // on Claude Code spawning a second stdio process. The authenticated bridge
 // completes the bind and initial tool projection before session/new.
 func claudeHostedProvider(provider *compozyconfig.ProviderConfig, goos string) *compozyconfig.ProviderConfig {
-	if goos != "windows" || provider == nil || provider.SessionMCPTransport != "" ||
+	if goos != providerOSWindows || provider == nil || provider.SessionMCPTransport != "" ||
 		provider.EffectiveHarness() != compozyconfig.ProviderHarnessACP {
 		return provider
 	}

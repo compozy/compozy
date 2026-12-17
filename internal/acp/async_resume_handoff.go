@@ -81,9 +81,10 @@ func (p *AgentProcess) stageAsyncResume(params, raw json.RawMessage, kind string
 	}
 	if len(pending.updates) == 0 && !pending.delivering {
 		owner := p.activePrompt
-		progress := kind == "agent_message_chunk" || kind == "agent_thought_chunk" || kind == EventTypeToolCall
-		next := status == "active" && (owner == nil || owner.codexIdle || owner.finishing.Load())
-		if !next && !(owner == nil && progress && !pending.continued) {
+		progress := kind == sessionUpdateAgentMessage || kind == sessionUpdateAgentThought || kind == EventTypeToolCall
+		next := status == codexThreadActive && (owner == nil || owner.codexIdle || owner.finishing.Load())
+		startAfterDetach := owner == nil && progress && !pending.continued
+		if !next && !startAfterDetach {
 			if owner != nil && progress {
 				pending.continued = true
 			}

@@ -3,6 +3,8 @@ package acp
 import "github.com/compozy/compozy/internal/redact"
 
 const (
+	sessionUpdateAgentMessage   = "agent_message_chunk"
+	sessionUpdateAgentThought   = "agent_thought_chunk"
 	sessionUpdateToolCallUpdate = "tool_call_update"
 	sessionUpdateUserMessage    = "user_message_chunk"
 	sessionUpdateCurrentMode    = "current_mode_update"
@@ -12,7 +14,7 @@ const (
 
 func knownSessionUpdate(kind string) bool {
 	switch kind {
-	case sessionUpdateUserMessage, "agent_message_chunk", "agent_thought_chunk",
+	case sessionUpdateUserMessage, sessionUpdateAgentMessage, sessionUpdateAgentThought,
 		EventTypeToolCall, sessionUpdateToolCallUpdate, EventTypePlan, "plan_update", "plan_removed",
 		EventTypeAvailableCommands, sessionUpdateCurrentMode, sessionUpdateConfigOption,
 		sessionUpdateSessionInfo, sessionUpdateUsage:

@@ -103,7 +103,8 @@ func StandaloneAgyCommandHint(providerName string, cli *NativeCLIStatus) string 
 			key = cli.Source
 		}
 		return fmt.Sprintf(
-			"The standalone server in providers.agy.%s is missing. Remove that override to use agy acp. Then run compozy provider auth login agy.",
+			"The standalone server in providers.agy.%s is missing. Remove that override to use agy acp. "+
+				"Then run compozy provider auth login agy.",
 			key,
 		)
 	default:

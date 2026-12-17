@@ -2,7 +2,16 @@ package session
 
 import compozyconfig "github.com/compozy/compozy/internal/config"
 
+const providerOSWindows = "windows"
+
 func providerConfigFromResolvedAgent(resolved compozyconfig.ResolvedAgent) compozyconfig.ProviderConfig {
+	var transport compozyconfig.MCPServerTransport
+	switch {
+	case resolved.SessionMCPHTTP:
+		transport = compozyconfig.MCPServerTransportHTTP
+	case resolved.SessionMCPTransportConfigured:
+		transport = compozyconfig.MCPServerTransportStdio
+	}
 	return compozyconfig.ProviderConfig{
 		ReviewerMode:        resolved.ReviewerMode,
 		AutoCompactWindow:   resolved.AutoCompactWindowValue(),
@@ -21,7 +30,7 @@ func providerConfigFromResolvedAgent(resolved compozyconfig.ResolvedAgent) compo
 		AuthStatusCmd:       resolved.AuthStatusCmd,
 		AuthLoginCmd:        resolved.AuthLoginCmd,
 		AuthACPMethod:       resolved.AuthACPMethod,
-		SessionMCPTransport: resolved.SessionMCPTransport,
+		SessionMCPTransport: transport,
 		Models: compozyconfig.ProviderModelsConfig{
 			Reasoning: resolved.Reasoning,
 		},
