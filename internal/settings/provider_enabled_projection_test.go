@@ -232,8 +232,22 @@ enabled = false
 		if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "not applied live") {
 			t.Fatalf("Reload() warnings = %v, want one live-apply warning", result.Warnings)
 		}
-		if activeProviderDisabled(t, settingsService, "codex") {
-			t.Fatal("active config disabled codex, want the invalid global base left pending")
+		// The invalid layer is the global base, not the read view: the profile's own layer
+		// disables codex and that disable is valid, because the profile's default is claude.
+		// The base must keep its own default provider enabled, or a later profile switch
+		// would rebuild the view from a base that names a disabled provider.
+		state, err := settingsService.(*service).ensureActiveConfigState(t.Context())
+		if err != nil {
+			t.Fatalf("active config state error = %v", err)
+		}
+		if state.global.IsProviderDisabled("codex") {
+			t.Fatal("the active global base disabled codex, want the invalid base left pending")
+		}
+		if state.global.Defaults.Provider != "codex" {
+			t.Fatalf(
+				"the active global base default = %q, want the base to keep its own default",
+				state.global.Defaults.Provider,
+			)
 		}
 	})
 
@@ -256,6 +270,13 @@ enabled = false
 		}
 		if result.Applied {
 			t.Fatal("Reload() applied = true, want the invalid global base to stay pending")
+		}
+		state, err := settingsService.(*service).ensureActiveConfigState(t.Context())
+		if err != nil {
+			t.Fatalf("active config state error = %v", err)
+		}
+		if state.global.IsProviderDisabled("codex") {
+			t.Fatal("the active global base disabled codex, want the invalid base left pending")
 		}
 		resolver := settingsService.(*service).activeProfileResolver.(*activeProfileStub)
 		resolver.setName(compozyconfig.DefaultProfileDirName)
