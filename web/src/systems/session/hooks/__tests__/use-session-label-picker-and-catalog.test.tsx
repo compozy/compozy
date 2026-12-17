@@ -200,7 +200,7 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
           const recovery = useSessionLabelCatalogRecovery(registry.enabledComputers);
           useComputersStream(registry.canRead, recovery);
           const catalog = useSessionLabelCatalog({ computerId: peer.id, includeArchived: true });
-          const local = useSessionLabelCatalog();
+          const local = useSessionLabelCatalog({ computerId: LOCAL_COMPUTER_ID });
           return { registry, catalog, local };
         },
         { wrapper: makeWrapper(client) }
