@@ -39,6 +39,8 @@ export interface SessionCheckpointPickerDialogViewProps {
   query: string;
   onQueryChange: (query: string) => void;
   loading?: boolean;
+  /** True while input debounce or server search fetch is in flight; suspends stale row selection. */
+  searching?: boolean;
   loadingMore?: boolean;
   hasMore?: boolean;
   remainingCount?: number;
@@ -134,6 +136,7 @@ export function SessionCheckpointPickerDialogView({
   query,
   onQueryChange,
   loading = false,
+  searching = false,
   loadingMore = false,
   hasMore = false,
   remainingCount,
@@ -171,7 +174,7 @@ export function SessionCheckpointPickerDialogView({
               variant="quiet"
             />
           </div>
-          {!loading && resolvedTotal > 0 ? (
+          {!loading && !searching && resolvedTotal > 0 ? (
             <span className="shrink-0 pe-3 text-eyebrow text-subtle tabular-nums">
               {isFiltered
                 ? `${checkpoints.length} ${checkpoints.length === 1 ? "match" : "matches"}`
@@ -192,9 +195,9 @@ export function SessionCheckpointPickerDialogView({
         ) : null}
 
         <CommandList className={PICKER_LIST_CLASS}>
-          {loading ? (
-            <div className="p-3">
-              <SkeletonRegion label="Loading checkpoints">
+          {loading || searching ? (
+            <div className="p-3" data-testid={searching && !loading ? "checkpoint-picker-searching" : undefined}>
+              <SkeletonRegion label={searching && !loading ? "Searching checkpoints" : "Loading checkpoints"}>
                 <SkeletonRows
                   className="gap-2"
                   count={4}
@@ -269,7 +272,7 @@ export function SessionCheckpointPickerDialogView({
           )}
         </CommandList>
 
-        {checkpoints.length > 0 ? (
+        {!loading && !searching && checkpoints.length > 0 ? (
           <div
             className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line-soft px-4 py-2 text-eyebrow text-subtle sm:gap-x-5"
             data-testid="os-palette-footer"

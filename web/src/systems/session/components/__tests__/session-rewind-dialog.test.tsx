@@ -9,6 +9,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast, UIProvider } from "@compozy/ui";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -19,7 +20,7 @@ import type {
 import { sessionKeys } from "../../lib/query-keys";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { primarySessionFixture } from "../../mocks/fixtures";
-import { SessionRewindDialog } from "../session-rewind-dialog";
+import { SessionRewindDialog, type UnresolvedRewindAttempt } from "../session-rewind-dialog";
 
 const WORKSPACE_ID = primarySessionFixture.workspace_id ?? "ws_alpha";
 const SESSION_ID = primarySessionFixture.id;
@@ -568,11 +569,419 @@ describe("SessionRewindDialog [UT-026]", () => {
     expect(screen.getByTestId("session-rewind-confirm")).toHaveTextContent("Stop and rewind");
 
     fireEvent.click(screen.getByTestId("session-rewind-confirm"));
-    const recoverBtn = await screen.findByTestId("rewind-recover-checkout");
+    const recoveryPanel = await screen.findByTestId("rewind-recovery-panel");
+    expect(recoveryPanel).toHaveTextContent("/Users/dev/project");
+    expect(recoveryPanel).toHaveTextContent("removes the safety pin");
+    const recoverBtn = screen.getByTestId("rewind-recover-checkout");
+    expect(recoverBtn).toBeDisabled();
+    fireEvent.click(screen.getByTestId("rewind-recovery-acknowledge-checkbox"));
+    expect(recoverBtn).toBeEnabled();
     fireEvent.click(recoverBtn);
 
     await waitFor(() =>
       expect(recoverPayloads).toEqual([{ checkout_root: "/Users/dev/project", acknowledge: true }])
+    );
+  });
+
+  // CR-004: same-count substitution beyond page one during refetch must discard stale page-2 files
+  // and block confirmation until the refreshed plan's full file list is loaded.
+  it("CR-004: invalidates loaded file pages on same-count plan substitution during refetch", async () => {
+    const queryClient = createQueryClient();
+    const submittedBodies: SessionRewindRequest[] = [];
+    let planVersion: "A" | "B" = "A";
+
+    vi.spyOn(queryClient, "fetchInfiniteQuery").mockResolvedValue({
+      pages: [],
+      pageParams: [undefined],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) {
+          const body = (await requestJson(input, init)) as { files_cursor?: string };
+          if (planVersion === "A") {
+            if (body.files_cursor === "cur-a-2") {
+              return jsonResponse(
+                previewFixture({
+                  restore_plan_digest: "sha256:plan-a",
+                  files_to_restore: [{ path: "src/plan-a-last.ts", action: "deleted" }],
+                  files_next_cursor: "",
+                  files_truncated: false,
+                  total_files_to_restore: 3,
+                })
+              );
+            }
+            return jsonResponse(
+              previewFixture({
+                restore_plan_digest: "sha256:plan-a",
+                files_to_restore: [
+                  { path: "src/shared-1.ts", action: "modified" },
+                  { path: "src/shared-2.ts", action: "modified" },
+                ],
+                files_next_cursor: "cur-a-2",
+                files_truncated: true,
+                total_files_to_restore: 3,
+              })
+            );
+          }
+          if (body.files_cursor === "cur-b-2") {
+            return jsonResponse(
+              previewFixture({
+                restore_plan_digest: "sha256:plan-b",
+                files_to_restore: [{ path: "src/plan-b-secret-delete.ts", action: "deleted" }],
+                files_next_cursor: "",
+                files_truncated: false,
+                total_files_to_restore: 3,
+              })
+            );
+          }
+          return jsonResponse(
+            previewFixture({
+              restore_plan_digest: "sha256:plan-b",
+              files_to_restore: [
+                { path: "src/shared-1.ts", action: "modified" },
+                { path: "src/shared-2.ts", action: "modified" },
+              ],
+              files_next_cursor: "cur-b-2",
+              files_truncated: true,
+              total_files_to_restore: 3,
+            })
+          );
+        }
+        if (path.endsWith(`/sessions/${SESSION_ID}`)) {
+          return jsonResponse({ session: primarySessionFixture });
+        }
+        if (path.endsWith("/rewind")) {
+          submittedBodies.push((await requestJson(input, init)) as SessionRewindRequest);
+          return jsonResponse(rewindResultFixture({ restore_plan_digest: "sha256:plan-b" }));
+        }
+        return jsonResponse({});
+      })
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Paged plan", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    // Load all files for Plan A (3/3).
+    fireEvent.click(await screen.findByTestId("rewind-load-remaining-files"));
+    expect(await screen.findByTestId("rewind-files-list")).toHaveTextContent("plan-a-last.ts");
+    expect(screen.getByTestId("session-rewind-confirm")).toBeEnabled();
+
+    // Background refetch substitutes Plan B (same count 3, different digest, different last file).
+    planVersion = "B";
+    await queryClient.refetchQueries({
+      queryKey: sessionKeys.rewindPreviewRoot(WORKSPACE_ID, SESSION_ID),
+    });
+
+    // Plan A's extra page is gone and Confirm is blocked again until Plan B's page 2 is loaded.
+    await waitFor(() =>
+      expect(screen.getByTestId("session-rewind-confirm")).toBeDisabled()
+    );
+    expect(screen.getByTestId("rewind-files-list")).not.toHaveTextContent("plan-a-last.ts");
+
+    fireEvent.click(screen.getByTestId("rewind-load-remaining-files"));
+    expect(await screen.findByTestId("rewind-files-list")).toHaveTextContent(
+      "plan-b-secret-delete.ts"
+    );
+    expect(screen.getByTestId("session-rewind-confirm")).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId("session-rewind-confirm"));
+    await waitFor(() => expect(submittedBodies).toHaveLength(1));
+    expect(submittedBodies[0]!.expected_restore_plan_digest).toBe("sha256:plan-b");
+  });
+
+  // CR-003 & CR-005: 503 carrying an allowlisted refusal code stays ambiguous; closing and
+  // reopening the dialog preserves the exact locked request & idempotency_key until resolved.
+  it("CR-003 & CR-005: preserves unresolved attempt across close/reopen and on 503 with allowlisted code", async () => {
+    const queryClient = createQueryClient();
+    const submittedBodies: SessionRewindRequest[] = [];
+    let attempt = 0;
+
+    vi.spyOn(queryClient, "fetchInfiniteQuery").mockResolvedValue({
+      pages: [],
+      pageParams: [undefined],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) return jsonResponse(previewFixture());
+        if (path.endsWith(`/sessions/${SESSION_ID}`)) {
+          return jsonResponse({ session: primarySessionFixture });
+        }
+        if (path.endsWith("/rewind")) {
+          submittedBodies.push((await requestJson(input, init)) as SessionRewindRequest);
+          attempt += 1;
+          if (attempt === 1) {
+            return jsonResponse(
+              {
+                error: "Transient upstream failure",
+                code: "rewind_fence_conflict",
+              },
+              503
+            );
+          }
+          return jsonResponse(rewindResultFixture());
+        }
+        return jsonResponse({});
+      })
+    );
+
+    function SessionOwnerHarness() {
+      const [open, setOpen] = useState(true);
+      const [unresolved, setUnresolved] = useState<UnresolvedRewindAttempt | null>(null);
+      return (
+        <>
+          <button data-testid="reopen-rewind" onClick={() => setOpen(true)} type="button">
+            Reopen
+          </button>
+          {open ? (
+            <SessionRewindDialog
+              onOpenChange={setOpen}
+              onUnresolvedAttemptChange={setUnresolved}
+              open
+              sessionId={SESSION_ID}
+              target={{ messageId: "msg-003", promptPreview: "Retry me", attachmentCount: 0 }}
+              unresolvedAttempt={unresolved}
+              workspaceId={WORKSPACE_ID}
+            />
+          ) : null}
+        </>
+      );
+    }
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionOwnerHarness />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await screen.findByTestId("rewind-impact-summary");
+    fireEvent.click(screen.getByTestId("session-rewind-confirm"));
+
+    expect(await screen.findByTestId("rewind-error-alert")).toHaveTextContent(
+      "Rewind outcome unconfirmed"
+    );
+    expect(screen.getByTestId("rewind-mode-conversation")).toBeDisabled();
+
+    // Close the dialog (unmounting it) and reopen it: the locked attempt and Try again must survive.
+    fireEvent.click(screen.getByTestId("session-rewind-cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("session-rewind-dialog")).not.toBeInTheDocument()
+    );
+    fireEvent.click(screen.getByTestId("reopen-rewind"));
+
+    expect(await screen.findByTestId("rewind-retry-attempt")).toBeVisible();
+    expect(screen.getByTestId("rewind-mode-conversation")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("rewind-retry-attempt"));
+    await waitFor(() => expect(submittedBodies).toHaveLength(2));
+    expect(submittedBodies[1]).toEqual(submittedBodies[0]);
+  });
+
+  // CR-006: fresh preview recovery_incomplete exposes explicit inspection panel, and unknown
+  // checkoutRoot falls back to CLI guidance.
+  it("CR-006: exposes explicit checkout recovery flow on fresh preview and CLI guidance when root is unknown", async () => {
+    const queryClient = createQueryClient();
+    const recoverPayloads: unknown[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) {
+          return jsonResponse(
+            previewFixture({
+              file_restore_eligible: false,
+              file_restore_ineligible_reason: "recovery_incomplete",
+              files_to_restore: [],
+              total_files_to_restore: 0,
+              checkout_root: undefined,
+            })
+          );
+        }
+        if (path.endsWith("/checkpoints/recover")) {
+          recoverPayloads.push(await requestJson(input, init));
+          return jsonResponse({ recovered: true, checkout_root: "/repo/wt", unpinned_refs: 1 });
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const { unmount } = render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionRewindDialog
+            checkoutRoot="/repo/wt"
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Recovery", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    expect(await screen.findByTestId("rewind-recovery-checkout-root")).toHaveTextContent("/repo/wt");
+    expect(screen.getByTestId("rewind-recover-checkout")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("rewind-recovery-acknowledge-checkbox"));
+    fireEvent.click(screen.getByTestId("rewind-recover-checkout"));
+    await waitFor(() =>
+      expect(recoverPayloads).toEqual([{ checkout_root: "/repo/wt", acknowledge: true }])
+    );
+    unmount();
+
+    // Without checkoutRoot, direct operator to CLI recovery command.
+    const queryClient2 = createQueryClient();
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient2}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Recovery CLI", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    expect(await screen.findByTestId("rewind-recovery-cli-guidance")).toHaveTextContent(
+      `compozy session checkpoints recover --workspace ${WORKSPACE_ID}`
+    );
+  });
+
+  // CR-015: daemon ineligible reason strings (`capture_failed`, `disabled`) map to specific copy.
+  it.each([
+    {
+      reason: "capture_failed",
+      expected: "No file snapshot was saved before this turn. You can still rewind the conversation.",
+    },
+    {
+      reason: "disabled",
+      expected: "File checkpoints are turned off in settings. You can still rewind the conversation.",
+    },
+  ])("CR-015: displays specific explanation for daemon reason $reason", async ({ reason, expected }) => {
+    const queryClient = createQueryClient();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(
+          previewFixture({
+            file_restore_eligible: false,
+            file_restore_ineligible_reason: reason,
+            files_to_restore: [],
+            total_files_to_restore: 0,
+          })
+        )
+      )
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{ messageId: "msg-003", promptPreview: "Reason check", attachmentCount: 0 }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    expect(await screen.findByTestId("rewind-file-ineligible-alert")).toHaveTextContent(expected);
+  });
+
+  // CR-019: awaiting clipboard.writeText reports error with retry on rejection and success only on resolve.
+  it("CR-019: awaits clipboard write and shows retryable error when clipboard access is rejected", async () => {
+    const queryClient = createQueryClient();
+    const writeText = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error("Clipboard permission denied"))
+      .mockResolvedValueOnce(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    vi.spyOn(queryClient, "fetchInfiniteQuery").mockResolvedValue({
+      pages: [],
+      pageParams: [undefined],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = requestPath(input);
+        if (path.endsWith("/rewind/preview")) return jsonResponse(previewFixture());
+        if (path.endsWith(`/sessions/${SESSION_ID}`)) {
+          return jsonResponse({ session: primarySessionFixture });
+        }
+        if (path.endsWith("/rewind")) return jsonResponse(rewindResultFixture());
+        return jsonResponse({});
+      })
+    );
+
+    render(
+      <UIProvider>
+        <QueryClientProvider client={queryClient}>
+          <SessionRewindDialog
+            onOpenChange={vi.fn()}
+            open
+            sessionId={SESSION_ID}
+            target={{
+              messageId: "msg-003",
+              promptPreview: "Add dark-mode token overrides",
+              attachmentCount: 0,
+            }}
+            workspaceId={WORKSPACE_ID}
+          />
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await screen.findByTestId("rewind-impact-summary");
+    fireEvent.click(screen.getByTestId("session-rewind-confirm"));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const successOpts = vi.mocked(toast.success).mock.calls[0]?.[1] as {
+      action?: { onClick: () => void };
+    };
+    successOpts.action?.onClick();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't copy discarded prompt",
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Try again" }),
+        })
+      )
+    );
+    expect(toast.message).not.toHaveBeenCalled();
+
+    const retryOpts = vi.mocked(toast.error).mock.calls[0]?.[1] as {
+      action?: { onClick: () => void };
+    };
+    retryOpts.action?.onClick();
+    await waitFor(() =>
+      expect(toast.message).toHaveBeenCalledWith("Discarded prompt copied", { duration: 2500 })
     );
   });
 });

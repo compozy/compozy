@@ -87,6 +87,7 @@ export function ineligibleRewindMessage(preview: SessionRewindPreview): string {
       return "File restore isn't available in non-Git folders. You can still rewind the conversation.";
     case "broad_directory":
       return "File restore isn't available in this directory. You can still rewind the conversation.";
+    case "capture_failed":
     case "snapshot_failed":
     case "capture_timeout":
       return "No file snapshot was saved before this turn. You can still rewind the conversation.";
@@ -100,10 +101,19 @@ export function ineligibleRewindMessage(preview: SessionRewindPreview): string {
       return "File snapshots are captured at the start of each turn. You can still rewind the conversation to this message.";
     case "files_read_scope_required":
       return "File preview requires file access on this device. You can still rewind the conversation.";
+    case "disabled":
     case "checkpoints_disabled":
       return "File checkpoints are turned off in settings. You can still rewind the conversation.";
+    case "user_scope":
+      return "File restore requires a workspace checkout. You can still rewind the conversation.";
+    case "managed_session":
+      return "File restore isn't available in managed sessions. You can still rewind the conversation.";
+    case "skipped_path_conflict":
+      return "An excluded or oversized file conflicts with file restoration. You can still rewind the conversation.";
+    case "files_unavailable":
+      return "No file snapshot is available for this checkpoint. You can still rewind the conversation.";
     case "recovery_incomplete":
-      return "A previous file restore did not finish recovering. Recover the checkout before restoring files again, or rewind the conversation only.";
+      return "A previous file restore did not finish recovering. Inspect the checkout on disk and acknowledge recovery before restoring files again, or rewind the conversation only.";
     default:
       return "File restore isn't available for this checkpoint. You can still rewind the conversation.";
   }
@@ -140,8 +150,20 @@ export function mapRewindErrorToState(
     const code = error.code ?? "unknown";
     const authoritative = isAuthoritativeRewindRefusal(error);
     const attemptLocked = options.attemptLocked && !authoritative;
+    if (attemptLocked) {
+      return {
+        code,
+        title: "Rewind outcome unconfirmed",
+        description:
+          error.message ||
+          "Could not confirm whether the rewind completed. Try again to check the original request.",
+        canSwitchToConversationOnly: false,
+        attemptLocked: true,
+        blocksConfirm: true,
+      };
+    }
+
     const canSwitchToConversationOnly =
-      !attemptLocked &&
       options.mode === "files" &&
       (FILE_ONLY_FALLBACK_CODES.has(code) ||
         (code === "rewind_file_restore_failed" && error.details?.rolled_back === "true"));

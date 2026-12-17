@@ -69,6 +69,12 @@ export function SessionCheckpointPickerDialog({
     enabled: open,
   });
 
+  const normalizedQuery = query.trim();
+  const normalizedDebounced = debouncedQuery.trim();
+  const searchPending =
+    normalizedQuery !== normalizedDebounced ||
+    (checkpointsQuery.isFetching && !checkpointsQuery.isFetchingNextPage);
+
   const isStaleCursorError =
     checkpointsQuery.isError &&
     checkpointsQuery.error instanceof SessionApiError &&
@@ -146,6 +152,7 @@ export function SessionCheckpointPickerDialog({
       onQueryChange={setQuery}
       onRetry={() => void checkpointsQuery.refetch()}
       onSelect={checkpoint => {
+        if (searchPending) return;
         onSelect({
           messageId: checkpoint.messageId,
           checkpointIndex: checkpoint.checkpointIndex,
@@ -158,6 +165,7 @@ export function SessionCheckpointPickerDialog({
       open={open}
       query={query}
       remainingCount={remainingCount}
+      searching={searchPending}
       staleCursorRefreshing={staleRefreshing || isStaleCursorError}
       totalCount={totalCount}
     />

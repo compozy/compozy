@@ -43,7 +43,6 @@ export function useSessionRewindToHereAction() {
   const gate = useSessionMessageActionGate();
   const requestRewind = use(SessionRewindContext);
   const message = useAuiState(state => state.message);
-  const threadMessages = useAuiState(state => state.thread.messages);
 
   const text = message.content
     .flatMap(part => (part.type === "text" ? [part.text] : []))
@@ -63,23 +62,11 @@ export function useSessionRewindToHereAction() {
 
   const trigger = () => {
     if (!available || busy || !requestRewind) return;
-    let checkpointIndex: number | undefined;
-    if (gate.context) {
-      let count = 0;
-      for (const item of threadMessages) {
-        if (item.role === "user" && gate.context.durableMessageIds.has(item.id)) {
-          count += 1;
-          if (item.id === gate.messageId) {
-            checkpointIndex = count;
-            break;
-          }
-        }
-      }
-    }
+    // Omit local checkpoint numbering on direct thread actions because paged transcripts may not
+    // have the full prefix loaded; `/rewind` supplies the daemon's authoritative `checkpoint_index`.
     const timestampMs = latestPartTimestampMs(message.content);
     requestRewind({
       messageId: gate.messageId,
-      ...(checkpointIndex !== undefined ? { checkpointIndex } : {}),
       createdAtLabel: timestampMs !== null ? formatMessageTimestamp(timestampMs) : "",
       promptPreview: text,
       attachmentCount: attachments.length,

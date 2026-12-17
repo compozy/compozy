@@ -1786,6 +1786,44 @@ describe("rewindSession", () => {
         new SessionApiError("timeout", 408, "sess-001", { code: "rewind_plan_changed" })
       )
     ).toBe(false);
+    // CR-003 / CR-005: 5xx carrying any normally allowlisted code (including rewind_recovery_incomplete)
+    // is ambiguous and must NOT unlock a locked rewind attempt.
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("service unavailable", 503, "sess-001", {
+          code: "rewind_fence_conflict",
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("uncertain recovery", 500, "sess-001", {
+          code: "rewind_recovery_incomplete",
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("outcome unknown", 503, "sess-001", {
+          code: "rewind_outcome_unknown",
+          details: { retryable: "true" },
+        })
+      )
+    ).toBe(false);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("preflight recovery block", 409, "sess-001", {
+          code: "rewind_recovery_incomplete",
+        })
+      )
+    ).toBe(true);
+    expect(
+      isAuthoritativeRewindRefusal(
+        new SessionApiError("scope required", 403, "sess-001", {
+          code: "remote_scope_required",
+        })
+      )
+    ).toBe(true);
   });
 
   it("lists checkpoints with server search, previews rewind with files_cursor, and recovers checkout", async () => {
