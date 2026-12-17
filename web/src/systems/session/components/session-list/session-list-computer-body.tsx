@@ -1,3 +1,4 @@
+import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { use } from "react";
 import { cn } from "@compozy/ui";
 
@@ -134,7 +135,8 @@ function SessionListComputerLiveBody({
     filtering: computerView.filtering,
   });
   const folders = useSessionListFolderLayout(computerView, threads, filtering);
-  const grouped = computerView.groupBy !== "none";
+  // Groups and label sections publish their own rows; a flat computer publishes its catalog.
+  const grouped = computerView.groupBy !== "none" || hasMultipleLabelSections(bodyView);
   usePublishSessionListGroupRows(
     !grouped && !readOnly ? parentGroupSelection?.rows : undefined,
     `computer:${source.key}`,

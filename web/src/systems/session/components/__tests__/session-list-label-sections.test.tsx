@@ -4,6 +4,8 @@
 //            reads; bucket totals come from server label_buckets / page.total (never limited page
 //            lengths); collapsed sections preserve server counts; empty buckets stay hidden; head
 //            and section read errors surface Retry instead of silent empty state.
+//            A Multiple group renders a root once per assigned label; each copy has its own
+//            selection key and the sections publish their rows to the selection in catalog order.
 // Owning layer: component (systems/session/components/session-list)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -16,6 +18,7 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { SessionApiError } from "../../adapters/session-api-errors";
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
+import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionKeys } from "../../lib/query-keys";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import {
@@ -23,6 +26,12 @@ import {
   sessionLabelFoldKey,
 } from "../../lib/session-labels-view-state";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
+import {
+  sessionListGroupedRows,
+  sessionListGroupRowsLogic,
+} from "../../lib/session-list-group-rows";
+import { sessionListOccurrenceRowKey } from "../../lib/session-list-label-occurrence";
+import { parseSessionRowKey } from "../../lib/session-row-ref";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import {
   sessionListCatalogFixture,
@@ -149,6 +158,50 @@ function buildLabelSources(): SessionLabelSourcesModel {
     sources: [source],
     bySourceKey: new Map([[sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), source]]),
     facets,
+    isLoading: false,
+    hasAnySupportedSource: true,
+    allUnsupported: false,
+    confirmedGroupInvalidation: () => ({ invalid: false }),
+  };
+}
+
+const NEEDS_REF = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-needs" };
+
+/** A Multiple `Needs me` group beside a Multiple `Flags` group on one source. */
+function buildMultipleLabelSources(): SessionLabelSourcesModel {
+  const label = (id: string, name: string, groupId: string, position: number) => ({
+    id,
+    name,
+    name_key: name.toLowerCase(),
+    color: "#3B82F6",
+    group_id: groupId,
+    position,
+    archived: false,
+  });
+  const source: SessionLabelSourceCatalog = {
+    computerId: LOCAL_COMPUTER_ID,
+    computerName: "This computer",
+    profileId: "default",
+    profileName: "default",
+    revision: "c3",
+    status: "ok",
+    groups: [
+      { id: "lg-needs", name: "Needs me", name_key: "needs me", mode: "multiple", position: 0 },
+      { id: "lg-flags", name: "Flags", name_key: "flags", mode: "multiple", position: 1 },
+    ],
+    labels: [
+      label("ll-approve", "Approve", "lg-needs", 0),
+      label("ll-decide", "Decide", "lg-needs", 1),
+      label("ll-feedback", "Feedback", "lg-needs", 2),
+      label("ll-test", "Test", "lg-needs", 3),
+      label("ll-reference", "Reference", "lg-flags", 0),
+      label("ll-focus", "Focus", "lg-flags", 1),
+    ],
+  };
+  return {
+    sources: [source],
+    bySourceKey: new Map([[sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), source]]),
+    facets: buildSharedLabelFacets([source]),
     isLoading: false,
     hasAnySupportedSource: true,
     allUnsupported: false,
@@ -2201,5 +2254,85 @@ describe("SessionListLabelSectionsBody", () => {
     expect(screen.getByTestId("win2-label-section-count-ll-urgent")).toHaveTextContent("2");
     expect(screen.queryByTestId("win1-label-section-ll-urgent-denied")).not.toBeInTheDocument();
     expect(screen.queryByTestId("win2-label-section-ll-urgent-denied")).not.toBeInTheDocument();
+  });
+
+  it("Should render a Multiple root once per assigned label with independent selection keys and publish section rows in catalog order", async () => {
+    const user = userEvent.setup();
+    const shared = makeSession("sess-shared", "Shared Root");
+    const solo = makeSession("sess-solo", "Decide Root");
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      if (!req.label_bucket) {
+        // Overlapping buckets: the shared root counts in Approve and in Decide.
+        return pageResponse([shared], {
+          label_buckets: [
+            { label_id: "ll-approve", total: 1 },
+            { label_id: "ll-decide", total: 2 },
+            { label_id: "ll-feedback", total: 0 },
+            { label_id: "ll-test", total: 0 },
+            { label_id: null, total: 0 },
+          ],
+          page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.label_bucket === "ll-approve") return pageResponse([shared]);
+      if (req.label_bucket === "ll-decide") return pageResponse([solo, shared]);
+      return pageResponse([]);
+    });
+    const rows = sessionListGroupRowsLogic.createStore();
+    const approveKey = sessionListOccurrenceRowKey(shared, undefined, "label:ll-approve");
+    const selection: SessionRowSelection = {
+      selectedIds: new Set([approveKey]),
+      mode: true,
+      toggle: vi.fn(),
+      toggleRange: vi.fn(),
+      selectOnly: vi.fn(),
+    };
+
+    renderBody({
+      selection,
+      groupSelection: { rows, selection },
+      view: {
+        groupFilters: {
+          pinned: "exclude",
+          include_labels: true,
+          label_group_by: "lg-needs",
+          label_catalog_revision: "c3",
+          label_view: "threads",
+        },
+        labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: NEEDS_REF },
+        labelSources: buildMultipleLabelSources(),
+      },
+    });
+
+    const approve = await screen.findByTestId("session-sidebar-label-section-ll-approve");
+    const decide = screen.getByTestId("session-sidebar-label-section-ll-decide");
+    await within(approve).findByTestId("session-sidebar-session-sess-shared");
+    await within(decide).findByTestId("session-sidebar-session-sess-shared");
+    expect(within(decide).getByTestId("session-sidebar-session-sess-solo")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("session-sidebar-label-section-ll-feedback")
+    ).not.toBeInTheDocument();
+
+    // Each section publishes its own copies, in catalog order: Approve, then Decide.
+    await waitFor(() =>
+      expect(sessionListGroupedRows(rows.getSnapshot().context.groups).visibleOrder).toHaveLength(3)
+    );
+    const order = sessionListGroupedRows(rows.getSnapshot().context.groups).visibleOrder;
+    expect(order[0]).toBe(approveKey);
+    expect(order.map(key => parseSessionRowKey(key).sessionId)).toEqual([
+      "sess-shared",
+      "sess-solo",
+      "sess-shared",
+    ]);
+    expect(new Set(order).size).toBe(3);
+
+    // Selecting the Approve copy leaves the Decide copy unselected; actions keep the real id.
+    expect(within(approve).getByRole("checkbox", { name: "Select Shared Root" })).toBeChecked();
+    const decideCopy = within(decide).getByRole("checkbox", { name: "Select Shared Root" });
+    expect(decideCopy).not.toBeChecked();
+    await user.click(decideCopy);
+    expect(selection.toggle).toHaveBeenCalledWith(order[2]);
+    expect(parseSessionRowKey(order[2]!).sessionId).toBe("sess-shared");
   });
 });

@@ -10,7 +10,9 @@ import { sessionListParentId } from "../../lib/session-hierarchy";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
 import { isSessionListContextRow, SessionListLookContext } from "../../lib/session-list-look";
-import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
+import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
+import { sessionListOccurrenceRowKey } from "../../lib/session-list-label-occurrence";
+import { sessionComputerOf, withSessionComputer } from "../../lib/session-row-ref";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
@@ -112,10 +114,12 @@ export function SessionListRow({
     ? resolveSessionRowModelView(runtime, props.descendantsEscalation, group)
     : undefined;
   const preloadHandlers = useSessionEntryPreload(session, !current && !selection?.mode);
-  const rowKey = sessionRowKey({
-    computerId: resolvedComputer,
-    sessionId: session.id,
-  });
+  // A Multiple label section gives its copy of the row its own selection key.
+  const rowKey = sessionListOccurrenceRowKey(
+    session,
+    resolvedComputer,
+    use(SessionListRowOccurrenceContext)
+  );
   const selected = selection?.selectedIds.has(rowKey) ?? false;
   // A row inside a multi-selection offers the selection's verbs; one selected row keeps its own.
   const verbs = selected && selection?.verbs && selection.verbs.count > 1 ? selection.verbs : null;

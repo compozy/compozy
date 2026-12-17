@@ -82,8 +82,11 @@ export function parseSessionRowKey(rowKey: string): SessionRowRef {
 /** Each occurrence is selectable. Actions still address the same session on its computer. */
 export function sessionRowKeyFor(session: SessionRow, computerId?: ComputerId): string {
   const owner = sessionOwnerKeyFor(session, computerId);
-  const bucket = session[section];
-  return bucket === undefined ? owner : owner + OCCURRENCE_SEP + bucket;
+  return sessionOccurrenceKey(owner, session[section]);
+}
+
+export function sessionOccurrenceKey(owner: string, bucket?: string | null): string {
+  return bucket == null ? owner : owner + OCCURRENCE_SEP + bucket;
 }
 
 export function sessionOwnerKeyFor(session: SessionRow, computerId?: ComputerId): string {

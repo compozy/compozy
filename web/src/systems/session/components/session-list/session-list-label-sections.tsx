@@ -32,6 +32,10 @@ import {
   resolveSingleProfileHeadPlan,
   sessionListLabelFold,
 } from "../../lib/session-list-label-sections-helpers";
+import {
+  isMultipleLabelGrouping,
+  labelSectionOccurrenceKey,
+} from "../../lib/session-list-label-occurrence";
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
 import { sessionListSortParam } from "../../lib/session-list-preferences";
 import type { SessionListFilters } from "../../types";
@@ -55,6 +59,8 @@ function labelSectionSort(view: SessionListSingleBodyProps["view"]): SessionList
 
 function SingleProfileLabelSection({
   bucket,
+  sectionIndex,
+  multiple,
   groupRef,
   sourceGroupId,
   dataScope,
@@ -63,6 +69,8 @@ function SingleProfileLabelSection({
   props,
 }: {
   bucket: LabelBucketSpec;
+  sectionIndex: number;
+  multiple: boolean;
   groupRef: SessionLabelRef;
   sourceGroupId: string | null;
   dataScope: DataScope | null;
@@ -97,6 +105,8 @@ function SingleProfileLabelSection({
   return (
     <SessionListLabelSectionFrame
       bucket={bucket}
+      sectionIndex={sectionIndex}
+      occurrenceKey={labelSectionOccurrenceKey(multiple, bucket.key)}
       foldKey={foldKey}
       collapsed={collapsed}
       catalog={catalog}
@@ -173,6 +183,7 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
       </div>
     );
   }
+  const multiple = isMultipleLabelGrouping(groupRef, facet);
   const buckets = resolveSingleProfileLabelBuckets({
     facet,
     groupRef,
@@ -196,10 +207,12 @@ function SingleProfileLabelSectionsOnlineResult(input: SingleProfileOnlineResult
           </p>
         )
       ) : (
-        buckets.map(bucket => (
+        buckets.map((bucket, index) => (
           <SingleProfileLabelSection
             key={bucket.key}
             bucket={bucket}
+            sectionIndex={index}
+            multiple={multiple}
             groupRef={groupRef}
             sourceGroupId={sourceGroupId}
             dataScope={dataScope}
