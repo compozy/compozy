@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, type PointerEvent, type RefObject } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { sessionOwnerKeyFor } from "@/systems/session/lib/session-row-ref";
+import { sessionOwnerKeyFor, sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   SESSION_BOARD_DRAWER_OPEN,
@@ -222,6 +222,8 @@ export function useSessionBoardDrawer({
    * show the session on several cards: steps and focus continue from this one.
    */
   const occurrenceRef = useRef<string | null>(null);
+  /** A requested switch can be refused. Only the drawer route confirms a different session. */
+  const pendingCardRef = useRef<CardLocation | null>(null);
   /** The card to land on after a lifecycle close; `null` lands on the drawer's own card. */
   const landingRef = useRef<CardLocation | null>(null);
   const pressRef = useRef<{ target: EventTarget; x: number; y: number } | null>(null);
@@ -258,7 +260,15 @@ export function useSessionBoardDrawer({
   const close = () => setOpen(false);
 
   const openCard = (target: SessionWindowSidebarTarget, occurrence: string) => {
-    if (openSession(target)) occurrenceRef.current = occurrence;
+    if (!openSession(target)) return;
+    const id = sessionRowKey(target);
+    if (open && id === sessionKey) {
+      // Another copy of the displayed session has the same route.
+      occurrenceRef.current = occurrence;
+      pendingCardRef.current = null;
+    } else {
+      pendingCardRef.current = { id, occurrence };
+    }
   };
 
   const step = (direction: SessionBoardDrawerCycleDirection) => {
@@ -283,7 +293,10 @@ export function useSessionBoardDrawer({
   // settle, so focus moves explicitly once the drawer is gone.
   useEffect(() => {
     openRef.current = open;
+    const pending = pendingCardRef.current;
+    pendingCardRef.current = null;
     if (open) {
+      occurrenceRef.current = pending?.id === sessionKey ? pending.occurrence : null;
       shownRef.current = sessionKey;
       return;
     }

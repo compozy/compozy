@@ -605,8 +605,23 @@ describe("SessionBoardWindow drawer", () => {
     await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
     expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
     await userEvent.click(copies[1]!);
+    harness.userRetarget.mockResolvedValueOnce(false);
     await userEvent.click(within(drawer).getByRole("button", { name: "Previous session" }));
     expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w3"));
+
+    // The window manager refused Previous. Next still starts from Decide.
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
+    applyLastRetarget();
+    rerenderBoard();
+    const destination = await screen.findByRole("dialog", { name: "Session d1" });
+    await userEvent.click(within(destination).getByRole("button", { name: "Previous session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w2"));
+    applyLastRetarget();
+    rerenderBoard();
+    await screen.findByRole("dialog", { name: "Session w2" });
+    await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
 
     // Another window owns w3. Previous opens it there, so Next still starts at the Decide copy.
     harness.desktop.windows["w-other"] = { id: "w-other", ...closedRoute("w3") };
