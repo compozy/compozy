@@ -129,7 +129,8 @@ describe("ticketed event source", () => {
       retryClosedEventSource: true,
       resumeWithLastEventId: true,
     });
-    source.addEventListener("computer.changed", vi.fn());
+    const listener: EventListener = vi.fn();
+    source.addEventListener("computer.changed", listener);
     const first = FakeEventSource.instances[0];
     const frame = new MessageEvent("computer.changed", { data: "{}" });
     Object.defineProperty(frame, "lastEventId", { value: "41" });
@@ -144,6 +145,8 @@ describe("ticketed event source", () => {
     expect(FakeEventSource.instances).toHaveLength(2);
     const second = FakeEventSource.instances[1];
     expect(second.url).toBe("/api/computers/stream?after_sequence=41");
+    second.emit("computer.changed", frame);
+    expect(listener).toHaveBeenCalledTimes(2);
     second.readyState = FakeEventSource.CLOSED;
     second.onerror?.(new Event("error"));
     source.close();
