@@ -1,4 +1,4 @@
-import { createContext, use, type ComponentType, type ReactNode } from "react";
+import { createContext, use, useMemo, type ComponentType, type ReactNode } from "react";
 
 import { cn } from "@compozy/ui";
 
@@ -80,8 +80,11 @@ export function StatusLaneMoveProvider({
   children: ReactNode;
 }) {
   const slot = use(SessionBoardCardSlot);
-  if (!moves.enabled) return children;
-  const context = { moves, laneKey, card: slottedCard(slot) };
+  const context = useMemo(
+    () => (moves.enabled ? { moves, laneKey, card: slottedCard(slot) } : null),
+    [moves, laneKey, slot]
+  );
+  if (!context) return children;
   return (
     <StatusLaneMoveContext value={context}>
       <SessionBoardCardSlot value={StatusLaneMovableBoardCard}>{children}</SessionBoardCardSlot>

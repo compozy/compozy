@@ -1226,9 +1226,17 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await expect(flagsCard(ids.Dogfood!)).toBeVisible();
     await expect(flagsCard(ids.Focus!)).toHaveCount(0);
     await expect(flagsCard(ids.Reference!)).toBeVisible();
+    await activeBoardFrame
+      .getByTestId("board-label-notice")
+      .getByRole("button", { name: "Dismiss" })
+      .click();
     await flagsCard(ids.Dogfood!).dragTo(flagsColumn(ids.Reference!));
     await expect(flagsCard(ids.Dogfood!)).toHaveCount(0);
     await expect(flagsCard(ids.Reference!)).toHaveCount(1);
+    await activeBoardFrame
+      .getByTestId("board-label-notice")
+      .getByRole("button", { name: "Dismiss" })
+      .click();
     await flagsCard(ids.Reference!).dragTo(flagsColumn("none"));
     await expect(activeBoardFrame.getByTestId("board-label-column-count-none")).toHaveText("4");
     const afterFlags = await runtime.requestJSON<{ label_ids: string[] }>(path);

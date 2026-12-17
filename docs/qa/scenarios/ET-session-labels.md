@@ -58,6 +58,21 @@ and replay.
 8. Close Sessions, change tabs and reopen it. Check the same group layout and filters.
 9. Verify that reopening at the same catalog revision reuses the archived labels.
 
+## Multiple groups in List and Kanban
+
+1. Create a Multiple group named Needs me with Approve, Decide, Feedback and Test.
+2. Create a Multiple group named Flags with Reference, Dogfood and Focus.
+3. Give one root Approve, Decide and Focus. Leave another root without a Needs me label.
+4. Group the List by Needs me. Select Attention first. Verify one copy in Approve and one in Decide.
+5. Select the second copy. Check that the first stays clear. Check the same behavior in Kanban swimlanes and columns.
+6. Compare both section counts with the CLI thread totals at limit one. Count the shared root once per label.
+7. Use Move to lane to replace Decide with Feedback. Verify keyboard focus on Feedback. Drag the card back to Decide.
+8. In Columns, drag Decide to No Needs me. Confirm that Approve and Focus remain.
+9. Restore Decide. Drag Decide to Test, then Test to Approve. Confirm one Approve card and no Test card.
+10. Drag Approve to No Needs me. Confirm the root appears there with Focus. Drag it back to Approve.
+
+[Targeted verification on 2026-12-17](../reports/2026-12-17-multiple-session-labels.md) covers the CLI, List and both Kanban layouts.
+
 ## Picker stays next to a regrouped row
 
 Group the session list by a Single label group. Right-click a root, select **Labels**

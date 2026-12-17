@@ -206,25 +206,15 @@ function paneShownRoots(
   );
 }
 
-function BoardLabelColumnCardsSection({
-  props,
+function EmptyLabelColumn({
+  column,
   pane,
 }: {
-  props: BoardLabelColumnPaneProps;
+  column: SessionBoardLabelColumnIdentity;
   pane: BoardLabelPaneData;
 }) {
-  const { column, columns, computerId, profileId, labelSources } = props;
   const bucketSuffix = column.bucketId ?? "none";
-  const shownRoots = paneShownRoots(pane.roots, computerId, props.occurrenceKey);
-  useSessionsBoardLabelColumnSelection({
-    key: props.occurrenceKey,
-    rank: sessionListGroupRank(props.selectionRank),
-    sessions: props.readOnly ? [] : shownRoots,
-    fetching: pane.isLoading || pane.isFetchingNextPage,
-    failed: pane.isError,
-  });
-
-  if (pane.isLoading && pane.roots.length === 0) {
+  if (pane.isLoading) {
     return (
       <div className="flex items-center gap-2 px-2 py-4 text-eyebrow text-subtle">
         <Spinner className="size-3.5" />
@@ -232,7 +222,7 @@ function BoardLabelColumnCardsSection({
       </div>
     );
   }
-  if (pane.isError && pane.roots.length === 0) {
+  if (pane.isError) {
     return (
       <div
         role="alert"
@@ -255,13 +245,31 @@ function BoardLabelColumnCardsSection({
       </div>
     );
   }
-  if (pane.roots.length === 0) {
-    return (
-      <p className="px-2 py-6 text-center text-eyebrow text-subtle">
-        {column.archived ? "No sessions." : `Drop a session here for ${column.label}.`}
-      </p>
-    );
-  }
+  return (
+    <p className="px-2 py-6 text-center text-eyebrow text-subtle">
+      {column.archived ? "No sessions." : `Drop a session here for ${column.label}.`}
+    </p>
+  );
+}
+
+function BoardLabelColumnCardsSection({
+  props,
+  pane,
+}: {
+  props: BoardLabelColumnPaneProps;
+  pane: BoardLabelPaneData;
+}) {
+  const { column, columns, computerId, profileId, labelSources } = props;
+  const shownRoots = paneShownRoots(pane.roots, computerId, props.occurrenceKey);
+  useSessionsBoardLabelColumnSelection({
+    key: props.occurrenceKey,
+    rank: sessionListGroupRank(props.selectionRank),
+    sessions: props.readOnly ? [] : shownRoots,
+    fetching: pane.isLoading || pane.isFetchingNextPage,
+    failed: pane.isError,
+  });
+
+  if (pane.roots.length === 0) return <EmptyLabelColumn column={column} pane={pane} />;
   return (
     <>
       {pane.roots.map((root, index) => {

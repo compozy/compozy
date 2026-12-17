@@ -2076,6 +2076,13 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       await expect(win1Sidebar.getByTestId("session-sidebar-label-section-count-none")).toHaveText(
         "4"
       );
+      const secondMarks = win1Sidebar
+        .getByTestId(`session-sidebar-label-section-${labelIds["Backend API"]}`)
+        .getByTestId(`session-sidebar-labels-marks-${crowdedRoot}`);
+      await secondMarks.click();
+      await expect(appPage.getByTestId("session-label-picker")).toBeVisible();
+      await appPage.keyboard.press("Escape");
+      await expect(secondMarks).toBeFocused();
       await areaRow("Backend API").click({ modifiers: ["ControlOrMeta"] });
       await expect(areaRow("Backend API")).toHaveAttribute("aria-pressed", "true");
       await expect(areaRow("Frontend")).toHaveAttribute("aria-pressed", "false");
@@ -2111,7 +2118,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
         const url = new URL(response.url());
         return (
           url.pathname === "/api/sessions" &&
-          Boolean(url.searchParams.get("label_group_by")) &&
+          url.searchParams.get("label_group_by") === prioGrp.group.id &&
           !url.searchParams.get("label_bucket") &&
           url.searchParams.get("limit") === "1" &&
           response.ok()

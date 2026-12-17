@@ -260,17 +260,17 @@ export function useSessionBoardDrawer({
 
   // A lifecycle close (archive, delete) can land after the session's own menus and dialogs
   // settle, so focus moves explicitly once the drawer is gone.
-  const landFocus = () => {
+  useEffect(() => {
+    openRef.current = open;
+    if (open) {
+      shownRef.current = sessionKey;
+      return;
+    }
     const landing = landingRef.current;
     if (landing === null) return;
     landingRef.current = null;
-    requestAnimationFrame(() => cardElement(landing)?.focus());
-  };
-  const landFocusOnClose = useEffectEvent(landFocus);
-  useEffect(() => {
-    openRef.current = open;
-    if (open) shownRef.current = sessionKey;
-    else landFocusOnClose();
+    const occurrence = landing === sessionKey ? occurrenceRef.current : null;
+    requestAnimationFrame(() => cardFocusTarget(boardRef.current, landing, occurrence)?.focus());
   }, [open, sessionKey]);
 
   return {
