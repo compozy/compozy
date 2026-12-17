@@ -208,6 +208,47 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should deliver one shutdown wake after the worker resumes", func(t *testing.T) {
+		t.Parallel()
+		notifier := &recordingSpawnWakeNotifier{}
+		h := newHarness(t, WithSpawnWakeNotifier(notifier))
+		cleanupTestManager(t, h.manager)
+		parent := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, parent.ID) })
+		ctx := t.Context()
+		child, err := h.manager.Spawn(ctx, &SpawnOpts{
+			ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, NotifyCreator: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+		if err := h.manager.StopWithCause(ctx, child.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		stopped, err := h.manager.Status(ctx, child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := h.manager.spawnShutdownWakeID(ctx, child.ID)
+		if err != nil || key == "" {
+			t.Fatalf("shutdown key = %q, %v", key, err)
+		}
+		resumed, err := h.manager.Resume(ctx, child.ID)
+		if err != nil || resumed.Info().State != StateActive {
+			t.Fatalf("worker did not resume: %v", err)
+		}
+		for range 2 {
+			if err := h.manager.recoverSpawnShutdownWakes(ctx, []*Info{stopped}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		parents, wakes := notifier.calls()
+		if len(wakes) != 1 || parents[0] != parent.ID || wakes[0].WakeEventID != key ||
+			wakes[0].Reason != SpawnWakeReasonStopped {
+			t.Fatalf("shutdown wakes = %+v, want one for %q", wakes, key)
+		}
+	})
 	// Invariant: a shutdown wake is deferred and derived after manager replacement with a durable
 	// identity; boot never revives a deliberately stopped parent. Owner: spawn wake recovery.
 	for _, tc := range []struct {

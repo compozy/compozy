@@ -72,10 +72,8 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		// The restart plan may have reopened this child since the inventory snapshot.
-		if child, ok := m.Get(info.ID); ok && child.Info().State == StateActive {
-			continue
-		}
+		// The stop event owns this notification even if the worker has resumed.
+		// Its durable admission ID prevents duplicate delivery across restarts.
 		if err := m.recoverSpawnShutdownWake(ctx, info); err != nil && ctx.Err() == nil {
 			m.logger.WarnContext(ctx, "session: shutdown wake recovery unavailable", "session_id", info.ID,
 				"parent_session_id", info.Lineage.ParentSessionID, "error", err)
