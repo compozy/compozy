@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
@@ -217,6 +216,9 @@ func (m *Manager) rewindConversationLocked(ctx context.Context, request conversa
 }
 
 func (m *Manager) rewindEligibility(ctx context.Context, info *Info) error {
+	if info.Type == SessionTypeTriage {
+		return ErrSessionNotFound
+	}
 	if info.ArchivedAt != nil {
 		return ErrSessionArchived
 	}
@@ -318,6 +320,23 @@ func (m *Manager) commitConversationRewind(ctx context.Context, sessionID string
 	}
 	cut.BaselineJSON = string(baseline)
 	result, err := rewinder.RewindConversation(ctx, cut)
+	if err != nil && cut.FilesRestored {
+		// An expired caller can leave a write queued on this recorder. Fence that
+		// writer before closing it or treating an absent receipt as proof of failure.
+		settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+		defer cancel()
+		repo, ok := recorder.(store.CheckpointRepository)
+		if !ok || repo.RewindBarrier(settle) != nil {
+			return store.ConversationRewindResult{}, ErrRewindRecoveryIncomplete
+		}
+		receipt, found, readErr := rewinder.ConversationRewindReceipt(settle, cut.IdempotencyKey, cut.RequestHash)
+		if readErr != nil {
+			return store.ConversationRewindResult{}, ErrRewindRecoveryIncomplete
+		}
+		if found {
+			return receipt, nil
+		}
+	}
 	if err != nil {
 		if errors.Is(err, store.ErrConversationRewindFenceConflict) {
 			return store.ConversationRewindResult{}, ErrConversationRewindFenceConflict

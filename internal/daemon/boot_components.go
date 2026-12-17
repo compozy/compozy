@@ -98,6 +98,18 @@ func (d *Daemon) servingBootSteps(
 		{name: "reconcileBootDailyBudgetReceipts", run: func() error {
 			return reconcileBootDailyBudgetReceipts(ctx, state)
 		}},
+		{name: "recoverCheckpointRewinds", run: func() error {
+			manager, ok := state.sessions.(interface{ RecoverCheckpointRewinds(context.Context) error })
+			if !ok {
+				return nil
+			}
+			return state.admitBootWork(ctx, func(ctx context.Context) error {
+				if err := manager.RecoverCheckpointRewinds(ctx); err != nil {
+					state.logger.ErrorContext(ctx, "session checkpoint recovery failed", "error", err)
+				}
+				return ctx.Err()
+			})
+		}},
 		{name: "reconcileBootInstances", run: func() error {
 			return state.admitBootWork(
 				ctx,

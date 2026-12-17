@@ -157,6 +157,29 @@ func (m *Manager) checkpoint(ctx context.Context, id, mid string) (row store.Ses
 	return row, err
 }
 
+// Keep list and preview free of inactive session repair and provider startup.
+func (m *Manager) checkpointSessionInfo(ctx context.Context, id string) (*Info, error) {
+	var info *Info
+	if live, ok := m.Get(id); ok {
+		info = live.Info()
+	} else {
+		meta, err := m.readSessionMetaReadOnly(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		info = sessionInfoFromMeta(&meta)
+		epoch, _, err := m.deriveTranscriptEpoch(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		info.TranscriptEpoch = epoch
+	}
+	if info.Type == SessionTypeTriage {
+		return nil, ErrSessionNotFound
+	}
+	return info, nil
+}
+
 func (m *Manager) ListCheckpoints(ctx context.Context, id string, opts ListCheckpointsOptions) (out CheckpointsResult, err error) {
 	if opts.Limit == 0 {
 		opts.Limit = 50
@@ -169,7 +192,7 @@ func (m *Manager) ListCheckpoints(ctx context.Context, id string, opts ListCheck
 		return out, err
 	}
 	defer unlock()
-	info, err := m.Status(ctx, id)
+	info, err := m.checkpointSessionInfo(ctx, id)
 	if err != nil {
 		return out, err
 	}
@@ -256,7 +279,7 @@ func (m *Manager) PreviewRewind(ctx context.Context, id string, opts PreviewRewi
 		return out, err
 	}
 	defer unlock()
-	info, err := m.Status(ctx, id)
+	info, err := m.checkpointSessionInfo(ctx, id)
 	if err != nil {
 		return out, err
 	}

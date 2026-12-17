@@ -41,12 +41,9 @@ func (m *Manager) checkFileRestore(ctx context.Context, info *Info, cp store.Ses
 		cp.CheckoutRoot == "" || cp.Rewound || info.WorkspaceID == "" {
 		return ErrRewindFilesUnavailable
 	}
-	meta, err := m.readMetaWithContext(ctx, info.ID)
+	meta, err := m.readSessionMetaReadOnly(ctx, info.ID)
 	if err != nil {
 		return err
-	}
-	if active, ok := m.Get(info.ID); ok {
-		meta = active.Meta()
 	}
 	root, err := fileutil.CanonicalExistingDirectoryExact(meta.CWDValue())
 	if err != nil {
@@ -224,6 +221,10 @@ func (m *Manager) applyRewindPlan(ctx context.Context, info *Info, plan sessionc
 	stored, err := m.commitConversationRewind(execCtx, info.ID, cut)
 	recoveryCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer stop()
+	if errors.Is(err, ErrRewindRecoveryIncomplete) {
+		m.markRecoveryIncomplete(recoveryCtx, &row)
+		return zero, ErrRewindRecoveryIncomplete
+	}
 	if err != nil {
 		receipt, committed, readErr := m.confirmRewindCommit(recoveryCtx, row)
 		if readErr != nil {

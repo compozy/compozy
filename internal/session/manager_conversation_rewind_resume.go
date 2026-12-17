@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"os"
 	"path/filepath"
 	"time"
 
 	eventspkg "github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -201,6 +201,15 @@ type pendingRewindReader interface {
 
 func (m *Manager) pendingRewind(ctx context.Context, id string) (receipt store.ConversationRewindResult, found bool, retErr error) {
 	r, cleanup, err := m.openQueryRecorder(ctx, id)
+	if errors.Is(err, store.ErrSchemaBehind) {
+		if err := m.UpgradeSessionDatabase(ctx, id); err != nil {
+			return receipt, false, err
+		}
+		r, cleanup, err = m.openQueryRecorder(ctx, id)
+	}
+	if errors.Is(err, ErrSessionNotFound) {
+		return receipt, false, nil
+	}
 	if err != nil {
 		return receipt, false, err
 	}

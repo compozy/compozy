@@ -31,6 +31,8 @@ func (m *Manager) finishCheckoutRecovery(ctx context.Context, row *store.Checkou
 }
 
 func (m *Manager) markRecoveryIncomplete(ctx context.Context, row *store.CheckoutRecovery) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
+	defer cancel()
 	row.Phase = "recovery_incomplete"
 	row.LastError = "The checkout requires inspection."
 	if err := m.persistRecovery(ctx, row); err != nil {

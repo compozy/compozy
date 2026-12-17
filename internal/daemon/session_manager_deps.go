@@ -15,6 +15,7 @@ import (
 
 // SessionManagerDeps captures the composition-root dependencies needed to create a session manager.
 type SessionManagerDeps struct {
+	Checkpoints             session.CheckpointDependencies
 	PermissionWaitResolver  acp.PermissionWaitResolver
 	HomePaths               compozyconfig.HomePaths
 	ComponentLifetimeID     string
@@ -70,7 +71,10 @@ type SessionManagerDeps struct {
 func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 	reconciler := windowManagerSessionReconcilerDependency(state.windowManagers)
 	state.sessionWindowReconciler = reconciler
+	history, _ := state.registry.(store.CheckoutHistory)
+	recovery, _ := state.registry.(store.CheckoutRecoveryRepository)
 	return SessionManagerDeps{
+		Checkpoints:            session.CheckpointDependencies{Config: state.cfg.Session.Checkpoints, History: history, Recovery: recovery, Reservations: state.checkoutReservations, LiveProcesses: checkpointLiveProcesses(state)},
 		HomePaths:              d.homePaths,
 		ComponentLifetimeID:    state.componentLifetimeID,
 		PermissionWaitResolver: instancePermissionWaitResolver(state),
