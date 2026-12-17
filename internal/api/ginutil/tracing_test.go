@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -177,10 +178,12 @@ func probeTransports(t *testing.T, engine *gin.Engine) map[string]*http.Client {
 // shortTempDir keeps the socket path under the platform's Unix socket length limit.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+	// t.TempDir includes the full subtest name, which can exceed the Darwin limit.
+	dir, err := os.MkdirTemp("", "trace-")
 	if err != nil {
-		t.Fatalf("EvalSymlinks() error = %v", err)
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	return dir
 }
 
