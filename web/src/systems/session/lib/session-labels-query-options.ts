@@ -1,9 +1,15 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
-import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import {
+  isRemoteComputerId,
+  LOCAL_COMPUTER_ID,
+  queryKeyComputerId,
+  type ComputerId,
+} from "@/lib/computer-scope";
 
 import {
   fetchSessionLabelCatalog,
   fetchSessionRootLabels,
+  isSessionLabelUnsupportedError,
   SessionLabelApiError,
   type SessionRootLabelsScope,
 } from "../adapters/session-labels-api";
@@ -11,6 +17,7 @@ import { sessionKeys } from "./query-keys";
 import { REMOTE_SESSION_REFETCH_MS } from "./session-catalog-options";
 import type { SessionLabelCatalogResponse, SessionLabelPayload } from "./session-labels-types";
 import { invalidateWorkspaceSessionCatalog } from "./session-query-invalidation";
+import { queryKeyHasScope } from "./session-query-policy";
 
 const MAX_VERIFIED_ARCHIVE_PAGES = 500;
 const DEFAULT_VERIFIED_ARCHIVE_PAGE_LIMIT = 100;
@@ -131,6 +138,26 @@ export async function fetchVerifiedArchivedLabels(
   );
 }
 
+export function isRemoteLabelCatalogKey(key: readonly unknown[]): boolean {
+  const computerId = queryKeyComputerId(key);
+  return (
+    computerId !== null &&
+    isRemoteComputerId(computerId) &&
+    queryKeyHasScope(key, sessionKeys.forComputer(computerId).labelCatalogs())
+  );
+}
+
+export function isRemoteLabelCatalogPaused(error: unknown): boolean {
+  return (
+    isSessionLabelUnsupportedError(error) ||
+    (error instanceof SessionLabelApiError && error.code === "computer_not_found")
+  );
+}
+
+function remoteLabelCatalogInterval(error: unknown): number | false {
+  return isRemoteLabelCatalogPaused(error) ? false : REMOTE_SESSION_REFETCH_MS;
+}
+
 /** Active catalog definitions for one computer and profile. */
 export function sessionLabelCatalogOptions(
   profile: string | undefined,
@@ -148,7 +175,7 @@ export function sessionLabelCatalogOptions(
         computerId
       ),
     staleTime: 10_000,
-    ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
+    refetchInterval: remote ? query => remoteLabelCatalogInterval(query.state.error) : undefined,
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -180,7 +207,7 @@ export function sessionArchivedLabelsOptions(
     getNextPageParam: page =>
       page.page?.has_more && page.page.next_cursor ? page.page.next_cursor : undefined,
     staleTime: 10_000,
-    ...(remote ? { refetchInterval: REMOTE_SESSION_REFETCH_MS } : {}),
+    refetchInterval: remote ? query => remoteLabelCatalogInterval(query.state.error) : undefined,
     refetchOnWindowFocus: false,
     retry: false,
   });

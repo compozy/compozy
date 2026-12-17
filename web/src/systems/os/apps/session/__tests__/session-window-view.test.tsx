@@ -14,6 +14,8 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { SessionApiError } from "@/systems/session/adapters/session-api-errors";
 
 import { SessionWindowView } from "../session-window-view";
@@ -166,6 +168,28 @@ describe("SessionWindowView", () => {
     // One announcement for the whole window: the placeholders are never statuses of their own.
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(runtimeProviderSpy).not.toHaveBeenCalled();
+  });
+
+  it("Should mark only the remote row current while the session loads", () => {
+    const computerId = "cmp_remote";
+    render(
+      <ComputerScopeContext value={computerId}>
+        <SessionWindowView
+          windowId="remote-window"
+          name="general"
+          id="sess-1"
+          workspaceId="ws-remote"
+          session={undefined}
+          liveTailEnabled
+          isLoading
+          error={null}
+        />
+      </ComputerScopeContext>
+    );
+    expect(screen.getByTestId("session-list-scroll")).toHaveAttribute(
+      "data-current",
+      sessionRowKey({ computerId, sessionId: "sess-1" })
+    );
   });
 
   it("Should offer Try again when the read failed for a reason other than not-found", async () => {

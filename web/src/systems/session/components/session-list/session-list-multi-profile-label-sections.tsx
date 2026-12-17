@@ -22,7 +22,6 @@ import {
 } from "../../lib/session-labeled-head-denial";
 import { formatSharedGroupTitle, type SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef, SessionLabelSourceCatalog } from "../../lib/session-labels-types";
-import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import {
   aggregateMultiProfileLabelBuckets,
   buildOfflineGroupedLabelBuckets,
@@ -35,6 +34,7 @@ import {
   collectOfflineDeniedMultiProfiles,
   resolveMultiProfileComputerFacet,
   type MultiProfileHeadSpec,
+  sessionListLabelFold,
 } from "../../lib/session-list-label-sections-helpers";
 import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
 import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
@@ -64,8 +64,7 @@ function MultiProfileLabelSection({
   props: SessionListSingleBodyProps;
 }) {
   const { view } = props;
-  const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
-  const collapsed = view.labelView?.folds[foldKey] === true;
+  const { foldKey, collapsed } = sessionListLabelFold(view, groupRef, bucket.foldBucketId);
 
   const catalog = useMultiProfileLabelCatalog({
     scope: dataScope,

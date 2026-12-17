@@ -17,7 +17,7 @@ import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import { sourceCatalogKey, type SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef } from "../../lib/session-labels-types";
-import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
+import { sessionListLabelFold } from "../../lib/session-list-label-sections-helpers";
 import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
 import { sessionListGroupRank } from "../../lib/session-list-group-rows";
@@ -100,8 +100,7 @@ function SessionListTogetherLabelSection({
     sessionActions,
     testIdPrefix,
   } = props;
-  const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
-  const collapsed = view.labelView?.folds[foldKey] === true;
+  const { foldKey, collapsed } = sessionListLabelFold(view, groupRef, bucket.foldBucketId);
 
   const sectionView =
     failedSpecKeys.size > 0 && view.labelSources
@@ -240,7 +239,7 @@ function SessionListTogetherLabelSection({
         type="button"
         aria-expanded={!collapsed}
         aria-label={ariaLabel}
-        onClick={() => view.toggleLabelFold?.(foldKey, false)}
+        onClick={() => view.toggleLabelFold?.(foldKey, view.foldAll === "collapsed")}
         className={cn(
           "flex min-h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-eyebrow font-medium text-fg-2",
           "hover:bg-hover focus-visible:shadow-focus-ring focus-visible:outline-none"
