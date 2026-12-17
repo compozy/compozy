@@ -659,6 +659,32 @@ func testWakeReceipt(t *testing.T) {
 		if !slices.Equal(post.NotWoken, []wakeOutcome{{"api", wakeUncertain}}) {
 			t.Fatalf("timeout = %+v", post)
 		}
+		for range 2 {
+			if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if number(t, c.db, `SELECT COUNT(*) FROM outbox WHERE state = 'sending' AND last_error = 'uncertain'
+            AND id = (SELECT outstanding_wake_id FROM members WHERE name = 'api')`) != 1 ||
+			number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE message LIKE '%session_prompt%'") != 1 {
+			t.Fatal("unknown receipts must keep one reservation and one actionable notice")
+		}
+		w, err := loadWake(
+			t.Context(),
+			c.db,
+			int64(number(t, c.db, "SELECT outstanding_wake_id FROM members WHERE name = 'api'")),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recordUnqueuedWake(
+			t.Context(),
+			c.db,
+			w,
+			contracts.SessionPromptStatusResult{State: promptStateUnknown},
+		); err != nil {
+			t.Fatal(err)
+		}
 		host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
 			if p.IdempotencyKey != host.prompts[0].IdempotencyKey {
 				t.Fatalf("changed key: %s", p.IdempotencyKey)
@@ -669,7 +695,8 @@ func testWakeReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(host.prompts) != 1 || number(t, c.db,
-			"SELECT COUNT(*) FROM outbox WHERE state = 'admitted' AND queue_entry_id = 'late'") != 1 {
+			"SELECT COUNT(*) FROM outbox WHERE state = 'admitted' AND queue_entry_id = 'late'") != 1 ||
+			number(t, c.db, "SELECT COUNT(*) FROM provider_notice_events WHERE batched = 0") != 0 {
 			t.Fatalf("late admission was lost or repeated: %+v", host.prompts)
 		}
 	})

@@ -65,7 +65,7 @@ func (s *replyWatchService) Deliver(ctx context.Context, id string) error {
 		TurnID:    turn,
 		Mode:      store.SessionInputQueueModeQueue,
 		Delivery:  store.SessionInputDeliveryAfterTurn,
-		Text:      replyWakeText(w, title),
+		Text:      replyWakeText(group, title),
 		QueueCap:  s.manager.busyInput.QueueCap,
 		Now:       s.manager.now(),
 		SyntheticPrompt: &store.SessionInputSyntheticPrompt{
@@ -97,15 +97,12 @@ func groupedReplyWake(group []store.ReplyWatch) (store.ReplyWatch, []string) {
 		return w, nil
 	}
 	peers := make([]string, 0, len(group)-1)
-	labels := make([]string, 0, len(group))
 	for _, member := range group {
 		if member.ID != w.ID {
 			peers = append(peers, member.ID)
 		}
-		labels = append(labels, fmt.Sprintf("%s (%s)", member.MessageID, member.ID))
 		w.Hop = max(w.Hop, member.Hop)
 	}
-	w.MessageID = strings.Join(labels, ", ")
 	return w, peers
 }
 
@@ -164,19 +161,25 @@ func replyWakeHop(w store.ReplyWatch) int {
 	return max(w.Hop-1, 0)
 }
 
-func replyWakeText(w store.ReplyWatch, title string) string {
-	outcome := w.Outcome
-	if w.InterimWait != "" {
-		outcome = "interim"
+func replyWakeText(group []store.ReplyWatch, title string) string {
+	w := group[0]
+	labels := make([]string, 0, len(group))
+	for _, member := range group {
+		outcome := member.Outcome
+		if member.InterimWait != "" {
+			outcome = "interim"
+		}
+		label := member.MessageID
+		if len(group) > 1 {
+			label += " (" + member.ID + ")"
+		}
+		labels = append(labels, label+": "+outcome)
 	}
-	text := fmt.Sprintf(
-		"Session %q (%s) replied to your message %s: %s.\n---\n%s",
-		title,
-		w.TargetSessionID,
-		w.MessageID,
-		outcome,
-		w.ReplyText,
-	)
+	text := fmt.Sprintf("Session %q (%s) replied to your message %s.\n---\n%s",
+		title, w.TargetSessionID, strings.Join(labels, ", "), w.ReplyText)
+	if len(group) > 1 && w.InterimWait != "" {
+		text += "\n\nOnly watch " + w.ID + " will send a follow-up."
+	}
 	if w.InterimWait != "" {
 		text += "\n\n" + replyInterimNotice(w.InterimWait)
 	}

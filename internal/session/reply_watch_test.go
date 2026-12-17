@@ -1171,6 +1171,30 @@ func TestReplyWatchBatchedDispatch(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should identify the only interim watch in a shared reply", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, first := replyWatchFixture(t)
+		h.manager.restartInputsHeld.Store(sender.ID, true)
+		openReplyTestMonitor(h, target)
+		acceptReplyTestWatch(t, h, db, service, first, "reply-key")
+		second := registerReplyTestWatch(t, h, db, sender, target, "other")
+		acceptReplyTestWatch(t, h, db, service, second, "other-key")
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "batch"}.WithMessageID(first.MessageID))
+		recordRawReplyEvent(t, h, target, "batch", "other-input", acp.EventTypeUserMessage,
+			`{"type":"user_message","text":"other question","message_id":"other-message"}`)
+		recordReplyCompletion(t, h, target, "batch", "shared answer", acp.EventTypeDone)
+		service.OnTurnSettled(t.Context(), target.ID, "batch")
+		wake := requireReplyWake(t, h, db, sender, second.ID, store.ReplyWatchArmed)
+		done := requireReplyWatchState(t, db, first.ID, store.ReplyWatchDelivered)
+		if done.DeliveredInputID != wake.ID || strings.Count(wake.Text, "shared answer") != 1 ||
+			!strings.Contains(
+				wake.Text,
+				first.ID+"): completed",
+			) || !strings.Contains(wake.Text, second.ID+"): interim") {
+			t.Fatalf("mixed outcomes = %+v, %+v", wake, done)
+		}
+	})
 	t.Run("Should answer three queued agent messages in one turn and fire every watch from it", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, _ := replyWatchFixture(t)
@@ -2973,25 +2997,33 @@ func prepareAdmittedReplyTestInput(
 
 // Invariant: continuation reconciliation retains every top-level terminal that could answer the watch.
 func TestReplyWatchFollowUpTerminalSelection(t *testing.T) {
-	t.Run("Should retain an operator answer after a peer steers the turn", func(t *testing.T) {
-		t.Parallel()
-		h, db, service, sender, target, w, open := replyFollowUpFixture(t)
-		open.Store(false)
-		recordReplyEvent(t, h, target, acp.AgentEvent{
-			Type: acp.EventTypeUserMessage, TurnID: "mixed", Text: "finish the report",
+	for _, tc := range []struct {
+		name   string
+		origin *acp.PromptOriginMeta
+	}{
+		{"operator", nil},
+		{"component", &acp.PromptOriginMeta{Kind: acp.PromptOriginKindComponent}},
+	} {
+		t.Run("Should retain the "+tc.name+" answer after a peer steers the turn", func(t *testing.T) {
+			t.Parallel()
+			h, db, service, sender, target, w, open := replyFollowUpFixture(t)
+			open.Store(false)
+			recordReplyEvent(t, h, target, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, TurnID: "mixed", Text: "finish the report",
+			}.WithPromptOrigin(tc.origin))
+			recordReplyEvent(t, h, target, acp.AgentEvent{
+				Type: acp.EventTypeUserMessage, TurnID: "mixed", Text: "include the last run",
+			}.WithPromptOrigin(&acp.PromptOriginMeta{
+				Kind: "session", SessionID: "peer", WorkspaceID: h.workspaceID, Hop: 1,
+			}))
+			recordReplyCompletion(t, h, target, "mixed", "final report", acp.EventTypeDone)
+			service.OnTurnSettled(t.Context(), target.ID, "mixed")
+			wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+			if !strings.Contains(wake.Text, "final report") {
+				t.Fatalf("follow-up = %q", wake.Text)
+			}
 		})
-		recordReplyEvent(t, h, target, acp.AgentEvent{
-			Type: acp.EventTypeUserMessage, TurnID: "mixed", Text: "include the last run",
-		}.WithPromptOrigin(&acp.PromptOriginMeta{
-			Kind: "session", SessionID: "peer", WorkspaceID: h.workspaceID, Hop: 1,
-		}))
-		recordReplyCompletion(t, h, target, "mixed", "final report", acp.EventTypeDone)
-		service.OnTurnSettled(t.Context(), target.ID, "mixed")
-		wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
-		if !strings.Contains(wake.Text, "final report") {
-			t.Fatalf("follow-up = %q", wake.Text)
-		}
-	})
+	}
 	t.Run("Should preserve a terminal committed during the work check", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w, _ := replyFollowUpFixture(t)

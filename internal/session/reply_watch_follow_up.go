@@ -148,7 +148,7 @@ func (s *replyWatchService) canAnswerFollowUp(ctx context.Context, sessionID, tu
 			if err != nil {
 				return false, err
 			}
-			if origin := input.PromptOrigin(); origin == nil || origin.Kind == acp.PromptOriginKindOperator {
+			if isOperatorPromptMeta(acp.PromptMeta{Origin: input.PromptOrigin()}) {
 				return true, nil
 			}
 		}

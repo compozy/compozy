@@ -332,11 +332,14 @@ WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_qu
 -- plain after-turn delivery instead of canceling it, so it never holds the sender's queued-steer slot.
 UPDATE session_input_queue
 SET mode = 'queue', delivery = 'after_turn', steer_delivery = NULL, dispatchable = 1, target_turn_id = '',
-    status = 'queued', dispatch_started_at = NULL, updated_at = sqlc.arg(now)
-WHERE session_id = sqlc.arg(session_id) AND id = sqlc.arg(id)
+    status = 'queued', dispatch_started_at = NULL, sent_at = NULL, updated_at = sqlc.arg(now),
+    turn_id = sqlc.arg(fallback_turn_id)
+WHERE session_input_queue.session_id = sqlc.arg(session_id) AND session_input_queue.id = sqlc.arg(id)
+  AND session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = sqlc.arg(session_id))
   AND ((origin_class = 'agent' AND owner_kind IS NULL) OR owner_kind = 'synthetic')
   AND (
     (mode = 'steer' AND status IN ('queued', 'dispatching') AND steer_delivery IS NULL)
+    OR (mode = 'steer' AND status = 'sent' AND steer_delivery = 'pending_injection')
     OR (status = 'queued' AND steer_delivery = 'interrupt_fallback')
   );
 

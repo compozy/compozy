@@ -187,8 +187,9 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 	// the parent even when the parent opted out of completion wakes.
 	endedEarly := EndedEarlyAttention(info, badge)
 	if endedEarly {
-		if m.hasPendingChildInput(ctx, info.ID) {
-			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "pending_input", nil)
+		if err := m.checkEarlyStopQueue(ctx, info.ID); err != nil {
+			m.releaseSpawnWakeEvent(event.WakeEventID)
+			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "early_stop_queue", err)
 			return
 		}
 		if m.spawnWakeCovered(creatorSessionID, info, badge) {
@@ -312,12 +313,25 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 	badge := BadgeForInfo(info)
 	reason, attention := spawnWakeReasonForBadge(badge)
 	if !attention || reason != SpawnWakeReasonNeedsAttention ||
-		(meta.Kind == SpawnWakeKindEndedEarly &&
-			(!EndedEarlyAttention(info, badge) || m.hasPendingChildInput(ctx, info.ID))) ||
+		(meta.Kind == SpawnWakeKindEndedEarly && !EndedEarlyAttention(info, badge)) ||
 		store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID != creatorID ||
 		spawnWakeEventID(info, SpawnWakeReasonNeedsAttention) != meta.WakeEventID ||
 		m.spawnWakeCovered(creatorID, info, badge) {
 		return fmt.Errorf("%w: child attention changed or a session monitor covers it", errSpawnWakeStale)
+	}
+	if meta.Kind == SpawnWakeKindEndedEarly {
+		return m.checkEarlyStopQueue(ctx, info.ID)
+	}
+	return nil
+}
+
+func (m *Manager) checkEarlyStopQueue(ctx context.Context, id string) error {
+	queue, err := m.InputQueueSummary(ctx, id)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
+	}
+	if queue.PendingInputs > 0 {
+		return fmt.Errorf("%w: child has pending input", errSpawnWakeStale)
 	}
 	return nil
 }

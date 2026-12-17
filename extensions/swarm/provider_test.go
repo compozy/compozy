@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -280,12 +281,42 @@ func TestStart(t *testing.T) {
 		if err != nil || len(page.Swarms) != 1 || page.Swarms[0].SwarmID != second.SwarmID || page.NextCursor == "" {
 			t.Fatalf("first page = %+v, %v", page, err)
 		}
-		if _, err := list(t.Context(), c, listInput{State: stateFinished, Cursor: page.NextCursor}); err == nil {
-			t.Fatal("cursor accepted for a different state filter")
+		rejectCursor := func(input listInput) {
+			t.Helper()
+			_, err := list(t.Context(), c, input)
+			wantCode(t, err, "invalid_input")
+			rpc, ok := errors.AsType[*sdk.RPCError](err)
+			var payload struct {
+				Details struct {
+					Field string `json:"field"`
+				} `json:"details"`
+			}
+			if !ok || json.Unmarshal(rpc.Data, &payload) != nil || payload.Details.Field != "cursor" {
+				t.Fatalf("expected a cursor error, got %v", err)
+			}
+		}
+		rejectCursor(listInput{State: stateFinished, Cursor: page.NextCursor})
+		legacy := base64.RawURLEncoding.EncodeToString([]byte(`{"created":"2099-01-01T00:00:00Z","row":1}`))
+		rejectCursor(listInput{Cursor: legacy})
+		if _, err := base64.RawURLEncoding.DecodeString(page.NextCursor); err == nil {
+			t.Fatal("creation-order reader accepted a state-ranked cursor")
 		}
 		last, err := list(t.Context(), c, listInput{Limit: 1, Cursor: page.NextCursor})
 		if err != nil || len(last.Swarms) != 1 || last.Swarms[0].SwarmID != first.SwarmID || last.NextCursor != "" {
 			t.Fatalf("last page = %+v, %v", last, err)
+		}
+		applySQL(t, c.db, "UPDATE swarms SET lead_session_id = 'other', state = 'paused' WHERE id = ?", first.SwarmID)
+		paused, err := list(t.Context(), c, listInput{Limit: 1})
+		if err != nil || paused.NextCursor == "" || len(paused.Swarms) != 1 ||
+			paused.Swarms[0].SwarmID != second.SwarmID {
+			t.Fatalf("page before resume = %+v, %v", paused, err)
+		}
+		applySQL(t, c.db, "UPDATE swarms SET state = 'open' WHERE id = ?", first.SwarmID)
+		rejectCursor(listInput{Cursor: paused.NextCursor})
+		fresh, err := list(t.Context(), c, listInput{})
+		if err != nil || len(fresh.Swarms) != 2 || fresh.Swarms[0].SwarmID != first.SwarmID ||
+			fresh.Swarms[1].SwarmID != second.SwarmID {
+			t.Fatalf("restart after resume = %+v, %v", fresh, err)
 		}
 	})
 	t.Run("Should cancel a waiting start without blocking another workspace", func(t *testing.T) {

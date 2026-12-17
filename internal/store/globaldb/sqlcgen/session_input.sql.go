@@ -1415,25 +1415,34 @@ func (q *Queries) ResolveSessionSteer(ctx context.Context, arg ResolveSessionSte
 const revertPromotedAgentSessionInput = `-- name: RevertPromotedAgentSessionInput :execrows
 UPDATE session_input_queue
 SET mode = 'queue', delivery = 'after_turn', steer_delivery = NULL, dispatchable = 1, target_turn_id = '',
-    status = 'queued', dispatch_started_at = NULL, updated_at = ?1
-WHERE session_id = ?2 AND id = ?3
+    status = 'queued', dispatch_started_at = NULL, sent_at = NULL, updated_at = ?1,
+    turn_id = ?2
+WHERE session_input_queue.session_id = ?3 AND session_input_queue.id = ?4
+  AND session_generation = (SELECT input_generation FROM sessions WHERE sessions.id = ?3)
   AND ((origin_class = 'agent' AND owner_kind IS NULL) OR owner_kind = 'synthetic')
   AND (
     (mode = 'steer' AND status IN ('queued', 'dispatching') AND steer_delivery IS NULL)
+    OR (mode = 'steer' AND status = 'sent' AND steer_delivery = 'pending_injection')
     OR (status = 'queued' AND steer_delivery = 'interrupt_fallback')
   )
 `
 
 type RevertPromotedAgentSessionInputParams struct {
-	Now       string `json:"now"`
-	SessionID string `json:"session_id"`
-	ID        string `json:"id"`
+	Now            string `json:"now"`
+	FallbackTurnID string `json:"fallback_turn_id"`
+	SessionID      string `json:"session_id"`
+	ID             string `json:"id"`
 }
 
 // A promotion whose live delivery could not start, or whose injection fell back, returns the message to
 // plain after-turn delivery instead of canceling it, so it never holds the sender's queued-steer slot.
 func (q *Queries) RevertPromotedAgentSessionInput(ctx context.Context, arg RevertPromotedAgentSessionInputParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, revertPromotedAgentSessionInput, arg.Now, arg.SessionID, arg.ID)
+	result, err := q.db.ExecContext(ctx, revertPromotedAgentSessionInput,
+		arg.Now,
+		arg.FallbackTurnID,
+		arg.SessionID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

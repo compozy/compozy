@@ -109,7 +109,7 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
 		return false
 	}
-	if m.hasPendingChildInput(ctx, info.ID) {
+	if m.checkEarlyStopQueue(ctx, info.ID) != nil {
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
@@ -131,11 +131,6 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 	}
 	delivered, known := m.sessionHasPullRequest(ctx, info)
 	return known && !delivered
-}
-
-func (m *Manager) hasPendingChildInput(ctx context.Context, id string) bool {
-	queue, err := m.InputQueueSummary(ctx, id)
-	return err != nil || queue.PendingInputs > 0
 }
 
 // turnAnsweredCreator requires output after the latest creator input consumed by this turn.
