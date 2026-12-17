@@ -6,7 +6,8 @@ const specNewWorkAdmissionUnavailableDescription = "New-work admission is unavai
 	"the daemon is draining"
 
 func sessionAdmissionOperations() []OperationSpec {
-	return append(sessionConversationAdmissionOperations(), sessionDeriveOperations()...)
+	operations := append(sessionConversationAdmissionOperations(), sessionCheckpointOperations()...)
+	return append(operations, sessionDeriveOperations()...)
 }
 
 // sessionConversationAdmissionOperations describes clear and owner-scoped rewind admission.
@@ -37,7 +38,7 @@ func sessionConversationAdmissionOperations() []OperationSpec {
 			Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind",
 			AppAccess:   AppAccessAllowed,
 			OperationID: "rewindSessionConversation",
-			Summary:     "Rewind a conversation before one durable user message",
+			Summary:     "Rewind a conversation and optionally restore files with files:write",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters: withProfileSelector(
@@ -48,6 +49,7 @@ func sessionConversationAdmissionOperations() []OperationSpec {
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionConversationRewindResponse{}},
 				{Status: 400, Description: "Invalid rewind request", Body: contract.ErrorPayload{}},
+				{Status: 403, Description: "The device lacks a required scope", Body: contract.ErrorPayload{}},
 				{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 				{Status: 409, Description: "Session conversation cannot be rewound", Body: contract.ErrorPayload{}},
 				{Status: 503, Description: specNewWorkAdmissionUnavailableDescription, Body: contract.ErrorPayload{}},
