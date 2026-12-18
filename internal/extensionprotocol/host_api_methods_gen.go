@@ -53,6 +53,16 @@ const (
 	HostAPIMethodAssetsRegister           HostAPIMethod = "assets/register"
 	HostAPIMethodPanelsBadge              HostAPIMethod = "panels/badge"
 	HostAPIMethodViewPatch                HostAPIMethod = "view/patch"
+	HostAPIMethodBrowserOpen              HostAPIMethod = "browser/open"
+	HostAPIMethodBrowserList              HostAPIMethod = "browser/list"
+	HostAPIMethodBrowserGet               HostAPIMethod = "browser/get"
+	HostAPIMethodBrowserClose             HostAPIMethod = "browser/close"
+	HostAPIMethodBrowserNavigate          HostAPIMethod = "browser/navigate"
+	HostAPIMethodBrowserSnapshot          HostAPIMethod = "browser/snapshot"
+	HostAPIMethodBrowserSaveScreenshot    HostAPIMethod = "browser/save_screenshot"
+	HostAPIMethodBrowserAct               HostAPIMethod = "browser/act"
+	HostAPIMethodBrowserWait              HostAPIMethod = "browser/wait"
+	HostAPIMethodBrowserLogs              HostAPIMethod = "browser/logs"
 	HostAPIMethodAutomationJobs           HostAPIMethod = "automation/jobs"
 	HostAPIMethodAutomationJobsGet        HostAPIMethod = "automation/jobs/get"
 	HostAPIMethodAutomationJobsCreate     HostAPIMethod = "automation/jobs/create"
@@ -128,6 +138,16 @@ var allHostAPIMethods = []HostAPIMethod{
 	HostAPIMethodAssetsRegister,
 	HostAPIMethodPanelsBadge,
 	HostAPIMethodViewPatch,
+	HostAPIMethodBrowserOpen,
+	HostAPIMethodBrowserList,
+	HostAPIMethodBrowserGet,
+	HostAPIMethodBrowserClose,
+	HostAPIMethodBrowserNavigate,
+	HostAPIMethodBrowserSnapshot,
+	HostAPIMethodBrowserSaveScreenshot,
+	HostAPIMethodBrowserAct,
+	HostAPIMethodBrowserWait,
+	HostAPIMethodBrowserLogs,
 	HostAPIMethodAutomationJobs,
 	HostAPIMethodAutomationJobsGet,
 	HostAPIMethodAutomationJobsCreate,

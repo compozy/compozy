@@ -40,6 +40,7 @@ func (d *Daemon) extensionManagerDeps(
 		archiveCaptures = store
 	}
 	return extensionManagerDeps{
+		Browser:     state.browserService,
 		Registry:    extRegistry,
 		HomePaths:   d.homePaths,
 		Extensions:  state.cfg.Extensions,

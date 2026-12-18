@@ -55,6 +55,16 @@ const (
 	HostAPIMethodAssetsRegister           = extensionprotocol.HostAPIMethodAssetsRegister
 	HostAPIMethodPanelsBadge              = extensionprotocol.HostAPIMethodPanelsBadge
 	HostAPIMethodViewPatch                = extensionprotocol.HostAPIMethodViewPatch
+	HostAPIMethodBrowserOpen              = extensionprotocol.HostAPIMethodBrowserOpen
+	HostAPIMethodBrowserList              = extensionprotocol.HostAPIMethodBrowserList
+	HostAPIMethodBrowserGet               = extensionprotocol.HostAPIMethodBrowserGet
+	HostAPIMethodBrowserClose             = extensionprotocol.HostAPIMethodBrowserClose
+	HostAPIMethodBrowserNavigate          = extensionprotocol.HostAPIMethodBrowserNavigate
+	HostAPIMethodBrowserSnapshot          = extensionprotocol.HostAPIMethodBrowserSnapshot
+	HostAPIMethodBrowserSaveScreenshot    = extensionprotocol.HostAPIMethodBrowserSaveScreenshot
+	HostAPIMethodBrowserAct               = extensionprotocol.HostAPIMethodBrowserAct
+	HostAPIMethodBrowserWait              = extensionprotocol.HostAPIMethodBrowserWait
+	HostAPIMethodBrowserLogs              = extensionprotocol.HostAPIMethodBrowserLogs
 	HostAPIMethodAutomationJobs           = extensionprotocol.HostAPIMethodAutomationJobs
 	HostAPIMethodAutomationJobsGet        = extensionprotocol.HostAPIMethodAutomationJobsGet
 	HostAPIMethodAutomationJobsCreate     = extensionprotocol.HostAPIMethodAutomationJobsCreate
