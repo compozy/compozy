@@ -7286,7 +7286,7 @@ describe("Always-on unified session list (IT-006)", () => {
       sessions: [needsRow, quietRow],
       view: sessionListViewFixture({
         sort: "last_activity",
-        needsYou: { sessions: [needsRow], loading: false, more: false },
+        needsYou: { sessions: [needsRow, loneRow], loading: false, more: false },
         pinned: {
           sessions: [pinnedRow],
           loading: false,
@@ -7323,7 +7323,7 @@ describe("Always-on unified session list (IT-006)", () => {
       [needsRow, quietRow],
       sessionListViewFixture({
         sort: "attention",
-        needsYou: { sessions: [needsRow], loading: false, more: false },
+        needsYou: { sessions: [needsRow, loneRow], loading: false, more: false },
         pinned: {
           sessions: [pinnedRow],
           loading: false,
@@ -7337,13 +7337,19 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(screen.getByTestId("session-sidebar-pinned")).toBeInTheDocument();
   });
 
-  // The folder list renders the lower rows too: a Needs you row stays out of it, and a child
-  // the tab omits becomes its own row instead of keeping the parent there.
-  it("Should render a Needs you row once in the folder list and promote the children the tab omits", () => {
+  // The folder list renders the lower rows too: a lone Needs you row stays out of it, and a
+  // Needs you root stays there only as context for the children the tab omits.
+  it("Should keep a lone Needs you row out of the folder list and a Needs you root as context", () => {
     const needsRow: SessionPayload = {
       ...primarySessionFixture,
       id: "needs-parent",
       name: "Needs parent",
+      board_column: "needs_you",
+    };
+    const loneRow: SessionPayload = {
+      ...primarySessionFixture,
+      id: "lone-needs",
+      name: "Lone needs",
       board_column: "needs_you",
     };
     const quietChild: SessionPayload = {
@@ -7353,10 +7359,10 @@ describe("Always-on unified session list (IT-006)", () => {
       tree_parent_session_id: "needs-parent",
     };
     renderList({
-      sessions: [needsRow, quietChild],
+      sessions: [needsRow, quietChild, loneRow],
       view: sessionListViewFixture({
         sort: "last_activity",
-        needsYou: { sessions: [needsRow], loading: false, more: false },
+        needsYou: { sessions: [needsRow, loneRow], loading: false, more: false },
         layout: {
           folders: [],
           createFolder: vi.fn(),
@@ -7371,17 +7377,15 @@ describe("Always-on unified session list (IT-006)", () => {
       }),
     });
 
-    expect(screen.getAllByTestId("session-sidebar-session-needs-parent")).toHaveLength(1);
+    expect(screen.getAllByTestId("session-sidebar-session-lone-needs")).toHaveLength(1);
     expect(
       within(screen.getByTestId("session-sidebar-needs-you")).getByTestId(
-        "session-sidebar-session-needs-parent"
+        "session-sidebar-session-lone-needs"
       )
     ).toBeInTheDocument();
-    expect(
-      within(screen.getByTestId("session-sidebar-root")).getByTestId(
-        "session-sidebar-session-quiet-child"
-      )
-    ).toBeInTheDocument();
+    const root = screen.getByTestId("session-sidebar-root");
+    expect(within(root).getByTestId("session-sidebar-thread-needs-parent")).toBeInTheDocument();
+    expect(within(root).getByTestId("session-sidebar-session-quiet-child")).toBeInTheDocument();
   });
 
   it("Should render archived always-on agents with inline Restore and surface 409 agent_instance_conflict errors", async () => {

@@ -133,7 +133,7 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
     expect(filters.pinned).toBeUndefined();
   });
 
-  it("Should render each row once and promote the children the Needs you tab omits", () => {
+  it("Should deduplicate lower rows per row and keep an excluded root as context for its children", () => {
     const parent = makeAlwaysOnSession({ id: "sess-parent", board_column: "needs_you" });
     const quietChild = makeAlwaysOnSession({
       id: "sess-quiet",
@@ -155,12 +155,13 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
 
     const visible = sessionListThreadsWithoutExcluded(threads, excluded);
 
-    // The parent leaves the lower list. Its quiet child leads its own thread with its descendant.
-    expect(visible.map(thread => thread.session.id)).toEqual(["sess-quiet", "sess-other"]);
-    expect(visible[0]?.childSessions.map(child => child.id)).toEqual(["sess-grandchild"]);
+    // The parent stays as context for its quiet children. The excluded child and lone row leave.
+    expect(visible.map(thread => thread.session.id)).toEqual(["sess-parent", "sess-other"]);
+    expect(visible[0]?.childSessions.map(child => child.id)).toEqual([
+      "sess-quiet",
+      "sess-grandchild",
+    ]);
     expect(visible[1]?.childSessions).toEqual([]);
-    const rendered = visible.flatMap(thread => [thread.session, ...thread.childSessions]);
-    expect(rendered.some(session => excluded.has(session.id))).toBe(false);
     expect(sessionListThreadsWithoutExcluded(threads, null)).toBe(threads);
   });
 
