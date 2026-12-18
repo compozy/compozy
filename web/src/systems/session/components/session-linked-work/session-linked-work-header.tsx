@@ -2,10 +2,10 @@
  * The header keeps today's chip for a single item; past one, a single `8 linked PRs` chip opens the
  * list, so no one item is promoted over the rest. Nothing new at rest, nothing stays open.
  */
-import { GitPullRequest } from "@compozy/ui/icons";
+import { ChevronDown, GitPullRequest, Link2 } from "@compozy/ui/icons";
 import { useState, type ReactElement, type ReactNode } from "react";
 
-import { Button, Icon, Pill, Popover, PopoverContent, PopoverTrigger, cn } from "@compozy/ui";
+import { Button, Icon, Pill, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
 
 import { useSessionTopbarClipped } from "../../hooks/use-session-topbar-clipped";
 import {
@@ -107,7 +107,13 @@ export interface SessionLinkedWorkStatusProps extends SessionLinkedWorkListProps
   /** Delivery actions: they act on the session's own branch, so only its chip carries them. */
   ownChip: Pick<
     SessionPullRequestChipProps,
-    "exitPlan" | "exitRunning" | "onExitAction" | "onRefresh" | "refreshing" | "onReviewChanges"
+    | "exitPlan"
+    | "exitRunning"
+    | "onExitAction"
+    | "onRefresh"
+    | "refreshing"
+    | "onReviewChanges"
+    | "onOpenWorktree"
   >;
   /** Opens the chip's own menu (prototypes). */
   chipMenuOpen?: boolean;
@@ -134,16 +140,21 @@ function SessionLinkedWorkCount({
       trigger={
         <Button
           aria-label={attention ? `${label}, ${needsYouLabel(count.needsYou)}` : label}
-          className={cn(SESSION_CHIP_CLASS, "pr-2.5")}
+          className={SESSION_CHIP_CLASS}
           size="sm"
           type="button"
-          variant="secondary"
+          variant="quiet"
         />
       }
     >
-      <Icon as={GitPullRequest} size="sm" />
-      {label}
+      <Icon
+        as={count.allPullRequests ? GitPullRequest : Link2}
+        className="size-3.5 text-muted-foreground"
+        size="sm"
+      />
+      <span className="tabular-nums">{label}</span>
       {attention ? <Pill.Dot size="sm" tone="attn" /> : null}
+      <ChevronDown aria-hidden className="size-3 text-subtle" />
     </SessionLinkedWorkPopover>
   );
 }

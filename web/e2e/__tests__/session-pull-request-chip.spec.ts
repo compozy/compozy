@@ -71,17 +71,19 @@ test("E2E-001: the topbar shows the linked PR instead of the agent chip", async 
   const chip = frame.getByTestId("session-pull-request-chip");
   await expect(chip).toHaveAccessibleName("Pull request #931, Open");
   await expect(chip).toContainText("#931");
-  await expect(chip).toContainText("Open");
-  // Every Business Rule 9 fact is known and fresh, so one Ready signal replaces both.
-  await expect(chip.locator('[data-signal="ready"]')).toHaveText("Ready to merge");
+  // Every Business Rule 9 fact is known and fresh, so one Ready mark replaces both signals.
+  await expect(chip.locator('[data-signal="ready"]')).toBeVisible();
   await expect(frame.getByTestId("session-status-agent-chip")).toHaveCount(0);
   await expect(frame.getByTestId("session-status-provider")).toHaveCount(0);
 
-  // The breakdown lives in the tooltip.
+  // The tooltip names each signal; the breakdown leads the chip menu.
   await chip.hover();
-  const tooltip = appPage.getByTestId("session-pull-request-tooltip");
-  await expect(tooltip).toContainText("All 14 checks passed");
-  await expect(tooltip).toContainText("Approved");
+  await expect(appPage.getByTestId("session-pull-request-tooltip")).toContainText("Ready to merge");
+  await chip.click();
+  const menu = appPage.getByTestId("session-pull-request-menu");
+  await expect(menu).toContainText("Pull request #931");
+  await expect(menu).toContainText("All 14 checks passed");
+  await expect(menu).toContainText("Approved");
   await browserArtifacts.captureScreenshot("session-pr-chip-ready", appPage);
 });
 

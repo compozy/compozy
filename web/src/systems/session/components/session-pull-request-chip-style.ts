@@ -15,9 +15,9 @@ export const PULL_REQUEST_SHAPE_ICON: Record<PullRequestShape, LucideIcon> = {
   closed: GitPullRequestClosedIcon,
 };
 
-/** Worktree-chip geometry (`SessionWorktreeBindingChip`): 24 px surface-2 pill, badge type. */
+/** The head's work trigger (`work-menu.tsx` in the session header draft): a quiet 26 px button. */
 export const SESSION_CHIP_CLASS =
-  "inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill bg-surface-2 py-0 pr-1.5 pl-2.5 text-badge font-medium text-muted-foreground outline-none transition-colors duration-fast ease-out hover:bg-selected hover:text-fg focus-visible:shadow-focus-ring data-popup-open:bg-selected data-popup-open:text-fg [&_svg]:size-3 [&_svg]:shrink-0";
+  "h-6.5 shrink-0 gap-1.5 whitespace-nowrap rounded-md px-2 text-eyebrow text-fg-2 data-popup-open:bg-surface-2";
 
 /** The tooltip that carries `SessionPullRequestDetails`. */
 export const SESSION_PULL_REQUEST_DETAILS_CLASS =
