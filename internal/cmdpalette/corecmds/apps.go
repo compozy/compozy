@@ -8,6 +8,7 @@ import (
 var appOnlyDefinitions = []domainDefinition{
 	{id: "dashboard", title: "Home", icon: "home"},
 	{id: "session", title: "Session", icon: coreIconTerminal, keywords: []string{"agent"}},
+	{id: windowmanager.BrowserAppID, title: "Browser", icon: "globe", keywords: []string{"browser", "web", "journal"}},
 	{id: "terminal", title: "Terminal", icon: coreIconTerminal, keywords: []string{"terminal", "journal", "pty"}},
 	{id: coreAppFiles, title: "Files", commandTitle: "Open project files", icon: "folder-tree",
 		keywords: []string{"files", "explorer", "browse", "project"}},
