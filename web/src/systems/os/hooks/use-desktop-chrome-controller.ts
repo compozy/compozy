@@ -15,7 +15,7 @@ import {
 } from "@/systems/workspace";
 
 /** Owns the state and supporting models required to mount the desktop chrome. */
-export function useDesktopChromeController() {
+export function useDesktopChromeController(firstRun: boolean) {
   const hosted = isHostedBrowserMode();
   const { signedIn } = useAccountRemoteEviction(!hosted);
   const { enabledComputers, canRead } = useComputers({ enabled: !hosted && signedIn });
@@ -27,7 +27,8 @@ export function useDesktopChromeController() {
     // Fallback for unbound terminal windows; explicit window bindings take precedence.
     activeWorkspace.desktopWorkspaceId === USER_DESKTOP_WORKSPACE_ID
       ? USER_SCOPE_SELECTOR
-      : (activeWorkspace.desktopWorkspace?.id ?? null)
+      : (activeWorkspace.desktopWorkspace?.id ?? null),
+    firstRun
   );
   const continuityStreamsEnabled = useAtom(
     chrome.shell.projection,
