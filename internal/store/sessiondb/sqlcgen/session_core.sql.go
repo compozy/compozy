@@ -115,6 +115,8 @@ SELECT COUNT(DISTINCT CASE WHEN e.kind = 'user' THEN NULLIF(e.turn_id, '') END)
 FROM transcript_entries AS e
 JOIN events AS v ON v.sequence = e.start_sequence AND v.archived = 0
 WHERE e.start_sequence >= ?1
+  -- An idle stop can start its own assistant projection. Archive it without counting it as a message.
+  AND v.type NOT IN ('session.stop_escalated', 'session_stopped')
   AND e.message_json IS NOT NULL AND e.kind IN ('user', 'assistant')
 `
 

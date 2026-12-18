@@ -219,6 +219,7 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 	case s.Info().Type != SessionTypeUser:
 		row.UnavailableReason = "managed_session"
 	default:
+		identity := captureCheckoutIdentity(capture, meta.CWDValue())
 		result, captureErr := m.checkpoints.shadow.CaptureBaseline(
 			capture,
 			meta.CWDValue(),
@@ -231,7 +232,12 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 		case result.UnavailableReason != "":
 			row.UnavailableReason = result.UnavailableReason
 		default:
-			row.FileState = checkpointFileReady
+			if _, err := verifiedCheckpointIdentity(capture, result.CheckoutRoot, identity); err != nil {
+				row.UnavailableReason = "checkout_unavailable"
+			} else {
+				row.FileState = checkpointFileReady
+				row.CheckoutIdentityJSON = identity
+			}
 			row.CheckoutRoot, row.HeadSHA = result.CheckoutRoot, result.HeadSHA
 			row.BaselineTreeOID, row.BaselineRef = result.TreeOID, result.RefName
 			row.SkippedPathsJSON = checkpointStrings(result.SkippedPaths)
@@ -339,6 +345,9 @@ func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
 	if !ok {
 		return errTranscriptProjectionUnavailable
 	}
+	if _, err := verifiedCheckpointIdentity(ctx, row.CheckoutRoot, row.CheckoutIdentityJSON); err != nil {
+		return err
+	}
 	shadow := m.checkpoints.shadow
 	result, err := shadow.CaptureAfter(
 		ctx,
@@ -351,6 +360,9 @@ func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {
 	}
 	if result.TreeOID == "" || result.CheckoutRoot != row.CheckoutRoot {
 		return ErrRewindCheckoutMismatch
+	}
+	if _, err := verifiedCheckpointIdentity(ctx, row.CheckoutRoot, row.CheckoutIdentityJSON); err != nil {
+		return err
 	}
 	row.AfterTreeOID, row.AfterRef = result.TreeOID, result.RefName
 	row.UpdatedAt = m.now().UTC()

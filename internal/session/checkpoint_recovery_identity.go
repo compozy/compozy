@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -51,6 +52,41 @@ func checkoutIdentity(ctx context.Context, root string) (string, error) {
 		digest := sha256.Sum256([]byte(dirID + "\x00" + marker + "\x00" + gitID))
 		return hex.EncodeToString(digest[:]), nil
 	}
+}
+
+// Older checkpoints have no directory identity. A later preview cannot supply it.
+func captureCheckoutIdentity(ctx context.Context, cwd string) string {
+	root, err := checkoutPath(cwd)
+	if err != nil {
+		return ""
+	}
+	identity, err := checkoutIdentity(ctx, root)
+	if err != nil {
+		return ""
+	}
+	data, err := json.Marshal(identity)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+func verifiedCheckpointIdentity(ctx context.Context, root, recorded string) (string, error) {
+	var expected string
+	if json.Unmarshal([]byte(recorded), &expected) != nil || expected == "" {
+		return "", ErrRewindCheckoutUnavailable
+	}
+	identity, err := checkoutIdentity(ctx, root)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", ErrRewindCheckoutUnavailable
+	}
+	if identity != expected {
+		return "", ErrRewindCheckoutMismatch
+	}
+	return identity, nil
 }
 
 // The original writer has released its reservation. Include later writes

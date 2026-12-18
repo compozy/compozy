@@ -278,7 +278,8 @@ func TestConditionalApply(t *testing.T) {
 			}
 			err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID, "a", hooks)
 			failure, ok := errors.AsType[*ApplyError](err)
-			if !ok || !errors.Is(err, journalErr) || !slices.Equal(failure.AppliedPaths, []string{"a"}) ||
+			if !ok || failure.NotPublished || !errors.Is(err, journalErr) ||
+				!slices.Equal(failure.AppliedPaths, []string{"a"}) ||
 				!slices.Equal(records, []string{"intent modified", "complete original"}) {
 				t.Fatalf("journal = %v, failure = %+v", records, failure)
 			}
@@ -329,7 +330,8 @@ func TestConditionalApply(t *testing.T) {
 		hooks.Intent = func() error { f.write("a", "concurrent"); return nil }
 		err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID, "a", hooks)
 		failure, ok := errors.AsType[*ApplyError](err)
-		if !ok || !errors.Is(err, ErrPreimageChanged) || len(failure.AppliedPaths) != 0 || f.read("a") != "concurrent" {
+		if !ok || !failure.NotPublished || !errors.Is(err, ErrPreimageChanged) ||
+			len(failure.AppliedPaths) != 0 || f.read("a") != "concurrent" {
 			t.Fatalf("conditional restore = %+v", failure)
 		}
 	})

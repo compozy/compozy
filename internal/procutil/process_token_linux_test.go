@@ -101,7 +101,9 @@ func TestLinuxProcessUser(t *testing.T) {
 	}{
 		{name: "Should identify a system service", ids: "0 0 0 0", other: true},
 		{name: "Should retain a non-dumpable process with the daemon UID", ids: "1000 1000 1000 1000"},
+		{name: "Should retain a matching real UID", ids: "1000 0 0 0"},
 		{name: "Should retain a matching effective UID", ids: "0 1000 0 0"},
+		{name: "Should retain a matching saved UID", ids: "0 0 1000 0"},
 		{name: "Should retain a matching filesystem UID", ids: "0 0 0 1000"},
 		{name: "Should retain unknown credentials", ids: "0 0"},
 		{name: "Should retain malformed credentials", ids: "0 bad 0 0"},

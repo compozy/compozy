@@ -1026,8 +1026,8 @@ func TestCheckoutSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows := scan.checkoutProcesses(groups)
-		if len(rows) != 2 || !slices.ContainsFunc(rows, func(p Process) bool {
+		rows, incomplete := scan.checkoutProcesses(groups)
+		if incomplete || len(rows) != 2 || !slices.ContainsFunc(rows, func(p Process) bool {
 			return p.PID == pid && p.Owner == owner
 		}) || !slices.ContainsFunc(rows, func(p Process) bool {
 			return p.PID == pid+1 && p.Owner == owner && p.Kind == kindTool
@@ -1052,9 +1052,54 @@ func TestCheckoutSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows := scan.checkoutProcesses(groups)
-		if len(rows) != 1 || rows[0].Owner.SessionID != owner.SessionID || rows[0].Owner.LeaderPID != 0 {
+		rows, incomplete := scan.checkoutProcesses(groups)
+		if incomplete || len(rows) != 1 || rows[0].Owner.SessionID != owner.SessionID || rows[0].Owner.LeaderPID != 0 {
 			t.Fatalf("unverified runtime = %+v", rows)
+		}
+	})
+
+	t.Run("Should exempt an unreadable foreign process only outside sessions and terminals", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		start := time.Unix(123, 0)
+		pid := os.Getpid() + 1
+		parent := procutil.ScannedProcess{PID: pid, PGID: pid, StartedAt: start, CWD: t.TempDir()}
+		child := procutil.ScannedProcess{PID: pid + 1, PGID: pid, PPID: pid, StartedAt: start.Add(time.Second)}
+		verified, incomplete, err := collectCheckoutDirectories(ctx, []procutil.ScannedProcess{child},
+			func(int) (string, error) { return "", os.ErrPermission },
+			func(int) (procutil.ScannedProcess, error) { return child, nil }, func(int) bool { return true })
+		if err != nil || incomplete || len(verified) != 1 {
+			t.Fatalf("foreign process before attribution = %+v, incomplete = %t, error = %v", verified, incomplete, err)
+		}
+		raw := procutil.ProcessSnapshot{
+			Supported: true,
+			ScannedAt: child.StartedAt,
+			Processes: append(verified, parent),
+		}
+		owner := Owner{SessionID: "session", ProfileID: "profile", LeaderPID: pid, LeaderStartedAt: start, Live: true}
+		terminal := Terminal{ID: "terminal", PID: pid, StartedAt: start, Owner: owner}
+		service := &Service{source: attributionSource{}}
+		for _, tc := range []struct {
+			name      string
+			owners    []Owner
+			terminals []Terminal
+			blocked   bool
+		}{
+			{name: "system service"},
+			{name: "session descendant", owners: []Owner{owner}, blocked: true},
+			{name: "terminal group member", terminals: []Terminal{terminal}, blocked: true},
+		} {
+			scan, groups, err := service.attribute(ctx, raw, tc.owners, tc.terminals, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, missingCWD := scan.checkoutProcesses(groups)
+			found := slices.ContainsFunc(rows, func(p Process) bool {
+				return p.PID == child.PID && p.CWD == "" && p.Owner.SessionID == owner.SessionID
+			})
+			if missingCWD != tc.blocked || found != tc.blocked {
+				t.Fatalf("%s missing cwd = %t, rows = %+v", tc.name, missingCWD, rows)
+			}
 		}
 	})
 
@@ -1068,8 +1113,8 @@ func TestCheckoutSnapshot(t *testing.T) {
 				2: {PID: 2, CWD: t.TempDir()},
 			},
 		}
-		rows := scan.checkoutProcesses(nil)
-		if len(rows) != 1 || rows[0].CWD != root || rows[0].PID != 0 || rows[0].Command != "" {
+		rows, incomplete := scan.checkoutProcesses(nil)
+		if incomplete || len(rows) != 1 || rows[0].CWD != root || rows[0].PID != 0 || rows[0].Command != "" {
 			t.Fatalf("external checkout rows = %+v", rows)
 		}
 	})
@@ -1086,27 +1131,39 @@ func TestCheckoutSnapshot(t *testing.T) {
 
 func TestCheckoutDirectoryIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse a live process with unreadable cwd when foreign ownership is unproven", func(t *testing.T) {
+		t.Parallel()
+		p := procutil.ScannedProcess{PID: os.Getpid() + 1, StartedAt: time.Unix(11, 0)}
+		for _, readErr := range []error{os.ErrPermission, nil, os.ErrNotExist} {
+			verified, incomplete, err := collectCheckoutDirectories(t.Context(), []procutil.ScannedProcess{p},
+				func(int) (string, error) { return "", readErr },
+				func(int) (procutil.ScannedProcess, error) { return p, nil }, func(int) bool { return false })
+			if err != nil || !incomplete || len(verified) != 0 {
+				t.Fatalf("cwd error %v, incomplete = %t, verified = %v, err = %v", readErr, incomplete, verified, err)
+			}
+		}
+	})
 	root := t.TempDir()
 	for _, tc := range []struct {
 		name                    string
 		path                    string
 		readErr, inspectErr     error
-		reused, foreign, marked bool
+		reused, marked, foreign bool
 		want                    error
 	}{
 		{name: "Should accept a verified directory", path: root},
-		{name: "Should ignore an exited process", readErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
+		{name: "Should ignore an exited process", inspectErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
 		{name: "Should ignore an exit during lsof", inspectErr: procutil.ErrProcessIdentityGone, want: procutil.ErrProcessIdentityGone},
 		{
 			name:    "Should refuse a non-dumpable process of the same user",
 			readErr: os.ErrPermission, want: errCheckoutScanIncomplete,
 		},
-		{name: "Should accept an unreadable system service", readErr: os.ErrPermission, foreign: true},
-		{name: "Should accept an absent lsof entry for another user", foreign: true},
+		{name: "Should retain an unreadable system service for attribution", readErr: os.ErrPermission, foreign: true},
+		{name: "Should retain an absent lsof entry for another user", foreign: true},
 		{name: "Should retain a readable directory for another user", path: root, foreign: true},
 		{
-			name:    "Should refuse a session process of another user",
-			foreign: true, marked: true, want: errCheckoutScanIncomplete,
+			name:   "Should refuse a session marker without a directory after a change of user",
+			marked: true, foreign: true, want: errCheckoutScanIncomplete,
 		},
 		{name: "Should refuse a reused PID across users", foreign: true, reused: true, want: errCheckoutScanIncomplete},
 		{name: "Should refuse an absent lsof entry for a live process", want: errCheckoutScanIncomplete},

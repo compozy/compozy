@@ -75,6 +75,9 @@ func (m *Manager) checkFileRestore(
 	if root != cp.CheckoutRoot {
 		return ErrRewindCheckoutMismatch
 	}
+	if _, err := verifiedCheckpointIdentity(ctx, root, cp.CheckoutIdentityJSON); err != nil {
+		return err
+	}
 	pending, err := m.checkpoints.recovery.PendingCheckoutRecoveries(ctx)
 	if err != nil {
 		return ErrRewindRecoveryIncomplete
@@ -180,6 +183,9 @@ func (m *Manager) restorePlanLocked(
 	if err != nil || plan.Digest == "" {
 		return plan, ErrRewindFilesUnavailable
 	}
+	if _, err := verifiedCheckpointIdentity(ctx, cp.CheckoutRoot, cp.CheckoutIdentityJSON); err != nil {
+		return sessioncheckpoint.RestorePlan{}, err
+	}
 	return plan, nil
 }
 
@@ -234,7 +240,7 @@ func (m *Manager) commitCheckpointRewind(
 		files = []byte("[]")
 	}
 	cut.RestorePlanDigest, cut.FilesRestored, cut.RestoredFilesJSON = plan.Digest, true, string(files)
-	return m.applyRewindPlan(ctx, info, plan, cut)
+	return m.applyRewindPlan(ctx, info, plan, cut, cp.CheckoutIdentityJSON)
 }
 
 func (m *Manager) applyRewindPlan(
@@ -242,6 +248,7 @@ func (m *Manager) applyRewindPlan(
 	info *Info,
 	plan sessioncheckpoint.RestorePlan,
 	cut store.ConversationRewindRequest,
+	identityJSON string,
 ) (store.ConversationRewindResult, error) {
 	var zero store.ConversationRewindResult
 	execCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
@@ -249,12 +256,9 @@ func (m *Manager) applyRewindPlan(
 	shadow, journal := m.checkpoints.shadow, m.checkpoints.recovery
 	ref := sessioncheckpoint.RecoveryRef(info.ID, cut.IdempotencyKey)
 	paths := rewindJournalPaths(plan.Diff.Files)
-	identity, err := checkoutIdentity(ctx, plan.CheckoutRoot)
+	identity, err := verifiedCheckpointIdentity(ctx, plan.CheckoutRoot, identityJSON)
 	if err != nil {
-		if ctx.Err() != nil {
-			return zero, ctx.Err()
-		}
-		return zero, ErrRewindCheckoutUnavailable
+		return zero, err
 	}
 	row := store.CheckoutRecovery{
 		CheckoutIdentity:       identity,
@@ -291,6 +295,9 @@ func (m *Manager) applyRewindPlan(
 	}
 	if err := m.applyJournalPaths(execCtx, &row, paths, cut.MessageID); err != nil {
 		return zero, err
+	}
+	if _, err := verifiedCheckpointIdentity(execCtx, plan.CheckoutRoot, identityJSON); err != nil {
+		return zero, m.requireCheckoutInspection(execCtx, &row)
 	}
 	stored, err := m.commitConversationRewind(execCtx, info.ID, cut)
 	recoveryCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
@@ -346,6 +353,10 @@ func (m *Manager) applyJournalPaths(
 						row.PendingPath = "" // Apply stops before publication if the intent fails.
 						return err
 					}
+					current, err := checkoutIdentity(ctx, row.CheckoutRoot)
+					if err != nil || current != row.CheckoutIdentity {
+						return ErrRewindCheckoutMismatch
+					}
 					return nil
 				},
 				CreatedDirectory: func(directory string) {
@@ -361,8 +372,7 @@ func (m *Manager) applyJournalPaths(
 			},
 		)
 		if err != nil {
-			// Only Complete proves that the published path is in the compensation list.
-			rolledBack := m.compensateRewind(ctx, row) == nil
+			rolledBack := m.compensateFailedChange(ctx, row, path, err) == nil
 			m.logger.WarnContext(
 				ctx,
 				"session.rewind.file_restore_failed",
@@ -389,4 +399,18 @@ func (m *Manager) applyJournalPaths(
 		return restoreFailedError(m.compensateRewind(ctx, row) == nil)
 	}
 	return nil
+}
+
+func (m *Manager) compensateFailedChange(
+	ctx context.Context,
+	row *store.CheckoutRecovery,
+	path string,
+	err error,
+) error {
+	// A syscall error alone cannot prove that the file still has its original contents.
+	if failure, ok := errors.AsType[*sessioncheckpoint.ApplyError](err); ok && failure.NotPublished &&
+		row.PendingPath == path {
+		row.PendingPath = ""
+	}
+	return m.compensateRewind(ctx, row)
 }

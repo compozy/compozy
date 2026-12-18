@@ -213,7 +213,7 @@ func TestStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		removed, err := f.store.UnpinRecoveryRef(t.Context(), f.root, ref, base.TreeOID)
-		if err == nil || err.Error() != "checkpoint recovery ref is unreadable" || removed {
+		if !errors.Is(err, ErrUnreadableRecoveryRef) || removed {
 			t.Fatalf("broken ref = %t, %v", removed, err)
 		}
 		if data, err := os.ReadFile(file); err != nil || string(data) != "broken\n" {

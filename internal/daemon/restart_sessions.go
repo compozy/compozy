@@ -36,6 +36,36 @@ func captureBootRestartInterruptions(ctx context.Context, sessions SessionManage
 	return nil
 }
 
+const checkpointBootAttempts = 4
+
+// Retry only when no checkout filter is available. Both recovery passes stay
+// behind this step, including when sign-in defers the entire boot sequence.
+func recoverBootCheckpointRewinds(ctx context.Context, state *bootState) *session.CheckpointResumeFilter {
+	manager, ok := state.sessions.(interface {
+		RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error)
+	})
+	if !ok {
+		return &session.CheckpointResumeFilter{}
+	}
+	for attempt := range checkpointBootAttempts {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After((50 * time.Millisecond) << attempt):
+			}
+		}
+		blocked, err := manager.RecoverCheckpointRewinds(ctx)
+		if err != nil {
+			state.logger.ErrorContext(ctx, "session checkpoint recovery failed", "attempt", attempt+1, "error", err)
+		}
+		if blocked != nil {
+			return blocked
+		}
+	}
+	return nil
+}
+
 func resumeBootInterruptedSessions(
 	ctx context.Context, sessions SessionManager, blocked session.CheckpointResumeFilter,
 ) error {

@@ -13,6 +13,7 @@ type SessionCheckpoint struct {
 	AttachmentCount         int64
 	CheckpointIndex         int64
 	CheckoutRoot            string
+	CheckoutIdentityJSON    string
 	HeadSHA                 string
 	BaselineTreeOID         string
 	BaselineRef             string

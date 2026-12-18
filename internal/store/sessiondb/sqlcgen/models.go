@@ -112,6 +112,7 @@ type SessionCheckpoint struct {
 	Rewound                 int64  `json:"rewound"`
 	CreatedAt               string `json:"created_at"`
 	UpdatedAt               string `json:"updated_at"`
+	CheckoutIdentityJson    string `json:"checkout_identity_json"`
 }
 
 type SessionDbIdentity struct {

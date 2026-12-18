@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -12,6 +13,12 @@ import (
 type CheckpointResumeFilter struct {
 	roots    map[string]bool
 	sessions map[string]bool
+	lookup   func(context.Context, string) (string, error)
+}
+
+// WithContext applies the same boot admission decision to delegated recovery and parent wakes.
+func (f CheckpointResumeFilter) WithContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, checkpointResumeFilterKey{}, f)
 }
 
 func (f *CheckpointResumeFilter) blockCheckout(root, sessionID string) {
@@ -33,18 +40,25 @@ func (f *CheckpointResumeFilter) blockCheckout(root, sessionID string) {
 	f.roots[root] = true
 }
 
-func (f *CheckpointResumeFilter) blocks(ctx context.Context, m *Manager, id string) bool {
+func (f *CheckpointResumeFilter) blocks(ctx context.Context, id string) bool {
 	if f.sessions[id] {
 		return true
 	}
 	if len(f.roots) == 0 {
 		return false
 	}
-	root, err := m.sessionCheckoutRoot(ctx, id)
+	if f.lookup == nil {
+		return true
+	}
+	root, err := f.lookup(ctx, id)
 	if err != nil {
 		// Only this session lacks proof of isolation.
 		return true
 	}
+	return f.blocksRoot(root)
+}
+
+func (f *CheckpointResumeFilter) blocksRoot(root string) bool {
 	for other := range f.roots {
 		if CheckoutPathsOverlap(root, other) {
 			return true
@@ -61,27 +75,53 @@ func (m *Manager) sessionCheckoutRoot(ctx context.Context, id string) (string, e
 	return checkoutPath(meta.CWDValue())
 }
 
+func knownRecoveryRoot(root string) bool {
+	return filepath.IsAbs(root) && filepath.Clean(root) == root && !strings.ContainsRune(root, 0)
+}
+
+func (f *CheckpointResumeFilter) scopeDecodeFailure(err error) bool {
+	partial, ok := errors.AsType[*store.CheckoutRecoveryDecodeError](err)
+	if !ok || len(partial.Roots) == 0 {
+		return false
+	}
+	for _, root := range partial.Roots {
+		if !knownRecoveryRoot(root) {
+			return false
+		}
+		f.blockCheckout(root, "")
+	}
+	return true
+}
+
 // RecoverCheckpointRewinds returns nil only if the journal cannot identify affected checkouts.
 // A partial recovery returns both its errors and the filter for the remaining boot work.
 func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResumeFilter, error) {
-	blocked := &CheckpointResumeFilter{sessions: make(map[string]bool)}
+	blocked := &CheckpointResumeFilter{sessions: make(map[string]bool), lookup: m.sessionCheckoutRoot}
 	if m.checkpoints == nil {
 		return blocked, nil
 	}
 	var rows []store.CheckoutRecovery
+	var failures []error
 	if repo := m.checkpoints.recovery; repo != nil {
 		var err error
 		rows, err = repo.PendingCheckoutRecoveries(ctx)
 		if err != nil {
-			return nil, err
+			if !blocked.scopeDecodeFailure(err) {
+				return nil, err
+			}
+			failures = append(failures, err)
+		}
+		for i := range rows {
+			if !knownRecoveryRoot(rows[i].CheckoutRoot) {
+				return nil, ErrRewindRecoveryIncomplete
+			}
 		}
 	}
-	var failures []error
 	if err := m.reconcileCheckoutWriters(ctx, blocked); err != nil {
 		failures = append(failures, err)
 	}
 	for _, row := range rows {
-		if row.Phase == checkoutRecoveryIncomplete {
+		if row.Phase == checkoutRecoveryIncomplete || blocked.blocksRoot(row.CheckoutRoot) {
 			blocked.blockCheckout(row.CheckoutRoot, row.SessionID)
 			continue
 		}
@@ -91,11 +131,11 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResu
 		}
 	}
 	// Include cleanup attempts for pins released by this reconciliation.
-	if err := m.retryRecoveryPins(ctx, blocked); err != nil {
+	if err := m.retryRecoveryPins(ctx); err != nil {
 		failures = append(failures, err)
 	}
 	err := m.visitCheckpointSessions(ctx, func(ctx context.Context, id string) error {
-		if blocked.blocks(ctx, m, id) {
+		if blocked.blocks(ctx, id) {
 			return nil
 		}
 		_, err := m.reconcilePendingRewind(ctx, id)

@@ -124,7 +124,7 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	if err == nil {
 		err = m.checkpoints.shadow.Prune(ctx, cfg.Retention)
 	}
-	return errors.Join(err, m.reconcileCheckoutWriters(ctx, nil), m.retryRecoveryPins(ctx, nil))
+	return errors.Join(err, m.reconcileCheckoutWriters(ctx, nil), m.retryRecoveryPins(ctx))
 }
 
 func (m *Manager) checkpointRefs(ctx context.Context, id string) (refs []store.SessionCheckpoint, retErr error) {
@@ -241,7 +241,7 @@ func (m *Manager) releaseRecoveryPin(ctx context.Context, row *store.CheckoutRec
 	return removed, nil
 }
 
-func (m *Manager) retryRecoveryPins(ctx context.Context, blocked *CheckpointResumeFilter) error {
+func (m *Manager) retryRecoveryPins(ctx context.Context) error {
 	repo := m.checkpoints.recovery
 	if repo == nil {
 		return nil
@@ -252,23 +252,19 @@ func (m *Manager) retryRecoveryPins(ctx context.Context, blocked *CheckpointResu
 	}
 	var failures []error
 	for _, row := range rows {
-		if err := m.retryRecoveryPin(ctx, row, blocked); err != nil {
-			blocked.blockCheckout(row.CheckoutRoot, row.SessionID)
+		if err := m.retryRecoveryPin(ctx, row); err != nil {
 			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func (m *Manager) retryRecoveryPin(
-	ctx context.Context, previous store.CheckoutRecovery, blocked *CheckpointResumeFilter,
-) error {
+func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutRecovery) error {
 	// A rolled-back key can already be in use by a new attempt.
 	admission, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	release, err := m.checkpoints.reservations.ReserveExclusive(admission, previous.CheckoutRoot)
 	cancel()
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		blocked.blockCheckout(previous.CheckoutRoot, previous.SessionID)
 		return nil
 	}
 	if err != nil {

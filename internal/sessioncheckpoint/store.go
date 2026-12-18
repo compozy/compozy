@@ -162,6 +162,8 @@ func (s *Store) PinTree(ctx context.Context, checkoutRoot, refName, treeOID stri
 	return err
 }
 
+var ErrUnreadableRecoveryRef = errors.New("checkpoint recovery ref is unreadable")
+
 // UnpinRecoveryRef counts only a successful deletion of the recorded safety tree.
 // A crash can leave a pending journal update after Git removed the ref.
 func (s *Store) UnpinRecoveryRef(ctx context.Context, root, ref, expected string) (bool, error) {
@@ -176,7 +178,7 @@ func (s *Store) UnpinRecoveryRef(ctx context.Context, root, ref, expected string
 	if exited(err, 1) {
 		// A malformed loose ref can fail rev-parse with the same exit code as a missing ref.
 		if _, statErr := os.Lstat(filepath.Join(g.gitDir, filepath.FromSlash(ref))); statErr == nil {
-			return false, errors.New("checkpoint recovery ref is unreadable")
+			return false, ErrUnreadableRecoveryRef
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return false, statErr
 		}

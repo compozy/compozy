@@ -74,6 +74,12 @@ func TestRewindTranscriptCheckpoints(t *testing.T) {
 			result.FilesRestored {
 			t.Fatalf("rewind = %+v, %v", result, err)
 		}
+		escalations, err := h.manager.Events(t.Context(), s.ID, store.EventQuery{
+			Type: events.SessionStopEscalated, Archive: store.EventArchiveArchived,
+		})
+		if err != nil || len(escalations) == 0 {
+			t.Fatalf("archived stop escalations = %d, %v", len(escalations), err)
+		}
 		if _, err := h.manager.ListCheckpoints(t.Context(), s.ID, opts); !errors.Is(err, ErrCheckpointCursorStale) {
 			t.Fatalf("stale page = %v", err)
 		}
@@ -243,14 +249,22 @@ func TestRewindTurnFences(t *testing.T) {
 			t.Fatal(err)
 		}
 		turn := first.Session.CurrentTurnID()
+		h.driver.mu.Lock()
+		cancelsBeforeRetry := h.driver.cancelCalls
+		stopsBeforeRetry := h.driver.stopCalls
+		h.driver.mu.Unlock()
 		retry, err := h.manager.RewindConversation(ctx, s.ID, req)
+		h.driver.mu.Lock()
+		cancels, stops := h.driver.cancelCalls, h.driver.stopCalls
+		h.driver.mu.Unlock()
 		active := first.Session.CurrentTurnID()
 		emitDonePromptEvents(stream, first.Session.Info().ACPSessionID, turn)
 		close(stream)
 		collectEvents(t, out)
 		if err != nil || !retry.Replayed || retry.Generation != first.Generation || active == "" || active != turn ||
-			h.driver.cancelCalls != 0 {
-			t.Fatalf("retry=%+v, err=%v, active turn=%q", retry, err, active)
+			cancels != cancelsBeforeRetry || stops != stopsBeforeRetry {
+			t.Fatalf("retry=%+v, err=%v, active turn=%q, cancellations=%d, stops=%d",
+				retry, err, active, cancels-cancelsBeforeRetry, stops-stopsBeforeRetry)
 		}
 	})
 	for _, running := range []bool{false, true} {

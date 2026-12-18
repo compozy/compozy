@@ -8,6 +8,32 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// A setuid process can retain the daemon user's real or saved UID.
+func TestDarwinProcessUser(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                      string
+		effective, realUID, saved uint32
+		other                     bool
+	}{
+		{name: "Should identify an unrelated system service", other: true},
+		{name: "Should retain a matching effective UID", effective: 501},
+		{name: "Should retain a matching real UID", realUID: 501},
+		{name: "Should retain a matching saved UID", saved: 501},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var row unix.KinfoProc
+			row.Eproc.Ucred.Uid = tc.effective
+			row.Eproc.Pcred.P_ruid = tc.realUID
+			row.Eproc.Pcred.P_svuid = tc.saved
+			if got := darwinOtherProcessUser(&row, 501); got != tc.other {
+				t.Fatalf("other process user = %t, want %t", got, tc.other)
+			}
+		})
+	}
+}
+
 // Invariant: negative procargs2 cache skips unchanged long-lived unrelated processes,
 // invalidates immediately when PID start time, executable name, or UID changes,
 // and prunes exited PIDs without retaining stale entries.

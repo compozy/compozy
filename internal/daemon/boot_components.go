@@ -102,19 +102,8 @@ func (d *Daemon) servingBootSteps(
 			return reconcileBootDailyBudgetReceipts(ctx, state)
 		}},
 		{name: "recoverCheckpointRewinds", run: func() error {
-			manager, ok := state.sessions.(interface {
-				RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error)
-			})
-			if !ok {
-				resumeFilter.Store(&session.CheckpointResumeFilter{})
-				return nil
-			}
 			return state.admitBootWork(ctx, func(ctx context.Context) error {
-				blocked, err := manager.RecoverCheckpointRewinds(ctx)
-				if err != nil {
-					state.logger.ErrorContext(ctx, "session checkpoint recovery failed", "error", err)
-				}
-				resumeFilter.Store(blocked)
+				resumeFilter.Store(recoverBootCheckpointRewinds(ctx, state))
 				return ctx.Err()
 			})
 		}},
@@ -125,10 +114,17 @@ func (d *Daemon) servingBootSteps(
 			)
 		}},
 		{name: "recoverBootDelegatedSessions", run: func() error {
-			return state.admitBootWork(
-				ctx,
-				func(ctx context.Context) error { return recoverBootDelegatedSessions(ctx, state) },
-			)
+			return state.admitBootWork(ctx, func(ctx context.Context) error {
+				blocked := resumeFilter.Load()
+				if blocked == nil {
+					state.logger.WarnContext(
+						ctx,
+						"Skipped delegated session recovery because the journal is unavailable",
+					)
+					return ctx.Err()
+				}
+				return recoverBootDelegatedSessions(blocked.WithContext(ctx), state)
+			})
 		}},
 		{name: "resumeBootInterruptedSessions",
 			run: func() error {
