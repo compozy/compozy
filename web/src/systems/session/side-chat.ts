@@ -41,6 +41,7 @@ export {
   type SessionSidePanelBodyState,
 } from "./components/side-chat/session-side-panel-body";
 export { SessionSideSignalMark } from "./components/side-chat/session-side-signal-mark";
+export { SessionSideSubagentTitle } from "./components/side-chat/session-side-subagent-title";
 export { SessionTranscriptSelectionToolbar } from "./components/side-chat/session-transcript-selection-toolbar";
 export { SessionSideThreadBoundary } from "./components/side-chat/session-side-thread-boundary";
 export type {

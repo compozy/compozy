@@ -1,4 +1,8 @@
-import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui/react";
+import {
+  AssistantRuntimeProvider,
+  type ThreadMessage,
+  useExternalStoreRuntime,
+} from "@assistant-ui/react";
 import {
   InputGroup,
   InputGroupButton,
@@ -26,14 +30,14 @@ import type { SessionPayload } from "../../types";
 import { SessionComposerMCP } from "../session-composer-mcp";
 import { SessionSideComposerShortcuts } from "./session-side-composer-shortcuts";
 
-const NO_MESSAGES: never[] = [];
+const NO_MESSAGES: ThreadMessage[] = [];
 
 /**
  * Dictation writes through an assistant-ui composer: this scope gives the draft one of its own,
  * kept in step with the draft text in both directions.
  */
 function DraftVoiceScope({ children }: { children: ReactNode }) {
-  const runtime = useExternalStoreRuntime({ messages: NO_MESSAGES, onNew: async () => {} });
+  const runtime = useExternalStoreRuntime({ messages: NO_MESSAGES, onNew: async () => undefined });
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>;
 }
 

@@ -1,13 +1,11 @@
-import { HelpTip, StateGlyph, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { HelpTip } from "@compozy/ui";
 import { ArrowLeft, ArrowUpRight, Eye, Square } from "@compozy/ui/icons";
 
 import {
   SessionSideHeaderButton,
   SessionSideHeaderRow,
+  SessionSideSubagentTitle,
   SIDE_CHAT_COPY,
-  SubagentRuntimeMeta,
-  subagentDisplay,
-  type SubagentView,
 } from "@/systems/session";
 
 import {
@@ -15,28 +13,6 @@ import {
   useSideSubagentDrillIn,
 } from "./hooks/use-side-subagent-drill-in";
 import { SubagentContent } from "./session-subagent-transcript";
-
-function DrillInTitle({ subagent }: { subagent: SubagentView }) {
-  const { glyph, word } = subagentDisplay(subagent);
-  return (
-    <div className="mx-2 flex min-w-0 flex-1 items-center gap-2">
-      <StateGlyph label={word} size="sm" state={glyph} />
-      <Tooltip>
-        <TooltipTrigger
-          render={<span className="min-w-0 truncate text-body font-medium text-fg-strong" />}
-        >
-          {subagent.title}
-        </TooltipTrigger>
-        <TooltipContent className="flex max-w-80 flex-col gap-1">
-          <span>
-            {subagent.title} · {word}
-          </span>
-          <SubagentRuntimeMeta subagent={subagent} />
-        </TooltipContent>
-      </Tooltip>
-    </div>
-  );
-}
 
 /** Provider-native subagents are followed, never controlled: no Stop, Open or decisions. */
 function ReadOnlyMark() {
@@ -69,7 +45,7 @@ export function SessionSideSubagentHeader(props: SessionSideSubagentViewProps) {
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
       </SessionSideHeaderButton>
-      <DrillInTitle subagent={subagent} />
+      <SessionSideSubagentTitle subagent={subagent} />
       {stoppable ? (
         <SessionSideHeaderButton
           label={SIDE_CHAT_COPY.stopSubagent}

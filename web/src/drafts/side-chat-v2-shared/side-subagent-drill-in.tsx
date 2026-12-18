@@ -17,11 +17,8 @@ import {
 } from "@compozy/ui";
 
 import { PermissionDockView } from "@/systems/session/components/permission-dock-view";
-import {
-  isSubagentStoppable,
-  subagentDisplay,
-} from "@/systems/session/components/subagents/subagent-format";
-import { SubagentRuntimeMeta } from "@/systems/session/components/subagents/subagent-runtime-meta";
+import { isSubagentStoppable } from "@/systems/session/components/subagents/subagent-format";
+import { SessionSideSubagentTitle } from "@/systems/session/components/side-chat/session-side-subagent-title";
 
 import { agentDisplayLabel } from "./fixtures";
 import { HelpHint } from "./help-hint";
@@ -51,7 +48,6 @@ function SubagentDrillInHeader({
   isDelegated,
 }: SubagentHeaderProps & { isDelegated: boolean }) {
   const { view } = record;
-  const { glyph, word } = subagentDisplay(view);
   return (
     <SideChatHeaderRow onHide={onHide}>
       <Tooltip>
@@ -71,22 +67,7 @@ function SubagentDrillInHeader({
         </TooltipTrigger>
         <TooltipContent>Back to {sideTitle}</TooltipContent>
       </Tooltip>
-      <div className="mx-2 flex min-w-0 flex-1 items-center gap-2">
-        <StateGlyph size="sm" state={glyph} label={word} />
-        <Tooltip>
-          <TooltipTrigger
-            render={<span className="min-w-0 truncate text-body font-medium text-fg-strong" />}
-          >
-            {view.title}
-          </TooltipTrigger>
-          <TooltipContent className="flex max-w-80 flex-col gap-1">
-            <span>
-              {view.title} · {word}
-            </span>
-            <SubagentRuntimeMeta subagent={view} />
-          </TooltipContent>
-        </Tooltip>
-      </div>
+      <SessionSideSubagentTitle subagent={view} />
       {onStop ? (
         <Tooltip>
           <TooltipTrigger
