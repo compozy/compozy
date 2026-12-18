@@ -1,0 +1,173 @@
+package browser
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/browser/driver/headless"
+)
+
+func (m *Manager) reserve(t *liveTab, reuse bool) (*liveTab, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
+		return nil, denied()
+	}
+	if m.tabs[t.id] != nil {
+		return nil, denied()
+	}
+	count := 0
+	for _, old := range m.tabs {
+		if !old.same(t.owner) {
+			continue
+		}
+		count++
+		if reuse && old.canReuse(t) {
+			return old, nil
+		}
+	}
+	if len(m.tabs) >= m.cfg.MaxTabs || count >= m.cfg.WorkspaceTabs {
+		return nil, failure(ErrorCodeTabLimitReached, "Close a browser tab before you open another tab.")
+	}
+	m.tabs[t.id] = t
+	return nil, nil
+}
+
+func (t *liveTab) canReuse(candidate *liveTab) bool {
+	if !t.ready || t.profile != candidate.profile {
+		return false
+	}
+	requested := candidate.info.Runtime
+	if requested != "" && requested != RuntimeAuto && requested != t.snapshot().Runtime {
+		return false
+	}
+	if t.snapshot().URL != candidate.info.URL {
+		return false
+	}
+	state := t.control.Observe()
+	return state.Owner == Unclaimed || state.Owner == candidate.owner.OwnerKey()
+}
+
+func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot, error) {
+	return m.open(ctx, a, "brw_"+strings.ToLower(rand.Text()), r, false)
+}
+
+func (m *Manager) open(
+	ctx context.Context,
+	a Actor,
+	id string,
+	r OpenRequest,
+	restore bool,
+) (_ TabSnapshot, err error) {
+	if err := m.prepareOpen(ctx, a, &r); err != nil {
+		return TabSnapshot{}, err
+	}
+	t := &liveTab{
+		manager:  m,
+		id:       id,
+		owner:    a,
+		activity: time.Now(),
+		frames:   map[string]string{"": ""},
+		requests: make(map[string]LogEntry),
+		profile: headless.Profile{
+			ProfileID:      a.ProfileID,
+			WorkspaceID:    a.WorkspaceID,
+			BrowserProfile: r.BrowserProfile,
+			Ephemeral:      r.BrowserProfile == "incognito",
+		},
+		info: TabSnapshot{
+			TabID:               id,
+			BrowserProfile:      r.BrowserProfile,
+			Runtime:             r.Runtime,
+			URL:                 r.URL,
+			Viewport:            r.Viewport,
+			PendingFileChoosers: []FileChooser{},
+		},
+	}
+	existing, err := m.reserve(t, r.ReuseExisting)
+	if err != nil {
+		return TabSnapshot{}, err
+	}
+	if existing != nil {
+		return existing.snapshot(), nil
+	}
+	defer func() {
+		if err != nil {
+			m.mu.Lock()
+			delete(m.tabs, id)
+			m.mu.Unlock()
+			m.dropLogin(t)
+			err = errors.Join(driverError(err), t.stop(ctx))
+		}
+	}()
+	if err = m.startReservedTab(ctx, t, r, restore); err != nil {
+		return TabSnapshot{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.removing[a.WorkspaceID] != "" {
+		return TabSnapshot{}, denied()
+	}
+	if err = m.persist(ctx, t, !restore); err != nil {
+		return TabSnapshot{}, err
+	}
+
+	delete(m.dormant, id)
+	t.ready = true
+	return t.snapshot(), nil
+}
+
+func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) error {
+	if err := m.authorize(ctx, a); err != nil {
+		return err
+	}
+
+	if r.URL == "" {
+		r.URL = "about:blank"
+	}
+	if err := m.cfg.Guard.CheckURL(ctx, r.URL, true); err != nil {
+		return err
+	}
+	var err error
+	r.BrowserProfile, err = ValidateProfile("", r.BrowserProfile, r.Ephemeral)
+	if err != nil {
+		return err
+	}
+	r.Viewport, err = m.cfg.Media.initialViewport(r.Viewport)
+	if err != nil {
+		return err
+	}
+	if !validSize(r.Viewport) {
+		return invalidAction()
+	}
+	return nil
+}
+
+func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenRequest, restore bool) error {
+	if err := m.openRuntime(ctx, t, r); err != nil {
+		return err
+	}
+	t.control = NewSessionControl(t.driver)
+
+	t.hub = NewStreamHub(t.owner.ProfileID, t.owner.WorkspaceID, t.id, m.tickets, t.control)
+	if err := m.openLogin(ctx, t, restore, ""); err != nil {
+		return err
+	}
+	t.logs = NewLogBuffers(t.id, t.values)
+	t.media.manager = m
+	if err := t.start(ctx, m.cfg); err != nil {
+		return err
+	}
+	if err := t.resize(ctx, 1, r.Viewport); err != nil {
+		return err
+	}
+	if r.URL != "about:blank" {
+		if _, err := t.navigate(ctx, 1, NavigateRequest{URL: r.URL}, m.cfg.Guard); err != nil {
+			return err
+		}
+	}
+	return nil
+}
