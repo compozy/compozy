@@ -2,15 +2,19 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/attachments"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/spf13/cobra"
 )
 
@@ -72,19 +76,15 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 				request.Runtime = new(contract.SideRuntimeOverrideInput(*runtime))
 				break
 			}
-			for _, raw := range files {
-				value := strings.TrimSpace(raw)
-				if value == "" {
-					continue
-				}
-				if _, parseErr := attachments.ParseAttachmentID(value); parseErr != nil {
-					upload, err := client.UploadSessionAttachment(cmd.Context(), args[0], value)
-					if err != nil {
-						return err
-					}
-					value = upload.ID
-				}
-				request.Attachments = append(request.Attachments, value)
+			request.Attachments, err = sideOpenAttachments(
+				cmd.Context(),
+				client,
+				target.SessionID,
+				files,
+				strings.TrimSpace(key) != "",
+			)
+			if err != nil {
+				return err
 			}
 			if request.Message == "" && len(request.Attachments) == 0 {
 				return newCLIUsageError("Write a question for the side chat.")
@@ -106,6 +106,78 @@ func newSessionSideOpenCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "Title instead of the automatic title")
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Stable retry key (generated when omitted)")
 	return cmd
+}
+
+func sideOpenAttachments(
+	ctx context.Context,
+	client DaemonClient,
+	sourceID string,
+	files []string,
+	keyed bool,
+) ([]string, error) {
+	var ids []string
+	var checked, replayOnly bool
+	for _, raw := range files {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		if id, err := attachments.ParseAttachmentID(value); err == nil {
+			ids = append(ids, id)
+			continue
+		}
+		if keyed && !checked {
+			// A replaced source can replay its receipt but cannot accept uploads.
+			source, err := client.GetSessionForRouting(ctx, sourceID)
+			replayOnly = source.ReplacedBySessionID != "" || isDaemonNotFound(err) || sideSourceReplaced(err)
+			checked = true
+		}
+		if !replayOnly {
+			upload, err := client.UploadSessionAttachment(ctx, sourceID, value)
+			if err == nil {
+				ids = append(ids, upload.ID)
+				continue
+			}
+			if !keyed || !sideSourceReplaced(err) {
+				return nil, err
+			}
+			replayOnly = true
+		}
+		id, err := sideReplayAttachmentID(value)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func sideSourceReplaced(err error) bool {
+	api, ok := errors.AsType[*daemonAPIError](err)
+	return ok && api.payload.Code == "session_replaced"
+}
+
+// The upload store identifies source attachments by their SHA-256 digest.
+// Reconstruct the same request without mutating the replaced source.
+func sideReplayAttachmentID(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", fmt.Errorf("cli: resolve side attachment: %w", err)
+	}
+	file, err := fileutil.OpenRegularFile(resolved)
+	if err != nil {
+		return "", fmt.Errorf("cli: open side attachment: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return "", errors.Join(err, file.Close())
+	}
+	hash := sha256.New()
+	_, err = io.CopyN(hash, file, info.Size())
+	if err := errors.Join(err, file.Close()); err != nil {
+		return "", fmt.Errorf("cli: read side attachment: %w", err)
+	}
+	return fmt.Sprintf("att_%x", hash.Sum(nil)), nil
 }
 
 func bindSideRuntimeFlags(cmd *cobra.Command, flags *sessionContinueFlags) {

@@ -5,11 +5,13 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -311,7 +313,7 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 		if id == "" || opened.Derived.Seed != "replay" {
 			t.Fatalf("open = %+v", opened)
 		}
-		waitSideDaemonPrompt(t, h, "side-native-agent", id)
+		requireSideFilePrompt(t, h, "side-native-agent", id)
 		testutil.Eventually(t, "completed side reply", 10*time.Second, func() bool {
 			var list compozycontract.SessionSidesResponse
 			return h.HTTPJSON(ctx, http.MethodGet, sides, nil, &list) == nil && len(list.Sides) == 1 &&
@@ -372,7 +374,7 @@ func TestDaemonE2ESessionSide(t *testing.T) {
 			response.Prompt.Side == nil {
 			t.Fatalf("btw = %+v, %v", response, err)
 		}
-		waitSideDaemonPrompt(t, h, "side-web-agent", response.Prompt.Side.SessionID)
+		requireSideFilePrompt(t, h, "side-web-agent", response.Prompt.Side.SessionID)
 		// IT-007 crosses HTTP and the real CLI's UDS transport.
 		tip := switched.Derived.ChildSessionID
 		stdout, stderr, err = h.CLI.RunInDir(ctx, h.WorkspaceRoot, "session", "side", "list", source.ID, "--json")
@@ -732,14 +734,31 @@ func sideDaemonPath(h *e2etest.RuntimeHarness, id string) string {
 }
 func waitSideDaemonPrompt(t *testing.T, h *e2etest.RuntimeHarness, agent, id string) string {
 	t.Helper()
-	var prompt string
+	return waitSidePromptRecord(t, h, agent, id).Prompt
+}
+
+func requireSideFilePrompt(t *testing.T, h *e2etest.RuntimeHarness, agent, id string) {
+	t.Helper()
+	record := waitSidePromptRecord(t, h, agent, id)
+	// ACP sends a text file as either an embedded resource or a labeled text block.
+	for _, text := range []string{"example", "--- question.txt ---\nexample"} {
+		if slices.Contains(record.PromptTextDigests, fmt.Sprintf("%x", sha256.Sum256([]byte(text)))) {
+			return
+		}
+	}
+	t.Fatalf("provider prompt for %s omitted question.txt", id)
+}
+
+func waitSidePromptRecord(t *testing.T, h *e2etest.RuntimeHarness, agent, id string) acpmock.DiagnosticsRecord {
+	t.Helper()
+	var prompt acpmock.DiagnosticsRecord
 	testutil.Eventually(t, "side provider dispatch", 10*time.Second, func() bool {
 		records, err := acpmock.ReadDiagnostics(h.MockAgents[agent].DiagnosticsPath)
 		if err != nil {
 			return false
 		}
 		for _, record := range acpmock.PromptDiagnostics(acpmock.DiagnosticsForCompozySession(records, id)) {
-			prompt = record.Prompt
+			prompt = record
 			return true
 		}
 		return false

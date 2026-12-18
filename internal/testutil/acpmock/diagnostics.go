@@ -26,12 +26,13 @@ type DiagnosticsRecord struct {
 	MCPServers        []acpsdk.McpServer `json:"mcp_servers,omitempty"`
 	StrictMCPConfig   *bool              `json:"strict_mcp_config,omitzero"`
 
-	PromptIndex int               `json:"prompt_index"`
-	Prompt      string            `json:"prompt"`
-	PromptMeta  acp.PromptMeta    `json:"prompt_meta"`
-	TurnName    string            `json:"turn_name,omitempty"`
-	Match       TurnMatch         `json:"match"`
-	Steps       []DiagnosticsStep `json:"steps"`
+	PromptTextDigests []string          `json:"prompt_text_digests,omitempty"`
+	PromptIndex       int               `json:"prompt_index"`
+	Prompt            string            `json:"prompt"`
+	PromptMeta        acp.PromptMeta    `json:"prompt_meta"`
+	TurnName          string            `json:"turn_name,omitempty"`
+	Match             TurnMatch         `json:"match"`
+	Steps             []DiagnosticsStep `json:"steps"`
 }
 
 // DiagnosticsForProvider returns structured records for one canonical provider identity.

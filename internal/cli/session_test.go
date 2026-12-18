@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -6751,6 +6752,43 @@ func TestSessionSideCommands(t *testing.T) {
 		empty, err := sessionSidesBundle("source", contract.SessionSidesResponse{}, time.Now).toon()
 		if err != nil || !strings.Contains(empty, "sides[0]{id,name,state}:") || !strings.Contains(empty, "(empty)") {
 			t.Fatalf("empty side TOON = %q, %v", empty, err)
+		}
+	})
+	t.Run("Should replay a local attachment by content ID after source replacement", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "question.txt")
+		content := []byte("question")
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var got contract.OpenSessionSideRequest
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionOwnerFn: func(context.Context, string) (contract.SessionOwner, error) {
+				return contract.SessionOwner{WorkspaceID: "ws-test"}, nil
+			},
+			getSessionFn: func(context.Context, string) (SessionRecord, error) {
+				return SessionRecord{ID: "source", ReplacedBySessionID: "successor"}, nil
+			},
+			openSessionSideFn: func(_ context.Context, _ SessionDeriveTarget, request contract.OpenSessionSideRequest) (SessionDeriveRecord, error) {
+				got = request
+				return SessionDeriveRecord{}, nil
+			},
+		})
+		_, _, err := executeRootCommand(
+			t,
+			deps,
+			"session",
+			"side",
+			"open",
+			"source",
+			"--idempotency-key",
+			"existing",
+			"--attachment",
+			path,
+		)
+		if err != nil || got.IdempotencyKey != "existing" ||
+			!slices.Equal(got.Attachments, []string{fmt.Sprintf("att_%x", sha256.Sum256(content))}) {
+			t.Fatalf("retry = %+v, %v", got, err)
 		}
 	})
 	t.Run("Should expose the generated retry key after a transport failure", func(t *testing.T) {

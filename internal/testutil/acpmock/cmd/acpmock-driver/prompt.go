@@ -2,17 +2,33 @@ package main
 
 import (
 	"context"
-
+	"crypto/sha256"
 	"errors"
-
 	"fmt"
-
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 )
+
+// Record text block identity without copying attachment contents to diagnostics.
+func promptTextDigests(blocks []acpsdk.ContentBlock) []string {
+	var digests []string
+	for _, block := range blocks {
+		var value string
+		switch {
+		case block.Resource != nil && block.Resource.Resource.TextResourceContents != nil:
+			value = block.Resource.Resource.TextResourceContents.Text
+		case block.Text != nil:
+			value = block.Text.Text
+		default:
+			continue
+		}
+		digests = append(digests, fmt.Sprintf("%x", sha256.Sum256([]byte(value))))
+	}
+	return digests
+}
 
 func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (acpsdk.PromptResponse, error) {
 	sessionID := strings.TrimSpace(string(params.SessionId))
@@ -39,14 +55,15 @@ func (a *mockAgent) Prompt(ctx context.Context, params acpsdk.PromptRequest) (ac
 	}
 
 	record := acpmock.DiagnosticsRecord{
-		AgentName:   a.agent.Name,
-		SessionID:   sessionID,
-		PromptIndex: promptIndex,
-		Prompt:      prompt,
-		PromptMeta:  promptMeta,
-		TurnName:    strings.TrimSpace(turn.Name),
-		Match:       turn.Match.Normalize(),
-		Steps:       make([]acpmock.DiagnosticsStep, 0, len(turn.Steps)),
+		AgentName:         a.agent.Name,
+		SessionID:         sessionID,
+		PromptIndex:       promptIndex,
+		Prompt:            prompt,
+		PromptTextDigests: promptTextDigests(params.Prompt),
+		PromptMeta:        promptMeta,
+		TurnName:          strings.TrimSpace(turn.Name),
+		Match:             turn.Match.Normalize(),
+		Steps:             make([]acpmock.DiagnosticsStep, 0, len(turn.Steps)),
 	}
 
 	promptCtx, cancelPrompt := context.WithCancel(ctx)
