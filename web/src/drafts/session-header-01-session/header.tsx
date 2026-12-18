@@ -1,3 +1,4 @@
+import type { SessionProcessPolicy } from "@/systems/session/adapters/session-processes-api";
 import { useState } from "react";
 import {
   Button,
@@ -82,7 +83,7 @@ export interface HeaderProps {
   active: Example;
   panel: Panel | null;
   reveal: (panel: Panel | null) => void;
-  stop: () => void;
+  stop: (processes?: SessionProcessPolicy) => void;
   send: (text: string) => void;
   reconnect: () => void;
   viewer: boolean;
@@ -167,7 +168,7 @@ export function ListControls({ options }: { options: HeaderProps }) {
     <div
       className={
         aligned
-          ? "flex h-window-head items-center gap-2 border-r border-line pr-3"
+          ? "flex h-window-head items-center gap-2 border-e border-line pe-3"
           : "flex items-center gap-1"
       }
       style={aligned ? { width: `calc(${SESSION_SIDEBAR_DEFAULT_WIDTH}px - 1rem)` } : undefined}

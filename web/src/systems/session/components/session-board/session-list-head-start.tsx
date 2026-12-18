@@ -31,7 +31,7 @@ export function SessionListHeadStart({
     <div
       className={
         aligned
-          ? "flex h-window-head items-center gap-2 border-r border-line pr-3"
+          ? "flex h-window-head items-center gap-2 border-e border-line pe-3"
           : "flex items-center gap-1"
       }
       data-testid="session-window-head-start"

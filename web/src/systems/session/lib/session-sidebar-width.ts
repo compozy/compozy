@@ -30,5 +30,6 @@ export const SESSION_WINDOW_PHONE_MAX_WIDTH = 720;
 
 /** Whether a measured session window width is phone layout; an unmeasured window is not. */
 export function isSessionWindowPhone(width: number | null): boolean {
-  return width !== null && width > 0 && width < SESSION_WINDOW_PHONE_MAX_WIDTH;
+  const pixels = Math.round(width ?? 0);
+  return pixels > 0 && pixels < SESSION_WINDOW_PHONE_MAX_WIDTH;
 }

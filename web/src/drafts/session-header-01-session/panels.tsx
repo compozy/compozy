@@ -31,8 +31,6 @@ import {
   type ExampleMessage,
 } from "@/systems/session/mocks/session-header-fixtures";
 
-export const DRAWER_BREAKPOINT = 1160;
-
 export function ExtensionPanels({ options }: { options: HeaderProps }) {
   const { active, panel, reveal, update } = options;
   const [open, setOpen] = useState(false);

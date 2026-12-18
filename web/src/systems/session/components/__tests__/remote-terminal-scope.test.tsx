@@ -106,16 +106,23 @@ function stubRemoteComputer(scopes: string[], status = "connected") {
           local: { run_agents: true },
         });
       }
+      if (url.pathname.endsWith("/api/sessions/facets")) {
+        const count = url.pathname.startsWith(`/c/${DEVBOX_ID}/`) ? 1 : 0;
+        return Response.json({
+          facets: { all: count, needs_you: 0, working: count, idle: 0, archived: 0 },
+          later: 0,
+        });
+      }
       if (url.pathname === "/api/workspaces") {
         return Response.json({ workspaces: [] });
       }
       if (url.pathname === `/c/${DEVBOX_ID}/api/workspaces`) {
         return Response.json({ workspaces: [] });
       }
-      if (url.pathname === `/c/${DEVBOX_ID}/api/profiles`) {
+      if (url.pathname.endsWith("/api/profiles")) {
         return Response.json([defaultProfileFixture]);
       }
-      if (url.pathname === `/c/${DEVBOX_ID}/api/agent-instances`) {
+      if (url.pathname.endsWith("/api/agent-instances")) {
         return Response.json({
           instances: [],
           next_cursor: null,
@@ -202,7 +209,8 @@ describe("Remote session terminal & files scope gating (UT-089)", () => {
     await waitFor(() =>
       expect(screen.getByTestId(`session-computer-chip-${DEVBOX_ID}`)).toBeInTheDocument()
     );
-    fireEvent.click(screen.getByTestId("session-actions-trigger"));
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("session-actions-trigger"));
     expect(screen.getByTestId("session-remote-files-action")).toBeInTheDocument();
     // No Terminal control anywhere for a principal without `terminal:operate`.
     expect(screen.queryByTestId("session-remote-terminal-action")).toBeNull();

@@ -26,6 +26,7 @@ export interface SessionSidebarProps {
   view: SessionListViewModel;
   onThreadBranchChange: SessionThreadBranchChange;
   onSelectSession: (session: SessionListTarget) => void;
+  onManageComputers?: () => void;
   onNewSession: (options?: SessionCreateOpenOptions) => void;
   sessionActions: SessionLifecycleActionHandlers;
 }
@@ -48,6 +49,7 @@ export function SessionSidebar({
   view,
   onThreadBranchChange,
   onSelectSession,
+  onManageComputers,
   onNewSession,
   sessionActions,
 }: SessionSidebarProps) {
@@ -64,7 +66,17 @@ export function SessionSidebar({
     >
       {/* Rows lay out at the rail's floor while it animates closed, so they clip instead of reflowing. */}
       <div className="flex h-full w-full flex-col" style={{ minWidth: SESSION_SIDEBAR_MIN_WIDTH }}>
-        {phone ? <SessionSidebarViewControls /> : null}
+        {phone ? (
+          <SessionSidebarViewControls
+            onManageComputers={
+              onManageComputers &&
+              (() => {
+                setOpen(false);
+                onManageComputers();
+              })
+            }
+          />
+        ) : null}
         <div className="flex min-h-0 w-full flex-1 flex-col pt-1.5">
           <SessionList
             view={view}
@@ -93,7 +105,9 @@ export function SessionSidebar({
 }
 
 /** List | Kanban and the computer scope at the top of the rail, for this window. */
-function SessionSidebarViewControls() {
+function SessionSidebarViewControls({
+  onManageComputers,
+}: Pick<SessionSidebarProps, "onManageComputers">) {
   const windowScopeId = useWorktreeScopeId();
   const view = useSessionWindowViewState();
   return (
@@ -102,6 +116,7 @@ function SessionSidebarViewControls() {
       data-testid="session-sidebar-view-controls"
     >
       <SessionWindowViewControls
+        onManageComputers={onManageComputers}
         onValueChange={view.setView}
         value={view.view}
         windowScopeId={windowScopeId}

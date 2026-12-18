@@ -1,5 +1,5 @@
 import { Plus } from "@compozy/ui/icons";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 
 import { Button, type TopbarSlotValue } from "@compozy/ui";
 
@@ -13,7 +13,6 @@ import {
   SessionListFilterChips,
   SessionViewOptionsMenu,
   SessionWindowViewControls,
-  isSessionWindowPhone,
   sessionBoardSort,
 } from "@/systems/session";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
@@ -24,7 +23,7 @@ import { useOsAppLauncher } from "../../hooks/use-os-app-launcher";
 import { useSessionBoardWindow } from "./hooks/use-session-board-window";
 import { useSessionWindowRuntime } from "./hooks/use-session-window-runtime";
 import { SessionBoardDrawer } from "./session-board-drawer";
-import { useMeasuredWidth } from "@/hooks/use-measured-width";
+import { useSessionWindowSize } from "./hooks/use-session-window-size";
 
 const SessionProcessChoiceDialog = lazy(() =>
   import("@/systems/session").then(module => ({
@@ -87,8 +86,7 @@ export function SessionBoardWindow({
     openInDrawer,
     drawer,
   } = useSessionBoardWindow(windowId, sessionId, drawerOpen);
-  const [body, setBody] = useState<HTMLDivElement | null>(null);
-  const phone = isSessionWindowPhone(useMeasuredWidth(body));
+  const { setBody, phone } = useSessionWindowSize();
 
   const labelColumnsActive = labelState.view.columnGroup !== null;
   const labelSwimlanesActive = !labelColumnsActive && labelState.view.groupBy !== null;

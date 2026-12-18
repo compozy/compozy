@@ -15,10 +15,6 @@ export interface SessionOriginPillProps {
   compact?: boolean;
 }
 
-function originGlyph(origin: SessionOriginView) {
-  return origin.kind === "fork" ? GitFork : ArrowRightLeft;
-}
-
 function originOpenAction(origin: SessionOriginView): string {
   return origin.replacement ? "Open earlier conversation" : "Open the source session";
 }
@@ -37,7 +33,7 @@ const COMPACT_CLASS =
  * focusable text that still reads the full origin.
  */
 function CompactSessionOriginPill({ origin, onOpenSource }: SessionOriginPillProps) {
-  const Glyph = originGlyph(origin);
+  const Glyph = origin.kind === "fork" ? GitFork : ArrowRightLeft;
   const full = `${origin.verb} ${origin.pillSubject}`;
   const linked = origin.linkable && onOpenSource !== undefined;
   const shared = {
@@ -90,7 +86,7 @@ export function SessionOriginPill({
   if (compact) {
     return <CompactSessionOriginPill onOpenSource={onOpenSource} origin={origin} />;
   }
-  const Glyph = originGlyph(origin);
+  const Glyph = origin.kind === "fork" ? GitFork : ArrowRightLeft;
   const linked = origin.linkable && onOpenSource !== undefined;
   const content = (
     <>

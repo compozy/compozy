@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSessionLinkSelection } from "@/systems/session/hooks/use-session-link-selection";
 import { SessionLinkDialog } from "@/systems/session/components/session-linked-work/session-link-dialog";
 import {
   repositoryForgeName,
@@ -8,7 +9,6 @@ import {
   parseSessionLinkInput,
 } from "@/systems/session/lib/session-link-input";
 import {
-  candidateKey,
   candidateIsLinked,
   linkedCandidateKeys,
   type SessionLinkedWorkItem,
@@ -57,9 +57,6 @@ export function FixtureLinkDialog({
   const [query, setQuery] = useState(preset.query ?? "");
   const offline = preset.offline === true;
   const { pullRequests, branches } = fixtureSearch(query, offline);
-  const [picked, setPicked] = useState<readonly SessionWorkCandidate[]>(() =>
-    SESSION_LINK_PULL_REQUESTS.filter(row => preset.selected?.includes(row.pr_number ?? 0))
-  );
   const search = sessionLinkSearch({
     query,
     repository: REPOSITORY,
@@ -69,38 +66,30 @@ export function FixtureLinkDialog({
     refused: false,
   });
   const exact = sessionLinkExactMatch(query, pullRequests);
-  const selected =
-    exact && !picked.some(row => candidateKey(row) === candidateKey(exact))
-      ? [...picked, exact]
-      : picked;
+  const linked = linkedCandidateKeys(items);
+  const selection = useSessionLinkSelection(
+    exact,
+    SESSION_LINK_PULL_REQUESTS.filter(row => preset.selected?.includes(row.pr_number ?? 0))
+  );
+  const selected = selection.selected.filter(candidate => !candidateIsLinked(candidate, linked));
   return (
     <SessionLinkDialog
       error={null}
       forge={repositoryForgeName(REPOSITORY)}
       forks={preset.forks ?? []}
       hasMore={false}
-      linked={linkedCandidateKeys(items)}
+      linked={linked}
       loading={false}
       offline={offline}
       onConfirm={() => {
-        const linked = linkedCandidateKeys(items);
-        onLink(
-          selected.flatMap(candidate =>
-            candidateIsLinked(candidate, linked) ? [] : [sessionLinkFromCandidate(candidate)]
-          )
-        );
+        if (!selected.length) return;
+        onLink(selected.map(candidate => sessionLinkFromCandidate(candidate)));
         onOpenChange(false);
       }}
       onLoadMore={() => undefined}
       onOpenChange={onOpenChange}
       onQueryChange={setQuery}
-      onToggle={candidate =>
-        setPicked(current =>
-          current.some(row => candidateKey(row) === candidateKey(candidate))
-            ? current.filter(row => candidateKey(row) !== candidateKey(candidate))
-            : [...current, candidate]
-        )
-      }
+      onToggle={selection.toggle}
       pending={false}
       project={repositoryShortName(REPOSITORY)}
       query={query}

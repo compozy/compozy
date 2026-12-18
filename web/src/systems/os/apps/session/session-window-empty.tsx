@@ -1,4 +1,4 @@
-import { lazy, Suspense, use, useState, type ReactNode } from "react";
+import { lazy, Suspense, use, type ReactNode } from "react";
 import { MessagesSquare, Plus } from "@compozy/ui/icons";
 
 import { Button, Empty, useTopbarSlot } from "@compozy/ui";
@@ -6,14 +6,13 @@ import { useDataScope } from "@/systems/workspace";
 
 import { OsSessionsDeriveHost } from "../../components/os-sessions-derive-host";
 import { useOsAppLauncher } from "../../hooks/use-os-app-launcher";
-import { useMeasuredWidth } from "@/hooks/use-measured-width";
+import { useSessionWindowSize } from "./hooks/use-session-window-size";
 import { useSessionWindowSidebar } from "./use-session-window-sidebar";
 import {
   SessionDeriveContext,
   SessionListHeadStart,
   SessionSidebar,
   SessionSidebarLayout,
-  isSessionWindowPhone,
   useSessionSidebarState,
   useSessionWindowViewState,
 } from "@/systems/session";
@@ -53,14 +52,13 @@ export function SessionWindowEmpty({ windowId }: { windowId: string }) {
   );
 }
 
-function EmptySessionPane({ windowId }: { windowId: string }) {
+function useEmptySessionPane(windowId: string) {
   const launcher = useOsAppLauncher();
   const sidebar = useSessionWindowSidebar({ windowId });
   const view = useSessionWindowViewState();
   const { width: savedRailWidth } = useSessionSidebarState();
-  const [body, setBody] = useState<HTMLDivElement | null>(null);
-  const bodyWidth = useMeasuredWidth(body);
-  const phone = isSessionWindowPhone(bodyWidth);
+  const { setBody, width: bodyWidth, phone } = useSessionWindowSize();
+  const manageComputers = () => launcher.openSettingsSection("computers");
   // The rail never takes more than half the window, so neither does the head's divider.
   const railWidth = bodyWidth === null ? savedRailWidth : Math.min(savedRailWidth, bodyWidth / 2);
 
@@ -68,7 +66,7 @@ function EmptySessionPane({ windowId }: { windowId: string }) {
     crumb: <span className="text-muted-foreground">Sessions</span>,
     start: (
       <SessionListHeadStart
-        onManageComputers={() => launcher.openSettingsSection("computers")}
+        onManageComputers={manageComputers}
         onViewChange={view.setView}
         phone={phone}
         rail={{ open: sidebar.open, toggle: sidebar.toggle, width: railWidth }}
@@ -78,6 +76,11 @@ function EmptySessionPane({ windowId }: { windowId: string }) {
     ),
   });
 
+  return { setBody, sidebar, manageComputers };
+}
+
+function EmptySessionPane({ windowId }: { windowId: string }) {
+  const { setBody, sidebar, manageComputers } = useEmptySessionPane(windowId);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" ref={setBody}>
       <SessionSidebarLayout
@@ -91,6 +94,7 @@ function EmptySessionPane({ windowId }: { windowId: string }) {
             view={sidebar.view}
             onThreadBranchChange={sidebar.onThreadBranchChange}
             onSelectSession={sidebar.onSelectSession}
+            onManageComputers={manageComputers}
             onNewSession={sidebar.onNewSession}
             sessionActions={sidebar.sessionActions}
           />

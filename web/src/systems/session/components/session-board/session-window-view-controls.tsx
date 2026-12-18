@@ -144,13 +144,14 @@ function SessionViewControlsFrame({
       </div>
     );
   }
+  const label = value === "list" ? "List" : "Kanban";
   const ViewIcon = value === "list" ? List : SquareKanban;
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger
         render={
           <Button
-            aria-label="Session view"
+            aria-label={`Session view: ${label}${scopeName !== null ? ` · ${scopeName}` : ""}`}
             className="min-w-0 gap-1.5"
             data-testid="session-view-controls-trigger"
             size="sm"
@@ -160,7 +161,7 @@ function SessionViewControlsFrame({
         }
       >
         <ViewIcon aria-hidden="true" />
-        {value === "list" ? "List" : "Kanban"}
+        {label}
         {scopeName !== null ? (
           <span className="max-w-32 truncate text-muted-foreground">· {scopeName}</span>
         ) : null}

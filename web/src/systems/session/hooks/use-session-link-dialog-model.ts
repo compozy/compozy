@@ -16,18 +16,17 @@ import {
   sessionLinkSearchTerm,
 } from "../lib/session-link-input";
 import {
-  candidateKey,
   linkedCandidateKeys,
   linkFailureMessage,
   linkRequest,
   type SessionLinkFailure,
-  type SessionWorkCandidate,
 } from "../lib/session-linked-work";
 import {
   sessionLinkCandidatesOptions,
   sessionLinkedWorkOptions,
 } from "../lib/session-linked-work-options";
 import { settleBounded } from "@/lib/settle-bounded";
+import { useSessionLinkSelection } from "./use-session-link-selection";
 import { closeSessionLinkDialog } from "./use-session-link-dialog";
 import { useSessionLinkMutations } from "./use-session-linked-work";
 
@@ -63,32 +62,6 @@ function useSessionLinkCandidates(workspaceId: string, sessionId: string, query:
     loadMore: () => {
       if (pulls.hasNextPage) void pulls.fetchNextPage();
       if (branchReads.hasNextPage) void branchReads.fetchNextPage();
-    },
-  };
-}
-
-/** What was picked, plus the pasted match that ticks itself until it is unticked. */
-function useSessionLinkSelection(exact: SessionWorkCandidate | null) {
-  const [picked, setPicked] = useState<readonly SessionWorkCandidate[]>([]);
-  const [declined, setDeclined] = useState<string | null>(null);
-  const exactKey = exact ? candidateKey(exact) : null;
-  const pickedExact = picked.some(candidate => candidateKey(candidate) === exactKey);
-  const selected = exact && exactKey !== declined && !pickedExact ? [...picked, exact] : picked;
-  return {
-    selected,
-    /** Narrows the selection to what is left; a pasted match that went through stays unticked. */
-    keep: (remaining: readonly SessionWorkCandidate[]) => {
-      setPicked(remaining);
-      if (!remaining.some(item => candidateKey(item) === exactKey)) setDeclined(exactKey);
-    },
-    toggle: (candidate: SessionWorkCandidate) => {
-      const key = candidateKey(candidate);
-      if (key === exactKey) setDeclined(current => (current === key ? null : key));
-      setPicked(current =>
-        current.some(item => candidateKey(item) === key) || key === exactKey
-          ? current.filter(item => candidateKey(item) !== key)
-          : [...current, candidate]
-      );
     },
   };
 }

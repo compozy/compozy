@@ -7,6 +7,7 @@
 //            rail in a phone-width window.
 // Owning layer: OS session app (systems/os/apps/session)
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,7 @@ import { useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 import { SessionDeriveContext } from "@/systems/session";
 
 const hostSpy = vi.fn();
+const openSettingsSection = vi.fn();
 let railOpen = true;
 let savedRailWidth = 360;
 let mockScope: { kind: "project"; workspaceId: string } | { kind: "all" } | null = {
@@ -38,7 +40,7 @@ vi.mock("@/systems/workspace", async importOriginal => {
 });
 
 vi.mock("../../../hooks/use-os-app-launcher", () => ({
-  useOsAppLauncher: () => ({ openSettingsSection: vi.fn() }),
+  useOsAppLauncher: () => ({ openSettingsSection }),
 }));
 
 vi.mock("../use-session-window-sidebar", () => ({
@@ -83,7 +85,13 @@ vi.mock("@/systems/session", async importOriginal => {
         {children}
       </div>
     ),
-    SessionSidebar: () => <div data-testid="mock-empty-sidebar" />,
+    SessionSidebar: ({ onManageComputers }: { onManageComputers?: () => void }) => (
+      <div data-testid="mock-empty-sidebar">
+        <button type="button" onClick={onManageComputers}>
+          Manage computers
+        </button>
+      </div>
+    ),
   };
 });
 
@@ -105,6 +113,7 @@ import { SessionWindowEmpty } from "../session-window-empty";
 describe("SessionWindowEmpty", () => {
   beforeEach(() => {
     hostSpy.mockClear();
+    openSettingsSection.mockClear();
     railOpen = true;
     savedRailWidth = 360;
     mockScope = { kind: "project", workspaceId: "ws-empty-test" };
@@ -186,13 +195,16 @@ describe("SessionWindowEmpty", () => {
       expect(screen.getByTestId("mock-view-controls")).toHaveAttribute("data-compact", "true");
     });
 
-    it("Should leave the view controls to the rail in a phone-width window", () => {
+    it("Should leave the view controls to the rail in a phone-width window", async () => {
+      const user = userEvent.setup();
       measureWindow(600);
       render(<SessionWindowEmpty windowId="win-empty-phone" />);
 
       renderHeadStart();
       expect(screen.getByTestId("mock-rail-toggle")).toBeInTheDocument();
       expect(screen.queryByTestId("mock-view-controls")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Manage computers" }));
+      expect(openSettingsSection).toHaveBeenCalledWith("computers");
     });
   });
 });

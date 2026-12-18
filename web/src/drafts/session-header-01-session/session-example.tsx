@@ -31,7 +31,7 @@ import {
 } from "@/systems/session/mocks/session-header-fixtures";
 import { sessionHeader } from "./session-header-slot";
 import { ViewOptions, type HeaderProps, type Mode, type Panel } from "./header";
-import { DRAWER_BREAKPOINT, SessionPanel } from "./panels";
+import { SessionPanel } from "./panels";
 
 import { SessionContinueDivider } from "@/systems/session/components/session-continue-divider";
 import { SESSION_LINK_SETS } from "@/systems/session/mocks/session-links-fixtures";
@@ -39,6 +39,8 @@ import { useFixtureLinks } from "../always-on-agents-shared/hooks/use-fixture-li
 import { FixtureLinkDialog } from "../always-on-agents-shared/fixture-link-dialog";
 import { hasSessionSignals } from "./header-state";
 import { SessionSignals } from "./signals";
+
+const DRAWER_BREAKPOINT = 1160;
 
 function ExampleCard({ session, current, workspaceName, onOpen }: SessionBoardCardProps) {
   return (
@@ -96,7 +98,7 @@ function Board({
 
 function Conversation({ options, messages }: { options: HeaderProps; messages: ExampleMessage[] }) {
   const { active, send } = options;
-  const { closed, disabled, working } = conversationState(options);
+  const { closed, disabled, working, placeholder } = conversationState(options);
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       {options.phone && hasSessionSignals(active) && (
@@ -137,39 +139,37 @@ function Conversation({ options, messages }: { options: HeaderProps; messages: E
         ))}
         {working && <WorkingLine who={active.agent} />}
       </TranscriptColumn>
-      {!closed && (
-        <DraftComposer
-          disabled={disabled}
-          onSend={send}
-          placeholder={
-            disabled ? "Read-only session" : "Send a message — type / for commands, @ to mention"
-          }
-        />
-      )}
+      {!closed && <DraftComposer disabled={disabled} onSend={send} placeholder={placeholder} />}
     </div>
   );
 }
 
-export function SessionExample({ state, viewer }: { state: string; viewer: boolean }) {
-  const phone = useMediaQuery("(max-width: 719px)");
-  const compact = useMediaQuery("(max-width: 1039px)");
-  const wide = useMediaQuery("(min-width: 1280px)");
-  const [sidebar, setSidebar] = useState(true);
-  const [drawer, setDrawer] = useState(false);
-  const [scope, setScope] = useState("all");
-  const [mode, setMode] = useState<Mode>("list");
+function newSession(scope: string): Example | undefined {
+  const template = scope === studio.id ? sessions[0] : sessions.find(row => row.id === "copy");
+  if (!template) return;
+  return {
+    ...template,
+    id: crypto.randomUUID(),
+    title: "New session",
+    answer: "",
+    prompt: "",
+    prNumber: undefined,
+    panels: undefined,
+    sideChats: undefined,
+    branch: undefined,
+    state: "idle" as const,
+    column: "in_review" as const,
+    updatedLabel: "now",
+    minutesAgo: 0,
+  };
+}
+
+function useExampleSessions(state: string, scope: string, offline: boolean) {
   const [rows, setRows] = useState<Example[]>(sessions);
   const [id, setId] = useState(() => initialSession(state));
-  const [offline, setOffline] = useState(() => state.endsWith("offline"));
+
   const [stops, setStops] = useState<Record<string, boolean>>({});
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const links = useFixtureLinks(SESSION_LINK_SETS.mixed);
-  const [linkDialog, setLinkDialog] = useState(false);
-  const [width, setWidth] = useState(384);
   const [notes, setNotes] = useState<Record<string, ExampleMessage[]>>({});
-  const computer = offline
-    ? { ...studio, status: "offline" as const, lastConnectedLabel: "12m ago", load: null }
-    : studio;
   const all = rows.map(row => ({
     ...row,
     computerOffline: !row.isLocal && offline,
@@ -180,33 +180,73 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
   if (!active) throw new Error("A session example needs a session.");
   const update = (fields: Partial<Example>) =>
     setRows(current => current.map(row => (row.id === id ? { ...row, ...fields } : row)));
-  const select = (next: string) => {
-    if (!visible.some(item => item.id === next)) setScope("all");
+
+  const stop: HeaderProps["stop"] = processes => {
+    if (processes === "terminate" && active.stopContext) {
+      update({ stopContext: { ...active.stopContext, runningProcesses: 0, processPorts: [] } });
+    }
+    setStops({ ...stops, [id]: true });
+  };
+  const send: HeaderProps["send"] = message => {
+    setStops({ ...stops, [id]: false });
+    setNotes({
+      ...notes,
+      [id]: [...(notes[id] ?? []), { id: crypto.randomUUID(), text: message }],
+    });
+    update({
+      state: "running",
+      column: "in_progress",
+      title: active.title === "New session" ? message : active.title,
+    });
+  };
+  return {
+    active,
+    all,
+    visible,
+    update,
+    setId,
+    stop,
+    send,
+    stopped: Boolean(stops[id]),
+    messages: notes[id] ?? [],
+    add: (row: Example) => setRows(current => [row, ...current]),
+  };
+}
+
+function useSessionExample(state: string, viewer: boolean) {
+  const phone = useMediaQuery("(max-width: 719px)");
+  const compact = useMediaQuery("(max-width: 1039px)");
+  const wide = useMediaQuery("(min-width: 1280px)");
+  const [sidebar, setSidebar] = useState(true);
+  const [drawer, setDrawer] = useState(false);
+  const [scope, setScope] = useState("all");
+  const [mode, setMode] = useState<Mode>("list");
+  const [offline, setOffline] = useState(() => state.endsWith("offline"));
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const links = useFixtureLinks(SESSION_LINK_SETS.mixed);
+  const [linkDialog, setLinkDialog] = useState(false);
+  const { active, all, visible, update, setId, stop, send, stopped, messages, add } =
+    useExampleSessions(state, scope, offline);
+  const id = active.id;
+  const computer = offline
+    ? { ...studio, status: "offline" as const, lastConnectedLabel: "12m ago", load: null }
+    : studio;
+  const openSession = (next: string) => {
     setPanel(null);
     setMode("list");
     setDrawer(false);
     setId(next);
   };
+  const select = (next: string) => {
+    if (!visible.some(item => item.id === next)) setScope("all");
+    openSession(next);
+  };
   const create = () => {
-    const template = scope === studio.id ? sessions[0] : sessions.find(row => row.id === "copy");
-    if (!template) return;
-    const next = {
-      ...template,
-      id: crypto.randomUUID(),
-      title: "New session",
-      answer: "",
-      prompt: "",
-      prNumber: undefined,
-      panels: undefined,
-      sideChats: undefined,
-      branch: undefined,
-      state: "idle" as const,
-      column: "in_review" as const,
-      updatedLabel: "now",
-      minutesAgo: 0,
-    };
-    setRows([next, ...rows]);
-    select(next.id);
+    if (viewer) return;
+    const next = newSession(scope);
+    if (!next) return;
+    add(next);
+    openSession(next.id);
   };
   const options: HeaderProps = {
     select,
@@ -243,34 +283,28 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
     reveal: setPanel,
     menuOpen: state === "a-actions" && id === initialSession(state),
     reconnect: () => setOffline(false),
-    stopped: Boolean(stops[id]),
-    stop: () => setStops({ ...stops, [id]: true }),
-    send: message => {
-      setStops({ ...stops, [id]: false });
-      setNotes({
-        ...notes,
-        [id]: [...(notes[id] ?? []), { id: crypto.randomUUID(), text: message }],
-      });
-      setRows(
-        rows.map(row =>
-          row.id !== id
-            ? row
-            : {
-                ...row,
-                state: "running",
-                column: "in_progress",
-                title: row.title === "New session" ? message : row.title,
-              }
-        )
-      );
-    },
+    stopped,
+    stop,
+    send,
   };
+  return { options, visible, create, linkDialog, setLinkDialog, messages };
+}
+
+export function SessionExample({ state, viewer }: { state: string; viewer: boolean }) {
+  const { options, visible, create, linkDialog, setLinkDialog, messages } = useSessionExample(
+    state,
+    viewer
+  );
+  const { select, mode, active, compact, phone, panel, links, rail, reveal } = options;
+  const id = active.id;
+  const [width, setWidth] = useState(384);
   const sheet = useRef<HTMLDivElement>(null);
   const list = (
     <RemoteSessionsSidebar
       sessions={visible}
       activeSessionId={id}
       onSelectSession={entry => select(entry.id)}
+      canCreate={!viewer}
       onNewSession={create}
     />
   );
@@ -292,7 +326,12 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
       ) : (
         <div className="flex min-h-0 min-w-0 flex-1">
           {compact ? (
-            <Sheet open={drawer} onOpenChange={setDrawer}>
+            <Sheet
+              open={rail}
+              onOpenChange={open => {
+                if (open !== rail) options.toggleRail();
+              }}
+            >
               <SheetContent
                 ref={sheet}
                 initialFocus={() =>
@@ -314,14 +353,14 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
               </SheetContent>
             </Sheet>
           ) : (
-            sidebar && list
+            rail && list
           )}
-          <div className={cn("flex min-w-0 flex-1", !compact && sidebar && "border-l border-line")}>
+          <div className={cn("flex min-w-0 flex-1", !compact && rail && "border-s border-line")}>
             <ResizableDrawer
               title={panel === "Details" ? "Session details" : panel}
               open={panel !== null}
               onOpenChange={open => {
-                if (!open) setPanel(null);
+                if (!open) reveal(null);
               }}
               width={width}
               onWidthChange={setWidth}
@@ -329,7 +368,7 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
               inlineBreakpoint={DRAWER_BREAKPOINT}
               content={<SessionPanel key={panel} options={options} />}
             >
-              <Conversation key={id} options={options} messages={notes[id] ?? []} />
+              <Conversation key={id} options={options} messages={messages} />
             </ResizableDrawer>
           </div>
         </div>
@@ -356,7 +395,12 @@ function conversationState({ active, viewer, stopped }: HeaderProps) {
   );
   const working =
     !stopped && !offline && !active.stream && !active.move && active.state === "running";
-  return { closed, disabled, working };
+  const placeholder = viewer
+    ? "Read-only session"
+    : disabled
+      ? "Messaging unavailable"
+      : "Send a message";
+  return { closed, disabled, working, placeholder };
 }
 
 function SessionAvailability({ options }: { options: HeaderProps }) {

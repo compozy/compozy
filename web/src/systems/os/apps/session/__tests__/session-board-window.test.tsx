@@ -934,7 +934,7 @@ describe("SessionBoardWindow head", () => {
 
     const head = renderHeadStart(windowSlot);
     expect(head.queryByTestId("session-view-toggle")).toBeNull();
-    const trigger = head.getByRole("button", { name: "Session view" });
+    const trigger = head.getByRole("button", { name: "Session view: Kanban" });
     expect(trigger).toHaveTextContent("Kanban");
     await user.click(trigger);
 

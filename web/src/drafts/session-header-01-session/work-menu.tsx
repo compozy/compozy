@@ -49,12 +49,15 @@ import { linkedWork } from "@/systems/session/mocks/session-header-fixtures";
 
 const TRIGGER = "h-6.5 gap-1.5 rounded-md px-2 text-eyebrow text-fg-2 data-popup-open:bg-surface-2";
 
+function readOnly() {
+  toast.message("Only operators can change linked work.");
+}
+
 function LinkedWork({ options }: { options: HeaderProps }) {
   const { active, viewer, links, openLinkDialog } = options;
   const [open, setOpen] = useState(false);
   const { items, unlink } = links;
   const count = linkCount(items);
-  const readOnly = () => toast.message("Only operators can change linked work.");
   if (!count.total)
     return viewer ? null : (
       <Button variant="quiet" size="sm" onClick={openLinkDialog}>
