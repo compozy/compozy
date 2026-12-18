@@ -1,0 +1,309 @@
+// Package cdp multiplexes flattened Chromium sessions over one debugging pipe.
+package cdp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"sync/atomic"
+
+	"github.com/chromedp/cdproto/target"
+)
+
+const MaxFrameSize = 64 << 20
+
+var (
+	ErrFrameTooLarge = errors.New("CDP frame exceeds the size limit")
+	ErrDisconnected  = errors.New("CDP pipe disconnected")
+	ErrEventOverflow = errors.New("CDP event queue is full")
+)
+
+// PipeTransport.Close must interrupt reads and writes.
+type PipeTransport interface{ io.ReadWriteCloser }
+
+type Event struct {
+	SessionID string          `json:"sessionId,omitempty"`
+	Method    string          `json:"method"`
+	Params    json.RawMessage `json:"params,omitempty"`
+}
+
+type message struct {
+	Event
+	ID     uint64          `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code int `json:"code"`
+	} `json:"error"`
+}
+
+type request struct {
+	ctx             context.Context
+	scope           *Session
+	id, epoch       uint64
+	session, method string
+	frame           []byte
+	reply           chan response
+	mutation        bool
+}
+
+type response struct {
+	result json.RawMessage
+	err    error
+}
+
+type Client struct {
+	*Session
+	pipe        PipeTransport
+	seq         atomic.Uint64
+	writes      chan *request
+	done        chan struct{}
+	workers     sync.WaitGroup
+	mu          sync.Mutex
+	pending     map[uint64]*request
+	subscribers map[chan Event]struct{}
+	err         error
+	closeErr    error
+	once        sync.Once
+	limit       int
+}
+
+var _ io.Closer = (*Client)(nil)
+
+func New(pipe PipeTransport) *Client { return newClient(pipe, MaxFrameSize) }
+
+func newClient(pipe PipeTransport, limit int) *Client {
+	c := &Client{pipe: pipe, writes: make(chan *request), done: make(chan struct{}), pending: make(map[uint64]*request), subscribers: make(map[chan Event]struct{}), limit: limit}
+	c.Session = c.NewSession()
+	c.workers.Go(c.read)
+	c.workers.Go(c.write)
+	return c
+}
+
+// NewSession gives a page and its child targets an independent control fence.
+func (c *Client) NewSession() *Session {
+	return &Session{client: c, held: make(map[inputKey]release), generation: 1}
+}
+
+func (c *Client) Done() <-chan struct{} { return c.done }
+
+func (c *Client) shutdown(err error) {
+	c.once.Do(func() {
+		c.mu.Lock()
+		c.err = err
+		close(c.done)
+		for ch := range c.subscribers {
+			close(ch)
+		}
+		clear(c.subscribers)
+		clear(c.pending)
+		c.mu.Unlock()
+		c.closeErr = c.pipe.Close()
+	})
+}
+
+func (c *Client) Close() error {
+	c.shutdown(ErrDisconnected)
+	c.workers.Wait()
+	return c.closeErr
+}
+
+// SubscribeEvents fails closed on overflow. Dropping a paused target can bypass a guard.
+func (c *Client) SubscribeEvents(ctx context.Context) (<-chan Event, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return nil, c.err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ch := make(chan Event, 256)
+	c.subscribers[ch] = struct{}{}
+	context.AfterFunc(ctx, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if _, ok := c.subscribers[ch]; ok {
+			delete(c.subscribers, ch)
+			close(ch)
+		}
+	})
+	return ch, nil
+}
+
+func readFrame(reader *bufio.Reader, limit int) ([]byte, error) {
+	var frame []byte
+	for {
+		part, err := reader.ReadSlice(0)
+		if err == nil {
+			part = part[:len(part)-1]
+		}
+		if len(part) > limit-len(frame) {
+			return nil, ErrFrameTooLarge
+		}
+		frame = append(frame, part...)
+		if err == nil {
+			return frame, nil
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return nil, err
+		}
+	}
+}
+
+func (c *Client) read() {
+	reader := bufio.NewReader(c.pipe)
+	for {
+		data, err := readFrame(reader, c.limit)
+		if err != nil {
+			c.shutdown(errors.Join(ErrDisconnected, err))
+			return
+		}
+		var m message
+		if err := json.Unmarshal(data, &m); err != nil {
+			c.shutdown(errors.Join(ErrDisconnected, err))
+			return
+		}
+		if err := c.receive(m); err != nil {
+			c.shutdown(err)
+			return
+		}
+	}
+}
+
+func (c *Client) receive(m message) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if m.ID == 0 {
+		for ch := range c.subscribers {
+			select {
+			case ch <- m.Event:
+			default:
+				return ErrEventOverflow
+			}
+		}
+		return nil
+	}
+	r := c.pending[m.ID]
+	if r == nil || r.session != m.SessionID {
+		return nil
+	}
+	delete(c.pending, m.ID)
+	res := response{result: m.Result}
+	if m.Error != nil {
+		res.err = fmt.Errorf("CDP %s failed with code %d", r.method, m.Error.Code)
+	}
+	if r.mutation {
+		r.scope.complete(r, &res)
+	}
+	r.reply <- res
+	return nil
+}
+
+func (c *Client) write() {
+	for {
+		select {
+		case <-c.done:
+			return
+		case r := <-c.writes:
+			if err := c.admit(r); err != nil {
+				r.reply <- response{err: err}
+				continue
+			}
+			n, err := c.pipe.Write(r.frame)
+			if err == nil && n != len(r.frame) {
+				err = io.ErrShortWrite
+			}
+			if err != nil {
+				c.shutdown(errors.Join(ErrDisconnected, err))
+				return
+			}
+			c.mu.Lock()
+			r.frame = nil
+			c.mu.Unlock()
+		}
+	}
+}
+
+func (c *Client) admit(r *request) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	if r.scope.invalid {
+		return ErrControlLost
+	}
+	if r.mutation {
+		if r.scope.reject(r.epoch) {
+			return ErrControlLost
+		}
+		r.scope.submit(r)
+	}
+	c.pending[r.id] = r
+	return nil
+}
+
+func (s *Session) Call(ctx context.Context, session string, epoch uint64, method string, params, result any) error {
+	return s.call(ctx, session, epoch, method, params, result, isMutation(method))
+}
+
+func (s *Session) call(ctx context.Context, session string, epoch uint64, method string, params, result any, mutation bool) error {
+	c := s.client
+	c.mu.Lock()
+	reject := s.invalid || mutation && s.reject(epoch)
+	c.mu.Unlock()
+	if reject {
+		return ErrControlLost
+	}
+	id := c.seq.Add(1)
+	data, err := json.Marshal(struct {
+		ID      uint64 `json:"id"`
+		Session string `json:"sessionId,omitempty"`
+		Method  string `json:"method"`
+		Params  any    `json:"params,omitempty"`
+	}{id, session, method, params})
+	if err != nil {
+		return err
+	}
+	if len(data) > c.limit {
+		return ErrFrameTooLarge
+	}
+	r := &request{ctx: ctx, scope: s, id: id, epoch: epoch, session: session, method: method, frame: append(data, 0), reply: make(chan response, 1), mutation: mutation}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return c.err
+	case c.writes <- r:
+	}
+	select {
+	case <-ctx.Done():
+		// A timed out mutation still belongs to the fence until Chromium acknowledges it.
+		if !mutation {
+			c.mu.Lock()
+			delete(c.pending, id)
+			c.mu.Unlock()
+		}
+		return ctx.Err()
+	case <-c.done:
+		return c.err
+	case reply := <-r.reply:
+		if reply.err != nil || result == nil {
+			return reply.err
+		}
+		return json.Unmarshal(reply.result, result)
+	}
+}
+
+// SetAutoAttach keeps new targets paused until the guard calls Runtime.runIfWaitingForDebugger.
+func (s *Session) SetAutoAttach(ctx context.Context, session string) error {
+	flatten := true
+	return s.Call(ctx, session, 0, target.CommandSetAutoAttach, target.SetAutoAttachParams{AutoAttach: true, WaitForDebuggerOnStart: true, Flatten: &flatten}, nil)
+}
