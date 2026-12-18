@@ -143,7 +143,7 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 	sid := node.CDPSessionID
 	params := map[string]any{fieldBackendNodeID: node.BackendNodeID}
 	var resolved struct{ Object struct{ ObjectID string } }
-	if err := t.driver.Call(ctx, sid, 0, "DOM.resolveNode", params, &resolved); err != nil {
+	if err := t.driver.Call(ctx, sid, 0, cdpResolveNode, params, &resolved); err != nil {
 		return element, err
 	}
 	obj := resolved.Object.ObjectID
@@ -155,7 +155,7 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 		defer cancel()
 		err = errors.Join(
 			err,
-			t.driver.Call(release, sid, 0, "Runtime.releaseObject", map[string]string{fieldObjectID: obj}, nil),
+			t.driver.Call(release, sid, 0, cdpReleaseObject, map[string]string{fieldObjectID: obj}, nil),
 		)
 	}()
 	read := func(ctx context.Context, fn string) (map[string]any, error) {
@@ -169,7 +169,7 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 			fieldReturnByValue:       true,
 			fieldSilent:              true,
 		}
-		if err := t.driver.Call(ctx, sid, state.epoch, "Runtime.callFunctionOn", args, &reply); err != nil {
+		if err := t.driver.Call(ctx, sid, state.epoch, cdpCallFunctionOn, args, &reply); err != nil {
 			return nil, err
 		}
 		if reply.ExceptionDetails != nil || reply.Result.Value == nil {
@@ -192,12 +192,12 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 		&ax,
 	); err == nil &&
 		len(ax.Nodes) > 0 {
-		fields["role"], fields["name"] = ax.Nodes[0].Role.text(), ax.Nodes[0].Name.text()
+		fields[fieldRole], fields[fieldName] = ax.Nodes[0].Role.text(), ax.Nodes[0].Name.text()
 	}
 	probe, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
 	if react, err := read(probe, pickReact); err == nil {
-		for _, key := range []string{"component_name", "source"} {
+		for _, key := range []string{fieldComponentName, fieldSource} {
 			if value, ok := react[key]; ok {
 				fields[key] = value
 			}
@@ -239,7 +239,7 @@ func (t *liveTab) marqueeNodes(ctx context.Context, region AnnotationRect) (node
 		ctx,
 		"",
 		t.media.annotation.epoch,
-		"Runtime.evaluate",
+		cdpEvaluate,
 		map[string]any{fieldExpression: marqueeScript + "(" + string(raw) + ")", fieldObjectGroup: group},
 		&reply,
 	); err != nil {
@@ -277,7 +277,7 @@ func (t *liveTab) marqueeNodes(ctx context.Context, region AnnotationRect) (node
 			ctx,
 			"",
 			0,
-			"DOM.describeNode",
+			cdpDescribeNode,
 			map[string]string{fieldObjectID: prop.Value.ObjectID},
 			&item,
 		); err != nil {
@@ -333,19 +333,19 @@ func (t *liveTab) pickElement(node NodeRef, fields map[string]any) (element Medi
 	if err != nil {
 		return element, err
 	}
-	if clean["selector"] == "" || clean["tag_name"] == "" {
+	if clean[fieldSelector] == "" || clean[fieldTagName] == "" {
 		return element, staleRef()
 	}
-	summary := capChars(strings.TrimSpace(clean["tag_name"]+" "+clean["name"]+" "+clean["component_name"]), 500)
+	summary := capChars(strings.TrimSpace(clean[fieldTagName]+" "+clean[fieldName]+" "+clean[fieldComponentName]), 500)
 	element = MediaElement{
-		Selector:  clean["selector"],
-		TagName:   clean["tag_name"],
+		Selector:  clean[fieldSelector],
+		TagName:   clean[fieldTagName],
 		HTML:      clean["html_preview"],
 		Styles:    clean["styles"],
-		Role:      clean["role"],
-		Name:      clean["name"],
-		Component: clean["component_name"],
-		Source:    clean["source"],
+		Role:      clean[fieldRole],
+		Name:      clean[fieldName],
+		Component: clean[fieldComponentName],
+		Source:    clean[fieldSource],
 		Summary:   summary,
 	}
 	element.target = PickedTarget{

@@ -13,7 +13,7 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 	if err := m.authorize(ctx, a); err != nil {
 		return nil, err
 	}
-	if op == opVaultPolicies || op == "vault-put" || op == opVaultDelete {
+	if op == opVaultPolicies || op == opVaultPut || op == opVaultDelete {
 		return m.executeVault(ctx, a, op, id, raw)
 	}
 	if a.Kind == ActorApp && op != opLoginResolve {

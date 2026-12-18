@@ -31,8 +31,8 @@ func ListWorkspaceDevServers(ctx context.Context, actor Actor, processes Process
 		host := u.Hostname()
 		ip := net.ParseIP(host)
 		if ip.IsUnspecified() {
-			host = "localhost"
-		} else if !ip.IsLoopback() && !strings.EqualFold(host, "localhost") {
+			host = localhostName
+		} else if !ip.IsLoopback() && !strings.EqualFold(host, localhostName) {
 			continue
 		}
 		row.URL = u.Scheme + "://" + net.JoinHostPort(host, u.Port())

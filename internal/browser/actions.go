@@ -37,7 +37,7 @@ func fieldsAllowed(action string, fields map[string]json.RawMessage) bool {
 	}
 	allowed := strings.Fields(names + " action timeout_ms")
 	for key, value := range fields {
-		if !slices.Contains(allowed, key) || bytes.Equal(value, []byte("null")) {
+		if !slices.Contains(allowed, key) || bytes.Equal(value, []byte(jsonNull)) {
 			return false
 		}
 	}

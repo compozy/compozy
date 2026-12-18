@@ -205,10 +205,10 @@ func (h *LoginHandoff) Receive(ctx context.Context, a Actor, tab, id string) (Lo
 		return LoginRequestRecord{}, denied()
 	}
 	if r.Status != loginPending && r.DeliveryState == loginPending {
-		if err := h.Store.AdvanceReceipt(ctx, a, id, "delivered"); err != nil {
+		if err := h.Store.AdvanceReceipt(ctx, a, id, loginDelivered); err != nil {
 			return LoginRequestRecord{}, err
 		}
-		r.DeliveryState = "delivered"
+		r.DeliveryState = loginDelivered
 	}
 	return r.LoginRequestRecord, nil
 }
@@ -289,7 +289,7 @@ func (h *LoginHandoff) wake(ctx context.Context, r LoginReceipt) error {
 	); err != nil {
 		return err
 	}
-	if err := h.Store.AdvanceReceipt(ctx, r.Requester, r.ID, "delivered"); err != nil {
+	if err := h.Store.AdvanceReceipt(ctx, r.Requester, r.ID, loginDelivered); err != nil {
 		return err
 	}
 	delete(h.disconnected, r.ID)

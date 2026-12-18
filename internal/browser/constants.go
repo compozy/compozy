@@ -39,23 +39,32 @@ const (
 	opStatus           = "status"
 	opVaultDelete      = "vault-delete"
 	opVaultPolicies    = "vault-policies"
+	opVaultPut         = "vault-put"
 )
 
 const (
 	fieldArguments           = "arguments"
+	fieldAwaitPromise        = "awaitPromise"
+	fieldComponentName       = "component_name"
 	fieldBackendNodeID       = "backendNodeId"
 	fieldExpression          = "expression"
+	fieldFrameID             = "frameId"
 	fieldFunctionDeclaration = "functionDeclaration"
 	fieldHeight              = "height"
 	fieldKey                 = "key"
 	fieldModifiers           = "modifiers"
+	fieldName                = "name"
 	fieldObjectGroup         = "objectGroup"
 	fieldObjectID            = "objectId"
 	fieldRequestID           = "requestId"
 	fieldResponse            = "response"
 	fieldReturnByValue       = "returnByValue"
+	fieldRole                = "role"
+	fieldSelector            = "selector"
 	fieldSilent              = "silent"
+	fieldSource              = "source"
 	fieldTabID               = "tab_id"
+	fieldTagName             = "tag_name"
 	fieldText                = "text"
 	fieldType                = "type"
 	fieldValue               = "value"
@@ -65,10 +74,19 @@ const (
 
 const (
 	cdpFetchRequestPaused          = "Fetch.requestPaused"
+	cdpDescribeNode                = "DOM.describeNode"
+	cdpResolveNode                 = "DOM.resolveNode"
+	cdpDispatchKeyEvent            = "Input.dispatchKeyEvent"
+	cdpDispatchMouseEvent          = "Input.dispatchMouseEvent"
+	cdpInsertText                  = "Input.insertText"
 	cdpNetworkLoadingFailed        = "Network.loadingFailed"
 	cdpNetworkResponseReceived     = "Network.responseReceived"
 	cdpPageFrameNavigated          = "Page.frameNavigated"
+	cdpGetFrameTree                = "Page.getFrameTree"
 	cdpPageNavigatedWithinDocument = "Page.navigatedWithinDocument"
+	cdpCallFunctionOn              = "Runtime.callFunctionOn"
+	cdpEvaluate                    = "Runtime.evaluate"
+	cdpReleaseObject               = "Runtime.releaseObject"
 	cdpTargetDetachedFromTarget    = "Target.detachedFromTarget"
 	cdpRawKeyDown                  = "rawKeyDown"
 	cdpKeyUp                       = "keyUp"
@@ -78,6 +96,7 @@ const (
 	inputTakeControl    = "take_control"
 	inputReleaseControl = "release_control"
 	inputWheel          = "wheel"
+	mouseButtonLeft     = "left"
 )
 
 const (
@@ -88,6 +107,7 @@ const (
 
 const (
 	loginPending      = "pending"
+	loginDelivered    = "delivered"
 	loginAcknowledged = "acknowledged"
 )
 
@@ -102,14 +122,21 @@ const (
 )
 
 const (
-	userWorkspace    = "@user"
-	daemonID         = "daemon"
-	schemeHTTP       = "http"
-	schemeHTTPS      = "https"
-	blankURL         = "about:blank"
-	targetIFrame     = "iframe"
-	resourceDocument = "Document"
-	mimePDF          = "application/pdf"
-	mediaDownload    = "download"
-	eventError       = "error"
+	userWorkspace       = "@user"
+	userWorkspacePrefix = "user-"
+	daemonID            = "daemon"
+	schemeHTTP          = "http"
+	schemeHTTPS         = "https"
+	localhostName       = "localhost"
+	blankURL            = "about:blank"
+	targetPage          = "page"
+	readinessNone       = "none"
+	targetIFrame        = "iframe"
+	resourceDocument    = "Document"
+	mimePDF             = "application/pdf"
+	mimeOctetStream     = "application/octet-stream"
+	pngExtension        = ".png"
+	jsonNull            = "null"
+	mediaDownload       = "download"
+	eventError          = "error"
 )

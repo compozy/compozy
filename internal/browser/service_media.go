@@ -156,7 +156,7 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 		ctx,
 		sid,
 		0,
-		"DOM.describeNode",
+		cdpDescribeNode,
 		map[string]int64{fieldBackendNodeID: p.BackendNodeID},
 		&desc,
 	); err == nil {

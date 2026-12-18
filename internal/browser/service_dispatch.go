@@ -135,7 +135,7 @@ func (m *Manager) executeWorkspace(ctx context.Context, a Actor, op, id string, 
 			return nil, err
 		}
 		return m.executeRuntime(ctx, a, op, id, raw)
-	case opRequestLogin, "login-get", opLoginResolve, opLoginAck, opVaultPolicies, "vault-put", opVaultDelete:
+	case opRequestLogin, "login-get", opLoginResolve, opLoginAck, opVaultPolicies, opVaultPut, opVaultDelete:
 		if err := m.authorize(ctx, a); err != nil {
 			return nil, err
 		}
@@ -247,7 +247,7 @@ func OperatorOperation(op string) bool {
 		opProfileImport,
 		opCookieBatch,
 		opVaultPolicies,
-		"vault-put",
+		opVaultPut,
 		opVaultDelete,
 		"install":
 		return true
@@ -369,10 +369,10 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		call := func(method string, p any) error { return t.driver.Call(ctx, "", epoch, method, p, nil) }
 		switch kind {
 		case "mouse", inputWheel:
-			return call("Input.dispatchMouseEvent", msg.mouseParams(kind))
+			return call(cdpDispatchMouseEvent, msg.mouseParams(kind))
 		case "key":
 			return call(
-				"Input.dispatchKeyEvent",
+				cdpDispatchKeyEvent,
 				map[string]any{
 					fieldType:      msg.Action,
 					fieldKey:       msg.Key,
@@ -382,7 +382,7 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 				},
 			)
 		case "text":
-			return call("Input.insertText", map[string]string{fieldText: msg.Text})
+			return call(cdpInsertText, map[string]string{fieldText: msg.Text})
 		case actionResize:
 			return t.resize(ctx, epoch, Viewport{Mode: viewportFreeform, Width: msg.Width, Height: msg.Height})
 		case opNavigate:

@@ -32,14 +32,14 @@ func SanitizePickedElement(fields map[string]any, values *RedactedValues) (map[s
 			return nil, failure(ErrorCodeInvalidRequest, "Each picked field must contain text.")
 		}
 		switch k {
-		case "selector",
-			"tag_name",
+		case fieldSelector,
+			fieldTagName,
 			"html_preview",
 			"styles",
-			"role",
-			"name",
-			"component_name",
-			"source",
+			fieldRole,
+			fieldName,
+			fieldComponentName,
+			fieldSource,
 			"source_file",
 			"summary":
 			text = internalToken.ReplaceAllString(values.Scrub(text), redacted)
@@ -370,7 +370,7 @@ func (s CDPAnnotationStyles) style(
 	defer cancel()
 	var resolved struct{ Object struct{ ObjectID string } }
 	params := map[string]any{fieldBackendNodeID: target.Binding.BackendNodeID}
-	if err := s.Driver.Call(ctx, target.SessionID, s.Epoch, "DOM.resolveNode", params, &resolved); err != nil {
+	if err := s.Driver.Call(ctx, target.SessionID, s.Epoch, cdpResolveNode, params, &resolved); err != nil {
 		return old, err
 	}
 	id := resolved.Object.ObjectID
@@ -386,7 +386,7 @@ func (s CDPAnnotationStyles) style(
 				release,
 				target.SessionID,
 				0,
-				"Runtime.releaseObject",
+				cdpReleaseObject,
 				map[string]string{fieldObjectID: id},
 				nil,
 			),
@@ -398,7 +398,7 @@ func (s CDPAnnotationStyles) style(
 	}
 	params = map[string]any{fieldObjectID: id, fieldFunctionDeclaration: inlineStyleFunction,
 		fieldArguments: []map[string]any{{fieldValue: property}, {fieldValue: replacement}}, fieldReturnByValue: true}
-	if err := s.Driver.Call(ctx, target.SessionID, s.Epoch, "Runtime.callFunctionOn", params, &reply); err != nil {
+	if err := s.Driver.Call(ctx, target.SessionID, s.Epoch, cdpCallFunctionOn, params, &reply); err != nil {
 		return old, err
 	}
 	if reply.ExceptionDetails != nil || reply.Result.Value == nil {

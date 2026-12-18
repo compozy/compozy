@@ -19,7 +19,7 @@ func (m *Manager) storage(ctx context.Context, a Actor) (*workspacedb.DB, string
 	}
 	ws := a.WorkspaceID
 	if ws == userWorkspace {
-		ws = "user-" + a.ProfileID
+		ws = userWorkspacePrefix + a.ProfileID
 	}
 	db, err := m.cfg.Database(ctx, ws)
 	if err != nil {

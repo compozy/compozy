@@ -18,7 +18,7 @@ var profileSlug = regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$")
 
 func WorkspaceStorageID(profileID, workspaceID string) string {
 	if workspaceID == "" || workspaceID == userWorkspace {
-		return "user-" + profileID
+		return userWorkspacePrefix + profileID
 	}
 	return workspaceID
 }

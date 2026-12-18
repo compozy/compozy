@@ -125,7 +125,7 @@ func (t *liveTab) sendUpload(
 	var world struct{ ExecutionContextID int64 }
 	if err := call(
 		"Page.createIsolatedWorld",
-		map[string]string{"frameId": c.node.FrameID, "worldName": "compozy-upload"},
+		map[string]string{fieldFrameID: c.node.FrameID, "worldName": "compozy-upload"},
 		&world,
 	); err != nil {
 		return err
@@ -151,7 +151,7 @@ func (t *liveTab) sendUpload(
 	}()
 	var input struct{ Object struct{ ObjectID string } }
 	if err := call(
-		"DOM.resolveNode",
+		cdpResolveNode,
 		map[string]any{
 			fieldBackendNodeID:   c.node.BackendNodeID,
 			"executionContextId": world.ExecutionContextID,
@@ -237,7 +237,7 @@ func (u *uploadObject) invoke(fn string, values ...string) error {
 		Result           struct{ ObjectID string }
 	}
 	if err := u.call(
-		"Runtime.callFunctionOn",
+		cdpCallFunctionOn,
 		map[string]any{
 			fieldObjectID:            u.object,
 			fieldFunctionDeclaration: fn,
@@ -266,7 +266,7 @@ func (t *liveTab) commitUpload(ctx context.Context, c *mediaChooser, worldID int
 	expression := "(()=>{const staged=globalThis.pendingUpload;delete globalThis.pendingUpload;(" +
 		commitUpload + ").call(staged)})()"
 	if err := upload.call(
-		"Runtime.evaluate",
+		cdpEvaluate,
 		map[string]any{fieldExpression: expression, "contextId": worldID},
 		&result,
 	); err != nil {
@@ -278,7 +278,7 @@ func (t *liveTab) commitUpload(ctx context.Context, c *mediaChooser, worldID int
 				clean,
 				c.node.CDPSessionID,
 				0,
-				"Runtime.callFunctionOn",
+				cdpCallFunctionOn,
 				map[string]string{
 					fieldObjectID:            upload.object,
 					fieldFunctionDeclaration: "function(){if(globalThis.pendingUpload===this) delete globalThis.pendingUpload}",

@@ -39,7 +39,7 @@ func (s *DriverSnapshotSource) Screenshot(ctx context.Context, width int) ([]byt
 type axValue struct{ Value json.RawMessage }
 
 func (v axValue) text() string {
-	if len(v.Value) == 0 || string(v.Value) == "null" {
+	if len(v.Value) == 0 || string(v.Value) == jsonNull {
 		return ""
 	}
 	var value string
@@ -81,7 +81,7 @@ func (s *DriverSnapshotSource) snapshotFrames(ctx context.Context) ([]FrameSessi
 	var frames []FrameSession
 	for _, target := range targets {
 		var reply struct{ FrameTree snapshotFrameTree }
-		if err := s.Driver.Call(ctx, target.SessionID, 0, "Page.getFrameTree", nil, &reply); err != nil {
+		if err := s.Driver.Call(ctx, target.SessionID, 0, cdpGetFrameTree, nil, &reply); err != nil {
 			return nil, err
 		}
 		if target.FrameID == "" {
@@ -114,7 +114,7 @@ func (s *DriverSnapshotSource) AXTree(ctx context.Context) ([]AXNode, error) {
 		var tree struct{ Nodes []axRecord }
 		params := map[string]string{}
 		if frame.FrameID != "" {
-			params["frameId"] = frame.FrameID
+			params[fieldFrameID] = frame.FrameID
 		}
 		if err := s.Driver.Call(ctx, frame.SessionID, 0, "Accessibility.getFullAXTree", params, &tree); err != nil {
 			return nil, err
@@ -168,7 +168,7 @@ func (s *DriverSnapshotSource) passwordField(ctx context.Context, ref NodeRef) b
 		ctx,
 		ref.CDPSessionID,
 		0,
-		"DOM.describeNode",
+		cdpDescribeNode,
 		map[string]int64{fieldBackendNodeID: ref.BackendNodeID},
 		&result,
 	); err != nil {

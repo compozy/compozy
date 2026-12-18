@@ -41,7 +41,7 @@ func (m *Manager) storeMedia(
 	defer func() { err = errors.Join(err, root.Close()) }()
 	id := "bart_" + rand.Text()
 	dir := filepath.Join("artifacts", "browser", tab)
-	file := id + ".png"
+	file := id + pngExtension
 	if kind == mediaDownload {
 		dir = filepath.Join(dir, "downloads")
 		file = id

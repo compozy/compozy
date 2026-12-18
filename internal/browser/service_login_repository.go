@@ -105,7 +105,7 @@ func (s loginRepository) AdvanceReceipt(ctx context.Context, a Actor, id, state 
 	switch state {
 	case loginAcknowledged:
 		err = q.AcknowledgeBrowserLoginRequest(ctx, a.ProfileID, id)
-	case "delivered":
+	case loginDelivered:
 		err = q.MarkBrowserLoginDelivered(ctx, a.ProfileID, id)
 	default:
 		return invalidAction()

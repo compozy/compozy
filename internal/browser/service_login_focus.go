@@ -68,7 +68,7 @@ func (t *liveTab) loginEvent(e CDPEvent) {
 
 func (t *liveTab) loginDocument(ctx context.Context, session, frame string) (loginDocument, error) {
 	var reply struct{ FrameTree loginFrameTree }
-	if err := t.driver.Call(ctx, session, 0, "Page.getFrameTree", nil, &reply); err != nil {
+	if err := t.driver.Call(ctx, session, 0, cdpGetFrameTree, nil, &reply); err != nil {
 		return loginDocument{}, err
 	}
 	f := reply.FrameTree.find(frame)
@@ -135,7 +135,7 @@ func (r loginReceiver) FocusAndInspect(ctx context.Context, target VaultTarget) 
 		if event == cdpRawKeyDown {
 			params["commands"] = []string{"selectAll"}
 		}
-		if err := r.Call(ctx, target.SessionID, target.Epoch, "Input.dispatchKeyEvent", params, nil); err != nil {
+		if err := r.Call(ctx, target.SessionID, target.Epoch, cdpDispatchKeyEvent, params, nil); err != nil {
 			return FocusedReceiverBinding{}, err
 		}
 	}
@@ -171,7 +171,7 @@ const loginFocusedNode = `(() => {
 func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (b FocusedReceiverBinding, err error) {
 	var world struct{ ExecutionContextID int64 }
 	session := target.SessionID
-	params := map[string]string{"frameId": r.document.ID, "worldName": "compozy-focus"}
+	params := map[string]string{fieldFrameID: r.document.ID, "worldName": "compozy-focus"}
 	if err = r.Call(
 		ctx,
 		session,
@@ -189,7 +189,7 @@ func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (
 		ctx,
 		session,
 		target.Epoch,
-		"Runtime.evaluate",
+		cdpEvaluate,
 		eval,
 		&active,
 	); err != nil ||
@@ -200,10 +200,10 @@ func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		err = errors.Join(err, r.Call(clean, session, 0, "Runtime.releaseObject", ref, nil))
+		err = errors.Join(err, r.Call(clean, session, 0, cdpReleaseObject, ref, nil))
 	}()
 	var desc struct{ Node struct{ BackendNodeID int64 } }
-	if err := r.Call(ctx, session, 0, "DOM.describeNode", ref, &desc); err != nil {
+	if err := r.Call(ctx, session, 0, cdpDescribeNode, ref, &desc); err != nil {
 		return b, err
 	}
 	return FocusedReceiverBinding{

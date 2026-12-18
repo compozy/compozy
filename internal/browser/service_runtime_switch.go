@@ -196,7 +196,7 @@ func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (C
 		if url == "" || url == blankURL {
 			continue
 		}
-		result, err := t.navigate(ctx, 1, NavigateRequest{URL: url, Readiness: "none"}, op.manager.cfg.Guard)
+		result, err := t.navigate(ctx, 1, NavigateRequest{URL: url, Readiness: readinessNone}, op.manager.cfg.Guard)
 		if err != nil {
 			return report, err
 		}

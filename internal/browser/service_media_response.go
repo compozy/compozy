@@ -147,7 +147,7 @@ func (t *liveTab) consumeResponse(
 			t.id,
 			mediaDownload,
 			name,
-			"application/octet-stream",
+			mimeOctetStream,
 			source,
 		)
 		event.DownloadID = out.ArtifactID
@@ -228,7 +228,7 @@ func (m *Manager) Download(ctx context.Context, a Actor, tab, id string) (Artifa
 		defer v.mu.Unlock()
 		return ArtifactHandle{
 			Filename: t.media.downloadName,
-			MIMEType: "application/octet-stream",
+			MIMEType: mimeOctetStream,
 			Body:     io.NopCloser(&volatileReader{source: v}),
 			Bytes:    int64(len(v.data)),
 		}, nil
@@ -311,13 +311,13 @@ func (t *liveTab) mediaHeaders(ctx context.Context, e CDPEvent, r mediaResponse)
 	disposition, params := parseMediaHeader(headers.Get("Content-Disposition"))
 	mediaType, _ := parseMediaHeader(headers.Get("Content-Type"))
 	attachment := disposition == "attachment" ||
-		mediaType == "application/octet-stream" && r.ResourceType == resourceDocument
+		mediaType == mimeOctetStream && r.ResourceType == resourceDocument
 	pdf := !attachment && mediaType == mimePDF && r.ResourceType == resourceDocument && e.SessionID == ""
 	if pdf {
 		var tree struct {
 			FrameTree struct{ Frame struct{ ID string } }
 		}
-		err := t.driver.Call(ctx, "", 0, "Page.getFrameTree", nil, &tree)
+		err := t.driver.Call(ctx, "", 0, cdpGetFrameTree, nil, &tree)
 		pdf = err == nil && tree.FrameTree.Frame.ID != "" && tree.FrameTree.Frame.ID == r.FrameID
 	}
 	return pdf, attachment, params["filename"]

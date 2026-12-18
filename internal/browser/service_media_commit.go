@@ -114,7 +114,7 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 			a.ProfileID,
 			a.WorkspaceID,
 			r.TargetSession,
-			out.ID+".png",
+			out.ID+pngExtension,
 			image.PNG,
 		)
 		if err != nil {
@@ -126,7 +126,7 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 				a,
 				t.id,
 				"annotation",
-				out.ID+".png",
+				out.ID+pngExtension,
 				"image/png",
 				bytes.NewReader(image.PNG),
 			); err != nil {

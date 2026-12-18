@@ -28,7 +28,7 @@ func cookieAAD(key ProcessKey, generation uint64) ([]byte, error) {
 	}
 	storage := key.WorkspaceID
 	if storage == "" || storage == userWorkspace {
-		storage = "user-" + key.ProfileID
+		storage = userWorkspacePrefix + key.ProfileID
 	}
 	return json.Marshal([]any{key.ProfileID, storage, key.BrowserProfile, generation})
 }

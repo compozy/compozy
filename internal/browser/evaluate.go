@@ -69,15 +69,15 @@ func Evaluate(
 	params := map[string]any{
 		fieldExpression:    req.Expression,
 		fieldReturnByValue: true,
-		"awaitPromise":     req.AwaitPromise,
+		fieldAwaitPromise:  req.AwaitPromise,
 	}
 	var reply evaluateReply
-	err := driver.Call(ctx, "", epoch, "Runtime.evaluate", params, &reply)
+	err := driver.Call(ctx, "", epoch, cdpEvaluate, params, &reply)
 	if err == nil && reply.awaitSyntaxError() && ctx.Err() == nil {
 		params["replMode"] = true
-		params["awaitPromise"] = true
+		params[fieldAwaitPromise] = true
 		reply = evaluateReply{}
-		err = driver.Call(ctx, "", epoch, "Runtime.evaluate", params, &reply)
+		err = driver.Call(ctx, "", epoch, cdpEvaluate, params, &reply)
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 		stop, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), DrainTimeout)
@@ -103,7 +103,7 @@ func ScrubEvaluateResult(raw json.RawMessage, values *RedactedValues) (json.RawM
 		return nil, tooLarge()
 	}
 	if len(raw) == 0 {
-		return json.RawMessage("null"), nil
+		return json.RawMessage(jsonNull), nil
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()

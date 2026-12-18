@@ -159,7 +159,7 @@ func endpoint(u *url.URL) (string, string) {
 }
 
 func localHost(host string) bool {
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+	if host == localhostName || strings.HasSuffix(host, ".localhost") {
 		return true
 	}
 	ip, err := netip.ParseAddr(host)

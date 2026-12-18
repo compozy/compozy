@@ -54,14 +54,14 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 			}
 		}
 	})
-	return t.guard(ctx, "", "page")
+	return t.guard(ctx, "", targetPage)
 }
 
 func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 	call := func(method string, params any) error { return t.driver.Call(ctx, sid, 0, method, params, nil) }
 	if t.snapshot().Runtime != RuntimeDesktop {
 		patterns := []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
-		if kind == "page" || kind == targetIFrame {
+		if kind == targetPage || kind == targetIFrame {
 			patterns = append(patterns, map[string]string{"urlPattern": "*", "requestStage": "Response"})
 		}
 		if err := call("Fetch.enable", map[string]any{"patterns": patterns, "handleAuthRequests": true}); err != nil {
@@ -76,7 +76,7 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 			return err
 		}
 	}
-	if kind == "page" || kind == targetIFrame {
+	if kind == targetPage || kind == targetIFrame {
 		for _, method := range []string{"Page.enable", "Network.enable", "Runtime.enable"} {
 			if err := call(method, nil); err != nil {
 				return err
@@ -256,7 +256,7 @@ func (t *liveTab) read(ctx context.Context, expression string, out any) error {
 		ctx,
 		"",
 		0,
-		"Runtime.evaluate",
+		cdpEvaluate,
 		map[string]any{fieldExpression: expression, fieldReturnByValue: true, fieldSilent: true},
 		&reply,
 	)
@@ -360,7 +360,7 @@ func (t *liveTab) navigationResult(
 		t.mu.Unlock()
 		return result, nil
 	}
-	if r.Readiness != "none" {
+	if r.Readiness != readinessNone {
 		if err := t.until(ctx, func() (bool, error) {
 			var state string
 			if err := t.read(ctx, "document.readyState", &state); err != nil {
