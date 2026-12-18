@@ -135,6 +135,25 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The committed checkpoint lacks the source cookie.")
 		}
 	})
+	t.Run("Should release every desktop sibling before a profile falls back to headless", func(t *testing.T) {
+		t.Parallel()
+		m, a, _, _ := runtimeService(t)
+		ctx := t.Context()
+		first, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop})
+		requireOK(t, err)
+		second, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, a, first.TabID)
+		requireOK(t, err)
+		requireOK(t, m.desktopDetached(ctx, source, true))
+		for _, id := range []string{first.TabID, second.TabID} {
+			tab, err := m.lookup(ctx, a, id)
+			requireOK(t, err)
+			if tab.snapshot().Runtime != RuntimeHeadless {
+				t.Fatal("The profile retained a desktop tab.")
+			}
+		}
+	})
 	t.Run("Should scope profile deletion and stage workspace purges without dispatch before commit", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, purges := runtimeService(t)
