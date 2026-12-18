@@ -135,6 +135,25 @@ func TestServiceRuntime(t *testing.T) {
 			t.Fatal("The committed checkpoint lacks the source cookie.")
 		}
 	})
+	t.Run("Should keep the original driver when a modal blocks the switch", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		source, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		source.mu.Lock()
+		source.info.PendingDialog = &Dialog{Type: "alert"}
+		source.mu.Unlock()
+		_, err = m.SwitchRuntime(ctx, a, tab.TabID, SwitchRuntimeRequest{Runtime: RuntimeDesktop})
+		requireCode(t, err, ErrorCodeProfileRuntimeConflict)
+		got, err := m.Get(ctx, a, tab.TabID)
+		requireOK(t, err)
+		if got.PendingDialog == nil || got.Control.Draining || len(desktop.pages) > 0 {
+			t.Fatal("The runtime switch lost the dialog or started the new driver.")
+		}
+	})
 	t.Run("Should release every desktop sibling before a profile falls back to headless", func(t *testing.T) {
 		t.Parallel()
 		m, a, _, _ := runtimeService(t)
@@ -196,7 +215,7 @@ func TestServiceRuntime(t *testing.T) {
 		raw := []byte(`{"desktop_client_id":"client","product_wc_id":42}`)
 		v, err := m.executeRuntime(ctx, a, "relay-ticket", "", raw)
 		requireOK(t, err)
-		token := v.(map[string]any)["ticket"].(string)
+		token := v.(RelayTicketResult).Ticket
 		client, server := net.Pipe()
 		t.Cleanup(func() {
 			if err := errors.Join(client.Close(), server.Close(), m.Shutdown(context.WithoutCancel(ctx))); err != nil {
@@ -211,7 +230,7 @@ func TestServiceRuntime(t *testing.T) {
 		v, err = m.executeRuntime(ctx, a, "relay-ticket", "", raw)
 		requireOK(t, err)
 		a.ProfileID = "beta"
-		requireCode(t, m.ServeDesktopRelay(ctx, a, v.(map[string]any)["ticket"].(string), server), ErrorCodePermissionDenied)
+		requireCode(t, m.ServeDesktopRelay(ctx, a, v.(RelayTicketResult).Ticket, server), ErrorCodePermissionDenied)
 	})
 }
 
