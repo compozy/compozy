@@ -251,3 +251,8 @@ In a narrow pane, focus an expanded multi-line question, scroll its full text wi
 25. Announce a hosted tool before attachment. Cancel the handoff. Verify that the approval retains the tool identity.
 26. Pause replay after the idle signal. Verify that accepted output precedes completion and a full queue reports failure.
 27. Exit the process during the pause. Verify the sink closes without waiting for replay.
+28. Switch prompts while a hosted tool announcement is in progress. Keep the approval identity and exclude the old event.
+29. Finish decoding after the transfer. Only its live successor can receive the event.
+30. Finish decoding during process exit. Confirm that retired commands persist and the old text stays out of the transcript.
+31. Send 1,500 user echoes before the original prompt returns. Check the resumed text, tool ownership and next prompt.
+32. Block replay after activity for the two-minute attachment budget. Expect a timeout and verify the next prompt works.

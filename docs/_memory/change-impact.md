@@ -13,6 +13,8 @@
   A canceled successor rejects terminal calls. A retired batch cannot forward turn text on process exit.
   Only the current prompt receives a process-wide triage failure.
   Configuration and hosted approval metadata apply on receipt. Normal completion waits for accepted output and any failure.
+  Decoding preserves the original turn or its exact successor. User echoes consume no replay capacity.
+  A stalled replay releases the turn with a timeout after the existing two-minute attachment budget.
 - **Extensions and configuration.** A binding change restarts only the affected subprocess.
   On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
   Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.

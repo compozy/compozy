@@ -235,6 +235,25 @@ Process exit still closed the sink during the pause.
 Ten race runs passed 300 / 0 / 0. The ACP suite passed 1,212 / 0 / 2.
 The two skips were a subprocess helper and an optional registry check. The isolated registry run passed 2 / 0 / 0.
 
+A late tool announcement reached a replacement turn if the original prompt closed during decoding.
+The router now captures the prompt or handoff before it reads approval metadata.
+A completed handoff can deliver to its live successor. A retired queue cannot send text during process exit.
+A separate regression test changes the prompt before an invalid mode reaches the triage check. The check stops the current prompt.
+
+A blocked replay outlasted its attachment budget even after an idle signal. It now reports a timeout after two minutes.
+The clock starts after the start hook. Ordinary turns that complete replay retain their existing activity limits.
+With 1,500 user echoes before the original reply, the daemon at `41967412a` logged 478 capacity errors.
+Recovery repeated the original message on the resumed turn.
+User echoes no longer occupy the queue. A full queue of actual updates still reports saturation.
+The same script passed 8 / 0 / 0 with the daemon source from `8ddc0b703`.
+A second build with the 400 ms delay passed 8 / 0 / 0. These counts include two parent tests per build.
+The twelve journeys covered live steering, buffered output and late output. None persisted an echo.
+
+Fifty race runs passed 2,050 / 0 / 0. Cross-package integration passed 329 / 0 / 0.
+The ACP package passed 1,217 / 0 / 2. One helper runs only as a subprocess. The opt-in registry test passed separately, 2 / 0 / 0.
+The four existing Chromium clarification journeys passed 4 / 0 / 0 without retries.
+Each teardown stopped the session before proxy release. The proxy reported `hosted_mcp_bind_not_found` during cleanup.
+
 ### Linux credential storage
 
 A disposable Debian container used a D-Bus session and the GNOME Secret Service. The cloud exchange and the clock were test fixtures.
@@ -419,6 +438,10 @@ The scheduling suite passed 297 / 0 / 0. On macOS, the separate invocations pass
 Their test names matched the previous 76 exactly. No test ran twice. The invocations took 42 and 373 seconds.
 The Linux-only SSH suite requires the Linux runner in both layouts.
 
+On `41967412a`, the [Linux integration job](https://github.com/compozy/compozy/actions/runs/50223926460/job/154897964945) ran the hosted route separately.
+The route passed 4 / 0 / 0 in 49.750 seconds. The remaining Cloud invocation passed 84 / 0 / 0 in 773.437 seconds.
+The [retry census](https://github.com/compozy/compozy/actions/runs/50223926460/job/154910614828) collected zero recovery reports.
+
 ## Desktop restore and switching
 
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
@@ -436,6 +459,8 @@ Median time from snapshot response to eleven tabs fell from 305.5 to 254.0 ms.
 Median time from navigation to those tabs fell from 1,049 to 895 ms. These are diagnostic samples.
 The existing E2E-023 suite passed 5 / 0 / 0 without throttling or retries.
 The restores took 56.4, 47.2, 48.2, 47.9 and 46.8 ms. Both long-task medians were 0 ms.
+The [Linux census](https://github.com/compozy/compozy/actions/runs/50223926460/job/154897965100) on `41967412a` passed 5 / 0 / 0.
+Restores took 149.3, 131.7, 131.2, 182.9 and 125 ms. One switch took 56 ms. Both long-task medians were 0 ms.
 
 The chrome hook suite passed 25 / 0 / 0. A separate browser test held the settings response until the controls appeared.
 The same desktop element displayed all three tabs after release. A reload restored them in both themes at 320 and 1,680 pixels.
@@ -514,7 +539,12 @@ The control had 181 operation failures and 290 warnings. All four transcript wri
 The candidate had zero operation failures, warnings, invalid trials or throughput regressions.
 Its maximum transcript write took 247.620 ms. Each sweep removed 43,169 rows.
 
-### Simultaneous traces on the same commit
+The [sixth GitHub run](https://github.com/compozy/compozy/actions/runs/50223955637) on `41967412a` preserved all 830,020 rows and their digest.
+The control reported 1,291 operation failures and 1,532 warnings. Its first pair lost one transcript write.
+The candidate took 863.888 ms in that pair, below the absolute limit of 1,000 ms.
+The candidate reported no failures, warnings, invalid trials or throughput regressions. Each sweep removed 43,169 rows.
+
+### Simultaneous traces on `cb8a37e5e`
 
 The [separate diagnostic](https://github.com/compozy/compozy/actions/runs/50217124716) recorded Go execution traces during all four pairs.
 The diagnostic cannot establish acceptance. Four transcript writes in the last control exceeded their deadline while waiting for session writes.
