@@ -128,7 +128,9 @@ func (f *CheckpointResumeFilter) scopeDecodeFailure(err error) bool {
 	return true
 }
 
-// RecoverCheckpointRewinds returns nil only if the journal cannot identify affected checkouts.
+var errCheckpointEnumeration = errors.New("session: checkpoint recovery could not enumerate all checkouts")
+
+// RecoverCheckpointRewinds returns nil if recovery cannot identify all affected checkouts.
 // A partial recovery returns both its errors and the filter for the remaining boot work.
 func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResumeFilter, error) {
 	blocked := NewCheckpointResumeFilter()
@@ -154,6 +156,9 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResu
 		}
 	}
 	if err := m.reconcileCheckoutWriters(ctx, blocked); err != nil {
+		if errors.Is(err, errCheckpointEnumeration) {
+			return nil, errors.Join(err, errors.Join(failures...))
+		}
 		failures = append(failures, err)
 	}
 	for _, row := range rows {
@@ -170,18 +175,12 @@ func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) (*CheckpointResu
 	if err := m.retryRecoveryPins(ctx); err != nil {
 		failures = append(failures, err)
 	}
-	err := m.visitCheckpointSessions(ctx, func(ctx context.Context, id string) error {
-		if blocked.blocks(ctx, id) {
-			return nil
-		}
+	err := m.visitCheckpointSessions(ctx, blocked, func(ctx context.Context, id string) error {
 		_, err := m.reconcilePendingRewind(ctx, id)
-		if err != nil {
-			blocked.sessions[id] = true
-			if root, readErr := m.sessionCheckoutRoot(ctx, id); readErr == nil {
-				blocked.blockCheckout(root, id)
-			}
-		}
 		return err
 	})
+	if errors.Is(err, errCheckpointEnumeration) {
+		return nil, errors.Join(err, errors.Join(failures...))
+	}
 	return blocked, errors.Join(err, errors.Join(failures...))
 }

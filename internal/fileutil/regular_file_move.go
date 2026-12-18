@@ -31,6 +31,7 @@ func (d *Directory) MoveRegularFileNoReplace(
 
 // RemoveBoundRegularFile removes the exact regular file retained by source.
 // A replacement at sourceName is rejected without removing that replacement.
+// ErrPublishedNotDurable indicates a confirmed removal with a cleanup or sync failure.
 func (d *Directory) RemoveBoundRegularFile(source *os.File, sourceName string) error {
 	if d == nil || d.file == nil || source == nil {
 		return fmt.Errorf("%w: directory or source file is closed", ErrInvalidPath)

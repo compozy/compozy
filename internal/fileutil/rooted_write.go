@@ -153,14 +153,20 @@ func (d *Directory) Chmod(mode os.FileMode) error {
 	return nil
 }
 
-// ErrPublishedNotDurable marks an error raised after the new contents were published: the
-// target already holds them, but closing the file or syncing the directory failed.
+// ErrPublishedNotDurable marks a committed change followed by a cleanup or sync failure.
 var ErrPublishedNotDurable = errors.New("fileutil: published file is not durable")
 
 // AtomicWriteFile writes a direct child through a temporary file and publishes it atomically.
 // When replace is false, publication fails if a child with name already exists.
 func (d *Directory) AtomicWriteFile(name string, contents []byte, perm os.FileMode, replace bool) (err error) {
 	return d.atomicWriteFile(name, contents, perm, replace, false, nil)
+}
+
+// AtomicCreateFileIf checks the precondition after staging and never replaces a live entry.
+func (d *Directory) AtomicCreateFileIf(
+	name string, contents []byte, perm os.FileMode, precondition func() error,
+) error {
+	return d.atomicWriteFile(name, contents, perm, false, false, precondition)
 }
 
 // AtomicWriteFileIf replaces a direct child like AtomicWriteFile, but runs precondition after the
@@ -221,17 +227,16 @@ func (d *Directory) atomicWriteFile(
 			return err
 		}
 	}
-	if err := publishNoFollowAt(d.file, temporary, temporaryName, name, replace); err != nil {
+	err = publishNoFollowAt(d.file, temporary, temporaryName, name, replace)
+	if err != nil && !errors.Is(err, ErrPublishedNotDurable) {
 		return fmt.Errorf("fileutil: publish file %q: %w", name, err)
 	}
-	cleanup = false
-	if err := temporaryOwner.closeWithError(err, fmt.Sprintf("fileutil: close published file %q", name)); err != nil {
-		return fmt.Errorf("%w: %w", ErrPublishedNotDurable, err)
+	cleanup = err != nil
+	err = temporaryOwner.closeWithError(err, fmt.Sprintf("fileutil: close published file %q", name))
+	if err = errors.Join(err, d.Sync()); err != nil && !errors.Is(err, ErrPublishedNotDurable) {
+		return errors.Join(ErrPublishedNotDurable, err)
 	}
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("%w: %w", ErrPublishedNotDurable, err)
-	}
-	return nil
+	return err
 }
 
 // RemoveRegularFile removes a direct regular-file child without following links.

@@ -44,7 +44,7 @@ func TestDirectoryRootedMutationsKeepTheHeldParentAfterPathReplacement(t *testin
 			t.Fatal(err)
 		}
 		write("replacement")
-		dir, leaf, err := OpenParentDirectoryAt(root, local)
+		dir, leaf, err := OpenParentDirectoryAt(t.Context(), root, local)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +53,7 @@ func TestDirectoryRootedMutationsKeepTheHeldParentAfterPathReplacement(t *testin
 				t.Error(err)
 			}
 		}()
-		file, err := OpenRegularFileAt(root, local)
+		file, err := OpenRegularFileAt(t.Context(), root, local)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -847,6 +847,34 @@ func TestDirectoryMoveToBindsTheHeldSourceIdentity(t *testing.T) {
 // Canonical suite: fileutil rooted-write filesystem unit tests.
 func TestRegularFileMutationBindsTheHeldSourceIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the committed removal when parent sync fails", func(t *testing.T) {
+		t.Parallel()
+		rootPath := t.TempDir()
+		path := filepath.Join(rootPath, "source")
+		if err := os.WriteFile(path, []byte("held"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		root := openMoveTestRoot(t, rootPath)
+		source, info := openMoveTestRegularFile(t, root, "source")
+		move, err := prepareRegularFileMoveCandidate(root, source, info, "source")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The private candidate remains open, but the final parent sync will fail.
+		if err := root.Close(); err != nil {
+			t.Fatal(err)
+		}
+		err = removePreparedRegularFile(root, info, move)
+		if !errors.Is(err, ErrPublishedNotDurable) || !errors.Is(err, ErrInvalidPath) {
+			t.Fatalf("post-removal failure = %v", err)
+		}
+		if _, err := source.Stat(); err != nil {
+			t.Fatal(err)
+		}
+		if links, err := unixFileLinkCount(source); err != nil || links != 0 {
+			t.Fatalf("links after confirmed removal = %d, %v", links, err)
+		}
+	})
 
 	t.Run("Should reject a substituted move source without changing either file", func(t *testing.T) {
 		t.Parallel()

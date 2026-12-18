@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -68,7 +69,14 @@ func TestLinuxProcessTree(t *testing.T) {
 			stat := "2 (kworker/0:1) S 0 0 0 0 0 " + tc.flags + " " + strings.Repeat("0 ", 12) + "98765 0"
 			proc := fstest.MapFS{"2/stat": {Data: []byte(stat)}}
 			p, err := readLinuxProcessStat(proc, 2, linuxClock{boot: 100, ticks: 100})
-			if (err != nil) != tc.invalid || p.KernelThread != tc.kernel {
+			if tc.invalid {
+				parseErr, ok := errors.AsType[*strconv.NumError](err)
+				if !ok || parseErr.Num != tc.flags || !strings.Contains(err.Error(), "parse flags for PID 2") {
+					t.Fatalf("flags %q gave an unexpected parse error: %v", tc.flags, err)
+				}
+				return
+			}
+			if err != nil || p.KernelThread != tc.kernel {
 				t.Fatalf("flags %q gave kernel thread %v, error %v", tc.flags, p.KernelThread, err)
 			}
 		}

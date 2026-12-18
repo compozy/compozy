@@ -1,6 +1,7 @@
 package sessioncheckpoint
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -213,6 +214,58 @@ func TestRestoreExclusions(t *testing.T) {
 
 func TestConditionalApply(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse changed permissions and canceled creation after opening the parent", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.write("file", "editor")
+		ctx := t.Context()
+		root, err := openCheckoutRoot(f.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := root.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		dir, leaf, err := fileutil.OpenParentDirectoryAt(ctx, root, "file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := dir.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		original, err := root.Lstat(leaf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, err := workingEntry(ctx, root, leaf, 40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change := transition{name: leaf, local: leaf, root: root, before: before, after: treeEntry{mode: regular}}
+		if err := root.Chmod(leaf, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		err = dir.AtomicWriteFileIf(leaf, []byte("restore"), original.Mode().Perm(), func() error {
+			return change.verifyPublication(ctx, dir, original)
+		})
+		if !errors.Is(err, ErrPreimageChanged) || f.read(leaf) != "editor" {
+			t.Fatalf("permission conflict = %v, contents = %q", err, f.read(leaf))
+		}
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		change.name, change.local, change.before = "missing", "missing", treeEntry{}
+		state, err := change.publishFile(canceled, dir, change.local)
+		if state != notPublished || !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled publication = %v, %v", state, err)
+		}
+		if _, err := root.Lstat(change.local); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("canceled publication changed the target: %v", err)
+		}
+	})
 	t.Run("Should preserve a new file created between verification and publication", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

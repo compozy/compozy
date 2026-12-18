@@ -214,9 +214,11 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		name          string
 		parentStopped bool
 		blockedParent bool
+		blockedChild  bool
 		err           error
 	}{
 		{name: "Should keep a blocked parent stopped when its child wakes from another worktree", blockedParent: true},
+		{name: "Should deliver a durable wake from a blocked child to an eligible parent", blockedChild: true, err: ErrSpawnWakeRetryable},
 		{name: "Should recover shutdown wake after retryable error", err: ErrSpawnWakeRetryable},
 		{name: "Should recover shutdown wake after uncertain delivery", err: errors.New("delivery outcome unknown")},
 		{name: "Should suppress shutdown wake for an explicitly stopped parent", parentStopped: true, err: ErrSpawnWakeRetryable},
@@ -230,13 +232,13 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 					WithSessionPromptAdmissionStore(db), WithSpawnWakeNotifier(notifier),
 					WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond})}
 				var childTree fakeSessionWorktreeResolver
-				if tc.blockedParent {
+				if tc.blockedParent || tc.blockedChild {
 					childTree.id, childTree.root = "wt-wake-child", t.TempDir()
 					opts = append(opts, WithWorktreeResolver(&childTree))
 				}
 				h := newHarness(t, opts...)
 				registerManagerInputQueueWorkspace(t, db, h)
-				if tc.blockedParent {
+				if tc.blockedParent || tc.blockedChild {
 					now := h.manager.now()
 					if err := db.Worktrees.Insert(t.Context(), worktree.Worktree{
 						ID: childTree.id, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID,
@@ -278,6 +280,12 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 				t.Cleanup(func() { reportSessionStop(t, h, parent.ID) })
 				notifier.err = tc.err
 				filter := CheckpointResumeFilter{lookup: h.manager.sessionCheckoutRoot}
+				if tc.blockedChild {
+					filter.blockCheckout(child.CWD, child.ID)
+					if !filter.blocks(t.Context(), child.ID) || filter.blocks(t.Context(), parent.ID) {
+						t.Fatal("the recovery filter must block only the child checkout")
+					}
+				}
 				if tc.blockedParent {
 					filter.blockCheckout(parent.CWD, parent.ID)
 					if !filter.blocks(t.Context(), parent.ID) ||

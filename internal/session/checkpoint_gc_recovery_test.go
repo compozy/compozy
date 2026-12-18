@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,8 +111,66 @@ func (r unreadableCheckoutJournal) PendingCheckoutRecoveries(context.Context) ([
 	return nil, &store.CheckoutRecoveryDecodeError{Roots: []string{r.root}, Err: errors.New("invalid timestamp")}
 }
 
+type unreadableCheckoutWriters struct {
+	store.CheckoutHistory
+	err error
+}
+
+func (h unreadableCheckoutWriters) OpenCheckoutWriters(context.Context) ([]store.CheckoutWriter, error) {
+	return nil, h.err
+}
+
+type unavailableCheckpointGuard struct {
+	store.SessionCatalog
+	store.SessionMoveReader
+	err error
+}
+
+func (g unavailableCheckpointGuard) LatestSessionMove(context.Context, string) (store.SessionMove, bool, error) {
+	return store.SessionMove{}, false, g.err
+}
+
 func TestCheckpointBootIsolation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should withhold recovery when the writer list is unavailable", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		failure := errors.New("writer list unavailable")
+		h.manager.checkpoints.history = unreadableCheckoutWriters{h.db, failure}
+		if filter, err := h.manager.RecoverCheckpointRewinds(t.Context()); filter != nil || !errors.Is(err, failure) {
+			t.Fatalf("writer scan returned filter %+v, error %v", filter, err)
+		}
+	})
+	t.Run("Should withhold recovery when the session directory cannot be listed", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		path := filepath.Join(t.TempDir(), "file")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.homePaths.SessionsDir = path
+		if filter, err := h.manager.RecoverCheckpointRewinds(t.Context()); filter != nil || err == nil {
+			t.Fatalf("receipt scan returned filter %+v, error %v", filter, err)
+		}
+	})
+	t.Run("Should block the session when the move guard fails before receipt recovery", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		initIsolationCheckout(t, h.workspace)
+		s := createSession(t, h.harness)
+		ctx := t.Context()
+		if err := h.manager.Stop(ctx, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		failure := errors.New("move gate unavailable")
+		catalog := h.manager.sessionCatalog
+		h.manager.sessionCatalog = unavailableCheckpointGuard{SessionCatalog: catalog, err: failure}
+		defer func() { h.manager.sessionCatalog = catalog }()
+		filter, err := h.manager.RecoverCheckpointRewinds(ctx)
+		if !errors.Is(err, failure) || filter == nil || !filter.blocks(ctx, s.ID) {
+			t.Fatalf("receipt guard returned filter %+v, error %v", filter, err)
+		}
+	})
 	t.Run("Should scope a decode failure only when the checkout is known", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
