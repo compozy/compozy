@@ -2,7 +2,7 @@
 // default (never injecting `exclude_instance_main: true`); explicit `exclude_instance_main: true`
 // callers remain preserved; `Group by: Project` always places `User` first; the mutually exclusive
 // `Needs you` | `Pinned` top tabs suppress `Needs you` under `Sort by: Attention first` and
-// deduplicate lower rows; batch verbs refuse `Later`, `Stop`, and `Archive` for active always-on mains.
+// deduplicate lower rows per row; batch verbs refuse `Later`, `Stop`, and `Archive` for active always-on mains.
 // Owning layer: lib (systems/session/lib).
 import { describe, expect, it } from "vitest";
 
@@ -28,6 +28,7 @@ import {
   sessionListNeedsYouCount,
   sessionListNeedsYouFilters,
   sessionListShowNeedsYouTab,
+  sessionListThreadsWithoutExcluded,
 } from "../session-list-needs-you";
 import { normalizeSessionListFilters } from "../session-list-query";
 import { sessionListShelfFilters } from "../session-list-shelf";
@@ -130,6 +131,27 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
       limit: SESSION_LIST_NEEDS_YOU_LIMIT,
     });
     expect(filters.pinned).toBeUndefined();
+  });
+
+  it("Should deduplicate lower rows per row and keep children that the Needs you tab omits", () => {
+    const parent = makeAlwaysOnSession({ id: "sess-parent", board_column: "needs_you" });
+    const quietChild = makeAlwaysOnSession({ id: "sess-quiet" });
+    const urgentChild = makeAlwaysOnSession({ id: "sess-urgent", board_column: "needs_you" });
+    const lone = makeAlwaysOnSession({ id: "sess-lone", board_column: "needs_you" });
+    const other = makeAlwaysOnSession({ id: "sess-other" });
+    const threads = [
+      { session: parent, childSessions: [quietChild, urgentChild] },
+      { session: lone, childSessions: [] },
+      { session: other, childSessions: [urgentChild] },
+    ];
+    const excluded = new Set(["sess-parent", "sess-urgent", "sess-lone"]);
+
+    const visible = sessionListThreadsWithoutExcluded(threads, excluded);
+
+    expect(visible.map(thread => thread.session.id)).toEqual(["sess-parent", "sess-other"]);
+    expect(visible[0]?.childSessions.map(child => child.id)).toEqual(["sess-quiet"]);
+    expect(visible[1]?.childSessions).toEqual([]);
+    expect(sessionListThreadsWithoutExcluded(threads, null)).toBe(threads);
   });
 
   it("Should keep tabs mutually exclusive and deduplicate lower rows only when Needs you is expanded", () => {

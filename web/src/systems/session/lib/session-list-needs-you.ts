@@ -93,3 +93,26 @@ export function sessionListActiveTopExcludedKeys(input: {
   }
   return new Set(input.needsYouSessions.map(session => sessionRowKeyFor(session)));
 }
+
+/**
+ * Removes the rows that the expanded `Needs you` tab already shows from the lower list. A child
+ * row in the tab leaves its thread. An excluded root stays as context while other children remain.
+ */
+export function sessionListThreadsWithoutExcluded<
+  Thread extends { session: SessionPayload; childSessions: SessionPayload[] },
+>(threads: readonly Thread[], excludedRowKeys: ReadonlySet<string> | null): readonly Thread[] {
+  if (!excludedRowKeys) return threads;
+  const visible: Thread[] = [];
+  for (const thread of threads) {
+    const childSessions = thread.childSessions.filter(
+      child => !excludedRowKeys.has(sessionRowKeyFor(child))
+    );
+    if (excludedRowKeys.has(sessionRowKeyFor(thread.session)) && childSessions.length === 0) {
+      continue;
+    }
+    visible.push(
+      childSessions.length === thread.childSessions.length ? thread : { ...thread, childSessions }
+    );
+  }
+  return visible;
+}

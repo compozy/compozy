@@ -24,6 +24,7 @@ import {
 import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import { sessionHasOwnPlacement } from "../../lib/session-folders";
 import { sessionListSelectedOwnerKeys } from "../../lib/session-list-label-occurrence";
+import { sessionListThreadsWithoutExcluded } from "../../lib/session-list-needs-you";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread } from "./session-list-thread";
@@ -64,9 +65,7 @@ export function SessionListThreadList({
   emptyMessage,
 }: SessionListThreadListProps) {
   const excludedRowKeys = use(SessionListExcludedRowKeysContext);
-  const visibleThreads = excludedRowKeys
-    ? threads.filter(thread => !excludedRowKeys.has(sessionRowKeyFor(thread.session)))
-    : threads;
+  const visibleThreads = sessionListThreadsWithoutExcluded(threads, excludedRowKeys);
   const dnd = useSessionListDnd(undefined, { manual: false, reorderable: false });
   const roots = new Map(
     visibleThreads.map(thread => [sessionRowKeyFor(thread.session), thread.session])
