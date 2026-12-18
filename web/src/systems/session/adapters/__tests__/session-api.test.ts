@@ -1059,6 +1059,7 @@ describe("deleteSessionSide", () => {
   it.each([
     ["post_commit_cleanup", ["sess-side", "sess-sub-1"], "sess-sub-2"],
     ["rolled_back", [], "sess-side"],
+    ["rollback_failed", [], "sess-side"],
   ] as const)(
     "decodes a %s `session_delete_partial` into its typed disposition",
     async (phase, deletedIds, failedId) => {

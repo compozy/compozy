@@ -47,6 +47,8 @@ export const SIDE_CHAT_COPY = {
   deleteChanged: "This side chat changed. Check the details and confirm again.",
   deleteRereadFailed: "Couldn't load the side chat's changes. Close this and try again.",
   deleteCleanupFailed: "The side chat was deleted, but some cleanup failed.",
+  deleteRestoreFailed:
+    "Some files could not be restored. The side chat was not deleted. Check the files before you try again.",
   deleteUndo: "You can’t undo this action.",
   deleteUndoHint: "Your main session and other side chats stay unchanged.",
   deleteSubagentHint:

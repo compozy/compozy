@@ -65,6 +65,8 @@ export interface SessionSideDeleteDialogProps {
   deleting: boolean;
   /** The reviewed row can be confirmed; false while it rereads after a family change. */
   previewReady?: boolean;
+  /** A delete deleted nothing but left files unrestored: no retry until the files are checked. */
+  restoreFailed?: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: (side: SessionSideItem) => void;
 }
@@ -80,6 +82,7 @@ export function SessionSideDeleteDialog({
   hasDraft,
   deleting,
   previewReady = true,
+  restoreFailed = false,
   onOpenChange,
   onConfirm,
 }: SessionSideDeleteDialogProps) {
@@ -116,13 +119,23 @@ export function SessionSideDeleteDialog({
         {conflict ? (
           <DeleteConflictNote added={count - confirmedSubagentCount} count={count} />
         ) : null}
+        {restoreFailed ? (
+          <p
+            className="flex items-start gap-2 pb-1 pl-2 text-small-body text-pretty text-destructive"
+            data-testid="side-chat-delete-restore-failed"
+            role="alert"
+          >
+            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            {SIDE_CHAT_COPY.deleteRestoreFailed}
+          </p>
+        ) : null}
         <DialogFooter className="-mx-5 -mb-5 px-5 py-4">
           <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">
             Cancel
           </Button>
           <Button
             data-testid="side-chat-delete-confirm"
-            disabled={deleting || !previewReady}
+            disabled={deleting || !previewReady || restoreFailed}
             onClick={() => onConfirm(side)}
             type="button"
             variant="destructive"

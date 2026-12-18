@@ -1679,6 +1679,39 @@ describe("Side chat actions", () => {
     );
   });
 
+  // `rollback_failed`: nothing was deleted, but some files were not restored. The dialog says so
+  // and offers no ordinary retry until the operator checks the files and opens it again.
+  it("Should keep a delete whose file restore failed open with its note and no retry", async () => {
+    const user = userEvent.setup();
+    mocks.deleteSessionSide.mockRejectedValueOnce(
+      new SessionSideDeletePartialError(
+        "restore of sess-side failed",
+        sideChatIdleFixture.id,
+        "rollback_failed",
+        [],
+        sideChatIdleFixture.id
+      )
+    );
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    await showSide(sideChatIdleFixture.id);
+    await pickAction(user, "side-chat-delete");
+    const confirm = await screen.findByTestId("side-chat-delete-confirm");
+
+    await user.click(confirm);
+
+    expect(await screen.findByTestId("side-chat-delete-restore-failed")).toHaveTextContent(
+      "Some files could not be restored. The side chat was not deleted. Check the files before you try again."
+    );
+    expect(confirm).toBeDisabled();
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(mocks.deleteSessionSide).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("side-thread-stub")).toHaveAttribute(
+      "data-session",
+      sideChatIdleFixture.id
+    );
+  });
+
   // A side chat opened elsewhere while the delete ran is where the panel goes next.
   it("Should move to a side chat listed while a delete ran instead of hiding", async () => {
     const user = userEvent.setup();

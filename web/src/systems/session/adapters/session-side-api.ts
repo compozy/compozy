@@ -71,9 +71,22 @@ export type PromoteSessionSideResult = OperationResponse<"promoteSessionSide", 2
 
 /**
  * Where a failed side-only delete stopped (`500 session_delete_partial`): `rolled_back` deleted
- * nothing and can retry; `post_commit_cleanup` deleted the family but left cleanup work behind.
+ * nothing and can retry; `rollback_failed` deleted nothing but could not restore every file, so
+ * the files need a check before a retry; `post_commit_cleanup` deleted the family but left
+ * cleanup work behind.
  */
-export type SessionSideDeletePhase = "rolled_back" | "post_commit_cleanup";
+export type SessionSideDeletePhase = "rolled_back" | "rollback_failed" | "post_commit_cleanup";
+
+const DELETE_PHASES: readonly SessionSideDeletePhase[] = [
+  "rolled_back",
+  "rollback_failed",
+  "post_commit_cleanup",
+];
+
+/** A phase this client does not know reads as `rolled_back`: nothing was deleted. */
+function deletePhase(value: string | null): SessionSideDeletePhase {
+  return DELETE_PHASES.find(phase => phase === value) ?? "rolled_back";
+}
 
 /** `500 session_delete_partial`: the typed disposition of a failed side-only delete. */
 export class SessionSideDeletePartialError extends SessionApiError {
@@ -106,7 +119,7 @@ function deletePartialError(error: unknown, sideId: string): SessionSideDeletePa
   return new SessionSideDeletePartialError(
     stringField(error, "message") ?? `Failed to delete side chat "${sideId}"`,
     sideId,
-    stringField(error, "phase") === "post_commit_cleanup" ? "post_commit_cleanup" : "rolled_back",
+    deletePhase(stringField(error, "phase")),
     deletedIds,
     stringField(error, "failed_id")
   );
