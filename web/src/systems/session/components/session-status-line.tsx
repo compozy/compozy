@@ -19,6 +19,8 @@ export interface SessionStatusLineProps extends Omit<React.ComponentProps<"span"
   /** A continued or forked session's origin, rendered as a pill after the state. */
   origin?: SessionOriginView | null;
   onOpenOriginSource?: (sessionId: string) => void;
+  /** Renders the origin in its short session-head form (`SessionOriginPill` `compact`). */
+  compactOrigin?: boolean;
   /** A move to another computer that has not finished yet (`_uiux.md` S3). */
   move?: SessionStatusMove | null;
   /** The computer an archived moved copy points to: "Moved to {name}" replaces "Archived". */
@@ -105,6 +107,7 @@ export function SessionStatusLine({
   showState = true,
   origin = null,
   onOpenOriginSource,
+  compactOrigin = false,
   move = null,
   movedTo = null,
   ...props
@@ -140,7 +143,13 @@ export function SessionStatusLine({
       {hasRuntime && !showState ? (
         <span className="sr-only">Session status: {signal.displayLabel}</span>
       ) : null}
-      {origin ? <SessionOriginPill onOpenSource={onOpenOriginSource} origin={origin} /> : null}
+      {origin ? (
+        <SessionOriginPill
+          compact={compactOrigin}
+          onOpenSource={onOpenOriginSource}
+          origin={origin}
+        />
+      ) : null}
       {move ? <SessionStatusMoveWord move={move} /> : null}
       {movedTo ? (
         <span

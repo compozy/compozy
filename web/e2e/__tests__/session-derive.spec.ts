@@ -231,7 +231,8 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
     await expect(childWin).toBeVisible();
     expect(await windowID(childWin)).toBe(sourceWindowID);
     await expect(sourceWin).toHaveCount(0);
-    await expect(childWin.getByTestId("session-origin-pill")).toContainText("Forked from");
+    // The head may show the short origin label; the full words live in its name and tooltip.
+    await expect(childWin.getByTestId("session-origin-pill")).toContainText("Forked");
     // The head's meta (agent, origin pill, time) yields before the window title ever truncates.
     const childTitle = childWin.locator('[data-slot="topbar-title"] button');
     await expect(childTitle).toHaveText("New session");
@@ -310,7 +311,7 @@ test("E2E-002 / E2E-001 / E2E-004: operator forks, continues, and recovers a rat
 
     const childWin = sessionWindow(appPage, child!.id);
     await expect(childWin).toBeVisible();
-    await expect(childWin.getByTestId("session-origin-pill")).toHaveText("Switched from Alpha");
+    await expect(childWin.getByTestId("session-origin-pill")).toContainText("Switched");
     await expect(childWin.getByTestId("session-origin-divider")).toContainText(
       "Switched from Alpha"
     );
