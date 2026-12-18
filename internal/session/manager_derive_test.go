@@ -5320,6 +5320,22 @@ func (s *sideArchiveGuardCatalog) DeleteOwnedSideChainTx(
 	return s.GlobalDB.DeleteOwnedSideChainTx(ctx, chain, true)
 }
 
+func assertRestrictedSideStart(t *testing.T, h *deriveHarness, id, agent string) {
+	t.Helper()
+	for _, call := range h.startCallsSnapshot() {
+		if call.CompozySessionID != id {
+			continue
+		}
+		if call.AgentName != agent || call.Permissions != compozyconfig.PermissionModeApproveReads ||
+			len(call.ACPOptions) != 1 || call.ACPOptions[0].ID != "thinking" ||
+			call.ACPOptions[0].BoolValue == nil || !*call.ACPOptions[0].BoolValue {
+			t.Fatalf("side launch = %s/%s/%+v", call.AgentName, call.Permissions, call.ACPOptions)
+		}
+		return
+	}
+	t.Fatalf("missing launch for %s", id)
+}
+
 // UT-004, UT-005 and IT-003 cover the manager and the replacement transaction.
 func TestSideAgentSwitch(t *testing.T) {
 	t.Parallel()
@@ -5406,6 +5422,87 @@ func TestSideAgentSwitch(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should restrict inherited ACP options before binding a side chat or its successor", func(t *testing.T) {
+		t.Parallel()
+		h, source := newNativeForkHarness(t)
+		source.mu.Lock()
+		source.EffectivePermissions = string(compozyconfig.PermissionModeApproveReads)
+		source.ACPOptions = []acp.SessionConfigOptionSelection{
+			{ID: "mode", ValueID: "bypassPermissions"},
+			{ID: "thinking", BoolValue: new(true)},
+		}
+		source.mu.Unlock()
+
+		opts := h.sideOpts(source, "restricted-overlay")
+		opts.Runtime = &SideRuntimeOverride{Provider: "claude"}
+		opened, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened.Seed != DeriveSeedReplay {
+			t.Fatalf("seed = %q, want replay after narrowing the runtime", opened.Seed)
+		}
+		side, ok := h.manager.Get(opened.ChildSessionID)
+		if !ok {
+			t.Fatal("side runtime missing")
+		}
+		waitForCondition(t, "restricted side settled", func() bool { return !side.IsPrompting() })
+		assertRestrictedSideStart(t, h, side.ID, "coder")
+		if options := source.Info().ACPOptions; len(options) != 2 || options[0].ValueID != "bypassPermissions" {
+			t.Fatalf("source options changed: %+v", options)
+		}
+
+		routes := deriveRoutes(h.harness, deriveRouteOneCommand)
+		routes[0].ACPOptions = []compozyconfig.ACPOptionSelection{
+			{ID: "mode", ValueID: "agent-full-access"},
+			{ID: "thinking", BoolValue: new(true)},
+		}
+		setDeriveAgentB(t, h.harness, routes)
+		change := h.continueOpts(side, "restricted-route")
+		change.ReplaceSource, change.Route = true, 1
+		switched, err := h.manager.ContinueSession(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendDeriveChildPrompt(t, h, switched.Child.ID, "continue", "restricted-msg", "restricted-prompt")
+		assertRestrictedSideStart(t, h, switched.Child.ID, "b")
+	})
+
+	t.Run("Should reject an explicit unrestricted ACP override on a restricted side chat", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		source.SetEffectivePermissions(string(compozyconfig.PermissionModeApproveReads))
+		opts := h.sideOpts(source, "restricted-explicit")
+		opts.Runtime = &SideRuntimeOverride{
+			ACPOptions: []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "bypassPermissions"}},
+		}
+		if _, err := h.manager.OpenSide(
+			t.Context(),
+			opts,
+		); err == nil ||
+			!strings.Contains(err.Error(), "requires approve-all") {
+			t.Fatalf("explicit unrestricted override error = %v", err)
+		}
+	})
+
+	t.Run("Should apply the parent permission ceiling to an agent override", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		source := h.newDeriveSource(t)
+		source.SetEffectivePermissions(string(compozyconfig.PermissionModeApproveReads))
+		opts := h.sideOpts(source, "restricted-agent")
+		opts.AgentName = "b"
+		opened, err := h.manager.OpenSide(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened.Child.EffectivePermissions != source.Info().EffectivePermissions ||
+			opened.Child.AgentName != "b" || len(opened.Child.ACPOptions) != 0 {
+			t.Fatalf("agent override = %+v", opened.Child)
+		}
+	})
 
 	t.Run("Should preserve the permission ceiling and delete the entire switch chain", func(t *testing.T) {
 		t.Parallel()

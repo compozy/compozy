@@ -19,6 +19,18 @@ func hasFirstPromptContent[T any](message string, files []T) bool {
 	return strings.TrimSpace(message) != "" || len(files) > 0
 }
 
+// Filter the source layer before merging explicit overrides. A native fork would
+// copy the source's unrestricted mode when the child needs a narrower runtime.
+func sideSourceRuntime(meta *store.SessionMeta) (*DeriveRuntime, bool) {
+	source := forkRuntimeFromMeta(meta)
+	if source == nil {
+		return nil, true
+	}
+	options := source.ACPOptions
+	source.ACPOptions = RestrictInheritedACPOptions(source.Provider, sidePermissions(meta), options)
+	return source, len(source.ACPOptions) == len(options)
+}
+
 // The boolean selects the source route and permits a native fork.
 func deriveChildRuntime(
 	spec deriveSpec, meta *store.SessionMeta, name string, agent compozyconfig.AgentDef, cfg *compozyconfig.Config,
@@ -30,10 +42,11 @@ func deriveChildRuntime(
 		return spec.runtime, false, nil
 	}
 	same := name == strings.TrimSpace(meta.AgentName)
-	source := forkRuntimeFromMeta(meta)
+	source, compatible := sideSourceRuntime(meta)
+	canFork := same && compatible
 	if spec.runtime == nil {
 		if same {
-			return source, true, nil
+			return source, canFork, nil
 		}
 		return nil, false, nil
 	}
@@ -62,7 +75,7 @@ func deriveChildRuntime(
 			return nil, false, err
 		}
 		r.ACPOptions = options
-		if same && source != nil && runtimeSelectionsEqual(RuntimeSelection(r), RuntimeSelection(*source)) {
+		if canFork && source != nil && runtimeSelectionsEqual(RuntimeSelection(r), RuntimeSelection(*source)) {
 			return source, true, nil
 		}
 	}
@@ -80,7 +93,7 @@ func deriveChildRuntime(
 	if err != nil {
 		return nil, false, err
 	}
-	inherit := same && source != nil && runtimeSelectionsEqual(selection, RuntimeSelection(*source))
+	inherit := canFork && source != nil && runtimeSelectionsEqual(selection, RuntimeSelection(*source))
 	return new(DeriveRuntime(selection)), inherit, nil
 }
 

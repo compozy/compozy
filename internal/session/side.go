@@ -126,12 +126,17 @@ func (m *Manager) snapshotSideRuntime(snapshot *deriveSnapshot) {
 	}
 }
 
+func sidePermissions(meta *store.SessionMeta) compozyconfig.PermissionMode {
+	mode := meta.EffectivePermissionsValue()
+	if mode == "" && meta.CreationProfile != nil {
+		mode = meta.CreationProfile.Permissions
+	}
+	return compozyconfig.PermissionMode(mode)
+}
+
 func applySideCreate(opts *CreateOpts, meta *store.SessionMeta, name string) {
 	opts.Name = strings.TrimSpace(name)
-	opts.Permissions = compozyconfig.PermissionMode(meta.EffectivePermissionsValue())
-	if opts.Permissions == "" && meta.CreationProfile != nil {
-		opts.Permissions = compozyconfig.PermissionMode(meta.CreationProfile.Permissions)
-	}
+	opts.Permissions = sidePermissions(meta)
 	opts.PromptOverlay = sideBoundaryV2
 	lineage := store.NormalizeSessionLineage(meta.ID, meta.Lineage)
 	opts.Lineage.PermissionPolicy = store.NormalizeSessionPermissionPolicy(lineage.PermissionPolicy)

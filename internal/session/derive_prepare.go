@@ -112,6 +112,10 @@ func applyDerivedSideLineage(opts *CreateOpts, meta *store.SessionMeta, spec der
 		opts.Lineage.ParentSessionID = meta.Lineage.ParentSessionID
 		opts.Lineage.RootSessionID = meta.Lineage.RootSessionID
 		applySideCreate(opts, meta, opts.Name)
+		if route := opts.Derivation.PendingRoute; route != nil {
+			opts.ACPOptions = RestrictInheritedACPOptions(opts.Provider, opts.Permissions, opts.ACPOptions)
+			route.ACPOptions = storeOptionSelectionsFromACP(opts.ACPOptions)
+		}
 	}
 }
 
