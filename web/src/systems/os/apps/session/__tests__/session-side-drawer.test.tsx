@@ -628,21 +628,26 @@ describe("Side chat opening", () => {
     renderWindow({ sides: [sideChatIdleFixture] });
     await waitFor(() => expect(chat.control?.count).toBe(1));
     let submission: Promise<unknown> = Promise.resolve();
+    let result: unknown;
     act(() => {
-      submission = chat.submitInterceptor.submit({
-        text: "/side early?",
-        attachmentCount: 0,
-        attachments: [],
-        attachmentBlocker: null,
-      });
+      submission = Promise.resolve(
+        chat.submitInterceptor.submit({
+          text: "/side early?",
+          attachmentCount: 0,
+          attachments: [],
+          attachmentBlocker: null,
+        })
+      );
     });
     expect(await screen.findByTestId("side-chat-opening")).toBeVisible();
     act(() => chat.show({ kind: "side", id: sideChatIdleFixture.id }));
 
     await act(async () => {
       refuse(refusal("Send a message first, then open a side chat.", "session_side_source_empty"));
-      await submission;
+      result = await submission;
     });
+
+    expect(result).toBe(false);
 
     expect(drafts()).toHaveLength(0);
     expect(chat.control?.open).toBe(true);
