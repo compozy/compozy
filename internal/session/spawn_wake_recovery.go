@@ -72,6 +72,9 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if m.restartResumeBlocked(ctx, info.Lineage.ParentSessionID) {
+			continue
+		}
 		if err := m.recoverSpawnShutdownWake(ctx, info); err != nil && ctx.Err() == nil {
 			m.logger.WarnContext(ctx, "session: shutdown wake recovery unavailable", "session_id", info.ID,
 				"parent_session_id", info.Lineage.ParentSessionID, "error", err)

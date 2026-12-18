@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"time"
 
@@ -39,6 +40,8 @@ func (s *Service) CheckoutSnapshot(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	rows := scan.checkoutProcesses(groups)
+	// A session or terminal can own a process even after it changes user.
+	incomplete = incomplete || slices.ContainsFunc(rows, func(p Process) bool { return p.CWD == "" })
 	return Snapshot{
 		Supported: true, Incomplete: incomplete, ScannedAt: raw.ScannedAt,
 		Duration: time.Since(raw.ScannedAt), Processes: rows,
@@ -116,7 +119,7 @@ func readCheckoutDirectories(
 		if runtime.GOOS == "linux" {
 			cwd, readErr = os.Readlink("/proc/" + strconv.Itoa(p.PID) + "/cwd")
 		}
-		err := verifyCheckoutDirectory(p, cwd, readErr, procutil.InspectProcess)
+		err := verifyCheckoutDirectory(p, cwd, readErr, procutil.InspectProcess, procutil.ProcessOwnedByOtherUser)
 		if err == nil {
 			verified = append(verified, *p)
 		} else if !errors.Is(err, procutil.ErrProcessIdentityGone) {
@@ -131,20 +134,30 @@ var errCheckoutScanIncomplete = errors.New("session processes: incomplete checko
 // A missing lsof entry alone cannot prove that the process exited.
 func verifyCheckoutDirectory(
 	p *procutil.ScannedProcess, cwd string, readErr error,
-	inspect func(int) (procutil.ScannedProcess, error),
+	inspect func(int) (procutil.ScannedProcess, error), otherUser func(int) bool,
 ) error {
 	if errors.Is(readErr, os.ErrNotExist) || procutil.IsProcessMissingError(readErr) {
 		return procutil.ErrProcessIdentityGone
 	}
+	// Read credentials between identity checks. A reused PID cannot exempt a process.
+	unreadable := readErr != nil || !filepath.IsAbs(cwd)
+	foreign := unreadable && p.SessionID == "" && otherUser(p.PID)
 	current, err := inspect(p.PID)
 	if errors.Is(err, procutil.ErrProcessIdentityGone) || procutil.IsProcessMissingError(err) ||
 		errors.Is(err, os.ErrNotExist) || (err == nil && current.Zombie) {
 		return procutil.ErrProcessIdentityGone
 	}
-	if readErr != nil || err != nil || !filepath.IsAbs(cwd) || current.PID != p.PID ||
+	if err != nil || current.PID != p.PID ||
 		!current.StartedAt.Equal(p.StartedAt) || current.KernelToken != p.KernelToken ||
 		(p.StartedAt.IsZero() && p.KernelToken == "") {
 		return errCheckoutScanIncomplete
+	}
+	if unreadable {
+		if !foreign {
+			return errCheckoutScanIncomplete
+		}
+		// Keep ancestry for attribution. Only unrelated processes drop out of checkoutProcesses.
+		cwd = ""
 	}
 	p.CWD = cwd
 	return nil

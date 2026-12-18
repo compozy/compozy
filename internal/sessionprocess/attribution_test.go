@@ -1088,16 +1088,27 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	for _, tc := range []struct {
-		name                string
-		path                string
-		readErr, inspectErr error
-		reused              bool
-		want                error
+		name                    string
+		path                    string
+		readErr, inspectErr     error
+		reused, foreign, marked bool
+		want                    error
 	}{
 		{name: "Should accept a verified directory", path: root},
 		{name: "Should ignore an exited process", readErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
 		{name: "Should ignore an exit during lsof", inspectErr: procutil.ErrProcessIdentityGone, want: procutil.ErrProcessIdentityGone},
-		{name: "Should refuse an unreadable directory", readErr: os.ErrPermission, want: errCheckoutScanIncomplete},
+		{
+			name:    "Should refuse a non-dumpable process of the same user",
+			readErr: os.ErrPermission, want: errCheckoutScanIncomplete,
+		},
+		{name: "Should accept an unreadable system service", readErr: os.ErrPermission, foreign: true},
+		{name: "Should accept an absent lsof entry for another user", foreign: true},
+		{name: "Should retain a readable directory for another user", path: root, foreign: true},
+		{
+			name:    "Should refuse a session process of another user",
+			foreign: true, marked: true, want: errCheckoutScanIncomplete,
+		},
+		{name: "Should refuse a reused PID across users", foreign: true, reused: true, want: errCheckoutScanIncomplete},
 		{name: "Should refuse an absent lsof entry for a live process", want: errCheckoutScanIncomplete},
 		{name: "Should refuse an unverified process", path: root, inspectErr: os.ErrPermission, want: errCheckoutScanIncomplete},
 		{name: "Should refuse a reused PID", path: root, reused: true, want: errCheckoutScanIncomplete},
@@ -1105,6 +1116,9 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p := procutil.ScannedProcess{PID: 1, StartedAt: time.Unix(11, 0), KernelToken: "original"}
+			if tc.marked {
+				p.SessionID = "session-with-changed-uid"
+			}
 			inspect := func(pid int) (procutil.ScannedProcess, error) {
 				current := p
 				current.PID = pid
@@ -1113,8 +1127,8 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 				}
 				return current, tc.inspectErr
 			}
-			err := verifyCheckoutDirectory(&p, tc.path, tc.readErr, inspect)
-			if !errors.Is(err, tc.want) || (err == nil && p.CWD != root) || (err != nil && p.CWD != "") {
+			err := verifyCheckoutDirectory(&p, tc.path, tc.readErr, inspect, func(int) bool { return tc.foreign })
+			if !errors.Is(err, tc.want) || (err == nil && p.CWD != tc.path) || (err != nil && p.CWD != "") {
 				t.Fatalf("directory = %q, error = %v, want %v", p.CWD, err, tc.want)
 			}
 		})
