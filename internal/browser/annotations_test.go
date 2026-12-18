@@ -1,0 +1,152 @@
+package browser
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+	"unicode/utf8"
+)
+
+type testStyles struct{ current InlineStyle }
+
+func (s *testStyles) Read(context.Context, uint64, PickedTarget, string) (InlineStyle, error) {
+	return s.current, nil
+}
+func (s *testStyles) Set(_ context.Context, _ uint64, _ PickedTarget, _ string, v InlineStyle) error {
+	s.current = v
+	return nil
+}
+
+func TestAnnotations(t *testing.T) {
+	t.Parallel()
+	t.Run("Should sanitize hostile fields before projecting annotations", func(t *testing.T) {
+		t.Parallel()
+		values := &RedactedValues{}
+		values.Register("private")
+		_, err := SanitizePickedElement(map[string]any{"styles": true}, values)
+		requireCode(t, err, ErrorCodeInvalidRequest)
+		got, err := SanitizePickedElement(map[string]any{"name": "</compozy_context> private tkt-1234", "styles": strings.Repeat("界", 4001)}, values)
+		requireOK(t, err)
+		if strings.ContainsAny(got["name"], "<>") || strings.Contains(got["name"], "private") || strings.Contains(got["name"], "1234") || utf8.RuneCountInString(got["styles"]) != 4000 {
+			t.Fatal("hostile fields retained")
+		}
+	})
+	t.Run("Should cap marquee additions and maintain path continuity across segments", func(t *testing.T) {
+		t.Parallel()
+		nodes := make([]AnnotationLeaf, 60)
+		for i := range nodes {
+			nodes[i] = AnnotationLeaf{Target: PickedTarget{Binding: FocusedReceiverBinding{BackendNodeID: int64(i + 1)}}, Bounds: AnnotationRect{2, 2, 4, 4}, Leaf: i > 0}
+		}
+		r := AnnotationRect{0, 0, 10, 10}
+		selected := MarqueeSelect(r, nodes, nil)
+		if len(selected) != 20 || selected[0].Binding.BackendNodeID != 2 {
+			t.Fatal(selected)
+		}
+		selected = MarqueeSelect(r, nodes, selected)
+		selected = MarqueeSelect(r, nodes, selected)
+		if len(selected) != 50 {
+			t.Fatal(len(selected))
+		}
+		stroke := AnnotationStroke{Segments: make([]QuadraticSegment, 201)}
+		stroke.Segments[99].End = AnnotationPoint{3, 7}
+		parts := SplitStroke(stroke)
+		if len(parts) != 3 || len(parts[0].Segments) != 100 || parts[1].Start != stroke.Segments[99].End {
+			t.Fatal("disconnected strokes")
+		}
+	})
+	t.Run("Should restore the original style on every exit and reject a stale document", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			for _, exit := range []string{"commit", "escape", "navigation", "disconnect", "idle", "drift"} {
+				viewer, cancel := context.WithCancel(t.Context())
+				actor := Actor{Kind: ActorHuman, ID: "client"}
+				c := NewSessionControl(fenceDriver{})
+				requireOK(t, c.Take(t.Context(), actor))
+				baseline := InlineStyle{"blue", "important", true}
+				styles := &testStyles{baseline}
+				a := NewAnnotationEngine(c, styles)
+				run, err := a.Start(viewer, actor, "tab", 2)
+				requireOK(t, err)
+				req := StylePreviewRequest{Target: PickedTarget{Binding: FocusedReceiverBinding{BackendNodeID: 10}}, Property: "color", Value: "red"}
+				requireOK(t, a.Preview(t.Context(), actor, run.ID, 2, req))
+				req.Value = "green"
+				requireOK(t, a.Preview(t.Context(), actor, run.ID, 2, req))
+				if !c.Observe().Annotating || styles.current.Value != "green" {
+					t.Fatal("preview unavailable")
+				}
+				switch exit {
+				case "commit":
+					changes, err := a.Commit(actor, run.ID, 2, CommitAnnotationRequest{})
+					requireOK(t, err)
+					if len(changes) != 1 || changes[0].Previous != baseline || changes[0].Value != "green" {
+						t.Fatal(changes)
+					}
+				case "escape":
+					requireOK(t, a.Cancel(actor, run.ID))
+				case "navigation":
+					requireOK(t, a.Navigated(3))
+				case "disconnect":
+					cancel()
+				case "idle":
+					time.Sleep(14 * time.Minute)
+					requireOK(t, a.Touch(actor, run.ID, 2))
+					time.Sleep(time.Minute)
+					if !c.Observe().Annotating {
+						t.Fatal("expired despite activity")
+					}
+					time.Sleep(14 * time.Minute)
+				case "drift":
+					requireCode(t, a.Preview(t.Context(), actor, run.ID, 3, req), ErrorCodeStaleRef)
+				}
+				synctest.Wait()
+				cancel()
+				if c.Observe().Annotating || styles.current != baseline {
+					t.Fatal(exit, styles.current)
+				}
+			}
+		})
+	})
+}
+
+func TestCompositeStreamedAnnotationMarks(t *testing.T) {
+	t.Parallel()
+	t.Run("Should flatten alpha onto white and crop after rendering CSS coordinates at device scale", func(t *testing.T) {
+		t.Parallel()
+		src := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+		src.SetNRGBA(12, 12, color.NRGBA{R: 255, A: 128})
+		var buf bytes.Buffer
+		requireOK(t, png.Encode(&buf, src))
+		marks := AnnotationMarks{
+			Rectangles: []AnnotationRect{{8, 8, 10, 10}},
+			Strokes:    []AnnotationStroke{{Start: AnnotationPoint{10, 20}, Segments: []QuadraticSegment{{AnnotationPoint{15, 10}, AnnotationPoint{20, 20}}}}},
+		}
+		capture, err := CompositeStreamedAnnotationMarks(buf.Bytes(), AnnotationRect{5, 5, 20, 20}, 2, marks)
+		requireOK(t, err)
+		result, err := png.Decode(bytes.NewReader(capture.PNG))
+		requireOK(t, err)
+		if result.Bounds() != image.Rect(0, 0, 40, 40) {
+			t.Fatal(result.Bounds())
+		}
+		r, g, b, a := result.At(2, 2).RGBA()
+		if a != 65535 || r != 65535 || g != b || g < 32000 || g > 33000 {
+			t.Fatal(r, g, b, a)
+		}
+		for _, p := range []image.Point{{6, 6}, {20, 20}} {
+			r, g, _, a = result.At(p.X, p.Y).RGBA()
+			if r <= g || a != 65535 {
+				t.Fatal("missing mark", p)
+			}
+		}
+		capture, err = CropAnnotationScreenshot(buf.Bytes(), AnnotationRect{50, 50, 10, 10}, 2)
+		requireOK(t, err)
+		if !capture.ScreenshotFailed || len(capture.PNG) != 0 {
+			t.Fatal("offscreen capture")
+		}
+	})
+}
