@@ -8,8 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
 )
 
 func TestBrowserProtectedFill(t *testing.T) {
@@ -53,9 +51,9 @@ func TestBrowserProtectedFill(t *testing.T) {
 		if strings.Contains(page.VisibleText, "fixture value") || !strings.Contains(page.VisibleText, redacted) {
 			t.Fatal("The reflected value was not masked.")
 		}
-		row, err := sqlcgen.New(db.DB()).GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ID: tab.TabID, ProfileID: a.ProfileID})
+		row, err := db.GetBrowserTab(ctx, a.ProfileID, tab.TabID)
 		requireOK(t, err)
-		if row.VaultTainted != 1 {
+		if !row.VaultTainted {
 			t.Fatal("The profile did not persist taint.")
 		}
 		requireOK(t, m.closeMatching(ctx, func(t *liveTab) bool { return t.id == tab.TabID }, false))

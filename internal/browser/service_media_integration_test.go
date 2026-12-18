@@ -17,8 +17,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
 )
 
 type mediaPNGWriter struct {
@@ -90,9 +88,9 @@ func TestBrowserMediaChromium(t *testing.T) {
 		if writer.session != "private-target" || privateResult.(MediaRecord).AttachmentID == "" {
 			t.Fatal("The private transfer did not reach the selected session.")
 		}
-		rows, err := sqlcgen.New(db.DB()).ListBrowserArtifacts(ctx, sqlcgen.ListBrowserArtifactsParams{ProfileID: human.ProfileID, PageSize: 2})
+		rows, err := db.ListBrowserArtifacts(ctx, human.ProfileID, 2)
 		requireOK(t, err)
-		if len(rows) != 1 || rows[0].Kind != "annotation" || rows[0].TabID.String != id {
+		if len(rows) != 1 || rows[0].Kind != "annotation" || rows[0].TabID != id {
 			t.Fatalf("artifacts = %+v", rows)
 		}
 	})
@@ -148,7 +146,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 		data, err := io.ReadAll(file.Body)
 		requireOK(t, file.Body.Close())
 		requireOK(t, err)
-		rows, err := sqlcgen.New(db.DB()).ListBrowserArtifacts(ctx, sqlcgen.ListBrowserArtifactsParams{ProfileID: a.ProfileID, PageSize: 25})
+		rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 25)
 		requireOK(t, err)
 		if len(rows) != 20 || string(data) != "20" {
 			t.Fatalf("retained = %d, last = %q", len(rows), data)

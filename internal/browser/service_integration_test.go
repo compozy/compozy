@@ -19,7 +19,6 @@ import (
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/store/workspacedb"
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
 )
 
 func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
@@ -88,7 +87,7 @@ func TestBrowserPersistence(t *testing.T) {
 		}
 		requireOK(t, m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 		requireOK(t, m.RestoreWorkspace(ctx, a, map[string]bool{first.TabID: true}, nil))
-		rows, err := sqlcgen.New(db.DB()).ListOpenBrowserTabs(ctx, a.ProfileID)
+		rows, err := db.ListOpenBrowserTabs(ctx, a.ProfileID)
 		requireOK(t, err)
 		if len(rows) != 1 || rows[0].ID != first.TabID || rows[0].OwnerSessionID != a.ID {
 			t.Fatalf("open rows = %+v", rows)

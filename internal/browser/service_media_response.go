@@ -14,8 +14,6 @@ import (
 	"path"
 	"strings"
 	"time"
-
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
 )
 
 type mediaResponse struct {
@@ -199,14 +197,14 @@ func (m *Manager) Download(ctx context.Context, a Actor, tab, id string) (Artifa
 	if err != nil {
 		return ArtifactHandle{}, err
 	}
-	row, err := q.GetBrowserArtifact(ctx, sqlcgen.GetBrowserArtifactParams{ProfileID: a.ProfileID, ID: id})
+	row, err := q.GetBrowserArtifact(ctx, a.ProfileID, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ArtifactHandle{}, missingTab()
 	}
 	if err != nil {
 		return ArtifactHandle{}, err
 	}
-	if row.Kind != "download" || !row.TabID.Valid || row.TabID.String != tab {
+	if row.Kind != "download" || row.TabID != tab {
 		return ArtifactHandle{}, missingTab()
 	}
 	return m.GetArtifact(ctx, a, id)

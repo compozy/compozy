@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
-func (m *Manager) storage(ctx context.Context, a Actor) (*sqlcgen.Queries, string, error) {
+func (m *Manager) storage(ctx context.Context, a Actor) (*workspacedb.DB, string, error) {
 	if m.cfg.Database == nil {
 		return nil, "", denied()
 	}
@@ -25,7 +25,7 @@ func (m *Manager) storage(ctx context.Context, a Actor) (*sqlcgen.Queries, strin
 	if err != nil {
 		return nil, "", err
 	}
-	return sqlcgen.New(db.DB()), filepath.Dir(db.Path()), nil
+	return db, filepath.Dir(db.Path()), nil
 }
 
 func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
@@ -41,32 +41,19 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now().UnixMilli()
-	profile := t.owner.ProfileID
+	row := workspacedb.BrowserTab{ID: t.id, ProfileID: t.owner.ProfileID, BrowserProfile: info.BrowserProfile,
+		CreatorKind: string(t.owner.Kind), CreatorID: t.owner.ID, OwnerLoopRunID: t.owner.LoopRunID, TaintedSecretRefsJSON: "[]",
+		LastURL: info.URL, Title: info.Title, ViewportJSON: string(raw)}
 	if create {
-		row := sqlcgen.InsertBrowserTabParams{ID: t.id, ProfileID: profile, BrowserProfile: info.BrowserProfile, CreatorKind: string(t.owner.Kind), CreatorID: t.owner.ID, OwnerLoopRunID: t.owner.LoopRunID, TaintedSecretRefsJson: "[]", LastUrl: info.URL, Title: info.Title, ViewportJson: string(raw), Zoom: 1, ColorScheme: "system", CreatedAt: now, UpdatedAt: now}
 		if t.owner.Kind == ActorAgent {
 			row.OwnerSessionID = t.owner.ID
-			row.Autonomous = 1
+			row.Autonomous = true
 		}
 		if err := t.loginInsert(&row); err != nil {
 			return err
 		}
-		err = q.InsertBrowserTab(ctx, row)
-	} else {
-		_, err = q.UpdateBrowserTab(ctx, sqlcgen.UpdateBrowserTabParams{ID: t.id, ProfileID: profile, LastUrl: info.URL, Title: info.Title, ViewportJson: string(raw), Zoom: 1, ColorScheme: "system", UpdatedAt: now})
 	}
-	if err != nil || info.URL == "about:blank" {
-		return err
-	}
-	err = q.UpsertBrowserRecentURL(ctx, sqlcgen.UpsertBrowserRecentURLParams{ProfileID: profile, Url: info.URL, Title: info.Title, VisitedAt: now})
-	if create && err != nil {
-		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer cancel()
-		_, delErr := q.DeleteBrowserTab(clean, sqlcgen.DeleteBrowserTabParams{ID: t.id, ProfileID: profile})
-		return errors.Join(err, delErr)
-	}
-	return err
+	return q.SaveBrowserTab(ctx, row, create)
 }
 
 func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
@@ -74,8 +61,7 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 	if err != nil {
 		return err
 	}
-	_, err = q.CloseBrowserTab(ctx, sqlcgen.CloseBrowserTabParams{ID: id, ProfileID: a.ProfileID, ClosedAt: sql.NullInt64{Valid: true, Int64: time.Now().UnixMilli()}})
-	return err
+	return q.CloseBrowserTab(ctx, a.ProfileID, id)
 }
 
 type dormantTab struct {
@@ -106,13 +92,13 @@ func (m *Manager) ReconcileWorkspace(ctx context.Context, a Actor, windowIDs fun
 	}
 	for _, r := range rows {
 		live := windows[r.ID]
-		if live && r.Autonomous != 0 && r.OwnerLoopRunID != "" {
+		if live && r.Autonomous && r.OwnerLoopRunID != "" {
 			live, err = liveRun(r.OwnerLoopRunID)
 			if err != nil {
 				return err
 			}
 		}
-		if !live && r.Autonomous != 0 {
+		if !live && r.Autonomous {
 			if err := m.markClosed(ctx, a, r.ID); err != nil {
 				return err
 			}
@@ -122,11 +108,11 @@ func (m *Manager) ReconcileWorkspace(ctx context.Context, a Actor, windowIDs fun
 			continue
 		}
 		var v Viewport
-		if err := json.Unmarshal([]byte(r.ViewportJson), &v); err != nil {
+		if err := json.Unmarshal([]byte(r.ViewportJSON), &v); err != nil {
 			return err
 		}
 		m.mu.Lock()
-		m.dormant[r.ID] = dormantTab{loopRunID: r.OwnerLoopRunID, profile: a.ProfileID, workspace: a.WorkspaceID, request: OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastUrl, Viewport: v}}
+		m.dormant[r.ID] = dormantTab{loopRunID: r.OwnerLoopRunID, profile: a.ProfileID, workspace: a.WorkspaceID, request: OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastURL, Viewport: v}}
 		m.mu.Unlock()
 	}
 	return nil
@@ -182,7 +168,7 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 	if err != nil {
 		return ArtifactHandle{}, err
 	}
-	row, err := q.GetBrowserArtifact(ctx, sqlcgen.GetBrowserArtifactParams{ProfileID: a.ProfileID, ID: id})
+	row, err := q.GetBrowserArtifact(ctx, a.ProfileID, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ArtifactHandle{}, missingTab()
 	}
@@ -197,7 +183,7 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 	if err != nil {
 		return ArtifactHandle{}, err
 	}
-	return ArtifactHandle{Filename: row.Filename, MIMEType: row.MimeType, Digest: row.Digest, Bytes: row.Bytes, Body: f}, nil
+	return ArtifactHandle{Filename: row.Filename, MIMEType: row.MIMEType, Digest: row.Digest, Bytes: row.Bytes, Body: f}, nil
 }
 func (m *Manager) RestorableTabs(ctx context.Context, a Actor, liveRun func(string) (bool, error)) (map[string]bool, error) {
 	q, _, err := m.storage(ctx, a)
@@ -210,7 +196,7 @@ func (m *Manager) RestorableTabs(ctx context.Context, a Actor, liveRun func(stri
 	}
 	ids := make(map[string]bool, len(rows))
 	for _, r := range rows {
-		if r.Autonomous != 0 && r.OwnerLoopRunID != "" {
+		if r.Autonomous && r.OwnerLoopRunID != "" {
 			live, err := liveRun(r.OwnerLoopRunID)
 			if err != nil {
 				return nil, err

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
 const (
@@ -62,7 +62,7 @@ func (m *Manager) storeMedia(ctx context.Context, a Actor, tab, kind, name, mime
 	}
 	now := time.Now()
 	path := filepath.Join(base, rel)
-	row := sqlcgen.InsertBrowserArtifactParams{ID: id, ProfileID: a.ProfileID, TabID: sql.NullString{String: tab, Valid: true}, Kind: kind, Path: path, Filename: name, MimeType: mimeType, Bytes: n, Digest: fmt.Sprintf("%x", h.Sum(nil)), CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(30 * 24 * time.Hour).UnixMilli()}
+	row := workspacedb.BrowserArtifact{ID: id, ProfileID: a.ProfileID, TabID: tab, Kind: kind, Path: path, Filename: name, MIMEType: mimeType, Bytes: n, Digest: fmt.Sprintf("%x", h.Sum(nil)), CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(30 * 24 * time.Hour).UnixMilli()}
 	if err = q.InsertBrowserArtifact(ctx, row); err != nil {
 		return result, errors.Join(err, root.Remove(rel))
 	}
@@ -70,7 +70,7 @@ func (m *Manager) storeMedia(ctx context.Context, a Actor, tab, kind, name, mime
 		if err = pruneTabDownloads(ctx, root, q, dir, row); err != nil {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer cancel()
-			_, delErr := q.DeleteBrowserArtifact(clean, sqlcgen.DeleteBrowserArtifactParams{ProfileID: a.ProfileID, ID: id})
+			delErr := q.DeleteBrowserArtifact(clean, a.ProfileID, id)
 			return result, errors.Join(err, delErr, root.Remove(rel))
 		}
 	}
@@ -78,7 +78,7 @@ func (m *Manager) storeMedia(ctx context.Context, a Actor, tab, kind, name, mime
 }
 
 // The tab event worker serializes downloads. Enumerate only this tab's download directory.
-func pruneTabDownloads(ctx context.Context, root *os.Root, q *sqlcgen.Queries, dir string, current sqlcgen.InsertBrowserArtifactParams) error {
+func pruneTabDownloads(ctx context.Context, root *os.Root, q *workspacedb.DB, dir string, current workspacedb.BrowserArtifact) error {
 	f, err := root.Open(dir)
 	if err != nil {
 		return err
@@ -87,12 +87,12 @@ func pruneTabDownloads(ctx context.Context, root *os.Root, q *sqlcgen.Queries, d
 	if err = errors.Join(err, f.Close()); err != nil || len(names) <= maxTabDownloads {
 		return err
 	}
-	var older []sqlcgen.BrowserArtifact
+	var older []workspacedb.BrowserArtifact
 	for _, name := range names {
 		if name == current.ID || !strings.HasPrefix(name, "bart_") {
 			continue
 		}
-		row, err := q.GetBrowserArtifact(ctx, sqlcgen.GetBrowserArtifactParams{ProfileID: current.ProfileID, ID: name})
+		row, err := q.GetBrowserArtifact(ctx, current.ProfileID, name)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -103,7 +103,7 @@ func pruneTabDownloads(ctx context.Context, root *os.Root, q *sqlcgen.Queries, d
 			older = append(older, row)
 		}
 	}
-	slices.SortFunc(older, func(a, b sqlcgen.BrowserArtifact) int {
+	slices.SortFunc(older, func(a, b workspacedb.BrowserArtifact) int {
 		if a.CreatedAt > b.CreatedAt {
 			return -1
 		}
@@ -113,7 +113,7 @@ func pruneTabDownloads(ctx context.Context, root *os.Root, q *sqlcgen.Queries, d
 		return strings.Compare(b.ID, a.ID)
 	})
 	for _, row := range older[min(len(older), maxTabDownloads-1):] {
-		if _, err := q.DeleteBrowserArtifact(ctx, sqlcgen.DeleteBrowserArtifactParams{ProfileID: current.ProfileID, ID: row.ID}); err != nil {
+		if err := q.DeleteBrowserArtifact(ctx, current.ProfileID, row.ID); err != nil {
 			return err
 		}
 		if err := root.Remove(filepath.Join(dir, row.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
