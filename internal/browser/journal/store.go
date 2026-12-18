@@ -145,13 +145,18 @@ func (s JournalStore) List(ctx context.Context, req browser.JournalListRequest) 
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{Entries: make([]Entry, 0, req.Limit)}
+	c.Hash = hash
+	return s.buildPage(entries, filter, c, req.Limit)
+}
+
+func (s JournalStore) buildPage(entries []Entry, filter Filter, c cursor, limit int) (Page, error) {
+	page := Page{Entries: make([]Entry, 0, limit)}
 	for _, e := range entries {
 		if !filter.Matches(e) || e.ProfileID != s.Scope.ProfileID ||
 			c.ID != "" && (e.CreatedAt > c.CreatedAt || e.CreatedAt == c.CreatedAt && e.ID >= c.ID) {
 			return Page{}, errors.New("browser journal query returned an inconsistent row")
 		}
-		if len(page.Entries) == req.Limit {
+		if len(page.Entries) == limit {
 			data, err := json.Marshal(c)
 			if err != nil {
 				return Page{}, err
@@ -164,7 +169,7 @@ func (s JournalStore) List(ctx context.Context, req browser.JournalListRequest) 
 			return Page{}, err
 		}
 		page.Entries = append(page.Entries, clean)
-		c = cursor{Position{e.CreatedAt, e.ID}, hash}
+		c.Position = Position{e.CreatedAt, e.ID}
 	}
 	return page, nil
 }

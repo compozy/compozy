@@ -157,11 +157,13 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	case "purge_ack":
 		return r.ack(ctx, e)
 	}
+	return r.handleGuest(ctx, e)
+}
+
+func (r *Relay) handleGuest(ctx context.Context, e Envelope) error {
 	r.mu.Lock()
 	d := r.drivers[e.TabID]
-	// The compact human_input and fence_drained frames carry the epoch in place of driver_gen.
-	compact := e.DriverGen == 0 && (e.Type == "human_input" || e.Type == "fence_drained")
-	if d == nil || !compact && e.DriverGen != d.generation || (e.GuestWCID != 0 && d.guest != e.GuestWCID) {
+	if d == nil || !d.matchesGuest(e) {
 		r.mu.Unlock()
 		return denied()
 	}
@@ -170,35 +172,6 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 	case "nav_guard_req":
 		r.mu.Unlock()
 		return r.guard(ctx, e)
-	case "detached":
-		d.invalidateLocked()
-	case "cdp_reply":
-		pending := d.requests[e.RequestID]
-		if pending == nil {
-			r.mu.Unlock()
-			return denied()
-		}
-		delete(d.requests, e.RequestID)
-		pending.done <- reply{frame: e}
-	case "cdp_event":
-		for sub := range d.events {
-			select {
-			case sub <- browser.CDPEvent{SessionID: e.SessionID, Method: e.Method, Params: e.Params}:
-			default:
-				d.invalidateLocked()
-				r.mu.Unlock()
-				return lost()
-			}
-		}
-	case "devtools":
-		if e.Open == nil {
-			r.mu.Unlock()
-			return denied()
-		}
-		d.devtools = *e.Open
-		if d.devtools {
-			d.abortLocked(reject(browser.ErrorCodeDevToolsOpen), false)
-		}
 	case "human_input":
 		if e.DesktopInputSeq <= d.inputSeq || e.Epoch < d.epoch || e.Epoch > d.epoch+1 {
 			r.mu.Unlock()
@@ -217,18 +190,12 @@ func (r *Relay) Handle(ctx context.Context, line []byte) error {
 			r.callbacks.Notify(e)
 		}
 		return r.send(ctx, Envelope{Type: "fence_drain", TabID: e.TabID, DriverGen: e.DriverGen, Epoch: epoch})
-	case "fence_drained":
-		if d.fence == nil || d.epoch != e.Epoch {
-			r.mu.Unlock()
-			return denied()
-		}
-		d.finishFenceLocked(nil)
-	case "shown", "load_failed":
-	default:
-		r.mu.Unlock()
-		return reject(browser.ErrorCodeInvalidRequest)
 	}
+	err := d.handleLocked(e)
 	r.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	if r.callbacks.Notify != nil && e.Type != "cdp_reply" && e.Type != "cdp_event" {
 		r.callbacks.Notify(e)
 	}
@@ -247,4 +214,50 @@ func (d *Driver) startFenceLocked(epoch uint64) {
 			d.invalidateLocked()
 		}
 	})
+}
+
+func (d *Driver) handleLocked(e Envelope) error {
+	switch e.Type {
+	case "detached":
+		d.invalidateLocked()
+	case "cdp_reply":
+		pending := d.requests[e.RequestID]
+		if pending == nil {
+			return denied()
+		}
+		delete(d.requests, e.RequestID)
+		pending.done <- reply{frame: e}
+	case "cdp_event":
+		for sub := range d.events {
+			select {
+			case sub <- browser.CDPEvent{SessionID: e.SessionID, Method: e.Method, Params: e.Params}:
+			default:
+				d.invalidateLocked()
+				return lost()
+			}
+		}
+	case "devtools":
+		if e.Open == nil {
+			return denied()
+		}
+		d.devtools = *e.Open
+		if d.devtools {
+			d.abortLocked(reject(browser.ErrorCodeDevToolsOpen), false)
+		}
+	case "fence_drained":
+		if d.fence == nil || d.epoch != e.Epoch {
+			return denied()
+		}
+		d.finishFenceLocked(nil)
+	case "shown", "load_failed":
+	default:
+		return reject(browser.ErrorCodeInvalidRequest)
+	}
+	return nil
+}
+
+func (d *Driver) matchesGuest(e Envelope) bool {
+	// The compact human_input and fence_drained frames carry the epoch in place of driver_gen.
+	compact := e.DriverGen == 0 && (e.Type == "human_input" || e.Type == "fence_drained")
+	return (compact || e.DriverGen == d.generation) && (e.GuestWCID == 0 || d.guest == e.GuestWCID)
 }

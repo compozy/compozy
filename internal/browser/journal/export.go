@@ -51,7 +51,7 @@ func (s JournalStore) Export(
 	req browser.JournalExportRequest,
 	dst io.Writer,
 ) (err error) {
-	if err = persistent(profile); err != nil {
+	if err := persistent(profile); err != nil {
 		return err
 	}
 	if req.Format != "markdown-zip" && req.Format != "json-zip" {
@@ -82,29 +82,9 @@ func (s JournalStore) Export(
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			entry := exportedEntry{Entry: e}
-			if e.ArtifactID != "" {
-				path := "assets/" + e.ArtifactID + ".png"
-				if !seen[path] {
-					if err = s.asset(ctx, z, e.ArtifactID, path); err != nil {
-						return err
-					}
-					seen[path] = true
-				}
-				entry.Image = path
-				rewrite := func(v string) string {
-					return artifactLink.ReplaceAllStringFunc(v, func(link string) string {
-						if strings.HasSuffix(link, "/"+e.ArtifactID) {
-							return path
-						}
-						return link
-					})
-				}
-				entry.Summary = rewrite(e.Summary)
-				entry.URL = rewrite(e.URL)
-				if len(e.Detail) > 0 {
-					entry.Detail = json.RawMessage(rewrite(string(e.Detail)))
-				}
+			entry, err := s.exportEntry(ctx, z, e, seen)
+			if err != nil {
+				return err
 			}
 			if markdown {
 				fmt.Fprintf(
@@ -144,4 +124,34 @@ func (s JournalStore) Export(
 	}
 	_, err = doc.WriteTo(file)
 	return err
+}
+
+func (s JournalStore) exportEntry(
+	ctx context.Context, z *zip.Writer, e Entry, seen map[string]bool,
+) (exportedEntry, error) {
+	entry := exportedEntry{Entry: e}
+	if e.ArtifactID != "" {
+		path := "assets/" + e.ArtifactID + ".png"
+		if !seen[path] {
+			if err := s.asset(ctx, z, e.ArtifactID, path); err != nil {
+				return exportedEntry{}, err
+			}
+			seen[path] = true
+		}
+		entry.Image = path
+		rewrite := func(v string) string {
+			return artifactLink.ReplaceAllStringFunc(v, func(link string) string {
+				if strings.HasSuffix(link, "/"+e.ArtifactID) {
+					return path
+				}
+				return link
+			})
+		}
+		entry.Summary = rewrite(e.Summary)
+		entry.URL = rewrite(e.URL)
+		if len(e.Detail) > 0 {
+			entry.Detail = json.RawMessage(rewrite(string(e.Detail)))
+		}
+	}
+	return entry, nil
 }

@@ -135,8 +135,8 @@ func TestJournalStore(t *testing.T) {
 		for _, format := range []string{"markdown-zip", "json-zip"} {
 			var buf bytes.Buffer
 			req := browser.JournalExportRequest{
-				Format:             format,
-				JournalListRequest: browser.JournalListRequest{Limit: 1},
+				Format: format,
+				Limit:  1,
 			}
 			if err := s.Export(t.Context(), "default", req, &buf); err != nil {
 				t.Fatal(err)
