@@ -153,6 +153,18 @@ describe("session-rewind-store", () => {
     // Request 2 can clear its own error.
     store.trigger.errorCleared({ owner: owner2 });
     expect(store.getSnapshot().context.ownedError).toBeNull();
+
+    // Even after a newer owner clears ownedError back to null, stale request 1 cannot write an error.
+    store.trigger.errorRecorded({
+      owner: owner1,
+      state: {
+        code: "network_error",
+        title: "Late stale error",
+        description: "Must be ignored after newer owner cleared",
+        canSwitchToConversationOnly: false,
+      },
+    });
+    expect(store.getSnapshot().context.ownedError).toBeNull();
   });
 
   it("tracks picker query and stale refresh indicator per instance", () => {

@@ -94,10 +94,14 @@ function rewindResultFixture(
   };
 }
 
+const activeQueryClients: QueryClient[] = [];
+
 function createQueryClient() {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  activeQueryClients.push(client);
+  return client;
 }
 
 function requestPath(input: RequestInfo | URL): string {
@@ -120,6 +124,10 @@ describe("SessionRewindDialog [UT-026]", () => {
   });
 
   afterEach(() => {
+    for (const client of activeQueryClients.splice(0)) {
+      void client.cancelQueries();
+      client.clear();
+    }
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -1126,6 +1134,9 @@ describe("SessionRewindDialog [UT-026]", () => {
         const path = requestPath(input);
         if (path.endsWith("/rewind/preview")) {
           return jsonResponse(previewFixture({ checkout_root: trimmedSiblingRoot }));
+        }
+        if (path.endsWith(`/sessions/${SESSION_ID}`)) {
+          return jsonResponse({ session: primarySessionFixture });
         }
         if (path.endsWith("/rewind")) {
           return jsonResponse(

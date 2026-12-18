@@ -273,7 +273,7 @@ function CheckpointPickerBody({
   onSelect: (checkpoint: SessionCheckpointItem) => void;
 }) {
   if (loading || searching) {
-    return <CheckpointPickerLoadingState isSearchingOnly={searching && !loading} />;
+    return <CheckpointPickerLoadingState isSearchingOnly={searching && (isFiltered || !loading)} />;
   }
   if (errorMessage) {
     return <CheckpointPickerErrorState errorMessage={errorMessage} onRetry={onRetry} />;

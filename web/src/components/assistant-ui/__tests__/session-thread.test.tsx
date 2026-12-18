@@ -2986,12 +2986,16 @@ describe("SessionThread transcript states", () => {
       queryClient
     );
 
-    // Open clarification disables Fork from here, but keeps Rewind to here enabled for Stop and rewind.
-    await waitFor(() => expect(screen.getAllByTestId("user-message-fork")[0]).toBeDisabled());
+    // Open clarification keeps Fork from here disabled once queries settle, while Rewind to here
+    // becomes enabled (once prompt/queue resolves empty) for Stop and rewind.
+    await waitFor(() => {
+      const buttons = screen.getAllByTestId("user-message-rewind-to-here");
+      expect(buttons).toHaveLength(2);
+      expect(buttons[0]).toBeEnabled();
+      expect(buttons[1]).toBeEnabled();
+    });
+    expect(screen.getAllByTestId("user-message-fork")[0]).toBeDisabled();
     const rewindButtons = screen.getAllByTestId("user-message-rewind-to-here");
-    expect(rewindButtons).toHaveLength(2);
-    expect(rewindButtons[0]).toBeEnabled();
-    expect(rewindButtons[1]).toBeEnabled();
 
     // Text message has Copy + Fork + Edit + Rewind to here; attachment-only omits Copy and Edit.
     const actionRows = screen.getAllByTestId("user-message-actions");
@@ -6191,11 +6195,24 @@ describe("SessionThread composer running semantics", () => {
     await waitFor(() =>
       expect(screen.getByTestId("composer-attachment-tile")).toHaveAttribute("data-state", "ready")
     );
-    await setComposerText("/rewind");
+    await setComposerText("/rewind auth");
     const editable = await findComposerEditable();
-    fireEvent.keyDown(editable, { key: "Enter" });
+    await act(async () => {
+      fireEvent.keyDown(editable, { key: "Enter" });
+    });
 
-    await waitFor(() => expect(onOpenPicker).toHaveBeenCalledExactlyOnceWith("/rewind"));
+    await waitFor(() => expect(onOpenPicker).toHaveBeenCalledExactlyOnceWith("/rewind auth"));
+    await waitFor(() => expect(composerText()).toBe(""));
+    expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(1);
+    expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("keep-me.png");
+
+    await setComposerText("/rewind");
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("composer-send-button"));
+    });
+
+    await waitFor(() => expect(onOpenPicker).toHaveBeenCalledTimes(2));
+    expect(onOpenPicker).toHaveBeenLastCalledWith("/rewind");
     await waitFor(() => expect(composerText()).toBe(""));
     expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(1);
     expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("keep-me.png");
