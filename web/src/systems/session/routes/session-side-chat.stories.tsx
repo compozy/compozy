@@ -103,6 +103,14 @@ const sideTranscript: TranscriptMessage[] = [
   },
 ];
 
+/** The lineage fields every child session carries; these children ask for nothing special. */
+const lineageDefaults = {
+  auto_stop_on_parent: false,
+  notify_creator: false,
+  permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+  spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+};
+
 function sidePayload(item: SessionSideItem): SessionPayload {
   return {
     ...mainSession,
@@ -111,7 +119,13 @@ function sidePayload(item: SessionSideItem): SessionPayload {
     state: item.state,
     badge: item.badge,
     archived_at: item.archived_at,
-    lineage: { kind: "side", parent_session_id: mainId, root_session_id: mainId, spawn_depth: 0 },
+    lineage: {
+      kind: "side",
+      parent_session_id: mainId,
+      root_session_id: mainId,
+      spawn_depth: 0,
+      ...lineageDefaults,
+    },
   } as SessionPayload;
 }
 
@@ -128,6 +142,7 @@ function subagentSession(id: string, title: string): SessionPayload {
       parent_session_id: openSides[0]!.id,
       root_session_id: mainId,
       spawn_depth: 1,
+      ...lineageDefaults,
     },
   } as SessionPayload;
 }
