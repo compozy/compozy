@@ -16831,7 +16831,7 @@ export interface components {
       /** Format: uint64 */
       document_seq?: number;
       elements?: components["schemas"]["MediaElement"][];
-      marks?: components["schemas"]["AnnotationMarks"];
+      marks: components["schemas"]["AnnotationMarks"];
       region?: components["schemas"]["AnnotationRect"] | null;
       session_id: string;
       target_ids?: string[];

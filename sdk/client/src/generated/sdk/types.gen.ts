@@ -6813,7 +6813,7 @@ export type MediaCommit = {
   confirm_incognito?: boolean;
   document_seq?: number;
   elements?: Array<MediaElement>;
-  marks?: AnnotationMarks;
+  marks: AnnotationMarks;
   region?: AnnotationRect | null;
   session_id: string;
   target_ids?: Array<string>;

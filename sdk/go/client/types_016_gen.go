@@ -198,7 +198,7 @@ type MediaCommit struct {
 	TargetIDs     []string        `json:"target_ids,omitempty"`
 	Elements      []MediaElement  `json:"elements,omitempty"`
 	Region        *AnnotationRect `json:"region,omitempty"`
-	Marks         AnnotationMarks `json:"marks,omitempty"`
+	Marks         AnnotationMarks `json:"marks"`
 	Confirm       bool            `json:"confirm_incognito,omitempty"`
 }
 

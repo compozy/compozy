@@ -24787,6 +24787,7 @@
         },
         "required": [
           "comment",
+          "marks",
           "session_id"
         ],
         "type": "object"
