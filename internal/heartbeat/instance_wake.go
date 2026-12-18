@@ -8,6 +8,7 @@ import (
 )
 
 type InstanceWakeState struct {
+	LatestTriageReason                                                             string
 	LastReason                                                                     string
 	UnattendedTurns                                                                int64
 	RotationDueSession                                                             string
@@ -18,6 +19,7 @@ type InstanceWakeState struct {
 	Deferred                                                                       bool
 }
 type AdmitRequest struct {
+	Scheduled                bool
 	ExpectedDue              string
 	Sources                  []PolledSource
 	EventIDs                 []string
@@ -33,6 +35,11 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
+	Duration time.Duration
+	agentinstance.ReadAudit
+	Preview                                                  bool
+	Preferences                                              Preferences
+	Scheduled                                                bool
 	Actions                                                  []ActionDecl
 	AuthorityDigest, DefinitionDir                           string
 	AutoAcceptPerDay, QueueCap                               int
@@ -63,5 +70,5 @@ type InstanceWakeStore interface {
 	Admit(context.Context, AdmitRequest) (bool, error)
 	Skip(context.Context, SkipRequest) (bool, error)
 	BindTriage(context.Context, string, string, string) (bool, error)
-	Finish(context.Context, FinishRequest) (FinishResult, error)
+	Finish(context.Context, *FinishRequest) (FinishResult, error)
 }

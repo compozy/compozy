@@ -98,9 +98,9 @@ func (n *daemonNativeTools) monitorCreate(
 		fires = "each time the pull request changes, until it merges or closes"
 	}
 	preview := fmt.Sprintf(
-		"Monitor %s is active until %s. Continue independent work; end your turn only when every remaining "+
-			"step waits on a monitor or subagent. This session will be woken with a "+
-			"[COMPOZY MONITOR] message %s. Do not poll or sleep while waiting.",
+		"Registered monitor %s with deadline %s. The daemon queues a wake %s. "+
+			"The monitor can fire before this turn ends. Continue independent work. "+
+			"End your turn when all remaining steps depend on a monitor or subagent.",
 		created.ID, created.DeadlineAt.Format(time.RFC3339), fires,
 	)
 	return structuredResult(map[string]any{monitorResultField: created}, preview)
@@ -124,6 +124,7 @@ func (n *daemonNativeTools) authorizeMonitorTargets(
 		}
 		scopes = append(scopes, monitorpkg.TargetScope{
 			SessionID: info.ID, WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,
+			SettledRevision: info.LastSettledRevision,
 		})
 	}
 	return scopes, nil

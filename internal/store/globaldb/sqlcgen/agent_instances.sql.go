@@ -10,8 +10,9 @@ import (
 	"database/sql"
 )
 
-const archiveAgentInstance = `-- name: ArchiveAgentInstance :execrows
+const archiveAgentInstance = `-- name: ArchiveAgentInstance :one
 UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
+RETURNING main_session_id
 `
 
 type ArchiveAgentInstanceParams struct {
@@ -20,8 +21,25 @@ type ArchiveAgentInstanceParams struct {
 	ID         string         `json:"id"`
 }
 
-func (q *Queries) ArchiveAgentInstance(ctx context.Context, arg ArchiveAgentInstanceParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, archiveAgentInstance, arg.ArchivedAt, arg.UpdatedAt, arg.ID)
+func (q *Queries) ArchiveAgentInstance(ctx context.Context, arg ArchiveAgentInstanceParams) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, archiveAgentInstance, arg.ArchivedAt, arg.UpdatedAt, arg.ID)
+	var main_session_id sql.NullString
+	err := row.Scan(&main_session_id)
+	return main_session_id, err
+}
+
+const archiveInstanceMain = `-- name: ArchiveInstanceMain :execrows
+UPDATE sessions SET archived_at = COALESCE(archived_at, ?1), pinned_at = NULL, pin_position = NULL
+WHERE id = ?2 AND state = 'stopped'
+`
+
+type ArchiveInstanceMainParams struct {
+	Now       sql.NullString `json:"now"`
+	SessionID string         `json:"session_id"`
+}
+
+func (q *Queries) ArchiveInstanceMain(ctx context.Context, arg ArchiveInstanceMainParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, archiveInstanceMain, arg.Now, arg.SessionID)
 	if err != nil {
 		return 0, err
 	}
@@ -121,7 +139,7 @@ func (q *Queries) CountActiveAgentInstances(ctx context.Context, profileID strin
 }
 
 const countCheckInProposalStates = `-- name: CountCheckInProposalStates :one
-SELECT
+SELECT CAST(COALESCE(MAX(r.id), '') AS TEXT) AS report_id,
  CAST(COALESCE(SUM(CASE WHEN p.actor = 'auto_accept' THEN 1 ELSE 0 END),0) AS INTEGER) AS auto_accepted,
  CAST(COALESCE(SUM(CASE WHEN p.report_id IS NULL THEN 1 ELSE 0 END),0) AS INTEGER) AS waiting
 FROM agent_instance_reports r, json_each(r.payload, '$.proposals') proposal
@@ -135,14 +153,15 @@ type CountCheckInProposalStatesParams struct {
 }
 
 type CountCheckInProposalStatesRow struct {
-	AutoAccepted int64 `json:"auto_accepted"`
-	Waiting      int64 `json:"waiting"`
+	ReportID     string `json:"report_id"`
+	AutoAccepted int64  `json:"auto_accepted"`
+	Waiting      int64  `json:"waiting"`
 }
 
 func (q *Queries) CountCheckInProposalStates(ctx context.Context, arg CountCheckInProposalStatesParams) (CountCheckInProposalStatesRow, error) {
 	row := q.db.QueryRowContext(ctx, countCheckInProposalStates, arg.InstanceID, arg.SourceKey)
 	var i CountCheckInProposalStatesRow
-	err := row.Scan(&i.AutoAccepted, &i.Waiting)
+	err := row.Scan(&i.ReportID, &i.AutoAccepted, &i.Waiting)
 	return i, err
 }
 
@@ -695,31 +714,6 @@ func (q *Queries) InstanceHasLiveInteractions(ctx context.Context, instanceID st
 	return exists, err
 }
 
-const instanceNeedsAttention = `-- name: InstanceNeedsAttention :one
-WITH RECURSIVE instance_sessions(id, profile_id) AS (
- SELECT s.id, s.profile_id FROM sessions s JOIN agent_instances i ON s.instance_id = i.id
- WHERE i.id = ?1 AND s.profile_id = i.profile_id
- UNION
- SELECT s.id, s.profile_id FROM sessions s JOIN instance_sessions parent ON s.parent_session_id = parent.id
- WHERE s.profile_id = parent.profile_id
-)
-SELECT EXISTS (
- SELECT 1 FROM session_pending_interactions p JOIN instance_sessions s ON p.session_id = s.id
- WHERE p.status IN ('pending', 'orphaned')
-) OR EXISTS (
- SELECT 1 FROM agent_instance_reports r WHERE r.instance_id = ?1 AND r.state = 'pending' AND r.kind = 'failure'
- AND r.created_at > COALESCE((SELECT last_seen_at FROM agent_instance_seen
- WHERE instance_id = r.instance_id AND operator_id = 'local-operator'), '')
-)
-`
-
-func (q *Queries) InstanceNeedsAttention(ctx context.Context, instanceID string) (sql.NullBool, error) {
-	row := q.db.QueryRowContext(ctx, instanceNeedsAttention, instanceID)
-	var column_1 sql.NullBool
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const isInstanceMainSession = `-- name: IsInstanceMainSession :one
 SELECT EXISTS(SELECT 1 FROM agent_instances WHERE main_session_id = ? AND archived_at IS NULL)
 `
@@ -761,8 +755,9 @@ const listAgentInstances = `-- name: ListAgentInstances :many
 SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve FROM agent_instances WHERE (?1 = 1 OR profile_id = ?2)
 AND (?3 = 1 OR workspace_id = ?4)
 AND (?5 = '' OR agent_name = ?5)
-AND (?6 = '' OR state = ?6)
-AND (?7 = 1 OR archived_at IS NULL)
+AND ((?6 = 'archived' AND ?7 = 1 AND archived_at IS NOT NULL)
+ OR ((?6 = '' OR state = ?6)
+ AND (?7 = 1 OR archived_at IS NULL)))
 AND id > ?8 ORDER BY id LIMIT ?9
 `
 
@@ -1161,4 +1156,29 @@ func (q *Queries) TripInstanceUnattendedPause(ctx context.Context, arg TripInsta
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const unarchiveAgentInstance = `-- name: UnarchiveAgentInstance :exec
+UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?
+WHERE id = ? AND archived_at IS NOT NULL
+`
+
+type UnarchiveAgentInstanceParams struct {
+	UpdatedAt string `json:"updated_at"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) UnarchiveAgentInstance(ctx context.Context, arg UnarchiveAgentInstanceParams) error {
+	_, err := q.db.ExecContext(ctx, unarchiveAgentInstance, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const unarchiveInstanceMain = `-- name: UnarchiveInstanceMain :exec
+UPDATE sessions SET archived_at = NULL
+WHERE sessions.id = (SELECT i.main_session_id FROM agent_instances AS i WHERE i.id = ?1)
+`
+
+func (q *Queries) UnarchiveInstanceMain(ctx context.Context, instanceID string) error {
+	_, err := q.db.ExecContext(ctx, unarchiveInstanceMain, instanceID)
+	return err
 }

@@ -221,3 +221,38 @@ terminal), plus the boundary idle/startup and invalid-status tests. Real-provide
 remains a Human Verification item; the local evidence is headless fakes and narrow package tests.
 
 In a narrow pane, focus an expanded multi-line question, scroll its full text with the keyboard, and confirm the queue position, timeout and answers are reachable. Collapse and reopen before answering.
+
+## Async Codex answers at the end of a turn
+
+1. Answer an asynchronous question while its prompt still runs. Check that the answer uses the current run.
+2. Repeat with the original prompt ending before the adapter applies the answer.
+3. Check the first text chunk and a hosted tool call on the new turn. Check that each occurs once.
+4. Submit another prompt while the new output waits for the old run to end. Check that the resumed run goes first.
+5. Submit two answers before the original sink closes. Verify that recovery retains the latest answer and all admitted text.
+6. Exceed the staging limit. Verify one terminal transport error after all admitted text, including when the first update exceeds the limit.
+7. Wait for idle. Confirm that the session releases the run and admits the next prompt.
+8. Start a user prompt as late output arrives. Only the winning turn receives its own messages.
+9. End the resumed run during replay. Verify that its tools, usage and overflow error never reach the next prompt.
+10. Fail the original prompt after the adapter advertises new commands. Check that the commands persist once without a new run.
+11. Fail the resumed sink before it opens. Confirm that the catalog reports the released session.
+12. Let an unused answer expire at the configured startup timeout. Late activity must not create a run.
+13. End the resumed turn while it reports commands and configuration. Verify that the session retains the latest values.
+14. Send text as the resumed turn takes control. Confirm that the transcript contains one copy with the correct turn ID.
+15. Let a new triage prompt start before the adapter reports an unsupported mode. Verify that the new prompt stops.
+16. Delay the original prompt's cleanup. Call `compozy__terminal_list` after the adapter reports a new active turn.
+17. Confirm that the call waits for the resumed run. Check that a live steering request keeps the original run.
+18. Repeat with a revoked bind, a canceled request and a replacement run. Verify that no terminal operation starts.
+19. Cancel the successor after replay. Check both run IDs. Neither can start a terminal operation.
+20. Pause translation, detach the sink and send a newer command set. Verify arrival order and the latest snapshot.
+21. Replace the prompt during retirement. Verify that the previous mode cannot replace the new selection.
+22. Fill the resume queue. Send command snapshots at the limit and after saturation. Verify the final snapshot and the ingest failure.
+23. Exit during attachment. Retain command and configuration changes. Verify that the retired turn emits no text.
+24. Buffer a configuration update. Apply a newer control response. Verify the resumed event preserves the newer selection.
+25. Announce a hosted tool before attachment. Cancel the handoff. Verify that the approval retains the tool identity.
+26. Pause replay after the idle signal. Verify that accepted output precedes completion and a full queue reports failure.
+27. Exit the process during the pause. Verify the sink closes without waiting for replay.
+28. Switch prompts while a hosted tool announcement is in progress. Keep the approval identity and exclude the old event.
+29. Finish decoding after the transfer. Only its live successor can receive the event.
+30. Finish decoding during process exit. Confirm that retired commands persist and the old text stays out of the transcript.
+31. Send 1,500 user echoes before the original prompt returns. Check the resumed text, tool ownership and next prompt.
+32. Block replay after activity for the two-minute attachment budget. Expect a timeout and verify the next prompt works.

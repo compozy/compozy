@@ -1,16 +1,21 @@
+import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { resolveSessionRowModelView } from "../../lib/session-row-model-view";
 import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
 import { use } from "react";
 
+import { SessionListExcludedLabelGroupContext } from "../../contexts/session-list-excluded-label-group-context";
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
+import { useArchivedAlwaysOnRestore } from "../../hooks/use-archived-always-on-restore";
 import { sessionListParentId } from "../../lib/session-hierarchy";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
 import { isSessionListContextRow, SessionListLookContext } from "../../lib/session-list-look";
-import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
+import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
+import { sessionListOccurrenceRowKey } from "../../lib/session-list-label-occurrence";
+import { sessionComputerOf, withSessionComputer } from "../../lib/session-row-ref";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
@@ -44,10 +49,14 @@ function SessionRowLabelAccessory({
   selectionMode: boolean;
   testIdPrefix: string;
 }) {
+  const sectionKey = use(SessionListRowOccurrenceContext);
   const computerInfo = use(SessionListComputerContext);
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroupsLookup = use(SessionLabelGroupsContext);
-  const assignedLabels = isSessionLabelDisplayRoot(session) ? (session.session_labels ?? []) : [];
+  const excludedGroupIds = use(SessionListExcludedLabelGroupContext);
+  const assignedLabels = (
+    isSessionLabelDisplayRoot(session) ? (session.session_labels ?? []) : []
+  ).filter(label => !excludedGroupIds || !label.group_id || !excludedGroupIds.has(label.group_id));
   if (assignedLabels.length === 0) return null;
   const computer = lookupSessionComputer(computerInfo, session.id, resolvedComputer);
   const canEditLabels =
@@ -61,22 +70,20 @@ function SessionRowLabelAccessory({
   const labelGroups = labelGroupsLookup?.(resolvedComputer, session.profile_name) ?? [];
   return (
     <SessionLabelMarks
+      computerId={resolvedComputer}
+      sectionKey={sectionKey}
       sessionId={session.id}
       labels={assignedLabels}
       groups={labelGroups}
       editable={canEditLabels}
       onOpenPicker={
         canEditLabels && openLabelPicker
-          ? () =>
+          ? (trigger: HTMLButtonElement) =>
               openLabelPicker({
                 targets: [session],
                 computerId: resolvedComputer,
                 profileName: session.profile_name,
-                anchorElement: () => document.getElementById(`session-label-marks-${session.id}`),
-                fallbackAnchorElement: () =>
-                  document.querySelector<HTMLElement>(
-                    `[data-testid="session-row-actions-${session.id}"]`
-                  ),
+                ...sessionLabelPickerAnchors(trigger, session.id),
               })
           : undefined
       }
@@ -107,15 +114,22 @@ export function SessionListRow({
   const look = use(SessionListLookContext);
   const resolvedComputer = computerId ?? sessionComputerOf(row);
   const session = withSessionComputer(row, resolvedComputer);
+  const onRestoreAgent = useArchivedAlwaysOnRestore(
+    session,
+    resolvedComputer,
+    props.onRestoreAgent
+  );
   const runtime = useSessionRowRuntimeLabel(session);
   const modelView = group
     ? resolveSessionRowModelView(runtime, props.descendantsEscalation, group)
     : undefined;
   const preloadHandlers = useSessionEntryPreload(session, !current && !selection?.mode);
-  const rowKey = sessionRowKey({
-    computerId: resolvedComputer,
-    sessionId: session.id,
-  });
+  // A Multiple label section gives its copy of the row its own selection key.
+  const rowKey = sessionListOccurrenceRowKey(
+    session,
+    resolvedComputer,
+    use(SessionListRowOccurrenceContext)
+  );
   const selected = selection?.selectedIds.has(rowKey) ?? false;
   // A row inside a multi-selection offers the selection's verbs; one selected row keeps its own.
   const verbs = selected && selection?.verbs && selection.verbs.count > 1 ? selection.verbs : null;
@@ -139,6 +153,7 @@ export function SessionListRow({
       {...props}
       archiveShelf={props.archiveShelf ?? look.archive}
       contextRow={contextRow}
+      onRestoreAgent={onRestoreAgent}
       session={session}
       modelAccessory={modelAccessory}
       modelView={modelView}

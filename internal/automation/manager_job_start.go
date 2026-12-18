@@ -49,7 +49,7 @@ func (m *Manager) StartJob(ctx context.Context, id string, waitTimeout time.Dura
 	if waitTimeout < 0 || waitTimeout > 24*time.Hour {
 		return Run{}, errors.New("automation: wait timeout must be between zero and 24h")
 	}
-	job, err := m.effectiveJob(ctx, strings.TrimSpace(id))
+	job, err := m.manualJob(ctx, strings.TrimSpace(id))
 	if err != nil {
 		return Run{}, err
 	}

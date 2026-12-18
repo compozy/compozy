@@ -36,6 +36,8 @@ var sessionTools = []toolspkg.Descriptor{
 	sessionLaterDescriptor(),
 	sessionResumeLaterDescriptor(),
 	sessionMarkSeenDescriptor(),
+	sessionPinDescriptor(true),
+	sessionPinDescriptor(false),
 	sessionRenameDescriptor(),
 	sessionWorkLinkDescriptor(false),
 	sessionWorkLinkDescriptor(true),

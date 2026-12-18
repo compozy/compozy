@@ -170,29 +170,36 @@ type LoopTarget struct {
 
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
-	GrantCeiling  string          `json:"grant_ceiling"`
-	ID            string          `json:"id"`
-	ProfileID     string          `json:"profile_id"`
-	Scope         Scope           `json:"scope"`
-	Name          string          `json:"name"`
-	TargetKind    TargetKind      `json:"target_kind"`
-	AgentName     string          `json:"agent_name"`
-	WorkspaceID   string          `json:"workspace_id,omitempty"`
-	Prompt        string          `json:"prompt"`
-	Schedule      *ScheduleSpec   `json:"schedule,omitempty"`
-	Task          *JobTaskConfig  `json:"task,omitempty"`
-	RetiredTarget bool            `json:"retired_target,omitempty"`
-	LoopTarget    *LoopTarget     `json:"loop_target,omitempty"`
-	Enabled       bool            `json:"enabled"`
-	Retry         RetryConfig     `json:"retry"`
-	FireLimit     FireLimitConfig `json:"fire_limit"`
-	Source        JobSource       `json:"source"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at"`
+	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
+	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	DeliveryMode        string             `json:"delivery_mode,omitempty"`
+	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
+	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
+	LastReadStatus      *JobReadStatus     `json:"-"`
+	GrantCeiling        string             `json:"grant_ceiling"`
+	ID                  string             `json:"id"`
+	ProfileID           string             `json:"profile_id"`
+	Scope               Scope              `json:"scope"`
+	Name                string             `json:"name"`
+	TargetKind          TargetKind         `json:"target_kind"`
+	AgentName           string             `json:"agent_name"`
+	WorkspaceID         string             `json:"workspace_id,omitempty"`
+	Prompt              string             `json:"prompt"`
+	Schedule            *ScheduleSpec      `json:"schedule,omitempty"`
+	Task                *JobTaskConfig     `json:"task,omitempty"`
+	RetiredTarget       bool               `json:"retired_target,omitempty"`
+	LoopTarget          *LoopTarget        `json:"loop_target,omitempty"`
+	Enabled             bool               `json:"enabled"`
+	Retry               RetryConfig        `json:"retry"`
+	FireLimit           FireLimitConfig    `json:"fire_limit"`
+	Source              JobSource          `json:"source"`
+	CreatedAt           time.Time          `json:"created_at"`
+	UpdatedAt           time.Time          `json:"updated_at"`
 }
 
 // ScheduleSpec describes how a job should be scheduled.
 type ScheduleSpec struct {
+	Timezone            string                 `json:"timezone,omitempty"              toml:"timezone,omitempty"`
 	Mode                ScheduleMode           `json:"mode"                            toml:"mode"`
 	Expr                string                 `json:"expr,omitempty"                  toml:"expr,omitempty"`
 	Interval            string                 `json:"interval,omitempty"              toml:"interval,omitempty"`

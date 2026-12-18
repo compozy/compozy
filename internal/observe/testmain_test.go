@@ -5,13 +5,24 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/testutil/storeseed"
 )
 
+const observeOrphanArg = "--observe-orphan"
+
 var observeTestGlobalSeed *storeseed.Seed
 
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == observeOrphanArg {
+		// Report readiness only after exec. Bound the lifetime if the test runner exits.
+		if _, err := fmt.Fprintln(os.Stdout, os.Getpid()); err != nil {
+			os.Exit(1)
+		}
+		<-time.After(30 * time.Second)
+		os.Exit(0)
+	}
 	os.Exit(runObserveTests(m))
 }
 

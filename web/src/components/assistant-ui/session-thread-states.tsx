@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, WifiOff } from "@compozy/ui/icons";
+import type { ReactNode } from "react";
 
 import { Button, Empty, Spinner } from "@compozy/ui";
 
@@ -179,6 +180,7 @@ export function ThreadStatePane({
   startupFailed,
   isSessionRunning = false,
   syncFailure = null,
+  emptyState = null,
 }: {
   status: SessionTranscriptThreadStatus;
   agentName: string;
@@ -190,7 +192,10 @@ export function ThreadStatePane({
   isSessionRunning?: boolean;
   /** Retries exhausted on the live stream; `attempts` names how many. */
   syncFailure?: { attempts: number; retry: () => void } | null;
+  /** Optional custom empty state (e.g. always-on kickoff) when zero messages have landed. */
+  emptyState?: ReactNode;
 }) {
+  const readOnly = useSessionThreadReadOnly();
   if (sessionState === "starting") {
     return <ThreadStarting agentName={agentName} />;
   }
@@ -210,6 +215,9 @@ export function ThreadStatePane({
     // The sole live-status indicator lives between the viewport and composer.
     // Keep this viewport blank until durable transcript content arrives.
     return null;
+  }
+  if (!readOnly && emptyState) {
+    return emptyState;
   }
   return <ThreadEmpty agentName={agentName} />;
 }

@@ -203,7 +203,7 @@ type ArchiveAgentInstanceParams struct {
 	Profile *string `url:"profile"`
 }
 
-// ArchiveAgentInstance Archive an agent instance
+// ArchiveAgentInstance Archive an agent instance and its main session
 func (c *Client) ArchiveAgentInstance(ctx context.Context, params ArchiveAgentInstanceParams) error {
 	path := "/api/agent-instances/{id}"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))

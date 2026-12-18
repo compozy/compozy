@@ -14,6 +14,8 @@ import (
 
 func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 	switch {
+	case errors.Is(err, automationpkg.ErrJobExpired):
+		return toolspkg.NewToolError(toolspkg.ErrorCode("automation_job_expired"), id, err.Error(), err)
 	case errors.Is(err, store.ErrWorkspaceArchived), errors.Is(err, admission.ErrLocalExecutionDisabled):
 		return nativeHTTPStatusToolError(id, err, http.StatusConflict)
 	case err == nil:

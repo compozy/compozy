@@ -73,3 +73,20 @@ UNION ALL SELECT 'reply_watch' WHERE EXISTS(SELECT 1 FROM session_prompt_reply_w
 UNION ALL SELECT 'child_wake' WHERE EXISTS(SELECT 1 FROM session_subagent_wakes WHERE parent_session_id=sqlc.arg(session_id) AND state IN ('open','dispatched'))
 UNION ALL SELECT 'child_delivery' WHERE EXISTS(SELECT 1 FROM session_subagents WHERE parent_session_id=sqlc.arg(session_id) AND origin='delegated' AND delivery NOT IN ('delivered','acknowledged','disposed'))
 UNION ALL SELECT 'live_descendant' WHERE EXISTS(SELECT 1 FROM descendants WHERE state NOT IN ('stopped','failed','crashed'));
+
+-- name: TransferInstancePin :execrows
+UPDATE sessions
+SET pinned_at = (SELECT s.pinned_at FROM sessions AS s WHERE s.id = sqlc.arg(predecessor_id)),
+    pin_position = (SELECT s.pin_position FROM sessions AS s WHERE s.id = sqlc.arg(predecessor_id))
+WHERE sessions.id = sqlc.arg(successor_id)
+AND EXISTS (SELECT 1 FROM sessions AS s WHERE s.id = sqlc.arg(predecessor_id) AND s.pinned_at IS NOT NULL);
+
+-- name: ClearInstancePin :exec
+UPDATE sessions SET pinned_at = NULL, pin_position = NULL WHERE id = ?;
+
+-- name: DeleteRotationPlacement :exec
+DELETE FROM session_placements WHERE session_id = ?;
+
+-- name: TransferInstancePlacement :execrows
+UPDATE session_placements SET session_id = sqlc.arg(successor_id), updated_at = sqlc.arg(updated_at)
+WHERE session_id = sqlc.arg(predecessor_id);

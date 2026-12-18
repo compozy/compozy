@@ -113,11 +113,6 @@ func recordUnqueuedWake(
 		_, err := db.ExecContext(ctx, `UPDATE outbox SET queue_entry_id = NULL
 			WHERE id = ? AND idempotency_key = ? AND state = 'consumed'`, w.id, w.key)
 		return err
-	case promptStateUnknown:
-		if w.state == promptSending {
-			_, err := settleWake(ctx, db, w, wakeSettlement{state: wakeLost, reason: wakeLost})
-			return err
-		}
 	}
 	return nil
 }
@@ -155,21 +150,30 @@ func cancelSwarmInput(ctx context.Context, c call, w wake, entryID string) error
 }
 
 func holdCanceledWake(ctx context.Context, db *swarmStore, w wake) error {
-	_, err := db.ExecContext(ctx, `UPDATE outbox SET
-		state = CASE WHEN state = 'consumed' THEN state ELSE 'held' END,
-		send_epoch = send_epoch + (state <> 'consumed'), attempt = 0,
-		idempotency_key = CASE WHEN state = 'consumed' THEN idempotency_key
-			ELSE 'swarm:' || swarm_id || ':wake:' || id || ':' || (send_epoch + 1) END,
-		settled_at = CASE WHEN state = 'consumed' THEN settled_at END,
-		disposition = NULL, queue_entry_id = NULL, turn_id = NULL, last_error = NULL
-		WHERE id = ? AND idempotency_key = ? AND last_error = ?`, w.id, w.key, pauseCancelPending)
-	return err
+	return db.write(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE outbox SET
+			state = CASE WHEN state = 'consumed' THEN state ELSE 'held' END,
+			send_epoch = send_epoch + (state <> 'consumed'), attempt = 0,
+			idempotency_key = CASE WHEN state = 'consumed' THEN idempotency_key
+				ELSE 'swarm:' || swarm_id || ':wake:' || id || ':' || (send_epoch + 1) END,
+			settled_at = CASE WHEN state = 'consumed' THEN settled_at END,
+			disposition = NULL, queue_entry_id = NULL, turn_id = NULL, last_error = NULL
+			WHERE id = ? AND idempotency_key = ? AND last_error = ?`, w.id, w.key, pauseCancelPending)
+		if err != nil {
+			return fmt.Errorf("swarm %s: hold canceled wake %d: %w", w.swarmID, w.id, err)
+		}
+		if count, err := result.RowsAffected(); err != nil || count == 0 {
+			return err
+		}
+		return clearUnconfirmedWake(ctx, tx, w)
+	})
 }
 
 // The lead cannot prompt itself. Return the pointer inline and keep recovery armed until the read commits.
 func resumeLeadNotice(ctx context.Context, db *swarmStore, id string) (string, error) {
 	var covered int
-	err := db.QueryRowContext(ctx, `UPDATE outbox SET state = 'pending'
+	err := db.QueryRowContext(ctx, `UPDATE outbox SET state = 'pending',
+		origin = CASE WHEN state = 'held' AND attempt = 0 THEN 'extension' ELSE origin END
 		WHERE id = (SELECT outstanding_wake_id FROM members WHERE swarm_id = ? AND kind = 'lead')
 		AND reason IN ('mention', 'report') AND state IN ('held', 'pending')
 		RETURNING MAX(first_unread_seq, covered_seq)`, id).Scan(&covered)

@@ -4,9 +4,19 @@ package contracts
 
 import "time"
 
+type RuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+	SpeedResolution *Resolution               `json:"speed_resolution,omitempty"`
+}
+
 type ScheduleMode string
 
 type ScheduleSpec struct {
+	Timezone            string                 `json:"timezone,omitempty"`
 	Mode                ScheduleMode           `json:"mode"`
 	Expr                string                 `json:"expr,omitempty"`
 	Interval            string                 `json:"interval,omitempty"`
@@ -191,19 +201,4 @@ type SessionCreatePatch struct {
 
 type SessionCreateResult struct {
 	SessionID string `json:"session_id"`
-}
-
-type SessionDerivationPayload struct {
-	ForkedFromMoved       bool        `json:"forked_from_moved,omitzero"`
-	Kind                  LineageKind `json:"kind"`
-	SourceSessionID       string      `json:"source_session_id"`
-	ReplaceSource         bool        `json:"replace_source,omitempty"`
-	Seed                  string      `json:"seed"`
-	NativeState           string      `json:"native_state,omitempty"`
-	NativeForkError       string      `json:"native_fork_error,omitempty"`
-	FirstPrompt           string      `json:"first_prompt"`
-	InheritedMessageCount *int        `json:"inherited_message_count,omitzero"`
-	ReplayMessageCount    *int        `json:"replay_message_count,omitzero"`
-	ReplayOmittedCount    *int        `json:"replay_omitted_count,omitzero"`
-	CopyOmittedCount      *int        `json:"copy_omitted_count,omitzero"`
 }

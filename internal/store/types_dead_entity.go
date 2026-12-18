@@ -67,6 +67,7 @@ type DeadEntity struct {
 	ProfileEmoji    string
 	ProfileArchived bool
 	Reason          string
+	ReasonCode      string `json:"-"`
 	MarkedAt        time.Time
 }
 
@@ -75,6 +76,7 @@ func (e DeadEntity) Normalize() DeadEntity {
 	normalized := e
 	normalized.DeadEntityKey = e.DeadEntityKey.Normalize()
 	normalized.Reason = strings.TrimSpace(e.Reason)
+	normalized.ReasonCode = strings.TrimSpace(e.ReasonCode)
 	if !e.MarkedAt.IsZero() {
 		normalized.MarkedAt = e.MarkedAt.UTC()
 	}
@@ -96,6 +98,9 @@ func (e DeadEntity) Validate() error {
 			ErrInvalidDeadEntity,
 			maxDeadEntityReasonBytes,
 		)
+	}
+	if len(normalized.ReasonCode) > maxDeadEntityReasonBytes {
+		return fmt.Errorf("%w: reason code exceeds %d bytes", ErrInvalidDeadEntity, maxDeadEntityReasonBytes)
 	}
 	if normalized.MarkedAt.IsZero() {
 		return fmt.Errorf("%w: marked_at is required", ErrInvalidDeadEntity)

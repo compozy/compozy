@@ -9,7 +9,6 @@ import {
   DialogContent,
   EntityDialogFooter,
   EntityDialogHeader,
-  Eyebrow,
   dialogShellClass,
 } from "@compozy/ui";
 
@@ -26,6 +25,10 @@ import {
   validateAgentCreateDraft,
   type AgentCreateDialogDraft,
 } from "../lib/agent-create-draft";
+import {
+  AGENT_INSTRUCTION_TEMPLATES,
+  type AgentInstructionTemplate,
+} from "../lib/agent-instruction-templates";
 import type { AgentInstanceCapacity } from "../lib/agent-instance";
 import { useAgentCreateViewState } from "../hooks/use-agent-create-view-state";
 import { AgentCreateAdvanced } from "./agent-create-advanced";
@@ -35,7 +38,6 @@ import {
   AgentCreateInstructions,
   AgentCreateInstructionsRead,
 } from "./agent-create-identity";
-import { AgentCreatePreview } from "./agent-create-preview";
 import { AgentCreateRunFacts, AgentCreateRunSettings } from "./agent-create-run-settings";
 
 export interface AgentCreateScreenProps {
@@ -98,7 +100,7 @@ function outcome(
   }
   return {
     primary: isSubmitting ? "Starting…" : "Create and start",
-    hint: "It works while CompozyOS runs on this computer.",
+    hint: undefined,
   };
 }
 
@@ -111,6 +113,25 @@ function createdAgentName(draft: AgentCreateDialogDraft) {
 function screenTitle(screen: AgentCreateScreenProps) {
   if (screen.startFailure) return createdAgentName(screen.draft);
   return screen.duplicateSourceName ? `Duplicate ${screen.duplicateSourceName}` : "New agent";
+}
+
+function applyStarterTemplate(
+  draft: AgentCreateDialogDraft,
+  template: AgentInstructionTemplate,
+  nextPrompt: string
+): AgentCreateDialogDraft {
+  const nameIsDefault =
+    draft.displayName.trim() === "" ||
+    AGENT_INSTRUCTION_TEMPLATES.some(item => item.suggestedName === draft.displayName);
+  const descIsDefault =
+    draft.description.trim() === "" ||
+    AGENT_INSTRUCTION_TEMPLATES.some(item => item.description === draft.description);
+  return {
+    ...draft,
+    prompt: nextPrompt,
+    ...(nameIsDefault ? { displayName: template.suggestedName } : {}),
+    ...(descIsDefault ? { description: template.description } : {}),
+  };
 }
 
 function AgentCreateMain({
@@ -154,6 +175,9 @@ function AgentCreateMain({
             error={errors.prompt}
             models={runtimeModels}
             onChange={prompt => onDraftChange({ ...draft, prompt })}
+            onSelectTemplate={(template, nextPrompt) =>
+              onDraftChange(applyStarterTemplate(draft, template, nextPrompt))
+            }
             providers={providerOptions}
           />
           <AgentCreateAdvanced
@@ -172,15 +196,13 @@ function AgentCreateMain({
 function AgentCreateSide({
   screen,
   view,
-  blocked,
 }: {
   screen: AgentCreateScreenProps;
   view: AgentCreateView;
-  blocked: boolean;
 }) {
   const { draft, startFailure, workspaces } = screen;
   return (
-    <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto bg-sunken p-4 @lg/agent-create:gap-6 @lg/agent-create:p-6">
+    <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto border-l border-line-soft bg-sunken p-4 @lg/agent-create:gap-6 @lg/agent-create:p-6">
       {startFailure ? (
         <AgentCreateRunFacts draft={draft} workspaces={workspaces} />
       ) : (
@@ -201,15 +223,6 @@ function AgentCreateSide({
           workspaces={workspaces}
         />
       )}
-      <div className="mt-auto flex flex-col gap-2 pt-2">
-        <Eyebrow>{startFailure ? "How it looks" : "How it will look"}</Eyebrow>
-        <AgentCreatePreview
-          draft={draft}
-          state={startFailure ? "failed" : undefined}
-          stateLabel={startFailure ? "Couldn't start" : blocked ? "Not working yet" : undefined}
-          workspaces={workspaces}
-        />
-      </div>
     </aside>
   );
 }
@@ -280,11 +293,7 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
           unframed
         >
           <EntityDialogHeader
-            description={
-              startFailure
-                ? "See how this agent is set up."
-                : "Give it a name and tell it what to do."
-            }
+            description={startFailure ? "See how this agent is set up." : undefined}
             icon={Bot}
             onClose={isSubmitting ? undefined : close}
             title={screenTitle(screen)}
@@ -292,7 +301,7 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
           <form className="contents" onSubmit={view.handleSubmit}>
             <div className="min-h-0 overflow-y-auto @4xl/agent-create:grid @4xl/agent-create:grid-cols-[minmax(0,1fr)_23rem] @4xl/agent-create:overflow-hidden">
               <AgentCreateMain screen={screen} view={view} />
-              <AgentCreateSide blocked={blocked} screen={screen} view={view} />
+              <AgentCreateSide screen={screen} view={view} />
             </div>
             <AgentCreateFooter
               blocked={blocked}

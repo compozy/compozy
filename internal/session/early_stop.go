@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -44,11 +45,16 @@ func (m *Manager) recordTurnEndedEarly(ctx context.Context, target *Session, tur
 		return
 	}
 	turnID := strings.TrimSpace(turnState.turnID)
-	if turnID != "" && m.turnEndedEarly(ctx, target, turnState) {
-		m.setEndedEarly(ctx, target, turnID)
+	m.clearEndedEarly(ctx, target)
+	info, held := earlyStopSnapshot(target.Info())
+	if turnID == "" || !m.turnEndedEarly(ctx, target, info, turnState) {
 		return
 	}
-	m.clearEndedEarly(ctx, target)
+	if held {
+		m.updateEarlyStopRetry(ctx, target, turnID)
+		return
+	}
+	m.classifyEarlyStopQueue(ctx, target, turnID)
 }
 
 // clearEndedEarly drops the early-stop mark when the session receives its next prompt.
@@ -56,6 +62,7 @@ func (m *Manager) clearEndedEarly(ctx context.Context, target *Session) {
 	if m == nil || m.attentionStore == nil || target == nil {
 		return
 	}
+	m.updateEarlyStopRetry(ctx, target, "")
 	target.mu.RLock()
 	marked := target.EndedEarlyTurnID != ""
 	target.mu.RUnlock()
@@ -67,8 +74,8 @@ func (m *Manager) clearEndedEarly(ctx context.Context, target *Session) {
 // setEndedEarly retries the durable write so a transient store failure neither hides
 // an early stop nor keeps a stale mark that would alarm the parent on a later turn.
 // Each attempt has its own deadline because the caller holds the supervision lock; a
-// mark that still fails stays unwritten, and the next settle reconciles a stale one.
-func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID string) {
+// failed mark defers classification, and the next settle reconciles a failed clear.
+func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID string) bool {
 	var err error
 	for attempt := range endedEarlyRetryAttempts {
 		if attempt > 0 {
@@ -86,34 +93,142 @@ func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID str
 	if err != nil {
 		m.sessionLogger(target).ErrorContext(ctx, "session: persist early-stop mark failed",
 			"turn_id", turnID, "attempts", endedEarlyRetryAttempts, "error", err)
-		return
+		return false
 	}
 	if turnID != "" {
 		m.sessionLogger(target).InfoContext(ctx, "session.turn.ended_early", "turn_id", turnID)
 	}
+	return true
+}
+
+// The settlement and supervision paths hold supervisionInspectMu. Keep a deferred
+// decision through publication so a restart cannot lose the alarm after the mark commits.
+func (m *Manager) classifyEarlyStopQueue(ctx context.Context, target *Session, turnID string) bool {
+	// A queued input can still be canceled. Only a new turn supersedes this
+	// settlement. Supervision rechecks it after the queue drains.
+	if m.checkEarlyStopQueue(ctx, target.ID) != nil || !m.setEndedEarly(ctx, target, turnID) {
+		m.updateEarlyStopRetry(ctx, target, turnID)
+		return false
+	}
+	// Save the alarm before dispatch. The notifier can race a daemon shutdown.
+	info := target.Info()
+	lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
+	if info.EndedEarlyTurnID != turnID || m.spawnWakeNotifier == nil ||
+		info.Type == SessionTypeTriage || lineage.Kind == store.LineageKindSide {
+		m.updateEarlyStopRetry(ctx, target, "")
+		return true
+	}
+	m.setEarlyStopAlarmPending(info, lineage.ParentSessionID, true)
+	m.flushEarlyStopRetry(ctx, target)
+	return true
+}
+
+// An async answer can start a new turn under the preceding prompt's binding.
+// Keep the settlement identity separate so a retry never changes the dispatch checkpoint.
+func (m *Manager) updateEarlyStopRetry(ctx context.Context, target *Session, turnID string) {
+	target.mu.Lock()
+	var retry store.SessionEarlyStopRetry
+	if turnID != "" {
+		retry = store.SessionEarlyStopRetry{
+			TurnID: turnID, CreatorID: store.NormalizeSessionLineage(target.ID, target.Lineage).ParentSessionID,
+			TranscriptEpoch: target.TranscriptEpoch,
+		}
+	}
+	changed := target.setEarlyStopRetryLocked(retry)
+	target.mu.Unlock()
+	if changed {
+		m.persistEarlyStopRetry(ctx, target, turnID)
+	}
+}
+
+func (s *Session) setEarlyStopRetryLocked(retry store.SessionEarlyStopRetry) bool {
+	// Retain the original binding across repeated lookups and the transition to delivery.
+	if retry.TurnID != "" {
+		if retry.TurnID == s.earlyStopRetry.TurnID {
+			retry.Boundary = s.earlyStopRetry.Boundary
+		} else {
+			retry.Boundary = store.CloneSessionRestartCheckpoint(s.restartBoundary)
+		}
+	}
+	if retry == s.earlyStopRetry && !s.earlyStopRetryDirty {
+		return false
+	}
+	s.earlyStopRetry = retry
+	s.earlyStopRetryDirty = true
+	return true
+}
+
+// Lifecycle publication can hold persistMu. Flush notifier results only after
+// publication, while settlement or supervision still owns supervisionInspectMu.
+func (m *Manager) flushEarlyStopRetry(ctx context.Context, target *Session) {
+	target.mu.RLock()
+	dirty, turnID := target.earlyStopRetryDirty, target.earlyStopRetry.TurnID
+	target.mu.RUnlock()
+	if dirty {
+		m.persistEarlyStopRetry(ctx, target, turnID)
+	}
+}
+
+func (m *Manager) persistEarlyStopRetry(ctx context.Context, target *Session, turnID string) {
+	if err := m.persistSessionMetadataOnly(target); err != nil {
+		m.sessionLogger(target).ErrorContext(ctx, "session: persist early-stop retry failed",
+			"turn_id", turnID, "error", err)
+	}
+}
+
+func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Session) bool {
+	target.mu.RLock()
+	pending := target.earlyStopRetry
+	busy := target.currentTurnID != ""
+	target.mu.RUnlock()
+	if pending.TurnID == "" || busy {
+		return false
+	}
+	info, held := earlyStopSnapshot(target.Info())
+	if info.Supervision == nil || supervisionSourceUnknown(info.Supervision) {
+		return false
+	}
+	// The completion monitor may have fired since settlement. Match its exact occurrence.
+	if !earlyStopRetryMatches(info, pending) || !m.earlyStopEligible(ctx, info, pending.TurnID) ||
+		m.spawnWakeCovered(pending.CreatorID, info, BadgeDone) {
+		m.updateEarlyStopRetry(ctx, target, "")
+		return false
+	}
+	if held {
+		return false
+	}
+	// The mark can commit before the delivery phase reaches the metadata file.
+	// Retry the original occurrence directly. Its badge need not change again.
+	if info.EndedEarlyTurnID == pending.TurnID {
+		if EndedEarlyAttention(info, BadgeForInfo(info)) {
+			m.dispatchSpawnWake(ctx, info, BadgeNeedsAttention)
+		}
+		return false
+	}
+	return m.classifyEarlyStopQueue(ctx, target, pending.TurnID)
+}
+
+func earlyStopRetryMatches(info *Info, retry store.SessionEarlyStopRetry) bool {
+	return retry.TurnID != "" && retry.CreatorID != "" && retry.CreatorID == restartResumeParent(info) &&
+		retry.TranscriptEpoch == info.TranscriptEpoch &&
+		(info.EndedEarlyTurnID == retry.TurnID || (!retry.AlarmPending && info.EndedEarlyTurnID == ""))
 }
 
 // turnEndedEarly applies the early-stop trigger: a child or orchestrated session ended
 // a turn with end_turn, holds no open work signal or pending interaction, has no linked
 // pull request, and its creator has no answer, reply watch, or completion monitor.
-func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState *promptTurnDispatchState) bool {
+func (m *Manager) turnEndedEarly(
+	ctx context.Context, target *Session, info *Info, turnState *promptTurnDispatchState,
+) bool {
 	if turnState.stopReason != acp.PromptStopReasonEndTurn || promptTurnWasCanceled(target, turnState) {
 		return false
 	}
-	info := target.Info()
-	if !endedEarlyCandidate(info) || !m.workSignals.hasExternalSources() {
-		return false
-	}
-	if !supervisionProvesNoOpenWork(info.Supervision) || HasBlockingInteraction(info.PendingInteractions) ||
-		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+	if !m.earlyStopEligible(ctx, info, turnState.turnID) {
 		return false
 	}
 	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
 	// Before settlement only an active monitor can cover the upcoming completion.
 	if m.spawnWakeCovered(parentID, &Info{ID: info.ID}, BadgeDone) {
-		return false
-	}
-	if m.creatorReplyCoversTurn(ctx, parentID, info.ID, turnState.turnID) {
 		return false
 	}
 	answered, err := m.turnAnsweredCreator(ctx, target, parentID, turnState.turnID)
@@ -129,15 +244,27 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 	return known && !delivered
 }
 
+func (m *Manager) earlyStopEligible(ctx context.Context, info *Info, turnID string) bool {
+	if !endedEarlyCandidate(info) || !m.workSignals.hasExternalSources() {
+		return false
+	}
+	if !supervisionProvesNoOpenWork(info.Supervision) || HasBlockingInteraction(info.PendingInteractions) ||
+		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
+		return false
+	}
+	parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
+	return !m.creatorReplyCoversTurn(ctx, parentID, info.ID, turnID)
+}
+
 // turnAnsweredCreator requires output after the latest creator input consumed by this turn.
 func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, creatorID, turnID string) (bool, error) {
 	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endedEarlyAnswerTimeout)
 	defer cancel()
-	query := store.EventQuery{TurnID: turnID, Limit: 200, Forward: true,
-		Types: []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage}}
+	query := store.EventQuery{TurnID: turnID, Limit: 200, Forward: true, TopLevelOnly: true,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeAgentMessage, acp.EventTypeToolResult}}
 	target.mu.RLock()
 	inputs := make(map[string]int64, len(target.creatorSteerInputs))
-	var latestInput, latestAnswer int64
+	var latestInput, latestAnswer, completedAssignment int64
 	if target.creatorSteerTurnID == turnID {
 		for _, input := range target.creatorSteerInputs {
 			inputs[input.messageID] = input.afterSequence
@@ -159,6 +286,12 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			if decoded.ParentToolCallID() != "" {
 				continue
 			}
+			if event.Type == acp.EventTypeToolResult {
+				if completedSwarmAssignment(decoded) {
+					completedAssignment = event.Sequence
+				}
+				continue
+			}
 			if event.Type == acp.EventTypeUserMessage {
 				origin := decoded.PromptOrigin()
 				if origin != nil && origin.Kind == "session" && origin.SessionID == creatorID {
@@ -174,10 +307,17 @@ func (m *Manager) turnAnsweredCreator(ctx context.Context, target *Session, crea
 			}
 		}
 		if len(page) < query.Limit {
-			return consumed && latestAnswer > latestInput, nil
+			return completedAssignment > latestInput || consumed && latestAnswer > latestInput, nil
 		}
 		query.AfterSequence = page[len(page)-1].Sequence
 	}
+}
+
+func completedSwarmAssignment(event acp.AgentEvent) bool {
+	name := cmp.Or(strings.TrimSpace(event.ProviderToolName()), strings.TrimSpace(event.ToolName()))
+	name = strings.TrimPrefix(name, "MCP Tool ")
+	return toolmeta.NormalizeHostedToolName(name) == "ext__swarm__done" &&
+		!event.ToolError() && event.ToolStatus() == "completed"
 }
 
 type creatorSteerInput struct {

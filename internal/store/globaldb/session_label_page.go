@@ -16,19 +16,19 @@ import (
 const labelThreadView = store.LabelThreadView
 const labelOwnerColumn = "owner"
 
-func labelSortColumns(sort string) string {
+func labelSortColumns(q store.SessionCatalogPageQuery) string {
 	band, primary, title, folder, manual := "0", "updated_at", "''", "0", "0"
-	switch sort {
+	switch q.Sort {
 	case "manual":
 		folder, manual = sessionCatalogManualFolderRankExpression, sessionCatalogManualPositionExpression
 	case "name":
 		title = sessionCatalogNameExpression
 	case "navigator":
-		band, primary = sessionCatalogNavigatorBandExpression, "COALESCE(attention_changed_at,updated_at)"
+		band, primary = catalogPageRank(q), "COALESCE(attention_changed_at,updated_at)"
 	case "attention":
-		band, primary = sessionCatalogAttentionRankExpression, "COALESCE(attention_changed_at,updated_at)"
+		band, primary = catalogPageRank(q), "COALESCE(attention_changed_at,updated_at)"
 	case sessionListSortActivity, sessionCatalogSortPinned:
-		primary = "COALESCE(last_update_at,updated_at)"
+		primary = catalogPageActivity(q)
 	}
 	return band + " AS disk_band," + primary + " AS disk_primary," + title + " AS disk_title," +
 		folder + " AS folder_rank," + manual + " AS manual_rank"
@@ -75,10 +75,7 @@ func (f *labelFilter) labelPageHits(q *store.SessionCatalogPageQuery, now string
 	if err != nil {
 		return "", nil, err
 	}
-	badge := sessionCatalogBadgeExpression
-	if len(q.Columns) > 0 {
-		badge = "board_badge"
-	}
+	badge := catalogPageBadge(*q)
 	if f.projectRows {
 		where = append(where, "lower(trim(COALESCE(spawn_role,''))) <> 'auto-title'")
 	} else if f.candidates != "" {
@@ -128,11 +125,16 @@ func (f *labelFilter) matchingRows(
 	if err != nil {
 		return nil, err
 	}
+	keys, keyArgs, err := catalogInstanceSource(q, "sessions", nil)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, keyArgs...)
 	args = append(args, windowArgs...)
 	args = append(args, q.Limit)
 	membership := "hits JOIN membership ON mid=member"
 	if f.projectRows {
-		membership = "(SELECT member,signal,member AS owner,'' AS bucket,0 AS class,0 AS rank,'' AS tie FROM hits)"
+		membership = "(SELECT member,signal,member AS owner,0 AS class,0 AS rank,'' AS tie FROM hits)"
 	}
 	var relation string
 	var bindings []any
@@ -151,29 +153,32 @@ func (f *labelFilter) matchingRows(
  value->>'Band' AS live_band,value->>'Title' AS live_title FROM json_each(?)
  ), hits AS (` + matches + `
  UNION ALL SELECT lid,signal FROM live WHERE matched=1),
- units AS (SELECT member,signal,owner,bucket,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
+ units AS (SELECT member,signal,owner,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
  FROM ` + membership + pinJoin + partition + `),
- keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q.Sort) + ` FROM sessions),
+ keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q) + ` FROM ` + keys + `),
  ranked AS (
  SELECT units.*,COALESCE(created,created_at) AS stamp,COALESCE(pri,disk_primary) AS primary_at,
  COALESCE(sec,updated_at) AS secondary_at,COALESCE(live_band,disk_band) AS band,
  COALESCE(live_title,disk_title) AS title,folder_rank,manual_rank FROM units
  LEFT JOIN keys ON id=sort_id LEFT JOIN live ON lid=sort_id),
-` + window + labelPageCut(cycle)
+` + window + labelPageCut(cycle, f.query.GroupBy != "")
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
 	return tx.QueryContext(ctx, statement, slices.Concat(bindings, []any{string(live)}, args)...)
 }
 
-func labelPageCut(cycle string) string {
+func labelPageCut(cycle string, grouped bool) string {
+	buckets := "SELECT '' AS bucket,0 AS size WHERE 0"
+	if grouped {
+		buckets = `SELECT bucket,count(DISTINCT owner) AS size
+ FROM numbered JOIN owner_buckets USING(owner) GROUP BY bucket`
+	}
 	return `, counts AS (
  SELECT COALESCE(MAX(ordinal),0) AS total,
  COUNT(DISTINCT unit) FILTER (WHERE signal='running') AS working,
  COUNT(DISTINCT unit) FILTER (WHERE signal IN
  ('needs-attention','waiting-for-auth','waiting-for-input','failed')) AS needs
  FROM numbered
- ), buckets AS (
- SELECT bucket,count(DISTINCT owner) AS size FROM numbered WHERE bucket<>'' GROUP BY bucket
- ), selected AS (
+ ), buckets AS (` + buckets + `), selected AS (
  SELECT member,owner,unit,stamp,primary_at,pin_position,anchor,ordinal,
  row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,
  primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order

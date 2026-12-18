@@ -7,7 +7,7 @@ import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 
 import { isSubagentLive } from "../components/subagents/subagent-format";
 import type { SubagentView } from "../components/subagents/types";
-import { sessionRowKey } from "./session-row-ref";
+import { sessionOccurrenceKey, sessionRowKey } from "./session-row-ref";
 
 /** The parent row a subagent verb acts on: its own workspace, session, and profile. */
 export interface SubagentActionScope {
@@ -17,6 +17,7 @@ export interface SubagentActionScope {
   computerId?: ComputerId;
   /** The parent is archived: its subagents cannot unarchive until the parent does. */
   parentArchived?: boolean;
+  occurrenceKey?: string;
 }
 
 /** One selected subagent: its key in the selection, its latest roster view, and its parent scope. */
@@ -30,19 +31,31 @@ const SUBAGENT_KEY_PREFIX = "subagent\u0001";
 const SUBAGENT_KEY_SEP = "\u0001";
 
 /** The parent session's row key; a branch's subagent rows follow it in the visible order. */
-export function subagentParentRowKey(scope: Pick<SubagentActionScope, "sessionId" | "computerId">) {
-  return sessionRowKey({
-    computerId: scope.computerId ?? LOCAL_COMPUTER_ID,
-    sessionId: scope.sessionId,
-  });
+export function subagentParentRowKey(
+  scope: Pick<SubagentActionScope, "sessionId" | "computerId" | "occurrenceKey">
+) {
+  return sessionOccurrenceKey(
+    sessionRowKey({
+      computerId: scope.computerId ?? LOCAL_COMPUTER_ID,
+      sessionId: scope.sessionId,
+    }),
+    scope.occurrenceKey
+  );
 }
 
 /** A subagent's selection key: never equal to a session row key, unique across parents. */
 export function subagentSelectionKey(
-  scope: Pick<SubagentActionScope, "sessionId" | "computerId">,
+  scope: Pick<SubagentActionScope, "sessionId" | "computerId" | "occurrenceKey">,
   subagentId: string
 ): string {
   return `${SUBAGENT_KEY_PREFIX}${subagentParentRowKey(scope)}${SUBAGENT_KEY_SEP}${subagentId}`;
+}
+
+/** The same delegated child can appear in more than one label section. */
+export function subagentTarget(entry: SubagentSelectionEntry): SubagentSelectionEntry {
+  if (!entry.scope.occurrenceKey) return entry;
+  const { occurrenceKey: _section, ...scope } = entry.scope;
+  return { scope, key: subagentSelectionKey(scope, entry.subagent.id), subagent: entry.subagent };
 }
 
 export function isSubagentSelectionKey(key: string): boolean {

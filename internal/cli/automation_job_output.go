@@ -24,7 +24,7 @@ func automationJobBundle(item JobRecord) outputBundle {
 }
 
 func automationJobHumanValues(item JobRecord) []keyValue {
-	return []keyValue{
+	values := []keyValue{
 		{Label: "ID", Value: stringOrDash(item.ID)},
 		{Label: sessionProfileValue, Value: stringOrDash(item.ProfileName)},
 		{Label: automationNameValue, Value: stringOrDash(item.Name)},
@@ -44,6 +44,26 @@ func automationJobHumanValues(item JobRecord) []keyValue {
 		{Label: automationCreatedValue, Value: stringOrDash(formatTime(item.CreatedAt))},
 		{Label: automationUpdatedValue, Value: stringOrDash(formatTime(item.UpdatedAt))},
 	}
+	if item.Schedule != nil && item.Schedule.Timezone != "" {
+		values = append(values, keyValue{Label: "Time zone", Value: item.Schedule.Timezone})
+	}
+	if item.ExpiresAt != nil {
+		values = append(values, keyValue{Label: "Expires", Value: formatOptionalTime(item.ExpiresAt)})
+	}
+	for _, rule := range item.RequiredReads {
+		values = append(values, keyValue{Label: "Required read", Value: rule.ID + " " + rule.Tool})
+	}
+	if item.LastReadStatus != nil {
+		values = append(values, keyValue{Label: "Last read", Value: item.LastReadStatus.ReadStatus})
+	}
+	if item.RespectQuietWindow != nil {
+		values = append(
+			values,
+			keyValue{Label: "Delivery mode", Value: item.DeliveryMode},
+			keyValue{Label: "Respect quiet window", Value: strconv.FormatBool(*item.RespectQuietWindow)},
+		)
+	}
+	return values
 }
 
 func automationJobToonFields() []string {

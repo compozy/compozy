@@ -97,6 +97,7 @@ function StackedTooltip({
 }) {
   return (
     <div
+      aria-atomic="true"
       aria-live="polite"
       className={cn(
         "pointer-events-none absolute top-0 z-20 w-max max-w-[min(260px,calc(100cqw-8px))] min-w-[min(156px,calc(100cqw-8px))] rounded-lg bg-popover px-2.5 py-2 shadow-pop transition-opacity duration-150",
@@ -104,28 +105,37 @@ function StackedTooltip({
       )}
       data-slot="chart-tooltip"
       ref={tipRef}
-      role="status"
+      role={active ? "status" : undefined}
       style={{
         left: `${xPercent}%`,
         transform: `translateX(calc(${flip ? "-100% - 14px" : "14px"} + var(--chart-tip-nudge, 0px)))`,
       }}
     >
-      <div className="flex items-center justify-between gap-4 text-meta font-medium text-fg-strong">
-        <span className="min-w-0 wrap-anywhere">{column?.label}</span>
-        <span className="shrink-0 tabular-nums">{format(column?.total ?? 0)}</span>
-      </div>
-      <ul className="m-0 mt-1 grid list-none gap-0.5 border-t border-line-soft p-0 pt-1">
-        {stackedTooltipParts(column).map(part => (
-          <li
-            className="flex items-center gap-2 text-transcript-caption leading-5 text-muted-foreground"
-            key={part.index}
-          >
-            <span className="size-2 shrink-0 rounded-[2px]" style={{ background: part.color }} />
-            <span className="min-w-0 flex-1 wrap-anywhere">{part.label}</span>
-            <span className="shrink-0 font-medium text-fg tabular-nums">{format(part.value)}</span>
-          </li>
-        ))}
-      </ul>
+      {active ? (
+        <>
+          <div className="flex items-center justify-between gap-4 text-meta font-medium text-fg-strong">
+            <span className="min-w-0 wrap-anywhere">{column?.label}</span>
+            <span className="shrink-0 tabular-nums">{format(column?.total ?? 0)}</span>
+          </div>
+          <ul className="m-0 mt-1 grid list-none gap-0.5 border-t border-line-soft p-0 pt-1">
+            {stackedTooltipParts(column).map(part => (
+              <li
+                className="flex items-center gap-2 text-transcript-caption leading-5 text-muted-foreground"
+                key={part.index}
+              >
+                <span
+                  className="size-2 shrink-0 rounded-[2px]"
+                  style={{ background: part.color }}
+                />
+                <span className="min-w-0 flex-1 wrap-anywhere">{part.label}</span>
+                <span className="shrink-0 font-medium text-fg tabular-nums">
+                  {format(part.value)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </div>
   );
 }

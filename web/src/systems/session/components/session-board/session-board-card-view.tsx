@@ -1,5 +1,8 @@
 import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
 import { SessionBoardCardTitle } from "./session-board-card-title";
+import { SessionBoardAlwaysOnCardView } from "./session-board-always-on-card-view";
+import { sessionBoardCardSurfaceClassName } from "./session-board-card-surface";
+import { isAlwaysOnSession } from "../../lib/always-on-session-view";
 import { useContext, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import {
   ArrowRightLeft,
@@ -24,7 +27,7 @@ import {
   SessionListComputerContext,
   type SessionRowComputerInfo,
 } from "../../lib/session-list-computer";
-import { sessionComputerOf } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 
 import type { SessionRuntimeLabel } from "../../types";
 import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
@@ -46,11 +49,7 @@ import { getSessionDisplayTitle, UNTITLED_SESSION_TITLE } from "../../lib/sessio
 import { sessionLaterDetails, sessionLaterSpoken } from "../../lib/session-later";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListProviderMark } from "../session-list/session-list-provider-mark";
-import {
-  SESSION_BOARD_CARD_FOOTER_ROW,
-  SESSION_BOARD_CARD_FRAME,
-  SESSION_BOARD_CARD_META_ROW,
-} from "./sessions-board-frame";
+import { SESSION_BOARD_CARD_FOOTER_ROW, SESSION_BOARD_CARD_META_ROW } from "./sessions-board-frame";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
 
@@ -104,6 +103,8 @@ export interface SessionBoardCardViewProps extends CardIntentHandlers {
   selection?: { selected: boolean; mode: boolean };
   /** Replaces the plain open: a selection gesture, or `onOpen` when the click is not one. */
   onActivate?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** Optional interactive label marks rendered as a sibling above the underlay button for always-on cards. */
+  labelsSlot?: ReactNode;
 }
 
 /** The card's accessible name: the title, then every fact its rows show, in reading order. */
@@ -181,54 +182,32 @@ function buildSessionBoardCardViewModel({
   return { title, untitled, status, attention, meta, waiting, rollup, lineage, label };
 }
 
-function sessionBoardCardClassName({
-  embedded,
-  current,
-  archived,
-  selected,
-  offline,
-}: {
-  embedded: boolean;
-  current: boolean;
-  archived: boolean;
-  selected: boolean;
-  offline: boolean;
-}) {
-  return cn(
-    SESSION_BOARD_CARD_FRAME,
-    "cursor-pointer text-left transition-colors duration-base ease-out outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring",
-    embedded && "bg-transparent shadow-none hover:bg-transparent",
-    current && !embedded && "bg-selected shadow-inset-strong",
-    archived && !embedded && "bg-transparent shadow-hairline-inset",
-    selected && !embedded && "bg-selected shadow-inset-strong hover:bg-selected",
-    offline && !embedded && "opacity-70"
-  );
-}
-
 /**
  * The presentational board card (`_uiux.md` S5): meta + one status, title, then
  * owner, lineage and time, as one button that opens the session. It takes the
  * runtime label and intent-preload handlers as props, so it renders without the
  * query layer; `SessionBoardCard` binds them for the live board.
  */
-export function SessionBoardCardView({
-  session,
-  computerId,
-  workspaceName = null,
-  current = false,
-  archived = false,
-  runtime,
-  draft = false,
-  onOpen,
-  selection,
-  onActivate,
-  creatorBadge,
-  embedded = false,
-  hideRollup = false,
-  metaExtra,
-  linkedMore,
-  ...intentHandlers
-}: SessionBoardCardViewProps) {
+export function SessionBoardCardView(props: SessionBoardCardViewProps) {
+  const {
+    session,
+    computerId,
+    workspaceName = null,
+    current = false,
+    archived = false,
+    runtime,
+    draft = false,
+    onOpen,
+    selection,
+    onActivate,
+    creatorBadge,
+    embedded = false,
+    hideRollup = false,
+    metaExtra,
+    linkedMore,
+    labelsSlot: _labelsSlot,
+    ...intentHandlers
+  } = props;
   const selected = selection?.selected === true;
   const effectiveComputerId = computerId ?? sessionComputerOf(session);
   const computer = lookupSessionComputer(
@@ -241,6 +220,17 @@ export function SessionBoardCardView({
     workspace: session.workspace_id,
     profile: session.profile_name,
   });
+  if (isAlwaysOnSession(session)) {
+    return (
+      <SessionBoardAlwaysOnCardView
+        {...props}
+        agent={agent}
+        computer={computer}
+        effectiveComputerId={effectiveComputerId}
+        summary={session.instance_summary}
+      />
+    );
+  }
   const view = buildSessionBoardCardViewModel({
     session,
     agent,
@@ -249,7 +239,7 @@ export function SessionBoardCardView({
     draft,
     linkedMore,
   });
-  const className = sessionBoardCardClassName({
+  const className = sessionBoardCardSurfaceClassName({
     embedded,
     current,
     archived,
@@ -271,6 +261,7 @@ export function SessionBoardCardView({
       data-computer-offline={computer?.offline ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
       data-session-id={session.id}
+      data-session-row-key={sessionRowKeyFor(session, effectiveComputerId)}
       data-testid={`session-board-card-${session.id}`}
       data-workspace-id={session.workspace_id ?? ""}
       onClick={event => (onActivate ? onActivate(event) : onOpen(session))}

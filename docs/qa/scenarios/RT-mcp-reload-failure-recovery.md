@@ -48,3 +48,17 @@ Pass: steps 2, 4, 6, 7 and 8 as described. Failed binds leave the previous activ
 and user message count intact.
 
 src: .compozy/tasks/mcp-extension-hot-activation/_tests.md
+
+## Claude hosted tools on Windows
+
+Start Claude with the default command. Repeat with Node and the installed `@agentclientprotocol/claude-agent-acp/dist/index.js` entry point.
+Verify that the local bridge binds before the first prompt. List and call a permitted hosted tool. Stop the session and check listener cleanup.
+Set `session_mcp_transport = "stdio"` explicitly. Verify that a failed bind prevents prompt delivery.
+
+## Worktree identity after a failed load
+
+Select the Open Design profile. Create a session in a managed worktree with the ACP fixture.
+Write different HTML to `docs/design/example/index.html` in each checkout. Record both SHA-256 values.
+Release the idle runtime. Force the next native load to fail and let the session replay its history.
+Check the worktree ID at creation, native load and replay. Each launch must use the same worktree and a new nonce.
+Call `ext__open_design__lint_artifact` from the resumed session. Verify that the output contains only the worktree digest.

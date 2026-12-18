@@ -168,3 +168,35 @@ export function formatSingleToggleAnnouncement(
     ? `${last.label.name} replaced ${previous.name}.`
     : `${last.label.name} ${last.add ? "added" : "removed"}.`;
 }
+
+/** Prefer the clicked occurrence. If a label edit moves it, follow the remaining row. */
+export function sessionLabelPickerAnchors(trigger: HTMLButtonElement, sessionId: string) {
+  const rowSelector = '[data-slot="session-list-row"]';
+  const row = trigger.closest(rowSelector);
+  const computerId = normalizeComputerId(trigger.dataset.computerId);
+  const sameOwner = (element: HTMLElement) =>
+    normalizeComputerId(
+      element.dataset.computerId ?? element.closest<HTMLElement>(rowSelector)?.dataset.computerId
+    ) === computerId;
+  const findButton = (selector: string) =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>(selector)).find(
+      button =>
+        sameOwner(button) &&
+        Boolean(button.closest(rowSelector)) === Boolean(row) &&
+        !button.closest('[data-collapsed="true"]')
+    ) ?? null;
+  return {
+    anchorElement: () =>
+      trigger.isConnected ? trigger : findButton(`button[data-label-owner="${sessionId}"]`),
+    fallbackAnchorElement: () => {
+      const target = findButton(`button[data-session-id="${sessionId}"]`);
+      if (!row) return target;
+      const container = row.isConnected ? row : target?.closest(rowSelector);
+      return (
+        container?.querySelector<HTMLButtonElement>(
+          `button[data-testid="session-row-actions-${sessionId}"]`
+        ) ?? target
+      );
+    },
+  };
+}

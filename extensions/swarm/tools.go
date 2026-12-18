@@ -161,7 +161,7 @@ func registerInspectTools(ext *sdk.Extension, p *provider) error {
 				`participants."}}}`),
 			true, status),
 		register(ext, p, "list",
-			"List swarms in the current workspace and profile, newest first.",
+			"List open, paused, then finished swarms in this workspace and profile. Each group lists the newest first.",
 			json.RawMessage(schemaObjectStart+`"properties":{`+
 				`"state":{"type":"string","enum":["open","paused","finished"],"description":"Optional `+
 				`filter for one swarm state: open, paused, or finished."},`+

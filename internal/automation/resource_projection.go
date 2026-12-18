@@ -91,6 +91,9 @@ func (m *Manager) ApplyJobResourceState(ctx context.Context, plan resources.Proj
 	running := m.running
 	m.mu.Unlock()
 
+	if err := m.projectInstanceJobs(ctx, typed.jobs); err != nil {
+		return errors.Join(err, m.shutdownRuntimeComponent(ctx, "scheduler", typed.scheduler))
+	}
 	if running {
 		if err := typed.scheduler.Start(ctx); err != nil {
 			return errors.Join(err, m.shutdownRuntimeComponent(ctx, "scheduler", typed.scheduler))

@@ -375,3 +375,39 @@ turn while the child's done badge stays unchanged: a transient eligibility looku
 failure must retry, and a reply watch on an older turn must not cover the newer
 completion. Retry injection must fail the first notifier attempt for each child,
 independently of whether the stop caller or process watcher finalizes it.
+
+## Suppress false early stops
+
+1. Finish a child turn while an accepted peer message or a terminal wake waits in its queue.
+2. Verify the parent receives no early-stop warning. Verify the child processes the queued input.
+3. Have a member complete `ext__swarm__done` and end its turn. Verify the lead receives the completion report.
+4. Verify no extra `needs_attention` wake arrives. Repeat with a failed tool call and no other work.
+5. Verify the failed call does not suppress early-stop supervision.
+6. Cancel the only queued child input before dispatch. Verify the parent receives one warning for the original unanswered turn.
+7. Repeat after the warning enters the parent's queue. Add child input before the parent claims the warning.
+8. Verify the warning waits. Cancel the input. Verify the parent receives the same warning once.
+9. Repeat with input that arrives during parent dispatch. Verify the same result after cancellation.
+10. Let the child start a new turn instead. Verify the parent receives no warning for the previous turn.
+11. Pause the child's instance while input waits. Let supervision inspect the hold twice.
+12. Cancel that input before dispatch. Verify one warning for the original unanswered turn.
+13. Queue two child warnings with equal priority for a busy parent. Hold input for the first child.
+14. Let the parent finish. Verify it receives the second warning while the first stays queued with zero dispatch attempts.
+15. Cancel the held input. Verify the parent receives the original first warning exactly once.
+
+## Recover an unanswered clarification turn
+
+1. Answer an asynchronous clarification after the child finishes its initial prompt.
+2. Make the queue lookup fail when the resumed turn ends without an answer.
+3. Restore the queue. Verify the creator receives one warning for the resumed turn.
+4. Repeat with a daemon restart before the retry. Verify the original prompt does not run again.
+5. Repeat with a completion monitor that fires before the retry. Verify the monitor supplies the only wake.
+6. Clear the conversation before the initial prompt. Verify the child retains its transcript epoch after restart.
+7. Leave the provenance parent idle at shutdown. Verify recovery starts only the child.
+8. Restart the daemon again after the child shows the warning. Verify the parent stays idle.
+9. Resume the parent independently. Verify it receives the pending warning once.
+10. Repeat and dismiss the warning before the parent resumes. Verify the parent receives no warning.
+11. Repeat with a worker that requires its parent. Verify both sessions resume without replaying prompts.
+12. Make delivery setup fail for a replacement prompt before the provider receives it.
+13. Verify that the creator still receives one warning for the original turn.
+14. Repeat with a maintenance command and an advertised agent command. Restart the lab daemon before the retry.
+15. Verify neither command runs. Resume the creator and verify one warning for the original turn.

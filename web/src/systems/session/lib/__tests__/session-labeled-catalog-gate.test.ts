@@ -10,8 +10,8 @@
 //   3. Only a genuine non-manual network "first-page" success passing the label page contract clears
 //      the gate; invalid contract responses stay gated.
 // Owning layer: lib (systems/session/lib)
-import { hashKey, QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { hashKey, QueryClient, QueryObserver } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
@@ -29,6 +29,7 @@ import {
   labeledCatalogHeadQueryHash,
   labeledCatalogPageHeadHash,
 } from "../session-labeled-catalog-gate";
+import { LABELED_HEAD_QUERY_META } from "../session-labeled-head-denial";
 import type { SessionLabelSourceCatalog } from "../session-labels-types";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import {
@@ -105,6 +106,144 @@ describe("LabeledCatalogGateStore unified key matching and multi-page gating", (
     ).toBe(canonicalHead8Hash);
     expect(labeledCatalogHeadQueryHash(plain8Key)).toBeNull();
     expect(labeledCatalogPageHeadHash(plainFilters, LOCAL_COMPUTER_ID)).toBeNull();
+  });
+
+  it("Should remove abandoned searches, preserve denied observers, and avoid cache scans on clear", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getLabeledCatalogGateStore(qc)!;
+    const peer = "cmp_clean";
+    const filters: SessionListFilters = {
+      profile: "default",
+      label: ["high"],
+      label_view: "threads",
+    };
+    const keys = Array.from(
+      { length: 20 },
+      (_, i) =>
+        sessionCatalogPageQueryOptions({ ...filters, q: "term" + i }, undefined, peer).queryKey
+    );
+    for (const key of keys) qc.setQueryData(key, makeValidLabeledPage("old"));
+    const denied = new SessionApiError("Forbidden", 403, "session_label_forbidden");
+    const observed = sessionCatalogPageQueryOptions(filters, undefined, peer);
+    const subscriber = new QueryObserver(qc, { ...observed, enabled: false });
+    const stop = subscriber.subscribe(() => undefined);
+    const fail = async () => {
+      throw denied;
+    };
+    await expect(qc.fetchQuery({ queryKey: observed.queryKey, queryFn: fail })).rejects.toBe(
+      denied
+    );
+    const profile = sessionCatalogPageQueryOptions(
+      { profile: "default", label_group_by: "priority", limit: 1 },
+      undefined,
+      peer
+    );
+    await expect(
+      qc.fetchQuery({ queryKey: profile.queryKey, meta: LABELED_HEAD_QUERY_META, queryFn: fail })
+    ).rejects.toBe(denied);
+    expect(store.isHeadDenied(peer, "default")).toBe(true);
+    expect(keys.every(key => qc.getQueryState(key) === undefined)).toBe(true);
+    expect(subscriber.getCurrentResult()).toMatchObject({
+      status: "error",
+      error: denied,
+      fetchStatus: "idle",
+    });
+    for (let i = 0; i < 100; i++) qc.setQueryData(["other", i], i);
+    const scans = vi.spyOn(qc.getQueryCache(), "getAll");
+    stop();
+    qc.clear();
+    await Promise.resolve();
+    // QueryCache.clear itself iterates once.
+    expect(scans.mock.calls.length).toBeLessThanOrEqual(2);
+    scans.mockRestore();
+    store.dispose();
+  });
+
+  it("Should keep an independent recovery fetch alive across repeated head denials", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getLabeledCatalogGateStore(qc)!;
+    const filters: SessionListFilters = {
+      profile: "default",
+      label: ["high"],
+      label_catalog_revision: "c3",
+      label_view: "threads",
+    };
+    const old = sessionCatalogPageQueryOptions(filters).queryKey;
+    const fresh = sessionCatalogPageQueryOptions({
+      ...filters,
+      label_catalog_revision: "c4",
+    }).queryKey;
+    const deny = () =>
+      qc.fetchQuery({
+        queryKey: old,
+        queryFn: async () => {
+          throw new SessionApiError("Forbidden", 403, "session_label_forbidden");
+        },
+      });
+    await expect(deny()).rejects.toThrow();
+    let complete!: (data: SessionCatalogPageResponse) => void;
+    const recovery = qc.fetchQuery({
+      queryKey: fresh,
+      queryFn: () =>
+        new Promise<SessionCatalogPageResponse>(resolve => {
+          complete = resolve;
+        }),
+    });
+    await expect(deny()).rejects.toThrow();
+    const row = makeValidLabeledPage("new", "c4");
+    complete(row);
+    await expect(recovery).resolves.toEqual(row);
+    expect(store.getForFilters(filters)).toBeNull();
+    expect(qc.getQueryData(fresh)).toEqual(row);
+    qc.clear();
+  });
+
+  it("Should refetch restored stale data and retain valid results from the same millisecond", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = getLabeledCatalogGateStore(qc)!;
+    const filters: SessionListFilters = {
+      profile: "default",
+      label: ["high"],
+      label_view: "threads",
+    };
+    const options = sessionCatalogPageQueryOptions(filters);
+    const old = makeValidLabeledPage("old");
+    const fresh = makeValidLabeledPage("new");
+    const queryFn = vi.fn(async () => fresh);
+    qc.setQueryData(options.queryKey, old);
+    const observer = new QueryObserver(qc, { ...options, queryFn });
+    const stop = observer.subscribe(() => undefined);
+    try {
+      const profile = sessionCatalogPageQueryOptions({
+        profile: "default",
+        label_group_by: "priority",
+        limit: 1,
+      });
+      await expect(
+        qc.fetchQuery({
+          queryKey: profile.queryKey,
+          meta: LABELED_HEAD_QUERY_META,
+          queryFn: async () => {
+            throw new SessionApiError("Forbidden", 403, "session_label_forbidden");
+          },
+        })
+      ).rejects.toThrow();
+      const query = observer.getCurrentQuery();
+      query.setState({ data: old, dataUpdatedAt: 10_000, status: "success" });
+      expect(query.state.data).toBeUndefined();
+      await query.promise;
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(query.state.data).toEqual(fresh);
+      query.setState({ data: query.state.data, dataUpdatedAt: 10_000, fetchStatus: "idle" });
+      expect(query.state.data).toEqual(fresh);
+      expect(queryFn).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+      store.dispose();
+      qc.clear();
+      now.mockRestore();
+    }
   });
 
   it("Should purge cached first-page on 8-item cursor 403, block manual setQueryData and late cursor success, and clear only on genuine valid head success", async () => {

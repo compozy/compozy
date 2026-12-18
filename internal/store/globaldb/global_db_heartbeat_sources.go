@@ -251,7 +251,9 @@ func bindHeartbeatSources(
 	return nil
 }
 
-func finishHeartbeatSources(ctx context.Context, q *sqlcgen.Queries, req heartbeat.FinishRequest, completed int) error {
+func finishHeartbeatSources(
+	ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest, completed int,
+) error {
 	return q.FinishHeartbeatSources(
 		ctx,
 		sqlcgen.FinishHeartbeatSourcesParams{

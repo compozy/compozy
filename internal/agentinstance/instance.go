@@ -12,6 +12,7 @@ var (
 	ErrSessionNotRoot              = errors.New("session_not_root")
 	ErrPaused                      = errors.New("agent_instance_paused")
 	ErrLimit                       = errors.New("agent_instance_limit")
+	ErrConflict                    = errors.New("agent_instance_conflict")
 	ErrExists                      = errors.New("agent_instance_exists")
 	ErrStarting                    = errors.New("agent_instance_starting")
 	ErrForbidden                   = errors.New("agent_instance_forbidden")
@@ -48,5 +49,10 @@ type Instance struct {
 }
 
 type Occurrence struct {
+	ReadAudit
+	Preview                         bool
+	PreviewProposals                []PreviewProposal
+	PreviewSummary                  *CheckSummary
+	ToolCalls                       []CheckInToolCall
 	State, Result, Reason, ReportID string
 }

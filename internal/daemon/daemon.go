@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/computers/sshsetup"
+	"github.com/compozy/compozy/internal/doctor"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -246,6 +247,7 @@ type Daemon struct {
 	logger                               *slog.Logger
 	closeLogger                          func() error
 	now                                  func() time.Time
+	hostLoadSource                       doctor.HostLoadSnapshotSource
 	pid                                  func() int
 	processStartedAt                     func(int) (time.Time, error)
 	processToken                         func(int) (string, error)

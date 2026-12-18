@@ -1,6 +1,13 @@
 import { ReadonlyThreadProvider, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import type { VirtualItem } from "@tanstack/react-virtual";
-import { type ComponentProps, type ContextType, use, useEffect, useState } from "react";
+import {
+  type ComponentProps,
+  type ContextType,
+  type ReactNode,
+  use,
+  useEffect,
+  useState,
+} from "react";
 
 import {
   SessionContinueDivider,
@@ -284,6 +291,7 @@ export function ThreadMessages({
   failure,
   startupFailed,
   onJumpToMessage,
+  emptyState,
 }: {
   agentName: string;
   sessionId: string;
@@ -305,6 +313,8 @@ export function ThreadMessages({
   startupFailed: boolean;
   /** Scrolls the transcript to one of its messages (an "In reply" jump). */
   onJumpToMessage?: (threadMessageId: string) => void;
+  /** Optional custom empty state rendered when the session has zero narrative messages. */
+  emptyState?: ReactNode;
 }) {
   const transport = useSessionTransportState();
   const origin = use(SessionOriginContext);
@@ -366,6 +376,7 @@ export function ThreadMessages({
           startupFailed={startupFailed}
           isSessionRunning={isSessionRunning}
           syncFailure={syncFailure}
+          emptyState={emptyState}
         />
       </>
     );

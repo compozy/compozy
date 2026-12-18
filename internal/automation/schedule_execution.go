@@ -23,7 +23,7 @@ func (s *Scheduler) buildSchedulePlan(job Job) (schedulePlan, error) {
 	case ScheduleModeCron:
 		cronImpl := gocron.NewDefaultCron(false)
 		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, s.location, now); err != nil {
+		if err := cronImpl.IsValid(expr, resolveJobLocation(job.Schedule.Timezone, s.location), now); err != nil {
 			return schedulePlan{}, fmt.Errorf("automation: validate cron schedule for job %q: %w", job.ID, err)
 		}
 		return schedulePlan{
@@ -81,7 +81,11 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 			return
 		}
 
-		delay := max(schedulerDueAt(registration.state).Sub(s.now()), 0)
+		due := *schedulerDueAt(registration.state)
+		if deadline := registration.definition.ExpiresAt; deadline != nil && deadline.Before(due) {
+			due = *deadline
+		}
+		delay := max(due.Sub(s.now()), 0)
 		var capacityAvailable <-chan struct{}
 		if registration.state.DeferredUntil != nil && registration.capacityWaiting {
 			if notifier, ok := s.dispatcher.(interface{ CapacityAvailable() <-chan struct{} }); ok {
@@ -151,7 +155,11 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 	}
 
 	job := registration.definition
-	claimed, err := s.claimScheduledJob(ctx, &registration)
+	claimedAt := s.now()
+	if isJobExpired(job, claimedAt) {
+		return s.expireRegistration(ctx, job, claimedAt)
+	}
+	claimed, err := s.claimScheduledJob(ctx, &registration, claimedAt)
 	if err != nil {
 		if errors.Is(err, ErrScheduledFireAlreadyClaimed) {
 			s.updateRegistrationState(job.ID, registration.state)
@@ -205,4 +213,18 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 		}
 	}
 	return err
+}
+
+func (s *Scheduler) expireRegistration(ctx context.Context, job Job, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	current, ok := s.registrations[job.ID]
+	if !ok || !current.definition.SameExpiry(job) {
+		return nil
+	}
+	if err := expireJob(ctx, s.store, job, now); err != nil {
+		return err
+	}
+	s.unregisterLocked(job.ID, &current)
+	return nil
 }

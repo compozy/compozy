@@ -1698,7 +1698,7 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		}
 	})
 
-	t.Run("Should refuse pins on subagent sessions and always-on agent mains", func(t *testing.T) {
+	t.Run("Should pin and reorder a live instance main but keep subagents with their parent", func(t *testing.T) {
 		t.Parallel()
 
 		db, workspace, parent, now := subagentFixture(t)
@@ -1714,10 +1714,35 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 			t.Fatalf("PinSession(subagent) error = %v, want ErrSubagentPinFollowsParent", err)
 		}
 		makeInstanceMainForCleanupTest(t, db, workspace, parent, now)
-		if _, err := db.PinSession(t.Context(), workspace, parent); !errors.Is(err, store.ErrSessionPinInstanceMain) {
-			t.Fatalf("PinSession(instance main) error = %v, want ErrSessionPinInstanceMain", err)
+		ctx := t.Context()
+		registerSubagentSession(t, db, workspace, "other-main", "", "", now)
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET state='active' WHERE id=?", parent); err != nil {
+			t.Fatal(err)
 		}
-		if pins, err := db.SessionPinnedAt(t.Context(), []string{"child", parent}); err != nil || len(pins) != 0 {
+		for _, id := range []string{parent, "other-main"} {
+			if info, err := db.PinSession(ctx, workspace, id); err != nil || info.PinnedAt == nil {
+				t.Fatalf("pin %s: %+v, %v", id, info, err)
+			}
+		}
+		scope := store.SessionLayoutScope{ProfileID: store.DefaultProfileID, WorkspaceID: workspace}
+		ids := []string{parent, "other-main"}
+		if err := db.ReorderPinnedSessions(ctx, scope, ids); err != nil {
+			t.Fatal(err)
+		}
+		var top string
+		if err := db.DB().QueryRowContext(ctx,
+			"SELECT id FROM sessions WHERE pinned_at IS NOT NULL ORDER BY pin_position LIMIT 1",
+		).Scan(&top); err != nil || top != parent {
+			t.Fatalf("first pin = %q, %v, want %s", top, err, parent)
+		}
+		park := store.SessionLaterPark{WorkspaceID: workspace, SessionID: parent}
+		if _, err := db.ParkSession(ctx, park); !errors.Is(err, store.ErrSessionLaterInstanceMain) {
+			t.Fatalf("ParkSession(main) = %v", err)
+		}
+		if _, changed, err := db.UnpinSession(ctx, workspace, parent); err != nil || !changed {
+			t.Fatalf("unpin main: %v, %v", changed, err)
+		}
+		if pins, err := db.SessionPinnedAt(ctx, []string{"child", parent}); err != nil || len(pins) != 0 {
 			t.Fatalf("SessionPinnedAt() = %#v, %v, want no pins", pins, err)
 		}
 	})
@@ -2482,7 +2507,7 @@ func TestPageSessionsStableKeyset(t *testing.T) {
 			if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != "working-a" {
 				t.Fatalf("created tie cursor page=%#v error=%v", page, err)
 			}
-			order, err := sessionCatalogOrderClause(sessionCatalogSortNavigator)
+			order, err := sessionCatalogOrderClause(store.SessionCatalogPageQuery{Sort: sessionCatalogSortNavigator})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2576,7 +2601,7 @@ func TestPageSessionsStableKeyset(t *testing.T) {
 			t.Fatalf("overlay-excluded facets=%#v error=%v", facets, err)
 		}
 
-		order, err := sessionCatalogOrderClause(query.Sort)
+		order, err := sessionCatalogOrderClause(query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -6450,6 +6475,88 @@ func TestSessionLabelPopulation(t *testing.T) {
 
 func TestSessionLabelBucketsAndOrder(t *testing.T) {
 	t.Parallel()
+	t.Run("Should count overlapping values without duplicating pages", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Needs me"), Mode: new("multiple")}).Group
+		flags := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Flags"), Mode: new("multiple")}).Group
+		approve, decide := f.label("Approve", &group.ID), f.label("Decide", &group.ID)
+		feedback, flag := f.label("Feedback", &group.ID), f.label("Focus", &flags.ID)
+		root := f.seed("A", approve, decide, feedback)
+		f.seed("B", approve)
+		f.seed("C", flag)
+		f.edit(store.SessionLabelEdit{Op: "archive_label", LabelID: feedback})
+		for _, view := range []string{"threads", "rows"} {
+			q := store.SessionCatalogPageQuery{ReadScope: store.ReadScope{ProfileID: root.ProfileID},
+				WorkspaceID: root.WorkspaceID, Sort: "created", Limit: 1,
+				Labels: &store.LabelQuery{View: view, GroupBy: group.ID}}
+			page, err := f.db.PageSessions(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(buckets []store.SessionLabelBucket) {
+				t.Helper()
+				counts := map[string]int{}
+				for _, b := range buckets {
+					id := "none"
+					if b.LabelID != nil {
+						id = *b.LabelID
+					}
+					counts[id] = b.Total
+					if id == feedback && b.ArchivedLabel == nil {
+						t.Fatal("missing archived metadata")
+					}
+				}
+				if len(counts) != 4 || counts[approve] != 2 || counts[decide] != 1 || counts[feedback] != 1 ||
+					counts["none"] != 1 {
+					t.Fatalf("counts %v", counts)
+				}
+			}
+			check(page.Labels.Buckets)
+			facets, err := f.db.SessionCatalogFacets(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(facets.Labels.Buckets)
+			if page.Total != 3 || facets.Facets.All != 3 {
+				t.Fatalf("totals %d %d", page.Total, facets.Facets.All)
+			}
+			for _, bucket := range []struct {
+				id   string
+				want []string
+			}{
+				{"", []string{"C", "B", "A"}}, {approve, []string{"B", "A"}}, {decide, []string{"A"}}, {feedback, []string{"A"}}, {"none", []string{"C"}},
+			} {
+				q.Labels.Bucket, q.After = bucket.id, nil
+				for i, expected := range bucket.want {
+					page, err = f.db.PageSessions(t.Context(), q)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if page.Total != len(bucket.want) || len(page.Sessions) != 1 || page.Sessions[0].ID != expected ||
+						(page.Labels.Next != nil) != (i+1 < len(bucket.want)) {
+						t.Fatalf(
+							"%s bucket %s page %d: got %v total %d, want %s",
+							view,
+							bucket.id,
+							i,
+							sessionIDsFromInfos(page.Sessions),
+							page.Total,
+							expected,
+						)
+					}
+					q.After = page.Labels.Next
+				}
+			}
+			q.Labels.Bucket, q.After = flag, nil
+			_, err = f.db.PageSessions(t.Context(), q)
+			assertLabelFailure(t, err, "invalid")
+			q.Labels.GroupBy, q.Labels.Bucket = "missing", ""
+			_, err = f.db.PageSessions(t.Context(), q)
+			assertLabelFailure(t, err, "not_found")
+		}
+	})
+
 	for _, limit := range []int{1, 2} {
 		t.Run(fmt.Sprintf("Should reject a displaced earlier root at limit %d", limit), func(t *testing.T) {
 			t.Parallel()

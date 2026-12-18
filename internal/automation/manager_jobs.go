@@ -21,7 +21,18 @@ func (m *Manager) ListJobs(ctx context.Context, query JobListQuery) (JobListPage
 	if ctx == nil {
 		return JobListPage{}, errors.New("automation: list jobs context is required")
 	}
-	return m.loadEffectiveJobPage(ctx, modelpkg.JobListQueryWithDefaultLimit(query))
+	page, err := m.loadEffectiveJobPage(ctx, modelpkg.JobListQueryWithDefaultLimit(query))
+	if err != nil {
+		return JobListPage{}, err
+	}
+	if repo, ok := m.store.(interface {
+		HydrateJobReadStatuses(context.Context, []Job) error
+	}); ok {
+		if err := repo.HydrateJobReadStatuses(ctx, page.Jobs); err != nil {
+			return JobListPage{}, err
+		}
+	}
+	return page, nil
 }
 
 // GetJob returns one overlay-aware job definition by id.
@@ -154,7 +165,7 @@ func (m *Manager) triggerJob(ctx context.Context, id string, payload map[string]
 		return Run{}, errors.New("automation: trigger job context is required")
 	}
 
-	job, err := m.effectiveJob(ctx, strings.TrimSpace(id))
+	job, err := m.manualJob(ctx, strings.TrimSpace(id))
 	if err != nil {
 		return Run{}, err
 	}

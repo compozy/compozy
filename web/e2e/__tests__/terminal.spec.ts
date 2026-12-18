@@ -428,6 +428,8 @@ test("E2E-002: browser restores terminal tabs and confirms group termination", a
       terminal => [firstID, secondID].includes(terminal.id) && terminal.state === "running"
     )
   ).toHaveLength(2);
+  // The previous submenu can still expose "All tabs" during its exit animation.
+  await expect(appPage.locator('[data-slot="context-menu-sub-content"]')).toHaveCount(0);
   await closeAllTabsFrom(appPage, await windowID(restored));
   await confirmation.getByRole("button", { name: "Terminate and close" }).click();
   await expect(restored).toBeHidden();

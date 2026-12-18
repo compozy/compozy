@@ -52,6 +52,7 @@ type ListCursorPosition struct {
 }
 
 type jobListFingerprint struct {
+	AgentName    string    `json:"agent_name,omitempty"`
 	WorkspaceIDs []string  `json:"workspace_ids,omitempty"`
 	ProfileID    string    `json:"profile_id"`
 	AllProfiles  bool      `json:"all_profiles"`
@@ -331,6 +332,7 @@ func validateListLimit(kind string, limit int) error {
 
 func jobQueryFingerprint(query JobListQuery) (string, error) {
 	return listcursor.Fingerprint(jobListFingerprint{
+		AgentName:    query.AgentName,
 		ProfileID:    query.ReadScope.ProfileID,
 		AllProfiles:  query.ReadScope.AllProfiles,
 		Kind:         jobListCursorKind,

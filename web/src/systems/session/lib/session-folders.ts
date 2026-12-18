@@ -5,7 +5,12 @@ import {
   threadVisibleOrder,
   type SessionThreadModel,
 } from "./session-list-threads";
-import { sessionComputerOf, sessionRowKeyFor } from "./session-row-ref";
+import {
+  distinctSessionTargets,
+  sessionComputerOf,
+  sessionOwnerKeyFor,
+  sessionRowKeyFor,
+} from "./session-row-ref";
 import type { SessionFoldSet, SessionThreadFoldSet } from "./session-sidebar-scope";
 
 /** One folder with the provenance threads it holds on the current page. */
@@ -437,20 +442,30 @@ export function sessionBulkMove(
   }
   const roots = new Set<string>();
   for (const [computer, items] of byComputer) {
-    for (const thread of buildSessionListThreads(items, "")) {
-      roots.add(sessionRowKeyFor(thread.session, computer));
+    for (const thread of buildSessionListThreads(distinctSessionTargets(items), "")) {
+      roots.add(sessionOwnerKeyFor(thread.session, computer));
     }
   }
+  const seen = new Set<string>();
   const sessions = catalog
     .flatMap((session, index) => {
       const rowKey = sessionRowKeyFor(session);
-      if (!selectedIds.has(rowKey) || !roots.has(rowKey) || !sessionHasOwnPlacement(session)) {
+      if (
+        !selectedIds.has(rowKey) ||
+        !roots.has(sessionOwnerKeyFor(session)) ||
+        !sessionHasOwnPlacement(session)
+      ) {
         return [];
       }
       return [{ session, rank: rank.get(rowKey) ?? visibleOrder.length + index }];
     })
     .sort((left, right) => left.rank - right.rank)
-    .map(entry => entry.session);
+    .flatMap(({ session }) => {
+      const key = sessionOwnerKeyFor(session);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [session];
+    });
   const computerIds = [...new Set(sessions.map(session => sessionComputerOf(session)))];
   const profileIds = [...new Set(sessions.map(session => session.profile_id ?? ""))];
   return { sessions, computerIds, profileIds };

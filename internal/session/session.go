@@ -54,8 +54,10 @@ const (
 
 // Info is the external read model returned by session list/get operations.
 type Info struct {
-	ComputerMove             *store.SessionMove        `json:"-"`
-	ComputerMoveRequest      *store.SessionMoveRequest `json:"-"`
+	CatalogInstance          *store.SessionInstanceSignal  `json:"-"`
+	InstanceSummary          *store.SessionInstanceSummary `json:"-"`
+	ComputerMove             *store.SessionMove            `json:"-"`
+	ComputerMoveRequest      *store.SessionMoveRequest     `json:"-"`
 	ActiveTurnID             string
 	DeletedTurn              *ExtensionSessionTurn
 	Annotation               *store.SessionAnnotation
@@ -154,6 +156,7 @@ type Info struct {
 // Session is the in-memory runtime representation of one active or stopping session.
 type Session struct {
 	currentCheckpoint  *turnCheckpoint
+	consumedQueueIDs   []string // Immutable IDs delivered to the latest turn, even before its sent receipts commit.
 	creatorSteerTurnID string
 	creatorSteerInputs map[string]creatorSteerInput
 
@@ -293,6 +296,8 @@ type Session struct {
 	providerRoute          compozyconfig.ResolvedAgent
 	acceptedRoute          *store.SessionAcceptedRoute
 	restartBoundary        *store.SessionRestartCheckpoint
+	earlyStopRetry         store.SessionEarlyStopRetry
+	earlyStopRetryDirty    bool
 	// derivation and importedContext exist only on continued or forked children.
 	derivation          *store.SessionDerivation
 	importedContext     *store.SessionImportedContext
@@ -322,6 +327,7 @@ type Session struct {
 	promptSetupCount           int
 	promptSetupDone            chan struct{}
 	currentTurnID              string
+	lastReleasedTurnID         string
 	openToolCalls              map[string]bool
 	toolEventsObserved         bool
 	hasBoundarySteer           bool

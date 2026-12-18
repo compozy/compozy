@@ -6,12 +6,21 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  DEFAULT_SCHEDULE_TIMEZONES,
+  DateTimePicker,
   Field,
   FieldDescription,
   Input,
   PillGroup,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  TimePicker,
   Toggle,
   cn,
+  createDefaultOncePresets,
   type PillGroupItem,
 } from "@compozy/ui";
 
@@ -27,6 +36,8 @@ import {
 import { localInputToDate, SCHEDULE_CONSTANTS, toRfc3339 } from "../../../lib/cron-engine";
 import type { AutomationScheduleMode } from "../../../types";
 import { ScheduleReadout } from "./schedule-readout";
+
+const DEFAULT_TZ_VALUE = "__default__";
 
 const MODE_ITEMS: PillGroupItem<AutomationScheduleMode>[] = [
   { value: "cron", label: withIcon(Repeat, "Repeats"), testId: "automation-schedule-mode-cron" },
@@ -45,23 +56,103 @@ function withIcon(Icon: typeof Repeat, label: string) {
 
 const READOUT_ID = "automation-schedule-readout";
 
+function parseScheduleAtDate(raw: string | undefined): Date | null {
+  if (!raw) return null;
+  const parsed = localInputToDate(raw) ?? new Date(raw);
+  return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+}
+
+function buildTimezoneItems(defaultZone: string | undefined, explicitZone: string | undefined) {
+  const seen = new Set<string>();
+  const items: { value: string; label: string }[] = [
+    {
+      value: DEFAULT_TZ_VALUE,
+      label: defaultZone ? `Default (${defaultZone})` : "Default (UTC)",
+    },
+  ];
+  const push = (id: string | undefined) => {
+    const trimmed = id?.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    items.push({ value: trimmed, label: trimmed });
+  };
+  push(explicitZone);
+  push(defaultZone);
+  for (const tz of DEFAULT_SCHEDULE_TIMEZONES) push(tz.id);
+  return items;
+}
+
+function ScheduleTimezonePicker({
+  draft,
+  form,
+}: {
+  draft: AutomationFormDraft;
+  form: AutomationFormModel;
+}) {
+  const explicitZone = draft.schedule.timezone?.trim() || "";
+  const items = buildTimezoneItems(form.timeZone, explicitZone);
+  const selectedLabel =
+    items.find(item => item.value === (explicitZone || DEFAULT_TZ_VALUE))?.label ??
+    explicitZone ??
+    "Default (UTC)";
+  return (
+    <div className="flex items-center gap-2">
+      <Select
+        onValueChange={next => {
+          if (typeof next !== "string") return;
+          form.onScheduleTimezone(next === DEFAULT_TZ_VALUE ? undefined : next);
+        }}
+        value={explicitZone || DEFAULT_TZ_VALUE}
+      >
+        <SelectTrigger
+          aria-label="Time zone"
+          className="h-8 w-48 bg-canvas text-small-body"
+          data-testid="automation-schedule-timezone-select"
+        >
+          <SelectValue>{selectedLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {items.map(item => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {form.effectiveTimeZone ? (
+        <span
+          className="font-mono text-form-hint text-subtle"
+          data-testid="automation-schedule-timezone"
+        >
+          · {form.effectiveTimeZone}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 interface ScheduleStartProps {
   draft: AutomationFormDraft;
   form: AutomationFormModel;
 }
 
-/** Schedule settings: Repeats (quick picks, days and a time, cron one level deeper), Every…, Once. */
+/** Schedule settings: Repeats (quick picks, days, TimePicker, cron disclosure), Every…, Once (DateTimePicker), and IANA timezone. */
 export function ScheduleStart({ draft, form }: ScheduleStartProps) {
   const schedule = draft.schedule;
+  const atDate = parseScheduleAtDate(schedule.time);
+
   return (
     <div className="flex flex-col gap-3">
-      <PillGroup
-        aria-label="Schedule type"
-        items={MODE_ITEMS}
-        onChange={form.onScheduleMode}
-        size="sm"
-        value={schedule.mode}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <PillGroup
+          aria-label="Schedule type"
+          items={MODE_ITEMS}
+          onChange={form.onScheduleMode}
+          size="sm"
+          value={schedule.mode}
+        />
+        <ScheduleTimezonePicker draft={draft} form={form} />
+      </div>
       {schedule.mode === "cron" ? <RepeatsBuilder expr={schedule.expr ?? ""} form={form} /> : null}
       {schedule.mode === "every" ? (
         <div className="flex flex-col gap-3">
@@ -91,23 +182,21 @@ export function ScheduleStart({ draft, form }: ScheduleStartProps) {
       ) : null}
       {schedule.mode === "at" ? (
         <div className="flex flex-wrap items-center gap-2.5">
-          <Input
+          <span className="sr-only" id="automation-once-at-label">
+            Date and time
+          </span>
+          <DateTimePicker
             aria-describedby={READOUT_ID}
             aria-invalid={form.readout?.valid === false}
-            aria-label="Date and time"
-            className="w-auto"
-            onChange={event => form.onAtTime(event.target.value)}
-            type="datetime-local"
-            value={schedule.time ?? ""}
+            aria-labelledby="automation-once-at-label"
+            clearLabel="Clear date and time"
+            data-testid="automation-once-at-picker"
+            id="automation-once-at"
+            onValueChange={date => form.onAtTime(date ? toRfc3339(date) : "")}
+            placeholder="Pick a date and time"
+            presets={createDefaultOncePresets(() => new Date(form.now))}
+            value={atDate}
           />
-          <span
-            className="font-mono text-form-hint text-subtle"
-            data-testid="automation-schedule-timezone"
-          >
-            {form.timeZone
-              ? `· ${form.timeZone}${schedule.time ? ` (${toRfc3339(localInputToDate(schedule.time))})` : ""}`
-              : toRfc3339(localInputToDate(schedule.time ?? ""))}
-          </span>
         </div>
       ) : null}
       {/* Repeats places its readout above "Edit expression" (board VC-01). */}
@@ -165,24 +254,14 @@ function RepeatsBuilder({ expr, form }: { expr: string; form: AutomationFormMode
           ))}
         </fieldset>
         <span>at</span>
-        <span className="inline-flex items-center gap-2">
-          <Input
-            aria-label="Time"
-            className="w-auto min-w-28 font-mono tabular-nums"
-            disabled={!builderApplies}
-            onChange={event => form.onTime(event.target.value)}
-            type="time"
-            value={scheduleClock(expr)}
-          />
-          {form.timeZone ? (
-            <span
-              className="font-mono text-form-hint text-subtle"
-              data-testid="automation-schedule-timezone"
-            >
-              · {form.timeZone}
-            </span>
-          ) : null}
-        </span>
+        <TimePicker
+          aria-label="Time"
+          disabled={!builderApplies}
+          getNow={() => new Date(form.now)}
+          minuteStep={5}
+          onChange={form.onTime}
+          value={scheduleClock(expr)}
+        />
       </div>
       {form.readout ? <ScheduleReadout id={READOUT_ID} readout={form.readout} /> : null}
       <Collapsible onOpenChange={setExpressionOpen} open={expressionOpen}>

@@ -862,6 +862,13 @@
             "resource": "account",
             "app_access": "denied"
         },
+        "dismissAgentInstanceProposal": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.dismissAgentInstanceProposal({ path: { \"id\": \"id\", \"report_id\": \"report_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DismissAgentInstanceProposal(ctx, client.DismissAgentInstanceProposalParams{ID: \"id\", ReportID: \"report_id\"}, client.AgentInstancePickRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "dismissAutomationSuggestion": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.automation.dismissAutomationSuggestion({ path: { \"workspace_id\": \"workspace_id\", \"suggestion_id\": \"suggestion_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DismissAutomationSuggestion(ctx, client.DismissAutomationSuggestionParams{WorkspaceID: \"workspace_id\", SuggestionID: \"suggestion_id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3256,6 +3263,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "readComponentImage": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.readComponentImage({ body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.ReadComponentImage(ctx, client.ComponentImageRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
         "readExtensionAsset": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.readExtensionAsset({ path: { \"workspace_id\": \"workspace_id\", \"extension\": \"extension\", \"asset\": \"asset\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReadExtensionAsset(ctx, client.ReadExtensionAssetParams{WorkspaceID: \"workspace_id\", Extension: \"extension\", Asset: \"asset\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3998,6 +4012,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "snoozeAgentInstanceProposal": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.snoozeAgentInstanceProposal({ path: { \"id\": \"id\", \"report_id\": \"report_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.SnoozeAgentInstanceProposal(ctx, client.SnoozeAgentInstanceProposalParams{ID: \"id\", ReportID: \"report_id\"}, client.AgentInstanceSnoozeRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "spawnAgentSession": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agent.spawnAgentSession({ headers: { \"X-Compozy-Session-ID\": \"X-Compozy-Session-ID\", \"X-Compozy-Agent\": \"X-Compozy-Agent\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.SpawnAgentSession(ctx, client.SpawnAgentSessionParams{XCompozySessionID: \"X-Compozy-Session-ID\", XCompozyAgent: \"X-Compozy-Agent\"}, client.AgentSpawnRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -4243,6 +4264,13 @@
             "resource": "settings",
             "app_access": "denied"
         },
+        "unarchiveAgentInstance": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.unarchiveAgentInstance({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UnarchiveAgentInstance(ctx, client.UnarchiveAgentInstanceParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "unarchiveProfile": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.profiles.unarchiveProfile({ path: { \"name\": \"name\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UnarchiveProfile(ctx, client.UnarchiveProfileParams{Name: \"name\"}, client.AbortPeerComputerMoveResponse{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -4325,6 +4353,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.UnregisterWindowManagerClient(ctx, client.UnregisterWindowManagerClientParams{WorkspaceID: \"workspace_id\", ClientID: \"client_id\"})\nif err != nil { return err }",
             "kind": "json",
             "resource": "workspaces",
+            "app_access": "denied"
+        },
+        "unsnoozeAgentInstanceProposal": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.unsnoozeAgentInstanceProposal({ path: { \"id\": \"id\", \"report_id\": \"report_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.UnsnoozeAgentInstanceProposal(ctx, client.UnsnoozeAgentInstanceProposalParams{ID: \"id\", ReportID: \"report_id\"}, client.AgentInstancePickRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
             "app_access": "denied"
         },
         "updateAgent": {

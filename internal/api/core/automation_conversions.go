@@ -54,23 +54,33 @@ func JobPayloadFromJob(
 	schedulerState *contract.AutomationSchedulerStatePayload,
 ) contract.JobPayload {
 	payload := contract.JobPayload{
-		ID:          job.ID,
-		ProfileID:   job.ProfileID,
-		Scope:       job.Scope,
-		Name:        job.Name,
-		TargetKind:  job.TargetKind,
-		AgentName:   job.AgentName,
-		WorkspaceID: job.WorkspaceID,
-		Prompt:      job.Prompt,
-		LoopTarget:  cloneAutomationLoopTarget(job.LoopTarget),
-		Enabled:     job.Enabled,
-		Retry:       job.Retry,
-		FireLimit:   job.FireLimit,
-		Source:      job.Source,
-		CreatedAt:   job.CreatedAt,
-		UpdatedAt:   job.UpdatedAt,
-		NextRun:     nextRun,
-		Scheduler:   schedulerState,
+		TargetInstanceScope: job.TargetInstanceScope,
+		ExpiresAt:           job.ExpiresAt,
+		DeliveryMode:        job.DeliveryMode,
+		RequiredReads:       job.RequiredReads,
+		RespectQuietWindow:  job.RespectQuietWindow,
+		LastReadStatus:      job.LastReadStatus,
+		ID:                  job.ID,
+		ProfileID:           job.ProfileID,
+		Scope:               job.Scope,
+		Name:                job.Name,
+		TargetKind:          job.TargetKind,
+		AgentName:           job.AgentName,
+		WorkspaceID:         job.WorkspaceID,
+		Prompt:              job.Prompt,
+		LoopTarget:          cloneAutomationLoopTarget(job.LoopTarget),
+		Enabled:             job.Enabled,
+		Retry:               job.Retry,
+		FireLimit:           job.FireLimit,
+		Source:              job.Source,
+		CreatedAt:           job.CreatedAt,
+		UpdatedAt:           job.UpdatedAt,
+		NextRun:             nextRun,
+		Scheduler:           schedulerState,
+	}
+	if job.TargetKind == automationpkg.TargetKindAgentInstance {
+		payload.DeliveryMode = job.EffectiveDeliveryMode()
+		payload.RespectQuietWindow = new(job.RespectsQuietWindow())
 	}
 	if job.Schedule != nil {
 		schedule := *job.Schedule

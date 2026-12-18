@@ -45,7 +45,7 @@ func (m *Manager) resolvePromptAdmissionTarget(
 	if err != nil {
 		return promptAdmissionTarget{}, err
 	}
-	resolved, err := m.promptReplayRuntime(ctx, meta.WorkspaceID, req)
+	resolved, err := m.preparePromptReplay(ctx, meta.WorkspaceID, meta.ProfileID, req)
 	if err != nil {
 		return promptAdmissionTarget{}, err
 	}
@@ -66,7 +66,7 @@ func (m *Manager) resolveActivePromptAdmissionTarget(
 		return promptAdmissionTarget{}, err
 	}
 	meta := active.Meta()
-	resolved, err := m.promptReplayRuntime(ctx, workspaceID, req)
+	resolved, err := m.preparePromptReplay(ctx, workspaceID, meta.ProfileID, req)
 	if err == nil && resolved == nil {
 		resolved, err = m.prepareNewPromptAdmissionRuntime(ctx, active, req.runtime)
 	}
@@ -88,8 +88,8 @@ func (m *Manager) prepareNewPromptAdmissionRuntime(
 	return m.preparePromptRuntimeSelection(ctx, active, requested)
 }
 
-func (m *Manager) promptReplayRuntime(
-	ctx context.Context, workspaceID string, req *promptRequest,
+func (m *Manager) preparePromptReplay(
+	ctx context.Context, workspaceID, profileID string, req *promptRequest,
 ) (*RuntimeSelection, error) {
 	lookup, ok := m.promptAdmissionStore.(promptAdmissionLookup)
 	if !ok {
@@ -101,6 +101,9 @@ func (m *Manager) promptReplayRuntime(
 	}
 	if !found || admission.Operation != store.SessionPromptOperationPrompt || admission.MessageID != req.messageID {
 		return nil, nil
+	}
+	if err := m.restoreExtensionReservation(ctx, req, &admission, profileID); err != nil {
+		return nil, err
 	}
 	defaults := runtimeSelectionFromStore(admission.Runtime)
 	if defaults == nil && admission.State == store.SessionPromptAdmissionCompleted {

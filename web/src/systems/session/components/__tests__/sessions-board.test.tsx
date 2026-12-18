@@ -28,8 +28,10 @@
 // outside it retargets; selected cards survive a column move and drop out once gone;
 // a folded column keeps them as hidden; the Archive bar's cards join only while it is open;
 // a toggle re-renders only the cards it changes.
+// Label columns join the same selection. In a Multiple group a root shows in each column of its
+// labels, and each copy selects apart while it still marks the one current session.
 import type { AgentInstancePayload } from "@/systems/agent";
-import { agentInstanceFixture, primaryAgentFixture } from "@/systems/agent/mocks";
+import { primaryAgentFixture } from "@/systems/agent/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -48,6 +50,12 @@ import {
   sessionLabelFoldKey,
 } from "../../lib/session-labels-view-state";
 import { buildBoardLabelColumns, planBoardLabelDrop } from "../../lib/session-board-label-columns";
+import { boardLabelMovePatch } from "../../lib/session-board-label-move-plan";
+import {
+  SessionLabelPickerContext,
+  type SessionLabelPickerOpener,
+} from "../../contexts/session-label-picker-context-value";
+import { withSessionOccurrence } from "../../lib/session-row-ref";
 import { SessionBoardLabelCard } from "../session-board/session-board-label-card";
 import { SessionsBoardLabelColumns } from "../session-board/sessions-board-label-columns";
 
@@ -545,43 +553,118 @@ describe("SessionsBoard", () => {
   });
 });
 
-describe("SessionsBoard always-on agents", () => {
-  const global = agentInstanceFixture({
-    id: "ainst-global",
-    label: "Release Captain",
-    workspace_id: "",
-    scope: "@user",
-    main_session_id: "sess-main-global",
-  });
-  const needsYou = agentInstanceFixture({ needs_attention: true });
-
+describe("SessionsBoard always-on agents (IT-006)", () => {
   afterEach(() => mockInstances.mockResolvedValue([]));
 
-  it("Should show no row with no instances", async () => {
+  function alwaysOnCard(
+    id: string,
+    overrides: Partial<SessionPayload> = {},
+    summaryOverrides: Partial<NonNullable<SessionPayload["instance_summary"]>> = {}
+  ): SessionPayload {
+    return card(id, {
+      name: "Release Captain",
+      agent_name: "release-captain",
+      instance_id: `ainst-${id}`,
+      board_column: "needs_you",
+      lineage: undefined,
+      instance_summary: {
+        active_schedules_count: 2,
+        checks_enabled: true,
+        daily_budget_exceeded: false,
+        instance_id: `ainst-${id}`,
+        last_check_at: "2026-12-18T00:00:00Z",
+        last_check_status: "ok",
+        next_wake_at: "2026-12-18T08:00:00Z",
+        pause_reason: "",
+        pending_proposals_count: 2,
+        pending_skill_reviews_count: 0,
+        state: "active",
+        unread_failures_count: 0,
+        ...summaryOverrides,
+      },
+      ...overrides,
+    });
+  }
+
+  it("Should render zero legacy always-on-row strip DOM nodes", async () => {
     renderBoard(board());
 
     await screen.findByTestId("sessions-board");
     expect(screen.queryByTestId("always-on-row")).toBeNull();
   });
 
-  it("Should sit the row above the columns, with the triangle on whoever needs you", async () => {
-    mockInstances.mockResolvedValue([global, needsYou]);
-    renderBoard({ ...board(), focusedWorkspaceId: "ws-compozy" });
-
-    expect(await screen.findByRole("img", { name: /Triage Lead.*Needs you/ })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Release Captain, Global/ })).toBeInTheDocument();
-  });
-
-  it("Should open a main session from the row, never a card", async () => {
+  it("Should render always-on cards inline in Status columns with 24px AgentMark, status pill, watch count, and sibling labels without nested buttons", async () => {
     const onOpen = vi.fn();
-    mockInstances.mockResolvedValue([global]);
-    renderBoard({ ...board(), focusedWorkspaceId: "@user" }, onOpen);
-
-    fireEvent.click(await screen.findByTestId("always-on-seat-ainst-global"));
-
-    await waitFor(() =>
-      expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "sess-main-global" }))
+    const needsCard = alwaysOnCard("ao-needs", {
+      board_column: "needs_you",
+      workspace_id: "",
+      session_labels: [
+        {
+          id: "lbl-1",
+          group_id: "grp-1",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const budgetCard = alwaysOnCard(
+      "ao-budget",
+      { board_column: "waiting", name: "Triage Lead", agent_name: "triage-lead" },
+      {
+        state: "paused",
+        daily_budget_exceeded: true,
+        pause_reason: "daily_budget",
+        pending_proposals_count: 0,
+        active_schedules_count: 1,
+      }
     );
+    const checkingCard = alwaysOnCard(
+      "ao-check",
+      { board_column: "working", badge: "running", name: "Docs Keeper", agent_name: "docs-keeper" },
+      { pending_proposals_count: 0, last_check_status: "running", active_schedules_count: 3 }
+    );
+
+    renderBoard(
+      {
+        ...board({
+          needs_you: { sessions: [needsCard] },
+          working: { sessions: [checkingCard] },
+          waiting: { sessions: [budgetCard] },
+        }),
+        workspaceNameOf: session => (session.workspace_id ? "compozy" : "User"),
+      },
+      onOpen
+    );
+
+    expect(screen.queryByTestId("always-on-row")).toBeNull();
+
+    const needsBtn = await screen.findByTestId("session-board-card-ao-needs");
+    expect(needsBtn.querySelector("button")).toBeNull();
+    expect(screen.getByTestId("session-board-card-status-ao-needs")).toHaveTextContent("Needs you");
+    expect(screen.getByTestId("session-board-card-summary-ao-needs")).toHaveTextContent(
+      "2 need you"
+    );
+    expect(screen.getByTestId("session-board-card-watches-ao-needs")).toHaveTextContent(
+      "2 watches"
+    );
+    expect(screen.getByTestId("session-board-card-attention-ao-needs")).toHaveTextContent(
+      "2 need you"
+    );
+    expect(screen.getByTestId("session-board-card-meta-ao-needs")).toHaveTextContent("User");
+    expect(screen.getByTestId("session-board-card-labels-ao-needs")).toHaveTextContent("Urgent");
+    expect(screen.getByTestId("session-agent-mark-ao-needs")).toBeInTheDocument();
+
+    expect(screen.getByTestId("session-board-card-status-ao-budget")).toHaveTextContent(
+      "Budget paused"
+    );
+    expect(screen.getByTestId("session-board-card-watches-ao-budget")).toHaveTextContent("1 watch");
+    expect(screen.getByTestId("session-board-card-status-ao-check")).toHaveTextContent("Checking");
+
+    fireEvent.click(needsBtn);
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "ao-needs" }));
   });
 });
 
@@ -636,22 +719,26 @@ describe("SessionsBoard card actions", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("Should offer the same verbs behind the card's `…` without opening the session", async () => {
-    const user = userEvent.setup();
-    const actions = lifecycleActions();
-    const working = card("dots");
-    const onOpen = renderBoard(
-      board({ working: { sessions: [working], count: 1 } }),
-      vi.fn(),
-      actions
-    );
+  it.each([null, "column:all:ll-decide"])(
+    "Should archive the session from the card menu without opening it (section %s)",
+    async section => {
+      const user = userEvent.setup();
+      const actions = lifecycleActions();
+      const working = card("dots");
+      const displayed = section ? withSessionOccurrence(working, section) : working;
+      const onOpen = renderBoard(
+        board({ working: { sessions: [displayed], count: 1 } }),
+        vi.fn(),
+        actions
+      );
 
-    const trigger = screen.getByRole("button", { name: "More actions for Session dots" });
-    await user.click(trigger);
-    await user.click(await screen.findByTestId("session-row-archive-dots"));
-    expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(working);
-    expect(onOpen).not.toHaveBeenCalled();
-  });
+      const trigger = screen.getByRole("button", { name: "More actions for Session dots" });
+      await user.click(trigger);
+      await user.click(await screen.findByTestId("session-row-archive-dots"));
+      expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(working);
+      expect(onOpen).not.toHaveBeenCalled();
+    }
+  );
 
   // Invariant: a card lists no parent, so its menu reads an archived subagent session's parent.
   // Under an archived parent it offers no Unarchive (the daemon refuses it); under an active or
@@ -1639,6 +1726,136 @@ describe("SessionsBoard label columns (UT-007)", () => {
     ).toBe("refuse");
   });
 
+  it("Should move one Multiple-group value between label columns and keep siblings and other groups", () => {
+    const label = (id: string, name: string, groupId: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#3B82F6",
+      group_id: groupId,
+      position,
+      archived: false,
+    });
+    const multiCatalog: SessionLabelSourceCatalog = {
+      computerId: "local",
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c9",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-needs", name: "Needs me", name_key: "needs me", mode: "multiple", position: 0 },
+        { id: "lg-flags", name: "Flags", name_key: "flags", mode: "multiple", position: 1 },
+      ],
+      labels: [
+        label("ll-approve", "Approve", "lg-needs", 0),
+        label("ll-decide", "Decide", "lg-needs", 1),
+        label("ll-feedback", "Feedback", "lg-needs", 2),
+        label("ll-test", "Test", "lg-needs", 3),
+        label("ll-reference", "Reference", "lg-flags", 0),
+        label("ll-focus", "Focus", "lg-flags", 1),
+      ],
+      archivedLabels: [],
+      archivedLabelsStatus: "verified",
+      archivedLabelsRevision: "c9",
+    };
+    const [approve, decide, , , reference] = multiCatalog.labels;
+    const needsFacet = buildSharedLabelFacets([multiCatalog]).find(
+      f => f.group?.name_key === "needs me"
+    )!;
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-needs" };
+    const columns = buildBoardLabelColumns({ facet: needsFacet, groupRef });
+    const column = (name: string) => columns.find(col => col.label === name)!;
+    const root = {
+      ...card("root-multi"),
+      label_root_id: "root-multi",
+      label_revision: "r3",
+      session_labels: [approve!, decide!, reference!],
+    };
+    const plan = (target: string, source: string, session = root) =>
+      planBoardLabelDrop({
+        card: session,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: multiCatalog,
+        destinationGroupFacet: needsFacet,
+        targetColumn: column(target),
+        sourceColumn: column(source),
+      });
+
+    // Approve -> Feedback removes only Approve; Decide and the Flags value stay.
+    const toFeedback = plan("Feedback", "Approve");
+    expect(toFeedback).toMatchObject({
+      kind: "set",
+      labelId: "ll-feedback",
+      removeLabelIds: ["ll-approve"],
+      preview: "Move from Approve to Feedback",
+    });
+    expect(
+      boardLabelMovePatch(toFeedback as Extract<typeof toFeedback, { kind: "set" }>, "r3")
+    ).toEqual({
+      expected_revision: "r3",
+      catalog_revision: "c9",
+      add: ["ll-feedback"],
+      remove: ["ll-approve"],
+    });
+
+    // Approve -> Decide (already assigned) and Approve -> No Needs me remove only Approve.
+    const toDecide = plan("Decide", "Approve");
+    expect(toDecide).toMatchObject({ kind: "set", skipAdd: true, removeLabelIds: ["ll-approve"] });
+    expect(
+      boardLabelMovePatch(toDecide as Extract<typeof toDecide, { kind: "set" }>, "r3")
+    ).toEqual({ expected_revision: "r3", catalog_revision: "c9", remove: ["ll-approve"] });
+    const toNone = plan("No Needs me", "Approve");
+    expect(toNone).toMatchObject({ kind: "clear", removeLabelIds: ["ll-approve"] });
+    expect(boardLabelMovePatch(toNone as Extract<typeof toNone, { kind: "clear" }>, "r3")).toEqual({
+      expected_revision: "r3",
+      catalog_revision: "c9",
+      remove: ["ll-approve"],
+    });
+
+    // Same target is a no-op. A stale source occurrence is refused.
+    expect(plan("Approve", "Approve").kind).toBe("noop");
+    expect(plan("Feedback", "Test").kind).toBe("refuse");
+
+    // A root in No Needs me adds the target and removes nothing.
+    const unassigned = { ...root, session_labels: [reference!] };
+    expect(plan("No Needs me", "No Needs me", unassigned).kind).toBe("noop");
+    const fromNone = plan("Test", "No Needs me", unassigned);
+    expect(fromNone).toMatchObject({ kind: "set", labelId: "ll-test", removeLabelIds: [] });
+    expect(
+      boardLabelMovePatch(fromNone as Extract<typeof fromNone, { kind: "set" }>, "r3")
+    ).toEqual({ expected_revision: "r3", catalog_revision: "c9", add: ["ll-test"] });
+
+    // Single groups keep their replace and clear_group writes.
+    const prioFacet = buildSharedLabelFacets([localCatalog])[0]!;
+    const prioColumns = buildBoardLabelColumns({
+      facet: prioFacet,
+      groupRef: { computerId: "local", profileId: "default", id: "lg-prio" },
+    });
+    const singleRoot = { ...root, session_labels: [localCatalog.labels[0]!] };
+    const singlePlan = (target: string) =>
+      planBoardLabelDrop({
+        card: singleRoot,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: localCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: prioColumns.find(col => col.label === target)!,
+        sourceColumn: prioColumns.find(col => col.label === "Urgent")!,
+      });
+    const singleSet = singlePlan("High");
+    expect(singleSet).not.toHaveProperty("removeLabelIds");
+    expect(
+      boardLabelMovePatch(singleSet as Extract<typeof singleSet, { kind: "set" }>, "r1")
+    ).toEqual({ expected_revision: "r1", catalog_revision: "c3", add: ["ll-high"] });
+    const singleClear = singlePlan("No Priority");
+    expect(
+      boardLabelMovePatch(singleClear as Extract<typeof singleClear, { kind: "clear" }>, "r1")
+    ).toEqual({ expected_revision: "r1", catalog_revision: "c3", clear_group: "lg-prio" });
+  });
+
   it("Should toggle linked child tree and execute Move to column with real keyboard events without root open or drag (UT-007)", async () => {
     const user = userEvent.setup();
     const facets = buildSharedLabelFacets([localCatalog]);
@@ -2259,6 +2476,186 @@ describe("SessionsBoard label columns (UT-007)", () => {
       )
     );
     qc2.clear();
+  });
+
+  it("Should show a Multiple-group root in each of its label columns as a separately selectable card", async () => {
+    const user = userEvent.setup();
+    const label = (id: string, name: string, groupId: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#3B82F6",
+      group_id: groupId,
+      position,
+      archived: false,
+    });
+    const multiCatalog: SessionLabelSourceCatalog = {
+      ...localCatalog,
+      groups: [
+        { id: "lg-needs", name: "Needs me", name_key: "needs me", mode: "multiple", position: 0 },
+        { id: "lg-flags", name: "Flags", name_key: "flags", mode: "multiple", position: 1 },
+      ],
+      labels: [
+        label("ll-approve", "Approve", "lg-needs", 0),
+        label("ll-decide", "Decide", "lg-needs", 1),
+        label("ll-feedback", "Feedback", "lg-needs", 2),
+        label("ll-test", "Test", "lg-needs", 3),
+        label("ll-reference", "Reference", "lg-flags", 0),
+        label("ll-focus", "Focus", "lg-flags", 1),
+      ],
+    };
+    const groupRef = {
+      computerId: "local" as const,
+      profileId: "default",
+      id: "lg-needs",
+      fallbackGroupMode: "multiple" as const,
+    };
+    // One root carries Approve and Decide: the server lists it in both buckets.
+    const shared = {
+      ...card("shared"),
+      workspace_id: "ws-a",
+      label_root_id: "shared",
+      session_labels: [multiCatalog.labels[0]!, multiCatalog.labels[1]!],
+    };
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => ({
+      sessions:
+        filters?.label_bucket === "ll-approve" || filters?.label_bucket === "ll-decide"
+          ? [shared]
+          : [],
+      ancestors: [],
+      label_catalog_revision: filters?.label_catalog_revision ?? "c3",
+      page: { has_more: false, next_cursor: "", limit: 50, total: 1, unit: "thread" },
+      label_buckets: [
+        { label_id: "ll-approve", total: 1 },
+        { label_id: "ll-decide", total: 1 },
+        { label_id: "ll-feedback", total: 0 },
+        { label_id: "ll-test", total: 0 },
+        { label_id: null, total: 0 },
+      ],
+    }));
+    const labelSources = {
+      sources: [multiCatalog],
+      facets: buildSharedLabelFacets([multiCatalog]),
+      bySourceKey: new Map([[sourceCatalogKey("local", "default"), multiCatalog]]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+    const actions: SessionLifecycleActionHandlers = {
+      ...lifecycleActions(),
+      onStopMany: vi.fn(),
+      onArchiveMany: vi.fn(),
+      onUnarchiveMany: vi.fn(),
+      onDeleteMany: vi.fn(),
+    };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fold = sessionLabelFoldKey("board-column", groupRef, "ll-approve");
+    const view = (collapsed: boolean) => (
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardSelection selectionKey="multi-columns" sessionActions={actions} topbar={{}}>
+            <SessionsBoardLabelColumns
+              actions={actions}
+              currentSessionId="shared"
+              scope={{ kind: "project", workspaceId: "ws-a" }}
+              lens={{ profile: "default" }}
+              labelView={{
+                ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+                columnGroup: groupRef,
+                folds: { [fold]: collapsed },
+              }}
+              labelSources={labelSources}
+              onLabelViewChange={vi.fn()}
+              onToggleFold={vi.fn()}
+              workspaceNameOf={() => null}
+              onOpen={vi.fn()}
+            />
+          </SessionsBoardSelection>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = renderWithTopbar(view(false));
+    const approve = await screen.findByTestId("board-label-column-ll-approve");
+    const decide = await screen.findByTestId("board-label-column-ll-decide");
+    const approveCopy = await within(approve).findByTestId("session-board-card-shared");
+    const decideCopy = await within(decide).findByTestId("session-board-card-shared");
+
+    // Each copy is its own card, and both mark the drawer's one session as current.
+    expect(approveCopy.dataset.sessionRowKey).not.toBe(decideCopy.dataset.sessionRowKey);
+    expect(approveCopy).toHaveAttribute("aria-current", "true");
+    expect(decideCopy).toHaveAttribute("aria-current", "true");
+
+    // Selecting one copy leaves the other unselected, and the selection counts one card.
+    await user.click(within(approve).getByTestId("session-board-card-select-shared"));
+    expect(approveCopy).toHaveAttribute("aria-pressed", "true");
+    expect(decideCopy).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("sessions-board-selection-count")).toHaveTextContent("1 selected");
+    rerender(view(true));
+    expect(within(approve).queryByTestId("session-board-card-shared")).toBeNull();
+    expect(screen.getByTestId("sessions-board-selection-count")).toHaveTextContent("1 selected");
+    expect(decideCopy).toHaveAttribute("aria-pressed", "false");
+    rerender(view(false));
+    expect(await within(approve).findByTestId("session-board-card-shared")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(decideCopy).toHaveAttribute("aria-pressed", "false");
+    qc.clear();
+  });
+
+  it("Should return picker focus to the remaining label button and then the unlabeled card", async () => {
+    const user = userEvent.setup();
+    const openPicker = vi.fn<SessionLabelPickerOpener>();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const labels = ["Approve", "Decide"].map((name, position) => ({
+      ...localCatalog.labels[0]!,
+      group_id: "lg-needs",
+      id: name.toLowerCase(),
+      name,
+      name_key: name.toLowerCase(),
+      position,
+    }));
+    const view = (sections: string[]) => (
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPickerContext value={openPicker}>
+            {sections.map(section => (
+              <SessionBoardLabelCard
+                key={section}
+                root={withSessionOccurrence(
+                  card("release", {
+                    label_root_id: "release",
+                    session_labels: labels.filter(label => sections.includes(label.id)),
+                  }),
+                  section
+                )}
+                descendants={[]}
+                computerId="local"
+                columns={[]}
+                planMoveToColumn={() => ({ kind: "noop" })}
+                onMoveToColumn={vi.fn()}
+                onOpen={vi.fn()}
+              />
+            ))}
+          </SessionLabelPickerContext>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view(["approve", "decide"]));
+    const [first, second] = screen.getAllByTestId("board-labels-marks-release");
+    await user.click(second!);
+    const request = openPicker.mock.calls[0]![0];
+    expect(request.anchorElement?.()).toBe(second);
+    rerender(view(["approve"]));
+    request.anchorElement?.()?.focus();
+    expect(first).toHaveFocus();
+    rerender(view(["none"]));
+    expect(request.anchorElement?.()).toBeNull();
+    request.fallbackAnchorElement?.()?.focus();
+    expect(screen.getByTestId("session-board-card-release")).toHaveFocus();
+    qc.clear();
   });
 
   it("Should scope remote label columns to matched project workspaces and forward exclude_instance_main", async () => {

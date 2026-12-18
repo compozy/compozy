@@ -74,7 +74,10 @@ CREATE TABLE agent_heartbeat_wake_events (
 					'triage_timeout',
 					'triage_interrupted',
 					'triage_config_unavailable',
-					'triage_failed'
+					'triage_failed',
+					'incomplete_read',
+					'scheduled_briefing',
+					'outside_active_days'
 				)
 			),
 			detail TEXT NOT NULL DEFAULT '',
@@ -84,7 +87,10 @@ CREATE TABLE agent_heartbeat_wake_events (
  instance_id TEXT NOT NULL DEFAULT '',
 			synthetic_prompt_id TEXT,
 			created_at TEXT NOT NULL,
-			expires_at TEXT NOT NULL
+			expires_at TEXT NOT NULL,
+			read_status TEXT NOT NULL DEFAULT '' CHECK (read_status IN ('', 'ok', 'incomplete_read', 'skipped', 'failed')),
+			unsatisfied_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(unsatisfied_reads)),
+			read_evidence TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(read_evidence))
 		);
 
 CREATE TABLE agent_heartbeat_wake_state (

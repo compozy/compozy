@@ -54,7 +54,7 @@ func (h *BaseHandlers) changeSessionPin(
 
 func statusForSessionPinError(err error) (int, bool) {
 	switch {
-	case errors.Is(err, session.ErrSubagentPinFollowsParent), errors.Is(err, session.ErrSessionPinInstanceMain):
+	case errors.Is(err, session.ErrSubagentPinFollowsParent):
 		return http.StatusConflict, true
 	case errors.Is(err, session.ErrSessionPinUnavailable):
 		return http.StatusServiceUnavailable, true
@@ -67,8 +67,6 @@ func sessionPinErrorCode(err error) string {
 	switch {
 	case errors.Is(err, session.ErrSubagentPinFollowsParent):
 		return "subagent_pin_follows_parent"
-	case errors.Is(err, session.ErrSessionPinInstanceMain):
-		return "session_pin_instance_main"
 	default:
 		return ""
 	}

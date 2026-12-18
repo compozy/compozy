@@ -855,6 +855,16 @@ test.describe("Together session list", () => {
         await expect(childRow).toBeVisible();
         await expect(sidebar.locator(`#session-label-marks-${childId}`)).toHaveCount(0);
       }
+      const localChildReads: string[] = [];
+      page.on("request", request => {
+        const { pathname } = new URL(request.url());
+        if (
+          pathname === `/api/sessions/${remoteUrgentChild}` ||
+          pathname ===
+            `/api/workspaces/${remoteWs.id}/sessions/${remoteUrgentChild}/transcript/outline`
+        )
+          localChildReads.push(pathname);
+      });
       await sidebar.getByTestId(`session-sidebar-session-${remoteUrgentChild}`).click();
       await expect(win.getByRole("heading", { name: "Remote urgent child" })).toBeVisible();
 
@@ -1047,6 +1057,32 @@ test.describe("Together session list", () => {
       await expect(reloadedSidebar.locator(`#session-label-marks-${remoteUrgent}`)).toContainText(
         "Sev-1"
       );
+
+      expect(localChildReads).toEqual([]);
+
+      // Only the child is archived. Both Together layouts must retain its active parent as context.
+      const archive = await page.request.post(
+        `/api/workspaces/${workspace}/sessions/${localUrgentChild}/archive?profile=default&stop=true`
+      );
+      expect(archive.ok()).toBe(true);
+      await chooseView("group-by-label-priority");
+      const archived = reloadedSidebar.getByTestId("session-sidebar-archived");
+      await archived.click();
+      await expect(archived).toHaveAttribute("aria-pressed", "true");
+      const parentThread = reloadedSidebar
+        .getByTestId("session-sidebar-together-label-sections")
+        .getByTestId(`session-sidebar-thread-${localUrgent}`);
+      await expect(parentThread).toBeVisible();
+      await reloadedSidebar.getByTestId("session-sidebar-fold-trigger").click();
+      await page.getByTestId("session-sidebar-fold-expanded").click();
+      await expect(
+        parentThread.getByTestId(`session-sidebar-session-${localUrgentChild}`)
+      ).toBeVisible();
+      await chooseView("group-by-none");
+      await expect(flat.getByTestId(`session-sidebar-session-${localUrgentChild}`)).toBeVisible();
+      await archived.click();
+      await expect(archived).toHaveAttribute("aria-pressed", "false");
+      await expect(flat).toBeVisible();
 
       // Step 5: Scope to remote computer and verify its own stored order (Low → High → Sev-1) is unchanged.
       await reloadedWin.getByTestId("computer-scope-trigger").click();

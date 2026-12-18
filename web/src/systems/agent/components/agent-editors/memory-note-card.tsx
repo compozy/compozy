@@ -2,7 +2,16 @@
 import { CalendarClock, Gavel, NotebookPen, Pencil, Trash2, UserRound } from "@compozy/ui/icons";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
-import { Button, DateTimePicker, MarkdownEditor, Pill, PillGroup, cn } from "@compozy/ui";
+import {
+  Button,
+  DateTimePicker,
+  FieldHeader,
+  HelpTip,
+  MarkdownEditor,
+  Pill,
+  PillGroup,
+  cn,
+} from "@compozy/ui";
 
 import {
   formatMemoryDate,
@@ -25,7 +34,8 @@ const KINDS: readonly { value: MemoryKind; label: string }[] = [
   { value: "rule", label: "Rule" },
 ];
 
-const RULE_HELP = "The agent follows rules on every turn. Only you can change them.";
+const RULE_HELP =
+  "The agent follows rules on every turn. Always-on agents can read a rule but cannot change or delete it.";
 
 function Source({
   agent,
@@ -99,7 +109,10 @@ export function NoteComposer({
   return (
     <div className="flex flex-col gap-3">
       {chooseKind ? (
-        <PillGroup aria-label="Kind" items={KINDS} onChange={setKind} size="sm" value={kind} />
+        <FieldHeader>
+          <PillGroup aria-label="Kind" items={KINDS} onChange={setKind} size="sm" value={kind} />
+          <HelpTip label="About rules">{RULE_HELP}</HelpTip>
+        </FieldHeader>
       ) : null}
       <MarkdownEditor
         aria-label={rule ? "Rule" : "Note"}
@@ -136,7 +149,6 @@ export function NoteComposer({
           {chooseKind && rule ? "Add rule" : action}
         </Button>
       </div>
-      {rule ? <p className="text-eyebrow text-muted-foreground">{RULE_HELP}</p> : null}
     </div>
   );
 }
@@ -206,9 +218,12 @@ function NoteMarks({ rule, pending }: { rule: boolean; pending: boolean }) {
   return (
     <>
       {rule ? (
-        <Pill size="xs" title={RULE_HELP} tone="info">
-          Rule
-        </Pill>
+        <span className="inline-flex items-center gap-1">
+          <Pill size="xs" tone="info">
+            Rule
+          </Pill>
+          <HelpTip label="About protected rules">{RULE_HELP}</HelpTip>
+        </span>
       ) : null}
       {pending ? (
         <Pill form="plain" size="xs">

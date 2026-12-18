@@ -2,6 +2,10 @@
 export const SESSION_ROW_FRAME =
   "@container/row relative grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-2";
 
+/** Always-on rows keep exact row padding and rhythm with a 24px leading AgentMark column. */
+export const SESSION_ROW_ALWAYS_ON_FRAME =
+  "@container/row relative grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-2";
+
 export const SESSION_ROW_TARGET_FRAME =
   "col-span-2 col-start-1 row-start-1 grid min-w-0 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 text-left text-item-title leading-5 font-medium text-fg";
 

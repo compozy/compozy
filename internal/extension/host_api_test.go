@@ -925,6 +925,14 @@ func TestHostAPIHandlerSessionsPromptRequiresDurableIdentity(t *testing.T) {
 			},
 			want: "idempotency_key is required",
 		},
+		{
+			name: "Should reject a sender reservation request with a new invocation",
+			params: map[string]any{
+				"session_id": "sess-1", "message": "hello", "message_id": "msg-1", "idempotency_key": "idem-1",
+				"require_sender_reservation": true, "invocation_id": "next", "wait": "admission", "when_busy": "queue",
+			},
+			want: "require_sender_reservation requires a background admission with when_busy set to queue",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -2133,11 +2141,7 @@ func TestHostAPIHandlerRetiredMethodReturnsMethodNotFound(t *testing.T) {
 		}), nil)
 		installManagerFixture(t, env.registry, fixture, SourceUser, true)
 		hostAPI := NewHostAPIHandler(nil, nil, nil)
-		opts := make([]Option, 0, len(hostAPI.MethodHandlers()))
-		for method, handler := range hostAPI.MethodHandlers() {
-			opts = append(opts, WithHostMethodHandler(method, handler))
-		}
-		manager := NewManager(env.registry, opts...)
+		manager := NewManager(env.registry, WithHostAPIHandlers(hostAPI))
 		if err := manager.Start(t.Context()); err != nil {
 			t.Fatalf("Start() error = %v", err)
 		}
@@ -2377,6 +2381,32 @@ func TestHostAPIHandlerSubmitPromptRejectsMissingSessionManager(t *testing.T) {
 	if !strings.Contains(err.Error(), "session manager is not configured") {
 		t.Fatalf("submitPrompt() error = %v, want session manager configuration failure", err)
 	}
+}
+
+func TestHostAPIHandlerAdmissionLifetime(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain delivery setup after the admission caller disconnects", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var stream context.Context
+		handler := HostAPIHandler{sessions: promptSessionManagerStub{
+			sendPromptFn: func(run context.Context, _ string, opts session.SendPromptOpts) (session.SendPromptResult, error) {
+				cancel()
+				stream = opts.DeliveryContext
+				if run.Err() != nil || stream == nil || stream.Err() != nil {
+					t.Fatal("client disconnect canceled admission before dispatch")
+				}
+				return session.SendPromptResult{}, nil
+			},
+		}}
+		if _, err := handler.submitPrompt(ctx, "target", hostAPIPromptRequest{AdmissionOnly: true}); err != nil {
+			t.Fatal(err)
+		}
+		if stream.Err() == nil {
+			t.Fatal("unused subscription still open after admission")
+		}
+	})
 }
 
 func TestHostAPIHandlerSubmitPromptRejectsMissingBoundaryEvents(t *testing.T) {
@@ -3692,11 +3722,12 @@ type hostAPITestEnv struct {
 }
 
 type hostAPITestEnvConfig struct {
-	hooks       *hookspkg.Hooks
-	loopStarter automationpkg.LoopStarter
-	hostedMCP   session.HostedMCPLauncher
-	sessionOpts []session.Option
-	promptQueue bool
+	hooks          *hookspkg.Hooks
+	loopStarter    automationpkg.LoopStarter
+	hostedMCP      session.HostedMCPLauncher
+	sessionOpts    []session.Option
+	promptQueue    bool
+	admissionStore func(*globaldb.GlobalDB) store.SessionPromptAdmissionStore
 }
 
 type hostAPITestEnvOption func(*hostAPITestEnvConfig)
@@ -3856,6 +3887,10 @@ Review the workspace changes carefully.
 		}
 	})
 
+	var admissionStore store.SessionPromptAdmissionStore = registry
+	if cfg.admissionStore != nil {
+		admissionStore = cfg.admissionStore(registry)
+	}
 	sessionOptions := []session.Option{
 		session.WithHomePaths(homePaths),
 		session.WithProfileNameResolver(profileManager),
@@ -3866,7 +3901,7 @@ Review the workspace changes carefully.
 		session.WithWorkspaceResolver(workspaces),
 		session.WithStore(storeSessionDB),
 		session.WithSessionCatalog(registry),
-		session.WithSessionPromptAdmissionStore(registry),
+		session.WithSessionPromptAdmissionStore(admissionStore),
 		session.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 		session.WithNow(func() time.Time { return env.currentTime() }),
 		session.WithSessionIDGenerator(sequentialSessionIDGenerator("sess")),

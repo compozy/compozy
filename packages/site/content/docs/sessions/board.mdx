@@ -9,17 +9,26 @@ waiting on you, what is still working, what is parked until something wakes it, 
 requests are ready to merge.
 
 In the status view the daemon derives each session's column from its badge and pull request.
-The CLI and native tools read the same status. Choose a Single label group for columns you can edit.
+The CLI and native tools read the same status. Choose **Group by** to keep status columns and add label swimlanes.
+Choose **Columns** to use labels as columns. Both menus list Single and Multiple groups in catalog order.
 
 ## Label columns
 
-Choose a group such as Priority to see one card per matching thread. Empty active values remain
+Choose a Single group such as Priority to see one card per matching thread. Empty active values remain
 available as destinations. A thread with an archived value keeps its column while it matches.
 Expand a card to inspect children without changing column totals.
 
 Moving a card from Urgent to High replaces its Priority value. Moving it to No Priority clears
 that group. Both actions leave the session's status, other labels, folder and pins intact.
-If the group or thread changed while you were moving the card, refresh before trying again.
+
+For a Multiple group such as **Needs me**, a thread with **Approve** and **Decide**
+appears in both columns. Each column counts that thread once. Drag the Decide card
+to **Test** to replace Decide with Test. Approve stays on the thread. Drag Decide to
+**Approve** or **No Needs me** to remove only Decide. A thread appears in **No Needs me**
+only after you remove its last label from the group.
+
+The same rules apply to Multiple swimlanes. You can also use the card’s move menu
+with the keyboard. If the group or thread changes during a move, refresh before you retry.
 
 Use the group ID from `compozy session label list` for `GROUP_ID`.
 
@@ -55,6 +64,19 @@ linked work and child rollups. Column counts and hidden pages use cached facts. 
 PR has not appeared in **In review**, show its session in the unfiltered list or run
 `compozy session pr <id> --refresh`. A registered pull-request monitor continues to refresh
 its target independently. A rate-limit hold keeps cached facts until GitHub allows another read.
+
+### Always-on sessions
+
+The session catalog includes the current main session by default. Operators can see instance details for each project in scope.
+An agent can see these details only for its own instance in the same profile and workspace.
+
+- **Needs you** includes pending or orphaned requests in the session tree, open action proposals, pending skill reviews, unseen failures and automatic pauses.
+- **Working** includes a prompt or check in progress when no decision is pending.
+- **Waiting** includes an idle, active instance with checks or a schedule enabled.
+- **Done** includes a manual pause or an idle instance with checks and schedules off.
+
+An operator can mark failures as seen. This leaves proposals and skill reviews open.
+A quiet check does not change the **Last activity** order.
 
 ## Walkthrough: open the board and act on a card
 
@@ -336,3 +358,9 @@ compozy session list --column waiting
 Agents read the same `board_column` field through `compozy__session_list` and
 `compozy__session_status`. See [`compozy session list`](/docs/cli/session/list) and the
 [Sessions API](/docs/api/sessions) for the exact flags and fields.
+
+`GET /api/sessions` and `GET /api/sessions/facets` accept `exclude_instance_main=true` to omit current main sessions.
+The default is `false`. The list returns `instance_summary` on authorized main sessions.
+It includes the instance ID, state, pause reason, check settings, next wake time, last check status and time, and daily budget flag.
+It also counts enabled schedules, open proposals, pending skill reviews and unseen failures.
+The catalog applies the same access rules to filters, order and counts.

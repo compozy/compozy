@@ -275,7 +275,7 @@ func (n *daemonNativeTools) sendSessionPrompt(
 			return toolspkg.ToolResult{}, err
 		}
 	}
-	deliveryCtx, cancelDelivery := context.WithCancel(ctx)
+	deliveryCtx, cancelDelivery := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelDelivery()
 	result, err := n.deps.Sessions.SendPrompt(ctx, sessionID, session.SendPromptOpts{
 		InstanceTarget:   target,

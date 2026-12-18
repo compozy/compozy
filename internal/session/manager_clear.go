@@ -224,6 +224,7 @@ func clearedConversationMeta(meta *store.SessionMeta, now time.Time) store.Sessi
 	cleared.StopDetail = ""
 	cleared.ACPSessionID = nil
 	cleared.AcceptedRoute = nil
+	cleared.EarlyStopRetry = store.SessionEarlyStopRetry{}
 	// A cleared conversation is a fresh context: the carried context and its derive
 	// record go with the transcript (lineage is kept).
 	cleared.Derivation = nil

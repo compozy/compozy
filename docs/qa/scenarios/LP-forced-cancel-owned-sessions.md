@@ -45,3 +45,11 @@ only exited zombies awaiting reaping; unreadable process state must not count as
 Repeat after daemon restart to verify recovered PID/start-time ownership cleanup before replacement
 dispatch. Containers must run in the
 foreground; daemon-held and remote resources follow the author's cleanup contract (#1743).
+
+## Command completion and process cleanup
+
+1. Run a command gate with `exit 3`. Stop its process group immediately after the supervisor publishes the status.
+2. Confirm the group has no live process. Check that the registry retains exit code 3 after reconciliation.
+3. Repeat with the supervisor still active. Confirm that only the pending cleanup remains eligible for recovery.
+
+`TestLoopGateCommandRunnerShouldExecuteInResolvedWorkspace` covers both sequences.

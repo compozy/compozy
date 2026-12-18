@@ -7,6 +7,46 @@ import (
 	"time"
 )
 
+// BrowserStreamTicketResponse is a daemon API value.
+type BrowserStreamTicketResponse struct {
+	Ticket    string    `json:"ticket"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Budget is a daemon API value.
+type Budget struct {
+	Tokens       int32          `json:"tokens"`
+	WallClockSec int32          `json:"wall_clock_sec"`
+	OnExceeded   BudgetExceeded `json:"on_exceeded,omitempty"`
+}
+
+// BudgetExceeded is a daemon API value.
+type BudgetExceeded string
+
+// BusyInputState is a daemon API value.
+type BusyInputState struct {
+	DefaultMode     string            `json:"default_mode"`
+	SteerCapability SteerCapability   `json:"steer_capability"`
+	SteerDelivery   SteerDeliveryMode `json:"steer_delivery,omitempty"`
+}
+
+// CancelComputerMoveResponse is a daemon API value.
+type CancelComputerMoveResponse struct {
+	Phase string `json:"phase"`
+}
+
+// CancelWorktreeExitActionRequest is a daemon API value.
+type CancelWorktreeExitActionRequest struct {
+	OperationID string `json:"op_id"`
+}
+
+// CatalogMeta is a daemon API value.
+type CatalogMeta struct {
+	UseWhen  string   `json:"use_when,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+	Category string   `json:"category,omitempty"`
+}
+
 // ChainLocation is a daemon API value.
 type ChainLocation struct {
 	Next *ComputerMoveParty `json:"next,omitempty"`
@@ -85,28 +125,31 @@ type ChangeTotalsPayload struct {
 
 // CheckInProposalSummary is a daemon API value.
 type CheckInProposalSummary struct {
-	AutoAccepted int64 `json:"auto_accepted"`
-	Waiting      int64 `json:"waiting"`
+	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
+	AutoAccepted int64                 `json:"auto_accepted"`
+	Waiting      int64                 `json:"waiting"`
 }
 
 // CheckInToolCall is a daemon API value.
 type CheckInToolCall struct {
-	Seq         int64  `json:"seq"`
-	ToolID      string `json:"tool_id"`
-	Backend     string `json:"backend"`
-	MCPServer   string `json:"mcp_server,omitempty"`
-	Access      string `json:"access"`
-	Decision    string `json:"decision"`
-	DenyReason  string `json:"deny_reason,omitempty"`
-	Outcome     string `json:"outcome"`
-	Effect      string `json:"effect"`
-	ErrorCode   string `json:"error_code,omitempty"`
-	ArgsPreview string `json:"args_preview,omitempty"`
-	DurationMS  int64  `json:"duration_ms"`
+	MatchedReadIDs []string `json:"matched_read_ids"`
+	Seq            int64    `json:"seq"`
+	ToolID         string   `json:"tool_id"`
+	Backend        string   `json:"backend"`
+	MCPServer      string   `json:"mcp_server,omitempty"`
+	Access         string   `json:"access"`
+	Decision       string   `json:"decision"`
+	DenyReason     string   `json:"deny_reason,omitempty"`
+	Outcome        string   `json:"outcome"`
+	Effect         string   `json:"effect"`
+	ErrorCode      string   `json:"error_code,omitempty"`
+	ArgsPreview    string   `json:"args_preview,omitempty"`
+	DurationMS     int64    `json:"duration_ms"`
 }
 
 // CheckInToolSummary is a daemon API value.
 type CheckInToolSummary struct {
+	Errors      int64 `json:"errors"`
 	Total       int64 `json:"total"`
 	WritesDone  int64 `json:"writes_done"`
 	WritesMaybe int64 `json:"writes_maybe"`
@@ -118,6 +161,13 @@ type CheckInsPolicy struct {
 	AllowWrites   []string `json:"allow_writes,omitempty"`
 	MaxToolCalls  *int     `json:"max_tool_calls,omitempty"`
 	MaxWriteCalls *int     `json:"max_write_calls,omitempty"`
+}
+
+// CheckSummary is a daemon API value.
+type CheckSummary struct {
+	Title    string   `json:"title"`
+	Body     string   `json:"body"`
+	ItemKeys []string `json:"item_keys,omitempty"`
 }
 
 // CheckTargetRequest is a daemon API value.
@@ -397,45 +447,4 @@ type CmdPaletteViewSessionOpenResponse struct {
 	ViewSession string      `json:"view_session"`
 	StreamToken string      `json:"stream_token"`
 	FirstFrame  ViewFrame   `json:"first_frame"`
-}
-
-// CmdpaletteActionKind is a daemon API value.
-type CmdpaletteActionKind string
-
-// CommandFlag is a daemon API value.
-type CommandFlag struct {
-	Name       string          `json:"name"`
-	Field      string          `json:"field"`
-	Type       CommandFlagType `json:"type"`
-	Repeatable bool            `json:"repeatable"`
-	Required   bool            `json:"required"`
-	Nullable   bool            `json:"nullable"`
-	Enum       []string        `json:"enum,omitempty"`
-	Default    json.RawMessage `json:"default,omitempty"`
-	Minimum    *float64        `json:"minimum,omitempty"`
-	Maximum    *float64        `json:"maximum,omitempty"`
-}
-
-// CommandFlagType is a daemon API value.
-type CommandFlagType string
-
-const (
-	CommandFlagTypeString  CommandFlagType = "string"
-	CommandFlagTypeBoolean CommandFlagType = "boolean"
-	CommandFlagTypeInteger CommandFlagType = "integer"
-	CommandFlagTypeNumber  CommandFlagType = "number"
-)
-
-// CommandID is a daemon API value.
-type CommandID string
-
-// CompleteRequest is a daemon API value.
-type CompleteRequest struct {
-	Protocol              string `json:"protocol"`
-	ControllerID          string `json:"controller_computer_id"`
-	MoveID                string `json:"move_id"`
-	ComputerID            string `json:"computer_id"`
-	SessionID             string `json:"session_id"`
-	Attempt               int64  `json:"attempt"`
-	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
 }

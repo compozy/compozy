@@ -39,7 +39,7 @@ CREATE TABLE automation_jobs (
 		retry        TEXT NOT NULL,
 		fire_limit   TEXT NOT NULL,
 		source       TEXT NOT NULL DEFAULT 'dynamic',
-		target_kind  TEXT NOT NULL DEFAULT 'agent' CHECK (target_kind IN ('agent', 'loop')),
+		target_kind  TEXT NOT NULL DEFAULT 'agent' CHECK (target_kind IN ('agent', 'loop', 'agent_instance')),
 		loop_workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE,
 		loop_name    TEXT,
 		loop_inputs  TEXT,
@@ -48,6 +48,11 @@ CREATE TABLE automation_jobs (
 		created_at   TEXT NOT NULL,
 		updated_at   TEXT NOT NULL,
 		grant_ceiling TEXT NOT NULL DEFAULT '',
+		target_instance_scope TEXT NOT NULL DEFAULT '',
+		expires_at TEXT,
+		delivery_mode TEXT NOT NULL DEFAULT 'check' CHECK (delivery_mode IN ('check', 'report_always')),
+		respect_quiet_window INTEGER NOT NULL DEFAULT 1 CHECK (respect_quiet_window IN (0, 1)),
+		required_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(required_reads) AND json_type(required_reads) = 'array'),
 		CHECK (
 			(scope = 'global' AND workspace_id IS NULL) OR
 			(scope = 'workspace' AND workspace_id IS NOT NULL)
@@ -200,6 +205,9 @@ CREATE INDEX idx_automation_job_catalog_workspace_order
 CREATE INDEX idx_automation_jobs_enabled ON automation_jobs(enabled);
 
 CREATE INDEX idx_automation_jobs_profile ON automation_jobs(profile_id, id);
+
+CREATE INDEX idx_automation_jobs_instance_target
+			ON automation_jobs(profile_id, agent_name, workspace_id) WHERE target_kind = 'agent_instance';
 
 CREATE INDEX idx_automation_jobs_loop_target
 			ON automation_jobs(loop_name, loop_workspace_id) WHERE target_kind = 'loop';

@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+const (
+	codexThreadIdle   = "idle"
+	codexThreadActive = "active"
+)
+
 // codexThreadStatusType extracts the codex app-server thread status type
 // ("idle", "active", "systemError", ...) from a session_info_update update
 // payload. The shape is produced by codex-acp's
@@ -26,17 +31,19 @@ func codexThreadStatusType(rawUpdate json.RawMessage) string {
 	return strings.TrimSpace(envelope.Meta.Codex.ThreadStatus.Type)
 }
 
-// observeCodexThreadStatus feeds a codex thread status update to the active
-// external-turn boundary, if any. Ordinary prompt turns have no boundary and
-// ignore it; their termination already comes from the prompt RPC response.
-func (p *AgentProcess) observeCodexThreadStatus(rawUpdate json.RawMessage) {
-	if codexThreadStatusType(rawUpdate) != "idle" {
+// Remember idle on the current sink. A later active transition can belong
+// to a new turn even before the old prompt RPC finishes draining.
+func (p *AgentProcess) observeCodexThreadStatus(active *activePromptState, rawUpdate json.RawMessage) {
+	status := codexThreadStatusType(rawUpdate)
+	if status != codexThreadIdle && status != codexThreadActive {
 		return
 	}
-	p.promptMu.RLock()
-	active := p.activePrompt
-	p.promptMu.RUnlock()
+	p.promptMu.Lock()
 	if active != nil {
+		active.codexIdle = status == codexThreadIdle
+	}
+	p.promptMu.Unlock()
+	if active != nil && status == codexThreadIdle {
 		if boundary := active.externalBoundary.Load(); boundary != nil {
 			boundary.signalIdle()
 		}

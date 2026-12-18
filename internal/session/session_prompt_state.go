@@ -15,6 +15,21 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 	req promptRequest,
 	cancel context.CancelFunc,
 ) (*AgentProcess, error) {
+	return s.beginPromptSetupAfter(req, cancel, "")
+}
+
+// A late answer can claim an idle slot only until another turn claims it.
+func (s *Session) canResumeAfterLocked(predecessor string) bool {
+	return s.currentTurnID == predecessor || (s.currentTurnID == "" && s.lastReleasedTurnID == predecessor)
+}
+
+// beginPromptSetupAfter retires the predecessor and publishes the new owner
+// under one lock. A stale handoff must never displace a newer user prompt.
+func (s *Session) beginPromptSetupAfter(
+	req promptRequest,
+	cancel context.CancelFunc,
+	predecessor string,
+) (*AgentProcess, error) {
 	if s == nil {
 		return nil, errors.New("session: session is required")
 	}
@@ -29,6 +44,12 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 	defer s.mu.Unlock()
 	if err := checkStopActor(s.State, s.stopActor, s.pendingStopActor, req.refuseIfStoppedBy); err != nil {
 		return nil, err
+	}
+	if predecessor != "" {
+		if !s.canResumeAfterLocked(predecessor) {
+			return nil, ErrPromptInProgress
+		}
+		s.clearPromptStateLocked(predecessor)
 	}
 	proc, err := s.beginExclusivePromptSetupLocked()
 	if err != nil {
@@ -170,19 +191,15 @@ func (s *Session) currentPromptCompletion() <-chan struct{} {
 	return s.currentPromptDone
 }
 
-// asyncSlotSnapshot reads every admission signal the resume wait needs in a
-// single critical section: the active turn id, its completion channel, the
-// exclusive setup counter and its completion channel. Reading them through
-// separate locks can observe turn A's id together with turn B's freshly
-// allocated channel after A cleared and B claimed the slot, which would make a
-// waiter block on B instead of A (#2220 review Major).
-func (s *Session) asyncSlotSnapshot() (turnID string, done <-chan struct{}, setupCount int, setupDone <-chan struct{}) {
+// asyncSlotSnapshot captures prompt and setup completion under one lock.
+// A replacement turn must never supply the completion channel for its predecessor.
+func (s *Session) asyncSlotSnapshot() (done <-chan struct{}, setupCount int, setupDone <-chan struct{}) {
 	if s == nil {
-		return "", nil, 0, nil
+		return nil, 0, nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.currentTurnID, s.currentPromptDone, s.promptSetupCount, s.promptSetupDone
+	return s.currentPromptDone, s.promptSetupCount, s.promptSetupDone
 }
 
 func (s *Session) setCurrentTurnSource(source TurnSource) {

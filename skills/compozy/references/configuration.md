@@ -352,7 +352,13 @@ overrides them.
 
 ## Automation Schedules
 
-Schedules use `automation.timezone` when it is set, else `defaults.timezone`, else `UTC`. The key is
+Use `[[automation.jobs]]` with `target_kind = "agent_instance"` and `agent` to schedule a read-only
+check for the matching always-on agent. The prompt is optional. Set `delivery_mode = "report_always"`
+for a briefing. Set `respect_quiet_window = false` only for an explicit exception to active days and hours.
+Use an RFC3339 `expires_at` to stop execution at a deadline.
+
+Cron uses the job's `schedule.timezone` first. Otherwise schedules use `automation.timezone`,
+then `defaults.timezone`, then `UTC`. The shared automation key is
 an optional override; Settings → Automation shows the inherited zone and can clear an override.
 Existing configs without either key retain UTC schedules on upgrade and reinstall, and an explicit
 `automation.timezone` written by an earlier release keeps its schedules. Set an override with

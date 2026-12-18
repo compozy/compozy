@@ -2,10 +2,14 @@ package swarm
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
+
+	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
 func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult, err error) {
@@ -52,10 +56,12 @@ func readStatus(ctx context.Context, db *swarmStore, id string) (r statusResult,
 		COUNT(*) FILTER (WHERE state IN ('pending', 'held', 'sending', 'admitted')),
 		COUNT(*) FILTER (WHERE state = 'held'), COUNT(*) FILTER (WHERE state = 'refused'),
 		COUNT(*) FILTER (WHERE state = 'lost'),
+		COUNT(*) FILTER (WHERE state = 'consumed' AND last_error = 'failed'),
 		COALESCE((SELECT last_error FROM outbox WHERE swarm_id = ? AND state = 'refused'
 			ORDER BY settled_at DESC, id DESC LIMIT 1), '')
 		FROM outbox WHERE swarm_id = ? AND reason <> ?`, id, id, firstPrompt).
-		Scan(&r.Wakes.Outstanding, &r.Wakes.Held, &r.Wakes.Refused, &r.Wakes.Lost, &r.Wakes.LastRefusal)
+		Scan(&r.Wakes.Outstanding, &r.Wakes.Held, &r.Wakes.Refused, &r.Wakes.Lost,
+			&r.Wakes.Failed, &r.Wakes.LastRefusal)
 	return r, err
 }
 
@@ -87,9 +93,14 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
 		COALESCE(m.brief_seq, 0), COALESCE(m.branch, ''), json_extract(report.post_receipt, '$.worktree.ahead'),
 		COALESCE(latest.seq, 0), COALESCE(substr(latest.text, 1, 120), ''), m.retired_at,
-		COALESCE(m.workspace_mode, '') = 'own'
+		COALESCE(m.workspace_mode, '') = 'own',
+		CASE WHEN m.group_name <> '' AND json_valid(m.request_json)
+			THEN json_extract(m.request_json, '$.runtime') END,
+		COALESCE(rate.message, '')
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
+		LEFT JOIN provider_notice_events rate ON rate.swarm_id = m.swarm_id
+			AND rate.event_key = 'rate-limit:' || m.name || ':' || m.latest_turn_id AND m.state = 'live'
 		LEFT JOIN messages blocked ON blocked.swarm_id = m.swarm_id AND blocked.seq = (
 			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
 				AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1)
@@ -107,6 +118,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		var worktree keptWorktree
 		var work assignment
 		var runtime string
+		var requested []byte
 		var ownsWorktree bool
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
@@ -114,11 +126,14 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 			&member.blockedSeq, &member.blockedAt, &member.pending, &member.providerError,
 			&member.addStartedMS, &member.lastTurnAt,
 			&member.briefSeq, &member.branch, &member.reportedAhead, &member.lastMessageSeq, &member.lastMessage,
-			&member.retiredAt, &ownsWorktree); err != nil {
+			&member.retiredAt, &ownsWorktree, &requested, &member.RateLimit); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(runtime), &member.Runtime); err != nil {
 			return err
+		}
+		if len(requested) != 0 && member.Runtime != nil && member.State == stateLive {
+			r.projectGroupTitle(member.Group, requested, member.Runtime)
 		}
 		if member.Kind != roleLead {
 			r.countMember(&member, &work)
@@ -134,12 +149,50 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 	return rows.Err()
 }
 
+// Keep authored titles intact in storage. Omit a parenthesized runtime label
+// only when it identifies the original selection and no longer describes this member.
+func (r *statusResult) projectGroupTitle(
+	name string,
+	requested []byte,
+	current *contracts.PromptRuntimeSelectionPayload,
+) {
+	var original contracts.PromptRuntimeSelectionPayload
+	if json.Unmarshal(requested, &original) != nil || original.Model == "" {
+		return
+	}
+	for i, g := range r.Groups {
+		if g.Name != name || !strings.HasSuffix(g.Title, ")") {
+			continue
+		}
+		start := strings.LastIndex(g.Title, " (")
+		if start <= 0 {
+			return
+		}
+		label := compactRuntimeLabel(g.Title[start+2 : len(g.Title)-1])
+		if matchesRuntimeLabel(label, &original) && !matchesRuntimeLabel(label, current) {
+			r.Groups[i].Title = g.Title[:start]
+		}
+		return
+	}
+}
+
+func matchesRuntimeLabel(label string, runtime *contracts.PromptRuntimeSelectionPayload) bool {
+	model := strings.TrimPrefix(runtime.Model, runtime.Provider+"-")
+	return label == compactRuntimeLabel(model) || label == compactRuntimeLabel(model+string(runtime.ReasoningEffort))
+}
+
+func compactRuntimeLabel(label string) string {
+	return strings.NewReplacer(" ", "", "-", "", ".", "").Replace(strings.ToLower(label))
+}
+
 func (r *statusResult) countMember(m *memberSummary, work *assignment) {
 	m.Assignment = work
 	switch m.State {
 	case stateLive:
 		r.Counts.Live++
 	case stateRetired:
+		m.Activity = ""
+		m.pending = 0
 		r.Counts.Retired++
 	}
 	if m.State != stateAdding && m.State != stateAddFailed {
@@ -151,17 +204,24 @@ func (r *statusResult) countMember(m *memberSummary, work *assignment) {
 }
 
 const (
+	fieldCursor           = "cursor"
+	swarmCursorPrefix     = "v2."
 	defaultSwarmListLimit = 50
 	maxSwarmListLimit     = 100
 )
 
 type swarmListCursor struct {
+	RankSet string `json:"ranks"`
+	State   string `json:"state"`
+	Scope   string `json:"scope"`
 	Created string `json:"created"`
 	RowID   int64  `json:"row"`
 }
 
-func decodeSwarmListQuery(in listInput) (int, swarmListCursor, error) {
-	var cursor swarmListCursor
+func decodeSwarmListQuery(workspace string, in listInput) (int, swarmListCursor, error) {
+	digest := sha256.Sum256([]byte(workspace + "\x00" + in.State + "\x00" + in.SwarmID))
+	scope := base64.RawURLEncoding.EncodeToString(digest[:16])
+	cursor := swarmListCursor{Scope: scope}
 	limit := in.Limit
 	if limit == 0 {
 		limit = defaultSwarmListLimit
@@ -170,13 +230,18 @@ func decodeSwarmListQuery(in listInput) (int, swarmListCursor, error) {
 		return 0, cursor, invalid(fieldLimit, "use a limit from 1 to 100")
 	}
 	if in.Cursor != "" {
-		if len(in.Cursor) > 256 {
-			return 0, cursor, invalid("cursor", "use the next cursor from the previous swarm page")
+		raw, current := strings.CutPrefix(in.Cursor, swarmCursorPrefix)
+		if !current || len(in.Cursor) > 256 {
+			return 0, cursor, invalid(fieldCursor, "restart the swarm list without a cursor")
 		}
-		decoded, err := base64.RawURLEncoding.DecodeString(in.Cursor)
-		if err != nil || json.Unmarshal(decoded, &cursor) != nil || cursor.Created == "" || cursor.RowID < 1 {
-			return 0, cursor, invalid("cursor", "use the next cursor from the previous swarm page")
+		var saved swarmListCursor
+		decoded, err := base64.RawURLEncoding.DecodeString(raw)
+		if err != nil || json.Unmarshal(decoded, &saved) != nil || saved.Created == "" || saved.RowID < 1 ||
+			saved.Scope != scope || saved.RankSet == "" || (saved.State != stateOpen &&
+			saved.State != statePaused && saved.State != stateFinished) {
+			return 0, cursor, invalid(fieldCursor, "restart the swarm list without a cursor")
 		}
+		cursor = saved
 	}
 	return limit, cursor, nil
 }
@@ -184,23 +249,40 @@ func decodeSwarmListQuery(in listInput) (int, swarmListCursor, error) {
 func listSwarms(ctx context.Context, db *swarmStore, input listInput, limit int, cursor swarmListCursor) (
 	swarms []swarmSummary, next string, err error,
 ) {
-	rows, err := db.QueryContext(ctx, `SELECT s.id, s.title, s.state, s.lead_session_id, s.created_at, s.rowid,
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+	ranks, err := swarmListRanks(ctx, tx, input)
+	if err != nil {
+		return nil, "", err
+	}
+	if cursor.Created != "" && ranks != cursor.RankSet {
+		return nil, "", invalid(fieldCursor, "swarm states changed. Restart the list without a cursor")
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT s.id, s.title, s.state, s.lead_session_id, s.created_at, s.rowid,
 		COUNT(*) FILTER (WHERE m.state = 'live'), COUNT(*) FILTER (WHERE m.state = 'retired')
 		FROM swarms s LEFT JOIN members m ON m.swarm_id = s.id AND m.kind <> 'lead'
 		WHERE s.state <> 'starting' AND (? = '' OR s.state = ?) AND (? = '' OR s.id = ?)
-			AND (? = '' OR (s.created_at, s.rowid) < (?, ?))
-		GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC LIMIT ?`,
-		input.State, input.State, input.SwarmID, input.SwarmID, cursor.Created, cursor.Created, cursor.RowID, limit+1)
+			AND (? = '' OR (s.state = 'open', s.state = 'paused', s.created_at, s.rowid) < (?, ?, ?, ?))
+		GROUP BY s.id ORDER BY s.state = 'open' DESC, s.state = 'paused' DESC, s.created_at DESC, s.rowid DESC LIMIT ?`,
+		input.State, input.State, input.SwarmID, input.SwarmID, cursor.Created,
+		cursor.State == stateOpen, cursor.State == statePaused, cursor.Created, cursor.RowID, limit+1)
 	if err != nil {
 		return nil, "", err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
 	swarms = make([]swarmSummary, 0)
-	var last swarmListCursor
+	last := swarmListCursor{Scope: cursor.Scope, RankSet: ranks}
 	for rows.Next() {
 		if len(swarms) == limit {
 			wire, err := json.Marshal(last)
-			return swarms, base64.RawURLEncoding.EncodeToString(wire), err
+			return swarms, swarmCursorPrefix + base64.RawURLEncoding.EncodeToString(wire), err
 		}
 		var s swarmSummary
 		s.ReadOnly = db.readOnly
@@ -216,7 +298,28 @@ func listSwarms(ctx context.Context, db *swarmStore, input listInput, limit int,
 		); err != nil {
 			return nil, "", err
 		}
+		last.State = s.State
 		swarms = append(swarms, s)
 	}
 	return swarms, "", rows.Err()
+}
+
+// Finished swarms cannot change rank. Hash only the mutable ranks in the page's read snapshot.
+func swarmListRanks(ctx context.Context, tx *sql.Tx, input listInput) (ranks string, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, state FROM swarms
+		WHERE state IN ('open','paused') AND (? = '' OR state = ?) AND (? = '' OR id = ?) ORDER BY id`,
+		input.State, input.State, input.SwarmID, input.SwarmID)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	digest := sha256.New()
+	for rows.Next() {
+		var id, state string
+		if err := rows.Scan(&id, &state); err != nil {
+			return "", err
+		}
+		_, _ = digest.Write([]byte(id + "\x00" + state + "\x00"))
+	}
+	return base64.RawURLEncoding.EncodeToString(digest.Sum(nil)[:16]), rows.Err()
 }

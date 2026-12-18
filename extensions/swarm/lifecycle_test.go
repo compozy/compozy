@@ -582,6 +582,10 @@ func testStopMember(t *testing.T) {
 func testChangeRuntime(t *testing.T) {
 	t.Parallel()
 	c, id, h := messageFixture(t, "api")
+	applySQL(t, c.db, "INSERT INTO groups VALUES (?, 'audit', 'Audit (Fable 5.2 XHigh)', 0)", id)
+	applySQL(t, c.db, `UPDATE members SET group_name = 'audit',
+		request_json = '{"runtime":{"provider":"claude","model":"claude-fable-5-2","reasoning_effort":"xhigh"}}'
+		WHERE name = 'api'`)
 	in := runtimeInput{
 		Name:    "api",
 		Runtime: contracts.SessionRuntimeSelectionPayload{Provider: "codex", Model: "replacement"},
@@ -613,7 +617,14 @@ func testChangeRuntime(t *testing.T) {
 		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%codex/test%codex/replacement%'") != 1 {
 		t.Fatalf("runtime after rejection = %#v, %v", s.Members, err)
 	}
-	applySQL(t, c.db, "UPDATE members SET state = 'retired' WHERE name = 'api'")
+	if len(s.Groups) != 1 || s.Groups[0].Title != "Audit" {
+		t.Fatalf("group retained the obsolete runtime: %+v", s.Groups)
+	}
+	applySQL(t, c.db, "UPDATE members SET state = 'retired', activity = 'working' WHERE name = 'api'")
+	s, err = readStatus(t.Context(), c.db, id)
+	if err != nil || s.Members[1].Activity != "" || s.Counts.Retired != 1 {
+		t.Fatalf("retired member activity = %+v, %v", s.Members, err)
+	}
 	_, err = setRuntime(t.Context(), c, in)
 	wantCode(t, err, codeSwarmState)
 }

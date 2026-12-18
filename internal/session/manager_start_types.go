@@ -47,6 +47,7 @@ type sessionStartSpec struct {
 	// acceptedRoute is the persisted accepted binding a resume must match (resume affinity).
 	acceptedRoute   *store.SessionAcceptedRoute
 	restartBoundary *store.SessionRestartCheckpoint
+	transcriptEpoch int64
 	// derivation, importedContext, and deriveReceipt are set only for continued or
 	// forked children; deriveReceipt selects RegisterDerivedSession at the commit.
 	derivation               *store.SessionDerivation

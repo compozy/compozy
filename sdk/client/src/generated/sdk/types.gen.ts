@@ -445,10 +445,13 @@ export type AgentInstanceCheckInPayload = {
   id: string;
   occurrence_id: string;
   proposals: CheckInProposalSummary;
+  read_evidence: Array<ReadEvidence>;
+  read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason: string;
   result: string;
   tool_calls: Array<CheckInToolCall>;
   tools_status: string;
+  unsatisfied_reads: Array<UnsatisfiedRead>;
 };
 
 export type AgentInstanceCheckInsResponse = {
@@ -457,14 +460,22 @@ export type AgentInstanceCheckInsResponse = {
 };
 
 export type AgentInstanceCheckRequest = {
-  dry_run: boolean;
+  dry_run?: boolean;
+  instruction?: string | null;
+  /**
+   * The default is run. Only read_preview accepts instruction and required_reads.
+   */
+  mode?: "run" | "dry_run" | "read_preview";
+  required_reads?: Array<RequiredReadSpec>;
 };
 
 export type AgentInstanceCheckResponse = {
   digest: Array<AgentInstanceCheckDigest>;
   gate?: string;
   occurrence_id?: string;
+  preview?: boolean;
   sources?: Array<SourceOutcome>;
+  state?: "running";
 };
 
 export type AgentInstanceCreateRequest = {
@@ -489,6 +500,10 @@ export type AgentInstanceDailyBudgetUsage = {
   tokens: number;
 };
 
+export type AgentInstanceDispositionResponse = {
+  disposition: AgentInstanceProposalDisposition;
+};
+
 export type AgentInstanceListResponse = {
   active_count: number;
   instances: Array<AgentInstancePayload>;
@@ -505,10 +520,17 @@ export type AgentInstanceNextWake = {
 };
 
 export type AgentInstanceOccurrenceResponse = {
+  preview?: boolean;
+  preview_proposals: Array<PreviewProposal>;
+  preview_summary?: CheckSummary | null;
+  read_evidence: Array<ReadEvidence>;
+  read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason?: string;
   report_id?: string;
   result?: string;
-  state: string;
+  state: "running" | "finished";
+  tool_calls: Array<CheckInToolCall>;
+  unsatisfied_reads: Array<UnsatisfiedRead>;
 };
 
 export type AgentInstancePayload = {
@@ -544,6 +566,7 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
   updated_at: string;
@@ -588,6 +611,16 @@ export type AgentInstanceProposalAction = {
   title: string;
 };
 
+export type AgentInstanceProposalDisposition = {
+  actor: string;
+  instance_id: string;
+  proposal_index: number;
+  report_id: string;
+  snoozed_until?: string | null;
+  state: "dismissed" | "snoozed";
+  updated_at: string;
+};
+
 export type AgentInstanceProposalSource = {
   event_id: string;
   item_key?: string;
@@ -606,6 +639,7 @@ export type AgentInstanceReportPayload = {
   created_at: string;
   detail?: string;
   diagnostics?: Array<string>;
+  dispositions: Array<AgentInstanceProposalDisposition>;
   expired_by?: string;
   id: string;
   kind: string;
@@ -613,6 +647,8 @@ export type AgentInstanceReportPayload = {
   picks: Array<Pick>;
   picks_tracked: boolean;
   proposals?: Array<AgentInstanceProposal>;
+  read_evidence: Array<ReadEvidence>;
+  read_status?: "ok" | "incomplete_read" | "skipped" | "failed";
   reason?: string;
   resource?: string;
   session_id?: string;
@@ -620,8 +656,10 @@ export type AgentInstanceReportPayload = {
   skill_review_id?: string;
   source?: AgentInstanceReportSource | null;
   state: string;
+  summary?: CheckSummary | null;
   tool?: string;
   tool_calls: CheckInToolSummary;
+  unsatisfied_reads: Array<UnsatisfiedRead>;
 };
 
 export type AgentInstanceReportSource = {
@@ -646,6 +684,15 @@ export type AgentInstanceResponse = {
 
 export type AgentInstanceSeenResponse = {
   last_seen_at: string;
+};
+
+export type AgentInstanceSnoozeRequest = {
+  proposal: number | null;
+  until: string;
+};
+
+export type AgentInstanceUnsnoozeResponse = {
+  cleared: boolean;
 };
 
 export type AgentInstanceUpdateRequest = (
@@ -1614,6 +1661,7 @@ export type ChangeTotalsPayload = {
 
 export type CheckInProposalSummary = {
   auto_accepted: number;
+  dispositions?: Array<AgentInstanceProposalDisposition>;
   waiting: number;
 };
 
@@ -1626,6 +1674,7 @@ export type CheckInToolCall = {
   duration_ms: number;
   effect: string;
   error_code?: string;
+  matched_read_ids: Array<string>;
   mcp_server?: string;
   outcome: string;
   seq: number;
@@ -1634,6 +1683,7 @@ export type CheckInToolCall = {
 
 export type CheckInToolSummary = {
   denied: number;
+  errors: number;
   total: number;
   writes_done: number;
   writes_maybe: number;
@@ -1643,6 +1693,12 @@ export type CheckInsPolicy = {
   allow_writes?: Array<string>;
   max_tool_calls?: number | null;
   max_write_calls?: number | null;
+};
+
+export type CheckSummary = {
+  body: string;
+  item_keys?: Array<string>;
+  title: string;
 };
 
 export type CheckTargetRequest = {
@@ -1907,6 +1963,10 @@ export type CompleteRequest = {
   prepared_receipt_digest: string;
   protocol: string;
   session_id: string;
+};
+
+export type ComponentImageRequest = {
+  url: string;
 };
 
 export type Computer = {
@@ -2621,14 +2681,19 @@ export type CreateAppTokenRequest = {
 
 export type CreateJobRequest = {
   agent_name: string;
+  delivery_mode?: string;
   enabled?: boolean | null;
+  expires_at?: string | null;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
-  prompt: string;
+  prompt?: string;
+  required_reads?: Array<RequiredReadSpec>;
+  respect_quiet_window?: boolean | null;
   retry?: RetryConfig | null;
   schedule: ScheduleSpec;
   scope: "global" | "workspace" | "user" | "@user";
+  target_instance_scope?: string;
   target_kind?: string;
   task?: JobTaskConfig | null;
   workspace_id?: string;
@@ -4417,9 +4482,11 @@ export type HeartbeatFrontmatterPayload = {
 };
 
 export type HeartbeatFrontmatterPreferencesPayload = {
+  active_days?: Array<string>;
   active_hours?: Array<HeartbeatTimeWindowPayload>;
   min_interval?: string;
   quiet_windows?: Array<HeartbeatTimeWindowPayload>;
+  timezone?: string;
 };
 
 export type HeartbeatHistoryResponse = {
@@ -4458,10 +4525,12 @@ export type HeartbeatPolicyPayload = {
 };
 
 export type HeartbeatPreferencesPayload = {
+  active_days?: Array<string>;
   active_hours?: Array<HeartbeatTimeWindowPayload>;
   context: HeartbeatContextProjectionPayload;
   min_interval: string;
   quiet_windows?: Array<HeartbeatTimeWindowPayload>;
+  timezone?: string;
 };
 
 export type HeartbeatPromptContributionPayload = {
@@ -4578,6 +4647,7 @@ export type HeartbeatStatusResponse = {
 };
 
 export type HeartbeatTimeWindowPayload = {
+  days?: Array<string>;
   end: string;
   start: string;
   timezone: string;
@@ -4969,9 +5039,12 @@ export type Inventory = {
 export type JobPayload = {
   agent_name: string;
   created_at: string;
+  delivery_mode?: string;
   enabled: boolean;
+  expires_at?: string | null;
   fire_limit: FireLimitConfig;
   id: string;
+  last_read_status?: JobReadStatus | null;
   last_run?: AutomationLastRunPayload | null;
   loop_target?: LoopTarget | null;
   name: string;
@@ -4981,15 +5054,27 @@ export type JobPayload = {
   profile_id: string;
   profile_name: string;
   prompt: string;
+  required_reads?: Array<RequiredReadSpec>;
+  respect_quiet_window?: boolean | null;
   retry: RetryConfig;
   schedule?: ScheduleSpec | null;
   scheduler?: AutomationSchedulerStatePayload | null;
   scope: "global" | "workspace";
   source: "config" | "package" | "dynamic";
+  target_instance_scope?: string;
   target_kind: string;
   task?: JobTaskConfig | null;
   updated_at: string;
   workspace_id?: string;
+};
+
+export type JobReadStatus = {
+  checked_at: string;
+  error_code?: string;
+  occurrence_id: string;
+  read_status: string;
+  unsatisfied_reads: Array<UnsatisfiedRead>;
+  verified_at?: string | null;
 };
 
 export type JobResponse = {
@@ -6205,6 +6290,7 @@ export type MCPServerRow = {
   args?: Array<string>;
   callable_count: number;
   command?: string;
+  failure_class?: string;
   name: string;
   owner: string;
   profile?: string;
@@ -7655,6 +7741,12 @@ export type Predicate = {
   value: unknown;
 };
 
+export type PreviewProposal = {
+  body: string;
+  item_keys?: Array<string>;
+  title: string;
+};
+
 export type ProcessesResponse = {
   groups: Array<SessionProcessGroupPayload>;
   scanned_at: string;
@@ -8135,6 +8227,16 @@ export type QuietWarning = {
   warned_at: string;
 };
 
+export type ReadEvidence = {
+  baseline_ref?: string;
+  call_seq: number;
+  complete: boolean;
+  read_id: string;
+  resource_ref: string;
+  summary: string;
+  tool_id: string;
+};
+
 export type RecapPayload = {
   pending_inputs: number;
   pending_markers: number;
@@ -8461,6 +8563,15 @@ export type ReplyWatchPayload = {
 export type ReplyWatchRefPayload = {
   id: string;
   state: string;
+};
+
+export type RequiredReadSpec = {
+  expected_args?: {
+    [key: string]: string;
+  };
+  id: string;
+  require_complete?: boolean | null;
+  tool: string;
 };
 
 export type RerunLoopRequest = {
@@ -8928,6 +9039,7 @@ export type ScheduleSpec = {
   misfire_grace_seconds?: number;
   mode: "cron" | "every" | "at";
   time?: string;
+  timezone?: string;
 };
 
 export type SchedulerCountersPayload = {
@@ -9987,6 +10099,21 @@ export type SessionInspectResponse = {
   wake_state?: HeartbeatWakeStatePayload | null;
 };
 
+export type SessionInstanceSummary = {
+  active_schedules_count: number;
+  checks_enabled: boolean;
+  daily_budget_exceeded: boolean;
+  instance_id: string;
+  last_check_at: string | null;
+  last_check_status: string;
+  next_wake_at: string | null;
+  pause_reason: string;
+  pending_proposals_count: number;
+  pending_skill_reviews_count: number;
+  state: string;
+  unread_failures_count: number;
+};
+
 export type SessionInteractionsResponse = {
   interactions: Array<PendingInteractionPayload>;
 };
@@ -10213,6 +10340,7 @@ export type SessionPayload = {
   health?: SessionHealthPayload | null;
   id: string;
   instance_id?: string;
+  instance_summary?: SessionInstanceSummary | null;
   label_last_activity_at?: string | null;
   label_revision?: string;
   label_root_id?: string;
@@ -11496,6 +11624,7 @@ export type SettingsMCPServerResponse = {
 export type SettingsMCPServerRuntimeStatusPayload = {
   configured: boolean;
   diagnostic?: string;
+  failure_class?: string;
   initialized: boolean;
   probe: string;
   protocol_version?: string;
@@ -14245,6 +14374,12 @@ export type TranscriptblockNode = {
   type: string;
 };
 
+export type TriageRemediation = {
+  code: "triage_unsupported" | "triage_config_unavailable";
+  current_provider: string;
+  suggested_providers: Array<string>;
+};
+
 export type TriggerPayload = {
   agent_name: string;
   created_at: string;
@@ -14323,6 +14458,11 @@ export type UnarchiveProfileResponse = {
   state: string;
 };
 
+export type UnsatisfiedRead = {
+  read_id: string;
+  reason: string;
+};
+
 export type UpdateAgentRequest = {
   agent: CreateAgentPayload;
   expected_digest: string;
@@ -14373,14 +14513,20 @@ export type UpdateExtensionsRequest = {
 };
 
 export type UpdateJobRequest = {
+  clear_expires_at?: boolean;
+  delivery_mode?: string | null;
   enabled?: boolean | null;
+  expires_at?: string | null;
   fire_limit?: FireLimitConfig | null;
   loop_input_command?: string | null;
   loop_target?: LoopTarget | null;
   name?: string | null;
   prompt?: string | null;
+  required_reads?: Array<RequiredReadSpec> | null;
+  respect_quiet_window?: boolean | null;
   retry?: RetryConfig | null;
   schedule?: ScheduleSpec | null;
+  target_instance_scope?: string | null;
   task?: JobTaskConfig | null;
 };
 
@@ -16273,7 +16419,7 @@ export type ListAgentInstancesData = {
      */
     agent?: string;
     /**
-     * Instance state
+     * Instance state. Use archived for archived instances only.
      */
     state?: string;
     /**
@@ -16867,7 +17013,7 @@ export type CheckAgentInstanceResponses = {
    */
   200: AgentInstanceCheckResponse;
   /**
-   * Check admitted
+   * Check or preview admitted
    */
   202: AgentInstanceCheckResponse;
 };
@@ -17235,6 +17381,78 @@ export type ListAgentInstanceReportsResponses = {
 export type ListAgentInstanceReportsResponse =
   ListAgentInstanceReportsResponses[keyof ListAgentInstanceReportsResponses];
 
+export type DismissAgentInstanceProposalData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstancePickRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Report ID
+     */
+    report_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/reports/{report_id}/dismiss";
+};
+
+export type DismissAgentInstanceProposalErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type DismissAgentInstanceProposalError =
+  DismissAgentInstanceProposalErrors[keyof DismissAgentInstanceProposalErrors];
+
+export type DismissAgentInstanceProposalResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceDispositionResponse;
+};
+
+export type DismissAgentInstanceProposalResponse =
+  DismissAgentInstanceProposalResponses[keyof DismissAgentInstanceProposalResponses];
+
 export type PickAgentInstanceProposalData = {
   /**
    * JSON request body
@@ -17299,13 +17517,157 @@ export type PickAgentInstanceProposalError =
 
 export type PickAgentInstanceProposalResponses = {
   /**
-   * Picked
+   * OK
    */
   200: AgentInstancePickResponse;
 };
 
 export type PickAgentInstanceProposalResponse =
   PickAgentInstanceProposalResponses[keyof PickAgentInstanceProposalResponses];
+
+export type SnoozeAgentInstanceProposalData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceSnoozeRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Report ID
+     */
+    report_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/reports/{report_id}/snooze";
+};
+
+export type SnoozeAgentInstanceProposalErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type SnoozeAgentInstanceProposalError =
+  SnoozeAgentInstanceProposalErrors[keyof SnoozeAgentInstanceProposalErrors];
+
+export type SnoozeAgentInstanceProposalResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceDispositionResponse;
+};
+
+export type SnoozeAgentInstanceProposalResponse =
+  SnoozeAgentInstanceProposalResponses[keyof SnoozeAgentInstanceProposalResponses];
+
+export type UnsnoozeAgentInstanceProposalData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstancePickRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Report ID
+     */
+    report_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/reports/{report_id}/unsnooze";
+};
+
+export type UnsnoozeAgentInstanceProposalErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type UnsnoozeAgentInstanceProposalError =
+  UnsnoozeAgentInstanceProposalErrors[keyof UnsnoozeAgentInstanceProposalErrors];
+
+export type UnsnoozeAgentInstanceProposalResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceUnsnoozeResponse;
+};
+
+export type UnsnoozeAgentInstanceProposalResponse =
+  UnsnoozeAgentInstanceProposalResponses[keyof UnsnoozeAgentInstanceProposalResponses];
 
 export type ResumeAgentInstanceData = {
   body?: never;
@@ -17370,6 +17732,71 @@ export type ResumeAgentInstanceResponses = {
 
 export type ResumeAgentInstanceResponse =
   ResumeAgentInstanceResponses[keyof ResumeAgentInstanceResponses];
+
+export type UnarchiveAgentInstanceData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/unarchive";
+};
+
+export type UnarchiveAgentInstanceErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Another live instance occupies the same profile, agent and workspace (agent_instance_conflict), or activation is blocked.
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type UnarchiveAgentInstanceError =
+  UnarchiveAgentInstanceErrors[keyof UnarchiveAgentInstanceErrors];
+
+export type UnarchiveAgentInstanceResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceResponse;
+};
+
+export type UnarchiveAgentInstanceResponse =
+  UnarchiveAgentInstanceResponses[keyof UnarchiveAgentInstanceResponses];
 
 export type ListAgentSkillInstallConflictsData = {
   body?: never;
@@ -20846,7 +21273,11 @@ export type ListAutomationJobsData = {
     /**
      * Filter by target kind; task matches jobs with a task target
      */
-    target?: "agent" | "loop" | "task";
+    target?: "agent" | "loop" | "task" | "agent_instance";
+    /**
+     * Filter by exact agent name
+     */
+    agent_name?: string;
     /**
      * Filter by enabled state
      */
@@ -21218,7 +21649,7 @@ export type TriggerAutomationJobErrors = {
    */
   404: ErrorPayload;
   /**
-   * Automation run conflict
+   * Automation run conflict or expired job (automation_job_expired)
    */
   409: ErrorPayload;
   /**
@@ -29177,6 +29608,43 @@ export type ResumeSchedulerResponses = {
 
 export type ResumeSchedulerResponse = ResumeSchedulerResponses[keyof ResumeSchedulerResponses];
 
+export type ReadComponentImageData = {
+  /**
+   * JSON request body
+   */
+  body: ComponentImageRequest;
+  path?: never;
+  query?: never;
+  url: "/api/session-components/image";
+};
+
+export type ReadComponentImageErrors = {
+  /**
+   * Invalid image request
+   */
+  400: ErrorPayload;
+  /**
+   * Unsupported image type or size
+   */
+  415: ErrorPayload;
+  /**
+   * Image unavailable
+   */
+  502: ErrorPayload;
+};
+
+export type ReadComponentImageError = ReadComponentImageErrors[keyof ReadComponentImageErrors];
+
+export type ReadComponentImageResponses = {
+  /**
+   * Raster image
+   */
+  200: Blob | File;
+};
+
+export type ReadComponentImageResponse =
+  ReadComponentImageResponses[keyof ReadComponentImageResponses];
+
 export type ListSessionLabelsData = {
   body?: never;
   path?: never;
@@ -31219,7 +31687,7 @@ export type ListSessionsData = {
      */
     label_view?: "rows" | "threads";
     /**
-     * Count distinct roots by single group
+     * Count distinct roots per label in a Single or Multiple group
      */
     label_group_by?: string;
     /**
@@ -31568,7 +32036,7 @@ export type ListSessionFacetsData = {
      */
     label_view?: "rows" | "threads";
     /**
-     * Count distinct roots by single group
+     * Count distinct roots per label in a Single or Multiple group
      */
     label_group_by?: string;
     /**
@@ -42447,7 +42915,7 @@ export type ListWorkspaceSessionsData = {
      */
     label_view?: "rows" | "threads";
     /**
-     * Count distinct roots by single group
+     * Count distinct roots per label in a Single or Multiple group
      */
     label_group_by?: string;
     /**
@@ -45087,7 +45555,7 @@ export type MoveSessionToLaterErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagents move with their parent, or the session tree could not be stopped
+   * Active always-on mains return session_later_instance_main before any stop. Subagents follow their parent. A session stop can also fail.
    */
   409: ErrorPayload;
   /**
@@ -46278,7 +46746,7 @@ export type UnpinSessionErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned
+   * Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id.
    */
   409: ErrorPayload;
   /**
@@ -46333,7 +46801,7 @@ export type PinSessionErrors = {
    */
   404: ErrorPayload;
   /**
-   * Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned
+   * Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id.
    */
   409: ErrorPayload;
   /**

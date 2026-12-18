@@ -1,24 +1,28 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { Ban, ChevronDown, ChevronRight, TriangleAlert } from "@compozy/ui/icons";
 import { Pill, cn } from "@compozy/ui";
 
 import { ScopedComputerError } from "@/systems/computers";
 
+import { SessionListRowOccurrenceContext } from "../../contexts/session-list-row-occurrence-context-value";
 import type { useSessionCatalog } from "../../hooks/use-session-catalog";
 import type {
   MultiProfileLabelSourceFailure,
   MultiProfileLabelSourceIssue,
 } from "../../hooks/use-session-list-multi-profile-labels";
+import { usePublishLabelSectionRows } from "../../hooks/use-session-list-label-section-rows";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
+import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
 import type { SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef } from "../../lib/session-labels-types";
-import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
+import { sessionListLabelFold } from "../../lib/session-list-label-sections-helpers";
 import {
   formatLabelBucketAriaLabel,
   labelBucketEffectiveCount,
   type LabelBucketSpec,
   type OfflineGroupedLabelBucket,
 } from "../../lib/session-list-label-buckets";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
 import type { SessionListSingleBodyProps } from "./session-list-body";
 import { SessionListComputerNote } from "./session-list-computer-note";
@@ -283,6 +287,8 @@ function SessionListLabelSectionBody({
 
 export function SessionListLabelSectionFrame({
   bucket,
+  sectionIndex,
+  occurrenceKey = null,
   foldKey,
   collapsed,
   catalog,
@@ -295,6 +301,10 @@ export function SessionListLabelSectionFrame({
   unavailableSpecKeys,
 }: {
   bucket: LabelBucketSpec;
+  /** Position among the rendered sections; ranks this section's rows in the selection. */
+  sectionIndex: number;
+  /** Set only in a Multiple label group: every row of the section shares this key. */
+  occurrenceKey?: string | null;
   foldKey: string;
   collapsed: boolean;
   catalog: SessionCatalogModel;
@@ -309,10 +319,20 @@ export function SessionListLabelSectionFrame({
   const { view, testIdPrefix, readOnly = false } = props;
   const isOfflineBucket = offline || Boolean(bucket.offline);
   const effectiveReadOnly = readOnly || isOfflineBucket;
-  const { threads } = useSessionListContextThreads(catalog.sessions, {
+  const { listed, threads } = useSessionListContextThreads(catalog.sessions, {
     search: view.search ?? "",
     shelf: view.shelf,
     filtering: view.filtering,
+  });
+  usePublishLabelSectionRows({
+    bucket,
+    sectionIndex,
+    occurrenceKey,
+    collapsed,
+    readOnly: effectiveReadOnly,
+    listed,
+    threads,
+    props,
   });
 
   const metrics = deriveLabelSectionMetrics({
@@ -335,28 +355,30 @@ export function SessionListLabelSectionFrame({
         bucket={bucket}
         collapsed={collapsed}
         displayCount={metrics.displayCount}
-        onToggle={() => view.toggleLabelFold?.(foldKey, false)}
+        onToggle={() => view.toggleLabelFold?.(foldKey, view.foldAll === "collapsed")}
         testIdPrefix={testIdPrefix}
       />
 
       {!collapsed ? (
         <div className="flex flex-col gap-0.5 pl-1">
-          <SessionListLabelSectionBody
-            bucket={bucket}
-            catalog={catalog}
-            deniedProfiles={deniedProfiles}
-            displayCount={metrics.displayCount}
-            effectiveReadOnly={effectiveReadOnly}
-            failedProfiles={failedProfiles}
-            hasProfileDenials={metrics.hasProfileDenials}
-            hasProfileFailures={metrics.hasProfileFailures}
-            isOfflineBucket={isOfflineBucket}
-            props={props}
-            sectionPrefix={sectionPrefix}
-            singleProfileDenied={metrics.singleProfileDenied}
-            threads={threads}
-            uncountedNames={metrics.uncountedNames}
-          />
+          <SessionListRowOccurrenceContext value={occurrenceKey}>
+            <SessionListLabelSectionBody
+              bucket={bucket}
+              catalog={catalog}
+              deniedProfiles={deniedProfiles}
+              displayCount={metrics.displayCount}
+              effectiveReadOnly={effectiveReadOnly}
+              failedProfiles={failedProfiles}
+              hasProfileDenials={metrics.hasProfileDenials}
+              hasProfileFailures={metrics.hasProfileFailures}
+              isOfflineBucket={isOfflineBucket}
+              props={props}
+              sectionPrefix={sectionPrefix}
+              singleProfileDenied={metrics.singleProfileDenied}
+              threads={threads}
+              uncountedNames={metrics.uncountedNames}
+            />
+          </SessionListRowOccurrenceContext>
         </div>
       ) : null}
     </section>
@@ -390,15 +412,14 @@ export function OfflineLabelSectionList({
     >
       {pinnedSection}
       {offlineBuckets.length === 0 ? (
-        sessionListHasPinnedRows(view) ? null : (
+        sessionListHasPriorityRows(view) ? null : (
           <p className="px-3 py-8 text-center text-small-body text-muted-foreground">
             No cached matching sessions in {groupTitle}.
           </p>
         )
       ) : (
-        offlineBuckets.map(({ bucket, sessions }) => {
-          const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
-          const collapsed = view.labelView?.folds[foldKey] === true;
+        offlineBuckets.map(({ bucket, sessions }, index) => {
+          const { foldKey, collapsed } = sessionListLabelFold(view, groupRef, bucket.foldBucketId);
           const offlineCatalog = {
             sessions,
             total: undefined,
@@ -419,6 +440,11 @@ export function OfflineLabelSectionList({
             <SessionListLabelSectionFrame
               key={bucket.key}
               bucket={bucket}
+              sectionIndex={index}
+              occurrenceKey={labelSectionOccurrenceKey(
+                isMultipleLabelGrouping(groupRef, facet),
+                bucket.key
+              )}
               foldKey={foldKey}
               collapsed={collapsed}
               catalog={offlineCatalog}

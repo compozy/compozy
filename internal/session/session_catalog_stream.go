@@ -175,7 +175,7 @@ func (b *sessionCatalogBroadcaster) publish(event CatalogEvent) int {
 		event.Name != CatalogEventNameMCPAuthGrantRejected &&
 		event.Kind != CatalogEventWorkspaceLayout && event.Kind != CatalogEventHistoryCleanup &&
 		event.Kind != CatalogEventLabelCatalog &&
-		(event.Kind != CatalogEventLayout || strings.TrimSpace(event.WorkspaceID) == "") {
+		event.Kind != CatalogEventLayout {
 		return 0
 	}
 	b.mu.Lock()
@@ -330,6 +330,16 @@ func sessionAttentionCatalogEvent(event AttentionEvent) CatalogEvent {
 		WorkspaceID: strings.TrimSpace(event.WorkspaceID),
 		SessionID:   strings.TrimSpace(event.SessionID),
 		Attention:   &cloned,
+	}
+}
+
+// PublishInstanceMainChanged invalidates the session row using the committed instance identity.
+func (m *Manager) PublishInstanceMainChanged(profileID, workspaceID, mainID string) {
+	if mainID != "" {
+		m.publishSessionCatalogEvent(CatalogEvent{
+			Name: CatalogEventNameChanged, Kind: CatalogEventUpserted,
+			ProfileID: profileID, WorkspaceID: workspaceID, SessionID: mainID,
+		})
 	}
 }
 

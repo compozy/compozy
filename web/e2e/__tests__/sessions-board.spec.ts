@@ -696,7 +696,7 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
   await appPage.setViewportSize({ width: 1440, height: 900 });
   const workspace = await resolveWorkspace(runtime);
 
-  // Seed Priority (Single: Urgent, High, Normal), Tags (Multiple: Backend), and standalone Release.
+  // Seed Priority (Single: Urgent, High, Normal), Flags (Multiple: Reference, Dogfood, Focus), and standalone Release.
   const cat0 = await runtime.requestJSON<{ revision: string }>(
     "/api/session-labels?profile=default"
   );
@@ -712,25 +712,27 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
       }),
     }
   );
-  const tagsGrp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+  const flagsGrp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
     "/api/session-labels/edits?profile=default",
     {
       method: "POST",
       body: JSON.stringify({
         op: "create_group",
         expected_revision: grp.revision,
-        name: "Tags",
+        name: "Flags",
         mode: "multiple",
       }),
     }
   );
-  let rev = tagsGrp.revision;
+  let rev = flagsGrp.revision;
   const ids: Record<string, string> = {};
   for (const [name, color, group_id] of [
     ["Urgent", "#EF4444", grp.group.id],
     ["High", "#F97316", grp.group.id],
     ["Normal", "#3B82F6", grp.group.id],
-    ["Backend", "#8B5CF6", tagsGrp.group.id],
+    ["Reference", "#8B5CF6", flagsGrp.group.id],
+    ["Dogfood", "#3B82F6", flagsGrp.group.id],
+    ["Focus", "#EF4444", flagsGrp.group.id],
     ["Release", "#10B981", null],
   ] as const) {
     const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
@@ -1076,13 +1078,12 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await expect(activeBoardFrame.getByTestId(`session-board-card-${child}`)).toBeVisible();
     await expect(activeBoardFrame.getByTestId(`session-board-card-${grandchild}`)).toBeVisible();
 
-    // Status label swimlanes: Single group `Priority` is offered (never Multiple `Tags`),
-    // keyboard Enter activates Priority swimlanes while preserving `Hide children = false`.
+    // Keyboard activation preserves the child visibility setting.
     await activeBoardFrame.getByTestId("sessions-board-view-options-trigger").click();
     const priorityGroupBy = appPage.getByTestId("sessions-board-group-by-label-priority");
     await expect(priorityGroupBy).toBeVisible();
-    await expect(appPage.getByTestId("sessions-board-group-by-label-tags")).toHaveCount(0);
-    await expect(appPage.getByTestId("sessions-board-columns-label-tags")).toHaveCount(0);
+    await expect(appPage.getByTestId("sessions-board-group-by-label-flags")).toBeVisible();
+    await expect(appPage.getByTestId("sessions-board-columns-label-flags")).toBeVisible();
     await priorityGroupBy.focus();
     await expect(priorityGroupBy).toBeFocused();
     await appPage.keyboard.press("Enter");
@@ -1179,11 +1180,75 @@ test("E2E-006: Kanban label columns render dynamic buckets, preserve grandchild 
     await appPage.keyboard.press("ArrowRight");
     await appPage.getByTestId("sessions-board-sort-label-priority").click();
     await sortByPriorityReq;
+    // Escape closes Labels first. Close View options before the next interaction.
     await appPage.keyboard.press("Escape");
+    await expect(sortLabelsTrigger).toHaveAttribute("aria-expanded", "false");
+    const options = activeBoardFrame.getByTestId("sessions-board-view-options-trigger");
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    await appPage.keyboard.press("Escape");
+    await expect(options).toHaveAttribute("aria-expanded", "false");
     const doneCards = column(activeBoardFrame, "done").locator(
       '[data-testid^="session-board-card-sess-"]'
     );
     await expect(doneCards.first()).toHaveAttribute("data-testid", `session-board-card-${parent}`);
+
+    const path = `/api/workspaces/${workspace.id}/sessions/${parent}/labels?profile=default`;
+    const beforeFlags = await runtime.requestJSON<{ revision: string; catalog_revision: string }>(
+      path
+    );
+    await runtime.requestJSON(path, {
+      method: "PATCH",
+      body: JSON.stringify({
+        expected_revision: beforeFlags.revision,
+        catalog_revision: beforeFlags.catalog_revision,
+        add: [ids.Reference, ids.Focus],
+      }),
+    });
+    await options.click();
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    const flagsGroupBy = appPage.getByTestId("sessions-board-group-by-label-flags");
+    await flagsGroupBy.click();
+    await expect(flagsGroupBy).toHaveAttribute("aria-checked", "true");
+    await appPage.keyboard.press("Escape");
+    const laneCard = (id: string) =>
+      labelLanes
+        .getByTestId(`sessions-board-label-lane-${id}`)
+        .getByTestId(`session-board-card-${parent}`);
+    await expect(laneCard(ids.Reference!)).toBeVisible();
+    await expect(laneCard(ids.Focus!)).toBeVisible();
+    await expect(laneCard("none")).toHaveCount(0);
+    await laneCard(ids.Focus!).click({ modifiers: ["ControlOrMeta"] });
+    await expect(laneCard(ids.Focus!)).toHaveAttribute("aria-pressed", "true");
+    await expect(laneCard(ids.Reference!)).toHaveAttribute("aria-pressed", "false");
+    await laneCard(ids.Focus!).click();
+
+    await options.click();
+    await appPage.getByTestId("sessions-board-columns-label-flags").click();
+    await appPage.keyboard.press("Escape");
+    const flagsColumn = (id: string) => activeBoardFrame.getByTestId(`board-label-column-${id}`);
+    const flagsCard = (id: string) => flagsColumn(id).getByTestId(`board-label-card-${parent}`);
+    await expect(flagsCard(ids.Reference!)).toBeVisible();
+    await expect(flagsCard(ids.Focus!)).toBeVisible();
+    await expect(activeBoardFrame.getByTestId("board-label-column-count-none")).toHaveText("3");
+    await flagsCard(ids.Focus!).dragTo(flagsColumn(ids.Dogfood!));
+    await expect(flagsCard(ids.Dogfood!)).toBeVisible();
+    await expect(flagsCard(ids.Focus!)).toHaveCount(0);
+    await expect(flagsCard(ids.Reference!)).toBeVisible();
+    await activeBoardFrame
+      .getByTestId("board-label-notice")
+      .getByRole("button", { name: "Dismiss" })
+      .click();
+    await flagsCard(ids.Dogfood!).dragTo(flagsColumn(ids.Reference!));
+    await expect(flagsCard(ids.Dogfood!)).toHaveCount(0);
+    await expect(flagsCard(ids.Reference!)).toHaveCount(1);
+    await activeBoardFrame
+      .getByTestId("board-label-notice")
+      .getByRole("button", { name: "Dismiss" })
+      .click();
+    await flagsCard(ids.Reference!).dragTo(flagsColumn("none"));
+    await expect(activeBoardFrame.getByTestId("board-label-column-count-none")).toHaveText("4");
+    const afterFlags = await runtime.requestJSON<{ label_ids: string[] }>(path);
+    expect(afterFlags.label_ids.sort()).toEqual([ids.High, ids.Release].sort());
   } finally {
     if (!appPage.isClosed()) {
       await appPage.unroute("**/api/sessions**", boardRoutes);

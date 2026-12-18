@@ -158,6 +158,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance show":               singleArgSpec(kindAgent),
 	"agent instance pause":              singleArgSpec(kindAgent),
 	"agent instance resume":             singleArgSpec(kindAgent),
+	"agent instance unarchive":          singleArgSpec(kindAgent),
 	"agent instance archive":            singleArgSpec(kindAgent),
 	"agent instance adopt":              singleArgSpec(kindAgent),
 	"agent instance ensure-main":        singleArgSpec(kindAgent),
@@ -170,6 +171,9 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance budget":             singleArgSpec(kindAgent),
 	"agent instance checks on":          singleArgSpec(kindAgent),
 	"agent instance checks off":         singleArgSpec(kindAgent),
+	"agent instance dismiss":            singleArgSpec(kindAgent),
+	"agent instance snooze":             singleArgSpec(kindAgent),
+	"agent instance unsnooze":           singleArgSpec(kindAgent),
 	"agent instance pick":               singleArgSpec(kindAgent),
 
 	"agent instance skill-auto-approve on":  singleArgSpec(kindAgent),

@@ -13,13 +13,16 @@ import (
 	"reflect"
 	"runtime"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cli"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/daemon"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/sse"
 	"github.com/compozy/compozy/internal/store"
@@ -147,21 +150,38 @@ func TestDaemonComputerJourneys(t *testing.T) {
 	})
 }
 
-// TestDaemonComputerLiveResourcePlacement runs serially because IT-091 samples real host CPU
-// utilization via /api/host/resources and fails when both local and remote samples read >= 95%
-// CPU, which concurrent multi-daemon -race tests can saturate on a 4-vCPU CI runner.
+// TestDaemonComputerLiveResourcePlacement exercises IT-091 and AST-002 with injected fixed
+// host load snapshots so auto placement, winner selection, and resource saturation checks are
+// deterministic regardless of ambient CI runner load.
 func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
-	root := t.TempDir()
+	t.Parallel()
 	// IT-091. Rules 13 and 16, Safety Invariants 5, 11 and 16. Auto operates on
 	// the winning computer in the workspace that owns the project there.
 	t.Run("Should place a session using live resources and the matching repository", func(t *testing.T) {
+		t.Parallel()
+		reserveDaemonLab(t)
+		// This subtest owns both the project directories and the daemons that watch them.
+		// Register the directory cleanup before either daemon starts.
+		root := t.TempDir()
+		const memGiB uint64 = 1 << 30
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
-		host, _ := startSessionComputer(t, f, filepath.Join(root, "placement-host"), true)
+		localHealthy := fixedHostLoadSnapshot(8, 0.25, 16*memGiB, 12*memGiB)
+		remoteHealthy := fixedHostLoadSnapshot(8, 0.20, 16*memGiB, 12*memGiB)
+		localLoad := newFixedHostLoadSource(f.clock.Now, localHealthy)
+		remoteLoad := newFixedHostLoadSource(f.clock.Now, remoteHealthy)
+
+		host, _ := startSessionComputer(
+			t, f, filepath.Join(root, "placement-host"), true,
+			daemon.WithHostLoadSnapshotSource(remoteLoad),
+		)
 		id := linkSessionComputer(t, host)
 		home := filepath.Join(root, "placement-controller")
 		configureComputerACP(t, home)
 		forward := fixedFixtureForward(readRemoteDaemonStatus(t, host).Listener)
-		controller, registry := startComputerController(t, f, home, registryTestEmail, forward)
+		controller, registry := startComputerController(
+			t, f, home, registryTestEmail, forward,
+			daemon.WithHostLoadSnapshotSource(localLoad),
+		)
 		addAccountComputer(t, controller, id)
 		waitComputerRoute(t, controller, id, remoteproto.RouteDirect)
 		localWorkspace := registerPlacementProject(t, controller, "https://github.com/compozy/placement-fixture.git")
@@ -172,22 +192,19 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 		controller.uds(t, http.MethodPatch, computerAPI(id), contract.PatchComputerRequest{
 			Weight: new(100),
 		}).expect(t, http.StatusOK, `"load_balancing_weight":100`)
-		localSample := readLiveResources(t, controller, contract.HostResourcesPath, f.clock.Now())
-		remoteSample := readLiveResources(t, controller, bridgeAPI(id, contract.HostResourcesPath), f.clock.Now())
-		wantComputer, wantWorkspace, target := id, remoteWorkspace, host
-		if liveResourceScore(localSample, 25) >= liveResourceScore(remoteSample, 100) {
-			wantComputer, wantWorkspace, target = computers.LocalID, localWorkspace, controller
-		}
-		if liveResourceScore(localSample, 25) == 0 && liveResourceScore(remoteSample, 100) == 0 {
-			t.Fatalf(
-				"the integration runner saturated both live samples: local=%+v remote=%+v",
-				localSample,
-				remoteSample,
-			)
-		}
-		assertAutoComputerSession(t, controller, target, localWorkspace, wantWorkspace, wantComputer)
+
+		assertFixedHostResources(t, controller, contract.HostResourcesPath, f.clock.Now(), localHealthy)
+		assertFixedHostResources(t, controller, bridgeAPI(id, contract.HostResourcesPath), f.clock.Now(), remoteHealthy)
+
+		// Remote score (100 * 8 * 0.80 * 0.75 = 480) beats local score (25 * 8 * 0.75 * 0.75 = 112.5).
+		assertAutoComputerSession(t, controller, host, localWorkspace, remoteWorkspace, id)
+
+		// Higher load on the remote host (100 * 8 * 0.10 * 0.25 = 20) makes local win despite its lower weight.
+		remoteLoad.set(fixedHostLoadSnapshot(8, 0.90, 16*memGiB, 4*memGiB))
+		assertAutoComputerSession(t, controller, controller, localWorkspace, localWorkspace, computers.LocalID)
 
 		// AST-002: Auto considers live connectivity independently of a service warning.
+		remoteLoad.set(remoteHealthy)
 		if err := registry.AddSSHRoute(t.Context(), id, store.ComputerRoute{
 			Kind: remoteproto.RouteSSH, Address: "fixture@testhost",
 			SSH: &store.ComputerSSHTarget{User: "fixture", Port: 22, ServiceWarning: "linger_off"},
@@ -204,23 +221,20 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 		controller.uds(t, http.MethodPatch, contract.ComputersPath+"/local", contract.PatchLocalComputerRequest{
 			RunAgents: new(false),
 		}).expect(t, http.StatusOK, `"run_agents":false`)
+
 		reply := controller.uds(t, http.MethodPost, contract.ComputersPath+"/placement",
 			contract.ComputerPlacementRequest{Workspace: localWorkspace})
-		if reply.StatusCode == http.StatusConflict {
-			reply.expect(t, http.StatusConflict, "no_eligible_computer")
-			failure := authJSON[contract.ErrorPayload](t, reply)
-			if reason := failure.Details[string(id)]; reason != "cpu_busy" && reason != "memory_busy" {
-				t.Fatalf("live SSH computer was excluded before resource checks: %s", reply.body)
-			}
-		} else {
-			reply.expect(t, http.StatusOK, string(id))
-			if placement := authJSON[contract.ComputerPlacementResponse](
-				t,
-				reply,
-			); placement.WorkspaceID != remoteWorkspace {
-				t.Fatalf("Auto selected the wrong SSH workspace: %+v", placement)
-			}
+		reply.expect(t, http.StatusOK, string(id))
+		if placement := authJSON[contract.ComputerPlacementResponse](t, reply); placement.ComputerID != id ||
+			placement.WorkspaceID != remoteWorkspace {
+			t.Fatalf("Auto selected the wrong SSH computer/workspace: %+v", placement)
 		}
+
+		// Saturated SSH resources fail placement with explicit resource reasons rather than service warnings.
+		remoteLoad.set(fixedHostLoadSnapshot(8, 0.98, 16*memGiB, 12*memGiB))
+		assertPlacementRejected(t, controller, localWorkspace, id, "cpu_busy")
+		remoteLoad.set(fixedHostLoadSnapshot(8, 0.20, 16*memGiB, 512<<20))
+		assertPlacementRejected(t, controller, localWorkspace, id, "memory_busy")
 	})
 }
 
@@ -275,29 +289,84 @@ func registerPlacementProject(t *testing.T, computer daemonAccountFixture, origi
 	return registerOperatorWorkspace(t, computer, project)
 }
 
-func readLiveResources(
+type fixedHostLoadSource struct {
+	mu       sync.RWMutex
+	snapshot admission.LoadSnapshot
+	now      func() time.Time
+}
+
+func newFixedHostLoadSource(now func() time.Time, snapshot admission.LoadSnapshot) *fixedHostLoadSource {
+	return &fixedHostLoadSource{snapshot: snapshot, now: now}
+}
+
+func (s *fixedHostLoadSource) set(snapshot admission.LoadSnapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.snapshot = snapshot
+}
+
+func (s *fixedHostLoadSource) Snapshot() admission.LoadSnapshot {
+	s.mu.RLock()
+	snapshot := s.snapshot
+	s.mu.RUnlock()
+	if snapshot.SampledAt.IsZero() && s.now != nil {
+		snapshot.SampledAt = s.now().UTC()
+	}
+	return snapshot
+}
+
+func fixedHostLoadSnapshot(cpus int, normalizedLoad float64, memTotal, memAvailable uint64) admission.LoadSnapshot {
+	return admission.LoadSnapshot{
+		Enabled:        true,
+		Supported:      true,
+		LogicalCPUs:    cpus,
+		Load1:          normalizedLoad * float64(cpus),
+		NormalizedLoad: normalizedLoad,
+		Memory:         admission.MemorySnapshot{Total: memTotal, Available: memAvailable},
+	}
+}
+
+func assertFixedHostResources(
 	t *testing.T,
 	controller daemonAccountFixture,
 	path string,
 	now time.Time,
-) contract.HostResourcesResponse {
+	want admission.LoadSnapshot,
+) {
 	t.Helper()
 	reply := controller.uds(t, http.MethodGet, path, nil)
 	reply.expect(t, http.StatusOK, "sampled_at")
 	sample := authJSON[contract.HostResourcesResponse](t, reply)
-	if sample.CPUCount < 1 || sample.CPUUtil == nil || sample.MemTotal == nil || sample.MemAvailable == nil ||
-		*sample.MemTotal == 0 || sample.SampledAt.IsZero() || now.Sub(sample.SampledAt) > 15*time.Second {
-		t.Fatalf("%s did not return live resources: %s", path, reply.body)
+	if sample.CPUUtil == nil || sample.MemTotal == nil || sample.MemAvailable == nil {
+		t.Fatalf("%s returned incomplete host resources: %s", path, reply.body)
 	}
-	return sample
+	if sample.CPUCount != want.LogicalCPUs || *sample.CPUUtil != want.NormalizedLoad ||
+		*sample.MemTotal != want.Memory.Total || *sample.MemAvailable != want.Memory.Available ||
+		!sample.SampledAt.Equal(now.UTC()) {
+		t.Fatalf("%s = %+v, want cpus=%d cpu=%.2f mem=%d/%d at %s",
+			path, sample, want.LogicalCPUs, want.NormalizedLoad,
+			want.Memory.Available, want.Memory.Total, now.UTC())
+	}
 }
 
-func liveResourceScore(sample contract.HostResourcesResponse, weight int) float64 {
-	free := float64(*sample.MemAvailable) / float64(*sample.MemTotal)
-	if *sample.CPUUtil >= 0.95 || free <= 0.05 {
-		return 0
+func assertPlacementRejected(
+	t *testing.T,
+	controller daemonAccountFixture,
+	workspace string,
+	id remoteproto.ComputerID,
+	wantReason string,
+) {
+	t.Helper()
+	reply := controller.uds(t, http.MethodPost, contract.ComputersPath+"/placement",
+		contract.ComputerPlacementRequest{Workspace: workspace})
+	reply.expect(t, http.StatusConflict, "no_eligible_computer")
+	failure := authJSON[contract.ErrorPayload](t, reply)
+	if got := failure.Details[string(computers.LocalID)]; got != "local_execution_disabled" {
+		t.Fatalf("local placement reason = %q, want local_execution_disabled (%s)", got, reply.body)
 	}
-	return float64(weight*sample.CPUCount) * (1 - *sample.CPUUtil) * free
+	if got := failure.Details[string(id)]; got != wantReason {
+		t.Fatalf("remote placement reason = %q, want %q (%s)", got, wantReason, reply.body)
+	}
 }
 
 func assertAutoComputerSession(

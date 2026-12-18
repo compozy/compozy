@@ -1,8 +1,8 @@
+import { BlockAvatar } from "./image-node";
 import { cn } from "../../../../lib/utils";
-import { Avatar, AvatarFallback, AvatarImage } from "../../../avatar";
 import { MetadataList } from "../../metadata-list";
 import { BlockIcon } from "../block-icon";
-import { BLOCK_IMAGE_REQUEST, initials, isHttpsUrl, moreLabel } from "../block-utils";
+import { moreLabel } from "../block-utils";
 import type { MetadataItem, MetadataNode } from "../types";
 
 function MetadataValue({ item, prominent = false }: { item: MetadataItem; prominent?: boolean }) {
@@ -16,12 +16,7 @@ function MetadataValue({ item, prominent = false }: { item: MetadataItem; promin
       )}
     >
       {item.image !== undefined ? (
-        <Avatar className="size-5 shrink-0 data-[size=sm]:size-5" size="sm">
-          {isHttpsUrl(item.image) ? (
-            <AvatarImage alt="" {...BLOCK_IMAGE_REQUEST} src={item.image} />
-          ) : null}
-          <AvatarFallback className="text-count">{initials(item.value)}</AvatarFallback>
-        </Avatar>
+        <BlockAvatar name={item.value} image={item.image} />
       ) : item.icon ? (
         <BlockIcon className="size-3.5 text-subtle" token={item.icon} />
       ) : null}

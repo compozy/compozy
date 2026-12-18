@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -122,10 +123,50 @@ func storeTurnEvent(ctx context.Context, tx *sql.Tx, id, name string, event cont
 			VALUES (?, ?, ?, ?, ?) ON CONFLICT (swarm_id, member_name, turn_id)
 			DO UPDATE SET ended_at = excluded.ended_at, end_reason = excluded.end_reason`,
 			id, name, event.TurnID, at, firstNonempty(reason, event.Type))
+		if err == nil && event.Type == sdk.SessionEventError && name != roleLead {
+			err = reportRateLimit(ctx, tx, id, name, event)
+		}
 		return err
 	default:
 		return nil
 	}
+}
+
+var retryDelay = regexp.MustCompile(`(?i)\bretry[- ]after[: ]+([0-9.hms]+)\b`)
+
+// Only the typed failure and a validated duration may cross into a lead notice.
+func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event contracts.SessionEvent) error {
+	fields, ok := event.Data.(map[string]any)
+	if !ok || turnEventString(fields["provider_error"], "code") != "provider_rate_limited" {
+		return nil
+	}
+	message := name + " reached the provider rate limit."
+	if parts := retryDelay.FindStringSubmatch(turnEventString(event.Data, "error")); len(parts) == 2 {
+		if delay, err := time.ParseDuration(parts[1]); err == nil && delay > 0 {
+			message += " The provider requested a retry after " + delay.String() + "."
+		}
+	}
+	// The event cursor can advance beyond the latest catalog snapshot. Keep
+	// the safe summary on its turn until both sources identify the same turn.
+	_, err := tx.ExecContext(ctx, `UPDATE turn_spans SET rate_limit = ?
+		WHERE swarm_id = ? AND member_name = ? AND turn_id = ?`, message, id, name, event.TurnID)
+	if err != nil {
+		return fmt.Errorf("swarm %s: retain rate limit for member %s turn %s: %w", id, name, event.TurnID, err)
+	}
+	return publishCurrentRateLimit(ctx, tx, id, name)
+}
+
+func publishCurrentRateLimit(ctx context.Context, tx *sql.Tx, id, name string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message)
+		SELECT m.swarm_id, 'rate-limit:' || m.name || ':' || m.latest_turn_id, t.rate_limit
+		FROM members m JOIN turn_spans t ON t.swarm_id = m.swarm_id AND t.member_name = m.name
+			AND t.turn_id = m.latest_turn_id
+		WHERE m.swarm_id = ? AND m.name = ? AND m.state = 'live' AND t.rate_limit IS NOT NULL
+		ON CONFLICT (swarm_id, event_key) DO NOTHING`, id, name)
+	if err != nil {
+		return fmt.Errorf("swarm %s: publish rate limit for member %s: %w", id, name, err)
+	}
+	return nil
 }
 
 func turnEventString(data any, key string) string {

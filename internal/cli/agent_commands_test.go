@@ -1181,9 +1181,14 @@ func TestAgentInstanceCommands(t *testing.T) {
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"pick", []string{"pick", "ainst-test", "report-test", "1", "--global"}, "Picked proposal 1 (queued)\n"},
+		{"dismiss", []string{"dismiss", "triage", "report-test", "2"}, "Proposal 2 dismissed\n"},
+		{"snooze", []string{"snooze", "ainst-test", "report-test", "2", "--workspace", "work", "--until", "2027-01-09T08:00:00Z"}, "Proposal 2 snoozed until 2027-01-09T08:00:00Z\n"},
+		{"unsnooze", []string{"unsnooze", "ainst-test", "report-test", "2", "--json"}, "{\"cleared\":true}\n"},
 		{"pause", []string{"pause", "ainst-test"}, "Triage Lead paused in Global\n"},
 		{"resume", []string{"resume", "ainst-test"}, "Triage Lead resumed in Global\n"},
 		{"archive", []string{"archive", "ainst-test"}, "Triage Lead archived in Global. Its sessions stay in history.\n"},
+		{"unarchive by ID", []string{"unarchive", "ainst-test", "--global"}, "Triage Lead restored in Global\n"},
+		{"unarchive by name", []string{"unarchive", "triage", "--global"}, "Triage Lead restored in Global\n"},
 		{"checks off", []string{"checks", "off", "ainst-test"}, "Checks off for Triage Lead in Global\n"},
 		{"ensure-main", []string{"ensure-main", "ainst-test"}, "Main session: sess-main\n"},
 		{"clear-main", []string{"clear-main", "ainst-test"}, "Triage Lead main session cleared in Global. " +
@@ -1205,23 +1210,42 @@ func TestAgentInstanceCommands(t *testing.T) {
 				switch r.URL.Path {
 				case "/api/profiles":
 					body = `[{"name":"default","state":"active"}]`
+				case "/api/workspaces/work":
+					body = `{"workspace":{"id":"ws-work","name":"work"}}`
 				case "/api/agent-instances",
 					"/api/agent-instances/adopt",
 					"/api/agent-instances/ainst-test/pause",
 					"/api/agent-instances/ainst-test/resume",
+					"/api/agent-instances/ainst-test/unarchive",
 					"/api/agent-instances/ainst-test/ensure-main":
-					if r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet &&
-						r.URL.Query().Get("peers") == "true" {
+					switch {
+					case tc.name == "dismiss" && r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet:
+						if r.URL.Query().Get("workspace") != "@user" || r.URL.Query().Get("agent") != "triage" {
+							t.Errorf("dismiss scope=%s", r.URL.RawQuery)
+						}
+						body = `{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`
+					case r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet &&
+						r.URL.Query().Get("state") == "archived":
+						if r.URL.Query().Get("workspace") != "@user" || r.URL.Query().Get("agent") != "triage" {
+							t.Errorf("unexpected archive scope: %s", r.URL.RawQuery)
+						}
+						body = `{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`
+					case r.URL.Path == "/api/agent-instances" &&
+						r.Method == http.MethodGet &&
+						r.URL.Query().Get("peers") == "true":
 						if query := r.URL.Query(); query.Get("all_workspaces") != "true" ||
 							query.Get("profile") != "default" || query.Get("all_profiles") == "true" ||
 							query.Get("workspace") != "" {
 							t.Errorf("unexpected peer list scope: %s", r.URL.RawQuery)
 						}
 						body = `{"instances":[],"peers_note":"Access restrictions hid every peer candidate."}`
-					} else if r.Method != http.MethodPost {
+					case r.Method != http.MethodPost:
 						t.Errorf("unexpected method %s", r.Method)
 					}
 				case "/api/agent-instances/ainst-test":
+					if tc.name == "snooze" {
+						body = `{"instance":{"id":"ainst-test","agent_name":"triage","workspace_id":"ws-work"}}`
+					}
 					if r.Method == http.MethodDelete {
 						w.WriteHeader(204)
 						return
@@ -1242,6 +1266,26 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"occurrence_id":"occ-test"}`
 				case "/api/agent-instances/ainst-test/occurrences/occ-test":
 					body = `{"state":"finished","result":"reported","reason":"reported","report_id":"report-test"}`
+				case "/api/agent-instances/ainst-test/reports/report-test/dismiss",
+					"/api/agent-instances/ainst-test/reports/report-test/snooze",
+					"/api/agent-instances/ainst-test/reports/report-test/unsnooze":
+					var request contract.AgentInstanceSnoozeRequest
+					if err := json.NewDecoder(r.Body).
+						Decode(&request); err != nil || request.Proposal == nil || *request.Proposal != 1 || r.Method != "POST" ||
+						!strings.HasSuffix(r.URL.Path, "/"+tc.name) {
+						t.Errorf("%s request=%+v err=%v", r.URL.Path, request, err)
+					}
+					switch tc.name {
+					case "snooze":
+						if request.Until != "2027-01-09T08:00:00Z" {
+							t.Errorf("until=%s", request.Until)
+						}
+						body = `{"disposition":{"state":"snoozed","snoozed_until":"2027-01-09T08:00:00Z"}}`
+					case "dismiss":
+						body = `{"disposition":{"state":"dismissed"}}`
+					case "unsnooze":
+						body = `{"cleared":true}`
+					}
 				case "/api/agent-instances/ainst-test/reports/report-test/pick":
 					var request contract.AgentInstancePickRequest
 					if err := json.NewDecoder(r.Body).
@@ -1274,7 +1318,8 @@ func TestAgentInstanceCommands(t *testing.T) {
 				})},
 			}
 			args := append([]string{"agent", "instance"}, tc.args...)
-			if !slices.Contains(tc.args, "--all-workspaces") {
+			if !slices.Contains(tc.args, "--all-workspaces") && !slices.Contains(tc.args, "--workspace") &&
+				!slices.Contains(tc.args, "--global") {
 				args = append(args, "--global")
 			}
 			stdout, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
@@ -1284,6 +1329,89 @@ func TestAgentInstanceCommands(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		verb, code string
+		status     int
+	}{
+		{"dismiss", "proposal_disposition_operator_only", 403},
+		{"unsnooze", "report_not_found", 404},
+		{"dismiss", "proposal_already_picked", 409},
+		{"snooze", "invalid_snooze_time", 422},
+	} {
+		t.Run("Should return exit one and the daemon code for "+tc.code, func(t *testing.T) {
+			t.Parallel()
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					body := `{"instance":{"id":"ainst-test"}}`
+					if req.URL.Path == "/api/profiles" {
+						body = `[{"name":"default","state":"active"}]`
+					} else if req.Method == http.MethodPost {
+						res.WriteHeader(tc.status)
+						body = `{"code":"` + tc.code + `","error":"invalid proposal"}`
+					}
+					if _, err := res.WriteString(body); err != nil {
+						return nil, err
+					}
+					return res.Result(), nil
+				})},
+			}
+			args := []string{"agent", "instance", tc.verb, "ainst-test", "report", "1", "--global", "--json"}
+			if tc.verb == "snooze" {
+				args = append(args, "--until", "2020-01-01T00:00:00Z")
+			}
+			exit, stdout, stderr := executeRootCommandWithExit(t, newWorkspaceTestDeps(t, client), args...)
+			var failure contract.ErrorPayload
+			if err := json.Unmarshal(
+				[]byte(stderr),
+				&failure,
+			); err != nil || exit != 1 || stdout != "" ||
+				failure.Code != tc.code {
+				t.Fatalf("exit=%d stdout=%q stderr=%q err=%v", exit, stdout, stderr, err)
+			}
+		})
+	}
+
+	for _, verb := range []string{"dismiss", "snooze", "unsnooze"} {
+		t.Run("Should refuse "+verb+" from an agent before client creation", func(t *testing.T) {
+			t.Parallel()
+			deps := newWorkspaceTestDeps(t, nil)
+			deps.getenv = func(key string) string {
+				if key == agentidentity.EnvSessionID {
+					return "session"
+				}
+				return ""
+			}
+			deps.newClient = func(ClientTarget) (DaemonClient, error) {
+				t.Error("unexpected client")
+				return nil, errors.New("unexpected client")
+			}
+			_, _, err := executeRootCommand(t, deps, "agent", "instance", verb, "ainst-test", "report", "1", "--global")
+			if err == nil || !strings.Contains(err.Error(), "proposal_disposition_operator_only") {
+				t.Fatalf("operator guard: %v", err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		code string
+	}{
+		{"zero", []string{"dismiss", "ainst-test", "report", "0"}, "proposal_out_of_range"},
+		{"missing time", []string{"snooze", "ainst-test", "report", "1"}, "invalid_snooze_time"},
+		{"invalid time", []string{"snooze", "ainst-test", "report", "1", "--until", "tomorrow"}, "invalid_snooze_time"},
+	} {
+		t.Run("Should reject invalid proposal input "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			args := append([]string{"agent", "instance"}, tc.args...)
+			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, nil), args...)
+			if err == nil || !strings.Contains(err.Error(), tc.code) {
+				t.Fatalf("expected %s, got %v", tc.code, err)
+			}
+		})
+	}
 	t.Run("Should refuse a pick from an agent session before calling the daemon", func(t *testing.T) {
 		t.Parallel()
 		deps := newWorkspaceTestDeps(t, nil)
@@ -1326,6 +1454,101 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		status string
+		exit   int
+	}{
+		{"ok", 0}, {"skipped", 0}, {"failed", 1}, {"incomplete_read", 1}, {"no-wait", 0}, {"conflict", 2},
+	} {
+		t.Run("Should poll a read preview and exit for "+tc.status+" [IT-003]", func(t *testing.T) {
+			t.Parallel()
+			var polls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				var body string
+				switch r.URL.Path {
+				case "/api/agent-instances":
+					body = `{"instances":[{"id":"ainst-test"}]}`
+				case "/api/agent-instances/ainst-test/check":
+					var req contract.AgentInstanceCheckRequest
+					if err := json.NewDecoder(r.Body).
+						Decode(&req); err != nil || req.Mode != "read_preview" || req.Instruction == nil ||
+						*req.Instruction != "Verify A" || len(req.RequiredReads) != 1 ||
+						req.RequiredReads[0].ExpectedArgs["threadId"] != "A" {
+						t.Errorf("preview request %+v: %v", req, err)
+					}
+					w.WriteHeader(http.StatusAccepted)
+					body = `{"preview":true,"state":"running","occurrence_id":"occ-test"}`
+				case "/api/agent-instances/ainst-test/occurrences/occ-test":
+					polls.Add(1)
+					body = `{"preview":true,"state":"finished","read_status":"` + tc.status + `"}`
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+				if _, err := io.WriteString(w, body); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(server.Close)
+			target, err := url.Parse(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+					return server.Client().Transport.RoundTrip(r)
+				})},
+			}
+			args := []string{
+				"agent",
+				"instance",
+				"check",
+				"ainst-test",
+				"--global",
+				"--json",
+				"--read-preview",
+				"--instruction",
+				"Verify A",
+				"--require-read",
+				"id=thread,tool=mcp__fixture__read,arg:threadId=A,complete=true",
+			}
+			switch tc.status {
+			case "no-wait":
+				args = append(args, "--no-wait")
+			case "conflict":
+				args = append(args, "--dry-run")
+			}
+			stdout, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+			if tc.exit == 0 && err != nil {
+				t.Fatal(err)
+			}
+			if tc.exit > 0 {
+				exit, ok := errors.AsType[*commandExitError](err)
+				if !ok || exit.cliExitCode() != tc.exit {
+					t.Fatalf("exit error %v", err)
+				}
+				if tc.exit == 2 {
+					return
+				}
+			}
+			if tc.status == "no-wait" {
+				var start contract.AgentInstanceCheckResponse
+				decodeJSONOutput(t, stdout, &start)
+				if polls.Load() != 0 || !start.Preview || start.State != "running" || start.OccurrenceID != "occ-test" {
+					t.Fatalf("start %+v", start)
+				}
+				return
+			}
+			var row contract.AgentInstanceOccurrenceResponse
+			decodeJSONOutput(t, stdout, &row)
+			if polls.Load() != 1 || !row.Preview || row.State != "finished" || row.ReadStatus != tc.status {
+				t.Fatalf("occurrence %+v", row)
+			}
+		})
+	}
 	for _, command := range []string{"check", "occurrence"} {
 		t.Run("Should read the completed occurrence through "+command, func(t *testing.T) {
 			t.Parallel()
@@ -1804,6 +2027,12 @@ func TestResolveInstanceIDShouldRefuseAnAgentNameOwnedBySeveralProfiles(t *testi
 	if err == nil || !strings.Contains(err.Error(), "ainst-a (work)") ||
 		!strings.Contains(err.Error(), "ainst-b (home)") {
 		t.Fatalf("ambiguous resolve error = %v, want both owners named", err)
+	}
+	restore := &cobra.Command{Use: "unarchive <agent-or-instance-id>"}
+	restore.SetContext(t.Context())
+	if _, err := resolveInstanceID(restore, client, "triage", "@user"); err == nil ||
+		!strings.Contains(err.Error(), "multiple archives") {
+		t.Fatalf("ambiguous archive selection = %v", err)
 	}
 	id, err := resolveInstanceID(cmd, agentInstanceNameClient{instances: client.instances[:1]}, "triage", "")
 	if err != nil || id != "ainst-a" {

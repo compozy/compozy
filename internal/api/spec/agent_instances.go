@@ -8,6 +8,7 @@ import (
 
 func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
+	operations = append(operations, agentInstanceProposalOperations()...)
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentSkillReviewOperations()...)
 	operations = append(operations, agentSkillInstallConflictOperations()...)
@@ -20,9 +21,14 @@ func agentInstanceOperations() []OperationSpec {
 			Status: 400, Description: "Invalid profile selection", Body: contract.ProfileErrorPayload{},
 		})
 		for _, status := range []int{403, 404, 409, 422, 429, 500, 503} {
+			description := "Request failed"
+			if operations[i].OperationID == "unarchiveAgentInstance" && status == 409 {
+				description = "Another live instance occupies the same profile, agent and workspace " +
+					"(agent_instance_conflict), or activation is blocked."
+			}
 			operations[i].Responses = append(
 				operations[i].Responses,
-				ResponseSpec{Status: status, Description: "Request failed", Body: contract.ErrorPayload{}},
+				ResponseSpec{Status: status, Description: description, Body: contract.ErrorPayload{}},
 			)
 		}
 	}
@@ -63,12 +69,12 @@ func agentInstanceCheckOperations() []OperationSpec {
 			Method:      httpMethodPost,
 			Path:        "/api/agent-instances/{id}/check",
 			OperationID: "checkAgentInstance",
-			Summary:     "Check an agent instance",
+			Summary:     "Run a check, inspect gates or preview read-only tools",
 			Parameters:  []ParameterSpec{pathParam("id", "Instance ID")},
 			RequestBody: contract.AgentInstanceCheckRequest{},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "Gate or dry-run result", Body: contract.AgentInstanceCheckResponse{}},
-				{Status: 202, Description: "Check admitted", Body: contract.AgentInstanceCheckResponse{}},
+				{Status: 202, Description: "Check or preview admitted", Body: contract.AgentInstanceCheckResponse{}},
 			},
 		},
 		{
@@ -124,7 +130,7 @@ func agentInstanceCatalogOperations() []OperationSpec {
 				queryParam("all_workspaces", "Include all workspaces", false),
 				queryParam("peers", "Read reachable peers without private instance details", false),
 				queryParam("agent", "Agent name", false),
-				queryParam("state", "Instance state", false),
+				queryParam("state", "Instance state. Use archived for archived instances only.", false),
 				queryParam("cursor", "Pagination cursor", false),
 				queryParam("limit", "Page size", false),
 			},
@@ -147,26 +153,46 @@ func agentInstanceCatalogOperations() []OperationSpec {
 	}
 }
 
-func agentInstanceDetailOperations() []OperationSpec {
-	operations := []OperationSpec{
+func agentInstanceProposalOperations() []OperationSpec {
+	var operations []OperationSpec
+	for _, proposal := range []struct {
+		verb, summary     string
+		request, response any
+	}{
+		{"pick", "Pick an instance proposal", contract.AgentInstancePickRequest{}, contract.AgentInstancePickResponse{}},
 		{
-			Method:      httpMethodPost,
-			Path:        "/api/agent-instances/{id}/reports/{report_id}/pick",
-			OperationID: "pickAgentInstanceProposal",
-			Summary:     "Pick an instance proposal",
-			Parameters:  []ParameterSpec{pathParam("id", "Instance ID"), pathParam("report_id", "Report ID")},
-			RequestBody: contract.AgentInstancePickRequest{},
-			Responses: []ResponseSpec{
-				{Status: 200, Description: "Picked", Body: contract.AgentInstancePickResponse{}},
-			},
+			specDismissKey, "Dismiss an instance proposal",
+			contract.AgentInstancePickRequest{}, contract.AgentInstanceDispositionResponse{},
 		},
+		{
+			"snooze", "Snooze an instance proposal until a future RFC3339 time within 90 days",
+			contract.AgentInstanceSnoozeRequest{}, contract.AgentInstanceDispositionResponse{},
+		},
+		{
+			"unsnooze", "Clear an instance proposal snooze",
+			contract.AgentInstancePickRequest{}, contract.AgentInstanceUnsnoozeResponse{},
+		},
+	} {
+		operations = append(operations, OperationSpec{
+			Method: httpMethodPost, Path: "/api/agent-instances/{id}/reports/{report_id}/" + proposal.verb,
+			OperationID: proposal.verb + "AgentInstanceProposal", Summary: proposal.summary,
+			Parameters:  []ParameterSpec{pathParam("id", "Instance ID"), pathParam("report_id", "Report ID")},
+			RequestBody: proposal.request,
+			Responses:   []ResponseSpec{{Status: 200, Description: "OK", Body: proposal.response}},
+		})
 	}
+	return operations
+}
+
+func agentInstanceDetailOperations() []OperationSpec {
+	var operations []OperationSpec
 	for _, verb := range []struct{ method, path, id, summary string }{
 		{httpMethodGet, "", "getAgentInstance", "Get an agent instance"},
 		{httpMethodPost, "/pause", "pauseAgentInstance", "Pause an agent instance"},
 		{httpMethodPost, "/resume", "resumeAgentInstance", "Resume an agent instance"},
 		{httpMethodPost, "/ensure-main", "ensureAgentInstanceMain", "Ensure the main session exists"},
-		{httpMethodDelete, "", "archiveAgentInstance", "Archive an agent instance"},
+		{httpMethodDelete, "", "archiveAgentInstance", "Archive an agent instance and its main session"},
+		{httpMethodPost, "/unarchive", "unarchiveAgentInstance", "Restore an agent instance and its main session"},
 		{httpMethodGet, "/reports", "listAgentInstanceReports", "List durable instance reports"},
 		{httpMethodGet, agentInstanceAwaySuffix, "getAgentInstanceAway", "Read the operator's instance away digest"},
 		{httpMethodPost, agentInstanceAwaySuffix, "markAgentInstanceSeen", "Mark the instance seen by the local operator"},

@@ -256,6 +256,13 @@ type DeviceKey struct {
 	RevokedAt        pgtype.Timestamptz
 }
 
+type DeviceRefreshRotation struct {
+	SessionID       string
+	SuccessorSha256 []byte
+	OperationSha256 []byte
+	SecurityEpoch   int64
+}
+
 type DeviceScope struct {
 	DeviceID   string
 	ComputerID pgtype.Text

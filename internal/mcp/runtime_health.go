@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // RuntimeHealthKey identifies one extension-owned MCP server generation.
@@ -60,12 +62,14 @@ type RuntimeHealthEntry struct {
 	Key      RuntimeHealthKey
 	Sequence uint64
 	Message  string
+	Reason   toolspkg.ReasonCode
 }
 
 type runtimeHealthState struct {
 	nextSequence     uint64
 	appliedSequence  uint64
 	unhealthyMessage string
+	unhealthyReason  toolspkg.ReasonCode
 }
 
 // RuntimeHealthRegistry owns restart-local extension MCP availability state.
@@ -139,7 +143,8 @@ func (r *RuntimeHealthRegistry) RecordFailure(observation RuntimeHealthObservati
 	if message == "" {
 		message = "MCP server exchange failed"
 	}
-	r.apply(observation, message)
+	reason, _ := toolspkg.ReasonOf(err)
+	r.apply(observation, message, reason)
 }
 
 // RecordSuccess clears a live failure unless a newer outcome or lifecycle epoch won.
@@ -147,11 +152,13 @@ func (r *RuntimeHealthRegistry) RecordSuccess(observation RuntimeHealthObservati
 	if r == nil || !observation.key.valid() || observation.sequence == 0 {
 		return
 	}
-	r.apply(observation, "")
+	r.apply(observation, "", "")
 }
 
 // apply rejects outcomes from retired lifecycles or older exchanges before changing live health.
-func (r *RuntimeHealthRegistry) apply(observation RuntimeHealthObservation, message string) {
+func (r *RuntimeHealthRegistry) apply(
+	observation RuntimeHealthObservation, message string, reason toolspkg.ReasonCode,
+) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	instance := observation.key.instanceKey()
@@ -165,6 +172,7 @@ func (r *RuntimeHealthRegistry) apply(observation RuntimeHealthObservation, mess
 	}
 	state.appliedSequence = observation.sequence
 	state.unhealthyMessage = strings.TrimSpace(message)
+	state.unhealthyReason = reason
 	r.states[observation.key] = state
 }
 
@@ -199,7 +207,7 @@ func (r *RuntimeHealthRegistry) Entries(
 			continue
 		}
 		entries = append(entries, RuntimeHealthEntry{
-			Key: key, Sequence: state.appliedSequence, Message: state.unhealthyMessage,
+			Key: key, Sequence: state.appliedSequence, Message: state.unhealthyMessage, Reason: state.unhealthyReason,
 		})
 	}
 	r.mu.RUnlock()

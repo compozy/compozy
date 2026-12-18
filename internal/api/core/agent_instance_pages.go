@@ -98,6 +98,7 @@ func (api *AgentInstanceAPI) ReportsPage(
 		if err := json.Unmarshal(report.Payload, &payload); err != nil {
 			return result, err
 		}
+		payload.ReadAudit = readAuditPayload(payload.ReadAudit)
 		payload.ID, payload.Kind, payload.State, payload.CreatedAt = report.ID, report.Kind, report.State, report.CreatedAt
 		// The check-in behind the report, so a reader can open its tool calls.
 		if occurrence, ok := strings.CutPrefix(report.SourceKey, "occ:"); ok {

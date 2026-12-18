@@ -678,6 +678,15 @@ jobs:
         env:
           CGO_ENABLED: 0
 
+      - name: Verify Windows adapter installs and hosted Claude launch
+        run: >-
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-9.json
+          --packages "./internal/acp ./internal/providerexec ./internal/config ./internal/session" --
+          -run '^(TestLocalLauncherNPXPreparation|TestIsClaudeAgentBridge|TestProviderSessionMCPTransportConfig|TestHostedMCPToolListProviderGate|TestPromptBindFallbackChain)$/^(Should_finish_a_bridge_install_after|Should_classify_|Should_bridge_|Should_stop_accepted_Claude_startup)'
+          -count=1
+        env:
+          CGO_ENABLED: 0
+
       - name: Verify read-only config and retirement migration on Windows
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-4.json --packages "./internal/config" --

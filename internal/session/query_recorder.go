@@ -54,8 +54,9 @@ func (m *Manager) openQueryRecorder(ctx context.Context, id string) (EventReadCl
 }
 
 // UpgradeSessionDatabase lets the daemon migrate retained histories before
-// publishing read-only surfaces. Older schemas and stale rewind baselines open a writer;
-// unknown, ahead, corrupt, or foreign databases retain their refusal unchanged.
+// publishing read-only surfaces. Older schemas, stale rewind baselines, and projection repairs
+// that outlast the reader's open bound open a writer; unknown, ahead, corrupt, or foreign
+// databases retain their refusal unchanged.
 func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 	reader, cleanup, err := m.openQueryRecorder(ctx, id)
 	if err == nil {
@@ -91,7 +92,7 @@ func (m *Manager) UpgradeSessionDatabase(ctx context.Context, id string) error {
 			}
 		}
 	}
-	if err != nil && !errors.Is(err, store.ErrSchemaBehind) {
+	if !writerCanUpgrade(ctx, err) {
 		return err
 	}
 	recorder, cleanup, err := m.openMutationRecorder(ctx, id)
@@ -228,6 +229,17 @@ func (m *Manager) resolveActiveRecorderTarget(
 		target,
 	)
 	return recorderOpenTarget{}, true, nil
+}
+
+// writerCanUpgrade reports whether the writer can repair what the reader open returned. An older
+// schema qualifies. So does a read-only open bound that expired while the caller's context is still
+// live: the reader repairs an older transcript projection in place, and a large history can need
+// more time than that bound. The writer then runs the same migration under the caller's context,
+// so a retained history cannot fail every boot on the reader's deadline.
+func writerCanUpgrade(ctx context.Context, err error) bool {
+	return err == nil ||
+		errors.Is(err, store.ErrSchemaBehind) ||
+		(errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil)
 }
 
 func normalizeRecorderOpenError(sessionID string, err error) error {

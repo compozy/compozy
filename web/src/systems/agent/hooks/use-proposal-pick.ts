@@ -18,6 +18,9 @@ export interface ProposalPickVariables {
 /** Why a pick failed, in words, with the daemon's code. */
 const PICK_FAILURE: Record<string, string> = {
   proposal_already_picked: "This was already picked.",
+  proposal_already_dismissed: "This was already dismissed.",
+  proposal_pick_operator_only: "Only you can pick proposals.",
+  report_not_action_proposal: "This item isn't an action proposal.",
   instance_not_active: "The agent is paused, so it can't take this now.",
   instance_no_main_session: "The agent has no main chat to take this.",
   session_input_queue_full: "The agent is busy; pick it when ready.",

@@ -58,6 +58,15 @@ let mockProfileScope: {
   ownerOf: () => undefined,
 };
 
+vi.mock("@/systems/profiles/hooks/use-profile-read-scope", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("@/systems/profiles/hooks/use-profile-read-scope")>();
+  return {
+    ...actual,
+    useProfileReadScope: () => mockProfileScope,
+  };
+});
+
 vi.mock("@/systems/profiles", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/profiles")>();
   return {
@@ -1449,9 +1458,9 @@ describe("useSessionListView label bucket head and multi-profile label reads", (
 
     // Partial pinned state: default's 100 pins + carried child visible, catalog exposes hasMore + failed!
     await waitFor(() => expect(result.current.pinned?.sessions).toHaveLength(101));
+    await waitFor(() => expect(result.current.pinned?.catalog?.failed).toBe(true));
     expect(result.current.pinned?.catalog).toBeDefined();
     expect(result.current.pinned?.catalog?.hasMore).toBe(true);
-    expect(result.current.pinned?.catalog?.failed).toBe(true);
     expect(result.current.pinned?.sessions.some(s => s.id === "pin-def-1-child")).toBe(true);
 
     // Retry recovers ONLY failed personal pinned read without refetching default.

@@ -83,8 +83,10 @@ func (s *Service) entryFromRecord(record Record) (*entry, error) {
 	})
 	item := &entry{
 		state: mon, terminalKey: key, timeout: record.Timeout, workspaceID: record.WorkspaceID,
-		sessionKey: sessionKey(Spec{Kind: mon.Kind, Targets: mon.TargetSessionIDs, States: mon.States}),
-		profileID:  record.ProfileID, binding: record.OwnerBinding, version: record.Version,
+		sessionKey: sessionKey(Spec{
+			Kind: mon.Kind, Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
+		}),
+		profileID: record.ProfileID, binding: record.OwnerBinding, version: record.Version,
 		ownerCheckFailedAt: record.OwnerCheckFailedAt,
 	}
 	if mon.Kind == KindPullRequest {
@@ -356,7 +358,7 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	spec := Spec{
 		WorkspaceID: item.workspaceID, ProfileID: item.profileID, SessionID: mon.SessionID, Kind: mon.Kind,
 		Description: mon.Description, TerminalID: mon.TerminalID, Until: mon.Until, Pattern: mon.Pattern,
-		Targets: mon.TargetSessionIDs, States: mon.States,
+		Targets: mon.TargetSessionIDs, States: mon.States, TargetScopes: mon.TargetScopes,
 	}
 	var watch Watch
 	switch mon.Kind {

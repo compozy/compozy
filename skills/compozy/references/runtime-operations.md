@@ -23,6 +23,16 @@ Do not manage runtime state by editing SQLite databases, process internals, or g
 
 ## Updating
 
+Before global schema 255 advances to 256, stop the daemon and copy the complete home.
+Include all session files, telemetry data and sidecars. This upgrade has no automatic backup.
+Use a compatible binary for recovery. For an older binary, use a separate copy of the matching cold backup.
+Keep the upgraded home. Later changes exist only there. Never edit the schema version.
+
+For Cloud refresh recovery, apply migration 14 first. Upgrade and verify every refresh replica before clients send `rotation_id`.
+Keep legacy replicas outside the refresh pool. A delayed retry on a legacy replica can revoke the session.
+Retain the schema and signing secrets. Roll back only to a version with rotation recovery, or deploy a forward fix.
+A revoked session requires a new sign-in.
+
 `compozy update` installs the latest stable release; an install still on a v0.3.0 beta moves to it
 in place. For install channels, follow the compozy.com docs instead of package managers, which may
 lag the latest release.
@@ -446,7 +456,9 @@ Forks, independent continuations and cross-profile or cross-computer copies star
 Use `--label-view threads` with repeated `--label` IDs for any value per group and all selected groups.
 `--without-label-group GROUP` includes roots with other labels. `--unlabeled` requires an empty selection.
 Use `--sort label --label-sort-group GROUP` to rank threads before paging and
-`--label-group-by GROUP` for Single group counts. Keep pin reads in their own page unit.
+`--label-group-by GROUP` for Single or Multiple groups. Each bucket counts a root once.
+A root can belong to several buckets. Use the thread page total for distinct roots.
+Keep pin reads in their own page unit.
 On label pages with `--sort last_activity`, use `label_last_activity_at` from each ranked
 row or thread owner, including owners returned only in `ancestors`. A rename can change
 `updated_at` after a turn has ended.
@@ -458,6 +470,11 @@ Reasoning levels are model-specific. Inspect the live catalog instead of assumin
 The model payload's `reasoning_known` distinguishes confirmed options from support-only enrichment.
 `reasoning_apply=none` prevents live effort negotiation; `acp_option` permits model-specific ACP
 updates. Neither source presence nor a reasoning-support flag alone confirms adjustable effort.
+
+On Windows, hosted Claude tools use the authenticated HTTP loopback bridge by default.
+An explicit `session_mcp_transport = "stdio"` keeps the stdio transport.
+For a direct Node adapter command, check the package entry point and the hosted bind result.
+If `set_config_option` times out, check adapter responsiveness before you change a model that the provider lists.
 
 For Claude, compare the exact catalog model ID with the installed ACP adapter's selected model and
 returned `thought_level` options. Discovery selects each model in a disposable session; it does not
@@ -1652,11 +1669,14 @@ Do not treat stale UI state or chat messages as runtime authority.
 For the `agy` built-in, the runtime is the official Antigravity CLI launched as `agy acp`, and
 authentication is protocol-owned: sign in explicitly with
 `compozy provider auth login agy`, verify with `compozy provider list` (or `compozy provider auth status agy --remote`),
-and retry the failed session without a daemon restart. `needs_login` means run the explicit
-login; `missing_cli` means install Antigravity CLI and confirm `agy acp --help` — a standalone
-`agy_acp_server` archive is neither required nor used, and never collect a secret. For headless/SSH
+and retry the failed session without a daemon restart. For `needs_login`, run the explicit login.
+For `missing_cli`, check `login.recommended_action`. If it is `install_cli`, install Antigravity CLI and verify `agy acp --help`.
+For `inspect`, check the setting in the diagnostic. Keep intentional command overrides.
+The built-in provider needs no standalone `agy_acp_server` archive or secret. For headless/SSH
 setup Google's `agy acp --login` performs terminal sign-in; it is never a background probe. A
 successful daemon probe clears a cached startup failure; failed or canceled probes change nothing.
+If login names `agy_acp_server.par` or `agy_acp_server.exe`, check the local command override.
+Identify the obsolete setting before you recommend its removal. Keep intentional overrides and their account selection.
 Agy models come only from live `provider_live:agy` discovery: select an exact currently advertised
 logical ID, use `view=all` before concluding a new model is absent, and treat a missing-login
 diagnostic as a prompt to run the explicit operator sign-in, not a secret-binding or shell
@@ -2174,12 +2194,20 @@ workspaces, independent of list filters and pagination. `fatigue_limit` reflects
 `agents.always_on.max_active_instances`. Clients should use these values for capacity
 and fatigue messaging instead of assuming the defaults.
 
-Authenticated agent create/archive requests over HTTP or UDS require effective
-`approve-all`. Other modes receive `403 tool_approval_required`; use
-`compozy__agent_instance_create` or `compozy__agent_instance_archive` to obtain
-operator approval. Operator requests keep their normal authority. Native create,
-archive and real check accept either an approval receipt or effective approve-all;
-instance ownership, lineage and reach restrictions still apply.
+Agent requests to create, archive, or restore an instance over HTTP or UDS require effective `approve-all`.
+Other modes receive `403 tool_approval_required`.
+Use `compozy__agent_instance_create`, `compozy__agent_instance_archive`, or `compozy__agent_instance_unarchive` to request approval.
+These native tools and real checks accept an approval receipt or effective `approve-all`.
+Instance ownership, lineage, profile, and workspace restrictions still apply.
+
+Archive stops the main session, moves it to Archive, and clears its pin.
+Use `compozy__agent_instance_unarchive` with `id` or `agent` and the target `workspace` (`@user` for User scope).
+Use the instance ID if multiple archives match.
+The CLI accepts `compozy agent instance unarchive <agent-or-id> [--workspace <ws> | --global] [--json]`.
+HTTP and UDS accept `POST /api/agent-instances/{id}/unarchive` and return `200` with `instance`.
+Restore activates the instance and restores its main without the pin. Use `ensure-main` if the main is absent.
+A repeat request leaves an unarchived instance unchanged.
+Another live instance in that profile, agent name, and workspace causes `409 agent_instance_conflict`.
 
 Instance create responses include `instance.created`: true when this request
 created the instance, false for an idempotent existing instance. HTTP/UDS use 201

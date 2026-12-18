@@ -1,3 +1,125 @@
+## Unified always-on agents & scheduled responsibilities — 2026-12-18
+
+The `always-on-unified` specification (`US-001`–`US-012`, `ADR-001`–`ADR-003`) unifies always-on agent main sessions into the Session List and Kanban Board, adds durable proposal dispositions (`pick`/`dismiss`/`snooze`/`unsnooze`), introduces scheduled `agent_instance` responsibilities with IANA timezones, weekday schedules (`active_days`), verified `required_reads`, and isolated read-only `read_preview` runs.
+
+- **User state & SQLite (SD-013 lossless):**
+  - Append-only Goose migration `00257_schema.sql` (with `atlas.sum` and sqlc regeneration) extends `automation_jobs` (`target_kind='agent_instance'`, `schedule.timezone`, `delivery_mode`, `expires_at`, `respect_quiet_window`, `required_reads`), `agent_instance_events` (`author_grant_ceiling`, `expires_at`, `respect_quiet_window`, `required_reads`), `agent_instance_reports` (`picks_tracked` backfilled `0` for legacy untracked reports and `1` for tracked reports), `agent_instance_check_tool_calls` (`matched_read_ids`), and `agent_heartbeat_wake_events` (`incomplete_read`, `scheduled_briefing`, `outside_active_days`, audit columns).
+  - Adds side tables `agent_instance_proposal_dispositions`, `agent_instance_check_previews`, and `agent_instance_job_read_status`.
+  - Atomic `PublishRotation` transfers `session_label_state` (and cascaded assignments), `(pinned_at, pin_position)` (clearing predecessor), and `session_placements` from predecessor to successor, rolling back all three on `ErrRotationChanged`.
+  - Each instance retains the latest 200 consumed job events. Pending jobs and the separate trigger history remain intact.
+  - Scheduled checks preserve the ambient digest, completion time, and cursor. Only successful reads advance the last verified time.
+- **HTTP / UDS, OpenAPI & SDKs (additive):**
+  - Unlocks active always-on main session pinning/reordering (`409 session_superseded` stale-pin guard), refuses `Later` preflight on live instance mains (`409 session_later_instance_main`) before stopping sessions/monitors, unpins+archives main on instance archive, and adds `POST /api/agent-instances/{id}/unarchive` (`409 agent_instance_conflict` on active collision).
+  - Adds proposal disposition routes `POST /api/agent-instances/{id}/reports/{report_id}/{dismiss,snooze,unsnooze}` (operator-only, 0-based `proposal`, bounded `snoozed_until <= +90d`, rejecting `skill_review:*` and `picks_tracked=0`), snooze-expiry wake sweeps emitting `agent_instance.updated` + catalog invalidation, and `SweepTerminalInstanceReports` retention protection for unresolved, snoozed, and `<7d` dismissed reports.
+  - Projects caller-authorized (`agentinstance.Authority`) instance attention consistently across durable SQL and live overlays (`catalog_{page,board,facets,page_order}.go`), keeps quiet check-ins from advancing `last_activity_at`, and hydrates batched `SessionPayload.instance_summary` (while retaining `exclude_instance_main=true` query compatibility).
+  - Extends `POST /api/agent-instances/{id}/check` with `mode: "run" | "dry_run" | "read_preview"` (session-bound zero-write preview in `agent_instance_check_previews`, `CheckInSessionBinding` write refusal, shared `MaxConcurrent` slots, daily-budget pause gates, startup orphan recovery, `state: "finished"` occurrence response with `read_evidence`/`unsatisfied_reads`/`preview_proposals`/`preview_summary`/`tool_calls`).
+  - Archive exposes the agent summary only for the authorized current main. The catalog reports `running` and `incomplete_read`.
+  - Exposes `AgentInstancePayload.triage_remediation` (`triage_unsupported` / `triage_config_unavailable`), `CheckInToolSummary.errors`, per-job `last_read_status` (`JobReadStatus`), and exact pre-pagination `target=agent_instance` + `agent_name` job listing filters. OpenAPI, TypeScript SDK, Go SDK, and CLI docs regenerated.
+- **CLI & native tools:**
+  - Adds `compozy agent instance unarchive`, `compozy agent instance {dismiss,snooze,unsnooze}` (1-based positional args), `--read-preview` / `--no-wait` on `compozy agent instance check`, `compozy session {pin,unpin}` (`@user` supported), and responsibility/timezone/`--require-read` flags on `compozy automation jobs`.
+  - Adds native tools `compozy__session_pin`, `compozy__session_unpin`, `compozy__agent_instance_unarchive`, and operator-only `compozy__agent_instance_proposal_{pick,dismiss,snooze,unsnooze}`; extends `compozy__agent_instance_check`, `compozy__agent_instance_occurrence`, and `compozy__automation_jobs_{create,update,list}`.
+- **Config, hooks & extensibility:**
+  - Adds `[[automation.jobs.required_reads]]`, `schedule.timezone`, `delivery_mode`, `expires_at`, `respect_quiet_window`, and `HEARTBEAT.md` `preferences.active_days`, `preferences.timezone`, and `TimeWindow.days` (`outside_active_days` gate and day-skipping `NextAllowedCheckTime`).
+  - Config reload compares all required read rules. A job that bypasses quiet hours retries at the minimum interval while the main is busy.
+  - Adds Prometheus counters `compozy_instance_read_previews_total` and `compozy_instance_incomplete_reads_total`. Preserves existing hook semantics and `run` authorization; required-read argument matching runs against post-hook final arguments.
+- **Workspace & profile isolation:**
+  - All instance mutations, catalog attention projections, `instance_summary` hydration, scheduled job dispatch (`author_grant_ceiling` intersection, `batch_size=1`), and `read_preview` occurrence queries enforce profile, workspace (`@user` / project), and caller `agentinstance.Authority` boundaries. Unauthorized agent callers see zero instance signals.
+- **Web, `@compozy/ui`, docs, official skill & QA:**
+  - Ships `@compozy/ui` `TimePicker`, `ActiveDaysPicker`, and `SchedulePicker` (with stories & Vitest coverage per L-031).
+  - Unifies always-on mains in Session List (mutually exclusive `Needs you` | `Pinned` top tabs, `User` first in `Group by: Project`, `Type: Always-on`, `Restore` on Archive shelf, missing-main `ensureMain` bar, deleting legacy `AlwaysOnRow`/`AlwaysOnListTop`/`AlwaysOnSignals`/`AlwaysOnCrewPopover`) and Kanban Board (`SessionBoardAlwaysOnCardView`).
+  - Ships Always-on Companion Panel (`SessionWindowRightRegion` kind `"companion"`, separated Action Proposals vs Pending Skill Reviews, per-job `last_read_status`, truthful Daily Budget Meter, live `Preview read`), in-chat `ShoulderTap` Snooze/Dismiss (`Later today` hidden >= 17:00, legacy untracked inference preserved), `scheduled_briefing` card, and honest tool-call error / `incomplete_read` audit UI on canonical `@compozy/ui` `<Alert>`.
+  - Reorders Heartbeat & Schedules editor (`ActiveDaysPicker`, `TimePicker`, `SchedulePicker`, `DateTimePicker`, Paired Daily Budget editor, `Preview read`, `triage_remediation` banner, `<HelpTip>`/`<Disclosure>` declutter), updates shared Automations form preserving `agent_instance` + timezone + responsibility fields across Trigger <-> Schedule switches, and adds everyday onboarding starters (`User` scope), 1:1 `AgentProfileHome`, and `AlwaysOnEmptyChat`.
+  - Updates `docs/_memory/glossary.md`, `skills/compozy/references/{agent-definitions,native-tools,runtime-operations}.md`, `packages/site/content/docs/{agents/heartbeat,automations/schedules,cli/*}`, and QA scenarios `docs/qa/scenarios/{always-on-unified,MS-web-stays-on-placement,ET-web-session-list-pinned,MS-web-stays-on-reports,RT-always-on-daily-spend}.md`.
+
+## Session recovery, providers and worktree execution — 2026-12-17
+
+[Issue coverage and verification](../qa/reports/2026-12-17-bugfix-verification.md) records the 29 reports and the additional account refresh report.
+
+- **Native tools.** Existing tool IDs and permissions stay the same. A hosted extension uses the trusted execution directory of its session.
+  A Loop supplies the worktree of the current run. Invalid design paths produce a tool input error.
+  A command gate starts its last child before it publishes the exit code. Group cleanup can then reach the child.
+  Session observers receive the released prompt state, including when a resumed sink cannot open.
+  An accepted Codex answer can continue after the old prompt ends. Only the resumed turn receives buffered output and errors.
+  A terminal request waits for the exact successor after the adapter announces a new turn.
+  The daemon checks the same authenticated bind, run ID and generation before dispatch.
+  An interrupted transfer preserves session commands and configuration in arrival order, including after buffer saturation.
+  A canceled successor rejects terminal calls. A retired batch cannot forward turn text on process exit.
+  Only the current prompt receives a process-wide triage failure.
+  Configuration and hosted approval metadata apply on receipt. Normal completion waits for accepted output and any failure.
+  Decoding preserves the original turn or its exact successor. User echoes consume no replay capacity.
+  A stalled replay releases the turn with a timeout after the existing two-minute attachment budget.
+- **Extensions and configuration.** A binding change restarts only the affected subprocess.
+  On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
+  Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.
+- **Isolation and storage.** A worktree stays bound to its workspace and profile. Web discards protected rows when access ends.
+  Remote streams use the published lease. Expiry closes the stream before a pending session read can delay revocation.
+  The host checks the current lease again before it revokes stored sessions. The close codes and admission rules stay the same.
+  Selection and continuation checks use existing lineage records. User files keep their format.
+  Global migration 256 adds an optional reason code to dead runtime records. Existing records retain the diagnostic and timestamp.
+  A new MCP failure supplies the code. Cached reads and suppressed probes can then show the same advice after restart.
+  Cloud migration 14 adds one recovery record per rotating session. It stores two digests and the rotation epoch.
+  Deleting the session deletes the record. Legacy writes cannot reuse a record from a different successor.
+  Preserve a cold home backup before the 255 to 256 upgrade. Older daemons refuse the upgraded home.
+  The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
+  A stable offset from the session ID spreads the first passive checkpoint across writes 65 through 128.
+  Each later interval stays at 128 writes until idle maintenance.
+  The process admits up to four optional session checkpoints at once. Workers wait without a database connection or family lease.
+  Shutdown cancels the wait. Writers, idle truncation and final close need no slot.
+  An idle session checks for truncation after one second. Smaller WALs spread passive backfill across the next second.
+  A new write cancels that delay and keeps the count toward the periodic checkpoint. Admission limits and durability stay the same.
+- **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.
+  App tokens cannot request images, including requests that omit the Origin header.
+  It does not forward credentials. MCP reads add an optional failure class. OpenAPI and both SDKs include these changes.
+  Device refresh accepts an optional `rotation_id`. A matching request can recover its immediate successor after sleep.
+  Existing clients retain the previous retry window. Deploy Cloud migration 14 and verify every replica before clients send the ID.
+  Keep rollback traffic on versions with rotation recovery. A delayed retry on a legacy replica can revoke the session.
+- **Web, Desktop and Docs.** The session views, palette, MCP panels, transcript and charts use current state.
+  The desktop reuses its initial loading view until the layout arrives or the 200 ms grace period expires.
+  Client commands start with the mounted controls. Setup and later project switches skip this wait.
+  Desktop checks for unsaved edits before update restart. Site guides cover providers, configuration, Loops, images and sign-in.
+  Settings and CLI distinguish a missing Antigravity command override from a missing CLI. Both use the existing login action field.
+  The official `skills/compozy/` references cover extension bindings, transport, Antigravity overrides and upgrade recovery.
+
+## Session messaging and Swarm wakes — 2026-12-17
+
+- `compozy__session_prompt` preserves agent fallback inputs and groups replies by sender and consuming turn.
+  `compozy__session_inputs_list` shows the queued fallback. Replacement, cancellation and dispatch failure have distinct reply text.
+  Pending child inputs defer early-stop decisions and queued creator warnings until cancellation or dispatch.
+  An instance pause preserves the decision. Queue selection and claim skip the same blocked warnings for one dispatch attempt.
+  Other children can still notify the creator. The next selection checks each blocked warning again.
+  Cancellation preserves the original occurrence. A new child turn supersedes it. Successful Swarm completion reports suppress false warnings.
+  Optional session metadata preserves a deferred decision, its original restart binding and its alarm across restarts.
+  A command that fails during setup cannot change the warning's binding or trigger command replay.
+  The creator can resume independently. Admission, dismissal or new work retires the alarm.
+- `compozy__monitor_create` accepts `next-idle`. The native tool catalog includes the selector.
+  The private target scope stores each baseline in the existing JSON field. Current `idle` behavior remains available.
+  An active `next-idle` monitor requires a compatible reader. Before a downgrade, require a successful `compozy__monitor_cancel` for each registration.
+  A final status alone cannot confirm storage. The call preserves an existing final result.
+  Stop the daemon and verify zero object-encoded scopes across all profiles before installing an older reader.
+- Extension prompt delivery survives the caller's admission timeout. Swarm reconciles retries against the original key.
+  The Go and TypeScript SDKs expose optional `receipt_missing` and `reservation_retryable` flags on `sessions/prompt/status`.
+  The host checks for overlapping requests from the same extension instance, profile, and workspace scope. Only an identical request can reclaim an abandoned reservation before dispatch.
+  The host binds the request and extension instance to the original sender in the receipt.
+  A matching background retry retains the sender, reply target, and hop count. It cannot supply a sender ID.
+  The optional `require_sender_reservation` flag on `sessions/prompt` prevents a background retry from creating an unattributed admission.
+  Swarm uses this guard for interrupted session sends. A confirmed missing receipt releases the slot and triggers a lead notice.
+  A lead that resumes a held notice supplies the sender policy even when Swarm wrote the notice.
+  Recovery can deliver an unsent system pointer without coverage if no other session could have triggered it.
+  An unknown status alone cannot confirm that the host has no pending request.
+  `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
+  `ext__swarm__list` and panel history rank open swarms first. Versioned list cursors detect changes to workspace, filters and mutable state ranks.
+- Existing workspace and profile authorization, hook events, configuration, grants, HTTP and UDS shapes remain unchanged.
+  The daemon reuses the existing queue and reply watch tables.
+- Swarm migration 17 adds the nullable `rate_limit` column to `turn_spans` in each writable workspace and profile store.
+  Existing spans retain their values and have no inferred limit. Schema 16 readers cannot open an upgraded store.
+  Use a compatible Swarm binary to retain messages and pending wakes after the upgrade.
+  The database backup examples omit Swarm stores. The recovery guide identifies each workspace and profile directory, SQLite sidecars and assets.
+- Web renders the existing panel and reply payloads. Session tree folding remains unchanged.
+- Desktop navigation starts the browser client lock while workspace data loads. Speculative preloads skip the lock. Registration still requires a confirmed client ID.
+  This changes no daemon contract, workspace scope, or layout. See [desktop shell lifecycle](../qa/scenarios/ET-web-desktop-shell-lifecycle.md).
+  See the site guides for orchestration, monitors and Swarm, and the official native tool and Swarm references.
+  QA covers session message origin, replies, monitor wakes, spawn wakes and Swarm.
+
 ## Session checkpoint rewind — 2026-12-17
 
 - **Native tools and transports.** Added `compozy__session_checkpoints` (read) and
@@ -21,7 +143,7 @@
   host API.
 - **User state and isolation.** Append-only session migrations `00014` (finalized rewind receipt
   columns backfilled from `events.id = 'rewind:' || key`) and `00015` (`session_checkpoints` side
-  table) plus global migration `00256` (`checkout_rewind_recovery`, `session_checkout_activity`)
+  table) plus global migrations `00258` and `00259` (`checkout_rewind_recovery`, `session_checkout_activity`)
   upgrade losslessly. Shadow Git snapshots live under `$COMPOZY_HOME/checkpoints/<hash>.git`
   outside user `.git`. `CheckoutReservationRegistry` and fail-closed checkout isolation block
   file restoration when another session, archived live process, or unverified history shares the
@@ -45,8 +167,11 @@ The session-labels specification's impact table owns the design. Delivery adds t
 cross-surface details.
 
 - HTTP and UDS share profile catalog and root assignment routes. The CLI, generated clients
-  and OpenAPI expose guarded revisions, thread paging and Single group buckets. Existing
-  session list calls retain their page unit and cursor fields.
+  and OpenAPI expose guarded revisions, thread paging and Single or Multiple group buckets.
+  On 2026-12-17, Q11 changed for Multiple groups. List sections, Kanban swimlanes and columns
+  count each root once per assigned value. Missing roots count only in the last bucket.
+  Thread totals and cursors still count each root once. Moves use the existing revision checks
+  to remove the source and add an unassigned target. The change needs no migration.
 - Label-aware lists sorted by last activity add optional `label_last_activity_at` to each
   ranked row or thread owner, including owners returned only as ancestors. SQLite and
   live sessions supply the exact timestamp used for the page cut. Web uses it to merge

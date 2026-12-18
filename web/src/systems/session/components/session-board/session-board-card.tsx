@@ -1,3 +1,4 @@
+import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
 import { use, useContext, type ReactNode } from "react";
 import { Checkbox } from "@compozy/ui";
 
@@ -14,6 +15,7 @@ import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
 import { useSessionHasDraft } from "../../hooks/use-session-store";
 import { useSessionBoardCardSelection } from "../../hooks/use-sessions-board-view-selection";
+import { isAlwaysOnSession } from "../../lib/always-on-session-view";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { linkedSessionFacts, summaryMoreLabel } from "../../lib/session-linked-work";
@@ -22,10 +24,16 @@ import {
   SessionListComputerContext,
   SessionWritableComputersContext,
 } from "../../lib/session-list-computer";
-import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
+import {
+  sessionSectionKey,
+  sessionComputerOf,
+  sessionRowKeyFor,
+  withSessionComputer,
+  withoutSessionOccurrence,
+} from "../../lib/session-row-ref";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
-import { AlwaysOnCreatorBadge } from "../always-on/always-on-signals";
+import { AlwaysOnCreatorBadge } from "../always-on/always-on-creator-badge";
 import { SessionBoardCardView } from "./session-board-card-view";
 import { SessionBoardLinkedWorkCount } from "./session-board-linked-work-count";
 import { SessionsBoardSelectionMenu } from "./sessions-board-selection-menu";
@@ -106,11 +114,13 @@ function SessionBoardCardLabelStrip({
   effectiveComputerId,
   hideLabelMarks,
   readOnly,
+  inline = false,
 }: {
   session: SessionBoardPayload;
   effectiveComputerId: ComputerId;
   hideLabelMarks?: boolean;
   readOnly: boolean;
+  inline?: boolean;
 }) {
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroupsLookup = use(SessionLabelGroupsContext);
@@ -120,38 +130,40 @@ function SessionBoardCardLabelStrip({
   const labelGroups = labelGroupsLookup?.(effectiveComputerId, session.profile_name) ?? [];
   const onOpenPicker =
     !readOnly && openLabelPicker
-      ? () =>
+      ? (trigger: HTMLButtonElement) =>
           openLabelPicker({
             targets: [session],
             computerId: effectiveComputerId,
             profileName: session.profile_name,
-            anchorElement: () => document.getElementById(`session-label-marks-${session.id}`),
-            fallbackAnchorElement: () =>
-              document.querySelector<HTMLElement>(
-                `[data-testid="session-row-actions-${session.id}"]`
-              ),
+            ...sessionLabelPickerAnchors(trigger, session.id),
           })
       : undefined;
+  const marks = (
+    <SessionLabelMarks
+      computerId={effectiveComputerId}
+      sectionKey={sessionSectionKey(session)}
+      editable={!readOnly && openLabelPicker !== null}
+      groups={labelGroups}
+      labels={rootLabels}
+      layout="board"
+      onOpenPicker={onOpenPicker}
+      sessionId={session.id}
+      testIdPrefix="board-card-labels"
+    />
+  );
+  if (inline) return marks;
   return (
     <div
       className="flex min-w-0 items-center px-3 pb-2.5"
       data-testid={`session-board-card-labels-${session.id}`}
     >
-      <SessionLabelMarks
-        editable={!readOnly && openLabelPicker !== null}
-        groups={labelGroups}
-        labels={rootLabels}
-        layout="board"
-        onOpenPicker={onOpenPicker}
-        sessionId={session.id}
-        testIdPrefix="board-card-labels"
-      />
+      {marks}
     </div>
   );
 }
 
 const BOARD_CARD_ACTIONS_CLASS =
-  "absolute top-2 right-2 flex items-center gap-0.5 rounded-md bg-surface-2 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none";
+  "absolute top-2 right-2 z-20 flex items-center gap-0.5 rounded-md bg-surface-2 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none";
 
 /**
  * One session on the board (`_uiux.md` S5), bound to the live runtime label
@@ -197,65 +209,32 @@ function boardCardHasIntegratedLabels(session: SessionBoardPayload, hideLabelMar
   );
 }
 
-export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
-  const effectiveComputerId = props.computerId ?? sessionComputerOf(props.session);
-  const session = withSessionComputer(props.session, effectiveComputerId);
-  const rowKey = sessionRowKey({ computerId: effectiveComputerId, sessionId: session.id });
-  const computer = lookupSessionComputer(
-    useContext(SessionListComputerContext),
-    session.id,
-    effectiveComputerId
-  );
-  const writable = useContext(SessionWritableComputersContext);
-  const readOnly = isBoardCardReadOnly(computer?.offline === true, effectiveComputerId, writable);
-  const cardSelection = useSessionBoardCardSelection(rowKey);
-  const selection = readOnly ? null : cardSelection;
-  const hasIntegratedLabels = boardCardHasIntegratedLabels(session, props.hideLabelMarks);
-  const useOuterCardFrame = hasIntegratedLabels && !props.embedded;
-  const button = (
-    <SessionBoardCardButton
-      {...props}
-      embedded={props.embedded || useOuterCardFrame}
-      selection={selection}
-      session={session}
-    />
-  );
-  const labelStrip = hasIntegratedLabels ? (
-    <SessionBoardCardLabelStrip
-      effectiveComputerId={effectiveComputerId}
-      hideLabelMarks={props.hideLabelMarks}
-      readOnly={readOnly}
-      session={session}
-    />
-  ) : null;
-  const outerCardClass = boardCardOuterClassName({
-    useOuterCardFrame,
-    current: props.current,
-    archived: props.archived,
-    selected: selection?.selected,
-    offline: computer?.offline,
-  });
-  const checkbox = selection ? (
-    <SessionBoardCardCheckbox selection={selection} session={session} />
-  ) : null;
-  if (!actions || readOnly) {
-    // Without verbs there is no menu, but a selectable card or labeled card keeps its wrapper.
-    return (
-      <SessionBoardCardReadOnlyFrame
-        button={button}
-        checkbox={checkbox}
-        labelStrip={labelStrip}
-        outerCardClass={outerCardClass}
-        trailingAction={props.trailingAction}
-      />
-    );
-  }
-  // A card offers a list row's tree minus manual order: columns order the board.
+function SessionBoardCardInteractiveFrame({
+  actions,
+  session,
+  onOpen,
+  selection,
+  outerCardClass,
+  button,
+  labelStrip,
+  checkbox,
+  trailingAction,
+}: {
+  actions: NonNullable<SessionBoardCardProps["actions"]>;
+  session: SessionBoardPayload;
+  onOpen: SessionBoardCardProps["onOpen"];
+  selection: ReturnType<typeof useSessionBoardCardSelection> | null;
+  outerCardClass?: string;
+  button: ReactNode;
+  labelStrip: ReactNode;
+  checkbox: ReactNode;
+  trailingAction: ReactNode;
+}) {
   const menu = {
     actions,
-    session,
+    session: withoutSessionOccurrence(session),
     readFolders: true,
-    onOpen: () => props.onOpen(session),
+    onOpen: () => onOpen(session),
   };
   return (
     <SessionRowContextMenu
@@ -284,7 +263,7 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
           className={BOARD_CARD_ACTIONS_CLASS}
           data-testid={`session-board-card-actions-${session.id}`}
         >
-          {props.trailingAction}
+          {trailingAction}
           <SessionRowActions {...menu} />
         </span>
       )}
@@ -292,14 +271,91 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
   );
 }
 
+export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
+  const effectiveComputerId = props.computerId ?? sessionComputerOf(props.session);
+  const session = withSessionComputer(props.session, effectiveComputerId);
+  const rowKey = sessionRowKeyFor(session, effectiveComputerId);
+  const computer = lookupSessionComputer(
+    useContext(SessionListComputerContext),
+    session.id,
+    effectiveComputerId
+  );
+  const writable = useContext(SessionWritableComputersContext);
+  const readOnly = isBoardCardReadOnly(computer?.offline === true, effectiveComputerId, writable);
+  const cardSelection = useSessionBoardCardSelection(rowKey);
+  const selection = readOnly ? null : cardSelection;
+  const hasIntegratedLabels = boardCardHasIntegratedLabels(session, props.hideLabelMarks);
+  const alwaysOn = isAlwaysOnSession(session);
+  const useOuterCardFrame = hasIntegratedLabels && !props.embedded && !alwaysOn;
+  const labelStripProps = {
+    effectiveComputerId,
+    hideLabelMarks: props.hideLabelMarks,
+    readOnly,
+    session,
+  };
+  const button = (
+    <SessionBoardCardButton
+      {...props}
+      embedded={props.embedded || useOuterCardFrame}
+      labelsSlot={
+        alwaysOn && hasIntegratedLabels ? (
+          <SessionBoardCardLabelStrip {...labelStripProps} inline />
+        ) : undefined
+      }
+      selection={selection}
+      session={session}
+    />
+  );
+  const labelStrip =
+    !alwaysOn && hasIntegratedLabels ? <SessionBoardCardLabelStrip {...labelStripProps} /> : null;
+  const outerCardClass = boardCardOuterClassName({
+    useOuterCardFrame,
+    current: props.current,
+    archived: props.archived,
+    selected: selection?.selected,
+    offline: computer?.offline,
+  });
+  const checkbox = selection ? (
+    <SessionBoardCardCheckbox selection={selection} session={session} />
+  ) : null;
+  if (!actions || readOnly) {
+    return (
+      <SessionBoardCardReadOnlyFrame
+        button={button}
+        checkbox={checkbox}
+        labelStrip={labelStrip}
+        outerCardClass={outerCardClass}
+        trailingAction={props.trailingAction}
+      />
+    );
+  }
+  return (
+    <SessionBoardCardInteractiveFrame
+      actions={actions}
+      button={button}
+      checkbox={checkbox}
+      labelStrip={labelStrip}
+      onOpen={props.onOpen}
+      outerCardClass={outerCardClass}
+      selection={selection}
+      session={session}
+      trailingAction={props.trailingAction}
+    />
+  );
+}
+
 function SessionBoardCardButton({
   selection,
+  labelsSlot,
   hideLabelMarks: _hideLabelMarks,
   trailingAction: _trailingAction,
   metaStatus,
   metaStatusLabel,
   ...props
-}: Omit<SessionBoardCardProps, "actions"> & { selection: CardSelection | null }) {
+}: Omit<SessionBoardCardProps, "actions"> & {
+  selection: CardSelection | null;
+  labelsSlot?: ReactNode;
+}) {
   // A click inside an open selection toggles, so it never warms the session's entry.
   const preloadHandlers = useSessionEntryPreload(props.session, !props.current && !selection?.mode);
   const runtime = useSessionRowRuntimeLabel(props.session);
@@ -322,6 +378,7 @@ function SessionBoardCardButton({
   return (
     <SessionBoardCardView
       {...props}
+      labelsSlot={labelsSlot}
       linkedMore={linkedMore}
       metaExtra={metaExtra}
       onOpen={() => props.onOpen(props.session)}

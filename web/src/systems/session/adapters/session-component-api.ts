@@ -1,4 +1,5 @@
 import {
+  apiClient,
   apiClientFor,
   apiErrorCode,
   apiRequestFailed,
@@ -184,4 +185,15 @@ export async function resolveComponentToolApproval(
   const fallback = "Failed to record approval decision";
   if (apiRequestFailed(response, error)) throwComponentActionError(response, error, fallback);
   return requireResponseData(data, response, fallback);
+}
+
+/** Render public media through the local daemon, including for a transcript from a peer. */
+export async function loadComponentImage(url: string, signal: AbortSignal): Promise<Blob> {
+  const { data, response } = await apiClient.POST("/api/session-components/image", {
+    body: { url },
+    signal,
+    parseAs: "blob",
+  });
+  if (!response.ok || !data) throw new Error("Cannot load the image.");
+  return data;
 }

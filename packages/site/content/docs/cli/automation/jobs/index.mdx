@@ -14,6 +14,7 @@ compozy automation jobs [flags]
 ### Options
 
 ```
+      --agent string       Filter by exact agent name
       --all-profiles       Read across every profile and include owner labels
       --all-workspaces     List every project and User scope
       --cursor string      Continue after this automation job cursor
@@ -24,7 +25,7 @@ compozy automation jobs [flags]
       --query string       Search jobs by name, agent, prompt, scope, source, or schedule
       --scope string       Filter by scope: user (aliases: @user, global) or workspace
       --source string      Filter by definition source: config, package, or dynamic
-      --target string      Filter by target: agent, loop, or task
+      --target string      Filter by target (agent, agent_instance, loop or task)
       --workspace string   Override workspace filter (ID, name, or path)
 ```
 
@@ -62,5 +63,6 @@ compozy automation jobs -o json
 | [compozy automation jobs delete](/docs/cli/automation/jobs/delete)   | Delete an automation job                |
 | [compozy automation jobs get](/docs/cli/automation/jobs/get)         | Show one automation job                 |
 | [compozy automation jobs history](/docs/cli/automation/jobs/history) | Show run history for one automation job |
+| [compozy automation jobs list](/docs/cli/automation/jobs/list)       | List automation jobs                    |
 | [compozy automation jobs trigger](/docs/cli/automation/jobs/trigger) | Force an immediate automation job run   |
 | [compozy automation jobs update](/docs/cli/automation/jobs/update)   | Update an automation job                |

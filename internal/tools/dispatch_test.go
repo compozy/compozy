@@ -811,6 +811,19 @@ func TestRuntimeRegistryDispatchApprovalBridge(t *testing.T) {
 
 func TestRuntimeRegistryDispatchHooksAndErrors(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the trusted execution root across input hooks", func(t *testing.T) {
+		t.Parallel()
+		for _, original := range []CallRequest{{TrustedWorkspaceRoot: "/selected"}, {TrustedWorktreeID: "bound"}} {
+			got := mergeHookCallRequest(
+				original,
+				CallRequest{TrustedWorkspaceRoot: "/other", TrustedWorktreeID: "foreign"},
+			)
+			if got.TrustedWorkspaceRoot != original.TrustedWorkspaceRoot ||
+				got.TrustedWorktreeID != original.TrustedWorktreeID {
+				t.Fatal("a hook changed the trusted root")
+			}
+		}
+	})
 
 	t.Run("Should bind trusted scope before schema validation and provider invocation", func(t *testing.T) {
 		t.Parallel()
@@ -2097,9 +2110,15 @@ func TestInstanceCallApproval(t *testing.T) {
 		{"hook turns skill auto-approve on", ToolIDAgentInstanceSkillAutoApprove, `{"enabled":false}`,
 			`{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, "", PermissionModeApproveReads, false, true},
+		{"explicit dry run", ToolIDAgentInstanceCheck, `{"mode":"dry_run"}`, "", PermissionModeApproveReads, false, true},
+		{"read preview", ToolIDAgentInstanceCheck, `{"mode":"read_preview"}`, "", PermissionModeApproveReads, false, true},
+		{"hook escalates preview", ToolIDAgentInstanceCheck, `{"mode":"read_preview"}`, `{"mode":"run"}`, PermissionModeApproveReads, false, false},
+		{"explicit run", ToolIDAgentInstanceCheck, `{"mode":"run"}`, "", PermissionModeApproveReads, false, false},
+		{"default run", ToolIDAgentInstanceCheck, `{}`, "", PermissionModeApproveReads, false, false},
 		{"real check", ToolIDAgentInstanceCheck, `{"dry_run":false}`, "", PermissionModeApproveReads, false, false},
 		{"create", ToolIDAgentInstanceCreate, `{}`, "", PermissionModeApproveReads, false, false},
 		{"archive", ToolIDAgentInstanceArchive, `{}`, "", PermissionModeApproveReads, false, false},
+		{"unarchive", ToolIDAgentInstanceUnarchive, `{}`, "", PermissionModeApproveEdits, false, false},
 		{"hook escalates dry run", ToolIDAgentInstanceCheck, `{"dry_run":true}`, `{"dry_run":false}`, PermissionModeApproveReads, false, false},
 		{"hook enables checks", ToolIDAgentInstanceChecks, `{"enabled":false}`, `{"enabled":true}`, PermissionModeApproveReads, false, false},
 		{"deny all", ToolIDAgentInstancePause, `{}`, "", PermissionModeDenyAll, false, false},
@@ -2146,6 +2165,7 @@ func TestInstanceCallApproval(t *testing.T) {
 			}
 			d.InputSchema = json.RawMessage(
 				`{"type":"object","properties":{"enabled":{"type":"boolean"},"dry_run":{"type":"boolean"},` +
+					`"mode":{"type":"string","enum":["run","dry_run","read_preview"]},` +
 					`"action":{"type":"string"},"name":{"type":"string"},"inputs":{"type":"object"},` +
 					`"force":{"type":"boolean"}},` +
 					`"additionalProperties":false}`,

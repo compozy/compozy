@@ -20,11 +20,11 @@ type scheduledJobClaimResult struct {
 func (s *Scheduler) claimScheduledJob(
 	ctx context.Context,
 	registration *scheduledRegistration,
+	claimedAt time.Time,
 ) (scheduledJobClaimResult, error) {
 	job := registration.definition
 	state := registration.state
 	scheduledAt := *schedulerDueAt(state)
-	claimedAt := s.now()
 	misfire := false
 	var skipReason SchedulerSkipReason
 	var nextRun *time.Time

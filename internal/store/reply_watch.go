@@ -77,6 +77,12 @@ type ReplyWatchFire struct {
 	InterimWait   string
 }
 
+// SameRoute limits shared delivery to a single sender and target in their original workspaces.
+func (w ReplyWatch) SameRoute(other ReplyWatch) bool {
+	return w.WorkspaceID == other.WorkspaceID && w.SenderSessionID == other.SenderSessionID &&
+		w.TargetWorkspaceID == other.TargetWorkspaceID && w.TargetSessionID == other.TargetSessionID
+}
+
 // WakeMessageID is the queue identity for the watch's currently fired delivery.
 func (w ReplyWatch) WakeMessageID() string {
 	id := "prompt-reply:" + w.ID
@@ -105,7 +111,7 @@ type ReplyWatchStore interface {
 	// SupersedeReplyWatchFollowUps applies the newer watch's completed admission. An empty ID
 	// reapplies all completed admissions during recovery.
 	SupersedeReplyWatchFollowUps(context.Context, string) error
-	DeliverReplyWatch(context.Context, string, SessionInputQueueInsert, bool) (bool, error)
+	DeliverReplyWatch(context.Context, string, SessionInputQueueInsert, bool, ...string) (bool, error)
 	AbandonReplyWatch(context.Context, string, string) (bool, error)
 	ReplyWatchEvidence(context.Context, ReplyWatch) (SessionPromptAdmission, []SessionInputQueueEntry, error)
 	// ReplyWatchByMessage reads the watch armed for one message admitted into a target session.

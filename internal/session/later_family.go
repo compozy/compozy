@@ -69,6 +69,12 @@ func (m *Manager) releaseAndParkLaterFamily(
 		if !ownsConversationOperation(ctx, member.ID) {
 			return nil, false, nil
 		}
+		if err := m.guardInstanceMain(ctx, member.ID); err != nil {
+			if errors.Is(err, store.ErrSessionIsInstanceMain) {
+				return nil, false, ErrSessionLaterInstanceMain
+			}
+			return nil, false, err
+		}
 	}
 	if len(pending) > 0 {
 		if err := m.releaseLaterFamily(ctx, pending); err != nil {

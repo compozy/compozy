@@ -75,7 +75,7 @@ func (n *daemonNativeTools) automationSuggestionsAccept(
 		return toolspkg.ToolResult{}, nativeAutomationToolError(req.ToolID, err)
 	}
 	response := contract.AutomationSuggestionAcceptanceResponse{
-		Suggestion: core.AutomationSuggestionPayloadFromSuggestion(accepted.Suggestion),
+		Suggestion: core.AutomationSuggestionPayloadFromSuggestion(&accepted.Suggestion),
 		Job:        core.JobPayloadFromJob(accepted.Job, nil, nil),
 	}
 	return automationSuggestionAcceptViews.result(req.View, response)
@@ -104,7 +104,7 @@ func (n *daemonNativeTools) automationSuggestionsDismiss(
 		return toolspkg.ToolResult{}, nativeAutomationToolError(req.ToolID, err)
 	}
 	response := contract.AutomationSuggestionResponse{
-		Suggestion: core.AutomationSuggestionPayloadFromSuggestion(dismissed),
+		Suggestion: core.AutomationSuggestionPayloadFromSuggestion(&dismissed),
 	}
 	return automationSuggestionViews.result(req.View, response)
 }

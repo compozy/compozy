@@ -2,8 +2,6 @@ package heartbeat
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -17,6 +15,9 @@ import (
 )
 
 type CheckTarget struct {
+	Preview                     bool
+	RequiredReads               []RequiredReadSpec
+	Scheduled                   *ScheduledEvent
 	TriageProvider, TriageModel string
 	ReadOnlyTools               map[string][]string
 	DefinitionDir, RootDir      string
@@ -33,6 +34,7 @@ type CheckEnvironment interface {
 	Collect(context.Context, string, CollectorScope, []string, string, string) (CheckDigest, error)
 }
 type TriageOutcome struct {
+	agentinstance.ReadAudit
 	ToolsStatus            string
 	Result, Reason, Detail string
 	DeniedCalls            int64
@@ -43,6 +45,7 @@ type TriageDispatcher interface {
 	Stop(context.Context, string) error
 }
 type CheckConfig struct {
+	WakeSnoozes                                            func(context.Context, time.Time) error
 	AutoAcceptPerDay, QueueCap                             int
 	Sources                                                compozyconfig.HeartbeatSourcesConfig
 	UnattendedTurnLimit                                    int64
@@ -53,12 +56,15 @@ type CheckConfig struct {
 	MaxConcurrent, BatchSize                               int
 }
 type CheckResult struct {
+	Preview      bool            `json:"preview,omitempty"`
+	State        string          `json:"state,omitempty"`
 	Sources      []SourceOutcome `json:"sources,omitempty"`
 	Gate         string          `json:"gate,omitempty"`
 	Digest       *CheckDigest    `json:"digest,omitempty"`
 	OccurrenceID string          `json:"occurrence_id,omitempty"`
 }
 type checkRun struct {
+	preview    bool
 	occurrence string
 	cancel     context.CancelFunc
 }
@@ -81,7 +87,7 @@ type CheckService struct {
 	cancel             context.CancelFunc
 	mu                 sync.Mutex
 	ready, closed      bool
-	pending            map[string]FinishRequest
+	pending            map[string]*FinishRequest
 	wg                 sync.WaitGroup
 }
 
@@ -120,7 +126,7 @@ func NewCheckService(
 		now:         now,
 		ctx:         lifetime,
 		cancel:      cancel,
-		pending:     map[string]FinishRequest{},
+		pending:     map[string]*FinishRequest{},
 		running:     map[string]checkRun{},
 	}, nil
 }
@@ -136,14 +142,18 @@ func (s *CheckService) Shutdown(context.Context) error {
 	return nil
 }
 func (s *CheckService) Tick(ctx context.Context) error {
+	var wakeErr error
+	if s.config.WakeSnoozes != nil {
+		wakeErr = s.config.WakeSnoozes(ctx, s.now())
+	}
 	if err := s.flush(ctx); err != nil {
-		return err
+		return errors.Join(wakeErr, err)
 	}
 	due, err := s.store.Due(ctx, s.now(), s.config.BatchSize)
 	if err != nil {
-		return err
+		return errors.Join(wakeErr, err)
 	}
-	var failures []error
+	failures := []error{wakeErr}
 	for _, state := range due {
 		if _, err := s.check(ctx, state, false, false); err != nil {
 			failures = append(failures, err)
@@ -152,17 +162,23 @@ func (s *CheckService) Tick(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 func (s *CheckService) Check(ctx context.Context, id string, dryRun bool) (CheckResult, error) {
-	state, err := s.store.WakeState(ctx, id)
-	if err != nil {
-		return CheckResult{}, err
-	}
-	return s.check(ctx, state, true, dryRun)
+	return s.CheckWithOptions(ctx, CheckRequest{InstanceID: id, DryRun: dryRun})
 }
 func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manual, dryRun bool) (CheckResult, error) {
 	s.mu.Lock()
 	ready := s.ready && !s.closed
 	_, collecting := s.collecting[state.InstanceID]
+	active := s.running[state.InstanceID].preview
+	previews := 0
+	for _, run := range s.running {
+		if run.preview {
+			previews++
+		}
+	}
 	s.mu.Unlock()
+	if active {
+		return CheckResult{Gate: checkNoSlot}, nil
+	}
 	if collecting && !dryRun {
 		return CheckResult{Gate: checkSourcePollInFlight}, nil
 	}
@@ -188,7 +204,7 @@ func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manua
 	if err != nil {
 		return CheckResult{}, err
 	}
-	if state.OccurrenceID != "" || len(inflight) >= s.config.MaxConcurrent {
+	if state.OccurrenceID != "" || len(inflight)+previews >= s.config.MaxConcurrent {
 		return CheckResult{Gate: checkNoSlot}, nil
 	}
 	return s.checkTarget(ctx, state, &target, manual, dryRun)
@@ -205,33 +221,24 @@ func (s *CheckService) checkTarget(
 	if skipped, err := s.skipInitialCheck(ctx, state, target, manual, cadence, now); skipped {
 		return CheckResult{Gate: "cooldown_active"}, err
 	}
-	skip := func(reason, detail string) (CheckResult, error) {
-		if dryRun || (manual && reason != checkHookCancelled) {
-			return CheckResult{Gate: reason}, nil
-		}
-		_, err := s.store.Skip(
-			ctx,
-			SkipRequest{
-				Deferred:    state.Deferred,
-				ManualCheck: manual,
-				InstanceID:  state.InstanceID,
-				ExpectedDue: state.NextWakeAt,
-				Reason:      reason,
-				Detail:      diagnostics.RedactAndBound(detail, 300),
-				Now:         now,
-				NextWakeAt: NextCheckTime(
-					now,
-					s.checkBackoff(cadence, state, len(target.Policy.Preferences.Context.Sources) > 0),
-					state.InstanceID,
-				),
-				ExpiresAt: now.Add(s.config.Retention),
-			},
-		)
-		return CheckResult{Gate: reason}, err
-	}
 	gate, err := s.checkGate(target, dryRun, now)
 	if err != nil {
 		return CheckResult{}, err
+	}
+	scheduled, err := s.pendingScheduled(ctx, state.InstanceID, gate, dryRun, now)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	skip := func(reason, detail string) (CheckResult, error) {
+		return s.skipTarget(ctx, state, target, SkipRequest{
+			ManualCheck: manual, Reason: reason, Detail: diagnostics.RedactAndBound(detail, 300), Now: now,
+		}, dryRun, scheduled != nil)
+	}
+	if scheduled != nil {
+		if target.MainPrompting || gate == string(WakeReasonSessionPromptActive) {
+			return skip(string(WakeReasonSessionPromptActive), "")
+		}
+		return s.checkScheduled(ctx, state, target, scheduled, manual, dryRun)
 	}
 	if gate != "" {
 		return skip(gate, "")
@@ -325,18 +332,14 @@ func (s *CheckService) collectTarget(
 	}
 	return s.admitCheck(ctx, target, digest, AdmitRequest{
 		ExpectedDue: state.NextWakeAt, Sources: batch.Sources, InstanceID: state.InstanceID, Now: now,
-		NextWakeAt:  NextCheckTime(now, cadence, state.InstanceID),
+		NextWakeAt:  NextAllowedCheckTime(now, cadence, state.InstanceID, target.Policy.Preferences),
 		ManualCheck: manual, MaxConcurrent: s.config.MaxConcurrent,
 	}, source)
 }
 
-func NextCheckTime(now time.Time, cadence time.Duration, id string) time.Time {
-	hash := sha256.Sum256([]byte(id))
-	return now.Add(cadence + time.Duration(binary.LittleEndian.Uint64(hash[:8])%1000)*(cadence/10000))
-}
 func (s *CheckService) flush(ctx context.Context) error {
 	s.mu.Lock()
-	pending := make([]FinishRequest, 0, len(s.pending))
+	pending := make([]*FinishRequest, 0, len(s.pending))
 	for _, req := range s.pending {
 		pending = append(pending, req)
 	}
@@ -379,31 +382,6 @@ func (s *CheckService) rescheduleCheckFailure(
 	return errors.Join(cause, err)
 }
 
-func (s *CheckService) checkGate(target *CheckTarget, dryRun bool, now time.Time) (string, error) {
-	if !s.config.Enabled {
-		return "heartbeat_disabled", nil
-	}
-	if (!dryRun && target.Instance.State != "active") || target.Instance.ArchivedAt != nil ||
-		!target.Instance.ChecksEnabled {
-		return "heartbeat_disabled", nil
-	}
-	if target.Gate != "" {
-		return target.Gate, nil
-	}
-	if !target.Policy.Enabled {
-		return "policy_disabled", nil
-	}
-	if allowed, err := target.Policy.Preferences.AllowsAt(now); err != nil {
-		return "", err
-	} else if !allowed {
-		return "quiet_window", nil
-	}
-	if target.MainPrompting {
-		return "session_prompt_active", nil
-	}
-	return "", nil
-}
-
 func (s *CheckService) checkDigestGate(
 	target *CheckTarget,
 	digest *CheckDigest,
@@ -434,10 +412,22 @@ func (s *CheckService) skipInitialCheck(
 		return false, nil
 	}
 	firstCheck := target.Instance.CreatedAt.Add(cadence)
+	allowed, err := target.Policy.Preferences.AllowsAt(firstCheck)
+	if err != nil {
+		return true, err
+	}
+	if !allowed {
+		firstCheck = NextAllowedCheckTime(
+			target.Instance.CreatedAt,
+			cadence,
+			state.InstanceID,
+			target.Policy.Preferences,
+		)
+	}
 	if !firstCheck.After(now) {
 		return false, nil
 	}
-	_, err := s.store.Skip(ctx, SkipRequest{
+	_, err = s.store.Skip(ctx, SkipRequest{
 		Deferred:    state.Deferred,
 		InstanceID:  state.InstanceID,
 		ExpectedDue: state.NextWakeAt,
@@ -479,7 +469,7 @@ func (s *CheckService) skipCollectedTarget(
 			ExpectedDue: state.NextWakeAt,
 			Reason:      reason,
 			Now:         now,
-			NextWakeAt:  NextCheckTime(now, delay, state.InstanceID),
+			NextWakeAt:  NextAllowedCheckTime(now, delay, state.InstanceID, target.Policy.Preferences),
 			ExpiresAt:   now.Add(s.config.Retention),
 			Sources:     batch.Sources,
 		},

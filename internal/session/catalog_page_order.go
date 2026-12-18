@@ -2,6 +2,7 @@ package session
 
 import (
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -26,9 +27,7 @@ func sessionCatalogPosition(info *store.SessionInfo, sortKey string) store.Sessi
 	}
 	if sortKey == ListSortLastActivity || sortKey == ListSortPinned {
 		position.SecondaryAt = info.UpdatedAt.UTC()
-		if info.Liveness != nil && info.Liveness.LastUpdateAt != nil && !info.Liveness.LastUpdateAt.IsZero() {
-			position.PrimaryAt = info.Liveness.LastUpdateAt.UTC()
-		}
+		position.PrimaryAt = catalogLastActivity(info)
 	}
 	if sortKey == ListSortAttention {
 		position.AttentionRank = sessionCatalogAttentionRank(info)
@@ -63,9 +62,22 @@ func sessionCatalogPosition(info *store.SessionInfo, sortKey string) store.Sessi
 	return position
 }
 
+// A wake alone does not represent work. Only a report can advance the session activity key.
+func catalogLastActivity(info *store.SessionInfo) time.Time {
+	at := info.UpdatedAt
+	if l := info.Liveness; l != nil && l.LastUpdateAt != nil && !l.LastUpdateAt.IsZero() {
+		at = *l.LastUpdateAt
+	}
+	if s := info.CatalogInstance; s != nil && s.ReportAt != nil && s.ReportAt.After(at) {
+		at = *s.ReportAt
+	}
+	return at.UTC()
+}
+
 // Sorting borrows the badge inputs without cloning the row's lineage, policy or runtime options.
 func sessionCatalogBadge(row *store.SessionInfo) Badge {
 	info := Info{
+		CatalogInstance:        row.CatalogInstance,
 		State:                  State(strings.TrimSpace(row.State)),
 		StopVerificationFailed: row.StopVerificationFailed,
 		Failure:                row.Failure,

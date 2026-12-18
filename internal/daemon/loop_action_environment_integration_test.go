@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	worktreepkg "github.com/compozy/compozy/internal/worktree"
 )
@@ -172,6 +174,7 @@ func TestLoopActionEnvironmentRealGitIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("EvalSymlinks(directory) error = %v", err)
 		}
+		testLoopToolRoots(t, &resolved, worktrees, manual, resolvedDirectory)
 		if resolvedDirectory != wantDirectory || directoryCall.Worktree != "" {
 			t.Fatalf(
 				"directory binding = %#v resolved=%q, want contained %q without worktree",
@@ -179,6 +182,109 @@ func TestLoopActionEnvironmentRealGitIntegration(t *testing.T) {
 				resolvedDirectory,
 				wantDirectory,
 			)
+		}
+	})
+}
+
+// Drive the Loop registry and hosted dispatch against the same Git-backed roots as agent nodes.
+func testLoopToolRoots(
+	t *testing.T,
+	ws *workspacepkg.ResolvedWorkspace,
+	worktrees *worktreepkg.Service,
+	tree *worktreepkg.Worktree,
+	directory string,
+) {
+	t.Helper()
+	ctx := t.Context()
+	lookup := &daemonExtensionWorkspaceResolverStub{resolved: *ws}
+	inner := &daemonExtensionProviderStub{handle: &daemonExtensionHandleStub{}}
+	registry, err := tools.NewRegistry(
+		tools.WithProviders(newDaemonScopedExtensionToolProvider(inner, worktrees, lookup)),
+		tools.WithPolicyInputs(tools.PolicyInputs{
+			SystemPermissionMode: tools.PermissionModeApproveAll, ExternalDefault: tools.ExternalDefaultEnabled,
+		}, tools.ToolsetCatalog{}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := &loopActionToolWorkspaceRootResolver{workspaces: lookup, worktrees: worktrees}
+	actions, err := looppkg.NewActionRegistry(registry, looppkg.WithActionToolWorkspaceRootResolver(roots))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := tools.Scope{WorkspaceID: ws.ID, ProfileID: ws.ProfileID}
+	executor, err := actions.Resolve(ctx, scope, fixtureExtensionToolID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const artifact = "docs/design/example/index.html"
+	for _, root := range []string{tree.Path, directory} {
+		file := filepath.Join(root, artifact)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(root), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verify := func(t *testing.T, want string) {
+		t.Helper()
+		if !inner.handle.called {
+			t.Fatal("the extension tool did not run")
+		}
+		request := inner.handle.request
+		if request.WorkspaceID != ws.ID || request.TrustedWorkspaceRoot != want {
+			t.Fatalf(
+				"tool got workspace %q root %q, want %q at %q",
+				request.WorkspaceID,
+				request.TrustedWorkspaceRoot,
+				ws.ID,
+				want,
+			)
+		}
+		content, err := os.ReadFile(filepath.Join(request.TrustedWorkspaceRoot, artifact))
+		if err != nil || string(content) != want {
+			t.Fatalf("tool read the wrong artifact: %q, %v", content, err)
+		}
+	}
+	for _, tc := range []struct {
+		environment dsl.EnvironmentSpec
+		root        string
+	}{
+		{dsl.EnvironmentSpec{Mode: dsl.EnvironmentWorktree, WorktreeRef: tree.ID}, tree.Path},
+		{dsl.EnvironmentSpec{Mode: dsl.EnvironmentDirectory, Directory: "packages/api"}, directory},
+	} {
+		t.Run("Should read the artifact from the Loop "+string(tc.environment.Mode), func(t *testing.T) {
+			inner.handle.called = false
+			_, err := executor.Execute(t.Context(), dsl.Node{
+				ID: "lint", Class: dsl.NodeClassAction, Kind: fixtureExtensionToolID.String(),
+			}, looppkg.ActionExecutionInput{
+				WorkspaceID: looppkg.WorkspaceID(ws.ID), Environment: &tc.environment, ToolScope: scope,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			verify(t, tc.root)
+		})
+	}
+	t.Run("Should dispatch a hosted session call in the selected worktree", func(t *testing.T) {
+		inner.handle.called = false
+		hosted := scope
+		hosted.SessionID = "hosted-session"
+		if _, err := registry.BootstrapSessionCall(t.Context(), hosted, tools.CallRequest{
+			ToolID: fixtureExtensionToolID, TrustedWorktreeID: tree.ID,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		verify(t, tree.Path)
+	})
+	t.Run("Should reject a directory outside the workspace", func(t *testing.T) {
+		_, _, err := roots.AcquireActionToolWorkspaceRoot(t.Context(), looppkg.ActionToolWorkspaceRootRequest{
+			WorkspaceID: looppkg.WorkspaceID(ws.ID),
+			Environment: dsl.EnvironmentSpec{Mode: dsl.EnvironmentDirectory, Directory: ".."},
+		})
+		if !errors.Is(err, session.ErrValidation) || !strings.Contains(err.Error(), "session cwd escapes root") {
+			t.Fatalf("parent directory returned %v, want workspace containment error", err)
 		}
 	})
 }

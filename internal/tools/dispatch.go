@@ -84,6 +84,9 @@ func (r *RuntimeRegistry) dispatch(
 		}
 		return ToolResult{}, r.failDispatch(ctx, &target, req, started, err, ToolCallFailed)
 	}
+	if err := ProposalOperatorGuard(scope, req.ToolID); err != nil {
+		return ToolResult{}, r.failDispatch(ctx, &target, req, started, err, ToolCallDenied)
+	}
 	if err := r.prepareComputerDispatch(ctx, scope, &target, &req, started); err != nil {
 		return ToolResult{}, err
 	}

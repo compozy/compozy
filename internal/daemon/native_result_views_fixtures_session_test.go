@@ -77,7 +77,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 	var rows []nativeResultViewFixture
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSessionStatus, toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionArchive,
 		toolspkg.ToolIDSessionUnarchive, toolspkg.ToolIDSessionLater, toolspkg.ToolIDSessionResumeLater,
-		toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionReparent,
+		toolspkg.ToolIDSessionPin, toolspkg.ToolIDSessionUnpin, toolspkg.ToolIDSessionMarkSeen, toolspkg.ToolIDSessionRename, toolspkg.ToolIDSessionReparent,
 		toolspkg.ToolIDSessionRuntimeSet, toolspkg.ToolIDSessionRuntimeClear,
 		toolspkg.ToolIDSessionWorktreeBind, toolspkg.ToolIDSessionWorktreeUnbind,
 	} {

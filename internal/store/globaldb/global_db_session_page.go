@@ -197,14 +197,14 @@ func countSessionCatalogPage(
 		page.Total = len(page.PinnedRootIDs)
 		return nil
 	}
-	// Stopped rows can need attention but never count as running. Skip their
-	// second badge evaluation while counting the same filtered population.
-	badgeExpr := sessionCatalogBadgeExpression
-	if len(query.Columns) > 0 {
-		badgeExpr = "board_badge"
+	badgeExpr := catalogPageBadge(query)
+	// An in-flight check can run independently of a stopped main.
+	working := "state <> 'stopped' AND "
+	if len(query.InstanceSignals) != 0 {
+		working = ""
 	}
 	countQuery := store.AppendWhere(
-		"SELECT COUNT(*), COUNT(*) FILTER (WHERE state <> 'stopped' AND "+badgeExpr+" = '"+
+		"SELECT COUNT(*), COUNT(*) FILTER (WHERE "+working+badgeExpr+" = '"+
 			runtimeStatusRunning+"'), COUNT(*) FILTER (WHERE "+badgeExpr+" IN ("+
 			sessionCatalogNeedsYouBadges+")) FROM "+source,
 		where,
@@ -231,7 +231,7 @@ func querySessionCatalogRows(
 	where := append([]string(nil), baseWhere...)
 	args := append([]any(nil), baseArgs...)
 	if query.After != nil {
-		cursorClause, cursorArgs := sessionCatalogCursorClause(query.Sort, *query.After)
+		cursorClause, cursorArgs := sessionCatalogCursorClause(query, *query.After)
 		where = append(where, cursorClause)
 		args = append(args, cursorArgs...)
 	}
@@ -239,13 +239,15 @@ func querySessionCatalogRows(
 	if err != nil {
 		return nil, err
 	}
-	order, err := sessionCatalogOrderClause(query.Sort)
+	order, err := sessionCatalogOrderClause(query)
 	if err != nil {
 		return nil, err
 	}
 	// Across archive and state boundaries the recency indexes cannot supply
 	// the full order. Rank rowids first so SQLite sorts no payload or queue data.
-	rankFirst := len(query.Columns) == 0 && query.Archive == store.SessionArchiveInclude && query.State == "" &&
+	rankFirst := len(query.InstanceSignals) == 0 && len(query.Columns) == 0 &&
+		query.Archive == store.SessionArchiveInclude &&
+		query.State == "" &&
 		(query.Sort == sessionCatalogSortRecent || query.Sort == sessionListSortActivity)
 	selectQuery := "SELECT rowid FROM sessions"
 	if !rankFirst {
@@ -383,37 +385,6 @@ func appendSessionCatalogExclusions(
 		return nil, nil, err
 	}
 	return appendSessionCatalogExclusion(where, args, sessionCatalogSpawnRoleColumn, roles)
-}
-
-func appendSessionCatalogBadgeAndColumnFilters(
-	where []string, args []any, query store.SessionCatalogPageQuery,
-) ([]string, []any) {
-	if query.AttentionOnly {
-		where = append(
-			where,
-			sessionCatalogBadgeExpression+" IN ('needs-attention', 'waiting-for-auth', 'waiting-for-input', 'failed')",
-		)
-	}
-	if len(query.Badges) > 0 {
-		placeholders := make([]string, len(query.Badges))
-		for index, badge := range query.Badges {
-			placeholders[index] = "?"
-			args = append(args, badge)
-		}
-		where = append(where, sessionCatalogBadgeExpression+" IN ("+strings.Join(placeholders, ",")+")")
-	}
-	if query.HideChildren {
-		where = append(where, "NOT "+sessionCatalogHierarchyChildExpression)
-	}
-	if len(query.Columns) > 0 {
-		placeholders := make([]string, len(query.Columns))
-		for index, column := range query.Columns {
-			placeholders[index] = "?"
-			args = append(args, column)
-		}
-		where = append(where, sessionCatalogBoardColumnExpression+" IN ("+strings.Join(placeholders, ",")+")")
-	}
-	return where, args
 }
 
 func appendSessionArchiveFilter(

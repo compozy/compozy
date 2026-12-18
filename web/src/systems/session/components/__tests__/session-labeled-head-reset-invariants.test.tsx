@@ -8,7 +8,7 @@
 //            offline single-profile Separate List checks its consumed infinite head hash (`#824`),
 //            and single-profile Separate List never combines `view.catalog` and `bucketHead` (`#827`).
 // Owning layer: component (systems/session/components)
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,8 +41,10 @@ import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns"
 import {
   REMOTE_SESSION_REFETCH_MS,
   SESSION_BOARD_REFETCH_MS,
+  sessionCatalogOptions,
   sessionCatalogPageQueryOptions,
 } from "../../lib/session-catalog-options";
+import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-catalog";
 import { getLabeledCatalogGateStore } from "../../lib/session-labeled-catalog-gate";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type {
@@ -63,6 +65,7 @@ import type {
 } from "../../types";
 import { SessionsBoardLabelColumns } from "../session-board/sessions-board-label-columns";
 import type { SessionListSingleBodyProps } from "../session-list/session-list-body";
+import { SessionListStatus } from "../session-list/session-list-status";
 import { SessionListLabelSectionsBody } from "../session-list/session-list-label-sections";
 import { SessionListTogetherLabelSectionsBody } from "../session-list/session-list-together-label-sections";
 
@@ -434,7 +437,12 @@ function SingleProfileListWithGroupCatalogHarness({
     sessionActions: sessionLifecycleActionsFixture(),
     testIdPrefix,
   };
-  return <SessionListLabelSectionsBody {...props} />;
+  return (
+    <>
+      <SessionListStatus disconnected={false} view={props.view} />
+      <SessionListLabelSectionsBody {...props} />
+    </>
+  );
 }
 
 describe("Head-403 cancel+reset invariants, explicit head markers, late-success drop, and local recovery (#819–#838)", () => {
@@ -2661,6 +2669,70 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
     rLocal.unmount();
   });
 
+  it("Should show loading then Retry for a new grouping after profile recovery", async () => {
+    const client = makeQueryClient();
+    const sources = makeLabelSources([
+      makeThreeGroupCatalog({
+        computerId: PEER_ID,
+        computerName: "peer-box",
+        profileId: "work",
+        revision: "c5",
+        prefix: "pw",
+      }),
+    ]);
+    const grouped = (group: SessionLabelRef, key: number) => (
+      <QueryClientProvider client={client}>
+        <SingleProfileListWithGroupCatalogHarness
+          key={key}
+          computerId={PEER_ID}
+          profileId="work"
+          groupRef={group}
+          labelSources={sources}
+          testIdPrefix="recovered"
+        />
+      </QueryClientProvider>
+    );
+    const gate = getLabeledCatalogGateStore(client)!;
+    let rejectScope!: (err: Error) => void;
+    const response = new Promise<SessionCatalogPageResponse>((_resolve, reject) => {
+      rejectScope = reject;
+    });
+    let denied = true;
+    let scopeReads = 0;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async query => {
+      const f = query as SessionListFilters;
+      if (denied)
+        throw new SessionApiError("Forbidden", 403, undefined, { code: "session_label_forbidden" });
+      const scope = f.label_group_by === "pw-scope";
+      if (scope && ++scopeReads === 1) return response;
+      const ids = scope ? ["pw-backend", "pw-frontend", null] : ["pw-urgent", "pw-high", null];
+      return makePageResponse([], "c5", {
+        label_buckets: ids.map(label_id => ({ label_id, total: 0 })),
+      });
+    });
+    const { rerender } = render(grouped(WORK_PRIO_REF, 1));
+    const note = "recovered-label-groups-denied";
+    const retry = "recovered-label-groups-retry";
+    await screen.findByTestId(note);
+    denied = false;
+    rerender(grouped(WORK_PRIO_REF, 2));
+    await waitFor(() => expect(gate.trackedDeniedHeadCount).toBe(0));
+    rerender(grouped(WORK_SCOPE_REF, 3));
+    await waitFor(() => expect(scopeReads).toBe(1));
+    expect(screen.queryByTestId(note)).toBeNull();
+    expect(screen.queryByTestId(retry)).toBeNull();
+    await act(async () => {
+      rejectScope(new SessionApiError("Unavailable", 503));
+    });
+    const button = await screen.findByTestId(retry);
+    expect(screen.getAllByRole("button", { name: /Retry/ })).toEqual([button]);
+    expect(screen.queryByTestId(note)).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(scopeReads).toBe(2));
+    await waitFor(() => expect(screen.queryByTestId(retry)).toBeNull());
+    expect(screen.queryByTestId(note)).toBeNull();
+  });
+
   it("Should exclude pre-denial unlabeled include_labels=true copies from offline labeled aggregation while keeping post-denial pages and preserving #823 (#842)", async () => {
     const localUrgent = makeLabeledSession({
       id: "s842-loc-urgent",
@@ -2862,6 +2934,31 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
       ).toBeTruthy();
     });
 
+    // A second window uses a plain infinite List. This row exists only on
+    // its first page, before this profile's denial.
+    const plain = { profile: "work", include_labels: true };
+    const oldInfiniteRow = {
+      ...oldPeerHigh,
+      id: "s2326-only",
+      name: "High on old page",
+      label_root_id: "s2326-only",
+    };
+    const infinite = new InfiniteQueryObserver(queryClient, {
+      ...sessionCatalogOptions(plain, PEER_ID),
+      queryFn: async ({ pageParam }) =>
+        pageParam
+          ? makePageResponse([], "c5")
+          : makePageResponse([oldInfiniteRow], "c5", {
+              page: { has_more: true, limit: 50, next_cursor: "next" },
+            }),
+    });
+    const offlineIds = () =>
+      readCachedOfflineThreadsForComputer(queryClient, PEER_ID, plain, peerWorkCat).sessions.map(
+        row => row.id
+      );
+    await infinite.refetch();
+    expect(offlineIds()).toContain(oldInfiniteRow.id);
+
     // 2. Open Priority grouping: caches `s842-high-old` and `s842-urgent-pre` in labeled pages too.
     rerender(buildApp("grouped-online", 1));
     await waitFor(() => {
@@ -2896,6 +2993,11 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
     expect(screen.queryByText("Peer Work High Old 842")).toBeNull();
     expect(screen.queryByTestId("s842-label-section-count-lg-high")).toBeNull();
 
+    const appended = await infinite.fetchNextPage();
+    expect(appended.data?.pages).toHaveLength(2);
+    expect(appended.data?.pages[0]?.sessions[0]?.id).toBe(oldInfiniteRow.id);
+    expect(offlineIds()).not.toContain(oldInfiniteRow.id);
+
     // 5. Go OFFLINE on Priority grouping: pre-denial `s842-high-old` from the unlabeled List MUST
     //    show in NEITHER rows NOR counts, while post-denial `Peer Work Urgent Post 842` DOES show!
     rerender(buildApp("grouped-offline", 2));
@@ -2916,6 +3018,10 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
         within(screen.getByTestId("unlabeled-flat-842")).getByText("Peer Work High Old 842")
       ).toBeTruthy();
     });
+    // A full network refresh authorizes the first page again.
+    await infinite.refetch();
+    expect(offlineIds()).toContain(oldInfiniteRow.id);
+    infinite.destroy();
   });
 
   it("Should recover local Status Urgent column and local Archive shelf on the existing 60s Kanban poll after Scope head 403 -> reset refetch 403 -> restore access with zero refetchQueries (#846)", async () => {
@@ -3683,6 +3789,8 @@ describe("Head-403 cancel+reset invariants, explicit head markers, late-success 
       .findAll({ predicate: q => q.queryKey.at(-1) === "cursor:cur-857" })[0];
     expect(cursorXRefetchSignal?.aborted).toBe(true);
     expect(cursorXQuery?.state.data).toBeUndefined();
+    expect(cursorXQuery?.state.fetchStatus).toBe("idle");
+    expect(queryClient.isFetching({ queryKey: ["computer", PEER_ID, "sessions", "list"] })).toBe(0);
 
     // 3. After recovery, remount flat Together List and click Load more (cursor X held pending):
     //    old `Flat Page2 Pre 857` rows MUST NEVER appear!

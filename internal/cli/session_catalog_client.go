@@ -122,13 +122,19 @@ func (c *daemonClient) getSession(ctx context.Context, id string, query url.Valu
 }
 
 func (c *daemonClient) sessionScopedPath(ctx context.Context, id string, suffix string) (string, error) {
+	return c.sessionPathInWorkspace(ctx, "", id, suffix)
+}
+
+func (c *daemonClient) sessionPathInWorkspace(ctx context.Context, workspaceRef, id, suffix string) (string, error) {
 	sessionID, err := requirePathValue("session_id", id)
 	if err != nil {
 		return "", err
 	}
-	workspaceRef, err := c.sessionWorkspaceRef(ctx, sessionID)
-	if err != nil {
-		return "", err
+	if workspaceRef == "" {
+		workspaceRef, err = c.sessionWorkspaceRef(ctx, sessionID)
+		if err != nil {
+			return "", err
+		}
 	}
 	return "/api/workspaces/" + url.PathEscape(workspaceRef) + "/sessions/" +
 		url.PathEscape(sessionID) + suffix, nil

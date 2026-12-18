@@ -96,6 +96,16 @@ func startInteractive(ctx context.Context, spec ProcSpec) (Proc, error) {
 			cleanupErr, device.Close(), job.close(),
 		)
 	}
+	// A short command can exit as soon as its primary thread resumes.
+	// Capture its identity while the job still owns a suspended child.
+	startedAt, err := procutil.StartedAt(pid)
+	if err != nil {
+		cleanupErr := errors.Join(job.terminate(windowsJobExitCode), waitAndCloseWindowsProcess(process, pid))
+		return nil, errors.Join(
+			fmt.Errorf("terminal pty: read process %d start time: %w", pid, err),
+			cleanupErr, device.Close(), job.close(),
+		)
+	}
 	if err := ctx.Err(); err != nil {
 		cleanupErr := errors.Join(job.terminate(windowsJobExitCode), waitAndCloseWindowsProcess(process, pid))
 		return nil, errors.Join(
@@ -113,14 +123,6 @@ func startInteractive(ctx context.Context, spec ProcSpec) (Proc, error) {
 		cleanupErr := errors.Join(job.terminate(windowsJobExitCode), waitAndCloseWindowsProcess(process, pid))
 		return nil, errors.Join(
 			fmt.Errorf("terminal pty: start context: %w", err), cleanupErr, device.Close(), job.close(),
-		)
-	}
-	startedAt, err := procutil.StartedAt(pid)
-	if err != nil {
-		cleanupErr := errors.Join(job.terminate(windowsJobExitCode), waitAndCloseWindowsProcess(process, pid))
-		return nil, errors.Join(
-			fmt.Errorf("terminal pty: read process %d start time: %w", pid, err),
-			cleanupErr, device.Close(), job.close(),
 		)
 	}
 	inputIO, err := newWindowsSyncIO("input write", device.Write)

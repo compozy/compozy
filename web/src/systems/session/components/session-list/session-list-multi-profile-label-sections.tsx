@@ -1,3 +1,4 @@
+import { isMultipleLabelGrouping } from "../../lib/session-labels-model";
 import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { Ban, TriangleAlert } from "@compozy/ui/icons";
 import { useContext } from "react";
@@ -11,7 +12,6 @@ import { isDeniedLabelQueryError } from "../../hooks/use-multi-profile-cursor-pa
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import {
   computerProfileCatalogs,
-  useMultiProfileLabelCatalog,
   type MultiProfileLabelSourceIssue,
 } from "../../hooks/use-session-list-multi-profile-labels";
 import { validateSourceGroupedHeadPage } from "../../lib/session-catalog-label-contract";
@@ -22,12 +22,10 @@ import {
 } from "../../lib/session-labeled-head-denial";
 import { formatSharedGroupTitle, type SharedLabelFacet } from "../../lib/session-labels-model";
 import type { SessionLabelRef, SessionLabelSourceCatalog } from "../../lib/session-labels-types";
-import { sessionLabelFoldKey } from "../../lib/session-labels-view-state";
 import {
   aggregateMultiProfileLabelBuckets,
   buildOfflineGroupedLabelBuckets,
   missingGroupDisplayName,
-  type LabelBucketSpec,
   type MultiProfileHeadEntry,
 } from "../../lib/session-list-label-buckets";
 import {
@@ -36,66 +34,16 @@ import {
   resolveMultiProfileComputerFacet,
   type MultiProfileHeadSpec,
 } from "../../lib/session-list-label-sections-helpers";
-import { sessionListHasPinnedRows } from "../../lib/session-list-pinned";
+import { labelSectionOccurrenceKey } from "../../lib/session-list-label-occurrence";
+import { sessionListHasPriorityRows } from "../../lib/session-list-needs-you";
 import { readCachedOfflineLabelMatchesForComputer } from "../../lib/session-offline-catalog";
 import type { SessionCatalogPageResponse } from "../../types";
 import type { SessionListSingleBodyProps } from "./session-list-body";
 import { SessionListComputerNote } from "./session-list-computer-note";
 import { GroupLoadFailure } from "./session-list-group-note";
-import {
-  OfflineLabelSectionList,
-  SessionListLabelSectionFrame,
-} from "./session-list-label-section-frame";
+import { OfflineLabelSectionList } from "./session-list-label-section-frame";
+import { MultiProfileLabelSection } from "./session-list-multi-profile-label-section";
 import { SessionListSkeleton } from "./session-list-skeleton";
-
-function MultiProfileLabelSection({
-  bucket,
-  groupRef,
-  dataScope,
-  computerId,
-  labelSources,
-  props,
-}: {
-  bucket: LabelBucketSpec;
-  groupRef: SessionLabelRef;
-  dataScope: DataScope | null;
-  computerId: ComputerId;
-  labelSources: SessionLabelSourcesModel;
-  props: SessionListSingleBodyProps;
-}) {
-  const { view } = props;
-  const foldKey = sessionLabelFoldKey("list", groupRef, bucket.foldBucketId);
-  const collapsed = view.labelView?.folds[foldKey] === true;
-
-  const catalog = useMultiProfileLabelCatalog({
-    scope: dataScope,
-    computerId,
-    matchedWorkspaceIds: view.matchedWorkspaceIds,
-    baseFilters: view.groupFilters,
-    sort: view.sort,
-    shelf: view.shelf,
-    labelView: view.labelView,
-    labelSources,
-    enabled: !collapsed,
-    bucketIdBySource: bucket.bucketIdBySource,
-    skipTotal: false,
-  });
-
-  return (
-    <SessionListLabelSectionFrame
-      bucket={bucket}
-      foldKey={foldKey}
-      collapsed={collapsed}
-      catalog={catalog}
-      healthyTotal={catalog.healthyTotal}
-      partialTotal={catalog.partialTotal}
-      failedProfiles={catalog.failedProfiles}
-      deniedProfiles={catalog.deniedProfiles}
-      unavailableSpecKeys={catalog.unavailableSpecKeys}
-      props={props}
-    />
-  );
-}
 
 function evaluateMultiProfileHeadQueries(input: {
   isOffline: boolean;
@@ -132,7 +80,7 @@ function evaluateMultiProfileHeadQueries(input: {
       }
       if (q.isLoading) anyLoading = true;
       if (q.isError) {
-        if (decision !== "ok" || isDeniedLabelQueryError(q.error)) {
+        if (decision === "validate_candidate" || isDeniedLabelQueryError(q.error)) {
           deniedHeadProfiles.push(issue);
         } else {
           failedHeadProfiles.push(issue);
@@ -315,8 +263,6 @@ function deriveMultiProfileBodyState({
   hasPinnedRows: boolean;
 }) {
   const hasLoadingCatalog = catalogs.some(src => src.status === "loading");
-  const showSkeleton =
-    (anyLoading || (headSpecsCount === 0 && hasLoadingCatalog)) && healthyCount === 0;
   const anyRetryableFailed = failedHeadProfiles.length > 0;
   const anyDenied = deniedHeadProfiles.length > 0;
   const showFullFailure =
@@ -325,7 +271,10 @@ function deriveMultiProfileBodyState({
     ...failedHeadProfiles.map(item => item.name),
     ...deniedHeadProfiles.map(item => item.name),
   ];
-  const showEmpty = bucketsCount === 0 && !anyRetryableFailed && !anyDenied && !hasPinnedRows;
+  const noGroups = bucketsCount === 0 && !anyRetryableFailed && !anyDenied;
+  const showSkeleton =
+    (anyLoading || (headSpecsCount === 0 && hasLoadingCatalog)) && (healthyCount === 0 || noGroups);
+  const showEmpty = noGroups && !showSkeleton && !hasPinnedRows;
   return {
     showSkeleton,
     anyRetryableFailed,
@@ -430,7 +379,7 @@ export function MultiProfileLabelSectionsBody({
     failedHeadProfiles: evaluated.failedHeadProfiles,
     deniedHeadProfiles: evaluated.deniedHeadProfiles,
     bucketsCount: buckets.length,
-    hasPinnedRows: sessionListHasPinnedRows(view),
+    hasPinnedRows: sessionListHasPriorityRows(view),
   });
 
   if (bodyState.showSkeleton) {
@@ -481,10 +430,15 @@ export function MultiProfileLabelSectionsBody({
           No matching sessions in {groupTitle}.
         </p>
       ) : (
-        buckets.map(bucket => (
+        buckets.map((bucket, index) => (
           <MultiProfileLabelSection
             key={bucket.key}
             bucket={bucket}
+            sectionIndex={index}
+            occurrenceKey={labelSectionOccurrenceKey(
+              isMultipleLabelGrouping(groupRef, facet),
+              bucket.key
+            )}
             groupRef={groupRef}
             dataScope={dataScope}
             computerId={computerId}

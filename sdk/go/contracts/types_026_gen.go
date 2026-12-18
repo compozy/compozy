@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+type TranscriptBlock struct {
+	Block  string         `json:"block"`
+	Root   TranscriptNode `json:"root"`
+	Footer string         `json:"footer,omitempty"`
+}
+
 type TranscriptComponent struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name"`
@@ -279,11 +285,4 @@ type ViewOpenRequest struct {
 	Props        json.RawMessage        `json:"props,omitempty"`
 	BlockID      string                 `json:"block_id,omitempty"`
 	SessionID    string                 `json:"session_id,omitempty"`
-}
-
-type ViewPatch struct {
-	ViewID string    `json:"view_id"`
-	From   string    `json:"from"`
-	To     string    `json:"to"`
-	Ops    []PatchOp `json:"ops"`
 }

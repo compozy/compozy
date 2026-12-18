@@ -41,6 +41,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 
 import { WindowScopeContext } from "@/hooks/use-window-scope";
 
+import { sessionLabelFoldKey, sessionLabelViewKey } from "../../lib/session-labels-view-state";
+import { sessionListLabelFold } from "../../lib/session-list-label-sections-helpers";
 import { sessionListShelfStore } from "../../lib/session-list-shelf";
 import {
   pruneSessionSidebarScopes,
@@ -589,6 +591,35 @@ describe("useSessionSidebarState", () => {
       expect(result.current).toMatchObject({ foldAll: "groups", collapsedFolderIds: [] });
       expect(result.current.folderFolds.has("sfold-b")).toBe(false);
       expect(result.current.groupFolds.has("unseen")).toBe(false);
+    });
+
+    it("Should apply each group command to label sections, reset exceptions and preserve board columns", () => {
+      const { trigger } = sessionSidebarStore;
+      const group = { computerId: "local", profileId: "default", id: "priority" };
+      const owner = { scopeId: WINDOW_ONE, viewKey: sessionLabelViewKey("all", "default") };
+      const column = sessionLabelFoldKey("board-column", group, "urgent");
+      const section = (id: string | null) => {
+        const state = sessionSidebarStore.getSnapshot().context.byScope[WINDOW_ONE]!;
+        return sessionListLabelFold(
+          { foldAll: state.foldAll, labelView: state.labelViews[owner.viewKey] },
+          group,
+          id
+        );
+      };
+      trigger.labelFoldToggled({ ...owner, foldKey: column, defaultCollapsed: false });
+      trigger.foldAllChanged({ scopeId: WINDOW_ONE, foldAll: "collapsed" });
+      expect(section("urgent").collapsed).toBe(true);
+      trigger.labelFoldToggled({ ...owner, foldKey: section("urgent").foldKey });
+      expect(section("urgent").collapsed).toBe(false);
+      expect(section(null).collapsed).toBe(true);
+      trigger.foldAllChanged({ scopeId: WINDOW_ONE, foldAll: "groups" });
+      expect(section(null).collapsed).toBe(false);
+      trigger.labelFoldToggled({ ...owner, foldKey: section("urgent").foldKey });
+      expect(section("urgent").collapsed).toBe(true);
+      trigger.foldAllChanged({ scopeId: WINDOW_ONE, foldAll: "expanded" });
+      expect(section("urgent").collapsed).toBe(false);
+      const state = sessionSidebarStore.getSnapshot().context.byScope[WINDOW_ONE]!;
+      expect(state.labelViews[owner.viewKey]?.folds).toEqual({ [column]: true });
     });
 
     it("Should keep the choice per window across a reload without touching column folds", async () => {

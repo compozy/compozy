@@ -22,8 +22,19 @@ import {
 import { compileLabelReadForSource } from "./session-labels-query-model";
 import { stripLabelQueryParams } from "./session-labels-target-query";
 import type { SessionLabelRef, SessionLabelSourceCatalog } from "./session-labels-types";
+import { sessionLabelFoldKey } from "./session-labels-view-state";
 import { sessionListSortParam } from "./session-list-preferences";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
+
+export function sessionListLabelFold(
+  view: Pick<SessionListViewModel, "labelView" | "foldAll">,
+  groupRef: SessionLabelRef,
+  bucketId: string | null
+) {
+  const foldKey = sessionLabelFoldKey("list", groupRef, bucketId);
+  const collapsed = view.labelView?.folds[foldKey] ?? view.foldAll === "collapsed";
+  return { foldKey, collapsed };
+}
 
 export interface SingleProfileHeadEvaluationInput {
   view: SessionListViewModel;
@@ -118,7 +129,8 @@ export function evaluateSingleProfileHeadState(input: SingleProfileHeadEvaluatio
     : needsBucketHead &&
       (bucketHeadDecision === "denied" ||
         (bucketHead.isError &&
-          (bucketHeadDecision !== "ok" || isLabeledCatalogDeniedError(bucketHead.error))));
+          (bucketHeadDecision === "validate_candidate" ||
+            isLabeledCatalogDeniedError(bucketHead.error))));
 
   const headCandidateRejected =
     (headInvalidBuckets || headInvalidMissingTotal) &&

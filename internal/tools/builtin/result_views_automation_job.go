@@ -31,12 +31,36 @@ const automationJobCompactRecordSchema = `{
   "target_kind":{"type":"string"},
   "agent_name":{"type":"string"},
   "workspace_id":{"type":"string"},
+  "target_instance_scope":{"type":"string"},
+  "expires_at":{"type":"string","format":"date-time"},
+  "delivery_mode":{"type":"string","enum":["check","report_always"]},
+  "respect_quiet_window":{"type":"boolean"},
+  "required_reads":` + requiredReadsSchema + `,
+  "last_read_status":{
+   "type":"object",
+   "required":["occurrence_id","checked_at","read_status","unsatisfied_reads"],
+   "properties":{
+    "occurrence_id":{"type":"string"},
+    "checked_at":{"type":"string","format":"date-time"},
+    "verified_at":{"type":"string","format":"date-time"},
+    "read_status":{"type":"string"},
+    "error_code":{"type":"string"},
+    "unsatisfied_reads":{"type":"array","items":{
+     "type":"object",
+     "required":["read_id","reason"],
+     "properties":{"read_id":{"type":"string"},"reason":{"type":"string"}},
+     "additionalProperties":false
+    }}
+   },
+   "additionalProperties":false
+  },
   "schedule":{
    "type":"object",
    "required":["mode"],
    "properties":{
     "mode":{"type":"string"},
     "expr":{"type":"string"},
+    "timezone":{"type":"string"},
     "interval":{"type":"string"},
     "time":{"type":"string"},
     "catch_up_policy":{"type":"string"},

@@ -5,22 +5,18 @@
  * the linked work submenu and Move ▸; lifecycle verbs follow, and Clear conversation and Delete
  * close the menu. A verb the session or host cannot take is absent, never disabled.
  */
-import {
-  ArrowDown,
-  ArrowRight,
-  ArrowUp,
-  Clipboard,
-  CopyPlus,
-  Folder,
-  FolderInput,
-  FolderOutput,
-  GitBranch,
-  Link2,
-} from "@compozy/ui/icons";
+import { ArrowRight, Clipboard, CopyPlus, FolderInput, GitBranch, Link2 } from "@compozy/ui/icons";
 
 import { tidyMenuTree, type MenuTreeNode } from "@compozy/ui";
 
 import type { SessionFolderPayload, SessionPayload } from "../types";
+import { isAlwaysOnSession } from "./always-on-session-view";
+import {
+  alwaysOnSessionMenuTree,
+  sessionMenuFolderNodes,
+  sessionMenuOrderNodes,
+  type SessionMenuAlwaysOn,
+} from "./session-menu-always-on";
 import type { SessionCopyKind } from "./session-copy";
 import { getSessionDisplayTitle, type SessionAgentLabelOf } from "./session-display-title";
 import {
@@ -118,7 +114,11 @@ export interface SessionMenuInput {
   parentArchived?: boolean;
   /** The session moved to another computer: this copy is read-only (US-005). */
   moved?: SessionMenuMoved | null;
+  /** Always-on instance verbs when the session is an always-on agent main session (`US-001`). */
+  alwaysOn?: SessionMenuAlwaysOn | null;
 }
+
+export type { SessionMenuAlwaysOn };
 
 export interface SessionMenuMoved {
   targetName: string;
@@ -234,73 +234,6 @@ function deriveNode(input: SessionMenuInput): MenuTreeNode {
   };
 }
 
-/** The Folder group: the current folder is checked, not hidden. */
-function folderNodes(input: SessionMenuInput, layout: SessionRowLayoutMenu): MenuTreeNode[] {
-  const { id } = input.session;
-  const prefix = input.testIdPrefix;
-  return [
-    {
-      kind: "group",
-      id: "folder",
-      label: "Folder",
-      children: [
-        ...layout.folders.map<MenuTreeNode>(folder => {
-          const current = folder.id === layout.folderId;
-          return {
-            kind: "item",
-            id: `folder-${folder.id}`,
-            label: folder.name,
-            icon: Folder,
-            checked: current,
-            disabled: current,
-            testId: `${prefix}-move-${id}-${folder.id}`,
-            onSelect: () => layout.onMove(folder.id),
-          };
-        }),
-        ...(layout.folderId !== null
-          ? [
-              {
-                kind: "item",
-                id: "unfolder",
-                label: "Remove from folder",
-                icon: FolderOutput,
-                testId: `${prefix}-unfolder-${id}`,
-                onSelect: () => layout.onMove(null),
-              } as const,
-            ]
-          : []),
-      ],
-    },
-  ];
-}
-
-function orderNodes(input: SessionMenuInput, layout: SessionRowLayoutMenu): MenuTreeNode[] {
-  const { onMoveUp, onMoveDown } = layout;
-  if (onMoveUp === undefined && onMoveDown === undefined) return [];
-  const { id } = input.session;
-  const prefix = input.testIdPrefix;
-  return [
-    {
-      kind: "item",
-      id: "move-up",
-      label: "Move up",
-      icon: ArrowUp,
-      disabled: onMoveUp === undefined,
-      testId: `${prefix}-up-${id}`,
-      ...(onMoveUp ? { onSelect: onMoveUp } : {}),
-    },
-    {
-      kind: "item",
-      id: "move-down",
-      label: "Move down",
-      icon: ArrowDown,
-      disabled: onMoveDown === undefined,
-      testId: `${prefix}-down-${id}`,
-      ...(onMoveDown ? { onSelect: onMoveDown } : {}),
-    },
-  ];
-}
-
 /** Move ▸ — where the session lives: folder, thread, profile and manual order. */
 function moveNode(input: SessionMenuInput): MenuTreeNode {
   const { session, actions, layout } = input;
@@ -321,7 +254,7 @@ function moveNode(input: SessionMenuInput): MenuTreeNode {
     children: [
       // The host hands a layout only to a row that owns its placement (a list root, a card's
       // own read), so its presence is the gate: a row whose parent is off the page still files.
-      ...(layout ? folderNodes(input, layout) : []),
+      ...(layout ? sessionMenuFolderNodes(input, layout) : []),
       separator("move-thread"),
       // The picker says why a continued, forked or nested session cannot move, and offers Make
       // top-level where that applies, so the menu does not filter the session's parents.
@@ -357,7 +290,7 @@ function moveNode(input: SessionMenuInput): MenuTreeNode {
         ? [verbNode(input, "move-to-computer", () => onMoveToComputer(session))]
         : []),
       separator("move-order"),
-      ...(layout ? orderNodes(input, layout) : []),
+      ...(layout ? sessionMenuOrderNodes(input, layout) : []),
     ],
   };
 }
@@ -445,6 +378,22 @@ function movedMenuTree(input: SessionMenuInput, moved: SessionMenuMoved): MenuTr
 /** One session's menu: the same tree on a list row and a board card, `…` or right-click. */
 export function sessionMenuTree(input: SessionMenuInput): MenuTreeNode[] {
   if (input.moved) return movedMenuTree(input, input.moved);
+  if (isAlwaysOnSession(input.session) || input.alwaysOn) {
+    return alwaysOnSessionMenuTree(input, {
+      testIdOf: id => testIdOf(input, id),
+      labelsNode: () =>
+        input.onLabels ? [verbNode(input, "labels", () => input.onLabels!(input.session))] : [],
+      pinNodes: () => pinNodes(input),
+      clearNode: () =>
+        input.clear
+          ? [
+              verbNode(input, "clear", input.clear.request, {
+                disabled: input.actions.pendingAction !== null || !input.clear.canClear,
+              }),
+            ]
+          : [],
+    });
+  }
   const { session, actions, clear, linkedWork } = input;
   const user = isUserControllableSession(session);
   const { onMarkSeen } = actions;

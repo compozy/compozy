@@ -12,7 +12,7 @@ import type { SessionsBoardColumnView, SessionsBoardFailure } from "../../hooks/
 import { SessionsBoardRowsStoreContext } from "../../contexts/sessions-board-selection-context-value";
 import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-group-rows";
 import type { SessionBoardColumnId, SessionBoardPayload } from "../../lib/session-board-contract";
-import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
+import { sessionComputerOf, sessionOwnerKeyFor, sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SessionBoardCardSlot, slottedCard } from "./session-board-card-slot";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 import { SessionsBoardSelectAll } from "./sessions-board-select-all";
@@ -330,7 +330,7 @@ function SessionsBoardColumnBody({
             <BoardCard
               actions={actions}
               computerId={computerId}
-              current={sessionRowKeyFor(session) === currentSessionId}
+              current={sessionOwnerKeyFor(session) === currentSessionId}
               key={sessionRowKeyFor(session, computerId)}
               onOpen={onOpen}
               session={session}

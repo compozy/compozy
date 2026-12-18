@@ -67,7 +67,10 @@ export function describeScheduleStarts(
   now: number = Date.now()
 ): ScheduleStarts {
   const schedule = job.schedule;
-  const zone = zoneLabel(ctx);
+  const effectiveCtx = schedule?.timezone?.trim()
+    ? { ...ctx, timeZone: schedule.timezone.trim() }
+    : ctx;
+  const zone = zoneLabel(effectiveCtx);
   const daemonNext = job.scheduler?.next_run_at ?? job.next_run ?? null;
   const fallbackNext =
     job.enabled && daemonNext ? mapNextRuns([new Date(daemonNext)], now, false) : [];
@@ -96,7 +99,7 @@ export function describeScheduleStarts(
       const at = schedule.time ? new Date(schedule.time) : null;
       const past = !at || Number.isNaN(at.getTime()) || at.getTime() <= now;
       return {
-        headline: schedule.time ? `Once, on ${formatOnceAt(schedule.time, ctx)}` : "Once",
+        headline: schedule.time ? `Once, on ${formatOnceAt(schedule.time, effectiveCtx)}` : "Once",
         sub: past ? "Already ran" : capitalize(`times in ${zone}`),
         expression: null,
         nextRuns: !past && job.enabled && at ? mapNextRuns([at], now, true) : [],

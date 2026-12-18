@@ -53,14 +53,9 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		environment.sourceExtensions = poller
 		state.agentInstances.SourceExtensions = poller
 	}
-	dispatcher := &session.TriageDispatcher{
-		Manager:      manager,
-		Authority:    provider.Instances(),
-		Reports:      provider.InstanceReports(),
-		MaxProposals: cfg.MaxProposals,
-		StopTimeout:  state.cfg.Session.Supervision.StopGrace,
-	}
+	dispatcher := newInstanceTriageDispatcher(state, provider, manager)
 	service, err := heartbeat.NewCheckService(ctx, provider.Instances(), environment, dispatcher, heartbeat.CheckConfig{
+		WakeSnoozes:      proposalWakeSweep(provider.Instances(), manager),
 		AutoAcceptPerDay: cfg.AutoAcceptPerDay, QueueCap: state.cfg.Session.BusyInput.QueueCap,
 		Sources:             hb.Sources,
 		UnattendedTurnLimit: cfg.UnattendedTurnLimit,
@@ -93,6 +88,19 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	state.setProactiveChecks(service)
 	cleanup.add(service.Shutdown)
 	return nil
+}
+
+func newInstanceTriageDispatcher(
+	state *bootState, provider instanceRepositoryProvider, manager *session.Manager,
+) *session.TriageDispatcher {
+	return &session.TriageDispatcher{
+		Manager:      manager,
+		Authority:    provider.Instances(),
+		Reports:      provider.InstanceReports(),
+		Dispositions: provider.Instances().TriageDispositions,
+		MaxProposals: state.cfg.Agents.AlwaysOn.MaxProposals,
+		StopTimeout:  state.cfg.Session.Supervision.StopGrace,
+	}
 }
 
 func bindInstanceReportActions(

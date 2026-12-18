@@ -9,6 +9,46 @@ import (
 	"strings"
 )
 
+// ListSessionInputsParams carries the path, query, and header parameters.
+type ListSessionInputsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListSessionInputs List pending session input
+func (c *Client) ListSessionInputs(ctx context.Context, params ListSessionInputsParams) (*SessionInputListResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionInputListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListSessionInteractionsParams carries the path, query, and header parameters.
+type ListSessionInteractionsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Descendants *bool   `url:"descendants"`
+	Status      *string `url:"status"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // ListSessionInteractions List pending session interactions
 func (c *Client) ListSessionInteractions(ctx context.Context, params ListSessionInteractionsParams) (*SessionInteractionsResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/interactions"
@@ -367,62 +407,4 @@ func (c *Client) ListSessionTools(ctx context.Context, params ListSessionToolsPa
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListSessionsParams carries the path, query, and header parameters.
-type ListSessionsParams struct {
-	WorkspaceID               *string   `url:"workspace_id"`
-	AllWorkspaces             *bool     `url:"all_workspaces"`
-	WorkspaceIds              *[]string `url:"workspace_ids"`
-	WorkspaceMatch            *string   `url:"workspace_match"`
-	IncludeHealth             *bool     `url:"include_health"`
-	IncludeAncestors          *bool     `url:"include_ancestors"`
-	AncestorScope             *string   `url:"ancestor_scope"`
-	SkipTotal                 *bool     `url:"skip_total"`
-	ExcludeInstanceMain       *bool     `url:"exclude_instance_main"`
-	ExcludeFinishedAutomation *bool     `url:"exclude_finished_automation"`
-	ExcludeAutomation         *bool     `url:"exclude_automation"`
-	State                     *string   `url:"state"`
-	Type                      *string   `url:"type"`
-	Agent                     *string   `url:"agent"`
-	AnnotationNamespace       *string   `url:"annotation_namespace"`
-	AnnotationKey             *string   `url:"annotation_key"`
-	Kind                      *[]string `url:"kind"`
-	KindMatch                 *string   `url:"kind_match"`
-	Agents                    *[]string `url:"agents"`
-	AgentsMatch               *string   `url:"agents_match"`
-	Model                     *[]string `url:"model"`
-	ModelMatch                *string   `url:"model_match"`
-	Subagents                 *string   `url:"subagents"`
-	Children                  *string   `url:"children"`
-	Parent                    *string   `url:"parent"`
-	Root                      *string   `url:"root"`
-	ExcludeRoot               *string   `url:"exclude_root"`
-	Worktree                  *string   `url:"worktree"`
-	Folder                    *string   `url:"folder"`
-	Q                         *string   `url:"q"`
-	SearchFields              *string   `url:"search_fields"`
-	Resumable                 *bool     `url:"resumable"`
-	Attention                 *bool     `url:"attention"`
-	BoardColumn               *[]string `url:"board_column"`
-	Badge                     *string   `url:"badge"`
-	Archive                   *string   `url:"archive"`
-	Later                     *string   `url:"later"`
-	Pinned                    *string   `url:"pinned"`
-	Sort                      *string   `url:"sort"`
-	Cursor                    *string   `url:"cursor"`
-	Limit                     *int      `url:"limit"`
-	IncludeLabels             *bool     `url:"include_labels"`
-	Label                     *[]string `url:"label"`
-	ExcludeLabel              *[]string `url:"exclude_label"`
-	Unlabeled                 *bool     `url:"unlabeled"`
-	WithoutLabelGroup         *[]string `url:"without_label_group"`
-	LabelSortGroup            *string   `url:"label_sort_group"`
-	LabelSortOrder            *[]string `url:"label_sort_order"`
-	LabelCatalogRevision      *string   `url:"label_catalog_revision"`
-	LabelView                 *string   `url:"label_view"`
-	LabelGroupBy              *string   `url:"label_group_by"`
-	LabelBucket               *string   `url:"label_bucket"`
-	Profile                   *string   `url:"profile"`
-	AllProfiles               *bool     `url:"all_profiles"`
 }

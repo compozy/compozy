@@ -151,21 +151,50 @@ describe("AgentCreateScreen", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it("Should show one screen with the fields, How it works and a live preview", () => {
+  it("Should show one screen with everyday/developer starters, concise How it works, HelpTips, and no preview box", () => {
     renderScreen();
 
     expect(screen.getByRole("dialog", { name: "New agent" })).toBeInTheDocument();
     expect(screen.getByTestId("agent-create-name")).toBeInTheDocument();
     expect(screen.getByTestId("agent-create-description")).toBeInTheDocument();
     expect(screen.getByTestId("agent-create-runtime")).toBeInTheDocument();
+    expect(screen.getByText("Everyday starters")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Inbox follow-up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Daily calendar brief" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Personal reminders" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Research monitor" })).toBeInTheDocument();
+    expect(screen.getByText("Developer starters")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Watch issues" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review code" })).toBeInTheDocument();
     expect(screen.getByText("How it works")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "About Always-on and On-demand" })
+    ).toBeInTheDocument();
     const kinds = screen.getByRole("radiogroup", { name: "How it works" });
-    expect(within(kinds).getByRole("radio", { name: /^On-demand/ })).toBeInTheDocument();
-    expect(within(kinds).getByRole("radio", { name: /^Always-on/ })).toBeInTheDocument();
+    expect(within(kinds).getByRole("radio", { name: "On-demand" })).toBeInTheDocument();
+    expect(within(kinds).getByRole("radio", { name: "Always-on" })).toBeInTheDocument();
     expect(screen.queryByText(/Stays on/)).toBeNull();
-    expect(screen.getByTestId("agent-create-preview")).toHaveTextContent("Your agent");
+    expect(screen.queryByTestId("agent-create-preview")).toBeNull();
+    expect(screen.queryByText("How it will look")).toBeNull();
     expect(screen.queryByTestId("agent-create-mode-advanced")).toBeNull();
     expect(screen.queryByTestId("agent-create-category-path")).toBeNull();
+  });
+
+  it("Should apply an everyday starter template without overwriting a custom name", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole("button", { name: "Inbox follow-up" }));
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("Inbox Helper");
+    expect(screen.getByTestId("agent-create-description")).toHaveValue(
+      "Follows up on quiet threads and drafts polite reminders"
+    );
+    expect(screen.getByText(/Suggested schedule:/)).toBeInTheDocument();
+
+    await user.clear(screen.getByTestId("agent-create-name"));
+    await user.type(screen.getByTestId("agent-create-name"), "My Mail Bot");
+    await user.click(screen.getByRole("button", { name: "Personal reminders" }));
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("My Mail Bot");
   });
 
   it("Should derive the Short name from the name and keep it editable under Advanced", async () => {
@@ -179,7 +208,6 @@ describe("AgentCreateScreen", () => {
       "placeholder",
       "triage-lead"
     );
-    expect(screen.getByTestId("agent-create-preview")).toHaveTextContent("Triage Lead!");
   });
 
   it("Should report a taken name before submit and offer a free one", async () => {
@@ -283,12 +311,26 @@ describe("AgentCreateScreen", () => {
     expect(screen.getByTestId("submit-agent-create")).toHaveTextContent("Create and start");
   });
 
-  it("Should find a project in Where it works and offer Global and Decide later", async () => {
+  it("Should find a project in Where it works, label @user as User (never Global), and default to User with no open project", async () => {
     const user = userEvent.setup();
+    const { unmount } = renderScreen({
+      draft: { ...createDefaultAgentCreateDraft(false), kind: "always_on" },
+      hasActiveWorkspace: false,
+      workspaceName: null,
+    });
+
+    expect(screen.getByTestId("agent-create-where")).toHaveTextContent("User");
+    expect(
+      screen.getByRole("button", { name: "About User and project places" })
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Global")).toBeNull();
+    unmount();
+
     renderScreen({ draft: validDraft({ kind: "always_on" }) });
 
     await user.click(screen.getByTestId("agent-create-where"));
-    expect(await screen.findByText("Global")).toBeInTheDocument();
+    expect(await screen.findByText("User")).toBeInTheDocument();
+    expect(screen.queryByText("Global")).toBeNull();
     await user.click(screen.getByText("Decide later"));
 
     expect(screen.getByTestId("agent-create-where")).toHaveTextContent("Decide later");
@@ -339,7 +381,6 @@ describe("AgentCreateScreen", () => {
     expect(screen.getByTestId("agent-create-start-failure")).toHaveTextContent(
       "Release Captain was created, but it couldn't start"
     );
-    expect(screen.getByTestId("agent-create-preview")).toHaveTextContent("Couldn't start");
     expect(screen.queryByTestId("agent-create-name")).toBeNull();
 
     await user.click(screen.getByTestId("submit-agent-create"));

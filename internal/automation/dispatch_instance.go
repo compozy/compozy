@@ -21,8 +21,17 @@ func (d *Dispatcher) dispatchInstanceEvent(
 		return d.finishRun(ctx, run, RunFailed, errors.New("automation: instance event sink is unavailable"))
 	}
 	// The instruction is optional for an instance target: the event alone wakes the check.
+	event := InstanceEvent{RunID: run.ID, TriggerName: req.name()}
+	if j := req.Job; j != nil {
+		event.JobID, event.Event, event.Instruction = j.ID, "scheduled_job", j.Prompt
+		event.ExpiresAt, event.AuthorGrantCeiling = j.ExpiresAt, j.GrantCeiling
+		event.RequiredReads = j.RequiredReads
+		event.DeliveryMode, event.RespectQuietWindow = j.EffectiveDeliveryMode(), j.RespectsQuietWindow()
+	} else {
+		event.TriggerID, event.Event, event.Instruction = req.Trigger.ID, req.Trigger.Event, req.Trigger.Prompt
+	}
 	prompt := ""
-	if strings.TrimSpace(req.Prompt) != "" || strings.TrimSpace(req.Trigger.Prompt) != "" {
+	if strings.TrimSpace(req.Prompt) != "" || strings.TrimSpace(event.Instruction) != "" {
 		rendered, err := req.prompt()
 		if err != nil {
 			return d.finishRun(ctx, run, RunFailed, err)
@@ -45,23 +54,22 @@ func (d *Dispatcher) dispatchInstanceEvent(
 	if err != nil {
 		return d.finishRun(ctx, run, RunFailed, err)
 	}
-	trigger := req.Trigger
+	event.Summary = string(data)
 	result, err := d.instanceEvents.Deliver(ctx, InstanceTarget{
-		ProfileID:       trigger.ProfileID,
-		WorkspaceID:     trigger.WorkspaceID,
-		AgentName:       trigger.AgentName,
+		ProfileID:       req.profileID(),
+		WorkspaceID:     req.workspaceID(),
+		AgentName:       req.agentName(),
 		ChecksSupported: true,
-	}, InstanceEvent{RunID: run.ID, TriggerID: trigger.ID, Summary: string(data),
-		TriggerName: trigger.Name, Event: trigger.Event, Instruction: trigger.Prompt})
+	}, event)
 	if err != nil {
 		return d.finishRun(ctx, run, RunFailed, err)
 	}
 	if run.Metadata == nil {
 		run.Metadata = map[string]any{}
 	}
-	run.Metadata["instance_event_trigger_name"] = trigger.Name
-	run.Metadata["instance_event_event"] = trigger.Event
-	run.Metadata["instance_event_instruction"] = trigger.Prompt
+	run.Metadata["instance_event_trigger_name"] = event.TriggerName
+	run.Metadata["instance_event_event"] = event.Event
+	run.Metadata["instance_event_instruction"] = event.Instruction
 	run.Metadata["instance_event_id"] = result.EventID
 	run.Metadata["instance_event_instance_id"] = result.InstanceID
 	run.Metadata["instance_event_check_scheduled"] = result.CheckScheduled

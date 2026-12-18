@@ -17,6 +17,10 @@ export const BATCH_SUBAGENT_SKIP = "subagent";
 /** Why a selected session sits a verb out; `null` when the verb applies to it. */
 export function batchSkipReason(action: BatchVerb, session: SessionPayload): string | null {
   const archived = session.archived_at !== null;
+  if (session.instance_summary) {
+    if (action === "later") return "always-on agent";
+    if (!archived && (action === "stop" || action === "archive")) return "always-on agent";
+  }
   if (action === "stop") {
     if (session.state !== "active" && session.state !== "starting") return "not running";
     return archived ? "archived" : null;

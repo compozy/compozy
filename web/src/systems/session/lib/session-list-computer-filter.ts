@@ -1,9 +1,6 @@
-import {
-  computerCanOperateSessions,
-  type ComputerDiagnosisPayload,
-  type ComputerPayload,
-} from "@/systems/computers";
-import type { WorkspacePayload } from "@/systems/workspace";
+import { computerCanOperateSessions } from "@/systems/computers/lib/computer-read";
+import type { ComputerDiagnosisPayload, ComputerPayload } from "@/systems/computers/types";
+import type { WorkspacePayload } from "@/systems/workspace/types";
 import {
   unknownProjectIdentity,
   workspaceBadgeIdentity,

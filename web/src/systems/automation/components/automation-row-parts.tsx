@@ -14,6 +14,7 @@ import {
 
 import { automationLastRunMeta } from "../lib/automation-formatters";
 import { automationMenuNodes } from "../lib/automation-menu";
+import { automationReadStatusBadge } from "../lib/automation-read-status";
 import { AUTOMATION_START_ICON } from "../lib/automation-start-icon";
 import type { AutomationSentence } from "../lib/automation-sentence";
 import type { AutomationStart, AutomationView } from "../lib/automation-view";
@@ -57,12 +58,13 @@ export function AutomationSentenceText({
   );
 }
 
-/** Exception-only badges: hollow "Retired" / "Off" and the config/package lock. */
+/** Exception-only badges: hollow "Retired" / "Off", per-job read status, and config/package lock. */
 export function AutomationBadges({
   view,
 }: {
-  view: Pick<AutomationView, "enabled" | "source" | "retiredNote">;
+  view: Pick<AutomationView, "enabled" | "source" | "retiredNote" | "lastReadStatus">;
 }) {
+  const readBadge = automationReadStatusBadge(view.lastReadStatus);
   return (
     <>
       {view.retiredNote ? (
@@ -74,6 +76,11 @@ export function AutomationBadges({
           Off
         </Pill>
       )}
+      {readBadge ? (
+        <Pill data-testid="automation-read-status-badge" size="xs" tone={readBadge.tone}>
+          {readBadge.label}
+        </Pill>
+      ) : null}
       {view.source === "dynamic" ? null : (
         <Pill data-testid="automation-source-badge" size="xs">
           <Lock aria-hidden="true" className="size-3" />

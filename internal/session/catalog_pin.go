@@ -14,8 +14,6 @@ var (
 	ErrSessionPinUnavailable = errors.New("session: pin store is unavailable")
 	// ErrSubagentPinFollowsParent reports a pin request for a subagent session.
 	ErrSubagentPinFollowsParent = store.ErrSubagentPinFollowsParent
-	// ErrSessionPinInstanceMain reports a pin request for an always-on agent's main session.
-	ErrSessionPinInstanceMain = store.ErrSessionPinInstanceMain
 )
 
 // normalizePinnedFilter validates the pinned population and the pinned sort,

@@ -26,6 +26,7 @@ const (
 
 type DeviceProof struct {
 	Token, Proof, Method, Path string
+	RotationID                 string
 }
 
 func RequestDeviceProof(r *http.Request) DeviceProof {
@@ -157,6 +158,7 @@ func encodeRefresh(sealed []byte) string {
 	return refreshPrefix + base64.RawURLEncoding.EncodeToString(sealed)
 }
 
+// Keep the predecessor derivation identical on old and new cloud replicas.
 func (s *Service) refreshSuccessor(d store.AuthDeviceSession, predecessorHash []byte) (string, error) {
 	claims, err := marshalRefreshSession(d)
 	if err != nil {
@@ -197,6 +199,9 @@ func validCredential(token, prefix string) bool {
 
 func (s *Service) Refresh(ctx context.Context, proof DeviceProof) (remoteproto.DeviceSessionTokens, error) {
 	var tokens remoteproto.DeviceSessionTokens
+	if proof.RotationID != "" && !ValidSecret(proof.RotationID) {
+		return tokens, ErrInvalidRequest
+	}
 	err := s.withRefresh(
 		ctx,
 		proof,
@@ -214,7 +219,17 @@ func (s *Service) Refresh(ctx context.Context, proof DeviceProof) (remoteproto.D
 			if err != nil {
 				return err
 			}
-			if err := q.RotateAuthDeviceSession(ctx, d, hashSecret(tokens.RefreshToken), now); err != nil {
+			var operationHash []byte
+			if proof.RotationID != "" {
+				operationHash = hashSecret(proof.RotationID)
+			}
+			if err := q.RotateAuthDeviceSession(
+				ctx,
+				d,
+				hashSecret(tokens.RefreshToken),
+				operationHash,
+				now,
+			); err != nil {
 				return err
 			}
 			if err := touchDeviceActivity(ctx, q, d, now); err != nil {
@@ -270,7 +285,7 @@ func (s *Service) withRefresh(ctx context.Context, proof DeviceProof, write sess
 		now := s.now()
 		var retry string
 		if presented := hashSecret(proof.Token); !equalHash(d.RefreshHash, presented) {
-			retry, err = s.retryRefresh(d, presented, now)
+			retry, err = s.retryRefresh(ctx, q, d, presented, proof.RotationID, now)
 			if err != nil {
 				return err
 			}
@@ -290,11 +305,37 @@ func (s *Service) withRefresh(ctx context.Context, proof DeviceProof, write sess
 	return err
 }
 
-func (s *Service) retryRefresh(d store.AuthDeviceSession, presented []byte, now time.Time) (string, error) {
-	if d.RotatedAt.IsZero() || !now.Before(d.RotatedAt.Add(refreshRetryGrace)) {
+func (s *Service) retryRefresh(
+	ctx context.Context,
+	q *store.Queries,
+	d store.AuthDeviceSession,
+	presented []byte,
+	rotationID string,
+	now time.Time,
+) (string, error) {
+	if d.RotatedAt.IsZero() {
 		return "", nil
 	}
-	// Only the immediate predecessor can reproduce the stored successor hash in the current epoch.
+	// Logout and legacy clients can prove the immediate predecessor during the original grace period.
+	allowed := now.Before(d.RotatedAt.Add(refreshRetryGrace))
+	if rotationID != "" {
+		rotation, err := q.ReadRefreshRotation(ctx, d)
+		switch {
+		case err == nil:
+			if !equalHash(rotation.OperationHash, hashSecret(rotationID)) {
+				return "", nil
+			}
+			// Another device can advance the account epoch without revoking this session.
+			// Use the recorded epoch only to reproduce the current successor after fresh proof.
+			d.SecurityEpoch = rotation.SecurityEpoch
+			allowed = true
+		case !errors.Is(err, store.ErrAuthNotFound):
+			return "", fmt.Errorf("read the device refresh operation: %w", err)
+		}
+	}
+	if !allowed {
+		return "", nil
+	}
 	successor, err := s.refreshSuccessor(d, presented)
 	if err != nil || !equalHash(d.RefreshHash, hashSecret(successor)) {
 		return "", err

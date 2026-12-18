@@ -30,7 +30,7 @@ func nextRunAfterMissed(job Job, missedAt time.Time, now time.Time, location *ti
 	case ScheduleModeCron:
 		cronImpl := gocron.NewDefaultCron(false)
 		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, location, now); err != nil {
+		if err := cronImpl.IsValid(expr, resolveJobLocation(job.Schedule.Timezone, location), now); err != nil {
 			return nil
 		}
 		next := cronImpl.Next(now)
@@ -128,7 +128,12 @@ func latestMissedRunAt(job Job, missedAt time.Time, now time.Time, location *tim
 		}
 		return missedAt.Add(time.Duration(int64(elapsed/interval)) * interval)
 	case ScheduleModeCron:
-		return latestMissedCronRunAt(job.Schedule.Expr, missedAt, now, location)
+		return latestMissedCronRunAt(
+			job.Schedule.Expr,
+			missedAt,
+			now,
+			resolveJobLocation(job.Schedule.Timezone, location),
+		)
 	default:
 		return missedAt
 	}

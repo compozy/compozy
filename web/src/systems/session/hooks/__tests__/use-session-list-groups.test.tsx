@@ -154,7 +154,7 @@ describe("useSessionListGroups", () => {
     );
   });
 
-  it("W-09: Should list every project group from facets, in switcher order with User last", async () => {
+  it("W-09: Should list every project group from facets, with User first then switcher order", async () => {
     // ws-alpha's sessions sit on no loaded page; its group still exists because
     // membership comes from facets, not from whatever page the list has read.
     vi.mocked(fetchSessionFacets).mockResolvedValue(
@@ -170,12 +170,12 @@ describe("useSessionListGroups", () => {
 
     await waitFor(() => expect(result.current.groups).toHaveLength(4));
     expect(result.current.groups.map(group => group.key)).toEqual([
+      "user",
       "project:ws-beta",
       "project:ws-alpha",
       "project:ws-gone",
-      "user",
     ]);
-    expect(result.current.groups[1]).toMatchObject({
+    expect(result.current.groups[2]).toMatchObject({
       kind: "project",
       badge: { kind: "project", name: "Alpha" },
       total: 201,
@@ -1176,7 +1176,7 @@ describe("useSessionListView", () => {
       isLoading: false,
       confirmedGroupInvalidation: () => ({
         invalid: true as const,
-        reason: "Priority changed to Multiple and can no longer group List sections.",
+        reason: "Priority was deleted.",
       }),
     };
 
@@ -1297,7 +1297,7 @@ describe("useSessionListView", () => {
     //    actual manual sort, manual root order, and collapsed folder fold.
     rerender(renderHarness(invalidatedSources));
     expect(screen.getByTestId("test-label-group-invalid")).toHaveTextContent(
-      /Priority changed to Multiple/i
+      /Priority was deleted/i
     );
     await user.click(screen.getByRole("button", { name: /Restore grouping/i }));
 

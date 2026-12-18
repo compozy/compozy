@@ -333,20 +333,20 @@ export interface RemoteCreatePendingState {
   error?: string;
 }
 
+interface BoardMoveFocus {
+  cardId: string;
+  cardComputer: ComputerId;
+  sourceBucketId: string | null;
+}
+
 export interface BoardOwnerUiState {
   ownerKey: string;
   draggingCard: SessionPayload | null;
   draggingSourceColumnKey: string | null;
   hoverColumnKey: string | null;
   pendingCardId: string | null;
-  focusMoveCard: { seq: number; cardId: string } | null;
-  successFocus: {
-    seq: number;
-    cardId: string;
-    cardComputer: ComputerId;
-    targetBucketId: string | null;
-    sourceBucketId: string | null;
-  } | null;
+  focusMoveCard: (BoardMoveFocus & { seq: number }) | null;
+  successFocus: (BoardMoveFocus & { seq: number; targetBucketId: string | null }) | null;
   boardNotice: { tone: "error" | "status"; text: string } | null;
   remoteCreate: RemoteCreatePendingState | null;
 }
@@ -453,12 +453,9 @@ export {
   resolveBoardLabelOwnerKey,
 } from "./session-board-label-owners";
 
-export function focusMovedBoardLabelTarget(input: {
-  bandComputerId?: ComputerId;
-  cardId: string;
-  targetBucketId: string | null;
-  sourceBucketId: string | null;
-}): void {
+export function focusMovedBoardLabelTarget(
+  input: BoardMoveFocus & { bandComputerId?: ComputerId; targetBucketId: string | null }
+): void {
   const root = input.bandComputerId
     ? (document.querySelector(
         `[data-testid="sessions-board-label-band-${input.bandComputerId}"]`
@@ -467,9 +464,13 @@ export function focusMovedBoardLabelTarget(input: {
   const destCol = root.querySelector(
     `[data-testid="board-label-column-${input.targetBucketId ?? "none"}"]`
   );
+  const owner = sessionRowKey({ computerId: input.cardComputer, sessionId: input.cardId });
+  const card = Array.from(destCol?.querySelectorAll<HTMLElement>("[data-label-owner]") ?? []).find(
+    element => element.dataset.labelOwner === owner
+  );
   const movedTarget =
-    destCol?.querySelector<HTMLElement>(`[data-testid="board-label-card-move-${input.cardId}"]`) ??
-    destCol?.querySelector<HTMLElement>(`[data-testid="session-board-card-${input.cardId}"]`);
+    card?.querySelector<HTMLElement>(`[data-testid="board-label-card-move-${input.cardId}"]`) ??
+    card?.querySelector<HTMLElement>(`[data-testid="session-board-card-${input.cardId}"]`);
   if (movedTarget) {
     movedTarget.focus();
     return;

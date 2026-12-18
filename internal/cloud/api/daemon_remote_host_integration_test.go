@@ -113,6 +113,7 @@ func TestDaemonRemoteApprovalDecisions(t *testing.T) {
 	root := t.TempDir()
 	t.Run("Should deliver signed decisions and recover persisted results (IT-071)", func(t *testing.T) {
 		t.Parallel()
+		reserveDaemonLab(t)
 		// Safety Invariants 3, 4 and 25. The target and deciding controller both use real daemon APIs.
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		const email = "approval-owner@example.test"

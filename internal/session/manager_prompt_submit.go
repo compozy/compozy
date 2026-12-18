@@ -248,7 +248,7 @@ func (m *Manager) submitPromptInReservedSlot(
 		delivery.cancel()
 		return nil, err
 	}
-	m.recordBatchedPromptInputs(ctx, session, dispatchInput.batched)
+	m.recordBatchedPromptInputs(ctx, session, req.queueEntryID, dispatchInput.batched)
 	m.consumeReservedPromptContext(session, req, replayBlock)
 
 	// The pump keeps the lifecycle's cancellation and carries the turn span and write account for the work it persists.
@@ -303,8 +303,10 @@ func (m *Manager) startPromptActivity(
 	turnState *promptTurnDispatchState,
 ) (*promptActivitySupervisor, *Info) {
 	activity := newPromptActivitySupervisor(ctx, m, session, turnState, m.supervision)
+	session.supervisionInspectMu.Lock()
 	before := session.Info()
 	m.clearEndedEarly(ctx, session)
+	session.supervisionInspectMu.Unlock()
 	activity.start()
 	running := session.Info()
 	m.publishLifecycleAttentionTransition(ctx, before, running)

@@ -94,7 +94,7 @@ function useAddPlace(agent: AgentPayload, capacity: AgentInstanceCapacity): Agen
   const scopes = team?.find(
     item => item.name === agent.name && item.definition_digest === agent.definition_digest
   )?.scopes;
-  const places = [{ id: GLOBAL_SCOPE, name: "Global" }, ...workspaces];
+  const places = [{ id: GLOBAL_SCOPE, name: "User" }, ...workspaces];
   return {
     places: scopes ? agentAddablePlaces(places, scopes) : places,
     capacity,

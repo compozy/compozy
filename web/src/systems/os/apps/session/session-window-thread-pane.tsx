@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 import type { SessionComposerSubmitInterceptor } from "@/components/assistant-ui/session-composer";
 import type { ComputerId } from "@/lib/computer-scope";
 import {
+  AlwaysOnEmptyChatContainer,
   SessionComposerAgentControl,
   SessionComposerMCP,
   SessionComposerMonitors,
@@ -10,11 +11,9 @@ import {
   SessionComposerSubagents,
   SessionContextControl,
   SessionEnvironmentControl,
-  SessionMoveComposerSlot,
   SessionMoveRequestDock,
   SessionReportSendContext,
   SessionRewindContext,
-  SupersededNotice,
   type SessionCommandMenuCatalog,
   type SessionEnvironmentControlHandle,
   type SessionInspectorProps,
@@ -24,17 +23,19 @@ import {
 import { requestSessionInspectorSection } from "@/systems/session/hooks/use-session-inspector-focus";
 import { sessionPromptCapability } from "@/systems/session/lib/session-prompt-capability";
 
+import type { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
+import type { useSessionWindowPage } from "./hooks/use-session-window-page";
 import type { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
 import { SessionThread } from "./session-thread-lazy";
-import { SessionRemoteComposerBanner, SessionWindowNotice } from "./session-window-notices";
+import { SessionWindowTrailingBanners } from "./session-window-content-slots";
+import { SessionWindowNotice } from "./session-window-notices";
 import type { sessionWindowThreadAccess } from "./session-window-thread-access";
-import type { useSessionWindowController } from "./use-session-window-controller";
-import type { useSessionWindowDerive } from "./use-session-window-derive";
 
-type SessionWindowPage = ReturnType<typeof useSessionWindowController>;
-type SessionWindowDerive = ReturnType<typeof useSessionWindowDerive>;
+type SessionWindowPage = ReturnType<typeof useSessionWindowPage>["page"];
+type SessionWindowDerive = ReturnType<typeof useSessionWindowDerivedSessions>["derive"];
 type SessionWindowReplacements = ReturnType<typeof useSessionWindowReplacements>;
 
+/** The parent a subagent session links back to, reached in this window. */
 function subagentOriginProps(
   origin: SessionWindowDerive["subagentOrigin"],
   sidebar: SessionWindowPage["sidebar"],
@@ -60,6 +61,8 @@ export interface SessionWindowThreadPaneProps {
   sessionId: string;
   session: SessionPayload;
   workspaceId: string;
+  workspaceName: string;
+  sessionTitle: string;
   computerId: ComputerId;
   page: SessionWindowPage;
   derive: SessionWindowDerive;
@@ -80,6 +83,8 @@ export function SessionWindowThreadPane({
   sessionId,
   session,
   workspaceId,
+  workspaceName,
+  sessionTitle,
   computerId,
   page,
   derive,
@@ -105,8 +110,9 @@ export function SessionWindowThreadPane({
     onSendPrompt,
     successorId,
     alwaysOnMain,
-    remoteEntitlementPausedComputerName,
+    alwaysOnInstance,
     remoteOfflineComputerName,
+    remoteEntitlementPausedComputerName,
   } = page;
   const promptImageCapability = sessionPromptCapability(
     session,
@@ -118,8 +124,18 @@ export function SessionWindowThreadPane({
     "prompt_embedded_context",
     promptRuntimeSnapshot
   );
-  const sessionTitle = session.name ?? sessionId;
-  const workspaceName = session.workspace_path ?? workspaceId;
+  const renderEmptyState = alwaysOnMain
+    ? ({ prefillPrompt }: { prefillPrompt: (text: string) => void }) => (
+        <AlwaysOnEmptyChatContainer
+          agentName={agentName}
+          instance={alwaysOnInstance}
+          onSelectPrompt={prefillPrompt}
+          readOnly={threadAccess.readOnly}
+          session={session}
+          workspaceId={workspaceId}
+        />
+      )
+    : undefined;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -163,6 +179,7 @@ export function SessionWindowThreadPane({
             onRetryUnconfirmedSend={controls.handleRetryUnconfirmedSend}
             onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
             messageTrail={!alwaysOnMain}
+            renderEmptyState={renderEmptyState}
             moveDock={
               <SessionMoveRequestDock
                 agentName={agentName}
@@ -223,23 +240,15 @@ export function SessionWindowThreadPane({
           />
         </SessionRewindContext>
       </SessionReportSendContext>
-      <SessionMoveComposerSlot
+      <SessionWindowTrailingBanners
         computerId={computerId}
-        openInThisWindow={sidebar.onSelectSession}
+        derive={derive}
+        remoteEntitlementPausedComputerName={remoteEntitlementPausedComputerName}
+        remoteOfflineComputerName={remoteOfflineComputerName}
         session={session}
+        sidebar={sidebar}
+        successorId={successorId}
       />
-      <SessionRemoteComposerBanner
-        entitlementPausedComputerName={remoteEntitlementPausedComputerName}
-        offlineComputerName={remoteOfflineComputerName}
-      />
-      {successorId ? (
-        <SupersededNotice
-          onOpenCurrent={() => {
-            if (session.replaced_by_session_id) derive.onOpenOriginSource(successorId);
-            else sidebar.onSelectSession({ ...session, id: successorId });
-          }}
-        />
-      ) : null}
     </div>
   );
 }

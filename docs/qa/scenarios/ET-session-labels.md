@@ -46,6 +46,33 @@ The [computer states scenario](RT-sessions-by-computer-states.md) covers differe
 between peers. The [scope scenario](RT-session-catalog-server-scope.md) covers denial
 and replay.
 
+## Fold label groups in the session list
+
+1. Group by Priority. Include Urgent and No Priority sections.
+2. Choose **Collapse all**. Check that both sections hide their rows.
+3. Open Urgent with one click. Check that No Priority stays closed.
+4. Choose **Expand groups**. Check that both sections open and child lists stay closed.
+5. Close Urgent. Choose **Expand all**. Check that both sections and their child lists open.
+6. Repeat with one profile, multiple profiles, Together and cached offline rows.
+7. Check that the second window and the Kanban column folds keep their previous state.
+8. Close Sessions, change tabs and reopen it. Check the same group layout and filters.
+9. Verify that reopening at the same catalog revision reuses the archived labels.
+
+## Multiple groups in List and Kanban
+
+1. Create a Multiple group named Needs me with Approve, Decide, Feedback and Test.
+2. Create a Multiple group named Flags with Reference, Dogfood and Focus.
+3. Give one root Approve, Decide and Focus. Leave another root without a Needs me label.
+4. Group the List by Needs me. Select Attention first. Verify one copy in Approve and one in Decide.
+5. Select the second copy. Check that the first stays clear. Check the same behavior in Kanban swimlanes and columns.
+6. Compare both section counts with the CLI thread totals at limit one. Count the shared root once per label.
+7. Use Move to lane to replace Decide with Feedback. Verify keyboard focus on Feedback. Drag the card back to Decide.
+8. In Columns, drag Decide to No Needs me. Confirm that Approve and Focus remain.
+9. Restore Decide. Drag Decide to Test, then Test to Approve. Confirm one Approve card and no Test card.
+10. Drag Approve to No Needs me. Confirm the root appears there with Focus. Drag it back to Approve.
+
+[Targeted verification on 2026-12-17](../reports/2026-12-17-multiple-session-labels.md) covers the CLI, List and both Kanban layouts.
+
 ## Picker stays next to a regrouped row
 
 Group the session list by a Single label group. Right-click a root, select **Labels**
@@ -101,3 +128,19 @@ Fixed by #2337. A dev Web bundle ran against a live daemon in headless Chromium.
 list was grouped by Type. A root moved from Fix to Build and back to Fix. On `main`
 the picker jumped to `(8, 0)` after the first change. With the fix it stayed at
 `(413, 296)`, next to the row's `…` button, for both changes.
+
+## Recover from a catalog denial
+
+1. Open List with two pages and group sessions by a label. Deny access to the catalog.
+2. Check that the client clears protected rows and stops the canceled requests.
+3. Restore access. Load another page from the old result, then disconnect.
+4. Check that offline counts exclude rows from before the denial.
+5. Reconnect and refresh the full list. Open another group while its first page loads.
+6. Check that List, Together, and Kanban show loading until that request completes.
+7. Fail that request once. Check that the group shows one Retry action without a stream warning.
+8. At 320 pixels, check that the full action stays inside the sidebar in both themes.
+9. Retry the request. A new denial must hide the rows again.
+10. Repeat with **All profiles** and separate computers. A 503 after recovery must show one Retry action.
+11. Return a 403 on retry. Verify that the affected profile shows the access note and no Retry action.
+12. Let one source finish without matches. Keep another request open in Separate and Together.
+13. Verify that the list shows loading until the last response. Only a complete empty result can show the empty message.

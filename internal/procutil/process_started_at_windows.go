@@ -15,7 +15,11 @@ func StartedAt(pid int) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("procutil: invalid process pid %d", pid)
 	}
 
-	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	handle, err := windows.OpenProcess(
+		windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE,
+		false,
+		uint32(pid),
+	)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("procutil: open process %d: %w", pid, err)
 	}
@@ -32,5 +36,13 @@ func StartedAt(pid int) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("procutil: read process %d times: %w", pid, err)
 	}
 
+	// Another process can keep the kernel object alive after exit.
+	state, err := windows.WaitForSingleObject(handle, 0)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("procutil: check process %d exit: %w", pid, err)
+	}
+	if state == windows.WAIT_OBJECT_0 {
+		return time.Time{}, ErrProcessIdentityGone
+	}
 	return time.Unix(0, createdAt.Nanoseconds()).UTC(), nil
 }

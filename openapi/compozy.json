@@ -1588,6 +1588,21 @@
           "proposals": {
             "$ref": "#/components/schemas/CheckInProposalSummary"
           },
+          "read_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ReadEvidence"
+            },
+            "type": "array"
+          },
+          "read_status": {
+            "enum": [
+              "ok",
+              "incomplete_read",
+              "skipped",
+              "failed"
+            ],
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -1602,6 +1617,12 @@
           },
           "tools_status": {
             "type": "string"
+          },
+          "unsatisfied_reads": {
+            "items": {
+              "$ref": "#/components/schemas/UnsatisfiedRead"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1609,10 +1630,12 @@
           "id",
           "occurrence_id",
           "proposals",
+          "read_evidence",
           "reason",
           "result",
           "tool_calls",
-          "tools_status"
+          "tools_status",
+          "unsatisfied_reads"
         ],
         "type": "object"
       },
@@ -1635,14 +1658,31 @@
         "type": "object"
       },
       "AgentInstanceCheckRequest": {
+        "additionalProperties": false,
         "properties": {
           "dry_run": {
             "type": "boolean"
+          },
+          "instruction": {
+            "nullable": true,
+            "type": "string"
+          },
+          "mode": {
+            "description": "The default is run. Only read_preview accepts instruction and required_reads.",
+            "enum": [
+              "run",
+              "dry_run",
+              "read_preview"
+            ],
+            "type": "string"
+          },
+          "required_reads": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredReadSpec"
+            },
+            "type": "array"
           }
         },
-        "required": [
-          "dry_run"
-        ],
         "type": "object"
       },
       "AgentInstanceCheckResponse": {
@@ -1659,11 +1699,20 @@
           "occurrence_id": {
             "type": "string"
           },
+          "preview": {
+            "type": "boolean"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SourceOutcome"
             },
             "type": "array"
+          },
+          "state": {
+            "enum": [
+              "running"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -1743,6 +1792,17 @@
         ],
         "type": "object"
       },
+      "AgentInstanceDispositionResponse": {
+        "properties": {
+          "disposition": {
+            "$ref": "#/components/schemas/AgentInstanceProposalDisposition"
+          }
+        },
+        "required": [
+          "disposition"
+        ],
+        "type": "object"
+      },
       "AgentInstanceListResponse": {
         "properties": {
           "active_count": {
@@ -1799,6 +1859,43 @@
       },
       "AgentInstanceOccurrenceResponse": {
         "properties": {
+          "preview": {
+            "type": "boolean"
+          },
+          "preview_proposals": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewProposal"
+            },
+            "type": "array"
+          },
+          "preview_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckSummary"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "read_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ReadEvidence"
+            },
+            "type": "array"
+          },
+          "read_status": {
+            "enum": [
+              "ok",
+              "incomplete_read",
+              "skipped",
+              "failed"
+            ],
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -1809,11 +1906,31 @@
             "type": "string"
           },
           "state": {
+            "enum": [
+              "running",
+              "finished"
+            ],
             "type": "string"
+          },
+          "tool_calls": {
+            "items": {
+              "$ref": "#/components/schemas/CheckInToolCall"
+            },
+            "type": "array"
+          },
+          "unsatisfied_reads": {
+            "items": {
+              "$ref": "#/components/schemas/UnsatisfiedRead"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "state"
+          "preview_proposals",
+          "read_evidence",
+          "state",
+          "tool_calls",
+          "unsatisfied_reads"
         ],
         "type": "object"
       },
@@ -1946,6 +2063,19 @@
           },
           "state": {
             "type": "string"
+          },
+          "triage_remediation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TriageRemediation"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "unattended_turn_limit": {
             "format": "int64",
@@ -2123,6 +2253,47 @@
         ],
         "type": "object"
       },
+      "AgentInstanceProposalDisposition": {
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "proposal_index": {
+            "type": "integer"
+          },
+          "report_id": {
+            "type": "string"
+          },
+          "snoozed_until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "dismissed",
+              "snoozed"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "instance_id",
+          "proposal_index",
+          "report_id",
+          "state",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "AgentInstanceProposalSource": {
         "properties": {
           "event_id": {
@@ -2183,6 +2354,12 @@
             },
             "type": "array"
           },
+          "dispositions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentInstanceProposalDisposition"
+            },
+            "type": "array"
+          },
           "expired_by": {
             "type": "string"
           },
@@ -2209,6 +2386,21 @@
               "$ref": "#/components/schemas/AgentInstanceProposal"
             },
             "type": "array"
+          },
+          "read_evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ReadEvidence"
+            },
+            "type": "array"
+          },
+          "read_status": {
+            "enum": [
+              "ok",
+              "incomplete_read",
+              "skipped",
+              "failed"
+            ],
+            "type": "string"
           },
           "reason": {
             "type": "string"
@@ -2241,21 +2433,43 @@
           "state": {
             "type": "string"
           },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckSummary"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "tool": {
             "type": "string"
           },
           "tool_calls": {
             "$ref": "#/components/schemas/CheckInToolSummary"
+          },
+          "unsatisfied_reads": {
+            "items": {
+              "$ref": "#/components/schemas/UnsatisfiedRead"
+            },
+            "type": "array"
           }
         },
         "required": [
           "created_at",
+          "dispositions",
           "id",
           "kind",
           "picks",
           "picks_tracked",
+          "read_evidence",
           "state",
-          "tool_calls"
+          "tool_calls",
+          "unsatisfied_reads"
         ],
         "type": "object"
       },
@@ -2331,6 +2545,33 @@
         },
         "required": [
           "last_seen_at"
+        ],
+        "type": "object"
+      },
+      "AgentInstanceSnoozeRequest": {
+        "properties": {
+          "proposal": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal",
+          "until"
+        ],
+        "type": "object"
+      },
+      "AgentInstanceUnsnoozeResponse": {
+        "properties": {
+          "cleared": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cleared"
         ],
         "type": "object"
       },
@@ -5821,6 +6062,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "dispositions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentInstanceProposalDisposition"
+            },
+            "type": "array"
+          },
           "waiting": {
             "format": "int64",
             "type": "integer"
@@ -5859,6 +6106,12 @@
           "error_code": {
             "type": "string"
           },
+          "matched_read_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "mcp_server": {
             "type": "string"
           },
@@ -5879,6 +6132,7 @@
           "decision",
           "duration_ms",
           "effect",
+          "matched_read_ids",
           "outcome",
           "seq",
           "tool_id"
@@ -5888,6 +6142,10 @@
       "CheckInToolSummary": {
         "properties": {
           "denied": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "errors": {
             "format": "int64",
             "type": "integer"
           },
@@ -5906,6 +6164,7 @@
         },
         "required": [
           "denied",
+          "errors",
           "total",
           "writes_done",
           "writes_maybe"
@@ -5929,6 +6188,27 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "CheckSummary": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "item_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "title"
+        ],
         "type": "object"
       },
       "CheckTargetRequest": {
@@ -6934,6 +7214,17 @@
           "prepared_receipt_digest",
           "protocol",
           "session_id"
+        ],
+        "type": "object"
+      },
+      "ComponentImageRequest": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       },
@@ -9870,9 +10161,17 @@
             "pattern": "^(?:|[a-z][a-z0-9_-]{0,105})$",
             "type": "string"
           },
+          "delivery_mode": {
+            "type": "string"
+          },
           "enabled": {
             "nullable": true,
             "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "fire_limit": {
             "oneOf": [
@@ -9906,6 +10205,16 @@
           "prompt": {
             "type": "string"
           },
+          "required_reads": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredReadSpec"
+            },
+            "type": "array"
+          },
+          "respect_quiet_window": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "retry": {
             "oneOf": [
               {
@@ -9931,6 +10240,9 @@
             ],
             "type": "string"
           },
+          "target_instance_scope": {
+            "type": "string"
+          },
           "target_kind": {
             "type": "string"
           },
@@ -9954,7 +10266,6 @@
         "required": [
           "agent_name",
           "name",
-          "prompt",
           "schedule",
           "scope"
         ],
@@ -16183,6 +16494,12 @@
       },
       "HeartbeatFrontmatterPreferencesPayload": {
         "properties": {
+          "active_days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "active_hours": {
             "items": {
               "$ref": "#/components/schemas/HeartbeatTimeWindowPayload"
@@ -16197,6 +16514,9 @@
               "$ref": "#/components/schemas/HeartbeatTimeWindowPayload"
             },
             "type": "array"
+          },
+          "timezone": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -16335,6 +16655,12 @@
       },
       "HeartbeatPreferencesPayload": {
         "properties": {
+          "active_days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "active_hours": {
             "items": {
               "$ref": "#/components/schemas/HeartbeatTimeWindowPayload"
@@ -16352,6 +16678,9 @@
               "$ref": "#/components/schemas/HeartbeatTimeWindowPayload"
             },
             "type": "array"
+          },
+          "timezone": {
+            "type": "string"
           }
         },
         "required": [
@@ -16786,6 +17115,12 @@
       },
       "HeartbeatTimeWindowPayload": {
         "properties": {
+          "days": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "end": {
             "type": "string"
           },
@@ -17795,14 +18130,35 @@
             "format": "date-time",
             "type": "string"
           },
+          "delivery_mode": {
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "fire_limit": {
             "$ref": "#/components/schemas/FireLimitConfig"
           },
           "id": {
             "type": "string"
+          },
+          "last_read_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobReadStatus"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "last_run": {
             "oneOf": [
@@ -17853,6 +18209,16 @@
           "prompt": {
             "type": "string"
           },
+          "required_reads": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredReadSpec"
+            },
+            "type": "array"
+          },
+          "respect_quiet_window": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "retry": {
             "$ref": "#/components/schemas/RetryConfig"
           },
@@ -17897,6 +18263,9 @@
             ],
             "type": "string"
           },
+          "target_instance_scope": {
+            "type": "string"
+          },
           "target_kind": {
             "type": "string"
           },
@@ -17936,6 +18305,41 @@
           "source",
           "target_kind",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "JobReadStatus": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "occurrence_id": {
+            "type": "string"
+          },
+          "read_status": {
+            "type": "string"
+          },
+          "unsatisfied_reads": {
+            "items": {
+              "$ref": "#/components/schemas/UnsatisfiedRead"
+            },
+            "type": "array"
+          },
+          "verified_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "checked_at",
+          "occurrence_id",
+          "read_status",
+          "unsatisfied_reads"
         ],
         "type": "object"
       },
@@ -22487,6 +22891,9 @@
             "type": "integer"
           },
           "command": {
+            "type": "string"
+          },
+          "failure_class": {
             "type": "string"
           },
           "name": {
@@ -27803,6 +28210,27 @@
         ],
         "type": "object"
       },
+      "PreviewProposal": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "item_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "title"
+        ],
+        "type": "object"
+      },
       "ProcessesResponse": {
         "properties": {
           "groups": {
@@ -29706,6 +30134,41 @@
         ],
         "type": "object"
       },
+      "ReadEvidence": {
+        "properties": {
+          "baseline_ref": {
+            "type": "string"
+          },
+          "call_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "read_id": {
+            "type": "string"
+          },
+          "resource_ref": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tool_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_seq",
+          "complete",
+          "read_id",
+          "resource_ref",
+          "summary",
+          "tool_id"
+        ],
+        "type": "object"
+      },
       "RecapPayload": {
         "properties": {
           "pending_inputs": {
@@ -30618,6 +31081,31 @@
         "required": [
           "id",
           "state"
+        ],
+        "type": "object"
+      },
+      "RequiredReadSpec": {
+        "properties": {
+          "expected_args": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "require_complete": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tool"
         ],
         "type": "object"
       },
@@ -32321,6 +32809,9 @@
             "type": "string"
           },
           "time": {
+            "type": "string"
+          },
+          "timezone": {
             "type": "string"
           }
         },
@@ -36503,6 +36994,69 @@
         ],
         "type": "object"
       },
+      "SessionInstanceSummary": {
+        "properties": {
+          "active_schedules_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "checks_enabled": {
+            "type": "boolean"
+          },
+          "daily_budget_exceeded": {
+            "type": "boolean"
+          },
+          "instance_id": {
+            "type": "string"
+          },
+          "last_check_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "last_check_status": {
+            "type": "string"
+          },
+          "next_wake_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "pause_reason": {
+            "type": "string"
+          },
+          "pending_proposals_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending_skill_reviews_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "unread_failures_count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active_schedules_count",
+          "checks_enabled",
+          "daily_budget_exceeded",
+          "instance_id",
+          "last_check_at",
+          "last_check_status",
+          "next_wake_at",
+          "pause_reason",
+          "pending_proposals_count",
+          "pending_skill_reviews_count",
+          "state",
+          "unread_failures_count"
+        ],
+        "type": "object"
+      },
       "SessionInteractionsResponse": {
         "properties": {
           "interactions": {
@@ -37451,6 +38005,19 @@
           },
           "instance_id": {
             "type": "string"
+          },
+          "instance_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionInstanceSummary"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "label_last_activity_at": {
             "format": "date-time",
@@ -41926,6 +42493,9 @@
             "type": "boolean"
           },
           "diagnostic": {
+            "type": "string"
+          },
+          "failure_class": {
             "type": "string"
           },
           "initialized": {
@@ -50217,6 +50787,32 @@
         ],
         "type": "object"
       },
+      "TriageRemediation": {
+        "properties": {
+          "code": {
+            "enum": [
+              "triage_unsupported",
+              "triage_config_unavailable"
+            ],
+            "type": "string"
+          },
+          "current_provider": {
+            "type": "string"
+          },
+          "suggested_providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "current_provider",
+          "suggested_providers"
+        ],
+        "type": "object"
+      },
       "TriggerPayload": {
         "properties": {
           "agent_name": {
@@ -50504,6 +51100,21 @@
         ],
         "type": "object"
       },
+      "UnsatisfiedRead": {
+        "properties": {
+          "read_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "read_id",
+          "reason"
+        ],
+        "type": "object"
+      },
       "UpdateAgentRequest": {
         "properties": {
           "agent": {
@@ -50619,9 +51230,21 @@
       },
       "UpdateJobRequest": {
         "properties": {
+          "clear_expires_at": {
+            "type": "boolean"
+          },
+          "delivery_mode": {
+            "nullable": true,
+            "type": "string"
+          },
           "enabled": {
             "nullable": true,
             "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "fire_limit": {
             "oneOf": [
@@ -50661,6 +51284,17 @@
             "nullable": true,
             "type": "string"
           },
+          "required_reads": {
+            "items": {
+              "$ref": "#/components/schemas/RequiredReadSpec"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "respect_quiet_window": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "retry": {
             "oneOf": [
               {
@@ -50686,6 +51320,10 @@
                 "nullable": true
               }
             ]
+          },
+          "target_instance_scope": {
+            "nullable": true,
+            "type": "string"
           },
           "task": {
             "oneOf": [
@@ -58371,7 +59009,7 @@
             }
           },
           {
-            "description": "Instance state",
+            "description": "Instance state. Use archived for archived instances only.",
             "in": "query",
             "name": "state",
             "schema": {
@@ -58883,7 +59521,7 @@
             "description": "Request failed"
           }
         },
-        "summary": "Archive an agent instance",
+        "summary": "Archive an agent instance and its main session",
         "tags": [
           "agents"
         ],
@@ -59467,7 +60105,7 @@
                 }
               }
             },
-            "description": "Check admitted"
+            "description": "Check or preview admitted"
           },
           "400": {
             "content": {
@@ -59550,7 +60188,7 @@
             "description": "Request failed"
           }
         },
-        "summary": "Check an agent instance",
+        "summary": "Run a check, inspect gates or preview read-only tools",
         "tags": [
           "agents"
         ],
@@ -60260,6 +60898,151 @@
         ]
       }
     },
+    "/api/agent-instances/{id}/reports/{report_id}/dismiss": {
+      "post": {
+        "operationId": "dismissAgentInstanceProposal",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Report ID",
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentInstancePickRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceDispositionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Dismiss an instance proposal",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/agent-instances/{id}/reports/{report_id}/pick": {
       "post": {
         "operationId": "pickAgentInstanceProposal",
@@ -60311,7 +61094,7 @@
                 }
               }
             },
-            "description": "Picked"
+            "description": "OK"
           },
           "400": {
             "content": {
@@ -60395,6 +61178,296 @@
           }
         },
         "summary": "Pick an instance proposal",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/reports/{report_id}/snooze": {
+      "post": {
+        "operationId": "snoozeAgentInstanceProposal",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Report ID",
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentInstanceSnoozeRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceDispositionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Snooze an instance proposal until a future RFC3339 time within 90 days",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/reports/{report_id}/unsnooze": {
+      "post": {
+        "operationId": "unsnoozeAgentInstanceProposal",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Report ID",
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentInstancePickRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceUnsnoozeResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Clear an instance proposal snooze",
         "tags": [
           "agents"
         ],
@@ -60520,6 +61593,131 @@
           }
         },
         "summary": "Resume an agent instance",
+        "tags": [
+          "agents"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/agent-instances/{id}/unarchive": {
+      "post": {
+        "operationId": "unarchiveAgentInstance",
+        "parameters": [
+          {
+            "description": "Instance ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstanceResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Another live instance occupies the same profile, agent and workspace (agent_instance_conflict), or activation is blocked."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Request failed"
+          }
+        },
+        "summary": "Restore an agent instance and its main session",
         "tags": [
           "agents"
         ],
@@ -67264,8 +68462,17 @@
               "enum": [
                 "agent",
                 "loop",
-                "task"
+                "task",
+                "agent_instance"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by exact agent name",
+            "in": "query",
+            "name": "agent_name",
+            "schema": {
               "type": "string"
             }
           },
@@ -67969,7 +69176,7 @@
                 }
               }
             },
-            "description": "Automation run conflict"
+            "description": "Automation run conflict or expired job (automation_job_expired)"
           },
           "500": {
             "content": {
@@ -83563,6 +84770,74 @@
         ]
       }
     },
+    "/api/session-components/image": {
+      "post": {
+        "operationId": "readComponentImage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComponentImageRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Raster image"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid image request"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unsupported image type or size"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Image unavailable"
+          }
+        },
+        "summary": "Read a public HTTPS image for the local transcript",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
+      }
+    },
     "/api/session-labels": {
       "get": {
         "operationId": "listSessionLabels",
@@ -87879,7 +89154,7 @@
             }
           },
           {
-            "description": "Count distinct roots by single group",
+            "description": "Count distinct roots per label in a Single or Multiple group",
             "in": "query",
             "name": "label_group_by",
             "schema": {
@@ -88774,7 +90049,7 @@
             }
           },
           {
-            "description": "Count distinct roots by single group",
+            "description": "Count distinct roots per label in a Single or Multiple group",
             "in": "query",
             "name": "label_group_by",
             "schema": {
@@ -109999,7 +111274,7 @@
             }
           },
           {
-            "description": "Count distinct roots by single group",
+            "description": "Count distinct roots per label in a Single or Multiple group",
             "in": "query",
             "name": "label_group_by",
             "schema": {
@@ -115104,7 +116379,7 @@
                 }
               }
             },
-            "description": "Subagents move with their parent, or the session tree could not be stopped"
+            "description": "Active always-on mains return session_later_instance_main before any stop. Subagents follow their parent. A session stop can also fail."
           },
           "500": {
             "content": {
@@ -117359,7 +118634,7 @@
                 }
               }
             },
-            "description": "Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned"
+            "description": "Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id."
           },
           "500": {
             "content": {
@@ -117461,7 +118736,7 @@
                 }
               }
             },
-            "description": "Subagent sessions follow their parent and an always-on agent's main session lives in its avatar, so neither can be pinned"
+            "description": "Subagents follow their parent (subagent_pin_follows_parent). A rotated session returns session_superseded with details.current_main_session_id."
           },
           "500": {
             "content": {

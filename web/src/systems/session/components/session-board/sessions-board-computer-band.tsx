@@ -14,13 +14,8 @@ import { useSessionsBoardColumns } from "../../hooks/use-sessions-board";
 import type { SessionsBoardComputerBand } from "../../hooks/use-sessions-board-computers";
 import { useTogetherBoardColumns } from "../../hooks/use-together-board-columns";
 import { useDeniedComputerSource } from "../../hooks/use-unlabeled-catalog-denial";
-import {
-  SESSION_BOARD_COLUMNS,
-  type SessionBoardColumnId,
-  type SessionBoardPayload,
-} from "../../lib/session-board-contract";
+import { SESSION_BOARD_COLUMNS, type SessionBoardColumnId } from "../../lib/session-board-contract";
 import { gatedBoardColumns } from "../../lib/session-board-label-status";
-import { AlwaysOnListTop } from "../always-on/always-on-list-top";
 import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-provider";
 import { SessionListComputerStateNotice } from "../session-list/session-list-computer-note";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
@@ -147,12 +142,10 @@ function BandBody({
   band,
   row,
   rank,
-  focusedWorkspaceId,
 }: {
   band: SessionsBoardComputerBand;
   row: SessionsBoardRow;
   rank: number;
-  focusedWorkspaceId?: string | null;
 }) {
   const upgradeSheet = useOptionalUpgradeSheetActions();
   const { source } = band;
@@ -193,16 +186,6 @@ function BandBody({
       </div>
     );
   }
-  const localStrip = source.isLocal ? (
-    <AlwaysOnListTop
-      currentSessionId={row.currentSessionId}
-      groupBy="none"
-      onOpenSession={session => row.onOpen(session as SessionBoardPayload)}
-      surface="ring-canvas"
-      workspaceId={focusedWorkspaceId ?? null}
-    />
-  ) : null;
-
   if (
     source.read === "ok" &&
     source.count === 0 &&
@@ -210,7 +193,6 @@ function BandBody({
   ) {
     return (
       <div className="min-w-0 ps-3 @xs/band:ps-6">
-        {localStrip}
         <p className="m-0 text-small-body wrap-anywhere text-muted-foreground rtl:text-right rtl:[unicode-bidi:plaintext]">
           No sessions on {source.name} yet.
         </p>
@@ -239,7 +221,6 @@ function BandBody({
   }
   return (
     <div className={cn("flex min-w-0 flex-col gap-2 ps-3 @xs/band:ps-6", dim)}>
-      {localStrip}
       <BandColumnsRow band={band} rank={rank} row={row} />
     </div>
   );
@@ -250,12 +231,10 @@ export function SessionsBoardComputerBandView({
   band,
   row,
   rank,
-  focusedWorkspaceId,
 }: {
   band: SessionsBoardComputerBand;
   row: SessionsBoardRow;
   rank: number;
-  focusedWorkspaceId?: string | null;
 }) {
   const source = useDeniedComputerSource(
     band.source,
@@ -333,12 +312,7 @@ export function SessionsBoardComputerBandView({
           />
         ) : null
       ) : (
-        <BandBody
-          band={effectiveBand}
-          focusedWorkspaceId={focusedWorkspaceId}
-          rank={rank}
-          row={row}
-        />
+        <BandBody band={effectiveBand} rank={rank} row={row} />
       )}
     </section>
   );

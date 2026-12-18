@@ -15,7 +15,6 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	profilepkg "github.com/compozy/compozy/internal/profile"
-	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
@@ -24,6 +23,7 @@ import (
 type AgentInstanceAPI struct {
 	WithDailyBudgetUpdate func(context.Context, string, bool, func(context.Context) error) error
 	Clock                 func() time.Time
+	AfterDisposition      func(agentinstance.Instance)
 	AfterSeen             func(context.Context, agentinstance.Instance, []store.SessionAttentionCommit)
 	PickActions           func(context.Context, string) ([]agentinstance.ActionSnapshot, error)
 	ProjectReport         func(context.Context, string, *agentinstance.Report) error
@@ -40,7 +40,7 @@ type AgentInstanceAPI struct {
 	CountActive           func(context.Context, string) (int64, error)
 	MaxActiveInstances    int
 	FatigueLimit          int
-	ReadAttention         func(context.Context, string) (bool, error)
+	ReadCatalog           func(context.Context, []string, bool) ([]store.SessionInstanceProjection, error)
 	ReadPayload           func(context.Context, agentinstance.Instance) (contract.AgentInstancePayload, error)
 	CheckSettings         AgentInstanceCheckSettings
 	Checks                AgentInstanceChecker
@@ -158,11 +158,17 @@ func (h *BaseHandlers) EnsureAgentInstanceMain(c *gin.Context) {
 	h.mutateAgentInstance(c, "ensure_main")
 }
 func (h *BaseHandlers) ArchiveAgentInstance(c *gin.Context) {
+	h.changeInstanceArchive(c, "archive")
+}
+func (h *BaseHandlers) UnarchiveAgentInstance(c *gin.Context) {
+	h.changeInstanceArchive(c, "unarchive")
+}
+func (h *BaseHandlers) changeInstanceArchive(c *gin.Context, verb string) {
 	actor, ok := h.instanceActor(c)
-	if !ok || !h.admitInstanceApproval(c, actor, "archive") {
+	if !ok || !h.admitInstanceApproval(c, actor, verb) {
 		return
 	}
-	h.mutateAgentInstance(c, "archive")
+	h.mutateAgentInstance(c, verb)
 }
 func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 	instance, ok := h.instanceTarget(c, verb)
@@ -173,7 +179,7 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 	switch verb {
 	case "pause":
 		instance, err = h.AgentInstances.Service.Pause(c.Request.Context(), instance.ID, "manual")
-	case "resume":
+	case "resume", "unarchive":
 		actor, ok := h.instanceActor(c)
 		if !ok {
 			return
@@ -186,7 +192,11 @@ func (h *BaseHandlers) mutateAgentInstance(c *gin.Context, verb string) {
 			}
 			ctx = agentinstance.WithAppBudgetResume(ctx)
 		}
-		instance, err = h.AgentInstances.Service.Resume(ctx, instance.ID, actor)
+		if verb == "unarchive" {
+			instance, err = h.AgentInstances.Service.Unarchive(ctx, instance.ID, actor)
+		} else {
+			instance, err = h.AgentInstances.Service.Resume(ctx, instance.ID, actor)
+		}
 	case "ensure_main":
 		instance, err = h.AgentInstances.Service.EnsureMain(c.Request.Context(), instance.ID)
 	case "archive":
@@ -316,6 +326,21 @@ func (api *AgentInstanceAPI) payloadWithOwners(
 		payload.QuietStreak, payload.FailureStreak = state.QuietStreak, state.FailureStreak
 		payload.UnattendedTurns = state.UnattendedTurns
 		populateNextCheckWake(i, &payload, state.NextWakeAt, state.LastReason)
+		if heartbeat.IsTriageDiagnostic(state.LatestTriageReason) {
+			provider := payload.Provider
+			if resolver, ok := api.Checks.(interface {
+				TriageProvider(context.Context, string) string
+			}); ok {
+				if resolved := resolver.TriageProvider(ctx, i.ID); resolved != "" {
+					provider = resolved
+				}
+			}
+			payload.TriageRemediation = &contract.TriageRemediation{
+				Code:               state.LatestTriageReason,
+				CurrentProvider:    provider,
+				SuggestedProviders: []string{"claude", "codex", "opencode"},
+			}
+		}
 	}
 	return payload, nil
 }
@@ -391,59 +416,6 @@ func AgentInstancePayload(i agentinstance.Instance) contract.AgentInstancePayloa
 		CreatedAt:        i.CreatedAt,
 		UpdatedAt:        i.UpdatedAt,
 	}
-}
-func (h *BaseHandlers) instanceError(c *gin.Context, err error) {
-	switch {
-	case errors.Is(err, session.ErrSessionNotFound):
-		h.respondError(c, http.StatusNotFound, err)
-		return
-	case errors.Is(err, session.ErrSessionNotActive):
-		h.respondError(c, http.StatusConflict, err)
-		return
-	}
-	if errors.Is(err, errInvalidPeersQuery) {
-		h.respondError(c, http.StatusUnprocessableEntity, err)
-		return
-	}
-	if errors.Is(err, store.ErrWorkspaceArchived) {
-		c.JSON(
-			http.StatusConflict,
-			contract.ErrorPayload{Code: "workspace_archived", Error: "This workspace is archived."},
-		)
-		return
-	}
-	for _, mapping := range []struct {
-		domain error
-		status int
-	}{
-		{agentinstance.ErrForbidden, http.StatusForbidden},
-		{agentinstance.ErrSkillAutoApproveOperatorOnly, http.StatusForbidden},
-		{agentinstance.ErrWorkspaceAccessDenied, http.StatusForbidden},
-		{agentinstance.ErrSessionNotRoot, http.StatusUnprocessableEntity},
-		{agentinstance.ErrScopeMismatch, http.StatusUnprocessableEntity},
-		{agentinstance.ErrPaused, http.StatusConflict},
-		{agentinstance.ErrBudgetHistoryUncertain, http.StatusConflict},
-		{agentinstance.ErrDepth, http.StatusForbidden},
-		{agentinstance.ErrNotFound, http.StatusNotFound},
-		{agentinstance.ErrDefinitionMissing, http.StatusNotFound},
-		{agentinstance.ErrExists, http.StatusConflict},
-		{agentinstance.ErrStarting, http.StatusConflict},
-		{agentinstance.ErrLimit, http.StatusTooManyRequests},
-		{agentinstance.ErrNotAlwaysOn, http.StatusUnprocessableEntity},
-	} {
-		if errors.Is(err, mapping.domain) {
-			limit := 0
-			if h.AgentInstances != nil {
-				limit = h.AgentInstances.MaxActiveInstances
-			}
-			c.JSON(
-				mapping.status,
-				contract.ErrorPayload{Error: agentinstance.ErrorMessage(err, limit), Code: mapping.domain.Error()},
-			)
-			return
-		}
-	}
-	h.respondError(c, http.StatusInternalServerError, err)
 }
 
 // ListResponse starts a page with the active count of the profiles it reads. The cap

@@ -2,6 +2,7 @@ import { Check } from "@compozy/ui/icons";
 
 import {
   Button,
+  Eyebrow,
   Field,
   FieldError,
   FieldLabel,
@@ -15,7 +16,10 @@ import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtim
 
 import type { AgentCreateNameIssue } from "../hooks/use-agent-create-view-state";
 import { agentCreateAppearance, type AgentCreateDialogDraft } from "../lib/agent-create-draft";
-import { AGENT_INSTRUCTION_TEMPLATES } from "../lib/agent-instruction-templates";
+import {
+  AGENT_INSTRUCTION_TEMPLATES,
+  type AgentInstructionTemplate,
+} from "../lib/agent-instruction-templates";
 import { AgentAvatarChooser } from "./agent-avatar-chooser";
 import { AgentFillWithAi } from "./agent-fill-with-ai";
 import { AgentMark } from "./agent-mark";
@@ -124,63 +128,118 @@ function withTemplate(current: string, body: string) {
   return own ? `${current}\n\n${body}` : body;
 }
 
+const EVERYDAY_TEMPLATES = AGENT_INSTRUCTION_TEMPLATES.filter(item => item.group === "Everyday");
+const DEVELOPER_TEMPLATES = AGENT_INSTRUCTION_TEMPLATES.filter(item => item.group === "Developer");
+
+function TemplateGroup({
+  heading,
+  templates,
+  value,
+  onSelect,
+}: {
+  heading: string;
+  templates: readonly AgentInstructionTemplate[];
+  value: string;
+  onSelect: (template: AgentInstructionTemplate) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Eyebrow className="text-subtle">{heading}</Eyebrow>
+      <div className="flex flex-wrap gap-1.5">
+        {templates.map(template => {
+          const active = value === template.body;
+          return (
+            <Button
+              aria-pressed={active}
+              className={cn(active && "bg-selected text-fg-strong shadow-inset-strong")}
+              key={template.id}
+              onClick={() => onSelect(template)}
+              size="xs"
+              type="button"
+              variant="secondary"
+            >
+              {active ? <Check aria-hidden="true" className="size-3" /> : null}
+              {template.label}
+            </Button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function AgentCreateInstructions({
   draft,
   error,
   onChange,
+  onSelectTemplate,
   providers,
   models,
 }: {
   draft: AgentCreateDialogDraft;
   error?: string;
   onChange: (next: string) => void;
+  onSelectTemplate?: (template: AgentInstructionTemplate, nextPrompt: string) => void;
   providers: RuntimeProviderOption[];
   models: RuntimeModelOption[];
 }) {
   const value = draft.prompt;
+  const activeTemplate = AGENT_INSTRUCTION_TEMPLATES.find(item => item.body === value);
+  const handleSelect = (template: AgentInstructionTemplate) => {
+    const nextPrompt = withTemplate(value, template.body);
+    if (onSelectTemplate) onSelectTemplate(template, nextPrompt);
+    else onChange(nextPrompt);
+  };
   return (
-    <Field className="flex-[1_0_auto]" data-invalid={Boolean(error)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <FieldLabel htmlFor="agent-create-prompt">Instructions</FieldLabel>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="me-1 text-eyebrow text-subtle">Start from</span>
-          {AGENT_INSTRUCTION_TEMPLATES.map(template => (
-            <Button
-              aria-pressed={value === template.body}
-              key={template.id}
-              onClick={() => onChange(withTemplate(value, template.body))}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              {value === template.body ? <Check aria-hidden="true" /> : null}
-              {template.label}
-            </Button>
-          ))}
-          <AgentFillWithAi
-            models={models}
-            onChange={onChange}
-            providers={providers}
-            runtime={{
-              provider: draft.provider,
-              model: draft.model,
-              reasoning_effort: draft.reasoningEffort,
-            }}
-            value={value}
-          />
-        </div>
+    <div className="flex flex-[1_0_auto] flex-col gap-5">
+      <div className="flex flex-col gap-3" data-testid="agent-create-templates">
+        <TemplateGroup
+          heading="Everyday starters"
+          onSelect={handleSelect}
+          templates={EVERYDAY_TEMPLATES}
+          value={value}
+        />
+        <TemplateGroup
+          heading="Developer starters"
+          onSelect={handleSelect}
+          templates={DEVELOPER_TEMPLATES}
+          value={value}
+        />
       </div>
-      <MarkdownEditor
-        className="min-h-64 flex-1 [&>div:last-child]:max-h-none [&>div:last-child]:flex-1"
-        contentClassName="min-h-52"
-        data-testid="agent-create-prompt"
-        id="agent-create-prompt"
-        onValueChange={onChange}
-        placeholder="Write it the way you'd brief a new teammate."
-        value={value}
-      />
-      <FieldError>{error}</FieldError>
-    </Field>
+      <Field className="flex-[1_0_auto]" data-invalid={Boolean(error)}>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <FieldLabel htmlFor="agent-create-prompt">Instructions</FieldLabel>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTemplate ? (
+              <span className="text-eyebrow text-subtle">
+                Suggested schedule: {activeTemplate.scheduleHint}
+              </span>
+            ) : null}
+            <AgentFillWithAi
+              models={models}
+              onChange={onChange}
+              providers={providers}
+              runtime={{
+                provider: draft.provider,
+                model: draft.model,
+                reasoning_effort: draft.reasoningEffort,
+              }}
+              value={value}
+            />
+          </div>
+        </div>
+        <MarkdownEditor
+          className="min-h-60 flex-1 [&>div:last-child]:max-h-none [&>div:last-child]:flex-1"
+          contentClassName="min-h-48"
+          data-testid="agent-create-prompt"
+          id="agent-create-prompt"
+          onValueChange={onChange}
+          placeholder="Write it the way you'd brief a new teammate."
+          value={value}
+        />
+        <FieldError>{error}</FieldError>
+      </Field>
+    </div>
   );
 }
 

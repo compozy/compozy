@@ -6,7 +6,8 @@ import { useWorkspaceSetupDefaults } from "./use-workspace-setup-defaults";
 import { useWorktreeDialogTargets } from "./use-worktree-dialog-targets";
 import { continuityStreamsWithinConnectionBudget } from "../lib/background-stream-budget";
 import { isHostedBrowserMode } from "@/lib/hosted-browser-auth";
-import { useAccountRemoteEviction, useComputers } from "@/systems/computers";
+import { useAccountRemoteEviction, useComputers, useComputersStream } from "@/systems/computers";
+import { useSessionLabelCatalogRecovery } from "@/systems/session";
 import {
   useActiveWorkspace,
   USER_DESKTOP_WORKSPACE_ID,
@@ -14,17 +15,20 @@ import {
 } from "@/systems/workspace";
 
 /** Owns the state and supporting models required to mount the desktop chrome. */
-export function useDesktopChromeController() {
+export function useDesktopChromeController(firstRun: boolean) {
   const hosted = isHostedBrowserMode();
   const { signedIn } = useAccountRemoteEviction(!hosted);
-  useComputers({ enabled: !hosted && signedIn, stream: !hosted && signedIn });
+  const { enabledComputers, canRead } = useComputers({ enabled: !hosted && signedIn });
+  const labelRecovery = useSessionLabelCatalogRecovery(enabledComputers);
+  useComputersStream(canRead, labelRecovery);
   const activeWorkspace = useActiveWorkspace();
   const chrome = useDesktopChrome(
     activeWorkspace.desktopWorkspaceId,
     // Fallback for unbound terminal windows; explicit window bindings take precedence.
     activeWorkspace.desktopWorkspaceId === USER_DESKTOP_WORKSPACE_ID
       ? USER_SCOPE_SELECTOR
-      : (activeWorkspace.desktopWorkspace?.id ?? null)
+      : (activeWorkspace.desktopWorkspace?.id ?? null),
+    firstRun
   );
   const continuityStreamsEnabled = useAtom(
     chrome.shell.projection,

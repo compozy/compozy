@@ -6,7 +6,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
-func automationSuggestionBundle(item SuggestionRecord) outputBundle {
+func automationSuggestionBundle(item *SuggestionRecord) outputBundle {
 	return outputBundle{
 		jsonValue: item,
 		human: func() (string, error) {

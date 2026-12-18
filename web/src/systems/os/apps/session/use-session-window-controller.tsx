@@ -14,6 +14,7 @@ import {
   SessionTransportChip,
   useSessionCommands,
   useSessionCommandCatalog,
+  useSessionCompanionState,
   useSessionGoalHeader,
   useSessionInspectorState,
   useSessionReviewPanelState,
@@ -164,6 +165,7 @@ export function useSessionWindowController(input: {
   });
   const inspector = useSessionInspectorState(sessionId);
   const review = useSessionReviewPanelState(sessionId);
+  const companion = useSessionCompanionState(sessionId);
   useSessionPanelToggleShortcut({ windowId, sessionId, activePanelIds });
   const usageEnabled = liveDataEnabled || inspector.open;
   // A background tab with the inspector open still reads usage on demand, but
@@ -225,6 +227,7 @@ export function useSessionWindowController(input: {
 
   const instancesRead = useAgentInstancesState(computerId);
   const instances = instancesRead.instances;
+  const alwaysOnInstance = alwaysOnMainInstance(instances, session.id) ?? null;
   const successorId = sessionSuccessorId(session, instances);
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
@@ -234,6 +237,13 @@ export function useSessionWindowController(input: {
     onOpenWorktreeContext,
     onResolveMissingWorktree
   );
+
+  const summary = session.instance_summary;
+  const companionCount = summary
+    ? (summary.pending_proposals_count ?? 0) +
+      (summary.pending_skill_reviews_count ?? 0) +
+      (summary.unread_failures_count ?? 0)
+    : undefined;
 
   useSessionTopbarSlot({
     session,
@@ -258,6 +268,10 @@ export function useSessionWindowController(input: {
     inspectorOpen: inspector.open,
     reviewOpen: review.open,
     onReviewToggle: review.toggle,
+    companionOpen: companion.open,
+    companionAttention: alwaysOnInstance?.needs_attention ?? false,
+    companionCount,
+    onCompanionToggle: companion.toggle,
     sideChatsControl,
     panelsControl,
     sidebarOpen: sidebar.open,
@@ -277,6 +291,7 @@ export function useSessionWindowController(input: {
     controls,
     inspector,
     review,
+    companion,
     sidebar,
     sessionContext,
     sessionUsageTurns,
@@ -293,7 +308,8 @@ export function useSessionWindowController(input: {
     onSendPrompt: pullRequest.onSendPrompt,
     successorId,
     /** An always-on agent's current main: its window drops the message trail and context meter. */
-    alwaysOnMain: alwaysOnMainInstance(instances, session.id) !== undefined,
+    alwaysOnMain: alwaysOnInstance !== null,
+    alwaysOnInstance,
     /** Whether `alwaysOnMain` is known: the instances read succeeded and reached this profile. */
     alwaysOnMainKnown: alwaysOnClassificationKnown(instancesRead, session.profile_name),
     alwaysOnMainReadFailed:

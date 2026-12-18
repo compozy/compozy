@@ -106,8 +106,8 @@ When the receiver is busy, the order is operator input, then messages from other
 and subagent wakes, and enqueue time within each group. The queue cap counts operator and agent entries
 separately, so agents cannot fill the operator's slots, and `queue_position` is the real dispatch rank.
 An agent's `steer` never interrupts the receiver: if the provider cannot take an injection, or operator
-input is waiting, it waits in the queue behind that input. Steer replacement is per sender, so an agent
-cannot cancel another sender's or the operator's steer.
+input is waiting, it waits in the queue behind that input. A later message from the same sender preserves
+this queued input. Use `supersede: true` to replace your own pending messages explicitly.
 
 The hop counts forwarding depth. A message forwarded to a session that is not driving your current
 turn takes the turn's highest accepted hop plus one; steer also raises that value before provider
@@ -215,11 +215,12 @@ Queued, dispatching, and running wakes for that work also count. A wake that ran
 turn can still produce a follow-up if it finished before the first reply was sent. If the daemon
 cannot inspect the remaining work, it sends the readable answer as interim and retries the check.
 The watch stays outstanding under its original TTL. Once no awaited work is left, the follow-up
-carries the target's latest top-level
-answer after the interim reply. If no later turn settled, the interim reply stands. The receiver
+carries the latest answer from a wake or an operator turn. An unrelated peer message cannot settle that wait.
+If no such turn settled, the interim reply stands. The receiver
 stopping, failing, or being deleted also triggers a follow-up. Once the daemon accepts a newer
 watched message from the same sender to the same target, it supersedes the pending follow-up.
-Each consumed message still receives its own first reply.
+When one turn answers several messages from one sender, that sender receives one wake.
+The wake lists the message IDs and reply watch IDs and includes the answer once.
 
 Intermediate turns do not wake the sender. A long-lived wait, such as a `pull_request` monitor
 that stays armed until the PR merges or the monitor times out, keeps the follow-up pending
@@ -248,7 +249,7 @@ Delivered and abandoned watches disappear from this list.
 Replies contain the last non-empty assistant message of the turn they report on, bounded to 12,000 Unicode
 characters. Truncated replies include a pointer to `compozy__session_history`; empty replies use
 `(no reply text)`. Outcomes are `completed`, `failed` (with an error summary), `canceled`, `dropped`
-(removed before execution), `expired` (no reply arrived within `reply_watch_ttl`), or `unknown`
+(with a reason for cancellation, replacement, or dispatch failure), `expired` (no reply arrived within `reply_watch_ttl`), or `unknown`
 (the reply could not be read or the message's delivery was uncertain). The wake states which
 occurred. If a target settles without another answer, the follow-up confirms that the interim
 reply stands.

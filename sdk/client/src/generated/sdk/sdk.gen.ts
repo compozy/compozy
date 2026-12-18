@@ -379,6 +379,9 @@ import type {
   DismissAccountSignInNoticesData,
   DismissAccountSignInNoticesErrors,
   DismissAccountSignInNoticesResponses,
+  DismissAgentInstanceProposalData,
+  DismissAgentInstanceProposalErrors,
+  DismissAgentInstanceProposalResponses,
   DismissAutomationSuggestionData,
   DismissAutomationSuggestionErrors,
   DismissAutomationSuggestionResponses,
@@ -1402,6 +1405,9 @@ import type {
   QueryTerminalJournalData,
   QueryTerminalJournalErrors,
   QueryTerminalJournalResponses,
+  ReadComponentImageData,
+  ReadComponentImageErrors,
+  ReadComponentImageResponses,
   ReadExtensionAssetData,
   ReadExtensionAssetErrors,
   ReadExtensionAssetResponses,
@@ -1717,6 +1723,9 @@ import type {
   SignalTerminalData,
   SignalTerminalErrors,
   SignalTerminalResponses,
+  SnoozeAgentInstanceProposalData,
+  SnoozeAgentInstanceProposalErrors,
+  SnoozeAgentInstanceProposalResponses,
   SpawnAgentSessionData,
   SpawnAgentSessionErrors,
   SpawnAgentSessionResponses,
@@ -1762,6 +1771,9 @@ import type {
   TriggerSettingsRestartData,
   TriggerSettingsRestartErrors,
   TriggerSettingsRestartResponses,
+  UnarchiveAgentInstanceData,
+  UnarchiveAgentInstanceErrors,
+  UnarchiveAgentInstanceResponses,
   UnarchiveProfileData,
   UnarchiveProfileErrors,
   UnarchiveProfileResponses,
@@ -1798,6 +1810,9 @@ import type {
   UnregisterWindowManagerClientData,
   UnregisterWindowManagerClientErrors,
   UnregisterWindowManagerClientResponses,
+  UnsnoozeAgentInstanceProposalData,
+  UnsnoozeAgentInstanceProposalErrors,
+  UnsnoozeAgentInstanceProposalResponses,
   UpdateAgentData,
   UpdateAgentErrors,
   UpdateAgentInstanceData,
@@ -2394,7 +2409,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Archive an agent instance
+   * Archive an agent instance and its main session
    */
   public archiveAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<ArchiveAgentInstanceData, ThrowOnError>
@@ -2503,7 +2518,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Check an agent instance
+   * Run a check, inspect gates or preview read-only tools
    */
   public checkAgentInstance<ThrowOnError extends boolean = true>(
     options: Options<CheckAgentInstanceData, ThrowOnError>
@@ -2635,6 +2650,33 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Dismiss an instance proposal
+   */
+  public dismissAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<DismissAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    DismissAgentInstanceProposalResponses,
+    DismissAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DismissAgentInstanceProposalResponses,
+      DismissAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/dismiss",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Pick an instance proposal
    */
   public pickAgentInstanceProposal<ThrowOnError extends boolean = true>(
@@ -2662,6 +2704,60 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Snooze an instance proposal until a future RFC3339 time within 90 days
+   */
+  public snoozeAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<SnoozeAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    SnoozeAgentInstanceProposalResponses,
+    SnoozeAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      SnoozeAgentInstanceProposalResponses,
+      SnoozeAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/snooze",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Clear an instance proposal snooze
+   */
+  public unsnoozeAgentInstanceProposal<ThrowOnError extends boolean = true>(
+    options: Options<UnsnoozeAgentInstanceProposalData, ThrowOnError>
+  ): RequestResult<
+    UnsnoozeAgentInstanceProposalResponses,
+    UnsnoozeAgentInstanceProposalErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UnsnoozeAgentInstanceProposalResponses,
+      UnsnoozeAgentInstanceProposalErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/reports/{report_id}/unsnooze",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * Resume an agent instance
    */
   public resumeAgentInstance<ThrowOnError extends boolean = true>(
@@ -2675,6 +2771,29 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}/resume",
+      ...options,
+    });
+  }
+
+  /**
+   * Restore an agent instance and its main session
+   */
+  public unarchiveAgentInstance<ThrowOnError extends boolean = true>(
+    options: Options<UnarchiveAgentInstanceData, ThrowOnError>
+  ): RequestResult<
+    UnarchiveAgentInstanceResponses,
+    UnarchiveAgentInstanceErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UnarchiveAgentInstanceResponses,
+      UnarchiveAgentInstanceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/unarchive",
       ...options,
     });
   }
@@ -9121,6 +9240,30 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/processes/terminate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read a public HTTPS image for the local transcript
+   *
+   * @stability experimental
+   */
+  public readComponentImage<ThrowOnError extends boolean = true>(
+    options: Options<ReadComponentImageData, ThrowOnError>
+  ): RequestResult<ReadComponentImageResponses, ReadComponentImageErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ReadComponentImageResponses,
+      ReadComponentImageErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/session-components/image",
       ...options,
       headers: {
         "Content-Type": "application/json",

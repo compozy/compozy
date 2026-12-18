@@ -8,9 +8,14 @@ import type { SessionReportData } from "../types";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 
-/** Check-in reports whose picks and tool calls the daemon keeps live. */
+/** Check-in reports whose picks, dispositions, read audit, and tool calls the daemon keeps live. */
 function isProjected(data: SessionReportData) {
-  return data.kind === "activity" || (data.kind === "proposal" && reportPayload(data).picksTracked);
+  return (
+    data.kind === "activity" ||
+    data.kind === "scheduled_briefing" ||
+    data.kind === "failure" ||
+    (data.kind === "proposal" && reportPayload(data).picksTracked)
+  );
 }
 
 /**

@@ -42,6 +42,12 @@ confirm the text wraps without horizontal scrolling or covering an action. Tab t
 **Retry** and **Reconnect** controls. Check that focus stays visible, the disclosure only folds its
 own section, and counts and state icons remain visible when present.
 
+## Remote session reads
+
+Open a remote child from Together in a wide window. Observe requests during loading and after the transcript appears.
+Check that the detail and outline requests use the owning computer. The local daemon must receive no local request for that child.
+Start a deletion and invalidate the outline. Check that the viewport and trail pause reads until a failed deletion restores the session.
+
 ## Session labels
 
 Use opposite Priority orders on two computers. In Together, compare the first thread
@@ -51,3 +57,22 @@ verify that cached rows disappear. Reconnect with access restored, refresh defin
 counts and first pages, then edit. Test an older peer without the catalog route separately
 from a denied or failed read. Keep ordinary browsing available and reject an unfiltered
 fallback under an active label filter. See [the integrated label walk](ET-session-labels.md).
+
+Check two profiles on a peer without the label route. After the initial unsupported response,
+observe two refresh intervals. The client must stop periodic label requests to that peer.
+Check that healthy peers still refresh. Keep Label Settings open on the archived view.
+Upgrade the affected peer without a manual refresh. Check that the version change restores both catalogs.
+Repeat with only the archived route unavailable. Check that the other computer receives no additional request.
+Return HTTP 503 for the registry refresh after an upgrade event. Confirm that the affected catalog still recovers.
+Keep the previous computer list until the next successful registry read.
+Repeat with a stream reset instead of the upgrade event. Check that only paused remote catalogs retry.
+Send an offline event and omit the reconnect event. Keep the registry unavailable during the reset.
+Confirm that the open archive recovers once. Local catalogs and disabled queries must receive no requests.
+Disconnect the Computers stream before its first event. Reconnect without an event ID.
+Confirm that the paused archive retries once. With an event ID, wait for replay or a reset.
+Return HTTP 503 before the stream opens. Restore the endpoint and confirm recovery without a page reload.
+Confirm that registry recovery does not reopen an earlier Add Computer prompt.
+Close the page during backoff. Confirm that the client makes no further requests.
+Keep a label picker open during an SSH reconnect with a service warning and an active route.
+Delay the old catalog response until the connection returns. Confirm a late 404 causes one retry.
+Repeat with an archived read in Label Settings on a connected peer. Confirm successful reads do not repeat.

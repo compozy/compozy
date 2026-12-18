@@ -136,7 +136,11 @@ function evaluateBoardStatusLaneHeads(input: {
       return;
     }
     if (query.isError) {
-      recordHeadIssue(spec.src, index, decision !== "ok" || isBoardForbiddenError(query.error));
+      recordHeadIssue(
+        spec.src,
+        index,
+        decision === "validate_candidate" || isBoardForbiddenError(query.error)
+      );
       return;
     }
     if (!query.data) {

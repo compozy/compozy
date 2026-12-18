@@ -36,7 +36,11 @@ func predictNextRun(job Job, registeredAt time.Time, location *time.Location) ti
 	case ScheduleModeCron:
 		cronImpl := gocron.NewDefaultCron(false)
 		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, location, registeredAt); err != nil {
+		if err := cronImpl.IsValid(
+			expr,
+			resolveJobLocation(job.Schedule.Timezone, location),
+			registeredAt,
+		); err != nil {
 			return time.Time{}
 		}
 		return cronImpl.Next(registeredAt)
@@ -67,7 +71,7 @@ func nextRunAfter(job Job, scheduledAt time.Time, location *time.Location) *time
 	case ScheduleModeCron:
 		cronImpl := gocron.NewDefaultCron(false)
 		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, location, scheduledAt); err != nil {
+		if err := cronImpl.IsValid(expr, resolveJobLocation(job.Schedule.Timezone, location), scheduledAt); err != nil {
 			return nil
 		}
 		next = cronImpl.Next(scheduledAt)
@@ -113,4 +117,13 @@ func unregisteredJobState(jobID string) ScheduledJobState {
 		JobID:      jobID,
 		Registered: false,
 	}
+}
+
+func resolveJobLocation(zone string, fallback *time.Location) *time.Location {
+	if zone != "" {
+		if loc, err := time.LoadLocation(zone); err == nil {
+			return loc
+		}
+	}
+	return fallback
 }

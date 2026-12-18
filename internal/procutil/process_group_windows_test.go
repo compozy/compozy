@@ -22,6 +22,34 @@ import (
 func TestWindowsProcessIdentity(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report an exited process as gone while a handle keeps it alive", func(t *testing.T) {
+		t.Parallel()
+		cmd, finish := startWindowsJobCommand(t)
+		pid := cmd.Process.Pid
+		handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := windows.CloseHandle(handle); err != nil {
+				t.Error(err)
+			}
+		})
+		started, err := StartedAt(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := finish(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := StartedAt(pid); !errors.Is(err, ErrProcessIdentityGone) || MatchesStartTime(pid, started) {
+			t.Fatalf("exited process still matches its start time: %v", err)
+		}
+		if err := Signal(pid, syscall.SIGTERM); !IsProcessMissingError(err) {
+			t.Fatalf("signal after exit = %v, want missing process", err)
+		}
+	})
+
 	t.Run("Should inspect the owner of a running system service", func(t *testing.T) {
 		t.Parallel()
 		manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)

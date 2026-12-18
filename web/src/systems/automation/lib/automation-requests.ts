@@ -1,4 +1,5 @@
 import {
+  AGENT_INSTANCE_TARGET_KIND,
   automationJobUpdateFromDraft,
   automationTargetMode,
   automationTriggerUpdateFromDraft,
@@ -40,13 +41,38 @@ export function automationRequestPayloadForDisplay(value: unknown): unknown {
   return projected;
 }
 
+const DAY_INTERVAL_RE = /^(\d+)\s*(?:d|day|days)$/i;
+
+function normalizeIntervalForDaemon(interval: string | undefined): string | undefined {
+  if (interval === undefined) return undefined;
+  const trimmed = interval.trim();
+  const match = DAY_INTERVAL_RE.exec(trimmed);
+  if (!match) return trimmed;
+  const days = Number(match[1]);
+  if (!Number.isSafeInteger(days) || days <= 0) return trimmed;
+  return `${days * 24}h`;
+}
+
+function normalizeTimezone(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
 export function normalizeAutomationSchedule(
   schedule: CreateAutomationJobRequest["schedule"]
 ): CreateAutomationJobRequest["schedule"] {
+  const timezone = normalizeTimezone(schedule.timezone);
   if (schedule.mode === "at") {
     // One-shot fires once at its time; catch-up and grace are recurring-only, so
-    // the request carries just the mode and the RFC-3339 time.
-    return { mode: "at", time: toRfc3339(localInputToDate(schedule.time ?? "")) };
+    // the request carries just the mode, optional timezone, and the RFC-3339 time.
+    const raw = schedule.time ?? "";
+    const parsed = localInputToDate(raw) ?? (raw ? new Date(raw) : null);
+    const valid = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+    return {
+      mode: "at",
+      time: toRfc3339(valid),
+      ...(timezone ? { timezone } : {}),
+    };
   }
 
   // Recurring (cron/every): an absent policy stays omitted so the daemon selects
@@ -56,7 +82,51 @@ export function normalizeAutomationSchedule(
   const grace = schedule.misfire_grace_seconds;
   const graceSeconds =
     typeof grace === "number" && Number.isSafeInteger(grace) && grace > 0 ? grace : undefined;
-  return { ...schedule, misfire_grace_seconds: graceSeconds };
+  const { timezone: _tz, ...rest } = schedule;
+  return {
+    ...rest,
+    ...(schedule.mode === "every" && schedule.interval !== undefined
+      ? { interval: normalizeIntervalForDaemon(schedule.interval) }
+      : {}),
+    ...(timezone ? { timezone } : {}),
+    misfire_grace_seconds: graceSeconds,
+  };
+}
+
+function normalizeRequiredReads(
+  reads: CreateAutomationJobRequest["required_reads"]
+): CreateAutomationJobRequest["required_reads"] {
+  if (!reads || reads.length === 0) return undefined;
+  const normalized: NonNullable<CreateAutomationJobRequest["required_reads"]> = [];
+  for (const item of reads) {
+    const id = item.id.trim();
+    const tool = item.tool.trim();
+    if (id === "" || tool === "") continue;
+    const expectedArgs: Record<string, string> = {};
+    let hasArgs = false;
+    for (const [key, value] of Object.entries(item.expected_args ?? {})) {
+      const trimmedKey = key.trim();
+      if (trimmedKey === "") continue;
+      expectedArgs[trimmedKey] = value;
+      hasArgs = true;
+    }
+    normalized.push({
+      id,
+      tool,
+      ...(hasArgs ? { expected_args: expectedArgs } : {}),
+      require_complete: item.require_complete ?? true,
+    });
+  }
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+function normalizeExpiresAt(value: string | null | undefined): string | null | undefined {
+  if (value === null) return null;
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? trimmed : toRfc3339(parsed);
 }
 
 type LoopTargetRequest = Pick<
@@ -79,11 +149,31 @@ function normalizedAutomationLoopTarget(draft: LoopTargetRequest) {
 export function buildAutomationJobRequest(
   draft: CreateAutomationJobRequest
 ): CreateAutomationJobRequest {
+  const isAgentInstance = draft.target_kind === AGENT_INSTANCE_TARGET_KIND;
+  const expiresAt = normalizeExpiresAt(draft.expires_at);
+  const requiredReads = isAgentInstance ? normalizeRequiredReads(draft.required_reads) : undefined;
+  const {
+    expires_at: _expires,
+    delivery_mode: _delivery,
+    respect_quiet_window: _quiet,
+    required_reads: _reads,
+    target_instance_scope: _instanceScope,
+    ...base
+  } = draft;
   return {
-    ...draft,
+    ...base,
     loop_target: normalizedAutomationLoopTarget(draft),
     retry: normalizeAutomationRetry(draft.retry ?? undefined),
     schedule: normalizeAutomationSchedule(draft.schedule),
+    ...(expiresAt ? { expires_at: expiresAt } : {}),
+    ...(isAgentInstance
+      ? {
+          target_instance_scope: draft.target_instance_scope ?? "",
+          delivery_mode: draft.delivery_mode || "check",
+          respect_quiet_window: draft.respect_quiet_window ?? true,
+          ...(requiredReads ? { required_reads: requiredReads } : {}),
+        }
+      : {}),
   };
 }
 
@@ -98,15 +188,29 @@ export function buildAutomationTriggerRequest(
   };
 }
 
+/** Exact PATCH payload for an edited job: preserves explicit empty `required_reads: []` on agent_instance jobs. */
+export function buildAutomationJobUpdateRequest(
+  draft: CreateAutomationJobRequest
+): UpdateAutomationJobRequest {
+  const normalizedDraft = buildAutomationJobRequest(draft);
+  const isAgentInstance = draft.target_kind === AGENT_INSTANCE_TARGET_KIND;
+  const updateInput: CreateAutomationJobRequest = {
+    ...normalizedDraft,
+    ...(draft.expires_at === null ? { expires_at: null } : {}),
+    ...(isAgentInstance ? { required_reads: normalizedDraft.required_reads ?? [] } : {}),
+  };
+  return automationJobUpdateFromDraft(updateInput);
+}
+
 export function projectAutomationJobRequest(
   draft: CreateAutomationJobRequest,
   mode: AutomationEditorMode
 ): AutomationRequestProjection<CreateAutomationJobRequest | UpdateAutomationJobRequest> {
-  const normalizedDraft = buildAutomationJobRequest(draft);
   return {
     method: mode === "create" ? "POST" : "PATCH",
     path: mode === "create" ? "/api/automation/jobs" : "/api/automation/jobs/{id}",
-    payload: mode === "create" ? normalizedDraft : automationJobUpdateFromDraft(normalizedDraft),
+    payload:
+      mode === "create" ? buildAutomationJobRequest(draft) : buildAutomationJobUpdateRequest(draft),
   };
 }
 

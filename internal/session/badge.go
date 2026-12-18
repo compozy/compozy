@@ -141,6 +141,9 @@ func BadgeForInfo(info *Info) Badge {
 	if info == nil {
 		return BadgeUnknown
 	}
+	if info.CatalogInstance != nil {
+		return catalogInstanceBadge(info)
+	}
 	return CanonicalBadge(BadgeInputs{
 		State:                  info.State,
 		StopVerificationFailed: info.StopVerificationFailed,
@@ -195,6 +198,9 @@ func infoHasDetectedStall(info *Info) bool {
 // BadgeForHealth computes a badge from an explicit health row, preserving
 // session/failure precedence from the base session info when supplied.
 func BadgeForHealth(info *Info, health heartbeat.SessionHealth) Badge {
+	if info != nil && info.CatalogInstance != nil {
+		return catalogInstanceBadge(info)
+	}
 	health = health.Normalize()
 	state := State("")
 	failure := (*store.SessionFailure)(nil)

@@ -14,24 +14,25 @@ import (
 )
 
 type promptRequest struct {
-	humanSpawnOrigin       bool
-	delivery               PromptDelivery
-	turnID                 string
-	runID                  string
-	target                 string
-	message                string
-	authoredMessage        string
-	messageID              string
-	idempotencyKey         string
-	expectedTurnID         string
-	eventID                string
-	runtime                *RuntimeSelection
-	turnSource             TurnSource
-	meta                   acp.PromptMeta
-	deliveryCtx            context.Context
-	prepareDelivery        PromptDeliveryPreparer
-	inputRecorded          bool
-	releaseSlotBeforeHooks bool
+	extensionReplayBinding   *string
+	delivery                 PromptDelivery
+	turnID                   string
+	runID                    string
+	target                   string
+	message                  string
+	authoredMessage          string
+	messageID                string
+	idempotencyKey           string
+	expectedTurnID           string
+	eventID                  string
+	runtime                  *RuntimeSelection
+	turnSource               TurnSource
+	meta                     acp.PromptMeta
+	deliveryCtx              context.Context
+	prepareDelivery          PromptDeliveryPreparer
+	inputRecorded            bool
+	requireSenderReservation bool
+	releaseSlotBeforeHooks   bool
 	// rejectIfBusy refuses a busy target instead of steering or queueing.
 	rejectIfBusy bool
 	// forceAgentCommand marks the operator command admission path, whose exact
@@ -44,18 +45,20 @@ type promptRequest struct {
 	toolGrantPlan       *store.PromptToolGrantPlan
 	skillInvocations    []commandpkg.Invocation
 	// mentions are the verified @-mentions of authoredMessage, resolved against the target session.
-	mentions []mention.Mention
+	mentions    []mention.Mention
+	attachments []AttachmentMeta
 	// humanIngress records that the human operator authored the prompt at admission; it persists on the
 	// admission and queue rows, and unknown authorship stays false so session references fail closed.
 	humanIngress     bool
+	humanSpawnOrigin bool
 	appIngress       bool
-	attachments      []AttachmentMeta
 	notifyOnComplete bool
 	// supersede replaces the same sender's older undispatched message to this target.
 	supersede bool
 	// Accepted steering retries retain the complete normalized event, including its timestamp and correlation.
 	inputIdempotent bool
 	inputEvent      *acp.AgentEvent
+	queueEntryID    string
 	// batch carries the queued entries dispatched in the same turn after this request's own input.
 	batch []queuedInput
 	// batchDropped reports a batched entry that left the batch before the turn started and went back

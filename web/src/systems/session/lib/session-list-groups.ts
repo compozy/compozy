@@ -100,8 +100,8 @@ export function sessionListPair(
 }
 
 /**
- * Project groups from `by_workspace`: registered projects in switcher order,
- * then unregistered ids, then one User group for sessions without a project.
+ * Project groups from `by_workspace`: User (`@user`) ALWAYS first (`US-001` AC-1.4),
+ * followed by registered projects in switcher order, then unregistered ids.
  * Only groups with members exist; each reads its own scope under the list's lens.
  */
 export function projectSessionGroups(
@@ -125,7 +125,7 @@ export function projectSessionGroups(
       : []
   );
   const rank = (scope: FocusedDataScope) =>
-    scope.kind === "user" ? Number.MAX_SAFE_INTEGER : (order.get(scope.workspaceId) ?? order.size);
+    scope.kind === "user" ? -1 : (order.get(scope.workspaceId) ?? order.size);
   rows.sort((left, right) => rank(left.scope) - rank(right.scope));
   return rows.map(({ row }) => projectSessionGroup(row.workspace_id, row.facets, input));
 }
@@ -173,7 +173,7 @@ export function projectSessionGroup(
 
 const EMPTY_GROUP_FACETS: GroupFacets = { all: 0, working: 0, needs_you: 0 };
 
-/** Adds an empty project group for each workspace that holds an always-on agent and no session. */
+/** Adds a project group for each scope that holds an always-on agent and no listed session yet. */
 export function withInstanceProjectGroups(
   groups: SessionListGroupSpec[],
   workspaceIds: readonly string[],
@@ -183,9 +183,11 @@ export function withInstanceProjectGroups(
   const listed = new Set(groups.map(group => group.key));
   const merged = [...groups];
   for (const id of new Set(workspaceIds)) {
-    if (id === "") continue;
     const group = { ...projectSessionGroup(id, EMPTY_GROUP_FACETS, input), hasResident: true };
-    if (!listed.has(group.key)) merged.push(group);
+    if (!listed.has(group.key)) {
+      if (group.scope.kind === "user") merged.unshift(group);
+      else merged.push(group);
+    }
   }
   return merged.length === groups.length ? groups : merged;
 }

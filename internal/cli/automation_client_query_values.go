@@ -26,6 +26,9 @@ func automationJobValues(query AutomationJobQuery) url.Values {
 	if query.Enabled != nil {
 		values.Set("enabled", strconv.FormatBool(*query.Enabled))
 	}
+	if trimmed := strings.TrimSpace(query.AgentName); trimmed != "" {
+		values.Set("agent_name", trimmed)
+	}
 	if trimmed := strings.TrimSpace(query.LoopName); trimmed != "" {
 		values.Set("loop", trimmed)
 	}

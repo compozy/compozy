@@ -292,36 +292,43 @@ describe("AutomationEditorDialog", () => {
     expect(sentence()).not.toHaveTextContent("UTC");
   });
 
-  it("UT-095 reads out Every… and Once in plain words", () => {
-    render(<EditorHarness draft={readyDraft()} />);
+  it("UT-095 reads out Every… and Once in plain words and uses zero native time inputs", () => {
+    const { container } = render(<EditorHarness draft={readyDraft()} />);
+    expect(container.querySelectorAll('input[type="time"]')).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId("automation-schedule-mode-every"));
     fireEvent.click(screen.getByRole("button", { name: "30m" }));
     expect(readout()).toHaveTextContent("Runs every 30 minutes, starting right after you save.");
 
     fireEvent.click(screen.getByTestId("automation-schedule-mode-at"));
-    fireEvent.change(screen.getByLabelText("Date and time"), {
-      target: { value: "2026-10-08T09:00" },
-    });
-    expect(readout()).toHaveTextContent("Runs once, in 14h (Thu Oct 8, 09:00 UTC), then stops.");
-    expect(sentence()).toHaveTextContent("Once on Thu Oct 8 at 09:00 UTC,");
+    const onceTrigger = screen
+      .getByTestId("automation-once-at-picker")
+      .querySelector<HTMLButtonElement>('[data-slot="date-time-picker-trigger"]');
+    expect(onceTrigger).not.toBeNull();
+    fireEvent.click(onceTrigger!);
+    fireEvent.click(screen.getByRole("button", { name: "In 1 hour" }));
+    expect(readout()).toHaveTextContent("Runs once, in 1h (Wed Oct 7, 20:00 UTC), then stops.");
+    expect(sentence()).toHaveTextContent("Once on Wed Oct 7 at 20:00 UTC,");
   });
 
-  it("UT-096 flags a past time and a malformed expression, and offers no time-zone control", () => {
-    render(<EditorHarness draft={readyDraft()} />);
+  it("UT-096 flags a past time and a malformed expression, and offers a per-job IANA time zone picker", () => {
+    const { unmount } = render(<EditorHarness draft={readyDraft()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit expression" }));
     fireEvent.change(screen.getByLabelText("Cron expression"), { target: { value: "0 9 * *" } });
     expect(screen.getByLabelText("Cron expression")).toHaveAttribute("aria-invalid", "true");
     expect(readout()).toHaveTextContent("Needs 5 parts: min · hour · day · month · weekday.");
     expect(status()).toHaveTextContent("Needs a fix");
+    expect(screen.getByTestId("automation-schedule-timezone-select")).toBeInTheDocument();
+    unmount();
 
-    fireEvent.click(screen.getByTestId("automation-schedule-mode-at"));
-    fireEvent.change(screen.getByLabelText("Date and time"), {
-      target: { value: "2026-10-01T09:00" },
-    });
+    render(
+      <EditorHarness
+        draft={readyDraft({ schedule: { mode: "at", time: "2026-10-01T09:00:00Z" } })}
+      />
+    );
     expect(readout()).toHaveTextContent("That time is in the past. It would never run.");
-    expect(screen.queryByLabelText(/time zone/i)).not.toBeInTheDocument();
+    expect(status()).toHaveTextContent("Needs a fix");
   });
 
   it("UT-097 offers exactly four events, and a hook start needs its name", () => {
@@ -430,20 +437,57 @@ describe("AutomationEditorDialog", () => {
     expect(sentence()).toHaveTextContent("start the Loop review-and-fix.");
   });
 
-  it("UT-101 offers agent, always-on, and Loop targets without Create a task, and moves always-on back to agent on schedule", () => {
-    render(<EditorHarness draft={readyDraft()} />);
+  it("UT-101 offers agent, always-on, and Loop targets without Create a task, and preserves always-on across Trigger <-> Schedule switches [IT-008]", async () => {
+    alwaysOnInstances.read = async () => [
+      agentInstanceFixture({
+        id: "ainst-project",
+        agent_name: "triage",
+        label: "Triage Lead",
+        workspace_id: "ws_test",
+        scope: "checkout-api",
+      }),
+    ];
+    render(
+      <EditorHarness
+        draft={readyDraft({
+          schedule: { mode: "cron", expr: "0 8 * * 1-5", timezone: "America/Sao_Paulo" },
+        })}
+      />
+    );
 
     expect(screen.queryByTestId("automation-does-task")).not.toBeInTheDocument();
-    expect(screen.getByTestId("automation-does-always-on")).toBeDisabled();
+    expect(screen.getByTestId("automation-does-always-on")).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId("automation-does-always-on"));
+    expect(screen.getByTestId("automation-does-always-on")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("automation-always-on-schedule-fields")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("automation-delivery-report-always"));
+    fireEvent.click(screen.getByTestId("automation-respect-quiet-switch"));
+    fireEvent.click(screen.getByTestId("automation-required-read-add"));
+    fireEvent.change(screen.getByLabelText("Read ID"), { target: { value: "ana-thread" } });
+    fireEvent.change(screen.getByLabelText("Read tool"), {
+      target: { value: "mcp__gmail__get_thread" },
+    });
 
     fireEvent.click(screen.getByTestId("automation-start-event"));
-    expect(screen.queryByTestId("automation-does-task")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("automation-does-always-on"));
     expect(screen.getByTestId("automation-does-always-on")).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(screen.getByTestId("automation-start-schedule"));
-    expect(screen.getByTestId("automation-does-always-on")).toBeDisabled();
-    expect(screen.getByTestId("automation-does-agent")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("automation-does-always-on")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("automation-schedule-timezone")).toHaveTextContent(
+      "· America/Sao_Paulo"
+    );
+    expect(screen.getByTestId("automation-delivery-report-always")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("automation-respect-quiet-switch")).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
+    expect(screen.getByLabelText("Read ID")).toHaveValue("ana-thread");
+    expect(screen.getByLabelText("Read tool")).toHaveValue("mcp__gmail__get_thread");
   });
 
   it("UT-102 needs a fix when the Loop can't start this way or no agent exists", () => {
@@ -629,7 +673,7 @@ describe("AutomationEditorDialog", () => {
     expect(screen.getByRole("button", { name: "Monday" })).toBeEnabled();
   });
 
-  it("m-16 saves an edit that keeps a one-shot time already past, but not a new past time", () => {
+  it("m-16 saves an edit that keeps a one-shot time already past, and needs a fix when cleared", () => {
     render(
       <EditorHarness
         draft={readyDraft({ schedule: { mode: "at", time: "2026-10-01T09:00:00Z" } })}
@@ -640,9 +684,7 @@ describe("AutomationEditorDialog", () => {
     expect(status()).toHaveTextContent("Ready");
     expect(submit()).toBeEnabled();
 
-    fireEvent.change(screen.getByLabelText("Date and time"), {
-      target: { value: "2026-10-02T09:00" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Clear date and time" }));
     expect(status()).toHaveTextContent("Needs a fix");
   });
 
@@ -735,12 +777,24 @@ describe("AutomationEditorDialog", () => {
       return readyDraft({ start: "event", agent_name: "" });
     }
 
-    it("Should lock the always-on target on a schedule", () => {
-      render(<EditorHarness draft={readyDraft()} />);
+    it("Should allow the always-on target on a schedule with responsibility controls [IT-008]", async () => {
+      alwaysOnInstances.read = async () => [GLOBAL_TRIAGE];
+      render(<EditorHarness draft={readyDraft({ agent_name: "" })} />);
 
       const target = screen.getByTestId("automation-does-always-on");
-      expect(target).toBeDisabled();
-      expect(target).toHaveTextContent("Only events and links can reach an always-on agent");
+      expect(target).toBeEnabled();
+      fireEvent.click(target);
+
+      const agent = await screen.findByTestId("automation-always-on-agent");
+      await screen.findByRole("option", { name: "Triage Lead" });
+      fireEvent.change(agent, { target: { value: "triage" } });
+      fireEvent.change(screen.getByTestId("automation-always-on-scope"), { target: { value: "" } });
+
+      expect(screen.getByTestId("automation-always-on-schedule-fields")).toBeInTheDocument();
+      expect(screen.getByTestId("automation-delivery-check")).toBeInTheDocument();
+      expect(screen.getByTestId("automation-respect-quiet-switch")).toBeInTheDocument();
+      expect(screen.getByTestId("automation-expires-at-picker")).toBeInTheDocument();
+      expect(screen.getByTestId("automation-required-read-add")).toBeInTheDocument();
     });
 
     it("Should show no status while instances load", async () => {

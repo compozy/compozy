@@ -219,7 +219,7 @@ export function evaluateTogetherLabelHeadQueries(input: {
         index,
         spec,
         query.refetch,
-        decision !== "ok" || isHeadDenialError(query.error)
+        decision === "validate_candidate" || isHeadDenialError(query.error)
       );
       continue;
     }
@@ -370,15 +370,17 @@ export function collectOfflineBucketCounts(options: {
         // Unknown membership (`session_labels === undefined`) never matches a bucket or No {group} (_spec.md:225).
         continue;
       }
-      const assigned = root.session_labels.find(label => label.group_id === localGroupId);
-      if (!assigned) {
+      const labels = root.session_labels.filter(label => label.group_id === localGroupId);
+      if (labels.length === 0) {
         counts.set("none", (counts.get("none") ?? 0) + 1);
         continue;
       }
-      const bucketKey =
-        labelToBucketKey.get(assigned.id) ??
-        `${normalizeComputerId(spec.source.key)}:${spec.catalog.profileId}:${assigned.id}`;
-      counts.set(bucketKey, (counts.get(bucketKey) ?? 0) + 1);
+      for (const assigned of labels) {
+        const bucketKey =
+          labelToBucketKey.get(assigned.id) ??
+          `${normalizeComputerId(spec.source.key)}:${spec.catalog.profileId}:${assigned.id}`;
+        counts.set(bucketKey, (counts.get(bucketKey) ?? 0) + 1);
+      }
     }
   }
   return counts;
@@ -424,7 +426,7 @@ export function finalizeTogetherLabelSectionsModel(input: {
     Boolean(labelSources?.isLoading && !facet) ||
     (evaluated.enabledCount > 0 &&
       evaluated.loadingCount > 0 &&
-      evaluated.succeededCount === 0 &&
+      (evaluated.succeededCount === 0 || (buckets.length === 0 && evaluated.failedCount === 0)) &&
       offlineBucketCounts.size === 0);
   const allHeadsFailed =
     evaluated.enabledCount > 0 &&

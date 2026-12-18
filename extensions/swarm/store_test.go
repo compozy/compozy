@@ -317,6 +317,11 @@ func testMessageStoreUpgrade(t *testing.T) {
 	}
 	applySQL(t, old, `INSERT INTO provider_notice_batches (swarm_id, first_id, message, last_attempt_ms, sent)
 		VALUES ('old', 1, 'Admitted', 1, 1), ('old', 2, 'Retry', 2, 0)`)
+	if _, err := migrator.UpTo(t.Context(), 16); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, old, `INSERT INTO turn_spans (swarm_id, member_name, turn_id, end_reason)
+		VALUES ('old', 'lead', 'before', 'error')`)
 	closeStore(t, old)
 	upgraded, err := openStore(t.Context(), dir)
 	if err != nil {
@@ -327,6 +332,10 @@ func testMessageStoreUpgrade(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	if number(t, upgraded, `SELECT COUNT(*) FROM turn_spans WHERE swarm_id = 'old'
+		AND member_name = 'lead' AND turn_id = 'before' AND end_reason = 'error' AND rate_limit IS NULL`) != 1 {
+		t.Fatal("upgrade changed a prior turn or inferred a rate limit")
+	}
 	if number(t, upgraded, `SELECT COUNT(*) FROM provider_notice_batches WHERE swarm_id = 'old'
 		AND queue_entry_id IS NULL AND ((first_id = 1 AND message = 'Admitted' AND sent = 1)
 			OR (first_id = 2 AND message = 'Retry' AND sent = 0))`) != 2 {

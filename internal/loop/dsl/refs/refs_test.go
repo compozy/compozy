@@ -1218,7 +1218,7 @@ func TestBuiltinResultViewSchemaPaths(t *testing.T) {
 			walk(root, nil, 0)
 		}
 	}
-	if count != 91 {
+	if count != 94 {
 		t.Fatalf("view-bearing tools = %d", count)
 	}
 	t.Logf("tools=%d paths=%d forms=%v", count, paths, forms)

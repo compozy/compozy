@@ -65,6 +65,21 @@ export const Reading: Story = {
   render: () => <Markdown>{PROSE}</Markdown>,
 };
 
+const PUNCTUATION = [
+  "Run both suites (`e2e-chromium` and `e2e-webkit`).",
+  "Check `[data-test=pay]`.",
+  "`v0.9.4`: Fix the payment button.",
+].join("\n\n");
+
+export const InlinePunctuation: Story = {
+  render: () => (
+    <div className="grid gap-6">
+      <Markdown>{PUNCTUATION}</Markdown>
+      <Markdown compact>{PUNCTUATION}</Markdown>
+    </div>
+  ),
+};
+
 export const Compact: Story = {
   render: () => <Markdown compact>{PROSE}</Markdown>,
 };

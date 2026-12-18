@@ -46,6 +46,7 @@ import {
   DesktopShortcutsDialogHost,
   DesktopWorkspacesOverviewHost,
 } from "./desktop-shell-overlays";
+import { DesktopShellSkeleton } from "./desktop-shell-skeleton";
 import { OsAppPreloader } from "./os-app-preloader";
 import { OsWallpaper } from "./os-wallpaper";
 import { TerminalCloseDialog } from "./terminal-close-dialog";
@@ -99,7 +100,8 @@ export function DesktopShell() {
 
 /** Mounts the shell context and its lifecycle confirmation before rendering desktop content. */
 function DesktopChrome({ firstRun, update }: { firstRun: boolean; update: MenubarUpdateModel }) {
-  const controller = useDesktopChromeController();
+  const controller = useDesktopChromeController(firstRun);
+  if (controller.chrome.restoring) return <DesktopShellSkeleton />;
   const { shell, unsavedClose } = controller.chrome;
   const navigationGuard = createWindowNavigationGuard(shell.manager, unsavedClose);
 

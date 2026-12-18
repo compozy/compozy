@@ -55,9 +55,9 @@ func (h *BaseHandlers) ListAutomationSuggestions(c *gin.Context) {
 				err = selectionErr
 			} else {
 				selected := suggestions[:0]
-				for _, item := range suggestions {
-					if allowed[item.WorkspaceID] {
-						selected = append(selected, item)
+				for i := range suggestions {
+					if allowed[suggestions[i].WorkspaceID] {
+						selected = append(selected, suggestions[i])
 					}
 				}
 				suggestions = selected
@@ -114,7 +114,7 @@ func (h *BaseHandlers) AcceptAutomationSuggestion(c *gin.Context) {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return
 	}
-	suggestion := AutomationSuggestionPayloadFromSuggestion(accepted.Suggestion)
+	suggestion := AutomationSuggestionPayloadFromSuggestion(&accepted.Suggestion)
 	job := JobPayloadFromJob(accepted.Job, nil, nil)
 	if err := h.decorateAutomationJobOwner(c.Request.Context(), &job); err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)
@@ -145,7 +145,7 @@ func (h *BaseHandlers) DismissAutomationSuggestion(c *gin.Context) {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return
 	}
-	payload := AutomationSuggestionPayloadFromSuggestion(dismissed)
+	payload := AutomationSuggestionPayloadFromSuggestion(&dismissed)
 	if err := h.decorateAutomationJobOwner(c.Request.Context(), &payload.Payload); err != nil {
 		h.respondError(c, StatusForAutomationError(err), err)
 		return
@@ -157,7 +157,7 @@ func (h *BaseHandlers) DismissAutomationSuggestion(c *gin.Context) {
 
 // AutomationSuggestionPayloadFromSuggestion converts one domain suggestion to its shared payload.
 func AutomationSuggestionPayloadFromSuggestion(
-	suggestion automationpkg.Suggestion,
+	suggestion *automationpkg.Suggestion,
 ) contract.AutomationSuggestionPayload {
 	return contract.AutomationSuggestionPayload{
 		ID:          suggestion.ID,
@@ -177,8 +177,8 @@ func AutomationSuggestionPayloadsFromSuggestions(
 	suggestions []automationpkg.Suggestion,
 ) []contract.AutomationSuggestionPayload {
 	payloads := make([]contract.AutomationSuggestionPayload, 0, len(suggestions))
-	for _, suggestion := range suggestions {
-		payloads = append(payloads, AutomationSuggestionPayloadFromSuggestion(suggestion))
+	for i := range suggestions {
+		payloads = append(payloads, AutomationSuggestionPayloadFromSuggestion(&suggestions[i]))
 	}
 	return payloads
 }

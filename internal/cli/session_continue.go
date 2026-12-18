@@ -343,7 +343,7 @@ func derivationLines(
 	}
 	detail := "seed " + stringOrDash(derivation.Seed)
 	switch {
-	case derivation.NativeState == "failed" && derivation.NativeForkError != "":
+	case derivation.NativeState == cliStatusFailed && derivation.NativeForkError != "":
 		detail += " · failed: " + derivation.NativeForkError + " (replayed the carried context)"
 	case derivation.NativeState != "":
 		detail += " · " + derivation.NativeState

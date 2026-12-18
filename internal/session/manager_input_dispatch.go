@@ -75,8 +75,8 @@ const (
 	queuedInputReselectMaxDelay = 30 * time.Second
 )
 
-// tryStartNextQueuedInputPrompt reports whether selection must retry because
-// the claimed entry differed from the peeked one.
+// tryStartNextQueuedInputPrompt reports whether selection must retry a
+// deferred claim or a change between the queue snapshot and the claim.
 func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID string, attempt int) bool {
 	ctx, releaseMove, gateErr := m.guardMove(ctx, sessionID, moveQueuedTurn)
 	if gateErr != nil {
@@ -92,56 +92,47 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 	if !ok {
 		return false
 	}
-	// The claim is the durable admission boundary for queued turns. A failed
-	// live Done projection must be repaired *before* that transaction reads
-	// totals; submitPromptRequest's later check is too late to unclaim a row.
-	if !selected.HumanIngress || selected.AppIngress {
-		if err := m.ensureDailyBudgetObserverReady(m.fallbackLifecycleContext(), target); err != nil {
-			m.sessionLogger(session).Warn("session: budget receipt recovery deferred queued claim",
-				"entry_id", selected.ID, "error", err)
-			// Keep the queued row untouched and retry with bounded backoff.
-			return true
-		}
+	deferred, ready := m.selectUnblockedInput(ctx, session, &selected)
+	if !ready || m.deferQueuedInputForBudget(session, &selected) {
+		return true
 	}
 	if selected.OwnerKind == managedInputOwnerGoal {
 		m.startManagedInputPrompt(session, managedInputFromQueueEntry(&selected))
 		return false
 	}
 	defer m.trackPromptAdmission(target)()
-	claimCtx := ctx
-	if err := admission.CheckRuntime(claimCtx, m.workAdmission); err != nil {
+	if err := admission.CheckRuntime(ctx, m.workAdmission); err != nil {
 		return false
 	}
-	dispatchCtx, unlock := m.lockSubagentInputDispatch(claimCtx, &selected)
+	dispatchCtx, unlock := m.lockSubagentInputDispatch(ctx, &selected)
 	defer unlock()
 	var entry store.SessionInputQueueEntry
 	var claimed bool
 	claim := func(ctx context.Context) error {
 		var err error
-		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID)
+		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID, deferred...)
 		return err
 	}
 	var err error
 	if selected.HumanIngress && !selected.AppIngress {
-		err = claim(claimCtx)
+		err = claim(ctx)
 	} else {
-		err = m.withDailyBudgetAdmission(claimCtx, target, claim)
+		err = m.withDailyBudgetAdmission(ctx, target, claim)
 	}
 	if err != nil {
 		m.sessionLogger(session).Warn("session: claim queued input failed", "error", err)
 		return errors.Is(err, store.ErrSessionInputSelectionChanged) ||
 			errors.Is(err, store.ErrDailyBudgetRecoveryPending)
 	}
-	ok = claimed
-	m.applyQueuedInputInstancePause(claimCtx, session, entry.PausedInstance)
-	if !ok {
+	m.applyQueuedInputInstancePause(ctx, session, entry.PausedInstance)
+	if !claimed {
 		// A newly committed budget pause changes the eligible queue head: the
 		// agent-authored input stays held, but operator ingress may now pass.
 		// Re-select within the existing bounded loop.
 		if entry.PausedInstance != nil {
 			return true
 		}
-		next, found, peekErr := m.inputQueue.PeekNext(m.fallbackLifecycleContext(), target)
+		next, found, peekErr := m.inputQueue.PeekNext(m.fallbackLifecycleContext(), target, deferred...)
 		return peekErr == nil && found && next.ID != selected.ID
 	}
 	if entry.ID != selected.ID {
@@ -164,6 +155,23 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 	head := queuedInputFromEntry(&entry)
 	head.batch = m.claimQueuedInputBatch(session, target, &entry)
 	m.dispatchQueuedInput(dispatchCtx, unlock, target, session, head)
+	return false
+}
+
+func (m *Manager) deferQueuedInputForBudget(
+	session *Session,
+	selected *store.SessionInputQueueEntry,
+) bool {
+	// Repair a failed Done projection before the claim transaction reads
+	// the totals. The later check in submitPromptRequest cannot undo a claim.
+	if !selected.HumanIngress || selected.AppIngress {
+		if err := m.ensureDailyBudgetObserverReady(m.fallbackLifecycleContext(), session.ID); err != nil {
+			m.sessionLogger(session).Warn("session: budget receipt recovery deferred queued claim",
+				"entry_id", selected.ID, "error", err)
+			// Keep the queued row untouched and retry with bounded backoff.
+			return true
+		}
+	}
 	return false
 }
 
@@ -283,6 +291,7 @@ func (m *Manager) newQueuedInputPromptRequest(
 		humanIngress:     entry.humanIngress,
 		appIngress:       entry.appIngress,
 		attachments:      cloneAttachmentMeta(entry.attachments),
+		queueEntryID:     entry.id,
 		batch:            entry.batch,
 	}
 	origin, err := decodePromptOrigin(entry.origin)
@@ -331,14 +340,16 @@ func (m *Manager) handleQueuedInputDispatchError(
 	// Batched entries never started: they return to the queue whatever failed, and a follower that
 	// fails on its own is retried as the next head and settled there.
 	m.releaseQueuedInputBatch(session, target, entry.batch)
-	if errors.Is(cause, ErrPromptInProgress) || errors.Is(cause, ErrSessionNotActive) ||
-		errors.Is(cause, store.ErrDailyBudgetRecoveryPending) ||
-		errors.Is(cause, errSpawnWakeLookup) {
+	retryLookup := errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending)
+	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
+	if errors.Is(cause, ErrPromptInProgress) || errors.Is(cause, ErrSessionNotActive) || retryLookup || waitForChild {
 		if err := m.inputQueue.Release(m.fallbackLifecycleContext(), target, entry.id); err != nil {
 			m.sessionLogger(session).Warn("session: release queued input failed", "entry_id", entry.id, "error", err)
 		}
-		if errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending) {
+		if retryLookup {
 			m.sessionLogger(session).Warn("session: retry child wake lookup", "entry_id", entry.id, "error", cause)
+		}
+		if retryLookup || waitForChild {
 			m.scheduleQueuedInputReselect(target)
 		}
 		return
