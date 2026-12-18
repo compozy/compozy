@@ -2720,6 +2720,35 @@ func TestCompactionAssembler(t *testing.T) {
 }
 
 func TestSessionUpdateDefensiveDiscriminator(t *testing.T) {
+	t.Run("Should retain a late tool announcement without forwarding it to a replacement turn", func(t *testing.T) {
+		t.Parallel()
+		p := newElicitationTestProcess(t)
+		p.bindSessionRoute("sess-boundary")
+		p.hostedIdentity = hostedToolIdentity{launched: true, codex: true}
+		old := beginACPTestRun(t, p, "old")
+		raw := wireSessionNotification{
+			SessionID: "sess-boundary",
+			Update: json.RawMessage(
+				`{"sessionUpdate":"tool_call","toolCallId":"late","title":"notify","status":"in_progress",
+			"rawInput":{"server":"compozy-hosted-tools","tool":"compozy__notify","arguments":{}}}`,
+			),
+		}
+		update := &boundSessionUpdate{params: mustMarshalJSON(raw), raw: raw, kind: EventTypeToolCall}
+		target := p.captureSessionTarget(update)
+		p.endPrompt(old)
+		next := beginACPTestRun(t, p, "next")
+		if err := p.routeBoundSessionUpdate(target, update); err != nil {
+			t.Fatal(err)
+		}
+		if events := drainObservedPrompt(p, next); len(events) != 0 {
+			t.Fatalf("replacement turn received a stale tool event: %+v", events)
+		}
+		request := acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{ToolCallId: "late"}}
+		if call, ok := p.hostedToolCall(request); !ok || call.toolID != "compozy__notify" {
+			t.Errorf("lost approval metadata: %+v, found=%t", call, ok)
+		}
+	})
+
 	t.Run("Should stop the current triage prompt if its predecessor captured the mode change", func(t *testing.T) {
 		t.Parallel()
 		p := &AgentProcess{SessionID: "provider", executionPolicy: ExecutionPolicyTriage}
@@ -2728,13 +2757,15 @@ func TestSessionUpdateDefensiveDiscriminator(t *testing.T) {
 			SessionID: "provider",
 			Update:    json.RawMessage(`{"sessionUpdate":"current_mode_update","currentModeId":"full-access"}`),
 		}
+		update := &boundSessionUpdate{params: mustMarshalJSON(raw), raw: raw, kind: sessionUpdateCurrentMode}
+		target := p.captureSessionTarget(update)
 		p.endPrompt(old)
 		canceled := false
 		active, err := p.beginPrompt(t.Context(), "new", 16, func() { canceled = true })
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = p.handleSessionUpdate(mustMarshalJSON(raw))
+		err = p.routeBoundSessionUpdate(target, update)
 		events := drainObservedPrompt(p, active)
 		if !errors.Is(err, ErrTriageUnsupported) || !canceled || len(events) != 1 || events[0].Type != EventTypeError ||
 			events[0].TurnID != "new" {

@@ -47,7 +47,7 @@ func (p *AgentProcess) routeSessionNotification(params json.RawMessage, replay *
 		}
 		return nil
 	}
-	return p.routeBoundSessionUpdate(update)
+	return p.routeBoundSessionUpdate(p.captureSessionTarget(update), update)
 }
 
 // Keep the decoded notification only during this dispatch. The bounded handoff
