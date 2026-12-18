@@ -121,3 +121,11 @@ With a point selected by keyboard in a stacked outcomes chart, narrow the chart 
 without moving the pointer. The tooltip should keep the same value and stay inside the chart.
 Repeat with the LongHeatmap story and a long series label. Press Escape and verify the tooltip
 closes, then reopen it on a different cell.
+
+### Chart announcements
+
+1. Load daily outcomes and check that the idle chart exposes no status region.
+2. Hover a column, then move the pointer away. Only the active column announces its values.
+3. Focus the chart. Use the arrow keys to inspect a day. Press Escape to end the announcement.
+4. Reload each chart. Press End first on a trend, sparkline, or stacked chart. Use ArrowLeft on a heatmap.
+5. Verify that the existing polite region announces only the selected point. Blur the plot and verify the region is empty.

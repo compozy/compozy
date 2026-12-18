@@ -9,11 +9,13 @@ import {
   classifyLabeledCatalogKey,
   isLabeledCatalogDeniedError,
   isLabeledCatalogQuery,
+  purgeLabeledCatalogQueryData,
+  type LabeledCatalogDeniedSelectorMeta,
   type LabeledCatalogKeyInfo,
 } from "./session-labeled-catalog-gate-keys";
 import { isComputerLinkDeniedError } from "./session-unlabeled-catalog-denial";
 
-export type LabeledHeadGateDecision = "denied" | "validate_candidate" | "ok";
+export type LabeledHeadGateDecision = "denied" | "awaiting_read" | "validate_candidate" | "ok";
 
 export interface LabeledHeadAcceptanceTarget {
   computerId: ComputerId;
@@ -230,7 +232,7 @@ export function resetProfileLabeledQueries(input: {
   computerId: ComputerId;
   profileId: string | undefined;
   triggeringQueryHash: string;
-  deniedSelectors: ReadonlyMap<string, unknown>;
+  deniedSelectors: ReadonlyMap<string, LabeledCatalogDeniedSelectorMeta>;
   pendingTimers?: Set<ReturnType<typeof setTimeout>>;
   onResetQuery?: (info: LabeledCatalogKeyInfo) => void;
 }): number {
@@ -250,20 +252,22 @@ export function resetProfileLabeledQueries(input: {
       matchesProfileLabeledResetTarget(q, normalizedComputer, targetProfile, triggeringQueryHash),
   });
   if (matching.length === 0) return 0;
-  const hashes = new Set<string>();
+  const cache = queryClient.getQueryCache();
   const refetchHashes = new Set<string>();
   for (const query of matching) {
-    hashes.add(query.queryHash);
     const info = classifyLabeledCatalogKey(query.queryKey);
-    if (info && onResetQuery) onResetQuery(info);
-    if (!info || !deniedSelectors.has(info.denialSelectorHash)) {
-      refetchHashes.add(query.queryHash);
-    }
-  }
-  // `#849/#857`: shared cancel-without-revert helper before physical reset.
-  for (const query of matching) {
+    if (info) onResetQuery?.(info);
+    const denied = info && deniedSelectors.get(info.denialSelectorHash);
     cancelLabeledCatalogQueryWithoutRevert(query);
-    query.reset();
+    if (query.getObserversCount() === 0) {
+      // reset() destroys the GC timer. No observer will restart it here.
+      cache.remove(query);
+    } else if (denied) {
+      purgeLabeledCatalogQueryData(query, denied.error);
+    } else {
+      refetchHashes.add(query.queryHash);
+      query.reset();
+    }
   }
   // Defer active-query refetch by one turn so React commits the head-denial render first:
   // child reads gated on the denied head disable/unmount (`isActive() === false`) with zero
@@ -285,7 +289,7 @@ export function resetProfileLabeledQueries(input: {
     }, 0);
     pendingTimers?.add(handle);
   }
-  return hashes.size;
+  return matching.length;
 }
 
 /**
@@ -302,6 +306,7 @@ export function evaluateLabeledHeadRead(input: {
   linkDenied: boolean;
   selectorDenied: boolean;
   selectorLastDenialEpoch: number;
+  queryClient: QueryClient;
   queryHash?: string;
 }): LabeledHeadGateDecision {
   const {
@@ -324,8 +329,13 @@ export function evaluateLabeledHeadRead(input: {
   const requiredEpoch = Math.max(deniedEpoch, barrierEpoch, selectorLastDenialEpoch);
   const verifiedEpoch = verifiedFetchEpoch.get(targetHash) ?? 0;
   const blockedByBarrier = barrierEpoch > 0 && verifiedEpoch <= barrierEpoch;
-  if (deniedEpoch === 0 && !selectorDenied && !blockedByBarrier) {
-    return "ok";
+  if (deniedEpoch === 0 && !selectorDenied) {
+    if (!blockedByBarrier) return "ok";
+    // The barrier still suppresses placeholders and stale offline rows. An
+    // empty head after recovery has no access verdict of its own yet.
+    if (input.queryClient.getQueryCache().get(targetHash)?.state.data === undefined) {
+      return "awaiting_read";
+    }
   }
   const settledEpoch = settledSuccessFetchEpoch.get(targetHash) ?? 0;
   if (settledEpoch > requiredEpoch) {
@@ -381,6 +391,7 @@ export function evaluateStoreHeadRead(input: {
     ? (input.lastDenialEpoch.get(info.denialSelectorHash) ?? 0)
     : 0;
   return evaluateLabeledHeadRead({
+    queryClient: input.queryClient,
     tracker: input.tracker,
     verifiedFetchEpoch: input.verifiedFetchEpoch,
     settledSuccessFetchEpoch: input.settledSuccessFetchEpoch,

@@ -1894,6 +1894,10 @@ export type CompleteRequest = {
   session_id: string;
 };
 
+export type ComponentImageRequest = {
+  url: string;
+};
+
 export type Computer = {
   account_id: string;
   added_at: string;
@@ -6190,6 +6194,7 @@ export type MCPServerRow = {
   args?: Array<string>;
   callable_count: number;
   command?: string;
+  failure_class?: string;
   name: string;
   owner: string;
   profile?: string;
@@ -11385,6 +11390,7 @@ export type SettingsMCPServerResponse = {
 export type SettingsMCPServerRuntimeStatusPayload = {
   configured: boolean;
   diagnostic?: string;
+  failure_class?: string;
   initialized: boolean;
   probe: string;
   protocol_version?: string;
@@ -29065,6 +29071,43 @@ export type ResumeSchedulerResponses = {
 };
 
 export type ResumeSchedulerResponse = ResumeSchedulerResponses[keyof ResumeSchedulerResponses];
+
+export type ReadComponentImageData = {
+  /**
+   * JSON request body
+   */
+  body: ComponentImageRequest;
+  path?: never;
+  query?: never;
+  url: "/api/session-components/image";
+};
+
+export type ReadComponentImageErrors = {
+  /**
+   * Invalid image request
+   */
+  400: ErrorPayload;
+  /**
+   * Unsupported image type or size
+   */
+  415: ErrorPayload;
+  /**
+   * Image unavailable
+   */
+  502: ErrorPayload;
+};
+
+export type ReadComponentImageError = ReadComponentImageErrors[keyof ReadComponentImageErrors];
+
+export type ReadComponentImageResponses = {
+  /**
+   * Raster image
+   */
+  200: Blob | File;
+};
+
+export type ReadComponentImageResponse =
+  ReadComponentImageResponses[keyof ReadComponentImageResponses];
 
 export type ListSessionLabelsData = {
   body?: never;

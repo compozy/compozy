@@ -17,14 +17,23 @@ func (s *settingsRuntimeSurface) suppressedMCPAuthRuntimeStatus(
 	ctx context.Context, key store.DeadEntityKey, tracked bool,
 	target mcpauth.Target, server compozyconfig.MCPServer,
 ) (*settingspkg.MCPServerRuntimeStatus, error) {
-	status, err := s.suppressedMCPRuntimeStatus(ctx, key, tracked)
-	if err != nil || status == nil || !toolspkg.MCPAuthenticationFailure(status.Diagnostic) ||
-		!mcpauth.OAuthCapable(server) {
-		return status, err
+	if !tracked || s.deadEntities == nil {
+		return nil, nil
+	}
+	decision, err := s.deadEntities.BeforeProbe(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("daemon: admit MCP runtime probe: %w", err)
+	}
+	if decision.Allowed {
+		return nil, nil
+	}
+	status := deadMCPRuntimeStatus(decision.Reason, decision.ReasonCode, server.EffectiveTransport())
+	if !toolspkg.MCPAuthenticationFailure(decision.ReasonCode, decision.Reason) || !mcpauth.OAuthCapable(server) {
+		return &status, nil
 	}
 	authStatus, authErr := s.MCPAuthStatus(ctx, target, server)
 	if authErr != nil || !authStatus.TokenPresent {
-		return status, authErr
+		return &status, authErr
 	}
 	if authStatus.CanRenewExpired() {
 		return nil, nil
@@ -32,7 +41,7 @@ func (s *settingsRuntimeSurface) suppressedMCPAuthRuntimeStatus(
 	if authStatus.Status == mcpauth.StatusAuthenticated {
 		return nil, clearMCPAuthDeadEntity(ctx, s.deadEntities, key)
 	}
-	return status, nil
+	return &status, nil
 }
 
 func clearMCPAuthDeadEntity(ctx context.Context, service *deadentity.Service, key store.DeadEntityKey) error {
@@ -43,7 +52,7 @@ func clearMCPAuthDeadEntity(ctx context.Context, service *deadentity.Service, ke
 	if err != nil {
 		return fmt.Errorf("daemon: read MCP authentication recovery state: %w", err)
 	}
-	if !status.Dead || !toolspkg.MCPAuthenticationFailure(status.Reason) {
+	if !status.Dead || !toolspkg.MCPAuthenticationFailure(status.ReasonCode, status.Reason) {
 		return nil
 	}
 	return service.RecordSuccess(ctx, key)

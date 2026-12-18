@@ -23,8 +23,9 @@ type localLauncher struct {
 	// stderrSink receives live subprocess stderr. It stays nil for normal
 	// sessions; authentication flows set it to the operator's local writer so
 	// live login progress never enters persisted diagnostics.
-	stderrSink io.Writer
-	niceness   int
+	stderrSink    io.Writer
+	niceness      int
+	installations *npxInstallations
 }
 
 type localProcessHandle struct {
@@ -45,9 +46,10 @@ func newLocalLauncher(logger *slog.Logger, stopTimeout time.Duration, niceness i
 		stopTimeout = defaultStopTimeout
 	}
 	return &localLauncher{
-		logger:      logger,
-		stopTimeout: stopTimeout,
-		niceness:    niceness,
+		logger:        logger,
+		stopTimeout:   stopTimeout,
+		niceness:      niceness,
+		installations: processInstallations,
 	}
 }
 

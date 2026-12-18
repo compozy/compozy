@@ -167,9 +167,14 @@ func (m *Manager) RestartInstance(ctx context.Context, key InstanceKey) error {
 	}
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
+	return m.restartInstanceLocked(ctx, runtimeKey)
+}
+
+func (m *Manager) restartInstanceLocked(ctx context.Context, runtimeKey InstanceKey) error {
 	m.mu.Lock()
 	started := m.started && !m.stopping
 	current := m.instanceLocked(runtimeKey)
+	development := current != nil && m.devExtensions[runtimeKey] == current
 	if started && current != nil {
 		current.supervisionStopped = true
 	}
@@ -180,8 +185,17 @@ func (m *Manager) RestartInstance(ctx context.Context, key InstanceKey) error {
 	if err := m.stopManagedExtension(ctx, current); err != nil {
 		return err
 	}
+	if development {
+		// Stop the stale process before verification. A failed restart must not
+		// leave a revoked binding available to the next call.
+		if err := m.restartDevelopmentBase(ctx, runtimeKey); err != nil {
+			m.setFailure(current, ExtensionPhaseActivate, err)
+			return err
+		}
+		return nil
+	}
 	if runtimeKey.IsGlobal() && !runtimeKey.IsProfileScoped() {
-		info, err := m.registry.Get(key.Name)
+		info, err := m.registry.Get(runtimeKey.Name)
 		if err != nil {
 			return err
 		}
@@ -189,7 +203,7 @@ func (m *Manager) RestartInstance(ctx context.Context, key InstanceKey) error {
 			key: runtimeKey, info: *info, phase: ExtensionPhaseDiscover, logRing: m.logRingFor(runtimeKey),
 		}
 		m.mu.Lock()
-		m.extensions[key.Name] = base
+		m.extensions[runtimeKey.Name] = base
 		m.mu.Unlock()
 		if !base.info.Enabled {
 			return nil

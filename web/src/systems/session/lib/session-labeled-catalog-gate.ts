@@ -64,6 +64,7 @@ export class LabeledCatalogGateStore {
   private readonly computerDenials: UnlabeledCatalogDenialStore;
   private readonly unsubscribeCache: () => void;
   private readonly unsubscribeComputerDenials: () => void;
+  private resetCheckQueued = false;
   private eventEpoch = 0;
   private familyPurgeCount = 0;
   private profileResetCount = 0;
@@ -79,16 +80,8 @@ export class LabeledCatalogGateStore {
       if (info) trackLabeledQueryHash(this.state, query.queryHash, info);
     }
     this.unsubscribeCache = queryClient.getQueryCache().subscribe(event => {
-      if (
-        (event.type === "removed" && this.queryClient.getQueryCache().getAll().length === 0) ||
-        (event.type === "observerRemoved" &&
-          this.pendingResetTimers.size > 0 &&
-          this.queryClient
-            .getQueryCache()
-            .getAll()
-            .every(q => q.getObserversCount() === 0))
-      ) {
-        this.clearPendingResetTimers();
+      if (event.type === "removed" || event.type === "observerRemoved") {
+        this.checkResetTimersAfterRemoval();
       }
       const shouldEmit = dispatchLabeledCatalogCacheEvent({
         event,
@@ -122,6 +115,25 @@ export class LabeledCatalogGateStore {
     this.unsubscribeComputerDenials();
     this.listeners.clear();
     stores.delete(this.queryClient);
+  }
+
+  // A client clear emits a removal for every key. Inspect the survivors once,
+  // after the batch, and only when there is a deferred refetch to cancel.
+  private checkResetTimersAfterRemoval(): void {
+    if (!this.pendingResetTimers.size || this.resetCheckQueued) return;
+    this.resetCheckQueued = true;
+    queueMicrotask(() => {
+      this.resetCheckQueued = false;
+      if (
+        this.pendingResetTimers.size &&
+        this.queryClient
+          .getQueryCache()
+          .getAll()
+          .every(q => q.getObserversCount() === 0)
+      ) {
+        this.clearPendingResetTimers();
+      }
+    });
   }
 
   private clearPendingResetTimers(): void {
@@ -194,8 +206,8 @@ export class LabeledCatalogGateStore {
   ): boolean {
     const barrierEpoch = this.headDenials.getBarrierEpoch(computerId, profileId);
     if (barrierEpoch === 0) return true;
-    const settledEpoch = this.state.settledSuccessFetchEpoch.get(queryHash) ?? 0;
-    return settledEpoch > 0
+    const settledEpoch = this.state.settledSuccessFetchEpoch.get(queryHash);
+    return settledEpoch !== undefined
       ? settledEpoch > barrierEpoch
       : dataUpdatedAt > this.headDenials.getBarrierTimeMs(computerId, profileId);
   }

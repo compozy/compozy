@@ -399,6 +399,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/:session_id/transcript",
 		"GET /api/sessions/:session_id/components/:block_id/actions",
 		"POST /api/sessions/:session_id/components/:block_id/actions/:action_id",
+		"POST /api/session-components/image",
 		"GET /api/sessions/:session_id/components/library",
 		"POST /api/sessions/:session_id/components/resolve",
 		"GET /api/sessions/:session_id/transcript/inherited",

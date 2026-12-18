@@ -10,28 +10,23 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
-// activeTurnProbe is implemented by the concrete ACP process to report its
-// current sink and whether it is already terminal (admission closed or the
-// prompt RPC response received while trailing events drain). Test fakes may
-// implement it to simulate a live turn.
+// activeTurnProbe observes a tentative owner and registers the answer before
+// returning Accept. Registration fails if that exact sink has already left.
 type activeTurnProbe interface {
 	ActivePromptState() (turnID string, terminal bool)
+	WatchAsyncResume(turnID, answerText string) bool
 }
 
-// asyncLiveTurnID returns the starter's live, still-steerable prompt turn id,
-// or "" when there is no probe, no sink, or the published sink is terminal
-// (admission closed, or finishing after the prompt RPC response), in which
-// case an answer must go through the idle/new-turn attachment path (#2220).
-func asyncLiveTurnID(starter externalTurnStarter) string {
+// watchAsyncResume returns true only after the probed sink has registered
+// the answer. A terminal or replaced sink must go through admission again.
+func watchAsyncResume(starter externalTurnStarter, answerText string) bool {
 	probe, ok := starter.(activeTurnProbe)
 	if !ok {
-		return ""
+		return false
 	}
 	id, terminal := probe.ActivePromptState()
-	if terminal {
-		return ""
-	}
-	return strings.TrimSpace(id)
+	id = strings.TrimSpace(id)
+	return !terminal && id != "" && probe.WatchAsyncResume(id, answerText)
 }
 
 // errAsyncResumeLiveTurn signals that the accepted answer joins a turn that is
@@ -53,23 +48,42 @@ func (m *Manager) prepareAsyncResumeAdmission(
 	ctx context.Context,
 	sess *Session,
 	starter externalTurnStarter,
-	answerText string,
+	answerText, predecessor string,
 ) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
+	if predecessor != "" {
+		// The pump can finish before its submitter releases setup. Never
+		// wait for a competing prompt. The claim rechecks ownership.
+		sess.mu.RLock()
+		allowed := sess.canResumeAfterLocked(predecessor)
+		count, done := sess.promptSetupCount, sess.promptSetupDone
+		sess.mu.RUnlock()
+		if !allowed {
+			return nil, nil, nil, func() {}, ErrPromptInProgress
+		}
+		if count > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, nil, nil, func() {}, ctx.Err()
+			case <-done:
+			}
+		}
+		return m.prepareAsyncResumeTurn(sess, answerText, predecessor)
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, nil, func() {}, err
 		}
-		if asyncLiveTurnID(starter) != "" {
+		if watchAsyncResume(starter, answerText) {
 			return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 		}
-		turnState, lifeCtx, cancelExecution, finishSetup, prepErr := m.prepareAsyncResumeTurn(sess, answerText)
+		turnState, lifeCtx, cancelExecution, finishSetup, prepErr := m.prepareAsyncResumeTurn(sess, answerText, "")
 		if prepErr == nil {
 			return turnState, lifeCtx, cancelExecution, finishSetup, nil
 		}
 		if !errors.Is(prepErr, ErrPromptInProgress) {
 			return nil, nil, nil, func() {}, fmt.Errorf("session: prepare async resume turn: %w", prepErr)
 		}
-		if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered, starter); err != nil {
+		if err := waitForAsyncResumeSlot(ctx, sess, m.asyncResumeWaitEntered, starter, answerText); err != nil {
 			if errors.Is(err, errAsyncResumeLiveTurn) {
 				return nil, nil, nil, func() {}, errAsyncResumeLiveTurn
 			}
@@ -130,8 +144,17 @@ func (m *Manager) handleAsyncClarifyResume(
 		return fmt.Errorf("session: lookup async clarify session: %w", err)
 	}
 
+	return m.attachAsyncResume(ctx, sess, starter, answerText, "")
+}
+
+func (m *Manager) attachAsyncResume(
+	ctx context.Context,
+	sess *Session,
+	starter externalTurnStarter,
+	answerText, predecessor string,
+) error {
 	turnState, lifeCtx, cancelExecution, finishSetup, err := m.prepareAsyncResumeAdmission(
-		ctx, sess, starter, answerText,
+		ctx, sess, starter, answerText, predecessor,
 	)
 	if errors.Is(err, errAsyncResumeLiveTurn) {
 		return nil
@@ -140,9 +163,9 @@ func (m *Manager) handleAsyncClarifyResume(
 		return err
 	}
 
-	rollbackRun := m.asyncResumeRollback(sess, turnState, cancelExecution)
+	var released bool
 	rollback := func(releaseBound bool) {
-		rollbackRun(releaseBound)
+		released = m.rollbackAsyncResume(sess, turnState, cancelExecution, releaseBound)
 	}
 	// Balance the setup critical-section counter. The turn itself stays owned
 	// via currentTurnID until the pump finalizer calls clearPromptState. Always
@@ -153,6 +176,9 @@ func (m *Manager) handleAsyncClarifyResume(
 	// that raced the synthetic setup (#2220 Major).
 	defer func() {
 		finishSetup()
+		if released {
+			m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, sess.Info()))
+		}
 		m.startNextQueuedInputPrompt(sess.ID)
 	}()
 
@@ -176,9 +202,11 @@ func (m *Manager) handleAsyncClarifyResume(
 	// Open the external sink before dispatching turn.start so a failed sink open
 	// can never leave extensions with a start and no matching end. The sink
 	// preserves admitted events for the pump drain (#2220 review).
-	source, finishSink, err := starter.BeginExternalTurn(
-		lifeCtx, turnState.turnID, turnState.runID, turnState.generation,
-	)
+	open := starter.BeginExternalTurn
+	if proc, ok := starter.(*acp.AgentProcess); ok && predecessor != "" {
+		open = proc.ResumeExternalTurn(predecessor)
+	}
+	source, finishSink, err := open(lifeCtx, turnState.turnID, turnState.runID, turnState.generation)
 	if err != nil {
 		rollback(boundRun)
 		return fmt.Errorf("session: open external turn sink: %w", err)
@@ -225,7 +253,7 @@ func (m *Manager) handleAsyncClarifyResume(
 // is canceled by the pump finalizer or the rollback path.
 func (m *Manager) prepareAsyncResumeTurn(
 	sess *Session,
-	answerText string,
+	answerText, predecessor string,
 ) (*promptTurnDispatchState, context.Context, context.CancelFunc, func(), error) {
 	turnID, err := m.newPromptTurnID()
 	if err != nil {
@@ -249,7 +277,7 @@ func (m *Manager) prepareAsyncResumeTurn(
 		turnSource: TurnSourceSynthetic,
 		delivery:   PromptDeliveryNormal,
 	}
-	if _, err := sess.beginExclusivePromptSetupForRequest(req, cancelExecution); err != nil {
+	if _, err := sess.beginPromptSetupAfter(req, cancelExecution, predecessor); err != nil {
 		cancelExecution()
 		return nil, nil, nil, func() {}, err
 	}
@@ -319,22 +347,22 @@ func (m *Manager) bindAndPublishAsyncResume(
 	return boundRun, nil
 }
 
-// asyncResumeRollback undoes the identity/binding/turn claims made before the
+// rollbackAsyncResume undoes the identity/binding/turn claims made before the
 // pump owns finalization. clearActivePromptRun only removes the published run
 // when its identity matches, so a concurrent newer run is untouched.
-func (m *Manager) asyncResumeRollback(
+func (m *Manager) rollbackAsyncResume(
 	sess *Session,
 	turnState *promptTurnDispatchState,
 	cancelExecution context.CancelFunc,
-) func(releaseBound bool) {
-	return func(releaseBound bool) {
-		if releaseBound && m.hostedMCP != nil {
-			m.hostedMCP.ReleaseRun(sess.ID, turnState.runID, turnState.generation)
-		}
-		m.clearActivePromptRunForState(sess, turnState)
-		clearPromptState(sess, turnState.turnID)
-		cancelExecution()
+	releaseBound bool,
+) bool {
+	if releaseBound && m.hostedMCP != nil {
+		m.hostedMCP.ReleaseRun(sess.ID, turnState.runID, turnState.generation)
 	}
+	m.clearActivePromptRunForState(sess, turnState)
+	released := clearPromptState(sess, turnState.turnID)
+	cancelExecution()
+	return released
 }
 
 // startAsyncResumePump feeds the external-turn events through the normal prompt

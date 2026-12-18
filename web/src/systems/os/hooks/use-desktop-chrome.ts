@@ -44,6 +44,7 @@ import { useWindowManagerStream } from "./use-window-manager-stream";
 import { useWindowPaletteIntent } from "./use-window-manager-store";
 
 export interface DesktopChromeModel {
+  restoring: boolean;
   terminalClose: TerminalWindowClose;
   /** Holds operator closes of windows whose editors have unsaved edits (#1653). */
   unsavedClose: UnsavedWindowClose;
@@ -61,6 +62,22 @@ function streamError(error: Error | WindowManagerErrorPayload): Error {
   return error instanceof Error ? error : new Error(error.error);
 }
 
+// Project a restored desk once instead of mounting all controls on an empty
+// layout first. A slow daemon must leave the controls usable. Later switches
+// keep the same mounted shell and its unsaved editors.
+const INITIAL_RESTORE_GRACE_MS = 200;
+
+function useInitialRestore(pending: boolean) {
+  const [waiting, setWaiting] = useState(pending);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setWaiting(false), INITIAL_RESTORE_GRACE_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+  if (waiting && !pending) setWaiting(false);
+  return waiting && pending;
+}
+
 /**
  * Owns the workspace-scoped Query, stable client registration, fenced stream,
  * and the transient projection runtime. Query remains the only snapshot owner.
@@ -71,7 +88,8 @@ function streamError(error: Error | WindowManagerErrorPayload): Error {
  */
 export function useDesktopChrome(
   activeWorkspaceId: string | null,
-  terminalWorkspaceId: string | null = activeWorkspaceId
+  terminalWorkspaceId: string | null = activeWorkspaceId,
+  firstRun = false
 ): DesktopChromeModel {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -234,6 +252,16 @@ export function useDesktopChrome(
     }
   }, [client.status, configQuery.data, query.data, shell]);
 
+  const pending = useAtom(shell.projection, state => state.hydration === "pending");
+  const restoring = useInitialRestore(
+    pending &&
+      activeWorkspaceId !== null &&
+      !firstRun &&
+      !query.isError &&
+      !configQuery.isError &&
+      client.status !== "error"
+  );
+  // The shell connects the command runner. Do not accept operations before it mounts.
   useWindowManagerStream({
     workspaceId: activeWorkspaceId,
     profileId,
@@ -247,7 +275,7 @@ export function useDesktopChrome(
       destinationRoute,
       globalShortcuts: globalShortcuts.registrations,
     }),
-    enabled: client.status === "registered",
+    enabled: client.status === "registered" && !restoring,
     afterRevision: query.data?.revision ?? 0,
     onStatusChange: status => manager.setConnectionStatus(status),
     onNavigationEvent: manager.navigationEvents.receive,
@@ -277,6 +305,7 @@ export function useDesktopChrome(
   });
 
   return {
+    restoring,
     terminalClose,
     unsavedClose,
     shell,

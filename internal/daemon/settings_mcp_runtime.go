@@ -42,25 +42,26 @@ func (s *settingsRuntimeSurface) probeMCPServerRuntimeStatus(
 		return *suppressed, nil
 	}
 
+	transport := server.EffectiveTransport()
 	if err := server.Validate("mcp_server"); err != nil {
 		status.State = settingspkg.MCPServerRuntimeStateConfigError
 		status.Probe = settingspkg.MCPServerProbeSkipped
 		status.Reason = "config_error"
 		status.Diagnostic = diagnostics.Redact(err.Error())
-		return s.recordMCPProbeFailure(ctx, key, tracked, deadentity.FailurePermanent, status)
+		return s.recordMCPProbeFailure(ctx, key, tracked, transport, deadentity.FailurePermanent, status)
 	}
 	if mcpauth.OAuthCapable(server) {
 		authStatus, err := s.MCPAuthStatus(ctx, target, server)
 		if err != nil {
 			status = mcpAuthLookupErrorStatus(server, err)
-			return s.recordMCPProbeFailure(ctx, key, tracked, deadentity.FailurePermanent, status)
+			return s.recordMCPProbeFailure(ctx, key, tracked, transport, deadentity.FailurePermanent, status)
 		}
 		if mapped, ok := runtimeStateFromMCPAuthStatus(authStatus); ok {
 			status.State = mapped
 			status.Probe = settingspkg.MCPServerProbeSkipped
 			status.Reason = runtimeReasonFromMCPAuthState(mapped)
 			status.Diagnostic = diagnostics.Redact(authStatus.Diagnostic)
-			return s.recordMCPProbeFailure(ctx, key, tracked, deadentity.FailurePermanent, status)
+			return s.recordMCPProbeFailure(ctx, key, tracked, transport, deadentity.FailurePermanent, status)
 		}
 	}
 	if toolspkg.FreshMCPDiscovery(ctx) {
@@ -71,8 +72,8 @@ func (s *settingsRuntimeSurface) probeMCPServerRuntimeStatus(
 
 	executor, err := s.newMCPProbeExecutor(target, server)
 	if err != nil {
-		status = runtimeStatusFromMCPProbeError(err)
-		return s.recordMCPProbeFailure(ctx, key, tracked, deadentity.FailurePermanent, status)
+		status = s.mcpRuntimeProbeFailure(target, server, err)
+		return s.recordMCPProbeFailure(ctx, key, tracked, transport, deadentity.FailurePermanent, status)
 	}
 
 	discovery, err := executor.DiscoverTools(ctx, toolspkg.SourceRef{
@@ -87,6 +88,7 @@ func (s *settingsRuntimeSurface) probeMCPServerRuntimeStatus(
 			ctx,
 			key,
 			tracked,
+			transport,
 			toolspkg.MCPDiscoveryFailureClass(err),
 			s.mcpRuntimeProbeFailure(target, server, err),
 		)
@@ -112,6 +114,7 @@ func (s *settingsRuntimeSurface) mcpRuntimeProbeFailure(
 	target mcpauth.Target, server compozyconfig.MCPServer, err error,
 ) settingspkg.MCPServerRuntimeStatus {
 	status := runtimeStatusFromMCPProbeError(err)
+	status.FailureClass = mcpFailureClass(toolspkg.ReasonCode(status.Reason), server.EffectiveTransport())
 	if server.EffectiveTransport() == compozyconfig.MCPServerTransportStdio {
 		status.Diagnostic = withMCPStderrTail(status.Diagnostic, s.mcpStdioPool.StderrTail(target))
 	}
@@ -207,29 +210,11 @@ func (s *settingsRuntimeSurface) mcpStatusTimeoutOrDefault() time.Duration {
 	return defaultSettingsMCPStatusTimeout
 }
 
-func (s *settingsRuntimeSurface) suppressedMCPRuntimeStatus(
-	ctx context.Context,
-	key store.DeadEntityKey,
-	tracked bool,
-) (*settingspkg.MCPServerRuntimeStatus, error) {
-	if !tracked || s.deadEntities == nil {
-		return nil, nil
-	}
-	decision, err := s.deadEntities.BeforeProbe(ctx, key)
-	if err != nil {
-		return nil, fmt.Errorf("daemon: admit MCP runtime probe: %w", err)
-	}
-	if decision.Allowed {
-		return nil, nil
-	}
-	status := deadMCPRuntimeStatus(decision.Reason)
-	return &status, nil
-}
-
 func (s *settingsRuntimeSurface) recordMCPProbeFailure(
 	ctx context.Context,
 	key store.DeadEntityKey,
 	tracked bool,
+	transport compozyconfig.MCPServerTransport,
 	class deadentity.FailureClass,
 	status settingspkg.MCPServerRuntimeStatus,
 ) (settingspkg.MCPServerRuntimeStatus, error) {
@@ -240,14 +225,18 @@ func (s *settingsRuntimeSurface) recordMCPProbeFailure(
 	if reason == "" {
 		reason = strings.TrimSpace(status.Reason)
 	}
-	if err := s.deadEntities.RecordFailure(ctx, key, class, reason); err != nil {
+	if err := s.deadEntities.RecordFailureWithCode(ctx, key, class, status.Reason, reason); err != nil {
 		return settingspkg.MCPServerRuntimeStatus{}, fmt.Errorf("daemon: record MCP runtime failure: %w", err)
 	}
-	return s.mcpStatusAfterProbeFailure(ctx, key, tracked, status)
+	return s.mcpStatusAfterProbeFailure(ctx, key, tracked, transport, status)
 }
 
 func (s *settingsRuntimeSurface) mcpStatusAfterProbeFailure(
-	ctx context.Context, key store.DeadEntityKey, tracked bool, status settingspkg.MCPServerRuntimeStatus,
+	ctx context.Context,
+	key store.DeadEntityKey,
+	tracked bool,
+	transport compozyconfig.MCPServerTransport,
+	status settingspkg.MCPServerRuntimeStatus,
 ) (settingspkg.MCPServerRuntimeStatus, error) {
 	if !tracked || s.deadEntities == nil {
 		return status, nil
@@ -257,18 +246,25 @@ func (s *settingsRuntimeSurface) mcpStatusAfterProbeFailure(
 		return settingspkg.MCPServerRuntimeStatus{}, fmt.Errorf("daemon: read MCP dead status: %w", err)
 	}
 	if deadStatus.Dead {
-		return deadMCPRuntimeStatus(deadStatus.Reason), nil
+		dead := deadMCPRuntimeStatus(deadStatus.Reason, deadStatus.ReasonCode, transport)
+		if status.FailureClass != "" && (deadStatus.ReasonCode == "" || deadStatus.ReasonCode == status.Reason) {
+			dead.FailureClass = status.FailureClass
+		}
+		return dead, nil
 	}
 	return status, nil
 }
 
-func deadMCPRuntimeStatus(reason string) settingspkg.MCPServerRuntimeStatus {
+func deadMCPRuntimeStatus(
+	reason, code string, transport compozyconfig.MCPServerTransport,
+) settingspkg.MCPServerRuntimeStatus {
 	return settingspkg.MCPServerRuntimeStatus{
-		Configured: true,
-		State:      settingspkg.MCPServerRuntimeStateDead,
-		Probe:      settingspkg.MCPServerProbeSkipped,
-		Reason:     string(toolspkg.ReasonBackendDead),
-		Diagnostic: diagnostics.Redact(reason),
+		FailureClass: mcpFailureClass(toolspkg.ReasonCode(code), transport),
+		Configured:   true,
+		State:        settingspkg.MCPServerRuntimeStateDead,
+		Probe:        settingspkg.MCPServerProbeSkipped,
+		Reason:       string(toolspkg.ReasonBackendDead),
+		Diagnostic:   diagnostics.Redact(reason),
 	}
 }
 

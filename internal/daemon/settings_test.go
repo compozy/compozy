@@ -1347,6 +1347,13 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		observation := health.Begin(health.ResolveKey(runtime))
 		health.RecordFailure(observation, errors.New("live discovery failed"))
 		passive(settingspkg.MCPServerRuntimeStateRuntimeUnavailable)
+		health.RecordFailure(health.Begin(health.ResolveKey(runtime)), toolspkg.NewValidationError(
+			"tools", toolspkg.ReasonSchemaInvalid, "invalid tool",
+		))
+		live, err := surface.MCPServerCachedRuntimeStatus(t.Context(), target, definition)
+		if err != nil || live.FailureClass != "schema" || live.Reason != "mcp_unreachable" {
+			t.Fatalf("live status=%+v, %v", live, err)
+		}
 		health.RecordSuccess(health.Begin(health.ResolveKey(runtime)))
 		passive(settingspkg.MCPServerRuntimeStateReady)
 		now = now.Add(defaultSettingsMCPStatusMaxAge)
@@ -1566,6 +1573,19 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		if err != nil || failed.State != settingspkg.MCPServerRuntimeStateDead {
 			t.Fatalf("failed retry = %+v, %v", failed, err)
 		}
+		if failed.FailureClass != mcpFailureTransport {
+			t.Errorf("failed retry class = %q, want transport", failed.FailureClass)
+		}
+		cached, err := surface.MCPServerCachedRuntimeStatus(ctx, target, definition)
+		if err != nil || cached.State != settingspkg.MCPServerRuntimeStateDead ||
+			cached.FailureClass != mcpFailureTransport {
+			t.Errorf("cached retry status = %+v, %v", cached, err)
+		}
+		suppressed, err = surface.MCPServerRuntimeStatus(ctx, target, definition)
+		if err != nil || suppressed.State != settingspkg.MCPServerRuntimeStateDead ||
+			suppressed.FailureClass != mcpFailureTransport {
+			t.Errorf("suppressed retry status = %+v, %v", suppressed, err)
+		}
 		scope := toolspkg.Scope{ProfileID: store.DefaultProfileID, WorkspaceID: target.WorkspaceID}
 		if code, reason := provider.CatalogDiscoveryStatus(
 			ctx,
@@ -1627,6 +1647,7 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		status, err := surface.CheckMCPServerRuntime(t.Context(), globalMCPTestTarget(server.Name), server)
 		if err != nil || status.State != settingspkg.MCPServerRuntimeStateRuntimeUnavailable ||
 			status.Probe != settingspkg.MCPServerProbeFailed || status.Reason != string(toolspkg.ReasonSchemaInvalid) ||
+			status.FailureClass != "schema" ||
 			!strings.Contains(status.Diagnostic, "properties: query") {
 			t.Fatalf("catalog rejection status = %+v, err = %v", status, err)
 		}
@@ -1825,6 +1846,9 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		if got, want := status.Probe, settingspkg.MCPServerProbeFailed; got != want {
 			t.Fatalf("MCPServerRuntimeStatus(slow).Probe = %q, want %q", got, want)
 		}
+		if status.FailureClass != "timeout" {
+			t.Errorf("timeout class = %q", status.FailureClass)
+		}
 		if got, want := status.Reason, string(toolspkg.ReasonCallTimedOut); got != want {
 			t.Fatalf("MCPServerRuntimeStatus(slow).Reason = %q, want %q", got, want)
 		}
@@ -1927,6 +1951,91 @@ func TestSettingsRuntimeSurfaceMCPServerRuntimeStatus(t *testing.T) {
 		}
 		if status.Diagnostic == "" {
 			t.Fatal("MCPServerRuntimeStatus(config error).Diagnostic is empty")
+		}
+	})
+
+	t.Run("Should preserve the cause of a dead MCP server across reload and recovery", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		now := time.Now().UTC()
+		if err := db.InsertWorkspace(ctx, workspacepkg.Workspace{
+			ID: "ws-dead", Name: "dead", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		surface := &settingsRuntimeSurface{digestKey: []byte("test installation key"), deadEntities: deadentity.New(db)}
+		target := mcpauth.Target{Scope: mcpauth.ScopeWorkspace, WorkspaceID: "ws-dead", ServerName: "remote"}
+		server := compozyconfig.MCPServer{
+			Name:      target.ServerName,
+			Transport: compozyconfig.MCPServerTransportHTTP,
+			URL:       "https://example.invalid/mcp",
+		}
+		key, tracked, err := surface.settingsMCPDeadEntityKey(ctx, target, server.Name)
+		if err != nil || !tracked {
+			t.Fatalf("tracked = %t, %v", tracked, err)
+		}
+		failure := settingspkg.MCPServerRuntimeStatus{
+			Reason: string(toolspkg.ReasonMCPUnreachable), Diagnostic: "login required",
+		}
+		var status settingspkg.MCPServerRuntimeStatus
+		for range deadentity.DefaultPermanentFailureThreshold {
+			status, err = surface.recordMCPProbeFailure(
+				ctx,
+				key,
+				true,
+				server.EffectiveTransport(),
+				deadentity.FailurePermanent,
+				failure,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if status.State != settingspkg.MCPServerRuntimeStateDead || status.FailureClass != mcpFailureTransport {
+			t.Fatalf("threshold = %+v", status)
+		}
+		surface.deadEntities = deadentity.New(db)
+		cached, err := surface.MCPServerCachedRuntimeStatus(ctx, target, server)
+		if err != nil || cached.State != status.State || cached.FailureClass != status.FailureClass {
+			t.Errorf("cached status = %+v, %v", cached, err)
+		}
+		stdio := compozyconfig.MCPServer{Name: server.Name, Transport: compozyconfig.MCPServerTransportStdio}
+		timeout := settingspkg.MCPServerRuntimeStatus{
+			Reason: string(toolspkg.ReasonCallTimedOut), FailureClass: mcpFailureTimeout,
+		}
+		retried, err := surface.recordMCPProbeFailure(
+			ctx,
+			key,
+			true,
+			stdio.EffectiveTransport(),
+			deadentity.FailureTransient,
+			timeout,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cold, err := surface.MCPServerCachedRuntimeStatus(ctx, target, stdio)
+		if err != nil || cold.FailureClass != mcpFailureCommand || retried.FailureClass != cold.FailureClass {
+			t.Errorf("stored stdio failure after retry = %+v, cached = %+v, %v", retried, cold, err)
+		}
+		if err := clearMCPAuthDeadEntity(ctx, surface.deadEntities, key); err != nil {
+			t.Fatal(err)
+		}
+		dead, err := surface.deadEntities.Status(ctx, key)
+		if err != nil || !dead.Dead {
+			t.Fatalf("auth recovery cleared a transport failure = %+v, %v", dead, err)
+		}
+		suppressed, err := surface.MCPServerRuntimeStatus(ctx, target, server)
+		if err != nil || suppressed.State != status.State || suppressed.FailureClass != status.FailureClass {
+			t.Errorf("suppressed status = %+v, %v", suppressed, err)
+		}
+		if err := surface.deadEntities.RecordSuccess(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+		cached, err = surface.MCPServerCachedRuntimeStatus(ctx, target, server)
+		if err != nil || cached.State == status.State || cached.FailureClass == status.FailureClass {
+			t.Fatalf("recovered status = %+v, %v", cached, err)
 		}
 	})
 

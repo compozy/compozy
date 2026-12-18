@@ -77,7 +77,7 @@ func (s *settingsRuntimeSurface) checkPublishedMCPRuntime(
 	}
 	if probeErr != nil {
 		status := s.mcpRuntimeProbeFailure(target, server, probeErr)
-		status, err = s.mcpStatusAfterProbeFailure(ctx, key, tracked, status)
+		status, err = s.mcpStatusAfterProbeFailure(ctx, key, tracked, server.EffectiveTransport(), status)
 		return status, true, err
 	}
 	return mcpRuntimeDiscoveryStatus(discovery), true, nil

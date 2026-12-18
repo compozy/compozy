@@ -101,6 +101,14 @@ func nativeCLIBridgeForCommand(command string) (NativeCLI, bool) {
 	return NativeCLI{}, false
 }
 
+// IsNativeBridgePackage reports whether npm is installing a supported bridge package.
+func IsNativeBridgePackage(spec string) bool {
+	token := normalizedAdapterToken(spec)
+	return slices.ContainsFunc(bridgeRegistry, func(bridge bridgeSpec) bool {
+		return bridge.adapterToken == token
+	})
+}
+
 func normalizedAdapterToken(value string) string {
 	token := strings.ToLower(strings.TrimSpace(value))
 	if !strings.HasPrefix(token, "@") {
@@ -142,5 +150,11 @@ func isAgentBridge(command string, nativeCommand string, executable string) bool
 	}
 	name := strings.ToLower(path.Base(strings.ReplaceAll(parsed.Executable, `\`, "/")))
 	name = strings.TrimSuffix(strings.TrimSuffix(name, ".cmd"), ".exe")
+	if name == "node" && len(parsed.Args) > 0 {
+		// Both packages publish dist/index.js. Only the entry point in the
+		// script position identifies the adapter. An argument cannot opt in.
+		script := path.Clean(strings.ReplaceAll(parsed.Args[0], `\`, "/"))
+		return strings.HasSuffix("/"+script, "/@agentclientprotocol/"+executable+"/dist/index.js")
+	}
 	return name == executable
 }

@@ -708,10 +708,12 @@ func TestSubagentTranscriptResult(t *testing.T) {
 		messages  []string
 		turnError string
 		want      string
+		streamed  bool
 	}{
-		{"Should extract last nonempty answer", []string{"draft", "", "final answer"}, "", "final answer"},
-		{"Should not reuse prior turn answer", nil, "", ""},
-		{"Should report the error that ended the turn", []string{"partial"}, "provider rate limited", "partial"},
+		{"Should retain one triage reply across interleaved metadata", []string{`{"pro`, `posals":[`, `]}`}, "", `{"proposals":[]}`, true},
+		{"Should extract last nonempty answer", []string{"draft", "", "final answer"}, "", "final answer", false},
+		{"Should not reuse prior turn answer", nil, "", "", false},
+		{"Should report the error that ended the turn", []string{"partial"}, "provider rate limited", "partial", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -749,8 +751,20 @@ func TestSubagentTranscriptResult(t *testing.T) {
 			}
 			record("old", acp.EventTypeAgentMessage, "old answer")
 			record("current", acp.EventTypeUserMessage, "task")
-			for _, message := range tc.messages {
+			streamed := tc.streamed
+			if streamed {
+				record("current", acp.EventTypeAgentMessage, "checking")
+				record("current", acp.EventTypeToolCall, "")
+				record("current", acp.EventTypeToolResult, "")
+			}
+			for i, message := range tc.messages {
 				record("current", acp.EventTypeAgentMessage, message)
+				if streamed && i < len(tc.messages)-1 {
+					record("current", acp.EventTypeSystem, "session_info_update")
+					record("current", acp.EventTypeUsage, "")
+					record("current", "session.mcp_changed", "")
+					continue
+				}
 				if tc.turnError == "" {
 					record("current", acp.EventTypeDone, "")
 				}

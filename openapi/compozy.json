@@ -6885,6 +6885,17 @@
         ],
         "type": "object"
       },
+      "ComponentImageRequest": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "Computer": {
         "properties": {
           "account_id": {
@@ -22435,6 +22446,9 @@
             "type": "integer"
           },
           "command": {
+            "type": "string"
+          },
+          "failure_class": {
             "type": "string"
           },
           "name": {
@@ -41506,6 +41520,9 @@
             "type": "boolean"
           },
           "diagnostic": {
+            "type": "string"
+          },
+          "failure_class": {
             "type": "string"
           },
           "initialized": {
@@ -83141,6 +83158,74 @@
           "http",
           "uds"
         ]
+      }
+    },
+    "/api/session-components/image": {
+      "post": {
+        "operationId": "readComponentImage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComponentImageRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Raster image"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid image request"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unsupported image type or size"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Image unavailable"
+          }
+        },
+        "summary": "Read a public HTTPS image for the local transcript",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ],
+        "x-stability": "experimental"
       }
     },
     "/api/session-labels": {

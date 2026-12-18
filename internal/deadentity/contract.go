@@ -27,18 +27,20 @@ var ErrInvalidFailureClass = errors.New("deadentity: invalid failure class")
 
 // ProbeDecision tells a runtime adapter whether it may contact an external entity.
 type ProbeDecision struct {
-	Allowed  bool
-	Recovery bool
-	Dead     bool
-	Reason   string
-	MarkedAt time.Time
+	Allowed    bool
+	Recovery   bool
+	Dead       bool
+	Reason     string
+	ReasonCode string
+	MarkedAt   time.Time
 }
 
 // Status is the read-only dead state for one runtime entity.
 type Status struct {
-	Dead     bool
-	Reason   string
-	MarkedAt time.Time
+	Dead       bool
+	Reason     string
+	ReasonCode string
+	MarkedAt   time.Time
 }
 
 // Option configures a Service.

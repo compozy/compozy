@@ -56,7 +56,7 @@ import { OperationWatcher } from "./update/operation-watcher";
 import { UpdateTransitionClient } from "./update/transition-client";
 import { BootWindow } from "./window/boot-window";
 import { ProductWindow } from "./window/product-window";
-import { operatorQuit } from "./window/unload-prompt";
+import { operatorQuit, updateRestart } from "./window/unload-prompt";
 import { WindowTheme } from "./window/window-theme";
 import type { WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions } from "./window/security";
@@ -85,7 +85,11 @@ let publisher: AppStatePublisher | null = null;
 let productBridge: ProductBridgeController | null = null;
 let cleanupPromise: Promise<void> | null = null;
 let cleanupComplete = false;
-let installerOwnsQuit = false;
+const restart = updateRestart(
+  () => product,
+  cleanup,
+  () => app.releaseSingleInstanceLock()
+);
 const bootstrapAbort = new AbortController();
 let bootstrapFlow: Promise<void> | null = null;
 const commandLineTool = createDesktopCommandLineTool(paths, logger, __COMPOZY_DESKTOP_E2E_BUILD__);
@@ -166,7 +170,7 @@ async function quitCleanly(): Promise<void> {
   } catch (error) {
     logger.error("clean desktop shutdown", error);
   }
-  if (!installerOwnsQuit) app.quit();
+  if (!restart.ownsQuit()) app.quit();
 }
 
 /** Cmd+Q, the app menu Quit, the boot window Quit and an OS quit ask the product page first. */
@@ -273,7 +277,9 @@ async function start(): Promise<void> {
     openConfig: async () => await shell.openPath(paths.config),
     openExternal: async url => await shell.openExternal(url),
     targetVersion: () => statePublisher.snapshot().to_version,
-    quit: () => void requestQuit(),
+    quit: () => {
+      if (!restart.ownsQuit()) void requestQuit();
+    },
     forward: async (method, params) => await controlHandler(method, params),
   });
   ipcMain.handle("boot:control", async (_event, method: unknown, params: unknown) =>
@@ -404,27 +410,14 @@ async function start(): Promise<void> {
     updateConsumer = new AppUpdateConsumer({
       currentVersion: app.getVersion(),
       transitions: new UpdateTransitionClient(resources.bundle),
+      confirmRestart: restart.confirmRestart,
       installer: new ElectronUpdateInstaller({
-        prepareForRestart: async signal => {
-          signal.throwIfAborted();
-          installerOwnsQuit = true;
-          try {
-            await cleanup();
-            signal.throwIfAborted();
-            app.releaseSingleInstanceLock();
-          } catch (error) {
-            installerOwnsQuit = false;
-            throw error;
-          }
-        },
+        prepareForRestart: restart.prepareForRestart,
         onFeedFallback: error => logger.error("read app update feed", error),
       }),
       onError: error => {
         logger.error("consume app update operation", error);
-        if (cleanupPromise) {
-          installerOwnsQuit = false;
-          void quitCleanly();
-        }
+        if (restart.releaseAfterError() || cleanupPromise) void quitCleanly();
       },
     });
     operationWatcher = new OperationWatcher({
@@ -492,11 +485,11 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
     });
   app.on("window-all-closed", () => {
-    if (!installerOwnsQuit) void quitCleanly();
+    if (!restart.ownsQuit()) void quitCleanly();
   });
   app.on("before-quit", event => {
     if (cleanupComplete) return;
     event.preventDefault();
-    if (!installerOwnsQuit) void requestQuit();
+    if (!restart.ownsQuit()) void requestQuit();
   });
 }

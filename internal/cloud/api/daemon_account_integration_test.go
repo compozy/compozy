@@ -27,6 +27,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/cli"
+	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/auth"
 	cloudstore "github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/cloudclient"
@@ -153,6 +155,7 @@ func TestDaemonCloudAccount(t *testing.T) {
 		"Should delete a Free account from the daemon while other installations revalidate (IT-098)",
 		func(t *testing.T) {
 			t.Parallel()
+			reserveDaemonLab(t)
 			// Safety Invariants 14, 26, 35 and 36. The daemon signs out while the cloud retries independently.
 			f, resend := newAccountEmailFixture(t, true)
 			const address = "free-delete@example.test"
@@ -440,6 +443,17 @@ type daemonAccountBoot struct {
 	edit           func(*config.OverlayEditor) error
 }
 
+// Multi-daemon tests compete for the SQLite allocator under the race detector.
+// Reserve one slot through shutdown for these tests and the timed webhook delivery.
+// Independent account tests still run in parallel.
+var daemonLabSlots = make(chan struct{}, 1)
+
+func reserveDaemonLab(t *testing.T) {
+	t.Helper()
+	daemonLabSlots <- struct{}{}
+	t.Cleanup(func() { <-daemonLabSlots })
+}
+
 var (
 	daemonAccountGlobalSeedMu sync.Mutex
 	daemonAccountGlobalSeed   *storeseed.Seed
@@ -603,7 +617,9 @@ func startConfiguredDaemonAccount(
 
 func runAccountDaemon(t *testing.T, daemonInstance *daemon.Daemon) func() {
 	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
+	// The test context ends before Cleanup runs. Let each stop callback cancel
+	// its own daemon so sibling databases checkpoint in cleanup order.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	var runErr error
 	stopped := make(chan struct{})
 	go func() {
@@ -839,7 +855,10 @@ func TestRequiredSignInDaemon(t *testing.T) {
 	t.Run("Should preserve a pre-account installation after release upgrade and sign-in (IT-097)", func(t *testing.T) {
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		home := filepath.Join(root, "upgrade")
-		project := t.TempDir()
+		project, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
 		paths, err := config.ResolveHomePathsFrom(home)
 		if err != nil {
 			t.Fatal(err)
@@ -956,6 +975,49 @@ func TestRequiredSignInDaemon(t *testing.T) {
 		if err != nil || len(runs) != 0 {
 			t.Fatalf("refused webhook persisted a delivery run: %v, %v", runs, err)
 		}
+	})
+
+	t.Run("Should keep the same device after a refresh reply is lost during sleep", func(t *testing.T) {
+		var interrupted atomic.Bool
+		wrap := func(app *cloud.App) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != refreshPath || !interrupted.CompareAndSwap(false, true) {
+					app.ServeHTTP(w, r)
+					return
+				}
+				// The cloud commits the rotation. The proxy loses the reply.
+				reply := httptest.NewRecorder()
+				app.ServeHTTP(reply, r)
+				if reply.Code != http.StatusOK {
+					t.Errorf("first refresh returned %d", reply.Code)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				if _, err := io.WriteString(w, `{"code":"unavailable","message":"Refresh reply lost."}`); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		f := newAuthFixtureWithReplica(
+			t,
+			func(t *testing.T, cfg cloud.Config, register func(*cloud.App)) *remotetest.Replica {
+				return remotetest.StartLocalReplicaWithHandler(t, cfg, register, wrap)
+			},
+		)
+		d, _ := startConfiguredDaemonAccount(t, f, filepath.Join(root, "wake"), daemonAccountBoot{signInRequired: true})
+		progress := d.stream(t, contract.AccountSignInEventsPath, "")
+		signedIn := signInDaemonAccount(t, f, d, progress, "wake@example.test")
+		progress.cancel()
+
+		f.clock.Advance(remoteproto.DeviceAccessTTL)
+		d.request(t, http.MethodGet, contract.AccountDevicesPath, nil).expect(t, http.StatusServiceUnavailable, "")
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'device_session_refreshed'", 1)
+		d.uds(t, http.MethodGet, "/api/settings/shell", nil).expect(t, http.StatusOK, "")
+
+		f.clock.Advance(18 * time.Hour)
+		d.request(t, http.MethodGet, contract.AccountDevicesPath, nil).expect(t, http.StatusOK, signedIn.Device.ID)
+		d.uds(t, http.MethodGet, "/api/settings/shell", nil).expect(t, http.StatusOK, "")
+		assertAuthRow(t, f, "SELECT count(*) FROM security_events WHERE type = 'device_session_refreshed'", 1)
 	})
 
 	t.Run("Should keep a signed-in installation working after an offline restart (IT-095)", func(t *testing.T) {

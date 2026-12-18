@@ -329,8 +329,9 @@ Swarm upgrades each store to schema 17 the first time it opens that store for wr
 A schema 16 binary cannot open the upgraded store. It does not reverse the migration.
 
 Before the upgrade, keep a schema 17 binary available for recovery.
-The [database backup commands](/docs/operations/database) omit Swarm data.
-To preserve a copy of the earlier state, follow these steps while the daemon is offline.
+A [complete home backup](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) includes Swarm stores under the home.
+The database commands alone omit these stores.
+To copy them separately, follow these steps while the daemon is offline.
 
 1. Prevent automatic restarts until the copy is complete.
 2. Find each `$COMPOZY_HOME/extension-data/swarm@ws-<workspace-id>@pf-<profile-id>/` directory.

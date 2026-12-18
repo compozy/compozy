@@ -3,6 +3,7 @@ package acp
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -108,6 +109,9 @@ func (d *Driver) createSession(ctx context.Context, process *AgentProcess, norma
 		cause := fmt.Errorf("acp: create session for %q: %w", normalized.AgentName, err)
 		if IsAuthRequiredError(err) {
 			return providerSignInRequiredFailure(normalized, cause)
+		}
+		if errors.Is(err, context.DeadlineExceeded) || requestErrorIndicatesDeadline(err) {
+			return WrapFailure(store.FailureTimeout, "ACP session/new timed out", cause)
 		}
 		return WrapFailure(store.FailureProtocol, "ACP session/new failed", cause)
 	}

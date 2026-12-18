@@ -102,8 +102,8 @@ func (m *Manager) launchProfileRuntime(ctx context.Context, profileRuntime *mana
 	return key, nil
 }
 
-// InvalidateProfileRuntime stops one profile subprocess after its launch
-// bindings change. The next scoped call starts it with the new resolved values.
+// InvalidateProfileRuntime applies changed launch bindings to the serving process.
+// Base processes restart immediately. A profile process restarts on its next call.
 func (m *Manager) InvalidateProfileRuntime(ctx context.Context, key InstanceKey) error {
 	if ctx == nil {
 		return ErrContextRequired
@@ -111,9 +111,14 @@ func (m *Manager) InvalidateProfileRuntime(ctx context.Context, key InstanceKey)
 	if m == nil {
 		return ErrManagerRequired
 	}
-	key = key.Normalize()
+	key = ProfileInstanceKey(key.Name, key.ProfileID, key.WorkspaceID)
 	if err := key.Validate(); err != nil {
 		return err
+	}
+	if !key.IsProfileScoped() {
+		// Use the same lock order as startup before selecting the active installation.
+		m.lifecycleMu.Lock()
+		defer m.lifecycleMu.Unlock()
 	}
 	if !key.IsGlobal() {
 		workspaceCoordinator := m.coordinatorFor(InstanceKey{Name: key.Name, WorkspaceID: key.WorkspaceID})
@@ -127,7 +132,13 @@ func (m *Manager) InvalidateProfileRuntime(ctx context.Context, key InstanceKey)
 		}
 		key = runtimeKeyForInstallation(key, source)
 		if !key.IsProfileScoped() {
-			return nil
+			err := m.restartInstanceLocked(ctx, key)
+			// Removing a required binding leaves the process inactive until
+			// all inputs are available. The binding mutation still succeeded.
+			if errors.Is(err, ErrExtensionInputsRequired) {
+				return nil
+			}
+			return err
 		}
 	}
 	coordinator := m.coordinatorFor(key)

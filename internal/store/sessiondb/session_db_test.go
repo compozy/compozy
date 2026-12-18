@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	atlasmigrate "ariga.io/atlas/sql/migrate"
@@ -523,7 +524,7 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 					completed <- nil
 					return
 				}
-				completed <- db.passiveCheckpoint(db.writerCtx)
+				completed <- db.passiveCheckpoint(db.writerCtx, sessionCheckpointSlots)
 			}()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -571,6 +572,39 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 		})
 	}
 
+	t.Run("Should cancel a queued checkpoint before it claims the session connection", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			db := openTestSessionDB(t, "sess-queued-checkpoint")
+			slots := make(chan struct{}, 1)
+			slots <- struct{}{}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- db.passiveCheckpoint(ctx, slots) }()
+			synctest.Wait()
+			select {
+			case err := <-done:
+				t.Fatalf("checkpoint ran without a free slot: %v", err)
+			default:
+			}
+			if inUse := db.checkpointDB.Stats().InUse; inUse != 0 {
+				t.Fatalf("queued checkpoint reserved %d connections", inUse)
+			}
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("queued checkpoint returned %v, want cancellation", err)
+			}
+			<-slots
+			if err := db.passiveCheckpoint(t.Context(), slots); err != nil {
+				t.Fatal(err)
+			}
+			if len(slots) != 0 {
+				t.Fatal("finished checkpoint held a slot")
+			}
+		})
+	})
+
 	// Invariant: real PASSIVE I/O errors remain failures through the maintenance entry point.
 	t.Run("Should report PASSIVE checkpoint I/O failures without deferring", func(t *testing.T) {
 		t.Parallel()
@@ -586,10 +620,145 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 		if err := db.checkpointDB.PingContext(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		err := db.passiveCheckpoint(t.Context())
+		err := db.passiveCheckpoint(t.Context(), sessionCheckpointSlots)
 		if !errors.Is(err, fault) || errors.Is(err, errSessionCheckpointDeferred) {
 			t.Fatalf("PASSIVE checkpoint = %v, want original I/O failure", err)
 		}
+	})
+
+	checkpointEvents := make([]SessionEvent, sessionPassiveCheckpointEvery)
+	for i := range checkpointEvents {
+		checkpointEvents[i] = SessionEvent{
+			TurnID:    "checkpoint",
+			Type:      "session.stop_escalated",
+			AgentName: "coder",
+			Content:   `{}`,
+		}
+	}
+
+	sessions := []string{"sess-schedule-a", "sess-schedule-b", "sess-schedule-c", "sess-schedule-d"}
+	observeCheckpoint := func(t *testing.T, id string) (*SessionDB, func() bool) {
+		t.Helper()
+		db := openTestSessionDB(t, id)
+		// Reserve the maintenance connection so a checkpoint request increments WaitCount.
+		conn, err := db.checkpointDB.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Let the worker release its slot before the next observation.
+		release := sync.OnceFunc(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		t.Cleanup(release)
+		waits := db.checkpointDB.Stats().WaitCount
+		return db, func() bool {
+			if db.checkpointDB.Stats().WaitCount == waits {
+				return false
+			}
+			release()
+			synctest.Wait()
+			return true
+		}
+	}
+
+	// A group of sessions can resume together. Their maintenance workers must
+	// reach SQLite at different write counts within the same 128-write bound.
+	t.Run("Should spread the first passive checkpoint across equally busy sessions", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			early := 0
+			for _, id := range sessions {
+				db, requested := observeCheckpoint(t, id)
+				requestedAfter := func(n int) bool {
+					t.Helper()
+					if _, err := db.RecordPersistedBatch(t.Context(), checkpointEvents[:n]); err != nil {
+						t.Fatal(err)
+					}
+					synctest.Wait()
+					return requested()
+				}
+				if requestedAfter(sessionPassiveCheckpointEvery / 2) {
+					t.Fatalf("%s requested a checkpoint in the first half of the interval", id)
+				}
+				if requestedAfter(sessionPassiveCheckpointEvery / 4) {
+					early++
+				}
+				if !requestedAfter(sessionPassiveCheckpointEvery / 4) {
+					t.Fatalf("%s missed its first checkpoint", id)
+				}
+			}
+			if early == 0 || early == len(sessions) {
+				t.Fatalf("%d of %d sessions requested an early checkpoint, want both groups", early, len(sessions))
+			}
+		})
+	})
+
+	// Sessions can pause together. Spread their idle backfill, but keep the
+	// one-second deadline for oversized WALs and the write budget on resume.
+	t.Run("Should stagger idle backfill without delaying truncation or active writes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			record := func(db *SessionDB, n int) {
+				t.Helper()
+				if _, err := db.RecordPersistedBatch(t.Context(), checkpointEvents[:n]); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+			}
+			advance := func(delay time.Duration) {
+				time.Sleep(delay)
+				synctest.Wait()
+			}
+			early := 0
+			var lateID string
+			for _, id := range sessions {
+				db, requested := observeCheckpoint(t, id)
+				record(db, 1)
+				advance(sessionWALMaintenanceDelay / 2)
+				if requested() {
+					t.Fatalf("%s requested maintenance before it went idle", id)
+				}
+				advance(sessionWALMaintenanceDelay)
+				if requested() {
+					early++
+				} else {
+					lateID = id
+				}
+				advance(sessionWALMaintenanceDelay / 2)
+				if !requested() {
+					t.Fatalf("%s missed idle backfill", id)
+				}
+			}
+			if early == 0 || early == len(sessions) {
+				t.Fatalf("%d of %d sessions requested early idle backfill, want both groups", early, len(sessions))
+			}
+
+			large, truncationRequested := observeCheckpoint(t, lateID)
+			large.walTruncateBytes.Store(1)
+			record(large, 1)
+			advance(sessionWALMaintenanceDelay)
+			if !truncationRequested() {
+				t.Fatal("oversized WAL did not request truncation at the idle deadline")
+			}
+
+			db, requested := observeCheckpoint(t, lateID)
+			record(db, sessionPassiveCheckpointEvery/2-1)
+			advance(sessionWALMaintenanceDelay + sessionWALMaintenanceDelay/2)
+			if requested() {
+				t.Fatal("expected idle backfill to still be pending")
+			}
+			record(db, 1)
+			advance(sessionWALMaintenanceDelay / 2)
+			if requested() {
+				t.Fatal("idle backfill ran after writes resumed")
+			}
+			record(db, sessionPassiveCheckpointEvery/2)
+			if !requested() {
+				t.Fatal("canceling idle backfill lost the write count")
+			}
+		})
 	})
 
 	// Invariant: a checkpoint blocked in filesystem I/O cannot reserve the session
@@ -619,16 +788,7 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			db.walMaintenanceDelayOverride.Store(int64(time.Hour))
-			events := make([]SessionEvent, sessionPassiveCheckpointEvery)
-			for i := range events {
-				events[i] = SessionEvent{
-					TurnID:    "checkpoint",
-					Type:      "session.stop_escalated",
-					AgentName: "coder",
-					Content:   `{}`,
-				}
-			}
-			if _, err := db.RecordPersistedBatch(t.Context(), events); err != nil {
+			if _, err := db.RecordPersistedBatch(t.Context(), checkpointEvents); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -758,7 +918,7 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 		if !errors.Is(err, fault) || errors.Is(err, errSessionCheckpointDeferred) {
 			t.Fatalf("checkpoint I/O error = %v, want the original non-deferred failure", err)
 		}
-		if err := db.passiveCheckpoint(t.Context()); err != nil {
+		if err := db.passiveCheckpoint(t.Context(), sessionCheckpointSlots); err != nil {
 			t.Fatalf("checkpoint after deferral = %v, want resources released for retry", err)
 		}
 	})
@@ -902,11 +1062,11 @@ func TestSessionDBPassiveCheckpoint(t *testing.T) {
 		defer lease.Release()
 		ctx, cancel := context.WithTimeout(testutil.Context(t), 25*time.Millisecond)
 		defer cancel()
-		if err := db.passiveCheckpoint(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		if err := db.passiveCheckpoint(ctx, sessionCheckpointSlots); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("checkpoint during guarded open = %v, want deadline while lease held", err)
 		}
 		lease.Release()
-		if err := db.passiveCheckpoint(testutil.Context(t)); err != nil {
+		if err := db.passiveCheckpoint(testutil.Context(t), sessionCheckpointSlots); err != nil {
 			t.Fatal(err)
 		}
 	})

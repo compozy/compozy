@@ -74,6 +74,7 @@ func TestDaemonComputers(t *testing.T) {
 
 	t.Run("Should isolate sessions by computer over HTTP and UDS", func(t *testing.T) {
 		t.Parallel()
+		reserveDaemonLab(t)
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
 		controller, _ := startComputerController(
 			t,

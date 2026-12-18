@@ -11,6 +11,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/store"
 )
 
 const (
@@ -62,6 +63,16 @@ func newNegotiationError(
 	validChoices []string,
 	cause error,
 ) error {
+	if errors.Is(cause, context.DeadlineExceeded) || requestErrorIndicatesDeadline(cause) {
+		if !errors.Is(cause, context.DeadlineExceeded) {
+			cause = errors.Join(context.DeadlineExceeded, cause)
+		}
+		summary := fmt.Sprintf("ACP timed out setting %s %q", stage, requested)
+		return WrapFailure(store.FailureTimeout, summary, fmt.Errorf("%s: %w", summary, cause))
+	}
+	if errors.Is(cause, context.Canceled) {
+		return WrapFailure(store.FailureCanceled, "ACP configuration canceled", cause)
+	}
 	negotiationErr := &NegotiationError{
 		Code:           strings.TrimSpace(code),
 		Stage:          strings.TrimSpace(stage),

@@ -21,6 +21,11 @@ type SessionComponentLibraryResponse struct {
 	Components    []SessionComponentDescriptor `json:"components"`
 }
 
+// ComponentImageRequest names a public image for the local transcript renderer.
+type ComponentImageRequest struct {
+	URL string `json:"url"`
+}
+
 type ResolveSessionComponentRequest struct {
 	EntryKey   string          `json:"entry_key"`
 	FenceIndex int64           `json:"fence_index"`

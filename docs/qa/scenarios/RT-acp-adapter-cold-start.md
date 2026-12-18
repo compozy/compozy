@@ -56,3 +56,12 @@ Preparation and native Codex probes must close stdout when they stop consuming i
 The owning real-process checks are `TestProcessStdoutLifetime`,
 `TestProcessShutdownCancellationContract`, and `TestLocalLauncherEnvironmentInheritance`;
 Linux race and Windows execution are CI-owned. No local replay was run for this change.
+
+## Short probe during installation
+
+1. Start a Claude or Codex probe in an isolated npm cache. Hold the installation past the probe deadline.
+2. Start a session during the installation. Confirm that the probe expires without starting an adapter.
+3. Release the installation. Confirm that npm finishes before the next preparation starts.
+4. Cancel a second installation explicitly. Check that the child processes exit and that a new start succeeds.
+5. Repeat the short probe. Stop CompozyOS while npm still runs. Confirm that all installer processes exit before shutdown completes.
+6. Repeat with `npx -p <package> -c <command>` and `npx --package=<package> <command>`. Both retries must await the first installation.

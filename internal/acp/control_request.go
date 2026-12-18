@@ -13,13 +13,17 @@ var errSessionNewTimeout = errors.New("acp: session/new control deadline exceede
 
 func (process *AgentProcess) sendControlRequest[T any](ctx context.Context, method string, params any) (T, error) {
 	rpcCtx, span := startRPCSpan(ctx, process.providerName, method)
-	requestCtx, cancel := context.WithTimeout(rpcCtx, process.controlRequestTimeout(method))
+	budget := process.controlRequestTimeout(method)
+	requestCtx, cancel := context.WithTimeout(rpcCtx, budget)
 	defer cancel()
 	response, err := acpsdk.SendRequest[T](process.conn, requestCtx, method, params)
 	endRPCSpan(ctx, span, err)
 	if err != nil {
 		cause := errors.Join(requestCtx.Err(), err)
 		cause = classifyLoadSessionTimeout(ctx, requestCtx, method, cause)
+		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			cause = fmt.Errorf("control timeout after %s: %w", budget, cause)
+		}
 		if method == acpsdk.AgentMethodInitialize && isNPX(process.Command) &&
 			errors.Is(requestCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil && !IsAuthRequiredError(cause) {
 			cause = npxDiagnostic("initialize", cause)

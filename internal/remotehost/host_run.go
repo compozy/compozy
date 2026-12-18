@@ -170,13 +170,14 @@ func (h *Host) sweepSessions(run *hostRun) {
 
 func (h *Host) tickExpiry(run *hostRun) {
 	hasLive, leaseExpired := run.expiryWorkPending()
-	if !hasLive && !leaseExpired {
+	if hasLive {
+		run.sessions.expireLiveRequests()
+	}
+	if !leaseExpired {
 		return
 	}
-	if leaseExpired {
-		run.syncIngress(run.ctx)
-	}
-	if err := run.sessions.Expire(run.ctx); err != nil {
+	run.syncIngress(run.ctx)
+	if err := run.sessions.expireLease(run.ctx); err != nil {
 		h.opts.Logger.Warn("Remote session expiry failed", "error", err)
 	}
 }

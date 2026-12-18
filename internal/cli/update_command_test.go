@@ -560,8 +560,8 @@ func TestUpdateTerminalProjection(t *testing.T) {
 					},
 				}
 				request := compozyupdate.OperationRequest{
-					Targets: []compozyupdate.Target{compozyupdate.TargetApp}, Deadline: time.Now().Add(time.Second),
-					App: &compozyupdate.AppOperationState{ToVersion: targetVersion, AttemptID: "attempt-1"},
+					Targets: []compozyupdate.Target{compozyupdate.TargetApp},
+					App:     &compozyupdate.AppOperationState{ToVersion: targetVersion, AttemptID: "attempt-1"},
 				}
 				if !tc.absent {
 					if err := compozydaemon.WriteInfo(paths.DaemonInfo, previousInfo); err != nil {
@@ -587,6 +587,8 @@ func TestUpdateTerminalProjection(t *testing.T) {
 				if tc.stalled || tc.incompatible || tc.snapshotTimeout {
 					timeout = 200 * time.Millisecond
 				}
+				// Only the runtime observation uses this budget. Both daemon records are fixtures.
+				request.Deadline = time.Now().Add(time.Second)
 				ctx, cancel := context.WithTimeout(t.Context(), timeout)
 				defer cancel()
 				record, err := updateRuntime.finalizeUpdateRecord(ctx, base, request, nil, archived, nil)

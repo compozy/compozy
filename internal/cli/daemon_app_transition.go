@@ -206,11 +206,17 @@ func (e daemonAppTransitionExecution) renew() (*compozyupdate.Operation, error) 
 	if operation == nil || operation.Holder == nil {
 		return nil, compozyupdate.ErrOperationNotFound
 	}
+	if e.watchdogDeadline != nil &&
+		(operation.App == nil || operation.App.Phase != compozyupdate.PhaseInstallerHandoff ||
+			!e.watchdogDeadline.After(e.now)) {
+		return nil, errors.New("cli: a new restart deadline requires an installer handoff and a future time")
+	}
 	holder := *operation.Holder
 	holder.LeaseExpiresAt = e.now.UTC().Add(compozyupdate.DefaultLeaseDuration)
 	return e.store.Transition(e.ctx, e.operationID, e.generation, e.options.expectedRevision, compozyupdate.Transition{
 		Kind: compozyupdate.TransitionRenewLease, Actor: compozyupdate.ActorShell,
 		Target: compozyupdate.TargetApp, Percent: operation.Percent, Holder: &holder,
+		AppWatchdogDeadline: e.watchdogDeadline,
 	})
 }
 

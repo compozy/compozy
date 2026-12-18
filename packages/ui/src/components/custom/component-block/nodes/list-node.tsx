@@ -4,6 +4,7 @@
  * a typed trailing slot (`text | value | delta | badge`), `https:` row links, and an in-place
  * "N more" disclosure. The `check` variant shows done state from the data; it is read-only.
  */
+import { BlockImage } from "./image-node";
 import { useState, type ReactNode } from "react";
 
 import { ArrowUpRight, Check, ChevronDown } from "../../../../icons";
@@ -14,7 +15,6 @@ import { PillDot } from "../../pill";
 import { BlockIcon } from "../block-icon";
 import {
   BADGE_PILL_TONE,
-  BLOCK_IMAGE_REQUEST,
   TONE_TEXT_CLASS,
   blockTone,
   formatBlockValue,
@@ -75,12 +75,12 @@ function LeadSlot({ lead, check }: { lead?: ListLead; check: boolean }) {
       );
     case "image":
       return isHttpsUrl(text) ? (
-        <img
+        <BlockImage
           alt=""
           className="size-10 shrink-0 rounded-sm bg-surface-2 object-cover shadow-hairline"
           decoding="async"
           loading="lazy"
-          {...BLOCK_IMAGE_REQUEST}
+
           src={text}
         />
       ) : (

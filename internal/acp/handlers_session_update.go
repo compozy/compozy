@@ -13,13 +13,13 @@ import (
 func (p *AgentProcess) translateSessionUpdate(
 	notification acpsdk.SessionNotification,
 	rawUpdate json.RawMessage,
-	turnID string,
+	active *activePromptState,
 ) (AgentEvent, error) {
-	event, err := translateSessionUpdate(notification, rawUpdate, turnID)
+	event, err := translateSessionUpdate(notification, rawUpdate, active.id())
 	if err != nil || !config.IsNativeAgyACPLaunch(p.Command, p.Args) {
 		return event, err
 	}
-	return p.normalizeAgyToolCall(event)
+	return normalizeAgyToolCall(event, active.agyToolProjection(event.ToolCallID))
 }
 
 func translateSessionUpdate(

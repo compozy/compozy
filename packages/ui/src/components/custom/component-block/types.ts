@@ -388,6 +388,8 @@ export type BlockActionHandler = (action: BlockAction, context: BlockActionConte
  * resolved feedback, and where a `choice` option goes.
  */
 export interface ComponentBlockActionProps {
+  /** Fetch a public image through the host without credentials or a referrer. */
+  loadImage?: (url: string, signal: AbortSignal) => Promise<Blob>;
   /**
    * Runs `tool`, `navigate`, `prompt_session`, and `handler` actions. `url` and `copy` actions run
    * in the renderer. `copy`/`prompt_session` content of `$active_draft` arrives already resolved.

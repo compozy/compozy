@@ -11,6 +11,19 @@ func sessionComponentOperations() []OperationSpec {
 	actionParameters := append(append([]ParameterSpec(nil), parameters...), pathParam("block_id", "Component block id"))
 	return []OperationSpec{
 		{
+			Method: httpMethodPost, Path: "/api/session-components/image", OperationID: "readComponentImage",
+			Summary: "Read a public HTTPS image for the local transcript",
+			Tags:    []string{specSessionsKey}, Transports: []Transport{TransportHTTP},
+			Stability: schemaStabilityExperimental, AppAccess: AppAccessDenied,
+			RequestBody: contract.ComponentImageRequest{},
+			Responses: []ResponseSpec{
+				{Status: 200, Description: "Raster image", Body: binaryResponse{}, ContentType: specBinaryContentType},
+				{Status: 400, Description: "Invalid image request", Body: contract.ErrorPayload{}},
+				{Status: 415, Description: "Unsupported image type or size", Body: contract.ErrorPayload{}},
+				{Status: 502, Description: "Image unavailable", Body: contract.ErrorPayload{}},
+			},
+		},
+		{
 			Method: httpMethodGet, Path: path + "/library", OperationID: "getSessionComponentLibrary",
 			Summary: "Get the OpenUI library for the session's workspace and profile",
 			Tags:    []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},

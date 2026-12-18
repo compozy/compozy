@@ -127,6 +127,8 @@ func approvalBridgeError(id ToolID, message string, err error, reasons ...Reason
 func mergeHookCallRequest(original CallRequest, patched CallRequest) CallRequest {
 	patched.ForwardComputer = original.ForwardComputer
 	patched.PinnedView = original.PinnedView
+	patched.TrustedWorkspaceRoot = original.TrustedWorkspaceRoot
+	patched.TrustedWorktreeID = original.TrustedWorktreeID
 	patched.View = ""
 	if patched.ToolID == "" {
 		patched.ToolID = original.ToolID

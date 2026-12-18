@@ -912,6 +912,7 @@ type DeadEntity struct {
 	EntityID    string `json:"entity_id"`
 	Reason      string `json:"reason"`
 	MarkedAt    string `json:"marked_at"`
+	ReasonCode  string `json:"reason_code"`
 }
 
 type DeletedSessionBudgetLineage struct {

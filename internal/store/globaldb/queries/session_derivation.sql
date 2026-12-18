@@ -75,8 +75,12 @@ WITH RECURSIVE family_parents(id) AS (
   WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
     AND child.lineage_kind NOT IN ('continue','fork')
   UNION
-  SELECT edge.child_session_id AS id
-  FROM family_children JOIN session_replacements AS edge ON edge.source_session_id = family_children.id
+  SELECT child.id AS id
+  FROM family_children
+  JOIN sessions AS parent ON parent.id = family_children.id
+  JOIN sessions AS child ON child.parent_session_id = parent.id
+  WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
+    AND child.lineage_kind = 'continue'
 )
 SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_monitors WHERE session_monitors.session_id = sqlc.arg(source_id)
@@ -84,13 +88,31 @@ SELECT CAST(CASE
   WHEN EXISTS (SELECT 1 FROM session_input_queue WHERE session_input_queue.session_id = sqlc.arg(source_id)
     AND status IN ('queued', 'dispatching'))
    OR EXISTS (SELECT 1 FROM session_prompt_admissions WHERE session_prompt_admissions.session_id = sqlc.arg(source_id)
-    AND state IN ('reserved','dispatch_committed')) THEN 'messages'
+    AND state IN ('reserved','dispatch_committed'))
+   OR EXISTS (
+     SELECT 1 FROM session_replacements AS replacement
+     JOIN session_derivations AS receipt
+       ON receipt.source_session_id = replacement.source_session_id
+      AND receipt.child_session_id = replacement.child_session_id
+     WHERE replacement.child_session_id = sqlc.arg(source_id)
+       AND receipt.child_deleted_at IS NULL
+       AND COALESCE(receipt.outcome_json ->> '$.first_admission_key', '') <> ''
+       AND NOT EXISTS (
+         SELECT 1 FROM session_prompt_admissions AS admission
+         WHERE admission.workspace_id = receipt.workspace_id
+           AND admission.session_id = receipt.child_session_id
+           AND admission.idempotency_key = receipt.outcome_json ->> '$.first_admission_key'
+           AND admission.operation = 'prompt'
+       )
+   ) THEN 'messages'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE sender_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'replies'
   WHEN EXISTS (SELECT 1 FROM session_prompt_reply_watches
     WHERE target_session_id = sqlc.arg(source_id) AND state IN ('armed','fired')) THEN 'reply_owed'
   WHEN EXISTS (SELECT 1 FROM family_children JOIN sessions AS child ON child.id = family_children.id
     WHERE child.state IN ('starting','active','stopping')
+      AND (child.lineage_kind <> 'continue' OR EXISTS (
+        SELECT 1 FROM session_replacements AS edge WHERE edge.child_session_id = child.id))
       AND NOT EXISTS (SELECT 1 FROM session_replacements AS edge WHERE edge.source_session_id = child.id))
    OR EXISTS (SELECT 1 FROM family_parents
     JOIN session_subagents AS subagent ON subagent.parent_session_id = family_parents.id
@@ -121,6 +143,8 @@ AND NOT EXISTS (
   WHERE receipt.child_session_id = replacement.child_session_id
     AND receipt.source_session_id = replacement.source_session_id
     AND receipt.child_deleted_at IS NULL
+    -- A previous release could replace an unadmitted child. It can no longer accept its prompt.
+    AND NOT EXISTS (SELECT 1 FROM session_replacements AS next WHERE next.source_session_id = receipt.child_session_id)
     AND COALESCE(receipt.outcome_json ->> '$.first_admission_key', '') <> ''
     AND NOT EXISTS (
       SELECT 1 FROM session_prompt_admissions AS admission
