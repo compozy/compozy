@@ -76,67 +76,30 @@ function Cursor() {
 }
 
 function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
+  const tab = useBrowserTab({ state, viewer, mode, initialAddress });
   const {
     url,
-    stage,
-    owner,
-    setOwner,
+    profile,
+    locked,
+    active,
+    loading,
+    desktop,
+    remote,
+    devtools,
     zoom,
     setZoom,
     appearance,
     setAppearance,
     drawer,
     setDrawer,
-    dialog,
-    setDialog,
-    desktop,
-    setDesktop,
-    devtools,
-    setDevtools,
-    find,
-    setFind,
-    query,
-    setQuery,
-    pending,
-    tainted,
-    remote,
-    reconnect,
-    watching,
-    locked,
-    loading,
-    active,
-    profile,
-    more,
-    navigate,
     back,
     forward,
+    navigate,
     reload,
-    captcha,
-  } = useBrowserTab({ state, viewer, mode, initialAddress });
+    more,
+  } = tab;
   useTopbarSlot({
-    status: (
-      <div className="flex items-center gap-2">
-        {viewer && <Pill>Read-only</Pill>}
-        {tainted && (
-          <Pill title="Agent scripts are blocked. Captures hide secret values.">
-            <ShieldCheck className="size-3" />
-            Vault protected
-          </Pill>
-        )}
-        {devtools && <Pill tone="info">DevTools open · Automation paused</Pill>}
-        {remote && (
-          <Pill tone={state === "degraded" ? "warning" : "info"}>
-            Mac Studio ·{" "}
-            {reconnect
-              ? "Reconnecting"
-              : state === "degraded"
-                ? "6 fps · 720 px"
-                : "15 fps · 1,440 px"}
-          </Pill>
-        )}
-        {active && !remote && <Pill form="plain">{desktop ? "Desktop" : "Headless"}</Pill>}
-      </div>
-    ),
+    status: <BrowserStatus tab={tab} viewer={viewer} state={state} />,
     toolbar: (
       <BrowserChromeRow
         key={url}
@@ -174,135 +137,190 @@ function TabContent({ state, viewer, mode, children, initialAddress }: Props) {
           className="[&_[data-slot=progress-track]]:h-0.5"
         />
       )}
-      <div aria-live="polite" className="shrink-0">
-        {owner && (
-          <div
-            className={cn(
-              "flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-small-body",
-              pending ? "bg-attn-tint" : "bg-sunken"
-            )}
-          >
-            {pending ? (
-              <>
-                <Lock className="size-4 text-attn" />
-                <span>
-                  Atlas needs you to sign in ·{" "}
-                  {captcha ? "Complete human verification" : "Verify access to staging"}
-                </span>
-              </>
-            ) : (
-              <Pill tone={watching ? "info" : "neutral"} form="plain">
-                <Pill.Dot />
-                {owner} {watching ? "is" : "are"} driving
-              </Pill>
-            )}
-            {!viewer &&
-              (pending ? (
-                <>
-                  <Button size="sm" className="ml-auto" onClick={() => visit("login", "resolved")}>
-                    Done signing in
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => visit("login", "canceled")}>
-                    Cancel
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="ml-auto"
-                  onClick={() => setOwner(watching ? "You" : "")}
-                >
-                  {watching ? "Take control" : "Release control"}
-                </Button>
-              ))}
-          </div>
-        )}
-      </div>
+      <ControlBanner tab={tab} viewer={viewer} />
       <TabDrawer state={state} viewer={viewer} open={drawer} close={() => setDrawer(false)}>
-        {stage ? (
-          <BrowserStart state={stage} viewer={viewer} />
-        ) : reconnect ? (
-          <div className="m-auto">
-            <Empty
-              icon={WifiOff}
-              title="Reconnecting to Mac Studio"
-              description="CompozyOS released control when the connection closed."
-              action={
-                <Button variant="secondary" onClick={() => visit("tab", "remote")}>
-                  <Spinner />
-                  Retry now
-                </Button>
-              }
-            />
-          </div>
-        ) : viewer && tainted ? (
-          <div className="m-auto">
-            <Empty
-              icon={Lock}
-              title="Stream paused"
-              description="An operator must reload this protected tab."
-            />
-          </div>
-        ) : (
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            {children ?? (
-              <div
-                className="min-h-0 flex-1 overflow-auto"
-                data-surface={desktop ? "desktop" : "headless"}
-              >
-                <div
-                  className={cn("min-h-full bg-canvas", appearance.toLowerCase())}
-                  data-theme={appearance === "System" ? undefined : appearance.toLowerCase()}
-                  style={{ zoom: zoom / 100 }}
-                >
-                  <StorePage
-                    key={url}
-                    url={url}
-                    disabled={locked}
-                    cursor={owner === "Atlas" && <Cursor />}
-                  />
-                </div>
-              </div>
-            )}
-            {zoom !== 100 && (
-              <Button
-                size="sm"
-                className="absolute right-4 bottom-4"
-                variant="secondary"
-                onClick={() => setZoom(100)}
-              >
-                {zoom}% · Reset
-              </Button>
-            )}
-            {find && <FindBar query={query} onChange={setQuery} close={() => setFind(false)} />}
-          </div>
-        )}
+        <PageSurface tab={tab} viewer={viewer}>
+          {children}
+        </PageSurface>
       </TabDrawer>
-      <Dialog open={dialog === "switch"} onOpenChange={open => !open && setDialog("")}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Switch all tabs in this browser profile?</DialogTitle>
-            <DialogDescription>
-              Cookies transfer to the new browser. Local storage and IndexedDB stay here.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setDialog("")}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                setDesktop(!desktop);
-                setDevtools(false);
-                setDialog("");
-              }}
-            >
-              Switch browser
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RuntimeDialog tab={tab} />
     </>
+  );
+}
+
+type Tab = ReturnType<typeof useBrowserTab>;
+type TabView = { tab: Tab; viewer: boolean };
+
+function BrowserStatus({ tab, viewer, state }: TabView & { state: string }) {
+  const { tainted, devtools, remote, reconnect, active, desktop } = tab;
+  return (
+    <div className="flex items-center gap-2">
+      {viewer && <Pill>Read-only</Pill>}
+      {tainted && (
+        <Pill title="Agent scripts are blocked. Captures hide secret values.">
+          <ShieldCheck className="size-3" />
+          Vault protected
+        </Pill>
+      )}
+      {devtools && <Pill tone="info">DevTools open · Automation paused</Pill>}
+      {remote && (
+        <Pill tone={state === "degraded" ? "warning" : "info"}>
+          Mac Studio ·{" "}
+          {reconnect
+            ? "Reconnecting"
+            : state === "degraded"
+              ? "6 fps · 720 px"
+              : "15 fps · 1,440 px"}
+        </Pill>
+      )}
+      {active && !remote && <Pill form="plain">{desktop ? "Desktop" : "Headless"}</Pill>}
+    </div>
+  );
+}
+
+function ControlBanner({ tab, viewer }: TabView) {
+  const { owner, pending, watching, captcha } = tab;
+  return (
+    <div aria-live="polite" className="shrink-0">
+      {owner && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-small-body",
+            pending ? "bg-attn-tint" : "bg-sunken"
+          )}
+        >
+          {pending ? (
+            <>
+              <Lock className="size-4 text-attn" />
+              <span>
+                Atlas needs you to sign in ·{" "}
+                {captcha ? "Complete human verification" : "Verify access to staging"}
+              </span>
+            </>
+          ) : (
+            <Pill tone={watching ? "info" : "neutral"} form="plain">
+              <Pill.Dot />
+              {owner} {watching ? "is" : "are"} driving
+            </Pill>
+          )}
+          {!viewer && <ControlActions tab={tab} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ControlActions({ tab }: { tab: Tab }) {
+  const { pending, watching, setOwner } = tab;
+  return pending ? (
+    <>
+      <Button size="sm" className="ml-auto" onClick={() => visit("login", "resolved")}>
+        Done signing in
+      </Button>
+      <Button size="sm" variant="ghost" onClick={() => visit("login", "canceled")}>
+        Cancel
+      </Button>
+    </>
+  ) : (
+    <Button
+      size="sm"
+      variant="secondary"
+      className="ml-auto"
+      onClick={() => setOwner(watching ? "You" : "")}
+    >
+      {watching ? "Take control" : "Release control"}
+    </Button>
+  );
+}
+
+function PageSurface({ tab, viewer, children }: TabView & { children: ReactNode }) {
+  const { stage, reconnect, tainted, zoom, setZoom, find, query, setQuery, setFind } = tab;
+  if (stage) return <BrowserStart state={stage} viewer={viewer} />;
+  if (reconnect)
+    return (
+      <div className="m-auto">
+        <Empty
+          icon={WifiOff}
+          title="Reconnecting to Mac Studio"
+          description="CompozyOS released control when the connection closed."
+          action={
+            <Button variant="secondary" onClick={() => visit("tab", "remote")}>
+              <Spinner />
+              Retry now
+            </Button>
+          }
+        />
+      </div>
+    );
+  if (viewer && tainted)
+    return (
+      <div className="m-auto">
+        <Empty
+          icon={Lock}
+          title="Stream paused"
+          description="An operator must reload this protected tab."
+        />
+      </div>
+    );
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      {children ?? <TabPreview tab={tab} />}
+      {zoom !== 100 && (
+        <Button
+          size="sm"
+          className="absolute right-4 bottom-4"
+          variant="secondary"
+          onClick={() => setZoom(100)}
+        >
+          {zoom}% · Reset
+        </Button>
+      )}
+      {find && <FindBar query={query} onChange={setQuery} close={() => setFind(false)} />}
+    </div>
+  );
+}
+
+function TabPreview({ tab }: { tab: Tab }) {
+  const { desktop, appearance, zoom, url, locked, owner } = tab;
+  return (
+    <div className="min-h-0 flex-1 overflow-auto" data-surface={desktop ? "desktop" : "headless"}>
+      <div
+        className={cn("min-h-full bg-canvas", appearance.toLowerCase())}
+        data-theme={appearance === "System" ? undefined : appearance.toLowerCase()}
+        style={{ zoom: zoom / 100 }}
+      >
+        <StorePage key={url} url={url} disabled={locked} cursor={owner === "Atlas" && <Cursor />} />
+      </div>
+    </div>
+  );
+}
+
+function RuntimeDialog({ tab }: { tab: Tab }) {
+  const { dialog, setDialog, setDesktop, desktop, setDevtools } = tab;
+  return (
+    <Dialog open={dialog === "switch"} onOpenChange={open => !open && setDialog("")}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Switch all tabs in this browser profile?</DialogTitle>
+          <DialogDescription>
+            Cookies transfer to the new browser. Local storage and IndexedDB stay here.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => setDialog("")}>
+            Cancel
+          </Button>
+          <Button
+            onClick={() => {
+              setDesktop(!desktop);
+              setDevtools(false);
+              setDialog("");
+            }}
+          >
+            Switch browser
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

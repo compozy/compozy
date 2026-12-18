@@ -19,6 +19,141 @@ const importSteps = ["discovering", "source", "consent", "importing", "summary",
 
 const examples = ["staging-admin", "customer-qa"];
 
+function ProfileName({
+  name,
+  limit,
+  persistent,
+  setName,
+  onCreate,
+}: {
+  name: string;
+  limit: boolean;
+  persistent: string[];
+  setName: (name: string | null) => void;
+  onCreate: (name: string) => void;
+}) {
+  const valid = /^[a-z0-9][a-z0-9-]*$/.test(name) && ![...persistent, "incognito"].includes(name);
+  return (
+    <SettingRow
+      label="Profile name"
+      description="Use lowercase letters, numbers and hyphens."
+      error={name && !valid ? "Choose a unique name in this format." : undefined}
+      control={
+        <div className="flex gap-1">
+          <Input
+            value={name}
+            placeholder="checkout-qa"
+            onChange={event => setName(event.target.value)}
+          />
+          <Button size="sm" disabled={!valid || limit} onClick={() => onCreate(name)}>
+            Create
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Cancel creation"
+            onClick={() => setName(null)}
+          >
+            <X />
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+function ProfileRow({
+  profile,
+  cleared,
+  viewer,
+  onAction,
+}: {
+  profile: string;
+  cleared: boolean;
+  viewer: boolean;
+  onAction: (action: "clear" | "delete") => void;
+}) {
+  return (
+    <SettingRow
+      label={profile}
+      description={
+        cleared
+          ? "Cookies and cache cleared"
+          : profile === "default"
+            ? "Default for new tabs"
+            : "Persistent"
+      }
+      control={
+        !viewer && (
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="ghost" onClick={() => onAction("clear")}>
+              Clear cookies and cache
+            </Button>
+            {profile !== "default" && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={"Delete " + profile}
+                onClick={() => onAction("delete")}
+              >
+                <Trash2 />
+              </Button>
+            )}
+          </div>
+        )
+      }
+    />
+  );
+}
+
+function ProfileConfirmation({
+  action,
+  selected,
+  close,
+  onConfirm,
+}: {
+  action: string;
+  selected: string;
+  close: () => void;
+  onConfirm: () => void;
+}) {
+  const remove = action === "delete";
+  return (
+    <ConfirmDialog
+      open={remove || action === "clear"}
+      title={remove ? "Delete " + selected + "?" : "Clear cookies and cache for " + selected + "?"}
+      description={
+        remove
+          ? "Browser deletes this profile and all of its site data. You cannot undo this action."
+          : "This signs you out of sites in this browser profile. Other profiles keep their data."
+      }
+      tone="destructive"
+      confirmLabel={remove ? "Delete profile" : "Clear cookies and cache"}
+      cancelLabel="Cancel"
+      onOpenChange={open => !open && close()}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
+function CookieImportRow({ disabled, onImport }: { disabled: boolean; onImport: () => void }) {
+  return (
+    <SettingRow
+      label="Import cookies"
+      description={
+        disabled
+          ? "The daemon has disabled cookie import."
+          : "Use a browser profile on this computer."
+      }
+      control={
+        <Button variant="secondary" size="sm" disabled={disabled} onClick={onImport}>
+          Import cookies from another browser…
+        </Button>
+      }
+    />
+  );
+}
+
 export function Profiles({ state, viewer }: Scene) {
   const [profiles, setProfiles] = useState(
     state === "limit"
@@ -28,13 +163,11 @@ export function Profiles({ state, viewer }: Scene) {
   const [cleared, setCleared] = useState(() => new Set<string>());
   const [draft, setName] = useState<string | null>(null);
   const creating = draft !== null;
-  const name = draft ?? "";
   const [selected, setSelected] = useState("staging-admin");
   const [action, setAction] = useState(viewer ? "" : state);
   const limit = profiles.length >= 24;
   const persistent = ["default", ...profiles];
-  const valid = /^[a-z0-9][a-z0-9-]*$/.test(name) && ![...persistent, "incognito"].includes(name);
-  const remove = action === "delete";
+
   const close = () => setAction("");
   return (
     <SettingsGroup
@@ -59,99 +192,33 @@ export function Profiles({ state, viewer }: Scene) {
       }
     >
       {creating && (
-        <SettingRow
-          label="Profile name"
-          description="Use lowercase letters, numbers and hyphens."
-          error={name && !valid ? "Choose a unique name in this format." : undefined}
-          control={
-            <div className="flex gap-1">
-              <Input
-                value={name}
-                placeholder="checkout-qa"
-                onChange={event => setName(event.target.value)}
-              />
-              <Button
-                size="sm"
-                disabled={!valid || limit}
-                onClick={() => {
-                  setProfiles([...profiles, name]);
-                  setName(null);
-                }}
-              >
-                Create
-              </Button>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Cancel creation"
-                onClick={() => setName(null)}
-              >
-                <X />
-              </Button>
-            </div>
-          }
+        <ProfileName
+          name={draft}
+          limit={limit}
+          persistent={persistent}
+          setName={setName}
+          onCreate={name => {
+            setProfiles([...profiles, name]);
+            setName(null);
+          }}
         />
       )}
       {!viewer && (
-        <SettingRow
-          label="Import cookies"
-          description={
-            state === "disabled"
-              ? "The daemon has disabled cookie import."
-              : "Use a browser profile on this computer."
-          }
-          control={
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={state === "disabled"}
-              onClick={() => setAction("discovering")}
-            >
-              Import cookies from another browser…
-            </Button>
-          }
+        <CookieImportRow
+          disabled={state === "disabled"}
+          onImport={() => setAction("discovering")}
         />
       )}
       {persistent.map(profile => (
-        <SettingRow
+        <ProfileRow
           key={profile}
-          label={profile}
-          description={
-            cleared.has(profile)
-              ? "Cookies and cache cleared"
-              : profile === "default"
-                ? "Default for new tabs"
-                : "Persistent"
-          }
-          control={
-            !viewer && (
-              <div className="flex items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setSelected(profile);
-                    setAction("clear");
-                  }}
-                >
-                  Clear cookies and cache
-                </Button>
-                {profile !== "default" && (
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={"Delete " + profile}
-                    onClick={() => {
-                      setSelected(profile);
-                      setAction("delete");
-                    }}
-                  >
-                    <Trash2 />
-                  </Button>
-                )}
-              </div>
-            )
-          }
+          profile={profile}
+          cleared={cleared.has(profile)}
+          viewer={viewer}
+          onAction={choice => {
+            setSelected(profile);
+            setAction(choice);
+          }}
         />
       ))}
       <SettingRow
@@ -159,22 +226,12 @@ export function Profiles({ state, viewer }: Scene) {
         description="Browser discards site data when the last tab closes."
         control={<Pill size="xs">Temporary</Pill>}
       />
-      <ConfirmDialog
-        open={remove || action === "clear"}
-        title={
-          remove ? "Delete " + selected + "?" : "Clear cookies and cache for " + selected + "?"
-        }
-        description={
-          remove
-            ? "Browser deletes this profile and all of its site data. You cannot undo this action."
-            : "This signs you out of sites in this browser profile. Other profiles keep their data."
-        }
-        tone="destructive"
-        confirmLabel={remove ? "Delete profile" : "Clear cookies and cache"}
-        cancelLabel="Cancel"
-        onOpenChange={open => !open && close()}
+      <ProfileConfirmation
+        action={action}
+        selected={selected}
+        close={close}
         onConfirm={() => {
-          if (remove) setProfiles(profiles.filter(item => item !== selected));
+          if (action === "delete") setProfiles(profiles.filter(item => item !== selected));
           else setCleared(new Set(cleared).add(selected));
           close();
         }}

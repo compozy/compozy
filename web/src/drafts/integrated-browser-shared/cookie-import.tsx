@@ -51,6 +51,23 @@ const labels: Record<string, string> = {
   denied: "Try again",
 };
 
+function initialSelection(profiles: string[]): ImportSelection {
+  return {
+    source: sources[0].name,
+    host: "northstar.example",
+    computer: "This Mac",
+    profile: "Work",
+    target: profiles.includes("staging-admin") ? "staging-admin" : "default",
+  };
+}
+
+function invalidHost(host: string) {
+  return (
+    !!host.trim() &&
+    !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i.test(host.trim())
+  );
+}
+
 export function CookieImport({
   initial,
   profiles,
@@ -62,23 +79,8 @@ export function CookieImport({
 }) {
   const [currentStep, setStep] = useState<string>();
   const step = currentStep ?? initial;
-  const [source, setSource] = useState<string>(sources[0].name);
-  const [host, setHost] = useState("northstar.example");
-  const [{ computer, profile, target }, setDestination] = useState(() => ({
-    computer: "This Mac",
-    profile: "Work",
-    target: profiles.includes("staging-admin") ? "staging-admin" : "default",
-  }));
-  const invalid =
-    !!host.trim() &&
-    !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/i.test(host.trim());
-  const remote = computer !== "This Mac";
-  const result = step === "summary";
-  const loading = step === "discovering" || step === "importing";
-  const destination = [computer, profile, workspace, target].join(" / ");
-  const skipped = host.trim()
-    ? ["assets." + host.trim(), "auth." + host.trim()]
-    : ["assets.northstar.example", "auth.northstar.example"];
+  const [selection, setSelection] = useState(() => initialSelection(profiles));
+  const invalid = invalidHost(selection.host);
   return (
     <SettingsEditorDialog
       open
@@ -97,7 +99,7 @@ export function CookieImport({
       canSave={!invalid}
       saveLabel={labels[step]}
       onOpenChange={open => !open && onClose()}
-      onSave={() => (result ? onClose() : setStep(next[step] ?? "source"))}
+      onSave={() => (step === "summary" ? onClose() : setStep(next[step] ?? "source"))}
       hint={
         step === "consent" ? (
           <Button size="sm" variant="ghost" onClick={() => setStep("source")}>
@@ -111,6 +113,138 @@ export function CookieImport({
           : undefined
       }
     >
+      {step === "source" ? (
+        <ImportFields
+          profiles={profiles}
+          selection={selection}
+          invalid={invalid}
+          onChange={setSelection}
+        />
+      ) : (
+        <ImportReview step={step} selection={selection} />
+      )}
+    </SettingsEditorDialog>
+  );
+}
+
+type ImportSelection = {
+  source: string;
+  host: string;
+  computer: string;
+  profile: string;
+  target: string;
+};
+
+function ImportFields({
+  profiles,
+  selection,
+  invalid,
+  onChange,
+}: {
+  profiles: string[];
+  selection: ImportSelection;
+  invalid: boolean;
+  onChange: (next: ImportSelection) => void;
+}) {
+  const { computer, profile, target, source, host } = selection;
+  const remote = computer !== "This Mac";
+  return (
+    <>
+      <SettingRow
+        label="Browser and profile"
+        description="Safari requires Full Disk Access. Close the source browser if it holds a lock."
+        control={
+          <NativeSelect
+            value={source}
+            onChange={event => onChange({ ...selection, source: event.target.value })}
+          >
+            {sources.map(item => (
+              <option key={item.name} value={item.name} disabled={item.status !== "ready"}>
+                {item.name}
+                {item.status === "ready" ? "" : " · " + availability[item.status]}
+              </option>
+            ))}
+          </NativeSelect>
+        }
+      />
+      <SettingRow
+        label="Host filter"
+        description="Leave empty to import all hosts."
+        error={invalid ? "Enter a host without a scheme, path, or port." : undefined}
+        control={
+          <Input
+            value={host}
+            placeholder="example.com"
+            onChange={event => onChange({ ...selection, host: event.target.value })}
+          />
+        }
+      />
+      <SettingRow
+        label="Computer"
+        control={
+          <NativeSelect
+            value={computer}
+            onChange={event => {
+              onChange({ ...selection, computer: event.target.value, target: "default" });
+            }}
+          >
+            <option>This Mac</option>
+            <option>Mac Studio</option>
+          </NativeSelect>
+        }
+      />
+      <SettingRow
+        label="Profile"
+        control={
+          <NativeSelect
+            value={profile}
+            onChange={event => {
+              onChange({ ...selection, profile: event.target.value, target: "default" });
+            }}
+          >
+            <option>Work</option>
+            <option>Personal</option>
+          </NativeSelect>
+        }
+      />
+      <SettingRow
+        label="Workspace"
+        control={
+          <NativeSelect value={workspace} disabled>
+            <option>{workspace}</option>
+          </NativeSelect>
+        }
+      />
+      <SettingRow
+        label="Browser profile"
+        description="Only persistent profiles can receive cookies."
+        control={
+          <NativeSelect
+            value={target}
+            onChange={event => onChange({ ...selection, target: event.target.value })}
+          >
+            {(remote || profile !== "Work" ? ["default", "customer-qa"] : profiles).map(item => (
+              <option key={item}>{item}</option>
+            ))}
+          </NativeSelect>
+        }
+      />
+    </>
+  );
+}
+
+function ImportReview({ step, selection }: { step: string; selection: ImportSelection }) {
+  const { computer, profile, target, source, host } = selection;
+  const remote = computer !== "This Mac";
+  const result = step === "summary";
+  const loading = step === "discovering" || step === "importing";
+  const destination = [computer, profile, workspace, target].join(" / ");
+  const skipped = host.trim()
+    ? ["assets." + host.trim(), "auth." + host.trim()]
+    : ["assets.northstar.example", "auth.northstar.example"];
+
+  return (
+    <>
       {loading && (
         <div role="status" className="flex flex-col gap-4 py-4">
           <div className="flex items-center gap-2">
@@ -122,99 +256,11 @@ export function CookieImport({
           {step === "importing" && <Progress aria-label="Importing cookies" value={62} />}
         </div>
       )}
-      {step === "source" ? (
+      {step !== "discovering" && (
         <>
-          <SettingRow
-            label="Browser and profile"
-            description="Safari requires Full Disk Access. Close the source browser if it holds a lock."
-            control={
-              <NativeSelect value={source} onChange={event => setSource(event.target.value)}>
-                {sources.map(item => (
-                  <option key={item.name} value={item.name} disabled={item.status !== "ready"}>
-                    {item.name}
-                    {item.status === "ready" ? "" : " · " + availability[item.status]}
-                  </option>
-                ))}
-              </NativeSelect>
-            }
-          />
-          <SettingRow
-            label="Host filter"
-            description="Leave empty to import all hosts."
-            error={invalid ? "Enter a host without a scheme, path, or port." : undefined}
-            control={
-              <Input
-                value={host}
-                placeholder="example.com"
-                onChange={event => setHost(event.target.value)}
-              />
-            }
-          />
-          <SettingRow
-            label="Computer"
-            control={
-              <NativeSelect
-                value={computer}
-                onChange={event => {
-                  setDestination({ computer: event.target.value, profile, target: "default" });
-                }}
-              >
-                <option>This Mac</option>
-                <option>Mac Studio</option>
-              </NativeSelect>
-            }
-          />
-          <SettingRow
-            label="Profile"
-            control={
-              <NativeSelect
-                value={profile}
-                onChange={event => {
-                  setDestination({ computer, profile: event.target.value, target: "default" });
-                }}
-              >
-                <option>Work</option>
-                <option>Personal</option>
-              </NativeSelect>
-            }
-          />
-          <SettingRow
-            label="Workspace"
-            control={
-              <NativeSelect value={workspace} disabled>
-                <option>{workspace}</option>
-              </NativeSelect>
-            }
-          />
-          <SettingRow
-            label="Browser profile"
-            description="Only persistent profiles can receive cookies."
-            control={
-              <NativeSelect
-                value={target}
-                onChange={event =>
-                  setDestination({ computer, profile, target: event.target.value })
-                }
-              >
-                {(remote || profile !== "Work" ? ["default", "customer-qa"] : profiles).map(
-                  item => (
-                    <option key={item}>{item}</option>
-                  )
-                )}
-              </NativeSelect>
-            }
-          />
+          <SettingRow label="Source" description={source + " · " + (host.trim() || "All hosts")} />
+          <SettingRow label="Destination" description={destination} />
         </>
-      ) : (
-        step !== "discovering" && (
-          <>
-            <SettingRow
-              label="Source"
-              description={source + " · " + (host.trim() || "All hosts")}
-            />
-            <SettingRow label="Destination" description={destination} />
-          </>
-        )
       )}
       {step === "consent" && (
         <Alert variant="warning" className="mt-3">
@@ -247,6 +293,6 @@ export function CookieImport({
           </AlertDescription>
         </Alert>
       )}
-    </SettingsEditorDialog>
+    </>
   );
 }

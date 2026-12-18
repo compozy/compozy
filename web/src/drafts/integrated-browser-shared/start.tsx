@@ -4,66 +4,72 @@ import { recent, servers, tabs } from "@/systems/browser/mocks/browser-fixtures"
 import { EngineProgress, HostSetup } from "@/systems/browser/components/engine-status";
 import { visit, type Scene } from "./navigation";
 
+const loadingMessages: Record<string, string> = {
+  loading: "Loading checkout…",
+  restoring: "Restoring checkout · 390 × 844 · 100%",
+  retrying: "Restoring this page · Attempt 2 of 3",
+};
+
+const failures = {
+  blocked: {
+    icon: ShieldAlert,
+    title: "CompozyOS blocked this address",
+    description: "Enter an HTTP or HTTPS address.",
+    cause: "browser_navigation_blocked",
+    label: "Edit address",
+  },
+  crash: {
+    icon: AlertCircle,
+    title: "This page stopped after three attempts",
+    description: "Reload the page to try again.",
+    cause: "render-process-gone",
+    label: "Reload",
+  },
+  unreachable: {
+    icon: AlertCircle,
+    title: "This site is unreachable",
+    description: "Check that the dev server is running.",
+    cause: "ERR_CONNECTION_REFUSED",
+    label: "Retry",
+  },
+};
+
+function StartStatus({ state, viewer }: Scene) {
+  if (state === "installing") return <EngineProgress />;
+  if (state === "setup") return <HostSetup />;
+  const message = loadingMessages[state];
+  if (message)
+    return (
+      <div className="flex items-center justify-center gap-2 text-muted-foreground">
+        <Spinner />
+        {message}
+      </div>
+    );
+  const { label, ...details } =
+    failures[state === "blocked" || state === "crash" ? state : "unreachable"];
+  function retry() {
+    if (state === "blocked") document.getElementById("browser-address")?.focus();
+    else visit("tab", "desktop");
+  }
+  return (
+    <Empty
+      {...details}
+      action={
+        <Button disabled={viewer} onClick={retry}>
+          {label}
+        </Button>
+      }
+    />
+  );
+}
+
 export function BrowserStart({ state, viewer }: Scene) {
   const empty = state === "empty";
   if (state !== "idle" && !empty) {
-    const blocked = state === "blocked";
-    const crash = state === "crash";
-    const loading = ["loading", "restoring", "retrying"].includes(state);
     return (
       <div className="flex flex-1 items-center justify-center px-6 py-10">
         <div className="w-full max-w-md" aria-live="polite">
-          {state === "installing" ? (
-            <EngineProgress />
-          ) : state === "setup" ? (
-            <HostSetup />
-          ) : loading ? (
-            <div className="flex items-center justify-center gap-2 text-muted-foreground">
-              <Spinner />
-              {state === "retrying"
-                ? "Restoring this page · Attempt 2 of 3"
-                : state === "restoring"
-                  ? "Restoring checkout · 390 × 844 · 100%"
-                  : "Loading checkout…"}
-            </div>
-          ) : (
-            <Empty
-              icon={blocked ? ShieldAlert : AlertCircle}
-              title={
-                blocked
-                  ? "CompozyOS blocked this address"
-                  : crash
-                    ? "This page stopped after three attempts"
-                    : "This site is unreachable"
-              }
-              description={
-                blocked
-                  ? "Enter an HTTP or HTTPS address."
-                  : crash
-                    ? "Reload the page to try again."
-                    : "Check that the dev server is running."
-              }
-              cause={
-                blocked
-                  ? "browser_navigation_blocked"
-                  : crash
-                    ? "render-process-gone"
-                    : "ERR_CONNECTION_REFUSED"
-              }
-              action={
-                <Button
-                  disabled={viewer}
-                  onClick={() =>
-                    blocked
-                      ? document.getElementById("browser-address")?.focus()
-                      : visit("tab", "desktop")
-                  }
-                >
-                  {blocked ? "Edit address" : crash ? "Reload" : "Retry"}
-                </Button>
-              }
-            />
-          )}
+          <StartStatus state={state} viewer={viewer} />
         </div>
       </div>
     );
