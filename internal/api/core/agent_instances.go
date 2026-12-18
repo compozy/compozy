@@ -23,6 +23,7 @@ import (
 type AgentInstanceAPI struct {
 	WithDailyBudgetUpdate func(context.Context, string, bool, func(context.Context) error) error
 	Clock                 func() time.Time
+	AfterDisposition      func(agentinstance.Instance)
 	AfterSeen             func(context.Context, agentinstance.Instance, []store.SessionAttentionCommit)
 	PickActions           func(context.Context, string) ([]agentinstance.ActionSnapshot, error)
 	ProjectReport         func(context.Context, string, *agentinstance.Report) error

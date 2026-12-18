@@ -347,6 +347,13 @@ the policy; the explicit empty selection must survive. The owning checks are
 `TestCollectDigest` and
 `TestManagedHeartbeatAuthoringServicePutValidateAndCAS/Should_preserve_disabled_collectors`.
 
+Proposal retention and attention. Snooze a tracked action proposal beyond the report retention period.
+Send a human prompt. Confirm delivery and run the retention sweep in the isolated lab.
+Restart the daemon. Check the report and away responses for the same `snoozed_until`.
+At expiry, verify that `agent_instance.updated` and the session catalog event refresh attention without a reload.
+Dismiss the proposal. Verify that triage receives its title and item keys for seven days.
+Check that skill reviews and reports without pick tracking reject dispositions.
+
 B5 regression journey: pick a proposal, reopen the away digest and confirm it counts no pending
 decision for that proposal while keeping You picked visible. An edit permission request in a
 session row reads Needs your approval. Race a new turn against an idle prompt and verify that

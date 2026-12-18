@@ -332,6 +332,66 @@
     "full_output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0"
   },
   {
+    "tool_id": "compozy__agent_instance_proposal_dismiss",
+    "native_name": "agent_instance_proposal_dismiss",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "961f70f0be1b6d4c16e767a0306b6daa040a4776a35749084defd0b99d295067",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__agent_instance_proposal_pick",
+    "native_name": "agent_instance_proposal_pick",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "961f70f0be1b6d4c16e767a0306b6daa040a4776a35749084defd0b99d295067",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__agent_instance_proposal_snooze",
+    "native_name": "agent_instance_proposal_snooze",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "f50d1143102f77e5ca589e8d02be0166ee6d5201df83fc616ee0d737039d3854",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
+    "tool_id": "compozy__agent_instance_proposal_unsnooze",
+    "native_name": "agent_instance_proposal_unsnooze",
+    "toolsets": [
+      "compozy__authored_context"
+    ],
+    "risk": "mutating",
+    "read_only": false,
+    "destructive": false,
+    "open_world": false,
+    "input_schema_digest": "961f70f0be1b6d4c16e767a0306b6daa040a4776a35749084defd0b99d295067",
+    "output_schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0",
+    "result_contract": "single",
+    "single_result_reason": "minimal"
+  },
+  {
     "tool_id": "compozy__agent_instance_reports",
     "native_name": "agent_instance_reports",
     "toolsets": [

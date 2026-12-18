@@ -6,6 +6,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
@@ -32,6 +33,7 @@ const (
 
 var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 	withGoalSchemaEnumValues(map[reflect.Type][]string{
+		reflect.TypeFor[agentinstance.ProposalDispositionState](): {"dismissed", "snoozed"},
 		reflect.TypeFor[contract.AutoAcceptStatus](): {
 			"picked",
 			"limit",

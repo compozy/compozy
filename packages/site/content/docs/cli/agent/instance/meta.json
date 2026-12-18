@@ -10,6 +10,7 @@
         "check-ins",
         "clear-main",
         "create",
+        "dismiss",
         "ensure-main",
         "list",
         "mark-seen",
@@ -19,7 +20,9 @@
         "reports",
         "resume",
         "show",
+        "snooze",
         "unarchive",
+        "unsnooze",
         "checks",
         "skill-auto-approve"
     ]

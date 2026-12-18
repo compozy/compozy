@@ -45,6 +45,21 @@ func (r *InstanceReportRepo) ProjectPicks(
 	if err := json.Unmarshal(report.Payload, &payload); err != nil {
 		return err
 	}
+	var dispositions []agentinstance.ProposalDisposition
+	if report.PicksTracked {
+		dispositions, err = listProposalDispositions(ctx, r.repoBase, report.ID)
+		if err != nil {
+			return err
+		}
+	}
+	payload["picks_tracked"], err = json.Marshal(report.PicksTracked)
+	if err != nil {
+		return err
+	}
+	payload["dispositions"], err = json.Marshal(dispositions)
+	if err != nil {
+		return err
+	}
 	payload["picks"], err = json.Marshal(picks)
 	if err != nil {
 		return err

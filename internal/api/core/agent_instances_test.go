@@ -932,6 +932,23 @@ func TestAgentInstanceAllProfilesLens(t *testing.T) {
 			}
 			fixture.Engine.GET("/instances/:id/away", fixture.Handlers.GetAgentInstanceAway)
 			fixture.Engine.POST("/instances/:id/away", fixture.Handlers.MarkAgentInstanceSeen)
+			root := "/instances/:id/reports/:report_id/"
+			fixture.Engine.POST(root+"pick", fixture.Handlers.PickAgentInstanceProposal)
+			fixture.Engine.POST(root+"dismiss", fixture.Handlers.DismissAgentInstanceProposal)
+			fixture.Engine.POST(root+"snooze", fixture.Handlers.SnoozeAgentInstanceProposal)
+			fixture.Engine.POST(root+"unsnooze", fixture.Handlers.UnsnoozeAgentInstanceProposal)
+			for _, verb := range []string{"pick", "dismiss", "snooze", "unsnooze"} {
+				res := performRequest(
+					t,
+					fixture.Engine,
+					"POST",
+					"/instances/"+instance.ID+"/reports/missing/"+verb,
+					[]byte(`{"proposal":0}`),
+				)
+				if res.Code != 404 || !strings.Contains(res.Body.String(), "agent_instance_not_found") {
+					t.Fatalf("foreign %s: %d %s", verb, res.Code, res.Body)
+				}
+			}
 			serve := func(method, query string) *httptest.ResponseRecorder {
 				response := httptest.NewRecorder()
 				fixture.Engine.ServeHTTP(response, httptest.NewRequestWithContext(
@@ -2909,6 +2926,115 @@ func TestProposalPickOperatorBoundary(t *testing.T) {
 		}
 		if response.Code != 403 || !strings.Contains(response.Body.String(), "proposal_pick_operator_only") {
 			t.Fatalf("status=%d body=%s", response.Code, response.Body)
+		}
+	})
+}
+
+// Shared HTTP and UDS handlers own the status codes, envelopes and profile boundary.
+func TestAgentInstanceProposalDispositions(t *testing.T) {
+	t.Parallel()
+	t.Run("Should project operator decisions on reports and away with stable conflict codes", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		db, err := globaldb.OpenGlobalDB(
+			ctx,
+			filepath.Join(t.TempDir(), "proposals.db"),
+			globaldb.WithClock(func() time.Time { return now }),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		instance, _, err := db.Instances().
+			AdmitCreate(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := db.InstanceReports().
+			AppendReport(ctx, instance.ID, agentinstance.ReportInput{SourceKey: "occ:action", Kind: "proposal", Payload: []byte(`{"proposals":[{"title":"Review","body":"Evidence","item_keys":[]}]}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		h := fixture.Handlers
+		changes := 0
+		h.AgentInstances = &core.AgentInstanceAPI{
+			Store:   db.Instances(),
+			Reports: db.InstanceReports(),
+			AfterDisposition: func(changed agentinstance.Instance) {
+				if changed.ID != instance.ID {
+					t.Errorf("changed instance=%s", changed.ID)
+				}
+				changes++
+			},
+		}
+		root := "/instances/:id/reports/:report_id/"
+		fixture.Engine.POST(root+"dismiss", h.DismissAgentInstanceProposal)
+		fixture.Engine.POST(root+"snooze", h.SnoozeAgentInstanceProposal)
+		fixture.Engine.POST(root+"unsnooze", h.UnsnoozeAgentInstanceProposal)
+		fixture.Engine.POST(root+"pick", h.PickAgentInstanceProposal)
+		fixture.Engine.GET("/instances/:id/reports", h.ListAgentInstanceReports)
+		fixture.Engine.GET("/instances/:id/away", h.GetAgentInstanceAway)
+		base := "/instances/" + instance.ID + "/reports/" + report.ID + "/"
+		post := func(verb, body string, status int, want string) []byte {
+			t.Helper()
+			response := performRequest(t, fixture.Engine, "POST", base+verb, []byte(body))
+			if response.Code != status || !strings.Contains(response.Body.String(), want) {
+				t.Fatalf("%s: got %d %s, want %d %s", verb, response.Code, response.Body, status, want)
+			}
+			return response.Body.Bytes()
+		}
+		const one = `{"proposal":0}`
+		const snooze = `{"proposal":0,"until":"2026-12-02T02:00:00+02:00"}`
+		for _, body := range []string{one, `{"proposal":0,"until":"invalid"}`, `{"proposal":0,"until":"2026-12-01T00:00:00Z"}`, `{"proposal":0,"until":"2027-04-01T00:00:00Z"}`} {
+			post("snooze", body, 422, "invalid_snooze_time")
+		}
+		for _, body := range []string{`{}`, `{"proposal":-1}`, `{"proposal":1}`} {
+			post("dismiss", body, 422, "proposal_out_of_range")
+		}
+		data := post("snooze", snooze, 200, "snoozed_until")
+		var result contract.AgentInstanceDispositionResponse
+		if err := json.Unmarshal(data, &result); err != nil {
+			t.Fatal(err)
+		}
+		d := result.Disposition
+		if d.InstanceID != instance.ID || d.ReportID != report.ID || d.ProposalIndex != 0 || d.Actor != "operator" ||
+			!d.UpdatedAt.Equal(now) ||
+			d.State != "snoozed" ||
+			d.SnoozedUntil == nil ||
+			!d.SnoozedUntil.Equal(now.Add(24*time.Hour)) {
+			t.Fatalf("snooze=%+v", d)
+		}
+		for _, surface := range []string{"reports", "away"} {
+			res := performRequest(t, fixture.Engine, "GET", "/instances/"+instance.ID+"/"+surface, nil)
+			var body contract.AgentInstanceReportsResponse
+			if err := json.Unmarshal(
+				res.Body.Bytes(),
+				&body,
+			); err != nil || res.Code != 200 || len(body.Reports) != 1 || !body.Reports[0].PicksTracked || len(body.Reports[0].Dispositions) != 1 || body.Reports[0].Dispositions[0].State != "snoozed" ||
+				len(body.Reports[0].Picks) != 0 {
+				t.Fatalf("%s: %d %s, %v", surface, res.Code, res.Body, err)
+			}
+		}
+		post("unsnooze", one, 200, `"cleared":true`)
+		post("unsnooze", one, 200, `"cleared":false`)
+		if raw := post("dismiss", one, 200, `"state":"dismissed"`); bytes.Contains(raw, []byte("snoozed_until")) {
+			t.Fatalf("dismissal=%s", raw)
+		}
+		post("pick", one, 409, "proposal_already_dismissed")
+		post("snooze", snooze, 409, "proposal_already_dismissed")
+		if changes != 3 {
+			t.Fatalf("published %d changes", changes)
 		}
 	})
 }

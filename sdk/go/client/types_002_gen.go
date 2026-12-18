@@ -143,6 +143,11 @@ type AgentInstanceDailyBudgetUsage struct {
 	HasUnpricedUsage bool   `json:"has_unpriced_usage"`
 }
 
+// AgentInstanceDispositionResponse is a daemon API value.
+type AgentInstanceDispositionResponse struct {
+	Disposition ProposalDisposition `json:"disposition"`
+}
+
 // AgentInstanceListResponse is a daemon API value.
 type AgentInstanceListResponse struct {
 	Peers              []AgentInstancePeer    `json:"peers,omitempty"`
@@ -257,6 +262,7 @@ type AgentInstanceProposalSource struct {
 
 // AgentInstanceReportPayload is a daemon API value.
 type AgentInstanceReportPayload struct {
+	Dispositions  []ProposalDisposition      `json:"dispositions"`
 	Diagnostics   []string                   `json:"diagnostics,omitempty"`
 	OccurrenceID  string                     `json:"occurrence_id,omitempty"`
 	PicksTracked  bool                       `json:"picks_tracked"`
@@ -306,6 +312,17 @@ type AgentInstanceResponse struct {
 // AgentInstanceSeenResponse is a daemon API value.
 type AgentInstanceSeenResponse struct {
 	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
+// AgentInstanceSnoozeRequest is a daemon API value.
+type AgentInstanceSnoozeRequest struct {
+	Proposal *int   `json:"proposal"`
+	Until    string `json:"until"`
+}
+
+// AgentInstanceUnsnoozeResponse is a daemon API value.
+type AgentInstanceUnsnoozeResponse struct {
+	Cleared bool `json:"cleared"`
 }
 
 // AgentInstanceUpdateRequest is a daemon API value.
@@ -425,22 +442,4 @@ type AgentMemoryHistoryResponse struct {
 // AgentMemoryRemoveRequest is a daemon API value.
 type AgentMemoryRemoveRequest struct {
 	Match string `json:"match"`
-}
-
-// AgentMemoryRemoveResponse is a daemon API value.
-type AgentMemoryRemoveResponse struct {
-	Digest  string `json:"digest"`
-	Removed int    `json:"removed"`
-}
-
-// AgentMemoryReplaceRequest is a daemon API value.
-type AgentMemoryReplaceRequest struct {
-	Match string `json:"match"`
-	Text  string `json:"text"`
-}
-
-// AgentMemoryRevision is a daemon API value.
-type AgentMemoryRevision struct {
-	ID     string `json:"id"`
-	Digest string `json:"digest"`
 }

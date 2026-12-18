@@ -7,6 +7,23 @@ import (
 	"time"
 )
 
+// CancelComputerMoveResponse is a daemon API value.
+type CancelComputerMoveResponse struct {
+	Phase string `json:"phase"`
+}
+
+// CancelWorktreeExitActionRequest is a daemon API value.
+type CancelWorktreeExitActionRequest struct {
+	OperationID string `json:"op_id"`
+}
+
+// CatalogMeta is a daemon API value.
+type CatalogMeta struct {
+	UseWhen  string   `json:"use_when,omitempty"`
+	Keywords []string `json:"keywords,omitempty"`
+	Category string   `json:"category,omitempty"`
+}
+
 // ChainLocation is a daemon API value.
 type ChainLocation struct {
 	Next *ComputerMoveParty `json:"next,omitempty"`
@@ -85,8 +102,9 @@ type ChangeTotalsPayload struct {
 
 // CheckInProposalSummary is a daemon API value.
 type CheckInProposalSummary struct {
-	AutoAccepted int64 `json:"auto_accepted"`
-	Waiting      int64 `json:"waiting"`
+	Dispositions []ProposalDisposition `json:"dispositions,omitempty"`
+	AutoAccepted int64                 `json:"auto_accepted"`
+	Waiting      int64                 `json:"waiting"`
 }
 
 // CheckInToolCall is a daemon API value.
@@ -421,24 +439,4 @@ type CompleteRequest struct {
 	SessionID             string `json:"session_id"`
 	Attempt               int64  `json:"attempt"`
 	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
-}
-
-// Computer is a daemon API value.
-type Computer struct {
-	ID                  ComputerID          `json:"id"`
-	AccountID           string              `json:"account_id"`
-	Name                string              `json:"name"`
-	Enabled             bool                `json:"enabled"`
-	Status              string              `json:"status"`
-	PlanState           string              `json:"plan_state"`
-	Version             string              `json:"version"`
-	Platform            string              `json:"platform"`
-	RouteInUse          *ComputerRouteInUse `json:"route_in_use"`
-	Routes              []ComputerRoute     `json:"routes"`
-	Scopes              []Scope             `json:"scopes"`
-	Diagnosis           *ComputerDiagnosis  `json:"diagnosis"`
-	Protocol            *ProtocolRange      `json:"protocol"`
-	LoadBalancingWeight int                 `json:"load_balancing_weight"`
-	AddedAt             time.Time           `json:"added_at"`
-	LastConnectedAt     *time.Time          `json:"last_connected_at"`
 }

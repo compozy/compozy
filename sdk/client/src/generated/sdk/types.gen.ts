@@ -489,6 +489,10 @@ export type AgentInstanceDailyBudgetUsage = {
   tokens: number;
 };
 
+export type AgentInstanceDispositionResponse = {
+  disposition: AgentInstanceProposalDisposition;
+};
+
 export type AgentInstanceListResponse = {
   active_count: number;
   instances: Array<AgentInstancePayload>;
@@ -588,6 +592,16 @@ export type AgentInstanceProposalAction = {
   title: string;
 };
 
+export type AgentInstanceProposalDisposition = {
+  actor: string;
+  instance_id: string;
+  proposal_index: number;
+  report_id: string;
+  snoozed_until?: string | null;
+  state: "dismissed" | "snoozed";
+  updated_at: string;
+};
+
 export type AgentInstanceProposalSource = {
   event_id: string;
   item_key?: string;
@@ -606,6 +620,7 @@ export type AgentInstanceReportPayload = {
   created_at: string;
   detail?: string;
   diagnostics?: Array<string>;
+  dispositions: Array<AgentInstanceProposalDisposition>;
   expired_by?: string;
   id: string;
   kind: string;
@@ -646,6 +661,15 @@ export type AgentInstanceResponse = {
 
 export type AgentInstanceSeenResponse = {
   last_seen_at: string;
+};
+
+export type AgentInstanceSnoozeRequest = {
+  proposal: number | null;
+  until: string;
+};
+
+export type AgentInstanceUnsnoozeResponse = {
+  cleared: boolean;
 };
 
 export type AgentInstanceUpdateRequest = (
@@ -1614,6 +1638,7 @@ export type ChangeTotalsPayload = {
 
 export type CheckInProposalSummary = {
   auto_accepted: number;
+  dispositions?: Array<AgentInstanceProposalDisposition>;
   waiting: number;
 };
 
@@ -17124,6 +17149,78 @@ export type ListAgentInstanceReportsResponses = {
 export type ListAgentInstanceReportsResponse =
   ListAgentInstanceReportsResponses[keyof ListAgentInstanceReportsResponses];
 
+export type DismissAgentInstanceProposalData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstancePickRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Report ID
+     */
+    report_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/reports/{report_id}/dismiss";
+};
+
+export type DismissAgentInstanceProposalErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type DismissAgentInstanceProposalError =
+  DismissAgentInstanceProposalErrors[keyof DismissAgentInstanceProposalErrors];
+
+export type DismissAgentInstanceProposalResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceDispositionResponse;
+};
+
+export type DismissAgentInstanceProposalResponse =
+  DismissAgentInstanceProposalResponses[keyof DismissAgentInstanceProposalResponses];
+
 export type PickAgentInstanceProposalData = {
   /**
    * JSON request body
@@ -17188,13 +17285,157 @@ export type PickAgentInstanceProposalError =
 
 export type PickAgentInstanceProposalResponses = {
   /**
-   * Picked
+   * OK
    */
   200: AgentInstancePickResponse;
 };
 
 export type PickAgentInstanceProposalResponse =
   PickAgentInstanceProposalResponses[keyof PickAgentInstanceProposalResponses];
+
+export type SnoozeAgentInstanceProposalData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceSnoozeRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Report ID
+     */
+    report_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/reports/{report_id}/snooze";
+};
+
+export type SnoozeAgentInstanceProposalErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type SnoozeAgentInstanceProposalError =
+  SnoozeAgentInstanceProposalErrors[keyof SnoozeAgentInstanceProposalErrors];
+
+export type SnoozeAgentInstanceProposalResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceDispositionResponse;
+};
+
+export type SnoozeAgentInstanceProposalResponse =
+  SnoozeAgentInstanceProposalResponses[keyof SnoozeAgentInstanceProposalResponses];
+
+export type UnsnoozeAgentInstanceProposalData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstancePickRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+    /**
+     * Report ID
+     */
+    report_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/reports/{report_id}/unsnooze";
+};
+
+export type UnsnoozeAgentInstanceProposalErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type UnsnoozeAgentInstanceProposalError =
+  UnsnoozeAgentInstanceProposalErrors[keyof UnsnoozeAgentInstanceProposalErrors];
+
+export type UnsnoozeAgentInstanceProposalResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceUnsnoozeResponse;
+};
+
+export type UnsnoozeAgentInstanceProposalResponse =
+  UnsnoozeAgentInstanceProposalResponses[keyof UnsnoozeAgentInstanceProposalResponses];
 
 export type ResumeAgentInstanceData = {
   body?: never;

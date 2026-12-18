@@ -659,16 +659,40 @@ was published and never recomputed: `limit` (daily limit reached), `queue_full`,
 without an auto-accept action report `none`. An operator pick never shows as
 `picked`; its pick record has actor `operator`.
 
-Operators can pick from the CLI with a 1-based proposal number:
+### Decide what to do with a proposal
+
+Only the operator can change a proposal. Use `compozy agent instance reports` to find its report ID and proposal number.
+The CLI counts from one. Choose one command for the first proposal.
 
 ```bash
 compozy agent instance pick log-triage <report-id> 1 -o json
+compozy agent instance dismiss log-triage <report-id> 1 --json
+compozy agent instance snooze log-triage <report-id> 1 --until <RFC3339> --json
+compozy agent instance unsnooze log-triage <report-id> 1 --json
 ```
 
-HTTP and UDS use `POST /api/agent-instances/{id}/reports/{report_id}/pick` with
-`{"proposal":0}` (0-based). Agent credentials cannot pick. Repeating a pick fails
-with `proposal_already_picked`. Report reads expose recorded picks and their queue
-state (`queued`, `delivered`, `cancelled`, or `failed`).
+Use `--global` for User scope or `--workspace <ref>` for a project.
+
+- **Pick** queues one prompt in the main session. It clears any snooze in the same transaction.
+- **Dismiss** permanently closes the proposal. A later pick or snooze returns `proposal_already_dismissed`.
+- **Snooze** defers attention until a future RFC3339 time at most 90 days ahead. Include the UTC offset or `Z`.
+- **Unsnooze** restores attention immediately. The response contains `cleared: false` if no snooze exists.
+
+The last three commands do not queue work or consume the daily auto-accept limit.
+Only tracked action proposals support these commands. Use the skill review workflow for skill proposals.
+Reports from before pick tracking remain in history.
+
+HTTP and UDS use `POST /api/agent-instances/{id}/reports/{report_id}/{verb}`.
+Replace `{verb}` with `pick`, `dismiss`, `snooze`, or `unsnooze`.
+Send `{"proposal":0}` for the first proposal. For a snooze, add the RFC3339 time in `until`.
+The operator tools `compozy__agent_instance_proposal_pick`, `compozy__agent_instance_proposal_dismiss`,
+`compozy__agent_instance_proposal_snooze`, and `compozy__agent_instance_proposal_unsnooze` take the same fields plus `id` and `report_id`.
+
+Report and away responses include `picks_tracked`, `picks`, and `dispositions`.
+Match each disposition by its zero-based `proposal_index`. A snoozed entry includes `snoozed_until`.
+The daemon retains unresolved proposals and active snoozes after prompt delivery.
+Each check receives all active snoozes and up to 20 recent dismissals from the last seven days.
+Repeating a pick returns `proposal_already_picked`. Pick records show `queued`, `delivered`, `cancelled`, or `failed`.
 
 ## Acknowledge attention
 

@@ -74,6 +74,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		Clock:                 d.now,
 		WithDailyBudgetUpdate: instanceBudgetUpdateCommit(state),
 		AfterSeen:             instanceSeenPublisher(manager),
+		AfterDisposition:      func(instance agentinstance.Instance) { publishProposalChange(manager, instance) },
 		QueueCap:              state.cfg.Session.BusyInput.QueueCap,
 		AfterPicks:            instancePickEffects(state, repo, manager, definitions),
 		ReadPeer:              definitions.instancePeer,
@@ -256,7 +257,7 @@ func instancePickEffects(state *bootState, repo *globaldb.InstanceRepo, manager 
 		if err != nil {
 			return err
 		}
-		manager.PublishInstanceCatalogChanged(instance.ProfileID, instance.WorkspaceID, instance.ID)
+		publishProposalChange(manager, instance)
 		var failures []error
 		for _, pick := range picks {
 			state.logger.InfoContext(

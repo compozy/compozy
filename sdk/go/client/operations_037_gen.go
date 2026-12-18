@@ -184,6 +184,32 @@ func (c *Client) SignalTerminal(ctx context.Context, params SignalTerminalParams
 	return &out, nil
 }
 
+// SnoozeAgentInstanceProposalParams carries the path, query, and header parameters.
+type SnoozeAgentInstanceProposalParams struct {
+	ID       string  `url:"id"`
+	ReportID string  `url:"report_id"`
+	Profile  *string `url:"profile"`
+}
+
+// SnoozeAgentInstanceProposal Snooze an instance proposal until a future RFC3339 time within 90 days
+func (c *Client) SnoozeAgentInstanceProposal(ctx context.Context, params SnoozeAgentInstanceProposalParams, body AgentInstanceSnoozeRequest) (*AgentInstanceDispositionResponse, error) {
+	path := "/api/agent-instances/{id}/reports/{report_id}/snooze"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	path = strings.ReplaceAll(path, "{report_id}", url.PathEscape(params.ReportID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceDispositionResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // SpawnAgentSessionParams carries the path, query, and header parameters.
 type SpawnAgentSessionParams struct {
 	XCompozySessionID string `url:"X-Compozy-Session-ID"`
@@ -413,38 +439,4 @@ func (c *Client) StreamCmdPalette(ctx context.Context, params StreamCmdPalettePa
 		path += "?" + query.Encode()
 	}
 	return newStream[CmdPaletteCatalogChangedEvent](ctx, c, "GET", path, nil, nil, "streamCmdPalette")
-}
-
-// StreamCmdPaletteViewParams carries the path, query, and header parameters.
-type StreamCmdPaletteViewParams struct {
-	ID          string  `url:"id"`
-	Workspace   string  `url:"workspace"`
-	After       *string `url:"after"`
-	StreamEpoch *string `url:"stream_epoch"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// StreamCmdPaletteView Stream declarative command palette view patches
-func (c *Client) StreamCmdPaletteView(ctx context.Context, params StreamCmdPaletteViewParams) (*Stream[CmdPaletteViewPatch], error) {
-	path := "/api/cmd-palette/views/{id}/stream"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	query.Set("workspace", params.Workspace)
-	if params.After != nil {
-		query.Set("after", *params.After)
-	}
-	if params.StreamEpoch != nil {
-		query.Set("stream_epoch", *params.StreamEpoch)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return newStream[CmdPaletteViewPatch](ctx, c, "GET", path, nil, nil, "streamCmdPaletteView")
 }

@@ -77,8 +77,16 @@ func (r *InstanceRepo) checkInProposals(
 	if err != nil {
 		return agentinstance.CheckInProposalSummary{}, err
 	}
+	var dispositions []agentinstance.ProposalDisposition
+	if proposals.ReportID != "" {
+		dispositions, err = r.ListProposalDispositions(ctx, proposals.ReportID)
+		if err != nil {
+			return agentinstance.CheckInProposalSummary{}, err
+		}
+	}
 	return agentinstance.CheckInProposalSummary{
+		Dispositions: dispositions,
 		AutoAccepted: proposals.AutoAccepted,
-		Waiting:      proposals.Waiting,
+		Waiting:      proposals.Waiting - int64(len(dispositions)),
 	}, nil
 }

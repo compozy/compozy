@@ -57,10 +57,12 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		Manager:      manager,
 		Authority:    provider.Instances(),
 		Reports:      provider.InstanceReports(),
+		Dispositions: provider.Instances().TriageDispositions,
 		MaxProposals: cfg.MaxProposals,
 		StopTimeout:  state.cfg.Session.Supervision.StopGrace,
 	}
 	service, err := heartbeat.NewCheckService(ctx, provider.Instances(), environment, dispatcher, heartbeat.CheckConfig{
+		WakeSnoozes:      proposalWakeSweep(provider.Instances(), manager),
 		AutoAcceptPerDay: cfg.AutoAcceptPerDay, QueueCap: state.cfg.Session.BusyInput.QueueCap,
 		Sources:             hb.Sources,
 		UnattendedTurnLimit: cfg.UnattendedTurnLimit,

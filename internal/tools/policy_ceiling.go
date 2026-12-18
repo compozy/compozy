@@ -77,13 +77,33 @@ var selfEscalationToolPrefixes = []string{
 // and the families above.
 func asksAtEditLevel(id ToolID) bool {
 	switch id {
-	case ToolIDTerminalExec, ToolIDTerminalWrite, ToolIDTerminalOpen, ToolIDTerminalSignal, ToolIDTerminalClose,
-		ToolIDSessionApprove, ToolIDSessionClarifyAnswer, ToolIDSessionComputerMoveCancel,
+	case ToolIDAgentInstanceProposalPick,
+		ToolIDAgentInstanceProposalDismiss,
+		ToolIDAgentInstanceProposalSnooze,
+		ToolIDAgentInstanceProposalUnsnooze,
+		ToolIDTerminalExec,
+		ToolIDTerminalWrite,
+		ToolIDTerminalOpen,
+		ToolIDTerminalSignal,
+		ToolIDTerminalClose,
+		ToolIDSessionApprove,
+		ToolIDSessionClarifyAnswer,
+		ToolIDSessionComputerMoveCancel,
 		ToolIDSessionToolGrantRevoke,
-		ToolIDSessionReparent, ToolIDAgentCreate, ToolIDAgentInstanceCreate, ToolIDAgentInstanceEnsureMain,
-		ToolIDAgentInstancePause, ToolIDAgentInstanceResume, ToolIDAgentInstanceUnarchive, ToolIDCmdPaletteInvoke,
-		ToolIDSessionArchive, ToolIDSubagentArchive, ToolIDSessionArchiveStopped, ToolIDWorkspaceArchive,
-		ToolIDMCPAllow, ToolIDMCPImport:
+		ToolIDSessionReparent,
+		ToolIDAgentCreate,
+		ToolIDAgentInstanceCreate,
+		ToolIDAgentInstanceEnsureMain,
+		ToolIDAgentInstancePause,
+		ToolIDAgentInstanceResume,
+		ToolIDAgentInstanceUnarchive,
+		ToolIDCmdPaletteInvoke,
+		ToolIDSessionArchive,
+		ToolIDSubagentArchive,
+		ToolIDSessionArchiveStopped,
+		ToolIDWorkspaceArchive,
+		ToolIDMCPAllow,
+		ToolIDMCPImport:
 		return true
 	}
 	for _, prefix := range selfEscalationToolPrefixes {

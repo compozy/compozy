@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -204,6 +205,8 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 		return "LoopExecution" + typeOf.Name()
 	}
 	switch typeOf {
+	case reflect.TypeFor[agentinstance.ProposalDisposition]():
+		return "AgentInstanceProposalDisposition"
 	case reflect.TypeFor[session.MCP]():
 		return "SessionMCP"
 	case reflect.TypeFor[session.RuntimeMCP]():

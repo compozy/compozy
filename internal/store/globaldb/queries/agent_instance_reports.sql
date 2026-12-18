@@ -94,6 +94,19 @@ DELETE FROM agent_instance_reports WHERE id IN (
  SELECT r.id FROM agent_instance_reports r
  WHERE r.state IN ('delivered', 'indeterminate')
  AND COALESCE(r.delivered_at, r.created_at) < sqlc.arg(cutoff)
+ AND NOT (r.kind = 'proposal' AND (
+   EXISTS (
+     SELECT 1 FROM agent_instance_proposal_dispositions d WHERE d.report_id = r.id
+     AND ((d.state = 'dismissed' AND d.updated_at > sqlc.arg(dismissal_cutoff))
+       OR (d.state = 'snoozed' AND d.snoozed_until > sqlc.arg(now)))
+   ) OR (r.picks_tracked = 1 AND r.source_key NOT LIKE 'skill_review:%' AND EXISTS (
+     SELECT 1 FROM json_each(r.payload, '$.proposals') proposal
+     LEFT JOIN agent_instance_proposal_picks p ON p.report_id = r.id AND p.proposal_index = CAST(proposal.key AS INTEGER)
+     LEFT JOIN agent_instance_proposal_dispositions d ON d.report_id = r.id
+       AND d.proposal_index = CAST(proposal.key AS INTEGER) AND d.state = 'dismissed'
+     WHERE p.report_id IS NULL AND d.report_id IS NULL
+   ))
+ ))
  ORDER BY COALESCE(r.delivered_at, r.created_at), r.id LIMIT sqlc.arg(batch_limit)
 );
 

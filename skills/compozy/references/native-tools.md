@@ -1585,12 +1585,25 @@ session, every check-in call is denied `check_in_no_main_session`. Only the oper
 check-in authority through the heartbeat authority CLI or HTTP/UDS routes; there is
 no authority-approve native tool.
 
-### Proposal picks
+### Proposal picks and dispositions
 
-Manual picks are operator-only: `compozy agent instance pick <agent-or-instance>
-<report-id> <n>` uses a 1-based index; HTTP/UDS
-`POST /api/agent-instances/{id}/reports/{report_id}/pick` uses `{"proposal":0}`.
-Agent credentials fail `proposal_pick_operator_only`. There is no native pick tool.
+Only an operator can use these tools. Each tool requires `id`, `report_id`, and a zero-based `proposal` index.
+
+- `compozy__agent_instance_proposal_pick` queues one main session prompt and clears any snooze in the same transaction.
+- `compozy__agent_instance_proposal_dismiss` permanently dismisses the proposal.
+- `compozy__agent_instance_proposal_snooze` also requires `until`, a future RFC3339 time at most 90 days ahead.
+- `compozy__agent_instance_proposal_unsnooze` returns `cleared`. A value of `false` means no snooze existed.
+
+Agent sessions receive `proposal_pick_operator_only` for picks and `proposal_disposition_operator_only` for the other operations.
+Approval does not grant operator authority. Use the instance's own profile and workspace.
+Only action proposals with `picks_tracked: true` qualify. Use the skill review workflow for `skill_review:*` reports.
+
+The operator CLI uses `compozy agent instance <verb> <agent-or-instance> <report-id> <n>` with a one-based index.
+For `snooze`, add `--until <RFC3339>`. HTTP and UDS use `POST /api/agent-instances/{id}/reports/{report_id}/{verb}`
+with `{"proposal":0}` for the first proposal. Add `until` for `snooze`.
+Reports and the away digest include `dispositions`. Match each entry by `proposal_index`.
+An active snooze ends at `snoozed_until`. A dismissal prevents subsequent picks and snoozes with `proposal_already_dismissed`.
+
 Report reads include `picks`, proposal `action`, and `auto_accept_status`
 (`picked`, `limit`, `queue_full`, `unapproved`, `no_main`, `inactive`, `none`). `picked` means
 an auto-accept pick; skip values are the decision recorded at publication and are

@@ -98,27 +98,28 @@ type AgentInstanceAdoptRequest struct {
 	SessionID string `json:"session_id"`
 }
 type AgentInstanceReportPayload struct {
-	Diagnostics   []string                         `json:"diagnostics,omitempty"`
-	OccurrenceID  string                           `json:"occurrence_id,omitempty"`
-	PicksTracked  bool                             `json:"picks_tracked"`
-	Picks         []agentinstance.Pick             `json:"picks"`
-	ToolCalls     agentinstance.CheckInToolSummary `json:"tool_calls"`
-	Source        *AgentInstanceReportSource       `json:"source,omitempty"`
-	Action        string                           `json:"action,omitempty"`
-	Resource      string                           `json:"resource,omitempty"`
-	SkillReviewID string                           `json:"skill_review_id,omitempty"`
-	ID            string                           `json:"id"`
-	Kind          string                           `json:"kind"`
-	State         string                           `json:"state"`
-	Proposals     []AgentInstanceProposal          `json:"proposals,omitempty"`
-	Reason        string                           `json:"reason,omitempty"`
-	Detail        string                           `json:"detail,omitempty"`
-	SessionID     string                           `json:"session_id,omitempty"`
-	Tool          string                           `json:"tool,omitempty"`
-	ExpiredBy     string                           `json:"expired_by,omitempty"`
-	Cause         string                           `json:"cause,omitempty"`
-	Since         string                           `json:"since,omitempty"`
-	CreatedAt     time.Time                        `json:"created_at"`
+	Dispositions  []agentinstance.ProposalDisposition `json:"dispositions"`
+	Diagnostics   []string                            `json:"diagnostics,omitempty"`
+	OccurrenceID  string                              `json:"occurrence_id,omitempty"`
+	PicksTracked  bool                                `json:"picks_tracked"`
+	Picks         []agentinstance.Pick                `json:"picks"`
+	ToolCalls     agentinstance.CheckInToolSummary    `json:"tool_calls"`
+	Source        *AgentInstanceReportSource          `json:"source,omitempty"`
+	Action        string                              `json:"action,omitempty"`
+	Resource      string                              `json:"resource,omitempty"`
+	SkillReviewID string                              `json:"skill_review_id,omitempty"`
+	ID            string                              `json:"id"`
+	Kind          string                              `json:"kind"`
+	State         string                              `json:"state"`
+	Proposals     []AgentInstanceProposal             `json:"proposals,omitempty"`
+	Reason        string                              `json:"reason,omitempty"`
+	Detail        string                              `json:"detail,omitempty"`
+	SessionID     string                              `json:"session_id,omitempty"`
+	Tool          string                              `json:"tool,omitempty"`
+	ExpiredBy     string                              `json:"expired_by,omitempty"`
+	Cause         string                              `json:"cause,omitempty"`
+	Since         string                              `json:"since,omitempty"`
+	CreatedAt     time.Time                           `json:"created_at"`
 }
 type AgentInstanceReportsResponse struct {
 	Reports    []AgentInstanceReportPayload `json:"reports"`
@@ -238,6 +239,19 @@ type AgentInstanceReportSource struct {
 	TriggerName string `json:"trigger_name"`
 	Event       string `json:"event"`
 	Summary     string `json:"summary,omitempty"`
+}
+
+type AgentInstanceSnoozeRequest struct {
+	Proposal *int   `json:"proposal"`
+	Until    string `json:"until"`
+}
+
+type AgentInstanceDispositionResponse struct {
+	Disposition agentinstance.ProposalDisposition `json:"disposition"`
+}
+
+type AgentInstanceUnsnoozeResponse struct {
+	Cleared bool `json:"cleared"`
 }
 
 type AgentInstancePickRequest struct {

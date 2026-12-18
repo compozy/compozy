@@ -143,6 +143,9 @@ func instanceCheckInsText(result contract.AgentInstanceCheckInsResponse) string 
 			writes,
 			denied, check.Proposals.AutoAccepted, check.Proposals.Waiting,
 		)
+		for _, d := range check.Proposals.Dispositions {
+			fmt.Fprintf(&text, "  Proposal %d %s\n", d.ProposalIndex+1, proposalDispositionText(d))
+		}
 		for _, call := range check.ToolCalls {
 			fmt.Fprintf(&text, "  %d %s %s %s %s\n", call.Seq, call.ToolID, call.Access, call.Outcome, call.DenyReason)
 		}

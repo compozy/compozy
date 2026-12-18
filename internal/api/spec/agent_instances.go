@@ -152,18 +152,23 @@ func agentInstanceCatalogOperations() []OperationSpec {
 }
 
 func agentInstanceDetailOperations() []OperationSpec {
-	operations := []OperationSpec{
-		{
-			Method:      httpMethodPost,
-			Path:        "/api/agent-instances/{id}/reports/{report_id}/pick",
-			OperationID: "pickAgentInstanceProposal",
-			Summary:     "Pick an instance proposal",
+	var operations []OperationSpec
+	for _, proposal := range []struct {
+		verb, summary     string
+		request, response any
+	}{
+		{"pick", "Pick an instance proposal", contract.AgentInstancePickRequest{}, contract.AgentInstancePickResponse{}},
+		{"dismiss", "Dismiss an instance proposal", contract.AgentInstancePickRequest{}, contract.AgentInstanceDispositionResponse{}},
+		{"snooze", "Snooze an instance proposal until a future RFC3339 time within 90 days", contract.AgentInstanceSnoozeRequest{}, contract.AgentInstanceDispositionResponse{}},
+		{"unsnooze", "Clear an instance proposal snooze", contract.AgentInstancePickRequest{}, contract.AgentInstanceUnsnoozeResponse{}},
+	} {
+		operations = append(operations, OperationSpec{
+			Method: httpMethodPost, Path: "/api/agent-instances/{id}/reports/{report_id}/" + proposal.verb,
+			OperationID: proposal.verb + "AgentInstanceProposal", Summary: proposal.summary,
 			Parameters:  []ParameterSpec{pathParam("id", "Instance ID"), pathParam("report_id", "Report ID")},
-			RequestBody: contract.AgentInstancePickRequest{},
-			Responses: []ResponseSpec{
-				{Status: 200, Description: "Picked", Body: contract.AgentInstancePickResponse{}},
-			},
-		},
+			RequestBody: proposal.request,
+			Responses:   []ResponseSpec{{Status: 200, Description: "OK", Body: proposal.response}},
+		})
 	}
 	for _, verb := range []struct{ method, path, id, summary string }{
 		{httpMethodGet, "", "getAgentInstance", "Get an agent instance"},

@@ -4,6 +4,24 @@ package client
 
 import "time"
 
+// AgentMemoryRemoveResponse is a daemon API value.
+type AgentMemoryRemoveResponse struct {
+	Digest  string `json:"digest"`
+	Removed int    `json:"removed"`
+}
+
+// AgentMemoryReplaceRequest is a daemon API value.
+type AgentMemoryReplaceRequest struct {
+	Match string `json:"match"`
+	Text  string `json:"text"`
+}
+
+// AgentMemoryRevision is a daemon API value.
+type AgentMemoryRevision struct {
+	ID     string `json:"id"`
+	Digest string `json:"digest"`
+}
+
 // AgentMemoryRollbackRequest is a daemon API value.
 type AgentMemoryRollbackRequest struct {
 	Revision string `json:"revision"`
@@ -427,21 +445,4 @@ type AgentSpawnRequest struct {
 	NewWorktree        *SpawnNewWorktreeRequest      `json:"new_worktree,omitzero"`
 	Prompt             string                        `json:"prompt,omitempty"`
 	IdempotencyKey     string                        `json:"idempotency_key,omitempty"`
-}
-
-// AgentSpawnResponse is a daemon API value.
-type AgentSpawnResponse struct {
-	Spawn AgentSpawnPayload `json:"spawn"`
-}
-
-// AgentWorkspacePayload is a daemon API value.
-type AgentWorkspacePayload struct {
-	ID      string `json:"id,omitempty"`
-	Name    string `json:"name,omitempty"`
-	RootDir string `json:"root_dir,omitempty"`
-}
-
-// AgentsResponse is a daemon API value.
-type AgentsResponse struct {
-	Agents []AgentPayload `json:"agents"`
 }

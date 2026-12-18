@@ -153,6 +153,11 @@ func (s *CheckService) Recover(ctx context.Context) error {
 		return nil
 	}
 	s.mu.Unlock()
+	if s.config.WakeSnoozes != nil {
+		if err := s.config.WakeSnoozes(ctx, s.now()); err != nil {
+			return err
+		}
+	}
 	inflight, err := s.store.Inflight(ctx)
 	if err != nil {
 		return err

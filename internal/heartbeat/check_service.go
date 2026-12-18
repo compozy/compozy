@@ -43,6 +43,7 @@ type TriageDispatcher interface {
 	Stop(context.Context, string) error
 }
 type CheckConfig struct {
+	WakeSnoozes                                            func(context.Context, time.Time) error
 	AutoAcceptPerDay, QueueCap                             int
 	Sources                                                compozyconfig.HeartbeatSourcesConfig
 	UnattendedTurnLimit                                    int64
@@ -136,14 +137,18 @@ func (s *CheckService) Shutdown(context.Context) error {
 	return nil
 }
 func (s *CheckService) Tick(ctx context.Context) error {
+	var wakeErr error
+	if s.config.WakeSnoozes != nil {
+		wakeErr = s.config.WakeSnoozes(ctx, s.now())
+	}
 	if err := s.flush(ctx); err != nil {
-		return err
+		return errors.Join(wakeErr, err)
 	}
 	due, err := s.store.Due(ctx, s.now(), s.config.BatchSize)
 	if err != nil {
-		return err
+		return errors.Join(wakeErr, err)
 	}
-	var failures []error
+	failures := []error{wakeErr}
 	for _, state := range due {
 		if _, err := s.check(ctx, state, false, false); err != nil {
 			failures = append(failures, err)

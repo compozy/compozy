@@ -136,7 +136,7 @@ func (q *Queries) CountActiveAgentInstances(ctx context.Context, profileID strin
 }
 
 const countCheckInProposalStates = `-- name: CountCheckInProposalStates :one
-SELECT
+SELECT CAST(COALESCE(MAX(r.id), '') AS TEXT) AS report_id,
  CAST(COALESCE(SUM(CASE WHEN p.actor = 'auto_accept' THEN 1 ELSE 0 END),0) AS INTEGER) AS auto_accepted,
  CAST(COALESCE(SUM(CASE WHEN p.report_id IS NULL THEN 1 ELSE 0 END),0) AS INTEGER) AS waiting
 FROM agent_instance_reports r, json_each(r.payload, '$.proposals') proposal
@@ -150,14 +150,15 @@ type CountCheckInProposalStatesParams struct {
 }
 
 type CountCheckInProposalStatesRow struct {
-	AutoAccepted int64 `json:"auto_accepted"`
-	Waiting      int64 `json:"waiting"`
+	ReportID     string `json:"report_id"`
+	AutoAccepted int64  `json:"auto_accepted"`
+	Waiting      int64  `json:"waiting"`
 }
 
 func (q *Queries) CountCheckInProposalStates(ctx context.Context, arg CountCheckInProposalStatesParams) (CountCheckInProposalStatesRow, error) {
 	row := q.db.QueryRowContext(ctx, countCheckInProposalStates, arg.InstanceID, arg.SourceKey)
 	var i CountCheckInProposalStatesRow
-	err := row.Scan(&i.AutoAccepted, &i.Waiting)
+	err := row.Scan(&i.ReportID, &i.AutoAccepted, &i.Waiting)
 	return i, err
 }
 

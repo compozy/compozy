@@ -2493,3 +2493,105 @@ func TestAutoPickQueueDelivery(t *testing.T) {
 		)
 	}
 }
+
+// IT-004 checks the daemon owner of catalog invalidation at boot and on heartbeat ticks.
+func TestProposalSnoozeRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should publish both scoped catalog events once per expired batch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newHeartbeatSourceRuntime(t, true, false)
+		if _, err := h.checks.SetChecks(ctx, h.instance.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.checks.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		repo := h.db.Instances()
+		report, err := h.db.InstanceReports().AppendReport(ctx, h.instance.ID, agentinstance.ReportInput{
+			SourceKey: "occ:wake-snooze",
+			Kind:      "proposal",
+			Payload:   []byte(`{"proposals":[{"title":"First","body":"One"},{"title":"Second","body":"Two"}]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := time.Now().UTC().Add(time.Hour)
+		second := first.Add(time.Hour)
+		for index, until := range []time.Time{first, second} {
+			if _, err := repo.SetProposalDisposition(ctx, agentinstance.ProposalDispositionRequest{
+				InstanceID:    h.instance.ID,
+				ReportID:      report.ID,
+				ProposalIndex: index,
+				State:         agentinstance.ProposalDispositionSnoozed,
+				Actor:         "operator",
+				SnoozedUntil:  &until,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events, cancel, err := h.manager.SubscribeSessionCatalogEvents(
+			ctx,
+			session.CatalogScope{
+				ReadScope:   store.ReadScope{ProfileID: h.instance.ProfileID},
+				WorkspaceID: h.instance.WorkspaceID,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cancel()
+		expect := func(want, remaining int) {
+			t.Helper()
+			// Replay the manager's committed events through the public catalog stream.
+			batch := make(chan session.CatalogEvent, len(events))
+			for range cap(batch) {
+				batch <- <-events
+			}
+			close(batch)
+			handlers := core.BaseHandlers{
+				Sessions: &apitest.StubSessionManager{
+					SubscribeCatalogFn: func(context.Context, session.CatalogScope) (<-chan session.CatalogEvent, func(), error) {
+						return batch, func() {}, nil
+					},
+				},
+				AgentInstances: &core.AgentInstanceAPI{Store: repo},
+			}
+			router := gin.New()
+			router.GET("/sessions/catalog-stream", handlers.StreamSessionCatalog)
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(
+				recorder,
+				httptest.NewRequestWithContext(ctx, "GET", "/sessions/catalog-stream?all_workspaces=true", nil),
+			)
+			body := recorder.Body.String()
+			if recorder.Code != 200 || strings.Count(body, "event: agent_instance.updated\n") != want ||
+				strings.Count(body, "event: session_catalog_changed\n") != want ||
+				(want > 0 && (!strings.Contains(body, h.instance.ID) || !strings.Contains(body, h.instance.MainSessionID))) {
+				t.Fatalf("expected %d updates per catalog, got %d %s", want, recorder.Code, body)
+			}
+			rows, err := repo.ListProposalDispositions(ctx, report.ID)
+			if err != nil || len(rows) != remaining {
+				t.Fatalf("remaining=%+v err=%v", rows, err)
+			}
+		}
+		h.clock.Store(first.UnixNano())
+		h.config.WakeSnoozes = proposalWakeSweep(repo, h.manager)
+		h.startChecks(t)
+		expect(1, 1)
+		for i, at := range []time.Time{second.Add(-time.Nanosecond), second, second} {
+			h.clock.Store(at.UnixNano())
+			if err := h.checks.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+			switch i {
+			case 0:
+				expect(0, 1)
+			case 1:
+				expect(1, 0)
+			case 2:
+				expect(0, 0)
+			}
+		}
+	})
+}

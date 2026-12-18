@@ -392,7 +392,7 @@ WHERE q.status = 'queued' AND (
 GROUP BY hold.id, hold.pause_reason, hold.budget ORDER BY hold.budget DESC LIMIT 1;
 
 -- name: CountCheckInProposalStates :one
-SELECT
+SELECT CAST(COALESCE(MAX(r.id), '') AS TEXT) AS report_id,
  CAST(COALESCE(SUM(CASE WHEN p.actor = 'auto_accept' THEN 1 ELSE 0 END),0) AS INTEGER) AS auto_accepted,
  CAST(COALESCE(SUM(CASE WHEN p.report_id IS NULL THEN 1 ELSE 0 END),0) AS INTEGER) AS waiting
 FROM agent_instance_reports r, json_each(r.payload, '$.proposals') proposal

@@ -1875,3 +1875,125 @@ func TestInstancePermissionIntent(t *testing.T) {
 		})
 	}
 }
+
+// Native proposal calls must preserve the operator boundary and the shared queue transaction.
+func TestNativeInstanceProposalMutations(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reject agents and foreign targets and commit one operator pick", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		if err := db.RegisterSession(
+			ctx,
+			&store.SessionInfo{
+				ID:            "proposal-main",
+				ProfileID:     store.DefaultProfileID,
+				AgentName:     "coder",
+				Provider:      "codex",
+				State:         "active",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		instance, err := db.Instances().
+			Adopt(ctx, agentinstance.Instance{AgentName: "coder", ProfileID: store.DefaultProfileID, PermissionCeiling: "{}", CreatedByKind: "human"}, "proposal-main", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := db.InstanceReports().
+			AppendReport(ctx, instance.ID, agentinstance.ReportInput{SourceKey: "occ:native", Kind: "proposal", Payload: []byte(`{"proposals":[{"title":"Review","body":"Review change"},{"title":"Test","body":"Check tests"}]}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var picks []agentinstance.Pick
+		api := &core.AgentInstanceAPI{
+			Store:    db.Instances(),
+			Reports:  db.InstanceReports(),
+			QueueCap: 10,
+			AfterPicks: func(_ context.Context, _ string, rows []agentinstance.Pick) error {
+				picks = append(picks, rows...)
+				return nil
+			},
+		}
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{AgentInstances: func() *core.AgentInstanceAPI { return api }},
+			nativeApproveAllPolicyInputs(),
+		)
+		operator := toolspkg.Scope{ProfileID: instance.ProfileID, Operator: true}
+		invoke := func(scope toolspkg.Scope, id toolspkg.ToolID, index int, status int, want string) {
+			t.Helper()
+			input := map[string]any{"id": instance.ID, "report_id": report.ID, "proposal": index}
+			if id == toolspkg.ToolIDAgentInstanceProposalSnooze {
+				input["until"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+			}
+			raw, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := registry.Call(ctx, scope, toolspkg.CallRequest{ToolID: id, Input: raw})
+			if status == 200 {
+				if err != nil || !strings.Contains(string(res.Structured), want) {
+					t.Fatalf("%s: %s %v", id, res.Structured, err)
+				}
+				return
+			}
+			failure, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok || failure.HTTPStatus != status || string(failure.Code) != want {
+				t.Fatalf("%s: got %+v, want %d %s", id, failure, status, want)
+			}
+		}
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceProposalPick, toolspkg.ToolIDAgentInstanceProposalDismiss, toolspkg.ToolIDAgentInstanceProposalSnooze, toolspkg.ToolIDAgentInstanceProposalUnsnooze} {
+			code := "proposal_disposition_operator_only"
+			if id == toolspkg.ToolIDAgentInstanceProposalPick {
+				code = "proposal_pick_operator_only"
+			}
+			invoke(
+				toolspkg.Scope{ProfileID: instance.ProfileID, SessionID: "agent", AgentName: "coder"},
+				id,
+				0,
+				403,
+				code,
+			)
+			invoke(toolspkg.Scope{ProfileID: "foreign", Operator: true}, id, 0, 404, "agent_instance_not_found")
+			invoke(
+				toolspkg.Scope{ProfileID: instance.ProfileID, WorkspaceID: "other", Operator: true},
+				id,
+				0,
+				404,
+				"agent_instance_not_found",
+			)
+		}
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalDismiss, 2, 422, "proposal_out_of_range")
+		missingTime, err := json.Marshal(map[string]any{"id": instance.ID, "report_id": report.ID, "proposal": 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = registry.Call(ctx, operator, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDAgentInstanceProposalSnooze, Input: missingTime,
+		})
+		if failure, ok := errors.AsType[*toolspkg.ToolError](err); !ok || core.StatusForToolError(err) != 422 ||
+			failure.Code != "invalid_snooze_time" {
+			t.Fatalf("missing until: %v", err)
+		}
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalSnooze, 0, 200, `"state":"snoozed"`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalUnsnooze, 0, 200, `"cleared":true`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalDismiss, 1, 200, `"state":"dismissed"`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalPick, 1, 409, "proposal_already_dismissed")
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalSnooze, 0, 200, `"snoozed_until"`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalPick, 0, 200, `"queue_entry_id"`)
+		invoke(operator, toolspkg.ToolIDAgentInstanceProposalDismiss, 0, 409, "proposal_already_picked")
+		if len(picks) != 1 || picks[0].Actor != "operator" || picks[0].ProposalIndex != 0 {
+			t.Fatalf("pick effects=%+v", picks)
+		}
+		if row, err := db.GetSessionInputQueueEntry(
+			ctx,
+			instance.MainSessionID,
+			picks[0].QueueEntryID,
+		); err != nil ||
+			row.Status != "queued" {
+			t.Fatalf("queue=%+v err=%v", row, err)
+		}
+	})
+}

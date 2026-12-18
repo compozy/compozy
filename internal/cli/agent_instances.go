@@ -40,7 +40,12 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 	for _, action := range []string{"on", cliOffValue} {
 		checks.AddCommand(newAgentInstanceAction(deps, action))
 	}
-	parent.AddCommand(newAgentInstancePickCommand(deps))
+	parent.AddCommand(
+		newAgentInstanceProposalCommand(deps, proposalPick, "Pick a proposal"),
+		newAgentInstanceProposalCommand(deps, proposalDismiss, "Dismiss a proposal"),
+		newAgentInstanceProposalCommand(deps, proposalSnooze, "Snooze a proposal"),
+		newAgentInstanceProposalCommand(deps, proposalUnsnooze, "Clear a proposal snooze"),
+	)
 	parent.AddCommand(checks, newAgentInstanceOccurrenceCommand(deps), newAgentInstanceSkillAutoApproveCommand(deps))
 	return parent
 }
@@ -415,6 +420,11 @@ func instanceReportsText(result contract.AgentInstanceReportsResponse) string {
 		fmt.Fprintf(&text, "%s\t%s\t%s\n", report.ID, report.Kind, report.State)
 		for index, proposal := range report.Proposals {
 			state := "waiting"
+			for _, d := range report.Dispositions {
+				if d.ProposalIndex == index {
+					state = proposalDispositionText(d)
+				}
+			}
 			for _, pick := range report.Picks {
 				if pick.ProposalIndex == index {
 					state = pick.State
