@@ -15,4 +15,7 @@ const (
 	ToolIDBrowserWait           ToolID    = "compozy__browser_wait"
 	ToolIDBrowserLogs           ToolID    = "compozy__browser_logs"
 	ToolIDBrowserEvaluate       ToolID    = "compozy__browser_evaluate"
+	ToolIDBrowserRequestLogin   ToolID    = "compozy__browser_request_login"
+	ToolIDBrowserProfiles       ToolID    = "compozy__browser_profiles"
+	ToolIDBrowserJournal        ToolID    = "compozy__browser_journal"
 )

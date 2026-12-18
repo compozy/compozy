@@ -32,3 +32,9 @@ type BrowserInstallingResponse struct {
 	Code   browser.ErrorCode   `json:"code"`
 	Status BrowserStatusResult `json:"status"`
 }
+type BrowserProfilesResult struct {
+	Profiles []browser.BrowserProfileSummary `json:"profiles"`
+}
+type BrowserLoginRequestRecord = browser.LoginRequestRecord
+type BrowserJournalPage = browser.JournalPage
+type BrowserJournalExport = browser.JournalExport

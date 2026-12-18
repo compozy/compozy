@@ -21,8 +21,8 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		toolspkg.ToolIDBrowserSnapshot,
 		toolspkg.ToolIDBrowserWait,
 		toolspkg.ToolIDBrowserLogs,
-		"compozy__browser_journal",
-		"compozy__browser_profiles":
+		toolspkg.ToolIDBrowserJournal,
+		toolspkg.ToolIDBrowserProfiles:
 		return remoteproto.ScopeBrowserR, true
 	case toolspkg.ToolIDBrowserOpen,
 		toolspkg.ToolIDBrowserClose,
@@ -31,7 +31,7 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 		toolspkg.ToolIDBrowserSaveScreenshot,
 		toolspkg.ToolIDBrowserAct,
 		toolspkg.ToolIDBrowserEvaluate,
-		"compozy__browser_request_login":
+		toolspkg.ToolIDBrowserRequestLogin:
 		return remoteproto.ScopeBrowserW, true
 	case toolspkg.ToolIDTerminalExec, toolspkg.ToolIDTerminalOpen, toolspkg.ToolIDTerminalRead,
 		toolspkg.ToolIDTerminalWrite, toolspkg.ToolIDTerminalSignal, toolspkg.ToolIDTerminalClose,

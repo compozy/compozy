@@ -65,6 +65,10 @@ const (
 	HostAPIMethodBrowserAct               = extensionprotocol.HostAPIMethodBrowserAct
 	HostAPIMethodBrowserWait              = extensionprotocol.HostAPIMethodBrowserWait
 	HostAPIMethodBrowserLogs              = extensionprotocol.HostAPIMethodBrowserLogs
+	HostAPIMethodBrowserProfilesList      = extensionprotocol.HostAPIMethodBrowserProfilesList
+	HostAPIMethodBrowserRequestLogin      = extensionprotocol.HostAPIMethodBrowserRequestLogin
+	HostAPIMethodBrowserJournalList       = extensionprotocol.HostAPIMethodBrowserJournalList
+	HostAPIMethodBrowserJournalExport     = extensionprotocol.HostAPIMethodBrowserJournalExport
 	HostAPIMethodAutomationJobs           = extensionprotocol.HostAPIMethodAutomationJobs
 	HostAPIMethodAutomationJobsGet        = extensionprotocol.HostAPIMethodAutomationJobsGet
 	HostAPIMethodAutomationJobsCreate     = extensionprotocol.HostAPIMethodAutomationJobsCreate

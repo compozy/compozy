@@ -315,4 +315,24 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 		Params: NamedType{Name: "BrowserLogsParams", Value: BrowserLogsParams{}},
 		Result: NamedType{Name: "BrowserLogsResult", Value: apicontract.BrowserLogsResult{}},
 	},
+	{
+		Method: HostAPIMethod("browser/profiles/list"),
+		Params: NamedType{Name: "BrowserProfilesListParams", Value: BrowserProfilesListParams{}},
+		Result: NamedType{Name: "BrowserProfilesResult", Value: apicontract.BrowserProfilesResult{}},
+	},
+	{
+		Method: HostAPIMethod("browser/request_login"),
+		Params: NamedType{Name: "BrowserRequestLoginParams", Value: BrowserRequestLoginParams{}},
+		Result: NamedType{Name: "BrowserLoginRequestRecord", Value: apicontract.BrowserLoginRequestRecord{}},
+	},
+	{
+		Method: HostAPIMethod("browser/journal/list"),
+		Params: NamedType{Name: "BrowserJournalListParams", Value: BrowserJournalListParams{}},
+		Result: NamedType{Name: "BrowserJournalPage", Value: apicontract.BrowserJournalPage{}},
+	},
+	{
+		Method: HostAPIMethod("browser/journal/export"),
+		Params: NamedType{Name: "BrowserJournalExportParams", Value: BrowserJournalExportParams{}},
+		Result: NamedType{Name: "BrowserJournalExport", Value: apicontract.BrowserJournalExport{}},
+	},
 }

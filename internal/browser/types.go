@@ -8,9 +8,10 @@ import (
 )
 
 type FocusedReceiverBinding struct {
-	FrameID, Origin string
-	BackendNodeID   int64
-	DocumentGen     uint64
+	FrameID       string `json:"frame_id"`
+	Origin        string `json:"origin"`
+	BackendNodeID int64  `json:"backend_node_id"`
+	DocumentGen   uint64 `json:"document_gen"`
 }
 
 type PointerEvent struct {
@@ -26,8 +27,9 @@ type Cookie struct {
 }
 
 type CookieImportReport struct {
-	ImportedCount, SkippedCount int
-	SkippedHosts                []string
+	ImportedCount int      `json:"imported_count"`
+	SkippedCount  int      `json:"skipped_count"`
+	SkippedHosts  []string `json:"skipped_hosts"`
 }
 
 type WindowReconciler interface {
@@ -250,92 +252,137 @@ type EvaluateResult struct {
 	Value json.RawMessage `json:"value"`
 }
 type SwitchRuntimeRequest struct {
-	Runtime RuntimeKind
-	Scope   string
+	Runtime RuntimeKind `json:"runtime"`
+	Scope   string      `json:"scope"`
 }
 type SwitchRuntimeResult struct {
-	Runtime                RuntimeKind
-	MigratedTabs, Warnings []string
+	Runtime      RuntimeKind `json:"runtime"`
+	MigratedTabs []string    `json:"migrated_tabs"`
+	Warnings     []string    `json:"warnings"`
 }
 type AnnotationSession struct {
-	ID, TabID   string
-	DocumentGen uint64
-	ExpiresAt   time.Time
+	ID          string    `json:"annotation_session_id"`
+	TabID       string    `json:"tab_id"`
+	DocumentGen uint64    `json:"document_seq"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
-type PickRequest struct{ X, Y float64 }
+type PickRequest struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
 type PickedTarget struct {
-	Binding                      FocusedReceiverBinding
-	SessionID, Selector, Summary string
+	Binding   FocusedReceiverBinding `json:"binding"`
+	SessionID string                 `json:"session_id"`
+	Selector  string                 `json:"selector"`
+	Summary   string                 `json:"summary"`
 }
 type StylePreviewRequest struct {
-	Target          PickedTarget
-	Property, Value string
+	Target   PickedTarget `json:"target"`
+	Property string       `json:"property"`
+	Value    string       `json:"value"`
 }
 type CommitAnnotationRequest struct {
-	SessionID, Comment string
-	Elements           []PickedTarget
-	StyleChanges       []StylePreviewRequest
+	SessionID    string                `json:"session_id"`
+	Comment      string                `json:"comment"`
+	Elements     []PickedTarget        `json:"elements"`
+	StyleChanges []StylePreviewRequest `json:"style_changes"`
 }
 type BrowserAnnotationRecord struct {
-	ID, TabID, AttachmentID, PageURL, PageTitle string
+	ID           string `json:"annotation_id"`
+	TabID        string `json:"tab_id"`
+	AttachmentID string `json:"attachment_id"`
+	PageURL      string `json:"page_url"`
+	PageTitle    string `json:"page_title"`
 	CommitAnnotationRequest
 }
 type LoginRequest struct {
-	Reason, ExpectedURLPattern string
-	TimeoutSeconds             int
+	Reason             string `json:"reason"`
+	ExpectedURLPattern string `json:"expected_url_pattern"`
+	TimeoutSeconds     int    `json:"timeout_seconds"`
 }
 type LoginRequestRecord struct {
-	ID, TabID, SessionID, Status, DeliveryMode, DeliveryState string
-	DeadlineAt                                                time.Time
+	ID            string    `json:"request_id"`
+	TabID         string    `json:"tab_id"`
+	SessionID     string    `json:"session_id"`
+	Status        string    `json:"status"`
+	DeliveryMode  string    `json:"delivery_mode"`
+	DeliveryState string    `json:"delivery_state"`
+	DeadlineAt    time.Time `json:"deadline_at"`
 	LoginRequest
 }
-type LoginResolution struct{ Outcome string }
-type BrowserProfileSummary struct {
-	ID, Name, Kind string
-	CookieCount    int
+type LoginResolution struct {
+	Outcome string `json:"outcome"`
 }
-type CreateProfileRequest struct{ ID, Name string }
-type CookieImportSource struct{ Browser, Profile, Availability string }
+type BrowserProfileSummary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	CookieCount int    `json:"cookie_count"`
+}
+type CreateProfileRequest struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+type CookieImportSource struct {
+	Browser      string `json:"browser"`
+	Profile      string `json:"profile"`
+	Availability string `json:"availability"`
+}
 type ImportCookiesRequest struct {
-	Source                      CookieImportSource
-	HostFilter, ImportConsentID string
+	Source          CookieImportSource `json:"source"`
+	HostFilter      string             `json:"host_filter"`
+	ImportConsentID string             `json:"import_consent_id"`
 }
 type SetVaultPolicyRequest struct {
-	Ref            string
-	AllowedOrigins []string
+	Ref            string   `json:"ref"`
+	AllowedOrigins []string `json:"allowed_origins"`
 }
 type VaultBrowserPolicy struct {
-	ProfileID, WorkspaceID string
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
 	SetVaultPolicyRequest
 }
 type JournalListRequest struct {
-	TabID, SessionID, Kind, Cursor string
-	Since, Until                   time.Time
-	Limit                          int
+	TabID     string    `json:"tab_id"`
+	SessionID string    `json:"session_id"`
+	Kind      string    `json:"kind"`
+	Cursor    string    `json:"cursor"`
+	Since     time.Time `json:"since"`
+	Until     time.Time `json:"until"`
+	Limit     int       `json:"limit"`
 }
 type JournalEntry struct {
-	ID, TabID, Kind, Summary, URL, ArtifactID string
-	CreatedAt                                 time.Time
+	ID         string    `json:"id"`
+	TabID      string    `json:"tab_id"`
+	Kind       string    `json:"kind"`
+	Summary    string    `json:"summary"`
+	URL        string    `json:"url"`
+	ArtifactID string    `json:"artifact_id"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 type JournalPage struct {
-	Entries    []JournalEntry
-	NextCursor string
+	Entries    []JournalEntry `json:"entries"`
+	NextCursor string         `json:"next_cursor"`
 }
 type JournalExportRequest struct {
 	JournalListRequest
-	Format string
+	Format string `json:"format"`
 }
 type JournalExport struct {
-	Format    string
-	Content   []byte
-	Artifacts []string
+	Format    string   `json:"format"`
+	Content   []byte   `json:"bundle_base64"`
+	Artifacts []string `json:"artifacts"`
 }
 type ArtifactHandle struct {
 	Filename, MIMEType, Digest string
 	Bytes                      int64
 	Body                       io.ReadCloser
 }
-type DevServerInfo struct{ SessionID, URL, Label string }
+type DevServerInfo struct {
+	SessionID string `json:"session_id"`
+	URL       string `json:"url"`
+	Label     string `json:"label"`
+}
 type AttachBinding struct{ ProfileID, WorkspaceID, TabID, Mode string }
 type AttachTicket struct {
 	Token     string
