@@ -33,6 +33,8 @@
   Use a compatible Swarm binary to retain messages and pending wakes after the upgrade.
   The database backup examples omit Swarm stores. The recovery guide identifies each workspace and profile directory, SQLite sidecars and assets.
 - Web renders the existing panel and reply payloads. Session tree folding remains unchanged.
+- Desktop navigation starts the browser client lock while workspace data loads. Speculative preloads skip the lock. Registration still requires a confirmed client ID.
+  This changes no daemon contract, workspace scope, or layout. See [desktop shell lifecycle](../qa/scenarios/ET-web-desktop-shell-lifecycle.md).
   See the site guides for orchestration, monitors and Swarm, and the official native tool and Swarm references.
   QA covers session message origin, replies, monitor wakes, spawn wakes and Swarm.
 
