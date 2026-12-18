@@ -19,6 +19,7 @@ type hostAPIPromptSubmission struct {
 }
 
 type hostAPIPromptRequest struct {
+	ReplayBinding     string
 	Origin            *acp.PromptOriginMeta
 	AdmissionOnly     bool
 	RefuseIfStoppedBy []string
@@ -95,16 +96,17 @@ func (h *HostAPIHandler) submitRuntimePrompt(
 		)
 	}
 	result, err := prompter.SendPrompt(ctx, sessionID, session.SendPromptOpts{
-		Origin:            request.Origin,
-		RefuseIfStoppedBy: request.RefuseIfStoppedBy,
-		WhenBusyQueue:     request.WhenBusyQueue,
-		DeliveryContext:   request.DeliveryContext,
-		Message:           request.Message,
-		MessageID:         request.MessageID,
-		IdempotencyKey:    request.IdempotencyKey,
-		Mode:              request.Mode,
-		ExpectedTurnID:    request.ExpectedTurnID,
-		Runtime:           request.Runtime,
+		ExtensionReplayBinding: request.ReplayBinding,
+		Origin:                 request.Origin,
+		RefuseIfStoppedBy:      request.RefuseIfStoppedBy,
+		WhenBusyQueue:          request.WhenBusyQueue,
+		DeliveryContext:        request.DeliveryContext,
+		Message:                request.Message,
+		MessageID:              request.MessageID,
+		IdempotencyKey:         request.IdempotencyKey,
+		Mode:                   request.Mode,
+		ExpectedTurnID:         request.ExpectedTurnID,
+		Runtime:                request.Runtime,
 	})
 	if err != nil {
 		return session.SendPromptResult{}, err

@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	storepkg "github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -418,8 +419,100 @@ func TestHostAPIIntegrationAutomationPreFireHookMutatesPrompt(t *testing.T) {
 
 const promptTestExtension = "ext-prompt-invocation"
 
+// Simulate a host exit between the durable reservation and dispatch.
+type interruptedPromptReservation struct {
+	*globaldb.GlobalDB
+}
+
+func (s interruptedPromptReservation) ClaimSessionPromptAdmission(
+	ctx context.Context, req storepkg.SessionPromptAdmissionRequest,
+) (storepkg.SessionPromptAdmission, bool, error) {
+	receipt, created, err := s.GlobalDB.ClaimSessionPromptAdmission(ctx, req)
+	if err == nil && created {
+		return storepkg.SessionPromptAdmission{}, false, context.DeadlineExceeded
+	}
+	return receipt, created, err
+}
+
 func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		notice bool
+	}{
+		{"a member message", false},
+		{"an invocation notice", true},
+	} {
+		t.Run("Should recover "+tc.name+" only for the same extension and request", func(t *testing.T) {
+			t.Parallel()
+			env := newHostAPITestEnv(t, func(cfg *hostAPITestEnvConfig) {
+				cfg.promptQueue = true
+				cfg.admissionStore = func(db *globaldb.GlobalDB) storepkg.SessionPromptAdmissionStore {
+					return interruptedPromptReservation{db}
+				}
+			})
+			for _, name := range []string{promptTestExtension, "other"} {
+				env.grant(
+					name,
+					[]string{"sessions/prompt", "sessions/prompt/status"},
+					[]string{"session.read", "session.write"},
+				)
+			}
+			sender, target := env.createSession(t), env.createSession(t)
+			id, finish := beginPromptHostInvocation(t, env, sender.ID)
+			params := promptHostAPIParams(target.ID, env.workspaceID, "swarm-reservation")
+			params.Wait, params.WhenBusy = extensioncontract.PromptWaitAdmission, extensioncontract.PromptWhenBusyQueue
+			params.InvocationID, params.ExtensionNotice = id, tc.notice
+			params.RefuseIfStoppedBy = []string{"human"}
+			_, err := env.call(t, promptTestExtension, "sessions/prompt", params)
+			finish()
+			if err == nil {
+				t.Fatal("interrupted reservation succeeded")
+			}
+			reserved, found, err := env.registry.LookupSessionPromptAdmission(
+				t.Context(), env.workspaceID, target.ID, params.IdempotencyKey,
+			)
+			if err != nil || !found || reserved.State != storepkg.SessionPromptAdmissionReserved ||
+				reserved.TurnID == "" || len(env.driver.promptCalls()) != 0 {
+				t.Fatalf("expected an undispatched reservation, got %+v, %v", reserved, err)
+			}
+			params.InvocationID, params.ExtensionNotice = "", false
+			_, err = env.call(t, "other", "sessions/prompt", params)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+			scoped := withHostAPIInstanceKey(
+				t.Context(),
+				InstanceKey{Name: promptTestExtension, WorkspaceID: env.workspaceID},
+			)
+			_, err = env.callWithContext(scoped, t, promptTestExtension, "sessions/prompt", params)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+			changed := params
+			changed.Message = "different request"
+			_, err = env.call(t, promptTestExtension, "sessions/prompt", changed)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+			changed = params
+			changed.RefuseIfStoppedBy = nil
+			_, err = env.call(t, promptTestExtension, "sessions/prompt", changed)
+			assertPromptHostError(t, err, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+
+			started := holdHostAPIPrompts(env)
+			receipt := submitHostPrompt(t, env, params)
+			held := testutil.Receive(t, "recovered turn", 5*time.Second, started)
+			defer completeHeldHostPrompt(held)
+			origin := held.request.Meta.Origin
+			if origin.DeliverySessionID() != sender.ID || origin.IsExtension() != tc.notice ||
+				origin.IsSessionMessage() == tc.notice || origin.Hop != 1 || !origin.AfterTurnOnly ||
+				receipt.TurnID != reserved.TurnID || held.request.TurnID != reserved.TurnID ||
+				len(env.driver.promptCalls()) != 1 {
+				t.Fatalf(
+					"recovered receipt = %+v, origin = %+v, want turn %s from %s",
+					receipt,
+					origin,
+					reserved.TurnID,
+					sender.ID,
+				)
+			}
+		})
+	}
 	t.Run(
 		"Should enforce the sender budget and distinguish background extension prompts",
 		func(t *testing.T) {

@@ -592,7 +592,11 @@ Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `ses
 and `queue_entry_id` when available. After a transport failure, read the receipt.
 If `state` is `unknown` and `receipt_missing` is true, the host found no reservation or active request.
 If `reservation_retryable` is true, the host found a reservation without a dispatch or an active handler.
-In either case, retry only the original request with the same sender and key.
+In either case, retry the original request with the same key.
+For `wait: "admission"` and `when_busy: "queue"`, the host records the extension instance and request with the reservation.
+After a restart, that instance can omit the expired `invocation_id` and `extension_notice`.
+The host restores the original sender and hop count only for a matching reservation, including the stop policy.
+Older reservations without this binding cannot authorize a background retry as a member.
 If neither flag is true, keep the key and check again.
 An active request can still commit after a timeout.
 

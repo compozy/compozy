@@ -14,6 +14,7 @@ import (
 )
 
 type promptRequest struct {
+	extensionReplayBinding string
 	delivery               PromptDelivery
 	turnID                 string
 	runID                  string

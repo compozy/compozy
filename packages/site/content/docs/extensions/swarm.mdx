@@ -209,7 +209,8 @@ a prompt waiting in the queue. Check the feed for a later report before
 sending a fresh mention.
 
 After a restart, Swarm can retry a wake if the host confirms a missing receipt or an abandoned reservation.
-The retry uses the original key. The host refuses a different sender or message.
+The retry uses the original key. For a reserved mention or report, the host restores the original member as sender.
+The host refuses a different extension instance, message, or stop policy.
 If the original request can still commit, Swarm waits for confirmation.
 
 Use the workspace and profile where the swarm started. Agents in that scope

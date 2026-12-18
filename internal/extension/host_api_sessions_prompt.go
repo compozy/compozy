@@ -3,8 +3,11 @@ package extensionpkg
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/store"
@@ -105,7 +108,12 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 	if err != nil {
 		return nil, hostAPIPromptRPCError(err)
 	}
+	binding, err := hostAPIPromptReplayBinding(ctx, params, origin)
+	if err != nil {
+		return nil, hostAPIPromptRPCError(err)
+	}
 	submission, err := h.submitPrompt(ctx, info.ID, hostAPIPromptRequest{
+		ReplayBinding:     binding,
 		Message:           params.Message,
 		MessageID:         params.MessageID,
 		IdempotencyKey:    params.IdempotencyKey,
@@ -121,6 +129,33 @@ func (h *HostAPIHandler) handleSessionsPrompt(ctx context.Context, raw json.RawM
 		return nil, hostAPIPromptRPCError(err)
 	}
 	return hostAPISessionPromptResultFromSubmission(submission), nil
+}
+
+// The host identifies the extension instance. A restarted instance can repeat
+// the same request without the expired invocation. The receipt owns attribution.
+func hostAPIPromptReplayBinding(
+	ctx context.Context, params hostAPISessionPromptParams, origin *acp.PromptOriginMeta,
+) (string, error) {
+	if params.InvocationID != "" && origin.DeliverySessionID() == "" {
+		return "", nil
+	}
+	if params.Wait != extensioncontract.PromptWaitAdmission ||
+		params.WhenBusy != extensioncontract.PromptWhenBusyQueue {
+		return "", nil
+	}
+	instance, _ := hostAPIInstanceKeyFromContext(ctx)
+	instance.Name = hostAPIExtensionNameFromContext(ctx)
+	instance.ProfileID = hostAPIProfileID(ctx)
+	params.InvocationID, params.ExtensionNotice = "", false
+	payload, err := json.Marshal(struct {
+		Instance InstanceKey
+		Request  hostAPISessionPromptParams
+	}{instance, params})
+	if err != nil {
+		return "", fmt.Errorf("extension: encode prompt replay identity: %w", err)
+	}
+	digest := sha256.Sum256(payload)
+	return hex.EncodeToString(digest[:]), nil
 }
 
 func validateHostAPIPrompt(params hostAPISessionPromptParams) error {

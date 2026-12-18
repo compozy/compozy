@@ -3714,11 +3714,12 @@ type hostAPITestEnv struct {
 }
 
 type hostAPITestEnvConfig struct {
-	hooks       *hookspkg.Hooks
-	loopStarter automationpkg.LoopStarter
-	hostedMCP   session.HostedMCPLauncher
-	sessionOpts []session.Option
-	promptQueue bool
+	hooks          *hookspkg.Hooks
+	loopStarter    automationpkg.LoopStarter
+	hostedMCP      session.HostedMCPLauncher
+	sessionOpts    []session.Option
+	promptQueue    bool
+	admissionStore func(*globaldb.GlobalDB) store.SessionPromptAdmissionStore
 }
 
 type hostAPITestEnvOption func(*hostAPITestEnvConfig)
@@ -3878,6 +3879,10 @@ Review the workspace changes carefully.
 		}
 	})
 
+	var admissionStore store.SessionPromptAdmissionStore = registry
+	if cfg.admissionStore != nil {
+		admissionStore = cfg.admissionStore(registry)
+	}
 	sessionOptions := []session.Option{
 		session.WithHomePaths(homePaths),
 		session.WithProfileNameResolver(profileManager),
@@ -3888,7 +3893,7 @@ Review the workspace changes carefully.
 		session.WithWorkspaceResolver(workspaces),
 		session.WithStore(storeSessionDB),
 		session.WithSessionCatalog(registry),
-		session.WithSessionPromptAdmissionStore(registry),
+		session.WithSessionPromptAdmissionStore(admissionStore),
 		session.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
 		session.WithNow(func() time.Time { return env.currentTime() }),
 		session.WithSessionIDGenerator(sequentialSessionIDGenerator("sess")),

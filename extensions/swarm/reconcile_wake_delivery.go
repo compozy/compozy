@@ -71,8 +71,8 @@ func claimAbandonedWake(ctx context.Context, db *swarmStore, swarmID string, id 
 			return w, false, nil
 		}
 	}
-	// Reconciliation sends the extension's fixed notice. It carries no user
-	// content or invocation credential and keeps the original idempotency key.
+	// Retry the same notice without the expired invocation. Only the host
+	// can restore the authorized sender from a matching reservation.
 	w.origin = extensionWakeOrigin
 	ok, err := claimWake(ctx, db, &w)
 	return w, ok, err

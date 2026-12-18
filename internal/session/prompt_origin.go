@@ -1,8 +1,11 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -49,6 +52,62 @@ func encodePromptOrigin(origin *acp.PromptOriginMeta) (json.RawMessage, error) {
 		return nil, fmt.Errorf("session: encode prompt origin: %w", err)
 	}
 	return encoded, nil
+}
+
+// Keep the host binding in the receipt. Decoders of PromptOriginMeta ignore
+// this private field, so it never becomes part of the provider's sender header.
+type extensionAdmissionOrigin struct {
+	Binding string         `json:"extension_replay_binding"`
+	Origin  jsontext.Value `json:",inline"`
+}
+
+func encodeAdmissionOrigin(origin *acp.PromptOriginMeta, binding string) (json.RawMessage, error) {
+	raw, err := encodePromptOrigin(origin)
+	if err != nil || binding == "" || origin.DeliverySessionID() == "" {
+		return raw, err
+	}
+	encoded, err := jsonv2.Marshal(extensionAdmissionOrigin{Binding: binding, Origin: jsontext.Value(raw)})
+	if err != nil {
+		return nil, fmt.Errorf("session: encode extension reservation: %w", err)
+	}
+	return encoded, nil
+}
+
+// Restore the sender before the normal fingerprint check and sender lock.
+// A new invocation must authenticate its own sender, even for the same key.
+func (m *Manager) restoreExtensionReservation(
+	ctx context.Context, req *promptRequest, admission *store.SessionPromptAdmission, profileID string,
+) error {
+	if req.extensionReplayBinding == "" || !req.meta.Origin.IsExtension() || req.meta.Origin.InvocationSessionID != "" ||
+		admission.State != store.SessionPromptAdmissionReserved || admission.HumanIngress ||
+		admission.AppIngress ||
+		len(admission.Origin) == 0 {
+		return nil
+	}
+	var frozen extensionAdmissionOrigin
+	if err := jsonv2.Unmarshal(admission.Origin, &frozen); err != nil {
+		return fmt.Errorf("session: read extension reservation: %w", err)
+	}
+	if frozen.Binding != req.extensionReplayBinding {
+		return nil
+	}
+	origin, err := decodePromptOrigin(json.RawMessage(frozen.Origin))
+	if err != nil {
+		return err
+	}
+	if origin.DeliverySessionID() == "" || (origin.IsExtension() && origin.Provenance != req.meta.Origin.Provenance) {
+		return store.ErrSessionPromptIdempotencyConflict
+	}
+	sender, err := m.StoredStatus(ctx, origin.DeliverySessionID())
+	if err != nil {
+		return fmt.Errorf("session: read reserved prompt sender: %w", err)
+	}
+	if cmp.Or(sender.ProfileID, store.DefaultProfileID) != cmp.Or(profileID, store.DefaultProfileID) ||
+		(origin.IsSessionMessage() && origin.WorkspaceID != sender.WorkspaceID) {
+		return store.ErrSessionPromptIdempotencyConflict
+	}
+	req.meta.Origin = origin
+	return nil
 }
 
 func decodePromptOrigin(raw json.RawMessage) (*acp.PromptOriginMeta, error) {

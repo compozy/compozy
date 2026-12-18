@@ -76,7 +76,9 @@ const (
 
 // SendPromptOpts carries one user-facing prompt plus optional busy-input mode.
 type SendPromptOpts struct {
-	InstanceTarget *store.InstancePromptTarget
+	// ExtensionReplayBinding identifies the host-authorized instance and request for a reserved prompt.
+	ExtensionReplayBinding string `json:"-"`
+	InstanceTarget         *store.InstancePromptTarget
 	// humanSpawnOrigin is attested by SendSpawnPrompt, never by a public request.
 	humanSpawnOrigin bool
 	Origin           *acp.PromptOriginMeta
