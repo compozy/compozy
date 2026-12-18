@@ -10,6 +10,7 @@ WITH active AS (
 SELECT e.message_id, e.turn_id, e.start_sequence, e.message_json, a.timestamp,
        CAST(a.checkpoint_index AS INTEGER) AS checkpoint_index,
        CAST(e.turn_id <> '' AND e.start_sequence <> a.first_sequence AS INTEGER) AS mid_turn,
+       COALESCE(c.checkout_identity_json, '') AS checkout_identity_json,
        COALESCE(c.checkout_root, '') AS checkout_root, COALESCE(c.head_sha, '') AS head_sha,
        COALESCE(c.baseline_tree_oid, '') AS baseline_tree_oid, COALESCE(c.baseline_ref, '') AS baseline_ref,
        COALESCE(c.after_tree_oid, '') AS after_tree_oid, COALESCE(c.after_ref, '') AS after_ref,
@@ -37,12 +38,12 @@ LIMIT sqlc.arg(row_limit);
 
 -- name: SaveSessionCheckpoint :execrows
 INSERT INTO session_checkpoints (
-    message_id, turn_id, sequence, checkout_root, head_sha, baseline_tree_oid, baseline_ref,
+    message_id, turn_id, sequence, checkout_root, checkout_identity_json, head_sha, baseline_tree_oid, baseline_ref,
     after_tree_oid, after_ref, file_state, unavailable_reason, skipped_paths_json, baseline_ignore_rules_json,
     files_changed, insertions, deletions, changed_files_json, created_at, updated_at
 )
 SELECT sqlc.arg(message_id), sqlc.arg(turn_id), sqlc.arg(sequence), sqlc.arg(checkout_root),
-       sqlc.arg(head_sha), sqlc.arg(baseline_tree_oid), sqlc.arg(baseline_ref), sqlc.arg(after_tree_oid),
+       sqlc.arg(checkout_identity_json), sqlc.arg(head_sha), sqlc.arg(baseline_tree_oid), sqlc.arg(baseline_ref), sqlc.arg(after_tree_oid),
        sqlc.arg(after_ref), sqlc.arg(file_state), sqlc.arg(unavailable_reason), sqlc.arg(skipped_paths_json),
        sqlc.arg(baseline_ignore_rules_json), sqlc.arg(files_changed), sqlc.arg(insertions),
        sqlc.arg(deletions), sqlc.arg(changed_files_json), sqlc.arg(created_at), sqlc.arg(updated_at)
@@ -58,7 +59,8 @@ WHERE EXISTS (
       )
 )
 ON CONFLICT(message_id) DO UPDATE SET
-    checkout_root = excluded.checkout_root, head_sha = excluded.head_sha,
+    checkout_root = excluded.checkout_root, checkout_identity_json = excluded.checkout_identity_json,
+    head_sha = excluded.head_sha,
     baseline_tree_oid = excluded.baseline_tree_oid, baseline_ref = excluded.baseline_ref,
     after_tree_oid = excluded.after_tree_oid, after_ref = excluded.after_ref,
     file_state = excluded.file_state, unavailable_reason = excluded.unavailable_reason,

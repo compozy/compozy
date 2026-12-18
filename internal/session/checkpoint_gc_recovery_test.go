@@ -1,6 +1,8 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,14 +101,43 @@ func TestCheckpointRecoveryRetention(t *testing.T) {
 	})
 }
 
+type unreadableCheckoutJournal struct {
+	store.CheckoutRecoveryRepository
+	root string
+}
+
+func (r unreadableCheckoutJournal) PendingCheckoutRecoveries(context.Context) ([]store.CheckoutRecovery, error) {
+	return nil, &store.CheckoutRecoveryDecodeError{Roots: []string{r.root}, Err: errors.New("invalid timestamp")}
+}
+
 func TestCheckpointBootIsolation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should scope a decode failure only when the checkout is known", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newIsolationHarness(t)
+		initIsolationCheckout(t, h.workspace)
+		s := createSession(t, h.harness)
+		if err := h.manager.Stop(ctx, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		other := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
+		h.manager.checkpoints.recovery = unreadableCheckoutJournal{h.db, s.CWD}
+		filter, err := h.manager.RecoverCheckpointRewinds(ctx)
+		if err == nil || filter == nil || !filter.blocks(ctx, s.ID) || filter.blocks(ctx, other.ID) {
+			t.Fatalf("scoped decode failure = %+v, %v", filter, err)
+		}
+		h.manager.checkpoints.recovery = unreadableCheckoutJournal{h.db, "unknown"}
+		if filter, err := h.manager.RecoverCheckpointRewinds(ctx); err == nil || filter != nil {
+			t.Fatalf("unscoped decode failure = %+v, %v", filter, err)
+		}
+	})
 	for _, tc := range []struct {
 		name    string
 		release bool
 	}{
 		{"Should restrict an interrupted write to the affected checkout", false},
-		{"Should restrict a failed safety ref release to the affected checkout", true},
+		{"Should admit a terminal checkout while GC retries the safety ref release", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -119,7 +150,11 @@ func TestCheckpointBootIsolation(t *testing.T) {
 			if tc.release {
 				row.Phase = checkoutRecoveryRolledBack
 				row.ReleasePending = true
-				h.manager.checkpoints.recovery = recoveryPinSaveFailure{h.db}
+				// Simulate a conflicting ref without deleting the tree required for a retry.
+				if err := h.manager.checkpoints.shadow.PinTree(ctx, row.CheckoutRoot, row.SafetyRef,
+					row.BaselineTreeOID); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				row.PendingPath = "tracked.txt"
 			}
@@ -131,9 +166,24 @@ func TestCheckpointBootIsolation(t *testing.T) {
 			}
 			other := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
 			filter, err := h.manager.RecoverCheckpointRewinds(ctx)
-			if err == nil || filter == nil || !filter.blocks(ctx, h.manager, s.ID) ||
-				filter.blocks(ctx, h.manager, other.ID) {
+			if err == nil || filter == nil || filter.blocks(ctx, s.ID) == tc.release || filter.blocks(ctx, other.ID) {
 				t.Fatalf("boot checkout filter = %+v, error = %v", filter, err)
+			}
+			if tc.release {
+				pending, err := h.db.PendingCheckoutRefReleases(ctx)
+				if err != nil || len(pending) != 1 || pending[0].SafetyRef != row.SafetyRef {
+					t.Fatalf("pending release = %+v, %v", pending, err)
+				}
+				if err := h.manager.checkpoints.shadow.PinTree(ctx, row.CheckoutRoot, row.SafetyRef,
+					row.PreRestoreTreeOID); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.manager.CheckpointGC(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if pending, err := h.db.PendingCheckoutRefReleases(ctx); err != nil || len(pending) != 0 {
+					t.Fatalf("pending after GC = %+v, %v", pending, err)
+				}
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -484,7 +485,8 @@ func TestCheckpointQueueOrdering(t *testing.T) {
 		stopCheckpointHarness(t, h, s.ID)
 		source := make(chan acp.AgentEvent)
 		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return source, nil }
-		h.driver.cancelHook = func(*fakeProcess) error { close(source); return nil }
+		closeSource := sync.OnceFunc(func() { close(source) })
+		h.driver.cancelHook = func(*fakeProcess) error { closeSource(); return nil }
 		stream, err := h.manager.Prompt(t.Context(), s.ID, "cancel")
 		if err != nil {
 			t.Fatal(err)

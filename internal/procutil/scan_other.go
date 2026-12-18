@@ -19,9 +19,6 @@ func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, er
 	return scanProcesses(ctx, true, pgid)
 }
 
-// ProcessOwnedByOtherUser cannot establish ownership on this platform.
-func ProcessOwnedByOtherUser(int) bool { return false }
-
 func enrichProcesses(context.Context, []ScannedProcess) {}
 func scanProcessIdentity(int) (ScannedProcess, error) {
 	return ScannedProcess{}, errors.New("process scanning unsupported")

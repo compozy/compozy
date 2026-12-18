@@ -70,7 +70,8 @@ func projectedCheckpoint(row sqlcgen.ListSessionCheckpointsRow) (store.SessionCh
 	}
 	cp, err := storedCheckpoint(sqlcgen.SessionCheckpoint{
 		MessageID: row.MessageID.String, TurnID: row.TurnID, Sequence: row.StartSequence,
-		CheckoutRoot: row.CheckoutRoot, HeadSha: row.HeadSha, BaselineTreeOid: row.BaselineTreeOid,
+		CheckoutIdentityJson: row.CheckoutIdentityJson,
+		CheckoutRoot:         row.CheckoutRoot, HeadSha: row.HeadSha, BaselineTreeOid: row.BaselineTreeOid,
 		BaselineRef: row.BaselineRef, AfterTreeOid: row.AfterTreeOid, AfterRef: row.AfterRef,
 		FileState: row.FileState, UnavailableReason: row.UnavailableReason,
 		SkippedPathsJson: row.SkippedPathsJson, BaselineIgnoreRulesJson: row.BaselineIgnoreRulesJson,
@@ -161,7 +162,8 @@ func storedCheckpoint(row sqlcgen.SessionCheckpoint) (store.SessionCheckpoint, e
 	}
 	return store.SessionCheckpoint{
 		MessageID: row.MessageID, TurnID: row.TurnID, Sequence: row.Sequence,
-		CheckoutRoot: row.CheckoutRoot, HeadSHA: row.HeadSha, BaselineTreeOID: row.BaselineTreeOid,
+		CheckoutIdentityJSON: row.CheckoutIdentityJson,
+		CheckoutRoot:         row.CheckoutRoot, HeadSHA: row.HeadSha, BaselineTreeOID: row.BaselineTreeOid,
 		BaselineRef: row.BaselineRef, AfterTreeOID: row.AfterTreeOid, AfterRef: row.AfterRef,
 		FileState: row.FileState, UnavailableReason: row.UnavailableReason,
 		SkippedPathsJSON: row.SkippedPathsJson, BaselineIgnoreRulesJSON: row.BaselineIgnoreRulesJson,

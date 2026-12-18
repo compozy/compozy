@@ -2539,47 +2539,66 @@ func (m *signInRecoverySessionManager) ResumeInterruptedSessions(
 
 type failedCheckpointBoot struct {
 	signInRecoverySessionManager
-	attempted bool
-	partial   bool
+	attempts int
+	failures int
+	partial  bool
 }
 
 func (m *failedCheckpointBoot) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
-	m.attempted = true
+	m.attempts++
+	if m.attempts <= m.failures {
+		return nil, errors.New("cannot enumerate checkout recovery records")
+	}
 	if m.partial {
 		return &session.CheckpointResumeFilter{}, errors.New("one checkout requires inspection")
 	}
-	return nil, errors.New("cannot enumerate checkout recovery records")
+	return &session.CheckpointResumeFilter{}, nil
+}
+
+type checkpointBootDelegations struct {
+	session.SubagentService
+	calls int
+}
+
+func (s *checkpointBootDelegations) Recover(context.Context) error {
+	s.calls++
+	return nil
 }
 
 func TestBootCheckpointRecoveryFence(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name      string
+		failures  int
 		partial   bool
 		wantCalls int
 	}{
-		{"Should keep interrupted sessions stopped when journal enumeration fails", false, 0},
-		{"Should admit filtered sessions after a checkout failure", true, 1},
+		{"Should withhold both passes while the journal is unreadable", checkpointBootAttempts, false, 0},
+		{"Should admit filtered sessions after a checkout failure", 0, true, 1},
+		{"Should resume both passes once after a transient journal failure", 1, false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			resumed := make(chan struct{}, 1)
-			manager := &failedCheckpointBoot{partial: tc.partial}
+			resumed := make(chan struct{}, checkpointBootAttempts)
+			manager := &failedCheckpointBoot{partial: tc.partial, failures: tc.failures}
 			manager.resumed = resumed
-			state := &bootState{sessions: manager, logger: slog.New(slog.DiscardHandler)}
+			delegated := &checkpointBootDelegations{}
+			state := &bootState{sessions: manager, subagents: delegated, logger: slog.New(slog.DiscardHandler)}
 			d := &Daemon{}
 			visited := 0
 			for _, step := range d.servingBootSteps(t.Context(), state, &bootCleanup{}, time.Now()) {
-				if step.name != "recoverCheckpointRewinds" && step.name != "resumeBootInterruptedSessions" {
-					continue
+				switch step.name {
+				case "recoverCheckpointRewinds", "recoverBootDelegatedSessions", "resumeBootInterruptedSessions":
+					if err := step.run(); err != nil {
+						t.Fatal(err)
+					}
+					visited++
 				}
-				if err := step.run(); err != nil {
-					t.Fatal(err)
-				}
-				visited++
 			}
-			if visited != 2 || !manager.attempted || len(resumed) != tc.wantCalls {
-				t.Fatalf("boot steps=%d recovery attempted=%t resumed=%d", visited, manager.attempted, len(resumed))
+			if visited != 3 || manager.attempts != tc.failures+tc.wantCalls ||
+				len(resumed) != tc.wantCalls || delegated.calls != tc.wantCalls {
+				t.Fatalf("steps=%d attempts=%d resumed=%d delegated=%d", visited, manager.attempts,
+					len(resumed), delegated.calls)
 			}
 		})
 	}

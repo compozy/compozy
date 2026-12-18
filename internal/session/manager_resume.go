@@ -118,11 +118,7 @@ func (m *Manager) resumeAfterSettlement(ctx context.Context, target string, mode
 	if err := m.rejectDeadSessionAttachment(ctx, target, &meta); err != nil {
 		return nil, err
 	}
-	// Validate the file before the pending receipt query opens the session database.
-	if err := m.validateEventStore(&meta); err != nil {
-		return nil, err
-	}
-	return m.resumeFromRecorder(ctx, target, mode)
+	return m.resumeFromRecorder(ctx, &meta, mode)
 }
 
 // Resume owns the recorder until the accepted start takes it for the same database.
@@ -131,9 +127,16 @@ type resumeRecorder struct {
 	recorder EventRecorder
 }
 
-func (m *Manager) resumeFromRecorder(ctx context.Context, id string, mode resumeMode) (_ *Session, retErr error) {
+func (m *Manager) resumeFromRecorder(
+	ctx context.Context, meta *store.SessionMeta, mode resumeMode,
+) (_ *Session, retErr error) {
+	id := meta.ID
 	target, err := m.resolveRecorderOpenTarget(ctx, id, false)
 	if err != nil {
+		return nil, err
+	}
+	// Resolve an interrupted clear before validating the file. Opening a writer can initialize an empty database.
+	if err := m.validateEventStore(meta); err != nil {
 		return nil, err
 	}
 	recorder, cleanup, err := m.openResolvedMutationRecorder(ctx, target)

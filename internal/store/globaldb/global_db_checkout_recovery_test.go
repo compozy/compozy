@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 func testCheckoutActivityInterval(t *testing.T) {
@@ -75,6 +76,24 @@ func testCheckoutActivityInterval(t *testing.T) {
 	if err != nil || len(records) != 0 {
 		t.Fatalf("closed writers outside interval = %+v, %v", records, err)
 	}
+}
+
+func TestCheckoutRecoveryDecoding(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain healthy records and identify each unreadable checkout", func(t *testing.T) {
+		t.Parallel()
+		at := store.FormatTimestamp(time.Now())
+		rows, err := checkoutRecoveriesFromRows([]sqlcgen.CheckoutRewindRecovery{
+			{CheckoutRoot: "/first", CreatedAt: "broken", UpdatedAt: at},
+			{CheckoutRoot: "/healthy", CreatedAt: at, UpdatedAt: at},
+			{CheckoutRoot: "/last", CreatedAt: at, UpdatedAt: "broken"},
+		})
+		partial, ok := errors.AsType[*store.CheckoutRecoveryDecodeError](err)
+		if !ok || len(partial.Roots) != 2 || partial.Roots[0] != "/first" || partial.Roots[1] != "/last" ||
+			len(rows) != 1 || rows[0].CheckoutRoot != "/healthy" {
+			t.Fatalf("decoded records = %+v, decode failure = %+v", rows, partial)
+		}
+	})
 }
 
 func testCheckoutRecoveryAfterDelete(t *testing.T) {

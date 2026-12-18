@@ -250,7 +250,8 @@ CREATE TABLE session_checkpoints (
     changed_files_json         TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(changed_files_json)),
     rewound                    INTEGER NOT NULL DEFAULT 0 CHECK(rewound IN (0, 1)),
     created_at                 TEXT NOT NULL,
-    updated_at                 TEXT NOT NULL
+    updated_at                 TEXT NOT NULL,
+    checkout_identity_json     TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX idx_session_checkpoints_active_sequence

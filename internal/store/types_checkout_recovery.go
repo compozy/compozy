@@ -28,6 +28,19 @@ type CheckoutRecovery struct {
 	UpdatedAt              time.Time
 }
 
+// CheckoutRecoveryDecodeError identifies the rows omitted from a recovery list.
+// Only boot recovery can use the decoded rows after it excludes all affected roots.
+type CheckoutRecoveryDecodeError struct {
+	Roots []string
+	Err   error
+}
+
+func (e *CheckoutRecoveryDecodeError) Error() string {
+	return "store: cannot decode checkout recovery records: " + e.Err.Error()
+}
+
+func (e *CheckoutRecoveryDecodeError) Unwrap() error { return e.Err }
+
 type CheckoutRecoveryRepository interface {
 	SaveCheckoutRecovery(context.Context, CheckoutRecovery) error
 	CheckoutRecovery(ctx context.Context, key string) (CheckoutRecovery, bool, error)

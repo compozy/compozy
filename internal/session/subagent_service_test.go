@@ -6365,6 +6365,32 @@ func TestSubagentRecoveryCorruptChild(t *testing.T) {
 			t.Fatal(db.rows)
 		}
 	})
+	t.Run("Should keep a shutdown child pending until its checkout permits a restart", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		child := *row.ChildSessionID
+		r.snapshots[child] = subagentSnapshot{
+			Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+		}
+		root := t.TempDir()
+		filter := CheckpointResumeFilter{lookup: func(context.Context, string) (string, error) {
+			return root, nil
+		}}
+		filter.blockCheckout(root, "other-session")
+		if err := s.Recover(filter.WithContext(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		if db.rows[row.ID].Status != store.SubagentStatusRunning || r.snapshots[child].Info.State != StateStopped {
+			t.Fatalf("blocked child = %+v, row = %+v", r.snapshots[child], db.rows[row.ID])
+		}
+		if err := s.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if r.snapshots[child].Info.State != StateActive {
+			t.Fatal("recovery did not resume the pending child")
+		}
+	})
 	t.Run("Should interrupt an unresumable shutdown child without disposing its result", func(t *testing.T) {
 		t.Parallel()
 		s, db, r := newSubagentTestService(t)

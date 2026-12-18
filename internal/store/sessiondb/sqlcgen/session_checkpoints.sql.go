@@ -31,7 +31,7 @@ func (q *Queries) CountRewoundCheckpointIDs(ctx context.Context, messageID strin
 }
 
 const listCheckpointRefs = `-- name: ListCheckpointRefs :many
-SELECT message_id, turn_id, sequence, checkout_root, head_sha, baseline_tree_oid, baseline_ref, after_tree_oid, after_ref, file_state, unavailable_reason, skipped_paths_json, baseline_ignore_rules_json, files_changed, insertions, deletions, changed_files_json, rewound, created_at, updated_at FROM session_checkpoints
+SELECT message_id, turn_id, sequence, checkout_root, head_sha, baseline_tree_oid, baseline_ref, after_tree_oid, after_ref, file_state, unavailable_reason, skipped_paths_json, baseline_ignore_rules_json, files_changed, insertions, deletions, changed_files_json, rewound, created_at, updated_at, checkout_identity_json FROM session_checkpoints
 WHERE baseline_ref <> '' OR after_ref <> ''
 ORDER BY sequence DESC
 `
@@ -66,6 +66,7 @@ func (q *Queries) ListCheckpointRefs(ctx context.Context) ([]SessionCheckpoint, 
 			&i.Rewound,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CheckoutIdentityJson,
 		); err != nil {
 			return nil, err
 		}
@@ -81,7 +82,7 @@ func (q *Queries) ListCheckpointRefs(ctx context.Context) ([]SessionCheckpoint, 
 }
 
 const listPrunableCheckpoints = `-- name: ListPrunableCheckpoints :many
-SELECT c.message_id, c.turn_id, c.sequence, c.checkout_root, c.head_sha, c.baseline_tree_oid, c.baseline_ref, c.after_tree_oid, c.after_ref, c.file_state, c.unavailable_reason, c.skipped_paths_json, c.baseline_ignore_rules_json, c.files_changed, c.insertions, c.deletions, c.changed_files_json, c.rewound, c.created_at, c.updated_at FROM session_checkpoints AS c
+SELECT c.message_id, c.turn_id, c.sequence, c.checkout_root, c.head_sha, c.baseline_tree_oid, c.baseline_ref, c.after_tree_oid, c.after_ref, c.file_state, c.unavailable_reason, c.skipped_paths_json, c.baseline_ignore_rules_json, c.files_changed, c.insertions, c.deletions, c.changed_files_json, c.rewound, c.created_at, c.updated_at, c.checkout_identity_json FROM session_checkpoints AS c
 WHERE c.file_state <> 'pruned' AND (c.file_state = 'ready' OR c.baseline_ref <> '' OR c.after_ref <> '')
   AND (c.rewound = 1 OR c.created_at < ?1 OR c.sequence IN (
       SELECT live.sequence FROM session_checkpoints AS live
@@ -126,6 +127,7 @@ func (q *Queries) ListPrunableCheckpoints(ctx context.Context, arg ListPrunableC
 			&i.Rewound,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CheckoutIdentityJson,
 		); err != nil {
 			return nil, err
 		}
@@ -152,6 +154,7 @@ WITH active AS (
 SELECT e.message_id, e.turn_id, e.start_sequence, e.message_json, a.timestamp,
        CAST(a.checkpoint_index AS INTEGER) AS checkpoint_index,
        CAST(e.turn_id <> '' AND e.start_sequence <> a.first_sequence AS INTEGER) AS mid_turn,
+       COALESCE(c.checkout_identity_json, '') AS checkout_identity_json,
        COALESCE(c.checkout_root, '') AS checkout_root, COALESCE(c.head_sha, '') AS head_sha,
        COALESCE(c.baseline_tree_oid, '') AS baseline_tree_oid, COALESCE(c.baseline_ref, '') AS baseline_ref,
        COALESCE(c.after_tree_oid, '') AS after_tree_oid, COALESCE(c.after_ref, '') AS after_ref,
@@ -194,6 +197,7 @@ type ListSessionCheckpointsRow struct {
 	Timestamp               string         `json:"timestamp"`
 	CheckpointIndex         int64          `json:"checkpoint_index"`
 	MidTurn                 int64          `json:"mid_turn"`
+	CheckoutIdentityJson    string         `json:"checkout_identity_json"`
 	CheckoutRoot            string         `json:"checkout_root"`
 	HeadSha                 string         `json:"head_sha"`
 	BaselineTreeOid         string         `json:"baseline_tree_oid"`
@@ -235,6 +239,7 @@ func (q *Queries) ListSessionCheckpoints(ctx context.Context, arg ListSessionChe
 			&i.Timestamp,
 			&i.CheckpointIndex,
 			&i.MidTurn,
+			&i.CheckoutIdentityJson,
 			&i.CheckoutRoot,
 			&i.HeadSha,
 			&i.BaselineTreeOid,
@@ -299,15 +304,15 @@ func (q *Queries) RewindSessionCheckpoints(ctx context.Context, arg RewindSessio
 
 const saveSessionCheckpoint = `-- name: SaveSessionCheckpoint :execrows
 INSERT INTO session_checkpoints (
-    message_id, turn_id, sequence, checkout_root, head_sha, baseline_tree_oid, baseline_ref,
+    message_id, turn_id, sequence, checkout_root, checkout_identity_json, head_sha, baseline_tree_oid, baseline_ref,
     after_tree_oid, after_ref, file_state, unavailable_reason, skipped_paths_json, baseline_ignore_rules_json,
     files_changed, insertions, deletions, changed_files_json, created_at, updated_at
 )
 SELECT ?1, ?2, ?3, ?4,
-       ?5, ?6, ?7, ?8,
-       ?9, ?10, ?11, ?12,
-       ?13, ?14, ?15,
-       ?16, ?17, ?18, ?19
+       ?5, ?6, ?7, ?8, ?9,
+       ?10, ?11, ?12, ?13,
+       ?14, ?15, ?16,
+       ?17, ?18, ?19, ?20
 WHERE EXISTS (
     SELECT 1 FROM transcript_entries AS e
     JOIN events AS v ON v.sequence = e.start_sequence AND v.archived = 0
@@ -320,7 +325,8 @@ WHERE EXISTS (
       )
 )
 ON CONFLICT(message_id) DO UPDATE SET
-    checkout_root = excluded.checkout_root, head_sha = excluded.head_sha,
+    checkout_root = excluded.checkout_root, checkout_identity_json = excluded.checkout_identity_json,
+    head_sha = excluded.head_sha,
     baseline_tree_oid = excluded.baseline_tree_oid, baseline_ref = excluded.baseline_ref,
     after_tree_oid = excluded.after_tree_oid, after_ref = excluded.after_ref,
     file_state = excluded.file_state, unavailable_reason = excluded.unavailable_reason,
@@ -336,6 +342,7 @@ type SaveSessionCheckpointParams struct {
 	TurnID                  string `json:"turn_id"`
 	Sequence                int64  `json:"sequence"`
 	CheckoutRoot            string `json:"checkout_root"`
+	CheckoutIdentityJson    string `json:"checkout_identity_json"`
 	HeadSha                 string `json:"head_sha"`
 	BaselineTreeOid         string `json:"baseline_tree_oid"`
 	BaselineRef             string `json:"baseline_ref"`
@@ -359,6 +366,7 @@ func (q *Queries) SaveSessionCheckpoint(ctx context.Context, arg SaveSessionChec
 		arg.TurnID,
 		arg.Sequence,
 		arg.CheckoutRoot,
+		arg.CheckoutIdentityJson,
 		arg.HeadSha,
 		arg.BaselineTreeOid,
 		arg.BaselineRef,

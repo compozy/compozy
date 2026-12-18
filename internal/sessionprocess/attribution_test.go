@@ -1086,29 +1086,34 @@ func TestCheckoutSnapshot(t *testing.T) {
 
 func TestCheckoutDirectoryIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should mark a scan incomplete when a foreign process has no marker or readable cwd", func(t *testing.T) {
+		t.Parallel()
+		p := procutil.ScannedProcess{PID: os.Getpid() + 1, StartedAt: time.Unix(11, 0)}
+		for _, readErr := range []error{os.ErrPermission, nil, os.ErrNotExist} {
+			verified, incomplete, err := collectCheckoutDirectories(t.Context(), []procutil.ScannedProcess{p},
+				func(int) (string, error) { return "", readErr },
+				func(int) (procutil.ScannedProcess, error) { return p, nil })
+			if err != nil || !incomplete || len(verified) != 0 {
+				t.Fatalf("cwd error %v, incomplete = %t, verified = %v, err = %v", readErr, incomplete, verified, err)
+			}
+		}
+	})
 	root := t.TempDir()
 	for _, tc := range []struct {
-		name                    string
-		path                    string
-		readErr, inspectErr     error
-		reused, foreign, marked bool
-		want                    error
+		name                string
+		path                string
+		readErr, inspectErr error
+		reused, marked      bool
+		want                error
 	}{
 		{name: "Should accept a verified directory", path: root},
-		{name: "Should ignore an exited process", readErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
+		{name: "Should ignore an exited process", inspectErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
 		{name: "Should ignore an exit during lsof", inspectErr: procutil.ErrProcessIdentityGone, want: procutil.ErrProcessIdentityGone},
 		{
 			name:    "Should refuse a non-dumpable process of the same user",
 			readErr: os.ErrPermission, want: errCheckoutScanIncomplete,
 		},
-		{name: "Should accept an unreadable system service", readErr: os.ErrPermission, foreign: true},
-		{name: "Should accept an absent lsof entry for another user", foreign: true},
-		{name: "Should retain a readable directory for another user", path: root, foreign: true},
-		{
-			name:    "Should refuse a session process of another user",
-			foreign: true, marked: true, want: errCheckoutScanIncomplete,
-		},
-		{name: "Should refuse a reused PID across users", foreign: true, reused: true, want: errCheckoutScanIncomplete},
+		{name: "Should refuse a session process without a directory", marked: true, want: errCheckoutScanIncomplete},
 		{name: "Should refuse an absent lsof entry for a live process", want: errCheckoutScanIncomplete},
 		{name: "Should refuse an unverified process", path: root, inspectErr: os.ErrPermission, want: errCheckoutScanIncomplete},
 		{name: "Should refuse a reused PID", path: root, reused: true, want: errCheckoutScanIncomplete},
@@ -1127,7 +1132,7 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 				}
 				return current, tc.inspectErr
 			}
-			err := verifyCheckoutDirectory(&p, tc.path, tc.readErr, inspect, func(int) bool { return tc.foreign })
+			err := verifyCheckoutDirectory(&p, tc.path, tc.readErr, inspect)
 			if !errors.Is(err, tc.want) || (err == nil && p.CWD != tc.path) || (err != nil && p.CWD != "") {
 				t.Fatalf("directory = %q, error = %v, want %v", p.CWD, err, tc.want)
 			}

@@ -200,12 +200,19 @@ func (g *SessionRepo) PendingCheckoutRefReleases(ctx context.Context) ([]store.C
 
 func checkoutRecoveriesFromRows(rows []sqlcgen.CheckoutRewindRecovery) ([]store.CheckoutRecovery, error) {
 	result := make([]store.CheckoutRecovery, 0, len(rows))
+	var roots []string
+	var failures []error
 	for _, row := range rows {
 		r, err := checkoutRecoveryFromRow(row)
 		if err != nil {
-			return nil, err
+			roots = append(roots, row.CheckoutRoot)
+			failures = append(failures, err)
+			continue
 		}
 		result = append(result, r)
+	}
+	if len(failures) > 0 {
+		return result, &store.CheckoutRecoveryDecodeError{Roots: roots, Err: errors.Join(failures...)}
 	}
 	return result, nil
 }

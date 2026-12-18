@@ -277,11 +277,11 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 				h.manager = newManagerWithHarness(t, h, opts...)
 				t.Cleanup(func() { reportSessionStop(t, h, parent.ID) })
 				notifier.err = tc.err
-				var filter CheckpointResumeFilter
+				filter := CheckpointResumeFilter{lookup: h.manager.sessionCheckoutRoot}
 				if tc.blockedParent {
 					filter.blockCheckout(parent.CWD, parent.ID)
-					if !filter.blocks(t.Context(), h.manager, parent.ID) ||
-						filter.blocks(t.Context(), h.manager, child.ID) {
+					if !filter.blocks(t.Context(), parent.ID) ||
+						filter.blocks(t.Context(), child.ID) {
 						t.Fatal("the recovery filter must block only the parent checkout")
 					}
 				}

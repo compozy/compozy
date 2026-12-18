@@ -92,30 +92,6 @@ func TestLinuxProcessTree(t *testing.T) {
 	})
 }
 
-// The checkout scan needs kernel credentials even when the process denies access to its cwd.
-func TestLinuxProcessUser(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, ids string
-		other     bool
-	}{
-		{name: "Should identify a system service", ids: "0 0 0 0", other: true},
-		{name: "Should retain a non-dumpable process with the daemon UID", ids: "1000 1000 1000 1000"},
-		{name: "Should retain a matching effective UID", ids: "0 1000 0 0"},
-		{name: "Should retain a matching filesystem UID", ids: "0 0 0 1000"},
-		{name: "Should retain unknown credentials", ids: "0 0"},
-		{name: "Should retain malformed credentials", ids: "0 bad 0 0"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			status := "Name:\tworker\nUid:\t" + tc.ids + "\nGid:\t0 0 0 0\n"
-			if got := linuxOtherProcessUser(status, 1000); got != tc.other {
-				t.Fatalf("other process user = %t, want %t", got, tc.other)
-			}
-		})
-	}
-}
-
 func TestLinuxProcessGroup(t *testing.T) {
 	t.Parallel()
 	t.Run("Should reject empty scans across consecutive fork replacements", func(t *testing.T) {

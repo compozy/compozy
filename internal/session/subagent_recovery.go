@@ -22,7 +22,7 @@ func (s *subagentService) Recover(ctx context.Context) error {
 	}
 	for i := range stale {
 		row := &stale[i]
-		if s.inFlight(row.ID) {
+		if s.inFlight(row.ID) || (row.ChildSessionID != nil && restartResumeBlocked(ctx, *row.ChildSessionID)) {
 			continue
 		}
 		if row.Isolation == SubagentIsolationWorktree {
@@ -65,7 +65,8 @@ func (s *subagentService) recoverRunning(ctx context.Context) error {
 	}
 	for i := range rows {
 		row := &rows[i]
-		if row.Status == store.SubagentStatusQueued {
+		if row.Status == store.SubagentStatusQueued ||
+			(row.ChildSessionID != nil && restartResumeBlocked(ctx, *row.ChildSessionID)) {
 			continue
 		}
 		if row.ChildSessionID == nil {
@@ -265,6 +266,9 @@ func (s *subagentService) recoverWakes(ctx context.Context) error {
 		return err
 	}
 	for _, wake := range wakes {
+		if restartResumeBlocked(ctx, wake.ParentSessionID) {
+			continue
+		}
 		s.recoveryResult(ctx, wake.WakeMessageID, "wake_reconciled", s.recoverWake(ctx, wake))
 	}
 	return nil
@@ -380,7 +384,7 @@ func (s *subagentService) recoverPending(ctx context.Context) error {
 	}
 	for i := range pending {
 		row := &pending[i]
-		if seen[row.ParentSessionID] {
+		if seen[row.ParentSessionID] || restartResumeBlocked(ctx, row.ParentSessionID) {
 			continue
 		}
 		seen[row.ParentSessionID] = true

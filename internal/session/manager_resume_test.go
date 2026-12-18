@@ -3716,6 +3716,28 @@ func TestResumeFailsWhenEventStoreIsEmpty(t *testing.T) {
 // failed resume attempts. The session-manager resume suite owns this boundary.
 func TestSessionEventHistoryAcrossResume(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restore an interrupted clear before opening the resume recorder", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		s := createSession(t, h)
+		checkpointPrompts(t, h, s.ID, "before interrupted clear")
+		if err := h.manager.Stop(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		backupOwnedSessionDBForTest(t, testSessionDBOwner(s.ID, s.WorkspaceID), s.DBPath())
+		h.manager = newManagerWithHarness(t, h)
+		if _, err := h.manager.Resume(t.Context(), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		stopCheckpointHarness(t, h, s.ID)
+		page := checkpointPage(t, h.manager, s.ID, 1)
+		if page.Checkpoints[0].PromptPreview != "before interrupted clear" {
+			t.Fatalf("restored checkpoint = %+v", page.Checkpoints[0])
+		}
+		if _, err := os.Stat(s.DBPath() + ".clear-backup"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("backup after resume = %v", err)
+		}
+	})
 	t.Run("Should preserve durable event history across resume and stop", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

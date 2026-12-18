@@ -26,7 +26,17 @@ type ApplyHooks struct {
 	Complete         func() error
 }
 
+type publicationState uint8
+
+const (
+	notPublished publicationState = iota
+	publicationUncertain
+	published
+)
+
 type ApplyError struct {
+	// NotPublished is true only when the failing transition provably did not publish.
+	NotPublished       bool
 	AppliedPaths       []string
 	CreatedDirectories []string
 	Err                error
@@ -47,12 +57,13 @@ func (s *Store) RestoreToBaseline(
 		failure.CreatedDirectories = append(failure.CreatedDirectories, dir)
 	}}
 	for _, change := range changes {
-		wrote, err := s.apply(ctx, checkoutRoot, change.currentTree, baselineTreeOID, change.Path, hooks)
-		if wrote {
+		state, err := s.apply(ctx, checkoutRoot, change.currentTree, baselineTreeOID, change.Path, hooks)
+		if state == published {
 			failure.AppliedPaths = append(failure.AppliedPaths, change.Path)
 		}
 		if err != nil {
 			failure.Err = err
+			failure.NotPublished = state == notPublished
 			return &failure
 		}
 	}
@@ -73,12 +84,12 @@ func (s *Store) ApplyChange(
 			record(dir)
 		}
 	}
-	wrote, err := s.apply(ctx, checkoutRoot, fromTreeOID, toTreeOID, path, hooks)
+	state, err := s.apply(ctx, checkoutRoot, fromTreeOID, toTreeOID, path, hooks)
 	if err == nil {
 		return nil
 	}
-	failure := &ApplyError{Err: err, CreatedDirectories: created}
-	if wrote {
+	failure := &ApplyError{Err: err, CreatedDirectories: created, NotPublished: state == notPublished}
+	if state == published {
 		failure.AppliedPaths = []string{path}
 	}
 	return failure
@@ -95,57 +106,57 @@ func (s *Store) apply(
 	ctx context.Context,
 	checkoutRoot, from, to, name string,
 	hooks ApplyHooks,
-) (wrote bool, err error) {
+) (state publicationState, err error) {
 	local, err := localPath(name)
 	if err != nil {
-		return false, err
+		return notPublished, err
 	}
 	if !validOID(from) || !validOID(to) || len(from) != len(to) {
-		return false, errors.New("invalid checkpoint tree ID")
+		return notPublished, errors.New("invalid checkpoint tree ID")
 	}
 	root, err := openCheckoutRoot(checkoutRoot)
 	if err != nil {
-		return false, err
+		return notPublished, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	t := transition{name: name, local: local, root: root}
 	if err := t.load(ctx, s.shadow(checkoutRoot), from, to); err != nil {
-		return false, err
+		return notPublished, err
 	}
 	if err := t.guard(ctx); err != nil {
-		return false, err
+		return notPublished, err
 	}
 	live, err := t.current(ctx)
 	if err != nil {
-		return false, err
+		return notPublished, err
 	}
 	if live == t.after {
-		return false, nil
+		return notPublished, nil
 	}
 	if live != t.before {
-		return false, ErrPreimageChanged
+		return notPublished, ErrPreimageChanged
 	}
 	if hooks.Intent != nil {
 		if err := hooks.Intent(); err != nil {
-			return false, err
+			return notPublished, err
 		}
 		if err := t.guard(ctx); err != nil {
-			return false, err
+			return notPublished, err
 		}
 	}
 	if err := t.verify(ctx); err != nil {
-		return false, err
+		return notPublished, err
 	}
 	if t.before.mode == "" {
 		if err := t.createParents(ctx, hooks.CreatedDirectory); err != nil {
-			return false, err
+			return notPublished, err
 		}
 	}
-	wrote, err = t.publish(ctx)
-	if wrote && hooks.Complete != nil {
+	state, err = t.publish(ctx)
+	if state == published && hooks.Complete != nil {
 		err = errors.Join(err, hooks.Complete())
 	}
-	return wrote, err
+	return state, err
 }
 
 func (t *transition) load(ctx context.Context, g gitRepo, from, to string) error {
@@ -360,18 +371,18 @@ func RemoveCreatedDirectories(ctx context.Context, checkoutRoot string, dirs []s
 	return nil
 }
 
-func (t transition) publish(ctx context.Context) (wrote bool, err error) {
+func (t transition) publish(ctx context.Context) (state publicationState, err error) {
 	dir, leaf, err := fileutil.OpenParentDirectory(filepath.Join(t.root.Name(), t.local))
 	if err != nil {
-		return false, err
+		return notPublished, err
 	}
 	defer func() { err = errors.Join(err, dir.Close()) }()
 	if t.after.mode == "" {
 		if t.before.mode == symlink {
 			if err := t.root.Remove(t.local); err != nil {
-				return false, err
+				return publicationUncertain, err
 			}
-			return true, dir.Sync()
+			return published, dir.Sync()
 		}
 		return t.remove(ctx, dir, leaf)
 	}
@@ -382,7 +393,7 @@ func (t transition) publish(ctx context.Context) (wrote bool, err error) {
 	if t.before.mode == regular || t.before.mode == executable {
 		info, err := t.root.Lstat(t.local)
 		if err != nil {
-			return false, err
+			return notPublished, err
 		}
 		mode = info.Mode().Perm() &^ 0o111
 	}
@@ -392,45 +403,59 @@ func (t transition) publish(ctx context.Context) (wrote bool, err error) {
 	if t.before.mode == "" {
 		err = dir.AtomicWriteFile(leaf, t.data, mode, false)
 	} else {
-		err = dir.AtomicWriteFileIf(leaf, t.data, mode, func() error { return t.verify(ctx) })
+		// The precondition is the last operation before the atomic replacement.
+		verified := false
+		err = dir.AtomicWriteFileIf(leaf, t.data, mode, func() error {
+			if err := t.verify(ctx); err != nil {
+				return err
+			}
+			verified = true
+			return nil
+		})
+		if !verified {
+			return notPublished, err
+		}
 	}
-	return err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable), err
+	if err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable) {
+		return published, err
+	}
+	return publicationUncertain, err
 }
 
-func (t transition) remove(ctx context.Context, dir *fileutil.Directory, leaf string) (wrote bool, err error) {
+func (t transition) remove(
+	ctx context.Context, dir *fileutil.Directory, leaf string,
+) (state publicationState, err error) {
 	file, err := dir.OpenRegularFile(leaf)
 	if err != nil {
-		return false, err
+		return notPublished, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	if err := t.verify(ctx); err != nil {
-		return false, err
+		return notPublished, err
 	}
-	err = dir.RemoveBoundRegularFile(file, leaf)
-	if err != nil {
-		_, statErr := t.root.Lstat(t.local)
-		return errors.Is(statErr, os.ErrNotExist), err
+	if err := dir.RemoveBoundRegularFile(file, leaf); err != nil {
+		// Absence alone cannot identify which writer removed the file.
+		return publicationUncertain, err
 	}
-	return true, nil
+	return published, nil
 }
 
-func (t transition) publishLink(ctx context.Context, dir *fileutil.Directory) (bool, error) {
+func (t transition) publishLink(ctx context.Context, dir *fileutil.Directory) (publicationState, error) {
 	if t.before.mode == "" {
 		if err := t.root.Symlink(string(t.data), t.local); err != nil {
-			return false, err
+			return publicationUncertain, err
 		}
 	} else {
 		temp := filepath.Join(filepath.Dir(t.local), ".checkpoint-"+rand.Text())
 		if err := t.root.Symlink(string(t.data), temp); err != nil {
-			return false, err
+			return notPublished, err
 		}
-		err := t.verify(ctx)
-		if err == nil {
-			err = t.root.Rename(temp, t.local)
+		if err := t.verify(ctx); err != nil {
+			return notPublished, errors.Join(err, t.root.Remove(temp))
 		}
-		if err != nil {
-			return false, errors.Join(err, t.root.Remove(temp))
+		if err := t.root.Rename(temp, t.local); err != nil {
+			return publicationUncertain, errors.Join(err, t.root.Remove(temp))
 		}
 	}
-	return true, dir.Sync()
+	return published, dir.Sync()
 }
