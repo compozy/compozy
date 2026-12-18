@@ -62,6 +62,11 @@ const REASON: Record<string, string> = {
   synthetic_prompt_failed: "It couldn't reach its main chat.",
   wake_coalesced: "It joined a check that was already running.",
   source_poll_in_flight: "A check is already running.",
+  incomplete_read: "Required external reads were incomplete, so no absence claim was made.",
+  scheduled_briefing: "Sent a scheduled briefing to its main chat.",
+  outside_active_days: "It was outside its active days.",
+  daily_budget_paused: "Paused on daily budget, so this check did not run.",
+  instance_paused: "The agent is paused.",
 };
 
 export function checkInReason(reason: string | null | undefined) {
@@ -102,30 +107,39 @@ export function clockAt(at: string) {
   return CLOCK.format(new Date(at));
 }
 
-/** A check-in that used tools, or ran without them, keeps its own row. */
+/** A check-in that used tools, ran without them, or failed read verification keeps its own row. */
 function toolFacts(checkIn: AgentInstanceCheckIn) {
   const calls = checkIn.tool_calls ?? [];
   const tools = toolsStatusLabel(checkIn.tools_status);
+  const incomplete =
+    checkIn.read_status === "incomplete_read" || (checkIn.unsatisfied_reads?.length ?? 0) > 0;
   return {
     ...(calls.length > 0 ? { toolCalls: calls } : {}),
     ...(tools ? { tools } : {}),
+    ...(incomplete ? { incomplete: true } : {}),
   };
 }
 
 function single(checkIn: AgentInstanceCheckIn): RecentCheckIn {
+  const { incomplete, ...facts } = toolFacts(checkIn);
   const base = {
     key: checkIn.id,
     time: clockAt(checkIn.created_at),
-    ...toolFacts(checkIn),
+    ...facts,
   };
   const sentence = checkInReason(checkIn.reason);
-  if (checkIn.result === "failed") {
+  if (checkIn.result === "failed" || incomplete) {
     // A configuration diagnostic leads with the advice; the provider's detail follows it.
     const description =
       checkIn.reason === "triage_config_unavailable" && checkIn.detail
         ? `${sentence} ${checkIn.detail}`
         : checkIn.detail || sentence;
-    return { ...base, title: "Couldn't finish", description, failed: true };
+    const title =
+      incomplete || checkIn.reason === "incomplete_read" ? "Incomplete read" : "Couldn't finish";
+    return { ...base, title, description, failed: true };
+  }
+  if (checkIn.reason === "scheduled_briefing") {
+    return { ...base, title: "Briefing sent", description: checkIn.detail || sentence, told: true };
   }
   if (isTold(checkIn)) {
     const description =

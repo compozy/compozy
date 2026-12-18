@@ -1,0 +1,229 @@
+/**
+ * Secondary body sections of the Always-On Companion Panel (S3):
+ * - Active watches & schedules (per-job durable `last_read_status`, timezone, Preview read, Switch)
+ * - Recent check-ins / Activity (honest `read_status` and expandable tool calls)
+ * - Memory & Connected MCP tools
+ */
+import { Brain, CalendarClock, Eye, Plus, TriangleAlert } from "@compozy/ui/icons";
+
+import { Button, Eyebrow, Pill, Switch } from "@compozy/ui";
+
+import {
+  CheckInHistoryToolCalls,
+  JobReadStatusPill,
+  checkInReason,
+  formatRelativeClock,
+  type AgentInstanceCheckIn,
+} from "@/systems/agent";
+import type { AutomationJob } from "@/systems/automation";
+
+import {
+  formatJobCadence,
+  formatJobNextRun,
+  type CompanionMcpServerView,
+} from "./always-on-companion-types";
+
+export function CompanionSchedulesSection({
+  jobs,
+  ambientNextWake,
+  checksEnabled,
+  readOnly,
+  canOpenSettings,
+  onAddWatch,
+  onPreviewJob,
+  onToggleJob,
+}: {
+  jobs: readonly AutomationJob[];
+  ambientNextWake: string | null;
+  checksEnabled: boolean;
+  readOnly: boolean;
+  canOpenSettings: boolean;
+  onAddWatch?: () => void;
+  onPreviewJob?: (job: AutomationJob) => void;
+  onToggleJob?: (job: AutomationJob, enabled: boolean) => void;
+}) {
+  return (
+    <section aria-label="Schedules and watches" className="flex flex-col gap-3 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <Eyebrow className="text-fg">Schedules &amp; watches</Eyebrow>
+        {canOpenSettings && !readOnly && onAddWatch ? (
+          <Button onClick={onAddWatch} size="xs" type="button" variant="quiet">
+            <Plus aria-hidden="true" className="size-3" />
+            Add watch
+          </Button>
+        ) : null}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 rounded-md bg-sunken px-3 py-2 text-small-body">
+        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+          <CalendarClock aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+          <span className="truncate">
+            {checksEnabled
+              ? ambientNextWake || "Ambient check-ins enabled"
+              : "Ambient check-ins off"}
+          </span>
+        </span>
+        <Pill size="xs" tone={checksEnabled ? "success" : "neutral"}>
+          {checksEnabled ? "On" : "Off"}
+        </Pill>
+      </div>
+
+      {jobs.length === 0 ? (
+        <p className="text-small-body text-muted-foreground">
+          No scheduled watches yet. Add one in settings or preview a read first.
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line-soft">
+          {jobs.map(job => {
+            const nextRun = formatJobNextRun(job);
+            const readStatus = job.last_read_status;
+            const unsatisfied = readStatus?.unsatisfied_reads ?? [];
+            return (
+              <li
+                className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0"
+                data-testid={`companion-job-${job.id}`}
+                key={job.id}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate text-small-body font-medium text-fg">{job.name}</span>
+                    <span className="text-eyebrow text-subtle">{formatJobCadence(job)}</span>
+                    {nextRun ? (
+                      <span className="text-eyebrow text-subtle tabular-nums">Next: {nextRun}</span>
+                    ) : null}
+                  </div>
+                  {onToggleJob ? (
+                    <Switch
+                      aria-label={`Enable ${job.name}`}
+                      checked={job.enabled}
+                      disabled={readOnly}
+                      onCheckedChange={checked => onToggleJob(job, checked)}
+                      size="sm"
+                    />
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {readStatus?.read_status ? (
+                      <JobReadStatusPill status={readStatus.read_status} />
+                    ) : (
+                      <Pill size="xs" tone="neutral">
+                        Not checked yet
+                      </Pill>
+                    )}
+                    {readStatus?.error_code ? (
+                      <span className="font-mono text-mono-id text-destructive">
+                        {readStatus.error_code}
+                      </span>
+                    ) : null}
+                  </div>
+                  {!readOnly && onPreviewJob ? (
+                    <Button
+                      aria-label={`Preview read ${job.name}`}
+                      onClick={() => onPreviewJob(job)}
+                      size="xs"
+                      type="button"
+                      variant="quiet"
+                    >
+                      <Eye aria-hidden="true" className="size-3" />
+                      Preview read
+                    </Button>
+                  ) : null}
+                </div>
+                {unsatisfied.length > 0 ? (
+                  <p className="flex items-center gap-1.5 text-eyebrow text-warning">
+                    <TriangleAlert aria-hidden="true" className="size-3 shrink-0" />
+                    <span>Missing reads: {unsatisfied.map(item => item.read_id).join(", ")}</span>
+                  </p>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function CompanionActivitySection({
+  checkIns,
+}: {
+  checkIns: readonly AgentInstanceCheckIn[];
+}) {
+  const recent = checkIns.slice(0, 5);
+  return (
+    <section aria-label="Recent check-ins" className="flex flex-col gap-2.5 p-4">
+      <Eyebrow className="text-fg">Recent check-ins</Eyebrow>
+      {recent.length === 0 ? (
+        <p className="text-small-body text-muted-foreground">No check-ins recorded yet.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line-soft">
+          {recent.map(item => (
+            <li className="flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0" key={item.id}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-small-body font-medium text-fg">
+                  {item.detail || checkInReason(item.reason)}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {item.read_status ? <JobReadStatusPill status={item.read_status} /> : null}
+                  <span className="text-eyebrow text-subtle tabular-nums">
+                    {formatRelativeClock(item.created_at)}
+                  </span>
+                </div>
+              </div>
+              {item.tool_calls.length > 0 ||
+              item.read_status === "incomplete_read" ||
+              item.unsatisfied_reads.length > 0 ? (
+                <CheckInHistoryToolCalls
+                  calls={item.tool_calls}
+                  evidence={item.read_evidence}
+                  readStatus={item.read_status}
+                  unsatisfiedReads={item.unsatisfied_reads}
+                />
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function CompanionMemoryToolsSection({
+  memoryRulesCount,
+  memoryNotesCount,
+  mcpServers,
+}: {
+  memoryRulesCount: number;
+  memoryNotesCount: number;
+  mcpServers: readonly CompanionMcpServerView[];
+}) {
+  return (
+    <div className="flex flex-col gap-2.5 border-t border-line-soft pt-3.5">
+      <div className="flex items-center justify-between text-small-body">
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <Brain aria-hidden="true" className="size-3.5 text-subtle" />
+          Protected memory rules
+        </span>
+        <span className="font-medium text-fg tabular-nums">
+          {memoryRulesCount}
+          {memoryNotesCount > 0 ? (
+            <span className="font-normal text-subtle"> · {memoryNotesCount} notes</span>
+          ) : null}
+        </span>
+      </div>
+      {mcpServers.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5 pt-0.5" data-testid="companion-mcp-servers">
+          {mcpServers.map(server => (
+            <Pill key={server.name} size="sm" tone="neutral">
+              <span>{server.name}</span>
+              <span className="text-subtle">· {server.accessLabel}</span>
+            </Pill>
+          ))}
+        </div>
+      ) : (
+        <p className="text-eyebrow text-subtle">No MCP servers connected in this scope.</p>
+      )}
+    </div>
+  );
+}

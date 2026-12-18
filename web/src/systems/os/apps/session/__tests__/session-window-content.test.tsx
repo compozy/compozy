@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
     stopCompletionNote: false,
   },
   alwaysOnMain: false,
+  alwaysOnInstance: null as unknown,
   forkMutation: { isPending: false, mutate: vi.fn() },
   selectSession: vi.fn(),
   openOrigin: vi.fn(),
@@ -72,6 +73,8 @@ vi.mock("../session-window-module-loader", () => ({
 vi.mock("../use-session-window-controller", async () => {
   const { useSessionInspectorState } =
     await import("@/systems/session/hooks/use-session-inspector-state");
+  const { useSessionCompanionState } =
+    await import("@/systems/session/hooks/use-session-companion-state");
   const { deriveSessionContext } = await import("@/systems/session/lib/session-context");
   const { sessionContextFixture } = await import("@/systems/session/mocks/context-fixtures");
   const { sessionSuccessorId } = await import("@/systems/session/lib/session-superseded");
@@ -84,14 +87,16 @@ vi.mock("../use-session-window-controller", async () => {
       session: SessionPayload;
     }) => ({
       alwaysOnMain: mocks.alwaysOnMain,
+      alwaysOnInstance: mocks.alwaysOnInstance,
       alwaysOnMainKnown: true,
       clearDialog: { open: false },
       commandCatalog: [],
       commandCatalogStatus: "ready",
       controls: mocks.controls,
       successorId: sessionSuccessorId(session, []),
-      // The production per-session inspector preference the composer's context control toggles.
+      // The production per-session inspector & companion preferences.
       inspector: useSessionInspectorState(sessionId),
+      companion: useSessionCompanionState(sessionId),
       review: { open: false },
       sessionContext: { context: deriveSessionContext(sessionContextFixture) },
       sessionUsageTurns: {},
@@ -162,6 +167,13 @@ vi.mock("@/systems/session", async importOriginal => ({
     </div>
   ),
   SessionSidebar: () => null,
+  AlwaysOnCompanionPanel: ({ onClose }: { onClose: () => void }) => (
+    <aside data-testid="mock-companion-panel">
+      <button onClick={onClose} type="button">
+        Close companion
+      </button>
+    </aside>
+  ),
   SessionSidebarLayout: ({ children }: { children: ReactNode }) => (
     <div data-testid="session-rail-layout">{children}</div>
   ),
@@ -289,6 +301,7 @@ describe("SessionWindowContent", () => {
     mocks.controls.isStopRetrying = false;
     mocks.controls.stopAttention = null;
     mocks.alwaysOnMain = false;
+    mocks.alwaysOnInstance = null;
     mocks.forkMutation.isPending = false;
     mocks.forkMutation.mutate.mockReset();
     mocks.openOrigin.mockReset();
@@ -560,6 +573,28 @@ describe("SessionWindowContent", () => {
       kind: "none",
       panel: "ext.swarm.swarm",
     });
+  });
+
+  // IT-007: Companion right-region opens on always-on mains and closes on Escape inside the slot.
+  it("Should render the always-on Companion panel in the right region and close it on Escape inside the panel [IT-007]", async () => {
+    const session = {
+      ...quietSession,
+      id: "sess-companion-escape",
+      instance_id: "ainst-1",
+    } satisfies SessionPayload;
+    mocks.alwaysOnMain = true;
+    mocks.alwaysOnInstance = { id: "ainst-1", agent_name: "triage", label: "Triage Lead" };
+    sessionRightRegionStore.trigger.opened({ sessionId: session.id, kind: "companion" });
+
+    render(renderContent(session));
+
+    const slot = await screen.findByTestId("session-companion-panel-slot");
+    expect(slot).toHaveAttribute("data-panel", "companion");
+    expect(screen.getByTestId("mock-companion-panel")).toBeInTheDocument();
+
+    fireEvent.keyDown(slot, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("session-companion-panel-slot")).toBeNull());
+    expect(sessionRightRegion(session.id).kind).toBe("none");
   });
 
   it("Should restart a dead session as a recovery child in its workspace and select it", async () => {

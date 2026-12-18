@@ -11,15 +11,19 @@ import type { ComputerId } from "@/lib/computer-scope";
 import {
   ReportToolCalls,
   checkInSourceRefTitle,
+  proposalDispositionFailure,
   proposalPickFailure,
   useHeartbeatSourceCatalog,
+  useProposalDispositions,
   useProposalPick,
   type AgentInstancePayload,
+  type AgentInstanceProposalDisposition,
 } from "@/systems/agent";
 
 import { countWord, reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import {
+  activeProposalDisposition,
   pickedProposal,
   reportPayload,
   type ReportPick,
@@ -42,15 +46,26 @@ const WAITING_NOTE: Record<string, string> = {
   unapproved: "Waiting for your approval of check-in changes",
 };
 
-function proposalChoice(proposal: ReportProposal, index: number, picks: readonly ReportPick[]) {
+function proposalChoice(
+  proposal: ReportProposal,
+  index: number,
+  picks: readonly ReportPick[],
+  dispositions: readonly AgentInstanceProposalDisposition[]
+) {
   const auto =
     picks.some(pick => pick.index === index && pick.actor === "auto_accept") ||
     proposal.autoAcceptStatus === "picked";
   const choice: ProposalChoice = { title: proposal.title, body: proposal.body };
-  if (auto)
+  if (auto) {
     return { ...choice, autoAccepted: { action: proposal.action?.title ?? proposal.title } };
+  }
+  const disposition = activeProposalDisposition(dispositions, index);
   const note = WAITING_NOTE[proposal.autoAcceptStatus ?? ""];
-  return note ? { ...choice, note } : choice;
+  return {
+    ...choice,
+    ...(note ? { note } : {}),
+    ...(disposition ? { disposition } : {}),
+  };
 }
 
 /** Where a proposal came from: the event behind it, or the check-in source items it cites. */
@@ -102,6 +117,7 @@ function ProposalFailure({ failure }: { failure: ReturnType<typeof proposalPickF
 }
 
 type ProposalPick = ReturnType<typeof useProposalPick>;
+type ProposalDispositions = ReturnType<typeof useProposalDispositions>;
 
 /** This report's own pick on this computer: its pending index, its success title, or its failure. */
 function reportPickState(
@@ -120,6 +136,22 @@ function reportPickState(
     justPicked: pick.isSuccess ? proposals[variables.proposal]?.title : undefined,
     failure: pick.isError ? proposalPickFailure(pick.error) : null,
   };
+}
+
+function reportDispositionState(
+  dispositions: ProposalDispositions,
+  computerId: ComputerId,
+  reportId: string
+) {
+  for (const mutation of [dispositions.dismiss, dispositions.snooze, dispositions.unsnooze]) {
+    const vars = mutation.variables;
+    if (vars?.computerId !== computerId || vars.reportId !== reportId) continue;
+    if (mutation.isPending) return { disposing: vars.proposal, failure: null };
+    if (mutation.isError) {
+      return { disposing: undefined, failure: proposalDispositionFailure(mutation.error) };
+    }
+  }
+  return { disposing: undefined, failure: null };
 }
 
 function proposalFootnote(unsure: boolean, allDone: boolean, label: string) {
@@ -149,28 +181,41 @@ export function ProposalReport({
   );
   const computerId = useCurrentComputerId();
   const pick = useProposalPick();
-  const { picking, justPicked, failure } = reportPickState(
-    pick,
+  const dispositions = useProposalDispositions();
+  const {
+    picking,
+    justPicked,
+    failure: pickFailure,
+  } = reportPickState(pick, computerId, data.report_id, proposals);
+  const { disposing, failure: dispositionFailure } = reportDispositionState(
+    dispositions,
     computerId,
-    data.report_id,
-    proposals
+    data.report_id
   );
+  const failure = pickFailure ?? dispositionFailure;
   const operatorPick = picks.find(item => item.actor === "operator");
   const chosen = operatorPick ? proposals[operatorPick.index]?.title : (justPicked ?? inferred);
-  const choices = proposals.map((proposal, index) => proposalChoice(proposal, index, picks));
+  const choices = proposals.map((proposal, index) =>
+    proposalChoice(proposal, index, picks, payload.dispositions)
+  );
   const allDone = choices.length > 0 && choices.every(choice => choice.autoAccepted);
+  const canDispose = picksTracked && live && Boolean(instance);
   return (
     <ShoulderTap
       agent={agent}
       ask={ask(proposals.length, allDone)}
       choices={choices}
       chosen={chosen}
+      disposing={disposing}
       error={failure ? <ProposalFailure failure={failure} /> : undefined}
       footer={
         <ReportToolCalls
           instance={instance}
           occurrence={payload.occurrenceId}
+          readEvidence={payload.readEvidence}
+          readStatus={payload.readStatus}
           summary={payload.toolCalls}
+          unsatisfiedReads={payload.unsatisfiedReads}
         />
       }
       footnote={proposalFootnote(unsure, allDone, agent.label)}
@@ -178,6 +223,40 @@ export function ProposalReport({
         live && instance
           ? (_choice, index) =>
               pick.mutate({ computerId, instance, reportId: data.report_id, proposal: index })
+          : undefined
+      }
+      onDismiss={
+        canDispose && instance
+          ? index =>
+              dispositions.dismiss.mutate({
+                computerId,
+                instance,
+                reportId: data.report_id,
+                proposal: index,
+              })
+          : undefined
+      }
+      onSnooze={
+        canDispose && instance
+          ? (index, until) =>
+              dispositions.snooze.mutate({
+                computerId,
+                instance,
+                reportId: data.report_id,
+                proposal: index,
+                until,
+              })
+          : undefined
+      }
+      onUnsnooze={
+        canDispose && instance
+          ? index =>
+              dispositions.unsnooze.mutate({
+                computerId,
+                instance,
+                reportId: data.report_id,
+                proposal: index,
+              })
           : undefined
       }
       picking={picking}
@@ -206,7 +285,8 @@ export function ActivityReport({
   data: SessionReportData;
   instance: AgentInstancePayload | undefined;
 }) {
-  const { toolCalls, occurrenceId } = reportPayload(data);
+  const { toolCalls, occurrenceId, readStatus, readEvidence, unsatisfiedReads } =
+    reportPayload(data);
   const maybe = toolCalls?.writes_maybe ?? 0;
   return (
     <Notice
@@ -221,7 +301,10 @@ export function ActivityReport({
           defaultOpen
           instance={instance}
           occurrence={occurrenceId}
+          readEvidence={readEvidence}
+          readStatus={readStatus}
           summary={toolCalls}
+          unsatisfiedReads={unsatisfiedReads}
         />
       }
       title={toolCalls ? activityTitle(toolCalls.writes_done) : "The check-in made changes"}

@@ -2,10 +2,17 @@ import type { SessionChangesScope } from "@/systems/session/adapters/session-cha
 
 /**
  * One session's right region (ADR-011): exactly one surface is open at a time. This value is
- * the single place where Review, the Inspector, the Questions panel and extension panels exclude
- * each other. `questions` shows the pending questionnaire and is never restored from storage.
+ * the single place where Review, the Inspector, the Companion panel, the Questions panel and
+ * extension panels exclude each other. `questions` shows the pending questionnaire and is never
+ * restored from storage.
  */
-export type RightRegionKind = "none" | "review" | "inspector" | "extension" | "questions";
+export type RightRegionKind =
+  | "none"
+  | "review"
+  | "inspector"
+  | "extension"
+  | "questions"
+  | "companion";
 
 export type RightRegionDiffMode = "split" | "unified";
 
@@ -26,7 +33,7 @@ export interface SessionRightRegion {
   /** The extension panel last used in this session; kept after the panel closes. */
   panel?: string;
   /** Widths as a percentage of the session window ("45%"). */
-  sizes: { review?: string; extension: Record<string, string> };
+  sizes: { review?: string; companion?: string; extension: Record<string, string> };
   review: RightRegionReviewPreference;
   /** The last tab of each extension panel. */
   tabs: Record<string, string>;
@@ -35,6 +42,7 @@ export interface SessionRightRegion {
 }
 
 export const RIGHT_REGION_DEFAULT_SIZE = "45%";
+export const COMPANION_PANEL_DEFAULT_SIZE = "34%";
 
 export const EMPTY_RIGHT_REGION: SessionRightRegion = {
   kind: "none",
@@ -81,7 +89,7 @@ export function normalizedReviewPreference(record: Record<string, unknown>) {
   return preference;
 }
 
-const KINDS: readonly RightRegionKind[] = ["none", "review", "inspector", "extension"];
+const KINDS: readonly RightRegionKind[] = ["none", "review", "inspector", "extension", "companion"];
 
 /** Reads one stored right-region value; null when it is not a right-region value at all. */
 export function normalizedRightRegion(value: unknown): SessionRightRegion | null {
@@ -92,11 +100,16 @@ export function normalizedRightRegion(value: unknown): SessionRightRegion | null
   const panel = nonEmptyString(value.panel);
   const sizes = isRecord(value.sizes) ? value.sizes : {};
   const review = percentSize(sizes.review);
+  const companion = percentSize(sizes.companion);
   return {
     // An extension kind without a panel has nothing to show.
     kind: kind === "extension" && !panel ? "none" : kind,
     ...(panel ? { panel } : {}),
-    sizes: { ...(review ? { review } : {}), extension: stringRecord(sizes.extension, percentSize) },
+    sizes: {
+      ...(review ? { review } : {}),
+      ...(companion ? { companion } : {}),
+      extension: stringRecord(sizes.extension, percentSize),
+    },
     review: normalizedReviewPreference(isRecord(value.review) ? value.review : {}),
     tabs: stringRecord(value.tabs, nonEmptyString),
     auto_opened: stringRecord(value.auto_opened, entry => (entry === true ? true : undefined)),
@@ -182,6 +195,15 @@ export function resizedRightRegion(
     ...value,
     sizes: { ...value.sizes, extension: { ...value.sizes.extension, [panel]: size } },
   };
+}
+
+/** Records the Companion panel's resized width as a percentage of the session window. */
+export function resizedCompanionRightRegion(
+  value: SessionRightRegion,
+  size: string
+): SessionRightRegion {
+  if (!percentSize(size)) return value;
+  return { ...value, sizes: { ...value.sizes, companion: size } };
 }
 
 /** A patch value of `undefined` removes that preference (the daemon default applies again). */

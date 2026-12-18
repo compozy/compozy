@@ -269,6 +269,8 @@ export interface AgentInstanceReport {
   unsatisfied_reads?: UnsatisfiedRead[];
   /** The check-in behind the report; absent on reports no check-in wrote. */
   occurrence_id?: string;
+  /** Proposed skill review ID on `skill_review:*` proposal reports. */
+  skill_review_id?: string;
   reason?: string;
   detail?: string;
   session_id?: string;

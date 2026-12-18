@@ -11,6 +11,7 @@ import { use, type ReactNode } from "react";
 import { Button } from "@compozy/ui";
 
 import {
+  ReportToolCalls,
   agentInstanceBinding,
   agentInstanceCheckInsOptions,
   type AgentInstancePayload,
@@ -20,7 +21,7 @@ import { useReportSource } from "../../../hooks/use-report-source";
 import { reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import { useSessionReportPart } from "../../../hooks/use-session-report-part";
-import { isLostWake, reportPayload } from "../../../lib/session-report";
+import { isLostWake, isScheduledBriefingReport, reportPayload } from "../../../lib/session-report";
 import type { SessionReportData } from "../../../types";
 import { CheckTicks } from "../always-on-hover-card";
 import { AwayDigest } from "./away-digest";
@@ -35,6 +36,7 @@ import { ResumeAction, UnattendedPauseReport } from "./unattended-pause-report";
 import { ActivityReport, ProposalReport } from "./proposal-report";
 import { Notice, SettledAsk } from "./report-entry";
 import { RotatedMarker } from "./rotated-marker";
+import { ScheduledBriefingCard } from "./scheduled-briefing-card";
 import { SkillReviewCard } from "./skill-review-card";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
@@ -62,7 +64,13 @@ function FailureReport({
 }) {
   const navigate = useNavigate();
   const computerId = useCurrentComputerId();
-  const { detail } = reportPayload(data);
+  const payload = reportPayload(data);
+  const { detail, reason, readStatus, readEvidence, unsatisfiedReads, toolCalls, occurrenceId } =
+    payload;
+  const incomplete =
+    reason === "incomplete_read" || readStatus === "incomplete_read" || unsatisfiedReads.length > 0;
+  const hasAudit =
+    incomplete || readEvidence.length > 0 || Boolean(toolCalls && toolCalls.total > 0);
   const { data: checkIns } = useQuery({
     ...agentInstanceCheckInsOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance),
@@ -70,7 +78,10 @@ function FailureReport({
   const ticks = [...(checkIns?.check_ins ?? [])].reverse();
   const streak = instance?.failure_streak ?? 0;
   const body = [
-    detail || "The check stopped before it was done.",
+    detail ||
+      (incomplete
+        ? "Required external reads were incomplete, so no absence claim was made."
+        : "The check stopped before it was done."),
     streak > 1 ? `That's ${streak} in a row.` : "",
   ]
     .filter(Boolean)
@@ -103,17 +114,32 @@ function FailureReport({
       agent={agent}
       body={body}
       detail={
-        ticks.length > 0 ? (
-          <div className="flex max-w-xs flex-col gap-1.5">
-            <CheckTicks checkIns={ticks} />
-            <span className="text-eyebrow text-subtle">
-              After {instance?.fatigue_limit} failures in a row, heartbeats pause on their own.
-            </span>
+        hasAudit || ticks.length > 0 ? (
+          <div className="flex flex-col gap-3">
+            {hasAudit ? (
+              <ReportToolCalls
+                defaultOpen={incomplete}
+                instance={instance}
+                occurrence={occurrenceId}
+                readEvidence={readEvidence}
+                readStatus={readStatus}
+                summary={toolCalls}
+                unsatisfiedReads={unsatisfiedReads}
+              />
+            ) : null}
+            {ticks.length > 0 ? (
+              <div className="flex max-w-xs flex-col gap-1.5">
+                <CheckTicks checkIns={ticks} />
+                <span className="text-eyebrow text-subtle">
+                  After {instance?.fatigue_limit} failures in a row, heartbeats pause on their own.
+                </span>
+              </div>
+            ) : null}
           </div>
         ) : null
       }
       state="failed"
-      title="I couldn't finish this check"
+      title={incomplete ? "Couldn't verify this check" : "I couldn't finish this check"}
       when={reportClock(data.created_at)}
     />
   );
@@ -247,8 +273,14 @@ function ReportBody({
         <ProposalReport agent={agent} data={data} instance={instance} unsure={unsure} />
       );
     }
+    case "scheduled_briefing":
+      return <ScheduledBriefingCard agent={agent} data={data} instance={instance} />;
     case "activity":
-      return <ActivityReport agent={agent} data={data} instance={instance} />;
+      return isScheduledBriefingReport(data, reportPayload(data)) ? (
+        <ScheduledBriefingCard agent={agent} data={data} instance={instance} />
+      ) : (
+        <ActivityReport agent={agent} data={data} instance={instance} />
+      );
     case "failure":
       return <FailureBody agent={agent} data={data} instance={instance} />;
     case "approval_expired":

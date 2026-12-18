@@ -16,10 +16,12 @@ import {
   useSessionContextActivity,
   type SessionContextActivitySource,
   type SessionInspectorProps,
+  type UseSessionCompanionStateResult,
   type UseSessionInspectorStateResult,
   type UseSessionReviewPanelStateResult,
 } from "@/systems/session";
 import {
+  COMPANION_PANEL_DEFAULT_SIZE,
   percentSize,
   useSessionRightRegion,
   type UseSessionRightRegionResult,
@@ -36,10 +38,12 @@ const MAIN_PANEL_ID = "session-main";
 const REVIEW_PANEL_ID = "session-review";
 const EXTENSION_PANEL_ID = "session-extension-panel";
 const QUESTIONS_PANEL_ID = "session-questions-panel";
+const COMPANION_PANEL_ID = "session-companion-panel";
 const QUESTIONS_PANEL_SIZE = "36%";
-/** Below this measured window width an extension panel opens as a drawer (ADR-011 decision 3). */
+/** Below this measured window width right-region panels open as a drawer (ADR-011 decision 3). */
 const SESSION_PANEL_DRAWER_BREAKPOINT = 900;
 const EXTENSION_PANEL_MIN_WIDTH = 420;
+const COMPANION_PANEL_MIN_WIDTH = 360;
 
 function SessionWindowInspector({
   activitySource: source,
@@ -154,12 +158,14 @@ function ExtensionPanelColumn({
   panelId = EXTENSION_PANEL_ID,
   title,
   size,
+  minSize = EXTENSION_PANEL_MIN_WIDTH,
   children,
 }: {
   extensionId: string;
   panelId?: string;
   title: string | undefined;
   size: string;
+  minSize?: number;
   children: ReactNode;
 }) {
   return (
@@ -169,7 +175,7 @@ function ExtensionPanelColumn({
         key={extensionId}
         id={panelId}
         defaultSize={size}
-        minSize={EXTENSION_PANEL_MIN_WIDTH}
+        minSize={minSize}
         maxSize="75%"
         style={{ overflow: "hidden" }}
       >
@@ -211,6 +217,8 @@ export function SessionWindowRightRegion({
   sessionId,
   workspaceId,
   review,
+  companion,
+  companionPanel,
   inspector,
   inspectorProps,
   extensionPanel,
@@ -220,6 +228,9 @@ export function SessionWindowRightRegion({
   workspaceId: string;
   focused: boolean;
   review: UseSessionReviewPanelStateResult;
+  companion?: UseSessionCompanionStateResult;
+  /** Always-on Companion panel content; present only on always-on sessions. */
+  companionPanel?: ReactNode;
   inspector: UseSessionInspectorStateResult;
   inspectorProps: SessionWindowInspectorInput;
   /** The panel host's content for the open extension panel; an empty slot without it. */
@@ -233,14 +244,27 @@ export function SessionWindowRightRegion({
   const extensionId = region.extensionPanel;
   const extension = extensionId ? extensionPanel : null;
   const questionsOpen = region.value.kind === "questions";
+  const companionOpen = Boolean(companionPanel) && region.value.kind === "companion";
   const narrow = width !== null && width < SESSION_PANEL_DRAWER_BREAKPOINT;
   // The first measurement runs before paint, so a narrow window never paints the inline form.
   const inlineExtension = extensionId !== null && !narrow;
-  const drawerExtension = (extensionId !== null || questionsOpen) && narrow;
-  const closeExtension = () => region.close("extension");
-  const closeQuestions = () => region.close("questions");
+  const inlineCompanion = companionOpen && !narrow;
+  const drawerExtension = (extensionId !== null || questionsOpen || companionOpen) && narrow;
+  const closeSurface = (kind: "extension" | "questions" | "companion") => {
+    if (kind === "companion" && companion) companion.close();
+    else region.close(kind);
+  };
+  const companionSize =
+    companion?.size ?? region.value.sizes.companion ?? COMPANION_PANEL_DEFAULT_SIZE;
   const onLayoutChanged = (layout: Layout, meta: { isUserInteraction: boolean }) => {
     if (!meta.isUserInteraction) return;
+    if (inlineCompanion) {
+      const percent = layout[COMPANION_PANEL_ID];
+      if (percent === undefined) return;
+      const size = `${Math.round(percent * 10) / 10}%`;
+      companion?.setSize(size);
+      return;
+    }
     const percent = layout[inlineExtension ? EXTENSION_PANEL_ID : REVIEW_PANEL_ID];
     if (percent === undefined) return;
     const size = `${Math.round(percent * 10) / 10}%`;
@@ -248,12 +272,16 @@ export function SessionWindowRightRegion({
     else review.setSize(size);
   };
   const slot = extensionId ? (
-    <SessionWindowExtensionSlot sessionId={sessionId} panel={extensionId} onClose={closeExtension}>
+    <SessionWindowExtensionSlot
+      sessionId={sessionId}
+      panel={extensionId}
+      onClose={() => closeSurface("extension")}
+    >
       {extension?.content}
     </SessionWindowExtensionSlot>
   ) : questionsOpen ? (
     <SessionWindowExtensionSlot
-      onClose={closeQuestions}
+      onClose={() => closeSurface("questions")}
       panel="questions"
       sessionId={sessionId}
       testId="session-questions-panel-slot"
@@ -264,6 +292,15 @@ export function SessionWindowRightRegion({
         workspaceId={workspaceId}
       />
     </SessionWindowExtensionSlot>
+  ) : companionOpen ? (
+    <SessionWindowExtensionSlot
+      onClose={() => closeSurface("companion")}
+      panel="companion"
+      sessionId={sessionId}
+      testId="session-companion-panel-slot"
+    >
+      {companionPanel}
+    </SessionWindowExtensionSlot>
   ) : null;
   return (
     <>
@@ -271,17 +308,24 @@ export function SessionWindowRightRegion({
         <ResizableDrawer
           breakpointBasis="container"
           inlineBreakpoint={SESSION_PANEL_DRAWER_BREAKPOINT}
-          minWidth={EXTENSION_PANEL_MIN_WIDTH}
+          minWidth={companionOpen ? COMPANION_PANEL_MIN_WIDTH : EXTENSION_PANEL_MIN_WIDTH}
           modal={false}
           open={drawerExtension}
           onOpenChange={next => {
             if (next) return;
-            if (questionsOpen) closeQuestions();
-            else closeExtension();
+            if (questionsOpen) closeSurface("questions");
+            else if (companionOpen) closeSurface("companion");
+            else closeSurface("extension");
           }}
-          width={EXTENSION_PANEL_MIN_WIDTH}
+          width={companionOpen ? COMPANION_PANEL_MIN_WIDTH : EXTENSION_PANEL_MIN_WIDTH}
           onWidthChange={() => undefined}
-          title={questionsOpen ? "Questions" : (extension?.title ?? "Panel")}
+          title={
+            questionsOpen
+              ? "Questions"
+              : companionOpen
+                ? "Companion"
+                : (extension?.title ?? "Panel")
+          }
           // The panel frame draws its own title row and close button.
           header={<></>}
           content={drawerExtension ? slot : null}
@@ -314,6 +358,17 @@ export function SessionWindowRightRegion({
                 panelId={QUESTIONS_PANEL_ID}
                 size={QUESTIONS_PANEL_SIZE}
                 title="Questions"
+              >
+                {slot}
+              </ExtensionPanelColumn>
+            ) : null}
+            {inlineCompanion ? (
+              <ExtensionPanelColumn
+                extensionId="companion"
+                minSize={COMPANION_PANEL_MIN_WIDTH}
+                panelId={COMPANION_PANEL_ID}
+                size={companionSize}
+                title="Companion"
               >
                 {slot}
               </ExtensionPanelColumn>

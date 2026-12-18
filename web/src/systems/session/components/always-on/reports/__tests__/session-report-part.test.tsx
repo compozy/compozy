@@ -30,6 +30,9 @@ const reads = vi.hoisted(() => ({
   reports: vi.fn(async () => [] as AgentInstanceReport[]),
   projected: vi.fn(async () => [] as AgentInstanceReport[]),
   pick: vi.fn(async () => ({}) as unknown),
+  dismiss: vi.fn(async () => ({ disposition: { state: "dismissed" } }) as unknown),
+  snooze: vi.fn(async () => ({ disposition: { state: "snoozed" } }) as unknown),
+  unsnooze: vi.fn(async () => ({ cleared: true }) as unknown),
   occurrence: vi.fn(async () => null as unknown),
   away: vi.fn(async () => null as AgentInstanceAway | null),
   resume: vi.fn(async () => undefined as unknown),
@@ -44,6 +47,13 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
   fetchAgentInstanceOccurrenceCheckIn: reads.occurrence,
   fetchAgentInstanceAway: reads.away,
   resumeAgentInstance: reads.resume,
+}));
+
+vi.mock("@/systems/agent/adapters/agent-instance-actions-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-instance-actions-api")>()),
+  dismissAgentInstanceProposal: reads.dismiss,
+  snoozeAgentInstanceProposal: reads.snooze,
+  unsnoozeAgentInstanceProposal: reads.unsnooze,
 }));
 
 const sourceCatalog = vi.hoisted(() => vi.fn());
@@ -162,6 +172,9 @@ describe("SessionReportPart", () => {
     reads.reports.mockResolvedValue([]);
     reads.projected.mockReset().mockResolvedValue([]);
     reads.pick.mockReset().mockResolvedValue({});
+    reads.dismiss.mockReset().mockResolvedValue({ disposition: { state: "dismissed" } });
+    reads.snooze.mockReset().mockResolvedValue({ disposition: { state: "snoozed" } });
+    reads.unsnooze.mockReset().mockResolvedValue({ cleared: true });
     reads.occurrence.mockReset().mockResolvedValue(null);
     reads.away.mockResolvedValue(null);
   });
@@ -1311,6 +1324,9 @@ describe("check-in picks and tool calls", () => {
     reads.away.mockResolvedValue(null);
     reads.projected.mockReset().mockResolvedValue([]);
     reads.pick.mockReset().mockResolvedValue({});
+    reads.dismiss.mockReset().mockResolvedValue({ disposition: { state: "dismissed" } });
+    reads.snooze.mockReset().mockResolvedValue({ disposition: { state: "snoozed" } });
+    reads.unsnooze.mockReset().mockResolvedValue({ cleared: true });
     reads.occurrence.mockReset().mockResolvedValue(null);
   });
 
@@ -1505,5 +1521,164 @@ describe("check-in picks and tool calls", () => {
     expect(await screen.findByRole("list", { name: "Tool calls" })).toBeTruthy();
     expect(screen.getByText("notify")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Unblock/ })).toBeNull();
+  });
+
+  it("Should support Snooze, Dismiss, and Unsnooze on pick-tracked proposals and omit them on legacy untracked reports [IT-007]", async () => {
+    const user = userEvent.setup();
+    const futureSnooze = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    reads.projected.mockResolvedValue([
+      projected({
+        dispositions: [
+          {
+            instance_id: "ainst-1",
+            report_id: "arpt-1",
+            proposal_index: 1,
+            state: "snoozed",
+            snoozed_until: futureSnooze,
+            actor: "operator",
+            updated_at: PROPOSAL.created_at,
+          },
+        ],
+      }),
+    ]);
+
+    const { unmount } = render(<SessionReportPart data={TRACKED} />, {
+      wrapper: harness(vi.fn()),
+    });
+
+    // Proposal 0 is pending and pick-tracked: offers Snooze and Dismiss.
+    await user.click(
+      await screen.findByRole("button", { name: "Dismiss Unblock the token migration" })
+    );
+    expect(reads.dismiss).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "ainst-1" }),
+      "arpt-1",
+      0
+    );
+
+    // Proposal 1 is actively snoozed: renders settled snoozed row with Unsnooze.
+    const snoozedRow = await screen.findByTestId("snoozed-choice");
+    expect(within(snoozedRow).getByText("Close the stale design issue")).toBeInTheDocument();
+    await user.click(
+      within(snoozedRow).getByRole("button", { name: "Unsnooze Close the stale design issue" })
+    );
+    expect(reads.unsnooze).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "ainst-1" }),
+      "arpt-1",
+      1
+    );
+    unmount();
+
+    // Legacy untracked report (picks_tracked omitted/false) renders zero Snooze/Dismiss controls.
+    reads.projected.mockResolvedValue([]);
+    render(<SessionReportPart data={PROPOSAL} />, { wrapper: harness(vi.fn()) });
+    expect(await screen.findByRole("button", { name: /Unblock the token migration/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Snooze/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
+  });
+
+  it("Should render an informational scheduled_briefing card with read evidence and zero Pick/Dismiss/Snooze controls [IT-007]", async () => {
+    const briefing: SessionReportData = {
+      report_id: "arpt-brief-1",
+      instance_id: "ainst-1",
+      kind: "activity",
+      created_at: PROPOSAL.created_at,
+      payload: {
+        reason: "scheduled_briefing",
+        summary: {
+          title: "Weekday morning calendar brief",
+          body: "09:30 Design sync\n14:00 Q4 planning",
+        },
+        read_status: "ok",
+        read_evidence: [
+          {
+            read_id: "today-calendar",
+            tool_id: "mcp__google_calendar__list_events",
+            call_seq: 1,
+            resource_ref: "calendar:primary",
+            summary: "2 events scheduled today, zero conflicts.",
+            complete: true,
+          },
+        ],
+        tool_calls: { total: 1, writes_done: 0, writes_maybe: 0, denied: 0, errors: 0 },
+      },
+    };
+    render(<SessionReportPart data={briefing} />, { wrapper: harness(vi.fn()) });
+
+    const card = await screen.findByTestId("scheduled-briefing-card");
+    expect(within(card).getByText("Weekday morning calendar brief")).toBeInTheDocument();
+    expect(within(card).getByText("Scheduled briefing")).toBeInTheDocument();
+    expect(within(card).getByText("Verified clean")).toBeInTheDocument();
+    expect(within(card).getByText("09:30 Design sync")).toBeInTheDocument();
+    expect(within(card).getByText("calendar:primary")).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: /Pick|Run|Snooze|Dismiss/ })).toBeNull();
+  });
+
+  it("Should render tool_calls.errors and incomplete_read honestly with canonical Alert [IT-007]", async () => {
+    reads.projected.mockResolvedValue([
+      projected({
+        id: "arpt-inc-1",
+        kind: "failure",
+        reason: "incomplete_read",
+        read_status: "incomplete_read",
+        unsatisfied_reads: [{ read_id: "ana-thread", reason: "expected_args_mismatch" }],
+        occurrence_id: "occ-inc-1",
+        tool_calls: { total: 1, writes_done: 0, writes_maybe: 0, denied: 0, errors: 1 },
+      }),
+    ]);
+    reads.occurrence.mockResolvedValue({
+      id: "ci-inc-1",
+      occurrence_id: "occ-inc-1",
+      result: "failed",
+      reason: "incomplete_read",
+      read_status: "incomplete_read",
+      unsatisfied_reads: [{ read_id: "ana-thread", reason: "expected_args_mismatch" }],
+      read_evidence: [],
+      created_at: PROPOSAL.created_at,
+      tools_status: "enabled",
+      tool_calls: [
+        {
+          seq: 1,
+          tool_id: "mcp__gmail__get_thread",
+          backend: "mcp",
+          mcp_server: "gmail",
+          access: "read",
+          decision: "allowed",
+          outcome: "error",
+          error_code: "auth_expired",
+          effect: "none",
+          duration_ms: 350,
+          matched_read_ids: [],
+        },
+      ],
+    });
+
+    render(
+      <SessionReportPart
+        data={{
+          report_id: "arpt-inc-1",
+          instance_id: "ainst-1",
+          kind: "failure",
+          created_at: PROPOSAL.created_at,
+          payload: {
+            reason: "incomplete_read",
+            detail: "Gmail read failed before verifying Ana's reply.",
+          },
+        }}
+      />,
+      { wrapper: harness(vi.fn()) }
+    );
+
+    const alert = await screen.findByTestId("incomplete-read-alert");
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(alert).toHaveTextContent("Could not verify required reads");
+    expect(alert).toHaveTextContent("ana-thread");
+    expect(alert).toHaveTextContent("expected_args_mismatch");
+    expect(
+      await screen.findByRole("button", { name: "Check-in used 1 tool · 1 failed" })
+    ).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Tool calls" });
+    expect(within(list).getByText("Failed")).toBeInTheDocument();
+    expect(within(list).getByText("auth_expired")).toBeInTheDocument();
   });
 });

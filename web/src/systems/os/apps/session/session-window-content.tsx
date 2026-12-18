@@ -13,13 +13,19 @@ import { useRef } from "react";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { SessionThread } from "./session-thread-lazy";
-import { SessionRemoteComposerBanner, SessionWindowNotice } from "./session-window-notices";
-import { SessionWindowRightRegion } from "./session-window-right-panel";
-import { SessionPullRequestExitSurface } from "./session-pull-request-exit-surface";
+import { SessionWindowNotice } from "./session-window-notices";
+import {
+  SessionWindowRightRegion,
+  type SessionWindowInspectorInput,
+} from "./session-window-right-panel";
+import {
+  SessionWindowCompanionSlot,
+  SessionWindowDialogs,
+  SessionWindowTrailingBanners,
+} from "./session-window-content-slots";
 import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
 import { SessionWindowRailLayout, SessionWindowSidebarRail } from "./session-window-rail";
 import { sessionWindowThreadAccess } from "./session-window-thread-access";
-import { SessionWindowClearDialog, SessionWindowRowDialogs } from "./session-window-row-dialogs";
 import type { useSessionWindowController } from "./use-session-window-controller";
 import { useSessionWindowDerivedSessions } from "./hooks/use-session-window-derived-sessions";
 import { useSessionWindowReplacements } from "./hooks/use-session-window-replacements";
@@ -36,12 +42,9 @@ import {
   SessionComposerAgentControl,
   SessionClearContext,
   SessionDeriveHost,
-  SessionLinkDialogHost,
-  SessionMoveComposerSlot,
   SessionMoveRequestDock,
   SessionOriginContext,
   SessionReportSendContext,
-  SupersededNotice,
 } from "@/systems/session";
 
 /** Drill-in from a subagent row (S1 rule): this window, or a new one with ⌘/Ctrl. */
@@ -99,6 +102,37 @@ function sessionPanelLinks(
   };
 }
 
+function buildSessionInspectorProps({
+  session,
+  liveDataEnabled,
+  page,
+  onOpenSubagent,
+}: {
+  session: SessionPayload;
+  liveDataEnabled: boolean;
+  page: ReturnType<typeof useSessionWindowPage>["page"];
+  onOpenSubagent: NonNullable<SessionInspectorProps["onOpenSubagent"]>;
+}): SessionWindowInspectorInput {
+  return {
+    activitySource: {
+      session,
+      running: page.controls.isSessionRunning,
+      live: liveDataEnabled,
+      queued: page.controls.queuedPrompts.length,
+      goal: page.activityGoal,
+    },
+    context: page.sessionContext.context,
+    session,
+    commands: page.sessionCommandCatalog,
+    commandsLoading: page.sessionCommandCatalogLoading,
+    onOpenSubagent,
+    turns: page.sessionUsageTurns.data,
+    turnsUnavailable: page.sessionUsageTurns.isError,
+    turnsLoading: page.sessionUsageTurns.isLoading,
+    usage: page.inspectorUsage,
+  };
+}
+
 /** Compose the active session window and the sidebar-owned single or batch lifecycle dialogs. */
 export function SessionWindowContent({
   windowId,
@@ -135,20 +169,15 @@ export function SessionWindowContent({
     controls,
     inspector,
     review,
+    companion,
     sidebar,
     sessionContext,
-    sessionUsageTurns,
-    activityGoal,
-    inspectorUsage,
     clearDialog,
     commandCatalog,
     commandCatalogStatus,
-    sessionCommandCatalog,
-    sessionCommandCatalogLoading,
     refreshCommandCatalog,
     promptRuntimeSnapshot,
     worktreeBinding,
-    pullRequestExitSurface,
     onSendPrompt,
     successorId,
     alwaysOnMain,
@@ -192,6 +221,21 @@ export function SessionWindowContent({
   const sessionTitle = session.name ?? sessionId;
   const workspaceName = session.workspace_path ?? workspaceId;
 
+  const companionPanel =
+    alwaysOnInstance || Boolean(session.instance_id && alwaysOnMainKnown) ? (
+      <SessionWindowCompanionSlot
+        agentName={agentName}
+        alwaysOnInstance={alwaysOnInstance}
+        alwaysOnMainKnown={alwaysOnMainKnown}
+        computerId={computerId}
+        onClose={companion?.close}
+        readOnly={Boolean(
+          threadAccess.readOnly || remoteOfflineComputerName || remoteEntitlementPausedComputerName
+        )}
+        session={session}
+      />
+    ) : null;
+
   return (
     <SessionDeriveHost
       host={derive.deriveHost}
@@ -214,30 +258,20 @@ export function SessionWindowContent({
               <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
                 <SessionPanelLinksContext value={panelLinks}>
                   <SessionWindowRightRegion
+                    companion={companion}
+                    companionPanel={companionPanel}
                     focused={focused}
                     sessionId={sessionId}
                     workspaceId={workspaceId}
                     review={review}
                     inspector={inspector}
                     extensionPanel={panels.extensionPanel}
-                    inspectorProps={{
-                      activitySource: {
-                        session,
-                        running: controls.isSessionRunning,
-                        live: liveDataEnabled,
-                        queued: controls.queuedPrompts.length,
-                        goal: activityGoal,
-                      },
-                      context: sessionContext.context,
+                    inspectorProps={buildSessionInspectorProps({
                       session,
-                      commands: sessionCommandCatalog,
-                      commandsLoading: sessionCommandCatalogLoading,
+                      liveDataEnabled,
+                      page,
                       onOpenSubagent: openSubagent,
-                      turns: sessionUsageTurns.data,
-                      turnsUnavailable: sessionUsageTurns.isError,
-                      turnsLoading: sessionUsageTurns.isLoading,
-                      usage: inspectorUsage,
-                    }}
+                    })}
                   >
                     <SessionWindowRailLayout
                       sidebar={
@@ -369,38 +403,27 @@ export function SessionWindowContent({
                             )}
                           />
                         </SessionReportSendContext>
-                        <SessionMoveComposerSlot
+                        <SessionWindowTrailingBanners
                           computerId={computerId}
-                          openInThisWindow={sidebar.onSelectSession}
+                          derive={derive}
+                          remoteEntitlementPausedComputerName={remoteEntitlementPausedComputerName}
+                          remoteOfflineComputerName={remoteOfflineComputerName}
                           session={session}
+                          sidebar={sidebar}
+                          successorId={successorId}
                         />
-                        <SessionRemoteComposerBanner
-                          entitlementPausedComputerName={remoteEntitlementPausedComputerName}
-                          offlineComputerName={remoteOfflineComputerName}
-                        />
-                        {successorId ? (
-                          <SupersededNotice
-                            onOpenCurrent={() => {
-                              if (session.replaced_by_session_id)
-                                derive.onOpenOriginSource(successorId);
-                              else sidebar.onSelectSession({ ...session, id: successorId });
-                            }}
-                          />
-                        ) : null}
                       </div>
                     </SessionWindowRailLayout>
                   </SessionWindowRightRegion>
                 </SessionPanelLinksContext>
-                <SessionPullRequestExitSurface model={pullRequestExitSurface} />
-                <SessionLinkDialogHost
+                <SessionWindowDialogs
                   focused={focused}
-                  profile={session.profile_name}
+                  page={page}
+                  session={session}
                   sessionId={sessionId}
                   workspaceId={workspaceId}
                   workspaceName={workspaceName}
                 />
-                <SessionWindowRowDialogs sidebar={sidebar} />
-                <SessionWindowClearDialog clearDialog={clearDialog} controls={controls} />
               </div>
             </SessionSideDrawer>
           </SessionSubagentDrawer>

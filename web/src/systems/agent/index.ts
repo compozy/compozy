@@ -419,14 +419,49 @@ export {
   agentInstanceIndeterminateReportsOptions,
   agentInstanceProjectedReportsOptions,
   agentInstanceReportsOptions,
+  agentMemoryOptions,
+  agentToolsOptions,
 } from "./lib/query-options";
 export { proposalPickFailure, useProposalPick } from "./hooks/use-proposal-pick";
 export {
+  proposalDispositionFailure,
+  useProposalDispositions,
+  type ProposalDispositionVariables,
+  type ProposalSnoozeVariables,
+} from "./hooks/use-proposal-dispositions";
+export {
+  CheckInHistoryToolCalls,
   CheckInToolCallRows,
   CheckInToolCallsDisclosure,
+  IncompleteReadAlert,
+  JobReadStatusPill,
+  ReadEvidenceList,
   ReportToolCalls,
 } from "./components/check-in-tool-calls";
-export { blockedReason, toolCallLine } from "./lib/agent-check-in-tool-calls";
+export {
+  blockedReason,
+  readStatusMeta,
+  summarizeToolCalls,
+  toolCallLine,
+  toolCallRows,
+  toolCallSummaryHasErrors,
+  unsatisfiedReadReasonLabel,
+  type CheckInToolCall,
+  type CheckInToolSummary,
+  type ReadStatusDisplayKind,
+  type ToolCallRowView,
+} from "./lib/agent-check-in-tool-calls";
+export {
+  SNOOZE_LATER_TODAY_CUTOFF_HOUR,
+  SNOOZE_MAX_DAYS,
+  buildProposalSnoozePresets,
+  formatSnoozedUntilLabel,
+  isLaterTodayAvailable,
+  maxSnoozeUntil,
+  validateCustomSnoozeUntil,
+  type ProposalSnoozePreset,
+  type ProposalSnoozePresetId,
+} from "./lib/proposal-snooze";
 export {
   markAgentInstanceSeen,
   runAgentInstanceCheck,
@@ -449,4 +484,6 @@ export {
   type RunReadPreviewParams,
 } from "./adapters/agent-instance-actions-api";
 
+export { isMemoryRule, parseMemoryFile } from "./lib/agent-memory-notes";
+export { checkInReason } from "./lib/agent-check-in-activity";
 export { useMarkAgentInstanceSeen } from "./hooks/use-agent-instances";

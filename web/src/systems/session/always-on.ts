@@ -16,3 +16,15 @@ export {
   type AlwaysOnEmptyChatStarter,
   type AlwaysOnEmptyChatTool,
 } from "./components/always-on/always-on-empty-chat";
+export {
+  AlwaysOnCompanionPanel,
+  type AlwaysOnCompanionPanelProps,
+} from "./components/always-on/companion/always-on-companion-panel";
+export {
+  AlwaysOnCompanionPanelView,
+  type AlwaysOnCompanionPanelViewProps,
+} from "./components/always-on/companion/always-on-companion-panel-view";
+export {
+  ProposalSnoozeMenu,
+  type ProposalSnoozeMenuProps,
+} from "./components/always-on/proposal-snooze-menu";

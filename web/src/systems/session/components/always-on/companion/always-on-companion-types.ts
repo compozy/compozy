@@ -1,0 +1,312 @@
+import type { AgentAvatarState, PillTone } from "@compozy/ui";
+
+import {
+  agentInstanceAvatarState,
+  type AgentInstanceOccurrence,
+  type AgentInstancePayload,
+  type AgentInstanceReport,
+} from "@/systems/agent";
+import { describeSchedule, type AutomationJob } from "@/systems/automation";
+
+import { activeProposalDisposition } from "../../../../lib/session-report";
+
+export type CompanionProposalState =
+  | "pending"
+  | "picked"
+  | "auto_accepted"
+  | "snoozed"
+  | "dismissed";
+
+export interface CompanionProposalItem {
+  id: string;
+  reportId: string;
+  index: number;
+  title: string;
+  body: string;
+  createdAt: string;
+  picksTracked: boolean;
+  state: CompanionProposalState;
+  snoozedUntil?: string;
+  autoAcceptNote?: string;
+}
+
+export interface CompanionSkillReviewItem {
+  reportId: string;
+  reviewId: string;
+  createdAt: string;
+}
+
+export interface CompanionSkillReviewSummary {
+  reviewId: string;
+  name: string;
+  when: string;
+  stale?: boolean;
+  onReview?: () => void;
+}
+
+export interface CompanionBudgetSnapshot {
+  spentUsd: number;
+  capUsd: number | null;
+  usedTokens: number;
+  capTokens: number | null;
+  hasUnpricedUsage: boolean;
+  pausedForBudget: boolean;
+  recoveryHold: boolean;
+}
+
+export interface CompanionMcpServerView {
+  name: string;
+  accessLabel: "Read & change" | "Read only";
+}
+
+export type CompanionReadPreviewState =
+  | { phase: "idle" }
+  | { phase: "running"; label?: string; occurrenceId?: string }
+  | { phase: "gated"; label?: string; gate: string; message: string }
+  | { phase: "error"; label?: string; message: string }
+  | { phase: "finished"; label?: string; occurrence: AgentInstanceOccurrence };
+
+const AUTO_ACCEPT_NOTES: Record<string, string> = {
+  inactive: "The agent was paused",
+  no_main: "The agent has no main session",
+  limit: "Daily auto-accept limit reached",
+  queue_full: "The agent is busy; pick it when ready",
+  unapproved: "Waiting for your approval of check-in changes",
+};
+
+/** Extract action proposals from projected reports, strictly excluding `skill_review_id` reports. */
+export function extractCompanionProposals(
+  reports: readonly AgentInstanceReport[],
+  nowMs: number = Date.now()
+): CompanionProposalItem[] {
+  const items: CompanionProposalItem[] = [];
+  for (const report of reports) {
+    if (report.kind !== "proposal" || report.skill_review_id) continue;
+    const proposals = report.proposals ?? [];
+    const picks = report.picks ?? [];
+    const dispositions = report.dispositions ?? [];
+    const picksTracked = report.picks_tracked === true;
+
+    proposals.forEach((proposal, index) => {
+      const autoPicked =
+        picks.some(pick => pick.proposal_index === index && pick.actor === "auto_accept") ||
+        proposal.auto_accept_status === "picked";
+      const operatorPicked = picks.some(
+        pick => pick.proposal_index === index && pick.actor === "operator"
+      );
+      const disposition = picksTracked
+        ? activeProposalDisposition(dispositions, index, nowMs)
+        : null;
+
+      let state: CompanionProposalState = "pending";
+      let snoozedUntil: string | undefined;
+      if (autoPicked) {
+        state = "auto_accepted";
+      } else if (operatorPicked) {
+        state = "picked";
+      } else if (disposition?.state === "dismissed") {
+        state = "dismissed";
+      } else if (disposition?.state === "snoozed") {
+        state = "snoozed";
+        snoozedUntil = disposition.snoozedUntil;
+      }
+
+      const autoAcceptNote = AUTO_ACCEPT_NOTES[proposal.auto_accept_status ?? ""];
+      items.push({
+        id: `${report.id}:${index}`,
+        reportId: report.id,
+        index,
+        title: proposal.title,
+        body: proposal.body,
+        createdAt: report.created_at,
+        picksTracked,
+        state,
+        ...(snoozedUntil ? { snoozedUntil } : {}),
+        ...(autoAcceptNote ? { autoAcceptNote } : {}),
+      });
+    });
+  }
+  return items;
+}
+
+/** Extract skill-review reports separately from action proposals so they are never conflated. */
+export function extractCompanionSkillReviews(
+  reports: readonly AgentInstanceReport[]
+): CompanionSkillReviewItem[] {
+  const seen = new Set<string>();
+  const items: CompanionSkillReviewItem[] = [];
+  for (const report of reports) {
+    const reviewId = report.skill_review_id?.trim();
+    if (report.kind !== "proposal" || !reviewId || seen.has(reviewId)) continue;
+    seen.add(reviewId);
+    items.push({
+      reportId: report.id,
+      reviewId,
+      createdAt: report.created_at,
+    });
+  }
+  return items;
+}
+
+export function extractCompanionBudget(instance: AgentInstancePayload): CompanionBudgetSnapshot {
+  const rawUsd = instance.daily_budget_usage?.known_usd ?? "0";
+  const parsedUsd = Number.parseFloat(rawUsd);
+  const spentUsd = Number.isFinite(parsedUsd) && parsedUsd >= 0 ? parsedUsd : 0;
+  const usedTokens = Math.max(0, instance.daily_budget_usage?.tokens ?? 0);
+  const capUsd =
+    typeof instance.daily_budget?.usd === "number" && instance.daily_budget.usd > 0
+      ? instance.daily_budget.usd
+      : null;
+  const capTokens =
+    typeof instance.daily_budget?.tokens === "number" && instance.daily_budget.tokens > 0
+      ? instance.daily_budget.tokens
+      : null;
+  const recoveryHold = instance.pause_reason === "daily_budget_recovery";
+  const pausedForBudget = instance.pause_reason === "daily_budget" || recoveryHold;
+  return {
+    spentUsd,
+    capUsd,
+    usedTokens,
+    capTokens,
+    hasUnpricedUsage: instance.daily_budget_usage?.has_unpriced_usage === true,
+    pausedForBudget,
+    recoveryHold,
+  };
+}
+
+function formatUsd(value: number): string {
+  return `$${value.toFixed(2)}`;
+}
+
+function formatTokens(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+/** Truthful daily budget headline: never hides unpriced usage or fabricates zero spend. */
+export function formatCompanionBudgetHeadline(budget: CompanionBudgetSnapshot): {
+  primary: string;
+  secondary: string;
+  ratio: number | null;
+  tone: "neutral" | "warning";
+} {
+  const suffix = budget.hasUnpricedUsage ? "+ est." : " est.";
+  const primary =
+    budget.capUsd !== null
+      ? `${formatUsd(budget.spentUsd)}${suffix} / ${formatUsd(budget.capUsd)}`
+      : budget.spentUsd === 0 && !budget.hasUnpricedUsage
+        ? "Unlimited · $0.00 today"
+        : `Unlimited · ${formatUsd(budget.spentUsd)}${suffix} today`;
+
+  const secondary =
+    budget.capTokens !== null
+      ? `${formatTokens(budget.usedTokens)} / ${formatTokens(budget.capTokens)} tokens`
+      : `${formatTokens(budget.usedTokens)} tokens today`;
+
+  const usdRatio = budget.capUsd ? Math.min(1, budget.spentUsd / budget.capUsd) : null;
+  const tokenRatio = budget.capTokens ? Math.min(1, budget.usedTokens / budget.capTokens) : null;
+  const ratio =
+    usdRatio !== null && tokenRatio !== null
+      ? Math.max(usdRatio, tokenRatio)
+      : (usdRatio ?? tokenRatio);
+
+  const tone =
+    budget.pausedForBudget || budget.hasUnpricedUsage || (ratio !== null && ratio >= 0.8)
+      ? "warning"
+      : "neutral";
+
+  return { primary, secondary, ratio, tone };
+}
+
+export function companionStateBadge(
+  instance: AgentInstancePayload,
+  needsYouCount: number,
+  archived: boolean
+): { label: string; tone: PillTone; avatarState: AgentAvatarState } {
+  if (archived) {
+    return { label: "Archived", tone: "neutral", avatarState: "paused" };
+  }
+  if (instance.state === "paused") {
+    const label =
+      instance.pause_reason === "daily_budget" || instance.pause_reason === "daily_budget_recovery"
+        ? "Budget paused"
+        : "Paused";
+    return {
+      label,
+      tone: instance.pause_reason === "manual" ? "neutral" : "warning",
+      avatarState: "paused",
+    };
+  }
+  if (instance.activity === "working") {
+    return { label: "Checking", tone: "info", avatarState: "working" };
+  }
+  if (needsYouCount > 0 || instance.needs_attention) {
+    return { label: "Needs you", tone: "attn", avatarState: "needs-you" };
+  }
+  const avatarState = agentInstanceAvatarState(instance);
+  if (avatarState === "failed") {
+    return { label: "Failed", tone: "destructive", avatarState: "failed" };
+  }
+  return { label: "Active", tone: "success", avatarState };
+}
+
+/** Human-readable schedule cadence + optional IANA timezone. */
+export function formatJobCadence(job: AutomationJob): string {
+  const cadence = job.schedule ? describeSchedule(job.schedule) : "Scheduled";
+  const tz = job.schedule?.timezone?.trim();
+  return tz ? `${cadence} · ${tz}` : cadence;
+}
+
+const LOCAL_JOB_NEXT_RUN_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const TZ_JOB_NEXT_RUN_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function getJobNextRunFormatter(tz?: string): Intl.DateTimeFormat {
+  if (!tz) return LOCAL_JOB_NEXT_RUN_FORMATTER;
+  const cached = TZ_JOB_NEXT_RUN_FORMATTERS.get(tz);
+  if (cached) return cached;
+  try {
+    const formatter = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: tz,
+    });
+    TZ_JOB_NEXT_RUN_FORMATTERS.set(tz, formatter);
+    return formatter;
+  } catch {
+    return LOCAL_JOB_NEXT_RUN_FORMATTER;
+  }
+}
+
+/** Formats `job.next_run` in the job's effective IANA timezone (falling back cleanly to local). */
+export function formatJobNextRun(job: AutomationJob): string | null {
+  if (!job.next_run) return null;
+  const at = new Date(job.next_run);
+  if (Number.isNaN(at.getTime())) return null;
+  return getJobNextRunFormatter(job.schedule?.timezone?.trim()).format(at);
+}
+
+/** Group MCP tools exposed to this agent into per-server readiness pills. */
+export function groupConnectedMcpServers(
+  tools: readonly { server?: string; access: string }[]
+): CompanionMcpServerView[] {
+  const servers = new Map<string, boolean>();
+  for (const tool of tools) {
+    const server = tool.server?.trim();
+    if (!server) continue;
+    const canWrite = tool.access === "write" || tool.access === "mixed";
+    servers.set(server, Boolean(servers.get(server)) || canWrite);
+  }
+  return [...servers.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, canWrite]) => ({
+      name,
+      accessLabel: canWrite ? "Read & change" : "Read only",
+    }));
+}
