@@ -169,3 +169,5 @@ E2E-004 covers the visible card and circuit-breaker notice with
 8. Keep metadata, table, and timeline avatars below the viewport. Verify that each request starts when its avatar becomes visible.
 9. Change an image from A to B and back to A before B loads. Fail the last request.
 10. Verify that no revoked image appears. The avatar keeps its initials. The image keeps its alternative text.
+11. Request an image with an app token. Test no Origin, the daemon origin and an allowed app origin.
+12. Confirm that all three requests return 403 before an outbound request starts. Verify that the local renderer still works.

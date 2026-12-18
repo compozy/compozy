@@ -37,7 +37,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 		core.RegisterIngressRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		core.RegisterMigrationNoticeRoutes(api, handlers.BaseHandlers, handlers.privilegedMutationGuard())
 		api.POST(
-			"/session-components/image",
+			componentImageRoute,
 			sameOriginFetchGuard,
 			handlers.privilegedMutationGuard(),
 			serveComponentImage(handlers.componentImages, nil),

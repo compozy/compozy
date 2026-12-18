@@ -17,6 +17,7 @@
   Deleting the session deletes the record. Legacy writes cannot reuse a record from a different successor.
   The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
 - **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.
+  App tokens cannot request images, including requests that omit the Origin header.
   It does not forward credentials. MCP reads add an optional failure class. OpenAPI and both SDKs include these changes.
   Device refresh accepts an optional `rotation_id`. A matching request can recover its immediate successor after sleep.
   Existing clients retain the previous retry window. Deploy the cloud change to enable recovery after that window.

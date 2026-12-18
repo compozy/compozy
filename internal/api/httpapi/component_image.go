@@ -17,6 +17,8 @@ import (
 	"github.com/compozy/compozy/internal/outboundpolicy"
 )
 
+const componentImageRoute = "/session-components/image"
+
 // ComponentImageLimits lets the local server reduce its public image budgets.
 // Zero values use the production defaults. No caller can raise the safety limits.
 type ComponentImageLimits struct {
@@ -55,7 +57,7 @@ func (l ComponentImageLimits) bounded() ComponentImageLimits {
 	}
 }
 
-// Only the local browser can request images. Keep signed URLs out of access logs,
+// The local operator route keeps signed URLs out of access logs,
 // storage, and errors. Neither cookies nor the browser's headers go upstream.
 func serveComponentImage(options ComponentImageLimits, transport http.RoundTripper) gin.HandlerFunc {
 	limits := options.bounded()

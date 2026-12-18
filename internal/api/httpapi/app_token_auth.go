@@ -181,7 +181,9 @@ func (s *Server) authenticateAppToken(
 		)
 		return apptoken.Token{}, false
 	}
-	if foreign && (s.appAccess == nil || !s.appAccess(c.Request.Method, c.FullPath())) {
+	// An app token cannot select destinations for daemon image requests, even without Origin.
+	if c.FullPath() == "/api"+componentImageRoute ||
+		(foreign && (s.appAccess == nil || !s.appAccess(c.Request.Method, c.FullPath()))) {
 		s.warnAppTokenAccess(c, "app_token.route_forbidden", source, token.ID)
 		core.RespondAppTokenError(c, apptoken.ErrRouteForbidden, true)
 		return apptoken.Token{}, false
