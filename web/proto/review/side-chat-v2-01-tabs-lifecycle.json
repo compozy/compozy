@@ -1,7 +1,7 @@
 {
     "version": 3,
     "key": "side-chat-v2-01-tabs-lifecycle",
-    "sequence": 4,
+    "sequence": 5,
     "review": {
         "status": "in_review",
         "updatedAt": null
@@ -309,6 +309,101 @@
                             "type": "image/png",
                             "size": 121275,
                             "width": 1460,
+                            "height": 854,
+                            "uploaderKind": "agent"
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "side-chat-v2-01-tabs-lifecycle-5",
+            "slug": "side-chat-v2-01-tabs-lifecycle",
+            "status": "resolved",
+            "createdAt": "2026-12-18T18:26:29.430Z",
+            "updatedAt": "2026-12-18T18:36:38.333Z",
+            "resolvedAt": "2026-12-18T18:36:09.595Z",
+            "context": {
+                "commit": "231d813defd0971d6adb27fcd6b6c5d36bab330c",
+                "state": "inline-rename",
+                "theme": "dark",
+                "role": "operator",
+                "viewport": {
+                    "width": 1440,
+                    "height": 854
+                }
+            },
+            "target": {
+                "kind": "element",
+                "selector": "[data-testid=\"side-chat-v2-header\"]",
+                "testId": "side-chat-v2-header",
+                "tag": "header",
+                "text": "Main working Closed 2 Lock ordering & subagent check Backfill WAL contention Rollback plan if dual-read diverges Stagin…",
+                "source": "src/drafts/side-chat-v2-shared/side-tab-strip.tsx:344:5",
+                "sourceChain": [
+                    "src/drafts/side-chat-v2-shared/side-tab-strip.tsx:344:5",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:263:11",
+                    "src/drafts/side-chat-v2-shared/side-chat-drawer.tsx:237:5",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:146:15",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:144:13",
+                    "src/drafts/side-chat-v2-shared/session-window-frame.tsx:127:9",
+                    "src/systems/os/components/os-window-surface.tsx:50:5",
+                    "src/systems/os/components/os-window-surface.tsx:177:9"
+                ],
+                "rect": {
+                    "x": 981,
+                    "y": 141,
+                    "width": 459,
+                    "height": 89
+                },
+                "rectNormalized": {
+                    "x": 0.68125,
+                    "y": 0.16510538641686182,
+                    "width": 0.31875,
+                    "height": 0.10421545667447307
+                },
+                "offset": null
+            },
+            "thread": [
+                {
+                    "id": "d61f65ad-f218-4f08-89a3-453c4a9a5101",
+                    "at": "2026-12-18T18:26:29.430Z",
+                    "editedAt": null,
+                    "body": "ainda ta ruim, não precisa ter 2 rows aqui para isso, primeiro que esse \"Main working\" pode sair, o closed pode ser só o icone, não precisa mostrar nem o label \"Closed\" e nem a quantidade, e os padding das tabs pode ser um pouco menor, ta com muito espaço demais fazendo uma unica tab ocupar muito espaço... e na verdade, pode remover esse negócio de tabs, no lugar das tabs deixa só o titulo do side chat que ta selecionado, e a unica forma de trocar é clicando ali no selector que abre a lista delas e ai o usuário troca por ali",
+                    "author": "reviewer",
+                    "attachments": []
+                },
+                {
+                    "id": "855957f1-2629-43e3-9067-7b8307be742a",
+                    "at": "2026-12-18T18:36:09.595Z",
+                    "editedAt": "2026-12-18T18:36:38.333Z",
+                    "body": "Replaced the two-row header and horizontal tab strip with a single-row header (SideChatHeaderRow in side-chat-header.tsx, SideChatSwitcher in side-chat-switcher.tsx, SideClosedPopover in side-chat-popovers.tsx) across all three side-chat-v2 prototypes and subagent drill-in: removed Main working, removed tabs/use-side-tab-rail.ts, show only the selected side chat title + status glyph as a clickable Command selector (with search above 6 items, demonstrated open in overflow-20), keep inline rename in the same slot, and use icon-only right actions including Archive without label or count. Verified in dark and light themes at 1440x854 (inline-rename, multi-parallel, overflow-20, empty-new, subagent-delegated-approval).",
+                    "author": "agent",
+                    "attachments": [
+                        {
+                            "id": "4698bc67-a52f-445b-9dbb-f33995408363",
+                            "name": "inline-rename--dark--1440--854--63af4f0b-595c-44ad-abea-3bb04ce7ddf8.png",
+                            "type": "image/png",
+                            "size": 110843,
+                            "width": 1440,
+                            "height": 854,
+                            "uploaderKind": "agent"
+                        },
+                        {
+                            "id": "4ef68f54-08e0-4e22-8680-87a15f21c419",
+                            "name": "multi-parallel--dark--1440--854--117d8c6c-57ed-4e39-b1ab-bc4f3ab6c5fa.png",
+                            "type": "image/png",
+                            "size": 110061,
+                            "width": 1440,
+                            "height": 854,
+                            "uploaderKind": "agent"
+                        },
+                        {
+                            "id": "20d82d93-dc5f-4c4c-8eeb-30ca9878a082",
+                            "name": "overflow-20--dark--1440--854--4c66b548-160c-4fbb-b081-47aa90e74e7f.png",
+                            "type": "image/png",
+                            "size": 121716,
+                            "width": 1440,
                             "height": 854,
                             "uploaderKind": "agent"
                         }
