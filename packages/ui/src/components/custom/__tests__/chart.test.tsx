@@ -61,19 +61,25 @@ describe("Chart", () => {
         />
       );
       const plot = screen.getByRole("group", { name: /Requests/ });
+      const region = plot.querySelector('[aria-live="polite"]');
+      expect(region).toBeEmptyDOMElement();
       expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
 
       fireEvent.pointerMove(plot, { clientX: 0, pointerType: "mouse" });
+      expect(screen.getByRole("status")).toBe(region);
       expect(screen.getByRole("status")).toHaveTextContent("12");
       expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
       fireEvent.pointerLeave(plot, { pointerType: "mouse" });
       expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
 
+      expect(region).toBeEmptyDOMElement();
       plot.focus();
       fireEvent.keyDown(plot, { key: "End" });
+      expect(screen.getByRole("status")).toBe(region);
       expect(screen.getByRole("status")).toHaveTextContent("48");
       expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite");
       fireEvent.blur(plot);
+      expect(region).toBeEmptyDOMElement();
       expect(screen.queryByRole("status", { hidden: true })).not.toBeInTheDocument();
     }
   );
@@ -115,10 +121,13 @@ describe("Chart", () => {
         />
       );
       const group = screen.getByRole("group", { name: /Requests by worker/ });
+      const region = group.querySelector('[aria-live="polite"]');
+      expect(region).toBeEmptyDOMElement();
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       group.focus();
       fireEvent.keyDown(group, { key: "ArrowLeft" });
       const tooltip = screen.getByRole("status");
+      expect(tooltip).toBe(region);
       const root = group.closest<HTMLElement>('[data-slot="chart"]')!;
       const plot = tooltip.parentElement!;
       const bounds = vi
@@ -152,6 +161,7 @@ describe("Chart", () => {
       expect(tooltip).toHaveTextContent("Monday");
 
       fireEvent.keyDown(group, { key: "Escape" });
+      expect(region).toBeEmptyDOMElement();
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(observers.size).toBe(0);
       fireEvent.keyDown(group, { key: "ArrowRight" });
