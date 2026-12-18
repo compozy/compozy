@@ -263,8 +263,6 @@ function deriveMultiProfileBodyState({
   hasPinnedRows: boolean;
 }) {
   const hasLoadingCatalog = catalogs.some(src => src.status === "loading");
-  const showSkeleton =
-    (anyLoading || (headSpecsCount === 0 && hasLoadingCatalog)) && healthyCount === 0;
   const anyRetryableFailed = failedHeadProfiles.length > 0;
   const anyDenied = deniedHeadProfiles.length > 0;
   const showFullFailure =
@@ -273,7 +271,10 @@ function deriveMultiProfileBodyState({
     ...failedHeadProfiles.map(item => item.name),
     ...deniedHeadProfiles.map(item => item.name),
   ];
-  const showEmpty = bucketsCount === 0 && !anyRetryableFailed && !anyDenied && !hasPinnedRows;
+  const noGroups = bucketsCount === 0 && !anyRetryableFailed && !anyDenied;
+  const showSkeleton =
+    (anyLoading || (headSpecsCount === 0 && hasLoadingCatalog)) && (healthyCount === 0 || noGroups);
+  const showEmpty = noGroups && !showSkeleton && !hasPinnedRows;
   return {
     showSkeleton,
     anyRetryableFailed,

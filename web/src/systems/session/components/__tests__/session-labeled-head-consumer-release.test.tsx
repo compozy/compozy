@@ -1159,11 +1159,13 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
 
     let workPrioMode: "ok" | "held-then-503" | "recovered" = "ok";
     let teamAttempts = 0;
+    let emptySibling = false;
     const heldRejects: Array<(err: Error) => void> = [];
 
     vi.mocked(fetchSessionCatalogPage).mockImplementation(async (query, _signal, _computerId) => {
       const f = query as SessionListFilters;
       if (f.profile === "default") {
+        if (emptySibling) return makePageResponse([], "c3");
         return makePageResponse(
           f.limit === 1 || matchesLabel(f, "pd-urgent") ? [defUrgent] : [],
           "c3",
@@ -1173,7 +1175,9 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       if (f.label_group_by === "pw-team" && f.limit === 1) {
         teamAttempts += 1;
         if (teamAttempts === 1) {
-          throw new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" });
+          return await new Promise<SessionCatalogPageResponse>((_resolve, reject) => {
+            heldRejects.push(reject);
+          });
         }
       }
       if ((f.label_group_by === "pw-scope" || f.label_group_by === "pw-team") && f.limit === 1) {
@@ -1336,6 +1340,7 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
       profileId: "default",
       revision: "c3",
     });
+    emptySibling = true;
     const teamRef: SessionLabelRef = {
       ...workScopeRef,
       id: "pw-team",
@@ -1441,6 +1446,15 @@ describe("Labeled head consumer-only release, exact offline denial, Separate Lis
 
     // Priority restored profile access. Team has no cached head or selector denial.
     r2.rerender(buildMulti(teamRef, 2));
+    await waitFor(() => expect(heldRejects).toHaveLength(1));
+    expect(screen.getByTestId("session-list-skeleton")).toBeVisible();
+    expect(screen.queryByText(/No matching sessions in Team/i)).toBeNull();
+    expect(screen.queryByTestId("s784-multi-label-groups-denied")).toBeNull();
+    await act(async () => {
+      heldRejects.shift()!(
+        new SessionApiError("Unavailable", 503, undefined, { code: "unavailable" })
+      );
+    });
     const retry = await screen.findByRole("button", { name: /retry/i });
     expect(teamAttempts).toBe(1);
     expect(screen.queryByTestId("s784-multi-label-groups-denied")).toBeNull();

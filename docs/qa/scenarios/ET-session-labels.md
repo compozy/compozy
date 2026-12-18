@@ -142,3 +142,5 @@ the picker jumped to `(8, 0)` after the first change. With the fix it stayed at
 9. Retry the request. A new denial must hide the rows again.
 10. Repeat with **All profiles** and separate computers. A 503 after recovery must show one Retry action.
 11. Return a 403 on retry. Verify that the affected profile shows the access note and no Retry action.
+12. Let one source finish without matches. Keep another request open in Separate and Together.
+13. Verify that the list shows loading until the last response. Only a complete empty result can show the empty message.

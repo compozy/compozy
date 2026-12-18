@@ -426,7 +426,7 @@ export function finalizeTogetherLabelSectionsModel(input: {
     Boolean(labelSources?.isLoading && !facet) ||
     (evaluated.enabledCount > 0 &&
       evaluated.loadingCount > 0 &&
-      evaluated.succeededCount === 0 &&
+      (evaluated.succeededCount === 0 || (buckets.length === 0 && evaluated.failedCount === 0)) &&
       offlineBucketCounts.size === 0);
   const allHeadsFailed =
     evaluated.enabledCount > 0 &&
