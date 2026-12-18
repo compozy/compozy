@@ -267,16 +267,6 @@ export function WorkspaceJournal({ state, viewer }: Scene) {
   const [{ since, until }, setRange] = useState(
     state === "range" ? { since: "16:00", until: "16:30" } : { since: "", until: "" }
   );
-  const rows = entries.filter(
-    row =>
-      (!tab || row.url === tab) &&
-      (!target || row.session === target) &&
-      (!kind || row.kind === kind) &&
-      (!since || row.at >= since) &&
-      (!until || row.at <= until) &&
-      matches(who, row)
-  );
-  const volume = state === "volume";
   return (
     <Desk>
       <OsWindowSurface
@@ -364,35 +354,70 @@ export function WorkspaceJournal({ state, viewer }: Scene) {
               description="This journal records activity in persistent browser tabs."
             />
           ) : (
-            <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-4 overflow-y-auto p-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <Eyebrow>
-                    Today · {(rows.length * (volume ? 120 : 1)).toLocaleString("en-US")} entries
-                  </Eyebrow>
-                  <h2 className="mt-1 text-heading font-medium break-all">
-                    {tab
-                      ? (tab === closedUrl ? "Closed tab · " : "Live tab · ") + tab
-                      : "All browser tabs"}
-                  </h2>
-                </div>
-                <ExportBundle
-                  key={[tab, who, target, kind, since, until].join()}
-                  completed={state === "exported" && tab === closedUrl}
-                  disabled={viewer || !rows.length}
-                />
-              </div>
-              {since && until && since > until ? (
-                <Alert>
-                  <AlertDescription>Choose an end time after the start time.</AlertDescription>
-                </Alert>
-              ) : (
-                <EventList rows={rows} volume={volume} />
-              )}
-            </div>
+            <JournalResults
+              state={state}
+              viewer={viewer}
+              filters={{ tab, who, target, kind, since, until }}
+            />
           )}
         </div>
       </OsWindowSurface>
     </Desk>
+  );
+}
+
+type JournalFilters = {
+  tab: string;
+  who: string;
+  target: string;
+  kind: string;
+  since: string;
+  until: string;
+};
+
+function filteredEntries({ tab, who, target, kind, since, until }: JournalFilters) {
+  return entries.filter(
+    row =>
+      (!tab || row.url === tab) &&
+      (!target || row.session === target) &&
+      (!kind || row.kind === kind) &&
+      (!since || row.at >= since) &&
+      (!until || row.at <= until) &&
+      matches(who, row)
+  );
+}
+
+function journalHeading(tab: string) {
+  if (!tab) return "All browser tabs";
+  return (tab === closedUrl ? "Closed tab · " : "Live tab · ") + tab;
+}
+
+function JournalResults({ state, viewer, filters }: Scene & { filters: JournalFilters }) {
+  const { tab, who, target, kind, since, until } = filters;
+  const rows = filteredEntries(filters);
+  const volume = state === "volume";
+  return (
+    <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-4 overflow-y-auto p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <Eyebrow>
+            Today · {(rows.length * (volume ? 120 : 1)).toLocaleString("en-US")} entries
+          </Eyebrow>
+          <h2 className="mt-1 text-heading font-medium break-all">{journalHeading(tab)}</h2>
+        </div>
+        <ExportBundle
+          key={[tab, who, target, kind, since, until].join()}
+          completed={state === "exported" && tab === closedUrl}
+          disabled={viewer || !rows.length}
+        />
+      </div>
+      {since && until && since > until ? (
+        <Alert>
+          <AlertDescription>Choose an end time after the start time.</AlertDescription>
+        </Alert>
+      ) : (
+        <EventList rows={rows} volume={volume} />
+      )}
+    </div>
   );
 }

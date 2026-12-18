@@ -14,37 +14,13 @@ function initialUrl(state: string) {
   return checkout;
 }
 
-export function useBrowserTab({ state, viewer, mode, initialAddress }: TabScene) {
-  const params = new URLSearchParams(useSearch());
-  const captcha = params.get("captcha");
-  const [history, setHistory] = useState(() => [
-    "",
-    initialAddress ?? params.get("url") ?? initialUrl(state),
-  ]);
-  const [index, setIndex] = useState(1);
-  const url = history[index] ?? "";
-  const [stage, setStage] = useState(mode === "start" ? state : "");
-  const [owner, setOwner] = useState(
-    state === "agent"
-      ? "Atlas"
-      : state === "viewer"
-        ? "Another viewer"
-        : state === "human" || state === "login"
-          ? "You"
-          : ""
-  );
-  const [zoom, setZoom] = useState(100);
-  const [appearance, setAppearance] = useState("System");
-  const [drawer, setDrawer] = useState(() => ["logs", "journal", "incognito"].includes(state));
-  const [dialog, setDialog] = useState("");
-  const [desktop, setDesktop] = useState(
-    () =>
-      ["desktop", "devtools", "find", "crash", "retrying"].includes(state) ||
-      (!!mode && mode !== "start")
-  );
-  const [devtools, setDevtools] = useState(state === "devtools");
-  const [find, setFind] = useState(state === "find");
-  const [query, setQuery] = useState("Pay");
+function initialOwner(state: string) {
+  if (state === "agent") return "Atlas";
+  if (state === "viewer") return "Another viewer";
+  return state === "human" || state === "login" ? "You" : "";
+}
+
+function tabAccess(state: string, viewer: boolean, owner: string, stage: string) {
   const pending = state === "login";
   const tainted = state === "protected";
   const remote = ["remote", "degraded", "reconnecting"].includes(state);
@@ -52,10 +28,27 @@ export function useBrowserTab({ state, viewer, mode, initialAddress }: TabScene)
   const incognito = state === "incognito";
   const watching = !!owner && owner !== "You";
   const locked = viewer || watching || reconnect;
-  const loading = ["restoring", "retrying", "loading"].includes(stage);
+
   const active = !stage && !reconnect && !(viewer && tainted);
   const profile = incognito ? "Incognito" : tainted || pending ? "staging-admin" : undefined;
 
+  return { active, locked, profile, pending, tainted, remote, reconnect, watching };
+}
+
+function useTabNavigation(
+  { state, mode, initialAddress }: Omit<TabScene, "viewer">,
+  params: URLSearchParams,
+  setFind: (show: boolean) => void
+) {
+  const [history, setHistory] = useState(() => [
+    "",
+    initialAddress ?? params.get("url") ?? initialUrl(state),
+  ]);
+  const [index, setIndex] = useState(1);
+  const url = history[index] ?? "";
+  const [stage, setStage] = useState(mode === "start" ? state : "");
+
+  const loading = ["restoring", "retrying", "loading"].includes(stage);
   function show(next: string) {
     const safe =
       /^https?:\/\//i.test(next) && !/^https?:\/\/([^/]+\.)?compozy\.run(\/|$)/i.test(next);
@@ -71,6 +64,69 @@ export function useBrowserTab({ state, viewer, mode, initialAddress }: TabScene)
     show(next);
   }
 
+  function go(nextIndex: number) {
+    setIndex(nextIndex);
+    show(history[nextIndex] ?? "");
+  }
+  const back = () => go(index - 1);
+  const forward = index < history.length - 1 ? () => go(index + 1) : undefined;
+  const reload = () => (loading ? navigate("") : show(url));
+
+  return { url, stage, loading, navigate, back, forward, reload };
+}
+
+function useTabShortcuts(
+  active: boolean,
+  locked: boolean,
+  mode: TabScene["mode"],
+  setFind: (show: boolean) => void
+) {
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && active) {
+        event.preventDefault();
+        setFind(true);
+      }
+      if (event.key === "Escape") setFind(false);
+      if (
+        event.key === "v" &&
+        !locked &&
+        active &&
+        !mode &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+      )
+        visit("annotate");
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [active, locked, mode, setFind]);
+}
+
+export function useBrowserTab({ state, viewer, mode, initialAddress }: TabScene) {
+  const params = new URLSearchParams(useSearch());
+  const captcha = params.get("captcha");
+  const [owner, setOwner] = useState(() => initialOwner(state));
+  const [zoom, setZoom] = useState(100);
+  const [appearance, setAppearance] = useState("System");
+  const [drawer, setDrawer] = useState(() => ["logs", "journal", "incognito"].includes(state));
+  const [dialog, setDialog] = useState("");
+  const [desktop, setDesktop] = useState(
+    () =>
+      ["desktop", "devtools", "find", "crash", "retrying"].includes(state) ||
+      (!!mode && mode !== "start")
+  );
+  const [devtools, setDevtools] = useState(state === "devtools");
+  const [find, setFind] = useState(state === "find");
+  const [query, setQuery] = useState("Pay");
+  const navigation = useTabNavigation({ state, mode, initialAddress }, params, setFind);
+  const { active, locked, profile, pending, tainted, remote, reconnect, watching } = tabAccess(
+    state,
+    viewer,
+    owner,
+    navigation.stage
+  );
   function more(action: string) {
     switch (action) {
       case "journal":
@@ -96,38 +152,10 @@ export function useBrowserTab({ state, viewer, mode, initialAddress }: TabScene)
     }
   }
 
-  useEffect(() => {
-    function shortcut(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && active) {
-        event.preventDefault();
-        setFind(true);
-      }
-      if (event.key === "Escape") setFind(false);
-      if (
-        event.key === "v" &&
-        !locked &&
-        active &&
-        !mode &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
-      )
-        visit("annotate");
-    }
-    window.addEventListener("keydown", shortcut);
-    return () => window.removeEventListener("keydown", shortcut);
-  }, [active, locked, mode]);
+  useTabShortcuts(active, locked, mode, setFind);
 
-  function go(nextIndex: number) {
-    setIndex(nextIndex);
-    show(history[nextIndex] ?? "");
-  }
-  const back = () => go(index - 1);
-  const forward = index < history.length - 1 ? () => go(index + 1) : undefined;
-  const reload = () => (loading ? navigate("") : show(url));
   return {
-    url,
-    stage,
+    ...navigation,
     owner,
     setOwner,
     zoom,
@@ -152,14 +180,9 @@ export function useBrowserTab({ state, viewer, mode, initialAddress }: TabScene)
     reconnect,
     watching,
     locked,
-    loading,
     active,
     profile,
     more,
-    navigate,
-    back,
-    forward,
-    reload,
     captcha,
   };
 }

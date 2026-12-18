@@ -67,74 +67,17 @@ interface ChromeProps {
 }
 
 export function BrowserChromeRow(props: ChromeProps) {
-  const { url, profile, locked, active, loading, more, zoom } = props;
-  const [input, setInput] = useState(url);
-  const index = zoomSteps.indexOf(zoom);
+  const { profile, locked, active, more } = props;
   const devices = props.device;
   return (
     <div className="flex w-full min-w-fit items-center gap-1">
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label="Back"
-        disabled={locked || !url}
-        onClick={props.back}
-      >
-        <ArrowLeft />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label="Forward"
-        disabled={locked || !props.forward}
-        onClick={props.forward}
-      >
-        <ArrowRight />
-      </Button>
-      <Button
-        variant="quiet"
-        size="icon"
-        aria-label={loading ? "Stop" : "Reload"}
-        disabled={locked || !url}
-        onClick={props.reload}
-      >
-        {loading ? <X /> : <RotateCw />}
-      </Button>
+      <HistoryButtons {...props} />
       {profile && (
         <Pill form="hollow" title="Browser profile">
           {profile}
         </Pill>
       )}
-      <InputGroup className="group/address mx-1 min-w-40 flex-1 bg-sunken">
-        <InputGroupAddon>{url.startsWith("https://") ? <Lock /> : <Globe />}</InputGroupAddon>
-        <InputGroupInput
-          id="browser-address"
-          aria-label="Address"
-          value={input}
-          readOnly={locked}
-          placeholder="Search or enter an address"
-          onChange={event => setInput(event.target.value)}
-          onFocus={event => event.target.select()}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing || locked) return;
-            if (event.key === "Escape") setInput(url);
-            if (event.key === "Enter" && input.trim()) props.navigate(address(input));
-          }}
-        />
-        {url && (
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              aria-label="Open in system browser"
-              size="icon-xs"
-              disabled={!active}
-              className="opacity-0 group-hover/address:opacity-100 group-focus-within/address:opacity-100"
-              onClick={() => toast.info("System browser preview · " + url)}
-            >
-              <ExternalLink />
-            </InputGroupButton>
-          </InputGroupAddon>
-        )}
-      </InputGroup>
+      <AddressBar key={props.url} {...props} />
       <Button
         size="sm"
         variant="ghost"
@@ -176,58 +119,142 @@ export function BrowserChromeRow(props: ChromeProps) {
       >
         <History />
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="quiet" size="icon" aria-label="More" />}>
-          <Ellipsis />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem onClick={() => more("find")} disabled={!active}>
-            Find on page
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={props.reload} disabled={!active || locked}>
-            Hard reload
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            disabled={index === zoomSteps.length - 1 || locked}
-            onClick={() => props.setZoom(zoomSteps[index + 1] ?? zoom)}
-          >
-            Zoom in · {zoom}%
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={index === 0 || locked}
-            onClick={() => props.setZoom(zoomSteps[index - 1] ?? zoom)}
-          >
-            Zoom out
-          </DropdownMenuItem>
-          {["System", "Light", "Dark"].map(mode => (
-            <DropdownMenuItem
-              key={mode}
-              disabled={locked}
-              onClick={() => props.setAppearance(mode)}
-            >
-              Appearance · {mode}
-              {props.appearance === mode ? " ✓" : ""}
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          {props.desktop && active && !props.viewer && (
-            <DropdownMenuItem onClick={() => more("devtools")}>
-              {props.devtools ? "Close DevTools" : "Open DevTools"}
-            </DropdownMenuItem>
-          )}
-          {!props.viewer && !props.remote && active && (
-            <DropdownMenuItem disabled={locked} onClick={() => more("switch")}>
-              {props.desktop ? "Switch to headless" : "Switch to desktop"}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem disabled={props.viewer} onClick={() => visit("settings", "clear")}>
-            Clear cookies and cache
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => visit("settings")}>Browser settings</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <BrowserMenu {...props} />
     </div>
+  );
+}
+
+function HistoryButtons(props: ChromeProps) {
+  const { loading, locked, url } = props;
+  return (
+    <>
+      <Button
+        variant="quiet"
+        size="icon"
+        aria-label="Back"
+        disabled={locked || !url}
+        onClick={props.back}
+      >
+        <ArrowLeft />
+      </Button>
+      <Button
+        variant="quiet"
+        size="icon"
+        aria-label="Forward"
+        disabled={locked || !props.forward}
+        onClick={props.forward}
+      >
+        <ArrowRight />
+      </Button>
+      <Button
+        variant="quiet"
+        size="icon"
+        aria-label={loading ? "Stop" : "Reload"}
+        disabled={locked || !url}
+        onClick={props.reload}
+      >
+        {loading ? <X /> : <RotateCw />}
+      </Button>
+    </>
+  );
+}
+
+function AddressBar(props: ChromeProps) {
+  const { url, locked, active } = props;
+  const [input, setInput] = useState(url);
+  return (
+    <InputGroup className="group/address mx-1 min-w-40 flex-1 bg-sunken">
+      <InputGroupAddon>{url.startsWith("https://") ? <Lock /> : <Globe />}</InputGroupAddon>
+      <InputGroupInput
+        id="browser-address"
+        aria-label="Address"
+        value={input}
+        readOnly={locked}
+        placeholder="Search or enter an address"
+        onChange={event => setInput(event.target.value)}
+        onFocus={event => event.target.select()}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || locked) return;
+          if (event.key === "Escape") setInput(url);
+          if (event.key === "Enter" && input.trim()) props.navigate(address(input));
+        }}
+      />
+      {url && (
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            aria-label="Open in system browser"
+            size="icon-xs"
+            disabled={!active}
+            className="opacity-0 group-hover/address:opacity-100 group-focus-within/address:opacity-100"
+            onClick={() => toast.info("System browser preview · " + url)}
+          >
+            <ExternalLink />
+          </InputGroupButton>
+        </InputGroupAddon>
+      )}
+    </InputGroup>
+  );
+}
+
+function BrowserMenu(props: ChromeProps) {
+  const { more, active, locked } = props;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="quiet" size="icon" aria-label="More" />}>
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem onClick={() => more("find")} disabled={!active}>
+          Find on page
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={props.reload} disabled={!active || locked}>
+          Hard reload
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <PageDisplayItems {...props} /> <DropdownMenuSeparator />
+        {props.desktop && active && !props.viewer && (
+          <DropdownMenuItem onClick={() => more("devtools")}>
+            {props.devtools ? "Close DevTools" : "Open DevTools"}
+          </DropdownMenuItem>
+        )}
+        {!props.viewer && !props.remote && active && (
+          <DropdownMenuItem disabled={locked} onClick={() => more("switch")}>
+            {props.desktop ? "Switch to headless" : "Switch to desktop"}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem disabled={props.viewer} onClick={() => visit("settings", "clear")}>
+          Clear cookies and cache
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => visit("settings")}>Browser settings</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function PageDisplayItems(props: ChromeProps) {
+  const { zoom, locked } = props;
+  const index = zoomSteps.indexOf(zoom);
+  return (
+    <>
+      <DropdownMenuItem
+        disabled={index === zoomSteps.length - 1 || locked}
+        onClick={() => props.setZoom(zoomSteps[index + 1] ?? zoom)}
+      >
+        Zoom in · {zoom}%
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        disabled={index === 0 || locked}
+        onClick={() => props.setZoom(zoomSteps[index - 1] ?? zoom)}
+      >
+        Zoom out
+      </DropdownMenuItem>
+      {["System", "Light", "Dark"].map(mode => (
+        <DropdownMenuItem key={mode} disabled={locked} onClick={() => props.setAppearance(mode)}>
+          Appearance · {mode}
+          {props.appearance === mode ? " ✓" : ""}
+        </DropdownMenuItem>
+      ))}
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import {
   Button,
   Empty,
@@ -24,12 +24,7 @@ import {
   ServerIcon,
   X,
 } from "@compozy/ui/icons";
-import {
-  AgentTurn,
-  DraftComposer,
-  TranscriptColumn,
-  UserTurn,
-} from "@/drafts/always-on-agents-shared/transcript";
+import { DraftComposer } from "@/drafts/always-on-agents-shared/transcript";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import {
   servers,
@@ -48,6 +43,7 @@ import {
 } from "@/systems/session/mocks/session-row-fixtures";
 import { boardRuntimeFixture } from "@/systems/session/mocks/sessions-board-view-fixtures";
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
+import { SessionThread } from "./session-thread";
 import { PageImage } from "./checkout";
 import type { Target } from "./annotation-model";
 import { Desk } from "./desk";
@@ -72,13 +68,6 @@ const example: AnnotationDraft = {
   marks: 1,
   missing: false,
   sent: false,
-};
-
-const outcomes: Record<string, string> = {
-  resolved: "You completed sign-in. Atlas can continue.",
-  canceled: "You canceled sign-in. Atlas received the result.",
-  expired: "The sign-in request expired after 15 minutes.",
-  interrupted: "CompozyOS restarted and interrupted the sign-in request.",
 };
 
 function BrowserAnnotationChip({
@@ -305,22 +294,99 @@ export function SessionScene({
   attention = false,
 }: Scene & { draft?: AnnotationDraft; desktop?: boolean; attention?: boolean }) {
   const pending = ["pending", "captcha", "attention"].includes(state);
-  const [dismissed, setDismissed] = useState(false);
   const [bell, setBell] = useState(attention);
   const [split, setSplit] = useState<string | null>(
     state === "split" ? "http://localhost:5173/checkout" : null
   );
+  const [chips, setChips] = useState(() => initialChips(state, draft));
   const [messages, setMessages] = useState(
     state === "sent" ? [{ id: "sent", text: draft?.comment || example.comment }] : []
   );
-  const [chips, setChips] = useState<AnnotationDraft[]>(
-    state === "multiple"
-      ? [example, { ...example, selected: ["OrderTitle"] }]
-      : ["attached", "inspect", "missing"].includes(state)
-        ? [draft ?? { ...example, missing: state === "missing" }]
-        : []
-  );
+
   const side = (
+    <SessionPane
+      state={state}
+      viewer={viewer}
+      draft={draft}
+      pending={pending}
+      onReview={() => setBell(true)}
+      split={split}
+      setSplit={setSplit}
+      messages={messages}
+      onSend={text => {
+        setMessages([...messages, { id: crypto.randomUUID(), text }]);
+        setChips([]);
+      }}
+      chips={chips}
+      setChips={setChips}
+    />
+  );
+  const count = desktop && state === "idle" ? 0 : tabs.length;
+  return (
+    <Desk
+      active="session"
+      pending={pending}
+      count={count}
+      palette={desktop ? searches[state] : undefined}
+      wrapBell={trigger => (
+        <Popover open={bell} onOpenChange={setBell}>
+          <PopoverTrigger render={trigger} />
+          <PopoverContent align="end" className="w-96 p-3">
+            {pending ? (
+              <LoginRequest captcha={state === "captcha"} viewer={viewer} />
+            ) : (
+              <Empty
+                icon={Bell}
+                size="compact"
+                fill={false}
+                title="All quiet"
+                description="No unread notifications."
+              />
+            )}
+          </PopoverContent>
+        </Popover>
+      )}
+    >
+      <MissingImageToast chips={chips} />
+      <SessionSplit split={split} viewer={viewer} onClose={() => setSplit(null)}>
+        {side}
+      </SessionSplit>
+    </Desk>
+  );
+}
+
+const searches: Record<string, string> = { catalog: "", search: "Browser", none: "nonexistent" };
+
+function initialChips(state: string, draft?: AnnotationDraft): AnnotationDraft[] {
+  if (state === "multiple") return [example, { ...example, selected: ["OrderTitle"] }];
+  if (!["attached", "inspect", "missing"].includes(state)) return [];
+  return [draft ?? { ...example, missing: state === "missing" }];
+}
+
+function SessionPane({
+  state,
+  viewer,
+  draft,
+  pending,
+  onReview,
+  split,
+  setSplit,
+  messages,
+  onSend,
+  chips,
+  setChips,
+}: Scene & {
+  draft?: AnnotationDraft;
+  pending: boolean;
+  onReview: () => void;
+  split: string | null;
+  setSplit: (value: string | null) => void;
+  messages: { id: string; text: string }[];
+  onSend: (text: string) => void;
+  chips: AnnotationDraft[];
+  setChips: (next: AnnotationDraft[]) => void;
+}) {
+  return (
     <OsWindowSurface
       title={draft?.target ?? session}
       glyph={<MessagesSquare className="size-4" />}
@@ -335,65 +401,11 @@ export function SessionScene({
       <div className="flex min-h-0 flex-1">
         {split === null && <SessionRail pending={pending} />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <TranscriptColumn>
-            <UserTurn>Check the payment form on mobile. Keep the order total visible.</UserTurn>
-            <div className="flex items-center gap-2 text-small-body font-medium">
-              <AgentMark
-                appearance={{ avatar: "generated", seed: "atlas" }}
-                label="Atlas"
-                size={24}
-                state={pending ? "needs-you" : "idle"}
-                quietIdle
-              />
-              Atlas
-            </div>
-            <AgentTurn>
-              {pending
-                ? "I need your help with the staging sign-in."
-                : (outcomes[state] ??
-                  (state === "no-server" || state === "idle"
-                    ? "The checkout branch is ready for review."
-                    : "The payment form is open. I found a spacing issue between the order total and the payment button."))}
-            </AgentTurn>
-            {pending && (
-              <Button className="self-start" variant="secondary" onClick={() => setBell(true)}>
-                <Lock />
-                Review sign-in request
-              </Button>
-            )}
-            {outcomes[state] && (
-              <Button className="self-start" variant="secondary" onClick={() => visit("vault")}>
-                Open Vault
-              </Button>
-            )}
-            {["screenshot", "active", "split"].includes(state) && (
-              <div className="max-w-sm space-y-2">
-                <PageImage />
-                <div className="flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
-                  <ImageIcon className="size-4" />
-                  Checkout · 16:25
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="ml-auto"
-                    onClick={() => visit("tab", "desktop")}
-                  >
-                    Open in Browser
-                  </Button>
-                </div>
-              </div>
-            )}
-            {messages.map(message => (
-              <UserTurn key={message.id}>{message.text}</UserTurn>
-            ))}
-          </TranscriptColumn>
+          <SessionThread state={state} pending={pending} messages={messages} onReview={onReview} />
           <DraftComposer
             disabled={viewer}
             placeholder="Send a message"
-            onSend={text => {
-              setMessages([...messages, { id: crypto.randomUUID(), text }]);
-              setChips([]);
-            }}
+            onSend={onSend}
             above={
               <>
                 <div className="flex flex-wrap gap-2 empty:hidden">
@@ -415,73 +427,54 @@ export function SessionScene({
       </div>
     </OsWindowSurface>
   );
-  const count = desktop && state === "idle" ? 0 : tabs.length;
+}
+
+function MissingImageToast({ chips }: { chips: AnnotationDraft[] }) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed || !chips.some(item => item.missing)) return null;
   return (
-    <Desk
-      active="session"
-      pending={pending}
-      count={count}
-      palette={
-        desktop && ["catalog", "search", "none"].includes(state)
-          ? state === "catalog"
-            ? ""
-            : state === "search"
-              ? "Browser"
-              : "nonexistent"
-          : undefined
-      }
-      wrapBell={trigger => (
-        <Popover open={bell} onOpenChange={setBell}>
-          <PopoverTrigger render={trigger} />
-          <PopoverContent align="end" className="w-96 p-3">
-            {pending ? (
-              <LoginRequest captcha={state === "captcha"} viewer={viewer} />
-            ) : (
-              <Empty
-                icon={Bell}
-                size="compact"
-                fill={false}
-                title="All quiet"
-                description="No unread notifications."
-              />
-            )}
-          </PopoverContent>
-        </Popover>
-      )}
-    >
-      {!dismissed && chips.some(item => item.missing) && (
-        <div role="status" className="absolute top-12 right-4 z-10 w-80 max-w-full">
-          <ToastFrame
-            mark={<ImageIcon className="size-4 shrink-0" />}
-            testId="annotation-capture-failed"
-            title="Annotation attached without an image"
-            body="The target moved outside the viewport."
-            meta={session}
-            action={{ label: "Dismiss", onClick: () => setDismissed(true) }}
-          />
-        </div>
-      )}
-      {split === null ? (
-        side
-      ) : (
-        <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
-          <ResizablePanel defaultSize="46%" minSize="25%" className="flex">
-            {side}
-          </ResizablePanel>
-          <ResizableHandle aria-label="Resize browser split" />
-          <ResizablePanel defaultSize="54%" minSize="25%" className="flex">
-            <BrowserWindow
-              key={split}
-              split
-              state={split ? "desktop" : "idle"}
-              mode={split ? undefined : "start"}
-              viewer={viewer}
-              initialAddress={split}
-              onClose={() => setSplit(null)}
-            />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      )}
-    </Desk>
+    <div role="status" className="absolute top-12 right-4 z-10 w-80 max-w-full">
+      <ToastFrame
+        mark={<ImageIcon className="size-4 shrink-0" />}
+        testId="annotation-capture-failed"
+        title="Annotation attached without an image"
+        body="The target moved outside the viewport."
+        meta={session}
+        action={{ label: "Dismiss", onClick: () => setDismissed(true) }}
+      />
+    </div>
+  );
+}
+
+function SessionSplit({
+  split,
+  viewer,
+  onClose,
+  children,
+}: {
+  split: string | null;
+  viewer: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  if (split === null) return children;
+  return (
+    <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
+      <ResizablePanel defaultSize="46%" minSize="25%" className="flex">
+        {children}
+      </ResizablePanel>
+      <ResizableHandle aria-label="Resize browser split" />
+      <ResizablePanel defaultSize="54%" minSize="25%" className="flex">
+        <BrowserWindow
+          key={split}
+          split
+          state={split ? "desktop" : "idle"}
+          mode={split ? undefined : "start"}
+          viewer={viewer}
+          initialAddress={split}
+          onClose={onClose}
+        />
+      </ResizablePanel>
+    </ResizablePanelGroup>
   );
 }
