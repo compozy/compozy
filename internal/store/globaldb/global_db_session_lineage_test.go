@@ -303,11 +303,17 @@ func TestGlobalDBUpdateSessionLineages(t *testing.T) {
 		}
 		side.RootSessionID, side.SpawnDepth = "sess-parent", 2
 		owner := store.SessionLineageUpdate{SessionID: "sess-source", Lineage: store.SessionLineage{
-			Kind: store.LineageKindProvenance, ParentSessionID: "sess-parent", RootSessionID: "sess-parent", SpawnDepth: 1,
+			Kind:            store.LineageKindProvenance,
+			ParentSessionID: "sess-parent",
+			RootSessionID:   "sess-parent",
+			SpawnDepth:      1,
 		}}
 		previous := store.SessionLineageUpdate{SessionID: "sess-previous", Lineage: side}
 		child := store.SessionLineageUpdate{SessionID: "sess-child", Lineage: store.SessionLineage{
-			Kind: store.LineageKindProvenance, ParentSessionID: "sess-previous", RootSessionID: "sess-parent", SpawnDepth: 3,
+			Kind:            store.LineageKindProvenance,
+			ParentSessionID: "sess-previous",
+			RootSessionID:   "sess-parent",
+			SpawnDepth:      3,
 		}}
 		for _, batch := range [][]store.SessionLineageUpdate{{previous}, {owner, previous, child}} {
 			err := db.UpdateSessionLineages(ctx, workspaceID, batch)

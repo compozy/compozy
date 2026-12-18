@@ -109,7 +109,10 @@ func (g *SessionRepo) projectWorkerTakeOver(
 // Recheck ownership inside the transaction. The caller can only shift a
 // predecessor with its promoted owner and keep the existing edges below it.
 func guardLineageBatch(
-	ctx context.Context, exec globalSQLExecutor, workspaceID string, params []sqlcgen.UpdateSessionLineageHierarchyParams,
+	ctx context.Context,
+	exec globalSQLExecutor,
+	workspaceID string,
+	params []sqlcgen.UpdateSessionLineageHierarchyParams,
 ) error {
 	q := sqlcgen.New(exec)
 	batch := make(map[string]*sqlcgen.UpdateSessionLineageHierarchyParams, len(params))
@@ -168,14 +171,18 @@ func guardLineageBatch(
 
 // Existing children move with the predecessor. It cannot acquire new children.
 func guardPredecessorChild(
-	ctx context.Context, exec globalSQLExecutor, parent, child *sqlcgen.UpdateSessionLineageHierarchyParams, owner string,
+	ctx context.Context,
+	exec globalSQLExecutor,
+	parent, child *sqlcgen.UpdateSessionLineageHierarchyParams,
+	owner string,
 ) error {
 	row, err := sessionInWorkspace(ctx, exec, child.WorkspaceID, child.ID)
 	if err != nil {
 		return err
 	}
 	if row.Lineage == nil || row.Lineage.ParentSessionID != parent.ID || string(row.Lineage.Kind) != child.LineageKind ||
-		child.RootSessionID != parent.RootSessionID || child.SpawnDepth != parent.SpawnDepth+1 {
+		child.RootSessionID != parent.RootSessionID ||
+		child.SpawnDepth != parent.SpawnDepth+1 {
 		return &store.SessionReplacedError{SuccessorID: owner}
 	}
 	return nil

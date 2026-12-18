@@ -195,70 +195,73 @@ func TestManagerAdoptSession(t *testing.T) {
 		}
 	})
 
-	t.Run("Should move a promoted side with its hidden predecessors and delete them atomically after adoption", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
-			return WithSessionCatalog(&sideArchiveGuardCatalog{GlobalDB: db})
-		})
-		tree := &reparentHarness{harness: h.harness, db: h.db}
-		main, parent := h.newDeriveSource(t), h.newDeriveSource(t)
-		first := h.openSide(t, main, "adopt-switched")
-		delegate := h.archivedSideDelegate(t, first)
-		middle := h.switchSide(t, first, "b")
-		tip := h.switchSide(t, middle, "coder")
-		h.promote(t, tip)
-		adopt := func() {
-			t.Helper()
-			if _, err := h.manager.AdoptSession(ctx, h.workspaceID, tip.ID, parent.ID); err != nil {
-				t.Fatal(err)
-			}
-			assertReparentLineage(t, tree, tip, wantLineage{
-				parent: parent.ID, root: parent.ID, depth: 1, kind: store.LineageKindProvenance,
+	t.Run(
+		"Should move a promoted side with its hidden predecessors and delete them atomically after adoption",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+				return WithSessionCatalog(&sideArchiveGuardCatalog{GlobalDB: db})
 			})
-			for _, previous := range []*Session{first, middle} {
-				assertReparentLineage(t, tree, previous, wantLineage{
-					parent: tip.ID, root: parent.ID, depth: 2, kind: store.LineageKindSide,
+			tree := &reparentHarness{harness: h.harness, db: h.db}
+			main, parent := h.newDeriveSource(t), h.newDeriveSource(t)
+			first := h.openSide(t, main, "adopt-switched")
+			delegate := h.archivedSideDelegate(t, first)
+			middle := h.switchSide(t, first, "b")
+			tip := h.switchSide(t, middle, "coder")
+			h.promote(t, tip)
+			adopt := func() {
+				t.Helper()
+				if _, err := h.manager.AdoptSession(ctx, h.workspaceID, tip.ID, parent.ID); err != nil {
+					t.Fatal(err)
+				}
+				assertReparentLineage(t, tree, tip, wantLineage{
+					parent: parent.ID, root: parent.ID, depth: 1, kind: store.LineageKindProvenance,
+				})
+				for _, previous := range []*Session{first, middle} {
+					assertReparentLineage(t, tree, previous, wantLineage{
+						parent: tip.ID, root: parent.ID, depth: 2, kind: store.LineageKindSide,
+					})
+				}
+				assertReparentLineage(t, tree, delegate, wantLineage{
+					parent: first.ID, root: parent.ID, depth: 3, kind: store.LineageKindSpawn,
 				})
 			}
-			assertReparentLineage(t, tree, delegate, wantLineage{
-				parent: first.ID, root: parent.ID, depth: 3, kind: store.LineageKindSpawn,
+			adopt()
+			if _, err := h.manager.DetachSession(ctx, h.workspaceID, tip.ID); err != nil {
+				t.Fatal(err)
+			}
+			assertReparentLineage(t, tree, first, wantLineage{
+				parent: tip.ID, root: tip.ID, depth: 1, kind: store.LineageKindSide,
 			})
-		}
-		adopt()
-		if _, err := h.manager.DetachSession(ctx, h.workspaceID, tip.ID); err != nil {
-			t.Fatal(err)
-		}
-		assertReparentLineage(t, tree, first, wantLineage{
-			parent: tip.ID, root: tip.ID, depth: 1, kind: store.LineageKindSide,
-		})
-		adopt()
+			adopt()
 
-		if err := h.manager.Delete(ctx, tip.ID); !errors.Is(err, store.ErrSessionNotArchived) {
-			t.Fatalf("delete without archive = %v, want a rolled back chain", err)
-		}
-		if err := h.manager.Shutdown(ctx); err != nil {
-			t.Fatal(err)
-		}
-		h.restartManager(t)
-		chain, err := h.db.OwnedSideChain(ctx, h.workspaceID, tip.ID)
-		if err != nil || len(chain.Predecessors) != 2 || len(chain.Subagents) != 1 {
-			t.Fatalf("chain after rollback = %+v, %v", chain, err)
-		}
-		if err := h.manager.Delete(ctx, tip.ID); err != nil {
-			t.Fatal(err)
-		}
-		for _, id := range []string{first.ID, middle.ID, tip.ID, delegate.ID} {
-			if _, err := h.manager.Status(ctx, id); !errors.Is(err, ErrSessionNotFound) {
-				t.Fatalf("deleted member %s status = %v", id, err)
+			if err := h.manager.Delete(ctx, tip.ID); !errors.Is(err, store.ErrSessionNotArchived) {
+				t.Fatalf("delete without archive = %v, want a rolled back chain", err)
 			}
-		}
-		for _, id := range []string{main.ID, parent.ID} {
-			if _, err := h.manager.Status(ctx, id); err != nil {
-				t.Fatalf("lost parent %s: %v", id, err)
+			if err := h.manager.Shutdown(ctx); err != nil {
+				t.Fatal(err)
 			}
-		}
-	})
+			h.restartManager(t)
+			chain, err := h.db.OwnedSideChain(ctx, h.workspaceID, tip.ID)
+			if err != nil || len(chain.Predecessors) != 2 || len(chain.Subagents) != 1 {
+				t.Fatalf("chain after rollback = %+v, %v", chain, err)
+			}
+			if err := h.manager.Delete(ctx, tip.ID); err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range []string{first.ID, middle.ID, tip.ID, delegate.ID} {
+				if _, err := h.manager.Status(ctx, id); !errors.Is(err, ErrSessionNotFound) {
+					t.Fatalf("deleted member %s status = %v", id, err)
+				}
+			}
+			for _, id := range []string{main.ID, parent.ID} {
+				if _, err := h.manager.Status(ctx, id); err != nil {
+					t.Fatalf("lost parent %s: %v", id, err)
+				}
+			}
+		},
+	)
 
 	t.Run("Should adopt a parentless session and re-root its subtree", func(t *testing.T) {
 		t.Parallel()
