@@ -96,6 +96,7 @@ func (d *Daemon) bootWindowManager(
 	}
 	state.windowManagerStoreResolver = resolver
 	state.windowManagerStore = engine
+	registry.browserTabs = state.restorableBrowserTabs
 	state.windowManagers = registry
 	return nil
 }

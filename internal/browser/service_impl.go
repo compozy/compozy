@@ -14,6 +14,13 @@ import (
 )
 
 type ServiceConfig struct {
+	Runtime                RuntimeConfig
+	Login                  LoginConfig
+	Media                  MediaConfig
+	Journal                JournalBackend
+	Processes              ProcessSnapshotter
+	PreNavigate            func(context.Context, NavigationRequest, bool) error
+	Observe                func(context.Context, NavigationRequest, bool, string) error
 	Installer              *headless.Installer
 	Pool                   *headless.Pool
 	OpenPage               func(context.Context, headless.Profile) (PageDriver, error)
@@ -36,13 +43,20 @@ type Manager struct {
 }
 
 type liveTab struct {
+	watchDone <-chan struct{}
+	manager   *Manager
+	lease     *ProfileLease
+	media     tabMedia
+	vault     *VaultFill
+	loginDocs loginDocuments
+	watches   tabWatches
 	owner     Actor
 	id        string
 	profile   headless.Profile
 	driver    PageDriver
 	control   *SessionControl
 	hub       *StreamHub
-	values    RedactedValues
+	values    *RedactedValues
 	logs      *LogBuffers
 	cancel    context.CancelFunc
 	workers   sync.WaitGroup
@@ -57,7 +71,7 @@ type liveTab struct {
 	activity  time.Time
 }
 
-var _ CoreService = (*Manager)(nil)
+var _ Service = (*Manager)(nil)
 
 func NewService(cfg ServiceConfig) *Manager {
 	if cfg.MaxTabs <= 0 {
@@ -69,7 +83,10 @@ func NewService(cfg ServiceConfig) *Manager {
 	if cfg.Installer == nil {
 		cfg.Installer = headless.NewInstaller("", "")
 	}
-	return &Manager{cfg: cfg, tabs: make(map[string]*liveTab), dormant: make(map[string]dormantTab), removing: make(map[string]string), tickets: NewAttachTickets()}
+	cfg.initRuntime()
+	m := &Manager{cfg: cfg, tabs: make(map[string]*liveTab), dormant: make(map[string]dormantTab), removing: make(map[string]string), tickets: NewAttachTickets()}
+	m.initLogin()
+	return m
 }
 
 func (m *Manager) EngineStatus(ctx context.Context) (EngineStatus, error) {
@@ -181,7 +198,7 @@ func (m *Manager) reserve(t *liveTab, reuse bool) (*liveTab, error) {
 			continue
 		}
 		count++
-		if reuse && old.ready && old.profile == t.profile && old.snapshot().URL == t.info.URL {
+		if reuse && old.ready && old.profile == t.profile && (t.info.Runtime == "" || t.info.Runtime == RuntimeAuto || t.info.Runtime == old.snapshot().Runtime) && old.snapshot().URL == t.info.URL {
 			state := old.control.Observe()
 			if state.Owner == Unclaimed || state.Owner == t.owner.OwnerKey() {
 				return old, nil
@@ -203,30 +220,27 @@ func (m *Manager) open(ctx context.Context, a Actor, id string, r OpenRequest, r
 	if err := m.authorize(ctx, a); err != nil {
 		return TabSnapshot{}, err
 	}
-	if r.Runtime != "" && r.Runtime != RuntimeHeadless && r.Runtime != RuntimeAuto {
-		return TabSnapshot{}, failure(ErrorCodeDesktopUnavailable, "Select the headless runtime.")
-	}
+
 	if r.URL == "" {
 		r.URL = "about:blank"
 	}
 	if err := m.cfg.Guard.CheckURL(ctx, r.URL, true); err != nil {
 		return TabSnapshot{}, err
 	}
-	if r.BrowserProfile == "" {
-		r.BrowserProfile = "default"
+	r.BrowserProfile, err = ValidateProfile("", r.BrowserProfile, r.Ephemeral)
+	if err != nil {
+		return TabSnapshot{}, err
 	}
-	if r.Ephemeral {
-		r.BrowserProfile = "incognito"
-	}
-	if r.Viewport.Width == 0 && r.Viewport.Height == 0 {
-		r.Viewport = Viewport{Mode: "freeform", Width: 1280, Height: 800}
+	r.Viewport, err = m.cfg.Media.initialViewport(r.Viewport)
+	if err != nil {
+		return TabSnapshot{}, err
 	}
 	if !validSize(r.Viewport) {
 		return TabSnapshot{}, invalidAction()
 	}
-	t := &liveTab{id: id, owner: a, activity: time.Now(), frames: map[string]string{"": ""}, requests: make(map[string]LogEntry),
+	t := &liveTab{manager: m, id: id, owner: a, activity: time.Now(), frames: map[string]string{"": ""}, requests: make(map[string]LogEntry),
 		profile: headless.Profile{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, BrowserProfile: r.BrowserProfile, Ephemeral: r.BrowserProfile == "incognito"},
-		info:    TabSnapshot{TabID: id, BrowserProfile: r.BrowserProfile, Runtime: RuntimeHeadless, URL: r.URL, Viewport: r.Viewport, PendingFileChoosers: []FileChooser{}}}
+		info:    TabSnapshot{TabID: id, BrowserProfile: r.BrowserProfile, Runtime: r.Runtime, URL: r.URL, Viewport: r.Viewport, PendingFileChoosers: []FileChooser{}}}
 	existing, err := m.reserve(t, r.ReuseExisting)
 	if err != nil {
 		return TabSnapshot{}, err
@@ -239,27 +253,21 @@ func (m *Manager) open(ctx context.Context, a Actor, id string, r OpenRequest, r
 			m.mu.Lock()
 			delete(m.tabs, id)
 			m.mu.Unlock()
+			m.dropLogin(t)
 			err = errors.Join(driverError(err), t.stop(ctx))
 		}
 	}()
-	if m.cfg.OpenPage != nil {
-		t.driver, err = m.cfg.OpenPage(ctx, t.profile)
-	} else {
-		if m.cfg.Pool == nil {
-			return TabSnapshot{}, failure(ErrorCodeDisabled, "The browser runtime is unavailable.")
-		}
-		var page *headless.Driver
-		page, err = m.cfg.Pool.Open(ctx, t.profile)
-		if err == nil {
-			t.driver = &headlessPage{Driver: page, viewers: func() []*Viewer { return t.hub.Viewers() }}
-		}
-	}
-	if err != nil {
+	if err = m.openRuntime(ctx, t, r); err != nil {
 		return TabSnapshot{}, err
 	}
 	t.control = NewSessionControl(t.driver)
-	t.logs = NewLogBuffers(id, &t.values)
+
 	t.hub = NewStreamHub(a.ProfileID, a.WorkspaceID, id, m.tickets, t.control)
+	if err = m.openLogin(ctx, t, restore, ""); err != nil {
+		return TabSnapshot{}, err
+	}
+	t.logs = NewLogBuffers(id, t.values)
+	t.media.manager = m
 	if err = t.start(ctx, m.cfg); err != nil {
 		return TabSnapshot{}, err
 	}
@@ -279,12 +287,19 @@ func (m *Manager) open(ctx context.Context, a Actor, id string, r OpenRequest, r
 	if err = m.persist(ctx, t, !restore); err != nil {
 		return TabSnapshot{}, err
 	}
+
 	delete(m.dormant, id)
 	t.ready = true
 	return t.snapshot(), nil
 }
 
 func (t *liveTab) stop(ctx context.Context) error {
+	if t.lease != nil {
+		defer t.lease.Release(t.id)
+	}
+	return t.stopDriver(ctx)
+}
+func (t *liveTab) stopDriver(ctx context.Context) error {
 	if t.cancel != nil {
 		t.cancel()
 		t.workers.Wait()
@@ -296,9 +311,11 @@ func (t *liveTab) stop(ctx context.Context) error {
 	if t.control != nil {
 		t.control.Close()
 	}
+	err = errors.Join(err, t.closeMedia())
 	if t.driver != nil {
 		err = errors.Join(err, t.driver.Close(ctx))
 	}
+
 	return err
 }
 
@@ -327,7 +344,8 @@ func (m *Manager) closeTab(ctx context.Context, t *liveTab, mark bool) error {
 	}
 	delete(m.tabs, t.id)
 	m.mu.Unlock()
-	return t.stop(ctx)
+	t.observe("browser_closed", "", 0)
+	return errors.Join(m.closeLogin(ctx, t, mark), t.stop(ctx))
 }
 
 func (m *Manager) SetControl(ctx context.Context, a Actor, id string, action ControlAction) (ControlState, error) {
@@ -340,8 +358,17 @@ func (m *Manager) SetControl(ctx context.Context, a Actor, id string, action Con
 	}
 	switch action {
 	case ControlTake:
+		if err := t.prepareTakeover(a); err != nil {
+			return ControlState{}, err
+		}
 		err = t.control.Take(ctx, a)
+		if err == nil {
+			t.observe("control", "", 0)
+		}
 	case ControlRelease:
+		if err := t.releaseMedia(a); err != nil {
+			return ControlState{}, err
+		}
 		err = t.control.Release(ctx, a)
 	default:
 		return ControlState{}, invalidAction()
@@ -379,6 +406,19 @@ func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, 
 }
 
 func (m *Manager) PrepareWorkspaceRemoval(ctx context.Context, ws string) (RemovalHandle, error) {
+	h, err := m.reserveRemoval(ws)
+	if err != nil {
+		return h, err
+	}
+	if err = m.prepareRuntimeRemoval(ctx, ws); err != nil {
+		m.mu.Lock()
+		delete(m.removing, ws)
+		m.mu.Unlock()
+		return RemovalHandle{}, err
+	}
+	return h, nil
+}
+func (m *Manager) reserveRemoval(ws string) (RemovalHandle, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if ws == "" || m.removing[ws] != "" {
@@ -394,47 +434,50 @@ func (m *Manager) PrepareWorkspaceRemoval(ctx context.Context, ws string) (Remov
 	return h, nil
 }
 func (m *Manager) RollbackWorkspaceRemoval(ctx context.Context, h RemovalHandle) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if h.ID == "" || m.removing[h.WorkspaceID] != h.ID {
-		return denied()
-	}
-	delete(m.removing, h.WorkspaceID)
-	return nil
+	return m.finishRemoval(ctx, h, false)
 }
 func (m *Manager) CommitWorkspaceRemoval(ctx context.Context, h RemovalHandle) error {
+	return m.finishRemoval(ctx, h, true)
+}
+func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit bool) error {
 	m.mu.Lock()
 	valid := h.ID != "" && m.removing[h.WorkspaceID] == h.ID
 	m.mu.Unlock()
 	if !valid {
 		return denied()
 	}
-	if err := m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.WorkspaceID == h.WorkspaceID }, false); err != nil {
+	if commit {
+		if err := m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.WorkspaceID == h.WorkspaceID }, false); err != nil {
+			return err
+		}
+	}
+	if err := m.finishRuntimeRemoval(ctx, h.WorkspaceID, commit); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	for id, d := range m.dormant {
-		if d.workspace == h.WorkspaceID {
+		if commit && d.workspace == h.WorkspaceID {
 			delete(m.dormant, id)
 		}
 	}
+	delete(m.removing, h.WorkspaceID)
 	m.mu.Unlock()
-	return m.RollbackWorkspaceRemoval(ctx, h)
+	return nil
 }
 func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 	err := m.closeMatching(ctx, func(t *liveTab) bool {
-		return m.cfg.IdleTimeout > 0 && now.Sub(t.activity) >= m.cfg.IdleTimeout && len(t.hub.Viewers()) == 0 && t.control.Observe().Owner == Unclaimed
+		return !t.loginPinned() && !t.watches.pinned() && m.cfg.IdleTimeout > 0 && now.Sub(t.activity) >= m.cfg.IdleTimeout && len(t.hub.Viewers()) == 0 && t.control.Observe().Owner == Unclaimed
 	}, true)
 	if m.cfg.Pool != nil {
 		err = errors.Join(err, m.cfg.Pool.ReapIdle(now))
 	}
-	return err
+	return errors.Join(err, m.sweepLogin(ctx), m.checkpointRuntime(ctx, now), m.pruneJournal(ctx, now))
 }
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
 	m.mu.Unlock()
-	err := m.closeMatching(ctx, func(*liveTab) bool { return true }, false)
+	err := errors.Join(m.checkpointRuntime(ctx, time.Now().Add(10*time.Second)), m.closeRuntime(), m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
 	if m.cfg.Pool != nil {
 		err = errors.Join(err, m.cfg.Pool.Close())
 	}

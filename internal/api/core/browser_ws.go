@@ -9,6 +9,8 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/wire"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 )
@@ -49,6 +51,12 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 			c.Error(err)
 		}
 	}()
+	limits, err := remotehost.BindBrowserViewer(ctx, stream.Mode(), config.BrowserRemoteConfig{Enabled: true, MaxFPS: 12, MaxQuality: 80}, h.Config.Browser.Remote, func(int, string) { cancel() })
+	if err != nil || limits.MaxFPS <= 0 || limits.MaxQuality <= 0 {
+		browserError(c, browserDenied(browser.ErrorCodeRemoteScopeDenied))
+		return
+	}
+	stream.SetCaptureLimits(limits.MaxWidth, limits.MaxQuality)
 	up := websocket.Upgrader{HandshakeTimeout: 10 * time.Second, CheckOrigin: h.browserOriginAllowed}
 	conn, err := up.Upgrade(c.Writer, c.Request, nil)
 	if err != nil {
@@ -78,7 +86,7 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 		}
 		<-done
 	}()
-	ticker := time.NewTicker(time.Second / 12)
+	ticker := time.NewTicker(time.Second / time.Duration(limits.MaxFPS))
 	defer ticker.Stop()
 	for {
 		select {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+
 	"strings"
 	"time"
 )
@@ -29,20 +29,25 @@ type pageEvent struct {
 func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	t.cancel = cancel
+	t.watchDone = life.Done()
+	t.initMedia(life, cfg)
 	events, err := t.driver.SubscribeEvents(life)
 	if err != nil {
 		return err
 	}
 	t.workers.Go(func() {
+		defer t.watches.lost()
 		for {
 			select {
 			case <-life.Done():
 				return
 			case e, ok := <-events:
 				if !ok {
+					cancel()
 					return
 				}
 				t.control.Refs().HandleEvent(e)
+				t.loginEvent(e)
 				if err := t.handle(life, cfg, e); err != nil {
 					cancel()
 					return
@@ -55,8 +60,14 @@ func (t *liveTab) start(ctx context.Context, cfg ServiceConfig) error {
 
 func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 	call := func(method string, params any) error { return t.driver.Call(ctx, sid, 0, method, params, nil) }
-	if err := call("Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}}); err != nil {
-		return err
+	if t.snapshot().Runtime != RuntimeDesktop {
+		patterns := []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
+		if kind == "page" || kind == "iframe" {
+			patterns = append(patterns, map[string]string{"urlPattern": "*", "requestStage": "Response"})
+		}
+		if err := call("Fetch.enable", map[string]any{"patterns": patterns, "handleAuthRequests": true}); err != nil {
+			return err
+		}
 	}
 	if sid != "" {
 		if err := call("Target.setAutoAttach", map[string]bool{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}); err != nil {
@@ -80,9 +91,12 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 }
 
 func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) error {
+	if handled, err := t.mediaEvent(ctx, e); handled {
+		return err
+	}
 	var p pageEvent
 	switch e.Method {
-	case "Fetch.requestPaused", "Target.attachedToTarget", "Target.detachedFromTarget", "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.javascriptDialogOpening", "Page.javascriptDialogClosed", "Page.fileChooserOpened", "Runtime.consoleAPICalled", "Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFailed", "Network.loadingFinished":
+	case "Fetch.requestPaused", "Target.attachedToTarget", "Target.detachedFromTarget", "Page.frameNavigated", "Page.navigatedWithinDocument", "Runtime.consoleAPICalled", "Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFailed", "Network.loadingFinished":
 	default:
 		return nil
 	}
@@ -106,7 +120,11 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 		req.TopLevel = req.ResourceType == "Document"
 		method := "Fetch.continueRequest"
 		args := map[string]string{"requestId": p.RequestID}
-		if err := cfg.Guard.Check(ctx, req, cfg.Hooks); err != nil {
+		err := cfg.Guard.Check(ctx, req, cfg.Hooks)
+		if err == nil && cfg.PreNavigate != nil {
+			err = cfg.PreNavigate(ctx, req, t.snapshot().VaultTainted)
+		}
+		if err != nil {
 			t.mu.Lock()
 			t.blocked++
 			t.mu.Unlock()
@@ -122,6 +140,9 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 		}
 		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
 	case "Runtime.consoleAPICalled":
+		if p.Type == "error" {
+			t.observe("console_error", "", 0)
+		}
 		parts := make([]string, 0, len(p.Args))
 		for _, arg := range p.Args {
 			text := arg.Description
@@ -133,6 +154,20 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 			parts = append(parts, text)
 		}
 		return t.logs.Append(LogEntry{Kind: "console", Level: p.Type, Text: strings.Join(parts, " ")})
+	}
+	switch e.Method {
+	case "Page.frameNavigated":
+		if sid == "" && p.Frame.ParentID == "" {
+			t.observe("url_match", p.Frame.URL, 0)
+		}
+	case "Page.navigatedWithinDocument":
+		if sid == "" {
+			t.observe("url_match", p.URL, 0)
+		}
+	case "Network.responseReceived":
+		if p.Response.Status >= 400 {
+			t.observe("http_error", "", p.Response.Status)
+		}
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -150,12 +185,6 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 		if sid == "" {
 			t.info.URL = t.values.Scrub(p.URL)
 		}
-	case "Page.javascriptDialogOpening":
-		t.info.PendingDialog = &Dialog{Type: p.Type, Message: t.values.Scrub(p.Message), DefaultPrompt: t.values.Scrub(p.DefaultPrompt)}
-	case "Page.javascriptDialogClosed":
-		t.info.PendingDialog = nil
-	case "Page.fileChooserOpened":
-		t.info.PendingFileChoosers = append(t.info.PendingFileChoosers, FileChooser{ChooserID: fmt.Sprintf("%s:%d", p.FrameID, p.BackendNodeID), Accept: []string{}, Multiple: p.Mode == "selectMultiple"})
 	case "Network.requestWillBeSent":
 		t.networkAt = time.Now()
 		t.requests[key] = LogEntry{Kind: "network", Method: p.Request.Method, URL: p.Request.URL, Timestamp: t.networkAt}

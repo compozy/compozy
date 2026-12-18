@@ -1,14 +1,11 @@
 package browser
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -52,6 +49,9 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 			row.OwnerSessionID = t.owner.ID
 			row.Autonomous = 1
 		}
+		if err := t.loginInsert(&row); err != nil {
+			return err
+		}
 		err = q.InsertBrowserTab(ctx, row)
 	} else {
 		_, err = q.UpdateBrowserTab(ctx, sqlcgen.UpdateBrowserTabParams{ID: t.id, ProfileID: profile, LastUrl: info.URL, Title: info.Title, ViewportJson: string(raw), Zoom: 1, ColorScheme: "system", UpdatedAt: now})
@@ -89,6 +89,12 @@ func (m *Manager) ReconcileWorkspace(ctx context.Context, a Actor, windowIDs fun
 	if err != nil {
 		return err
 	}
+	if m.cfg.Journal != nil {
+		m.cfg.Journal.Watch(a)
+	}
+	if err := m.recoverLogin(ctx, a); err != nil {
+		return err
+	}
 	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
 	if err != nil || len(rows) == 0 {
 		return err
@@ -111,7 +117,7 @@ func (m *Manager) ReconcileWorkspace(ctx context.Context, a Actor, windowIDs fun
 			}
 			continue
 		}
-		if !live || r.VaultTainted != 0 {
+		if !live {
 			continue
 		}
 		var v Viewport
@@ -161,32 +167,8 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 		if err != nil {
 			return err
 		}
-		q, base, err := m.storage(ctx, a)
-		if err != nil {
-			return err
-		}
-		artifact := "bart_" + rand.Text()
-		name := artifact + ".png"
-		dir := filepath.Join(base, "artifacts", "browser", id)
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return err
-		}
-		path := filepath.Join(dir, name)
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if err != nil {
-			return err
-		}
-		_, err = f.Write(data)
-		if err = errors.Join(err, f.Close()); err != nil {
-			return errors.Join(err, os.Remove(path))
-		}
-		now := time.Now()
-		err = q.InsertBrowserArtifact(ctx, sqlcgen.InsertBrowserArtifactParams{ID: artifact, ProfileID: a.ProfileID, TabID: sql.NullString{Valid: true, String: id}, Kind: "screenshot", Path: path, Filename: name, MimeType: "image/png", Bytes: int64(len(data)), Digest: fmt.Sprintf("%x", sha256.Sum256(data)), CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(30 * 24 * time.Hour).UnixMilli()})
-		if err != nil {
-			return errors.Join(err, os.Remove(path))
-		}
-		out = SaveScreenshotResult{TabID: id, ArtifactID: artifact, ScreenshotPath: path, ArtifactURL: "/api/workspaces/" + url.PathEscape(a.WorkspaceID) + "/browser-artifacts/" + artifact}
-		return nil
+		out, err = m.storeMedia(ctx, a, id, "screenshot", "", "image/png", bytes.NewReader(data))
+		return err
 	})
 	return out, err
 }
@@ -215,4 +197,28 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 		return ArtifactHandle{}, err
 	}
 	return ArtifactHandle{Filename: row.Filename, MIMEType: row.MimeType, Digest: row.Digest, Bytes: row.Bytes, Body: f}, nil
+}
+func (m *Manager) RestorableTabs(ctx context.Context, a Actor, liveRun func(string) (bool, error)) (map[string]bool, error) {
+	q, _, err := m.storage(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListOpenBrowserTabs(ctx, a.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		if r.Autonomous != 0 && r.OwnerLoopRunID != "" {
+			live, err := liveRun(r.OwnerLoopRunID)
+			if err != nil {
+				return nil, err
+			}
+			if !live {
+				continue
+			}
+		}
+		ids[r.ID] = true
+	}
+	return ids, nil
 }

@@ -52,6 +52,7 @@ func (n *daemonNativeTools) browserCall(ctx context.Context, scope toolspkg.Scop
 		if err != nil || run.SessionID != req.SessionID || run.ProfileID != scope.ProfileID || run.WorkspaceID != scope.WorkspaceID || run.RunID != req.RunID || run.Generation != req.Generation || scope.SessionID != "" && scope.SessionID != req.SessionID {
 			return empty, denied
 		}
+		a.LoopRunID = run.LoopRunID
 		a.Kind, a.ID, a.RunID, a.RunGeneration = browser.ActorAgent, run.SessionID, run.RunID, uint64(run.Generation)
 	default:
 		return empty, denied

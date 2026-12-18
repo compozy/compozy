@@ -112,14 +112,14 @@ func TestBrowserServiceLogin(t *testing.T) {
 		requireOK(t, err)
 		raw, err := m.executeLogin(ctx, op, "request-login", tab.TabID, []byte(`{"reason":"MFA"}`))
 		requireOK(t, err)
-		pending, ok := raw.(loginResult)
+		pending, ok := raw.(LoginResult)
 		if !ok || pending.Status != "pending" {
 			t.Fatal("The caller did not receive a pending request.")
 		}
 		requireOK(t, m.Close(ctx, op, tab.TabID))
 		raw, err = m.executeLogin(ctx, op, "login-get", tab.TabID, []byte(`{"request_id":"`+pending.RequestID+`"}`))
 		requireOK(t, err)
-		terminal, ok := raw.(loginResult)
+		terminal, ok := raw.(LoginResult)
 		if !ok || terminal.Outcome != "tab_closed" {
 			t.Fatal("The tab closure lost its receipt.")
 		}

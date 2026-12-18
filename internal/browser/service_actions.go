@@ -2,7 +2,7 @@ package browser
 
 import (
 	"context"
-	"encoding/base64"
+
 	"encoding/json"
 	"errors"
 	"math"
@@ -13,9 +13,7 @@ import (
 
 func (t *liveTab) capture(ctx context.Context, width int) ([]byte, error) {
 	info := t.snapshot()
-	if info.VaultTainted {
-		return nil, denied()
-	}
+
 	params := map[string]any{"format": "png", "fromSurface": true}
 	if width > 0 && info.Viewport.Width > width {
 		params["clip"] = map[string]any{"x": 0, "y": 0, "width": info.Viewport.Width, "height": info.Viewport.Height, "scale": float64(width) / float64(info.Viewport.Width)}
@@ -27,7 +25,7 @@ func (t *liveTab) capture(ctx context.Context, width int) ([]byte, error) {
 	if image.Data == "" {
 		return nil, errors.New("Chromium returned no image")
 	}
-	return base64.StdEncoding.DecodeString(image.Data)
+	return t.loginCapture(image.Data)
 }
 
 func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRequest) (SnapshotResult, error) {
@@ -43,7 +41,7 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor, id string, r SnapshotRe
 	t.mu.Unlock()
 	slices.SortFunc(frames, func(a, b FrameSession) int { return strings.Compare(a.SessionID, b.SessionID) })
 	source := &DriverSnapshotSource{Driver: t.driver, Frames: frames, State: t.metadata, Capture: t.capture}
-	return t.control.Refs().Snapshot(ctx, a, source, r, &t.values)
+	return t.control.Refs().Snapshot(ctx, a, source, r, t.values)
 }
 
 func (m *Manager) Logs(ctx context.Context, a Actor, id string, r LogsRequest) (LogsResult, error) {
@@ -66,7 +64,7 @@ func (m *Manager) Evaluate(ctx context.Context, a Actor, id string, r EvaluateRe
 	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
 		before := t.blockedCount()
 		var err error
-		out.Value, err = Evaluate(ctx, t.driver, epoch, r, t.snapshot().VaultTainted, &t.values)
+		out.Value, err = Evaluate(ctx, t.driver, epoch, r, t.snapshot().VaultTainted, t.values)
 		if before != t.blockedCount() {
 			return navigationBlocked()
 		}
@@ -198,19 +196,17 @@ func validSize(v Viewport) bool {
 	return v.Width >= 100 && v.Width <= 4096 && v.Height >= 100 && v.Height <= 4096
 }
 func (t *liveTab) resize(ctx context.Context, epoch uint64, v Viewport) error {
-	if !validSize(v) {
-		return invalidAction()
-	}
-	err := t.driver.Call(ctx, "", epoch, "Emulation.setDeviceMetricsOverride", map[string]any{"width": v.Width, "height": v.Height, "mobile": false, "deviceScaleFactor": 1}, nil)
-	if err == nil {
-		t.mu.Lock()
-		t.info.Viewport = v
-		t.mu.Unlock()
-	}
-	return err
+	return t.resizeMedia(ctx, epoch, v)
 }
 
 func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (out ActResult, err error) {
+	if r.Viewport != nil {
+		v, err := normalizeViewport(*r.Viewport)
+		if err != nil {
+			return out, err
+		}
+		r.Viewport = &v
+	}
 	if err := ValidateActRequest(r); err != nil {
 		return out, err
 	}
@@ -238,8 +234,11 @@ func (m *Manager) Act(ctx context.Context, a Actor, id string, r ActRequest) (ou
 }
 
 func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) error {
-	if r.SecretRef != "" || r.Action == "upload" {
-		return denied()
+	if r.SecretRef != "" {
+		return t.fillSecret(ctx, a, epoch, r)
+	}
+	if r.Action == "upload" || r.Action == "dialog" {
+		return t.actMedia(ctx, a, epoch, r)
 	}
 	if r.Action == "resize" {
 		return t.resize(ctx, epoch, *r.Viewport)
@@ -276,8 +275,6 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 		return call("DOM.focus", map[string]int64{"backendNodeId": n.BackendNodeID})
 	}
 	switch r.Action {
-	case "dialog":
-		return call("Page.handleJavaScriptDialog", r.Dialog)
 	case "set_appearance":
 		features := []map[string]string{}
 		if r.ColorScheme != "system" {

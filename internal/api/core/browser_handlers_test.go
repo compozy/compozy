@@ -30,11 +30,11 @@ func TestBrowserHandlers(t *testing.T) {
 		stub := new(browserHandlerStub)
 		h.Browser = stub
 		router := gin.New()
-		for _, op := range []string{"get", "control", "evaluate", "install"} {
+		for _, op := range []string{"get", "control", "evaluate", "install", "vault-put", "login-resolve", "profile-import", "runtime", "annotation-start", "relay-ticket"} {
 			router.POST("/workspaces/:workspace_id/browsers/:tab_id/"+op, h.BrowserOperation(op))
 		}
 		for _, origin := range []string{"", "https://client.example"} {
-			for _, op := range []string{"get", "control", "evaluate", "install"} {
+			for _, op := range []string{"get", "control", "evaluate", "install", "vault-put", "login-resolve", "profile-import", "runtime", "annotation-start", "relay-ticket"} {
 				stub.actor = browser.Actor{}
 				ctx := ContextWithAppToken(t.Context(), apptoken.Token{ID: "app-1"})
 				req := httptest.NewRequestWithContext(ctx, "POST", "/workspaces/ws/browsers/tab/"+op, http.NoBody)

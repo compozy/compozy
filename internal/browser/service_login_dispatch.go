@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-type loginResult struct {
+type LoginResult struct {
 	RequestID          string    `json:"request_id"`
 	TabID              string    `json:"tab_id"`
 	Status             string    `json:"status"`
@@ -73,7 +73,7 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 	if err != nil {
 		return nil, err
 	}
-	out := loginResult{RequestID: r.ID, TabID: r.TabID, Status: r.Status, Reason: r.Reason, ExpectedURLPattern: r.ExpectedURLPattern, DeliveryState: r.DeliveryState, DeadlineAt: r.DeadlineAt}
+	out := LoginResult{RequestID: r.ID, TabID: r.TabID, Status: r.Status, Reason: r.Reason, ExpectedURLPattern: r.ExpectedURLPattern, DeliveryState: r.DeliveryState, DeadlineAt: r.DeadlineAt}
 	if r.Status != "pending" {
 		out.Outcome = r.Status
 	}

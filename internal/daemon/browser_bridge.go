@@ -65,15 +65,22 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		}
 		origins = append(origins, "http://"+net.JoinHostPort(host, port))
 	}
-	mgr := browser.NewService(browser.ServiceConfig{Pool: pool, Installer: installer, Database: db.Open, Guard: browser.NavGuard{Origins: origins},
-		MaxTabs: cfg.MaxTabsDaemon, WorkspaceTabs: cfg.MaxTabsPerWorkspace, IdleTimeout: cfg.IdleTabTimeout, Authorize: s.authorizeBrowser})
+	options := browser.ServiceConfig{Pool: pool, Installer: installer, Database: db.Open, Guard: browser.NavGuard{Origins: origins},
+		MaxTabs: cfg.MaxTabsDaemon, WorkspaceTabs: cfg.MaxTabsPerWorkspace, IdleTimeout: cfg.IdleTabTimeout, Authorize: s.authorizeBrowser,
+		Processes: browserProcesses{s}, Journal: &browserJournal{pool: db, days: cfg.JournalRetentionDays},
+		PreNavigate: s.browserPreNavigate, Observe: s.browserObservation}
+	options.Runtime.Cipher = newBrowserCookieCipher(d.homePaths.HomeDir)
+	s.configureRuntime(&options)
+	s.configureMedia(&options)
+	s.configureLogin(&options)
+	mgr := browser.NewService(options)
 	worker, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	b := &browserRuntime{Manager: mgr, cancel: cancel, stopped: make(chan struct{})}
 	s.browser = b
 	cleanup.add(b.shutdown)
 	go func() {
 		defer close(b.stopped)
-		ticker := time.NewTicker(max(time.Second, min(time.Minute, cfg.IdleTabTimeout, cfg.IdleBrowserTimeout)))
+		ticker := time.NewTicker(max(time.Second, min(10*time.Second, cfg.IdleTabTimeout, cfg.IdleBrowserTimeout)))
 		defer ticker.Stop()
 		for {
 			select {
@@ -148,7 +155,10 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 				if errors.Is(err, looppkg.ErrRunNotFound) {
 					return false, nil
 				}
-				return !run.Status.Terminal() && run.ProfileID == p.ID, err
+				if err != nil {
+					return false, err
+				}
+				return !run.Status.Terminal() && run.ProfileID == p.ID, nil
 			})
 			if err != nil {
 				s.logger.WarnContext(ctx, "Cannot reconcile browser tabs", "workspace_id", ws, "error", err)

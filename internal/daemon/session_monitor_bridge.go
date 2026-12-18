@@ -289,6 +289,7 @@ func newSessionMonitorService(
 		}
 	}
 	opts := []monitorpkg.Option{
+		monitorpkg.WithBrowserSource(browserMonitorSource{state}),
 		monitorpkg.WithLogger(logger), monitorpkg.WithObserver(publish),
 		monitorpkg.WithOwners(monitorSessionOwners{sessions: func() any { return state.sessions }}),
 		monitorpkg.WithPullRequests(lateMonitorPullRequests{source: func() *sessionMonitorPullRequests {

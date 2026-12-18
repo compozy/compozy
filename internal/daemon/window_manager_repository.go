@@ -37,9 +37,10 @@ func windowManagerSnapshotProfile(key string) (string, bool) {
 
 // windowManagerRepository persists one typed aggregate per workspace, for one profile.
 type windowManagerRepository struct {
-	service   clientstate.Service
-	profileID string
-	logger    *slog.Logger
+	browserTabs browserRestorer
+	service     clientstate.Service
+	profileID   string
+	logger      *slog.Logger
 
 	mu    sync.Mutex
 	locks map[windowmanager.WorkspaceID]*sync.Mutex
