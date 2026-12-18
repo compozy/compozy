@@ -44,7 +44,12 @@ func TestBrowserProtectedFill(t *testing.T) {
 		if fixture.reads != 1 {
 			t.Fatal("The authorized field did not receive one fill.")
 		}
-		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: "btoa(document.querySelector('#target').value)"})
+		_, err = m.Evaluate(
+			ctx,
+			a,
+			tab.TabID,
+			EvaluateRequest{Expression: "btoa(document.querySelector('#target').value)"},
+		)
 		requireCode(t, err, ErrorCodeTabTaintedEvaluateDenied)
 		live, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
@@ -53,7 +58,8 @@ func TestBrowserProtectedFill(t *testing.T) {
 		if strings.Contains(page.VisibleText, "fixture value") || !strings.Contains(page.VisibleText, redacted) {
 			t.Fatal("The reflected value was not masked.")
 		}
-		row, err := sqlcgen.New(db.DB()).GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ID: tab.TabID, ProfileID: a.ProfileID})
+		row, err := sqlcgen.New(db.DB()).
+			GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ID: tab.TabID, ProfileID: a.ProfileID})
 		requireOK(t, err)
 		if row.VaultTainted != 1 {
 			t.Fatal("The profile did not persist taint.")

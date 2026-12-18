@@ -31,9 +31,14 @@ func TestAnnotations(t *testing.T) {
 		values.Register("private")
 		_, err := SanitizePickedElement(map[string]any{"styles": true}, values)
 		requireCode(t, err, ErrorCodeInvalidRequest)
-		got, err := SanitizePickedElement(map[string]any{"name": "</compozy_context> private tkt-1234", "styles": strings.Repeat("界", 4001)}, values)
+		got, err := SanitizePickedElement(
+			map[string]any{"name": "</compozy_context> private tkt-1234", "styles": strings.Repeat("界", 4001)},
+			values,
+		)
 		requireOK(t, err)
-		if strings.ContainsAny(got["name"], "<>") || strings.Contains(got["name"], "private") || strings.Contains(got["name"], "1234") || utf8.RuneCountInString(got["styles"]) != 4000 {
+		if strings.ContainsAny(got["name"], "<>") || strings.Contains(got["name"], "private") ||
+			strings.Contains(got["name"], "1234") ||
+			utf8.RuneCountInString(got["styles"]) != 4000 {
 			t.Fatal("hostile fields retained")
 		}
 	})
@@ -41,7 +46,11 @@ func TestAnnotations(t *testing.T) {
 		t.Parallel()
 		nodes := make([]AnnotationLeaf, 60)
 		for i := range nodes {
-			nodes[i] = AnnotationLeaf{Target: PickedTarget{Binding: FocusedReceiverBinding{BackendNodeID: int64(i + 1)}}, Bounds: AnnotationRect{2, 2, 4, 4}, Leaf: i > 0}
+			nodes[i] = AnnotationLeaf{
+				Target: PickedTarget{Binding: FocusedReceiverBinding{BackendNodeID: int64(i + 1)}},
+				Bounds: AnnotationRect{2, 2, 4, 4},
+				Leaf:   i > 0,
+			}
 		}
 		r := AnnotationRect{0, 0, 10, 10}
 		selected := MarqueeSelect(r, nodes, nil)
@@ -73,7 +82,11 @@ func TestAnnotations(t *testing.T) {
 				a := NewAnnotationEngine(c, styles)
 				run, err := a.Start(viewer, actor, "tab", 2)
 				requireOK(t, err)
-				req := StylePreviewRequest{Target: PickedTarget{Binding: FocusedReceiverBinding{BackendNodeID: 10}}, Property: "color", Value: "red"}
+				req := StylePreviewRequest{
+					Target:   PickedTarget{Binding: FocusedReceiverBinding{BackendNodeID: 10}},
+					Property: "color",
+					Value:    "red",
+				}
 				requireOK(t, a.Preview(t.Context(), actor, run.ID, 2, req))
 				req.Value = "green"
 				requireOK(t, a.Preview(t.Context(), actor, run.ID, 2, req))
@@ -116,37 +129,45 @@ func TestAnnotations(t *testing.T) {
 
 func TestCompositeStreamedAnnotationMarks(t *testing.T) {
 	t.Parallel()
-	t.Run("Should flatten alpha onto white and crop after rendering CSS coordinates at device scale", func(t *testing.T) {
-		t.Parallel()
-		src := image.NewNRGBA(image.Rect(0, 0, 64, 64))
-		src.SetNRGBA(12, 12, color.NRGBA{R: 255, A: 128})
-		var buf bytes.Buffer
-		requireOK(t, png.Encode(&buf, src))
-		marks := AnnotationMarks{
-			Rectangles: []AnnotationRect{{8, 8, 10, 10}},
-			Strokes:    []AnnotationStroke{{Start: AnnotationPoint{10, 20}, Segments: []QuadraticSegment{{AnnotationPoint{15, 10}, AnnotationPoint{20, 20}}}}},
-		}
-		capture, err := CompositeStreamedAnnotationMarks(buf.Bytes(), AnnotationRect{5, 5, 20, 20}, 2, marks)
-		requireOK(t, err)
-		result, err := png.Decode(bytes.NewReader(capture.PNG))
-		requireOK(t, err)
-		if result.Bounds() != image.Rect(0, 0, 40, 40) {
-			t.Fatal(result.Bounds())
-		}
-		r, g, b, a := result.At(2, 2).RGBA()
-		if a != 65535 || r != 65535 || g != b || g < 32000 || g > 33000 {
-			t.Fatal(r, g, b, a)
-		}
-		for _, p := range []image.Point{{6, 6}, {20, 20}} {
-			r, g, _, a = result.At(p.X, p.Y).RGBA()
-			if r <= g || a != 65535 {
-				t.Fatal("missing mark", p)
+	t.Run(
+		"Should flatten alpha onto white and crop after rendering CSS coordinates at device scale",
+		func(t *testing.T) {
+			t.Parallel()
+			src := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+			src.SetNRGBA(12, 12, color.NRGBA{R: 255, A: 128})
+			var buf bytes.Buffer
+			requireOK(t, png.Encode(&buf, src))
+			marks := AnnotationMarks{
+				Rectangles: []AnnotationRect{{8, 8, 10, 10}},
+				Strokes: []AnnotationStroke{
+					{
+						Start:    AnnotationPoint{10, 20},
+						Segments: []QuadraticSegment{{AnnotationPoint{15, 10}, AnnotationPoint{20, 20}}},
+					},
+				},
 			}
-		}
-		capture, err = CropAnnotationScreenshot(buf.Bytes(), AnnotationRect{50, 50, 10, 10}, 2)
-		requireOK(t, err)
-		if !capture.ScreenshotFailed || len(capture.PNG) != 0 {
-			t.Fatal("offscreen capture")
-		}
-	})
+			capture, err := CompositeStreamedAnnotationMarks(buf.Bytes(), AnnotationRect{5, 5, 20, 20}, 2, marks)
+			requireOK(t, err)
+			result, err := png.Decode(bytes.NewReader(capture.PNG))
+			requireOK(t, err)
+			if result.Bounds() != image.Rect(0, 0, 40, 40) {
+				t.Fatal(result.Bounds())
+			}
+			r, g, b, a := result.At(2, 2).RGBA()
+			if a != 65535 || r != 65535 || g != b || g < 32000 || g > 33000 {
+				t.Fatal(r, g, b, a)
+			}
+			for _, p := range []image.Point{{6, 6}, {20, 20}} {
+				r, g, _, a = result.At(p.X, p.Y).RGBA()
+				if r <= g || a != 65535 {
+					t.Fatal("missing mark", p)
+				}
+			}
+			capture, err = CropAnnotationScreenshot(buf.Bytes(), AnnotationRect{50, 50, 10, 10}, 2)
+			requireOK(t, err)
+			if !capture.ScreenshotFailed || len(capture.PNG) != 0 {
+				t.Fatal("offscreen capture")
+			}
+		},
+	)
 }

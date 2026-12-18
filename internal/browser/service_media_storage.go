@@ -24,7 +24,12 @@ const (
 )
 
 // storeMedia writes only caller-authorized persistent tab artifacts.
-func (m *Manager) storeMedia(ctx context.Context, a Actor, tab, kind, name, mimeType string, src io.Reader) (result SaveScreenshotResult, err error) {
+func (m *Manager) storeMedia(
+	ctx context.Context,
+	a Actor,
+	tab, kind, name, mimeType string,
+	src io.Reader,
+) (result SaveScreenshotResult, err error) {
 	q, base, err := m.storage(ctx, a)
 	if err != nil {
 		return result, err
@@ -62,7 +67,19 @@ func (m *Manager) storeMedia(ctx context.Context, a Actor, tab, kind, name, mime
 	}
 	now := time.Now()
 	path := filepath.Join(base, rel)
-	row := sqlcgen.InsertBrowserArtifactParams{ID: id, ProfileID: a.ProfileID, TabID: sql.NullString{String: tab, Valid: true}, Kind: kind, Path: path, Filename: name, MimeType: mimeType, Bytes: n, Digest: fmt.Sprintf("%x", h.Sum(nil)), CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(30 * 24 * time.Hour).UnixMilli()}
+	row := sqlcgen.InsertBrowserArtifactParams{
+		ID:        id,
+		ProfileID: a.ProfileID,
+		TabID:     sql.NullString{String: tab, Valid: true},
+		Kind:      kind,
+		Path:      path,
+		Filename:  name,
+		MimeType:  mimeType,
+		Bytes:     n,
+		Digest:    fmt.Sprintf("%x", h.Sum(nil)),
+		CreatedAt: now.UnixMilli(),
+		ExpiresAt: now.Add(30 * 24 * time.Hour).UnixMilli(),
+	}
 	if err = q.InsertBrowserArtifact(ctx, row); err != nil {
 		return result, errors.Join(err, root.Remove(rel))
 	}
@@ -70,15 +87,29 @@ func (m *Manager) storeMedia(ctx context.Context, a Actor, tab, kind, name, mime
 		if err = pruneTabDownloads(ctx, root, q, dir, row); err != nil {
 			clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer cancel()
-			_, delErr := q.DeleteBrowserArtifact(clean, sqlcgen.DeleteBrowserArtifactParams{ProfileID: a.ProfileID, ID: id})
+			_, delErr := q.DeleteBrowserArtifact(
+				clean,
+				sqlcgen.DeleteBrowserArtifactParams{ProfileID: a.ProfileID, ID: id},
+			)
 			return result, errors.Join(err, delErr, root.Remove(rel))
 		}
 	}
-	return SaveScreenshotResult{TabID: tab, ArtifactID: id, ScreenshotPath: path, ArtifactURL: "/api/workspaces/" + url.PathEscape(a.WorkspaceID) + "/browser-artifacts/" + id}, nil
+	return SaveScreenshotResult{
+		TabID:          tab,
+		ArtifactID:     id,
+		ScreenshotPath: path,
+		ArtifactURL:    "/api/workspaces/" + url.PathEscape(a.WorkspaceID) + "/browser-artifacts/" + id,
+	}, nil
 }
 
 // The tab event worker serializes downloads. Enumerate only this tab's download directory.
-func pruneTabDownloads(ctx context.Context, root *os.Root, q *sqlcgen.Queries, dir string, current sqlcgen.InsertBrowserArtifactParams) error {
+func pruneTabDownloads(
+	ctx context.Context,
+	root *os.Root,
+	q *sqlcgen.Queries,
+	dir string,
+	current sqlcgen.InsertBrowserArtifactParams,
+) error {
 	f, err := root.Open(dir)
 	if err != nil {
 		return err
@@ -99,7 +130,8 @@ func pruneTabDownloads(ctx context.Context, root *os.Root, q *sqlcgen.Queries, d
 		if err != nil {
 			return err
 		}
-		if row.TabID == current.TabID && row.Kind == "download" && row.Path == filepath.Join(filepath.Dir(current.Path), name) {
+		if row.TabID == current.TabID && row.Kind == "download" &&
+			row.Path == filepath.Join(filepath.Dir(current.Path), name) {
 			older = append(older, row)
 		}
 	}
@@ -113,7 +145,10 @@ func pruneTabDownloads(ctx context.Context, root *os.Root, q *sqlcgen.Queries, d
 		return strings.Compare(b.ID, a.ID)
 	})
 	for _, row := range older[min(len(older), maxTabDownloads-1):] {
-		if _, err := q.DeleteBrowserArtifact(ctx, sqlcgen.DeleteBrowserArtifactParams{ProfileID: current.ProfileID, ID: row.ID}); err != nil {
+		if _, err := q.DeleteBrowserArtifact(
+			ctx,
+			sqlcgen.DeleteBrowserArtifactParams{ProfileID: current.ProfileID, ID: row.ID},
+		); err != nil {
 			return err
 		}
 		if err := root.Remove(filepath.Join(dir, row.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {

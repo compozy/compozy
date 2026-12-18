@@ -70,7 +70,10 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 		}
 	}
 	if sid != "" {
-		if err := call("Target.setAutoAttach", map[string]bool{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}); err != nil {
+		if err := call(
+			"Target.setAutoAttach",
+			map[string]bool{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true},
+		); err != nil {
 			return err
 		}
 	}
@@ -96,7 +99,16 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 	}
 	var p pageEvent
 	switch e.Method {
-	case "Fetch.requestPaused", "Target.attachedToTarget", "Target.detachedFromTarget", "Page.frameNavigated", "Page.navigatedWithinDocument", "Runtime.consoleAPICalled", "Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFailed", "Network.loadingFinished":
+	case "Fetch.requestPaused",
+		"Target.attachedToTarget",
+		"Target.detachedFromTarget",
+		"Page.frameNavigated",
+		"Page.navigatedWithinDocument",
+		"Runtime.consoleAPICalled",
+		"Network.requestWillBeSent",
+		"Network.responseReceived",
+		"Network.loadingFailed",
+		"Network.loadingFinished":
 	default:
 		return nil
 	}
@@ -110,7 +122,13 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 	defer stop()
 	switch e.Method {
 	case "Fetch.requestPaused":
-		req := NavigationRequest{Actor: t.owner, TabID: t.id, URL: p.Request.URL, ResourceType: p.Type, TopLevel: p.Type == "Document"}
+		req := NavigationRequest{
+			Actor:        t.owner,
+			TabID:        t.id,
+			URL:          p.Request.URL,
+			ResourceType: p.Type,
+			TopLevel:     p.Type == "Document",
+		}
 		// Fetch calls the field resourceType, unlike Network events.
 		var fetch struct{ ResourceType string }
 		if err := json.Unmarshal(e.Params, &fetch); err != nil {
@@ -187,7 +205,12 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 		}
 	case "Network.requestWillBeSent":
 		t.networkAt = time.Now()
-		t.requests[key] = LogEntry{Kind: "network", Method: p.Request.Method, URL: p.Request.URL, Timestamp: t.networkAt}
+		t.requests[key] = LogEntry{
+			Kind:      "network",
+			Method:    p.Request.Method,
+			URL:       p.Request.URL,
+			Timestamp: t.networkAt,
+		}
 	case "Network.responseReceived":
 		entry := t.requests[key]
 		entry.Kind = "network"
@@ -216,7 +239,14 @@ func (t *liveTab) blockedCount() uint64 { t.mu.Lock(); defer t.mu.Unlock(); retu
 
 func (t *liveTab) read(ctx context.Context, expression string, out any) error {
 	var reply evaluateReply
-	err := t.driver.Call(ctx, "", 0, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true, "silent": true}, &reply)
+	err := t.driver.Call(
+		ctx,
+		"",
+		0,
+		"Runtime.evaluate",
+		map[string]any{"expression": expression, "returnByValue": true, "silent": true},
+		&reply,
+	)
 	if err != nil {
 		return err
 	}
@@ -228,17 +258,32 @@ func (t *liveTab) read(ctx context.Context, expression string, out any) error {
 
 func (t *liveTab) metadata(ctx context.Context) (SnapshotPage, error) {
 	var state struct{ Title, URL, Text string }
-	if err := t.read(ctx, "({title:document.title,url:location.href,text:document.body?.innerText?.slice(0,32768)||''})", &state); err != nil {
+	if err := t.read(
+		ctx,
+		"({title:document.title,url:location.href,text:document.body?.innerText?.slice(0,32768)||''})",
+		&state,
+	); err != nil {
 		return SnapshotPage{}, err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.info.Title = t.values.Scrub(state.Title)
 	t.info.URL = t.values.Scrub(state.URL)
-	return SnapshotPage{TabID: t.id, URL: t.info.URL, Title: t.info.Title, Viewport: t.info.Viewport, VisibleText: t.values.Scrub(state.Text)}, nil
+	return SnapshotPage{
+		TabID:       t.id,
+		URL:         t.info.URL,
+		Title:       t.info.Title,
+		Viewport:    t.info.Viewport,
+		VisibleText: t.values.Scrub(state.Text),
+	}, nil
 }
 
-func (t *liveTab) navigate(ctx context.Context, epoch uint64, r NavigateRequest, guard NavGuard) (NavigateResult, error) {
+func (t *liveTab) navigate(
+	ctx context.Context,
+	epoch uint64,
+	r NavigateRequest,
+	guard NavGuard,
+) (NavigateResult, error) {
 	result := NavigateResult{TabID: t.id}
 	if r.TimeoutMS < 0 {
 		return result, invalidAction()
@@ -274,7 +319,14 @@ func (t *liveTab) navigate(ctx context.Context, epoch uint64, r NavigateRequest,
 		if err := guard.CheckURL(ctx, h.Entries[index].URL, true); err != nil {
 			return result, err
 		}
-		err = t.driver.Call(ctx, "", epoch, "Page.navigateToHistoryEntry", map[string]int{"entryId": h.Entries[index].ID}, nil)
+		err = t.driver.Call(
+			ctx,
+			"",
+			epoch,
+			"Page.navigateToHistoryEntry",
+			map[string]int{"entryId": h.Entries[index].ID},
+			nil,
+		)
 	case r.URL != "" && !r.Reload && r.Direction == "":
 		if err := guard.CheckURL(ctx, r.URL, true); err != nil {
 			return result, err
@@ -307,7 +359,8 @@ func (t *liveTab) navigate(ctx context.Context, epoch uint64, r NavigateRequest,
 			if err := t.read(ctx, "document.readyState", &state); err != nil {
 				return false, err
 			}
-			return (state == "complete" || state == "interactive" && r.Readiness == "domcontentloaded") && (r.Readiness != "network_idle" || t.idle()), nil
+			return (state == "complete" || state == "interactive" && r.Readiness == "domcontentloaded") &&
+				(r.Readiness != "network_idle" || t.idle()), nil
 		}); err != nil {
 			return result, err
 		}

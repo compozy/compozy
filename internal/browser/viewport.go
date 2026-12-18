@@ -48,7 +48,10 @@ func ValidateViewport(v Viewport) (Viewport, error) {
 			return v, nil
 		}
 	}
-	return Viewport{}, failure(ErrorCodeInvalidRequest, "Select a viewport preset or set both dimensions to 100 through 4096 pixels.")
+	return Viewport{}, failure(
+		ErrorCodeInvalidRequest,
+		"Select a viewport preset or set both dimensions to 100 through 4096 pixels.",
+	)
 }
 
 type ViewportState struct {
@@ -58,7 +61,11 @@ type ViewportState struct {
 }
 
 // Resize serializes dispatch and acknowledgment for one tab.
-func (s *ViewportState) Resize(ctx context.Context, v Viewport, apply func(context.Context, Viewport, uint64) error) (uint64, error) {
+func (s *ViewportState) Resize(
+	ctx context.Context,
+	v Viewport,
+	apply func(context.Context, Viewport, uint64) error,
+) (uint64, error) {
 	v, err := ValidateViewport(v)
 	if err != nil {
 		return 0, err

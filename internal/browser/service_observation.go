@@ -130,7 +130,8 @@ func (t *liveTab) observe(kind, value string, status int) {
 		value = t.values.Scrub(value)
 	}
 	t.watches.send(monitor.BrowserEvent{Condition: kind, Status: status, Value: value})
-	if t.manager == nil || t.manager.cfg.Observe == nil || kind == monitor.ReasonBrowserClosed || kind == monitor.UntilHTTPError {
+	if t.manager == nil || t.manager.cfg.Observe == nil || kind == monitor.ReasonBrowserClosed ||
+		kind == monitor.UntilHTTPError {
 		return
 	}
 	info := t.snapshot()
@@ -223,7 +224,8 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		t = m.tabs[opened.TabID]
 		m.mu.Unlock()
 	}
-	if t == nil || errors.Is(err, &Error{Code: ErrorCodePermissionDenied}) || errors.Is(err, &Error{Code: ErrorCodeOperatorOnly}) {
+	if t == nil || errors.Is(err, &Error{Code: ErrorCodePermissionDenied}) ||
+		errors.Is(err, &Error{Code: ErrorCodeOperatorOnly}) {
 		return out, err
 	}
 	artifact := ""

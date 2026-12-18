@@ -59,7 +59,13 @@ type PageDriver interface {
 	FenceTakeover(ctx context.Context, newEpoch uint64) error
 	// FillFocusedIfMatched atomically re-verifies active backendNodeId, document_gen, and origin
 	// inside the executing driver right before Input.insertText, aborting with zero input on drift.
-	FillFocusedIfMatched(ctx context.Context, cdpSessionID string, expectedEpoch uint64, binding FocusedReceiverBinding, plaintext string) error
+	FillFocusedIfMatched(
+		ctx context.Context,
+		cdpSessionID string,
+		expectedEpoch uint64,
+		binding FocusedReceiverBinding,
+		plaintext string,
+	) error
 	SubscribeEvents(ctx context.Context) (<-chan CDPEvent, error)
 	ExportCookies(ctx context.Context) ([]Cookie, error)
 	// ImportCookies clears the target profile cookie store first (full-replace) before importing.
@@ -76,7 +82,11 @@ type CookieCipher interface {
 }
 
 type SessionAttachmentWriter interface {
-	StorePNG(ctx context.Context, profileID, workspaceID, sessionID, filename string, png []byte) (attachmentID string, err error)
+	StorePNG(
+		ctx context.Context,
+		profileID, workspaceID, sessionID, filename string,
+		png []byte,
+	) (attachmentID string, err error)
 }
 
 type CoreService interface {
@@ -108,7 +118,12 @@ type Service interface {
 	StartAnnotation(ctx context.Context, actor Actor, tabID string) (AnnotationSession, error)
 	Pick(ctx context.Context, actor Actor, tabID string, req PickRequest) (PickedTarget, error)
 	PreviewAnnotationStyle(ctx context.Context, actor Actor, tabID, sessionID string, req StylePreviewRequest) error
-	CommitAnnotation(ctx context.Context, actor Actor, tabID, sessionID string, req CommitAnnotationRequest) (BrowserAnnotationRecord, error)
+	CommitAnnotation(
+		ctx context.Context,
+		actor Actor,
+		tabID, sessionID string,
+		req CommitAnnotationRequest,
+	) (BrowserAnnotationRecord, error)
 	CancelAnnotation(ctx context.Context, actor Actor, tabID, sessionID string) error
 	RequestLogin(ctx context.Context, actor Actor, tabID string, req LoginRequest) (LoginRequestRecord, error)
 	ResolveLogin(ctx context.Context, actor Actor, tabID, reqID string, res LoginResolution) (LoginRequestRecord, error)
@@ -117,7 +132,12 @@ type Service interface {
 	ClearProfile(ctx context.Context, actor Actor, browserProfileID string) error
 	DeleteProfile(ctx context.Context, actor Actor, browserProfileID string) error
 	ListImportSources(ctx context.Context, actor Actor) ([]CookieImportSource, error)
-	ImportProfileCookies(ctx context.Context, actor Actor, browserProfileID string, req ImportCookiesRequest) (CookieImportReport, error)
+	ImportProfileCookies(
+		ctx context.Context,
+		actor Actor,
+		browserProfileID string,
+		req ImportCookiesRequest,
+	) (CookieImportReport, error)
 	ListVaultPolicies(ctx context.Context, actor Actor) ([]VaultBrowserPolicy, error)
 	SetVaultPolicy(ctx context.Context, actor Actor, req SetVaultPolicyRequest) (VaultBrowserPolicy, error)
 	DeleteVaultPolicy(ctx context.Context, actor Actor, ref string) error

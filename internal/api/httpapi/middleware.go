@@ -211,7 +211,9 @@ func uploadRouteBodyLimits(session config.SessionConfig) map[string]int64 {
 		sessionAttachmentUploadRoutePath: core.SessionAttachmentRequestBodyLimit(session.Attachments.MaxFileBytes),
 		// The multipart handler enforces 50 MiB per file and 256 MiB across all files.
 		"/api/workspaces/:workspace_id/browsers/:tab_id/uploads": (256 << 20) + core.SessionAttachmentMultipartOverheadBytes,
-		contract.VoiceTranscriptionPath:                          core.VoiceTranscriptionRequestBodyLimit(session.Voice.MaxBytes),
+		contract.VoiceTranscriptionPath: core.VoiceTranscriptionRequestBodyLimit(
+			session.Voice.MaxBytes,
+		),
 	}
 }
 

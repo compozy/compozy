@@ -48,17 +48,23 @@ type BrowserConfig struct {
 
 func DefaultBrowserConfig() BrowserConfig {
 	return BrowserConfig{
-		DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
-		JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
-		Remote:              BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
-		Enabled:             true,
-		Sandbox:             true,
-		DefaultRuntime:      "auto",
-		MaxTabsPerWorkspace: 16,
-		MaxTabsDaemon:       32,
-		MaxBrowserProcesses: 8,
-		IdleTabTimeout:      30 * time.Minute,
-		IdleBrowserTimeout:  5 * time.Minute,
+		DefaultViewport:      "fill",
+		DefaultZoom:          1,
+		DefaultAppearance:    "system",
+		SearchEngine:         "duckduckgo",
+		LinkTarget:           "app",
+		JournalRetentionDays: 30,
+		CookieImportEnabled:  true,
+		VaultAllowedOrigins:  []string{},
+		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
+		Enabled:              true,
+		Sandbox:              true,
+		DefaultRuntime:       "auto",
+		MaxTabsPerWorkspace:  16,
+		MaxTabsDaemon:        32,
+		MaxBrowserProcesses:  8,
+		IdleTabTimeout:       30 * time.Minute,
+		IdleBrowserTimeout:   5 * time.Minute,
 	}
 }
 
@@ -76,7 +82,10 @@ func (c *BrowserConfig) Validate() error {
 	case c.IdleTabTimeout <= 0:
 		return ValidationError{Path: "browser.idle_tab_timeout", Message: "must be greater than zero"}
 	case !validBrowserViewport(c.DefaultViewport):
-		return ValidationError{Path: "browser.default_viewport", Message: "use fill, preset:<id> or dimensions between 100 and 4096"}
+		return ValidationError{
+			Path:    "browser.default_viewport",
+			Message: "use fill, preset:<id> or dimensions between 100 and 4096",
+		}
 	case math.IsNaN(c.DefaultZoom) || c.DefaultZoom < 0.25 || c.DefaultZoom > 5:
 		return ValidationError{Path: "browser.default_zoom", Message: "must be between 0.25 and 5"}
 	case c.DefaultAppearance != "system" && c.DefaultAppearance != "light" && c.DefaultAppearance != "dark":
@@ -109,7 +118,8 @@ func (c *BrowserConfig) Validate() error {
 	}
 	for _, origin := range c.VaultAllowedOrigins {
 		u, err := url.Parse(origin)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || strings.Contains(u.Host, "*") ||
+		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") ||
+			strings.Contains(u.Host, "*") ||
 			origin != u.Scheme+"://"+u.Host {
 			return ValidationError{Path: "browser.vault_allowed_origins", Message: "use exact HTTP or HTTPS origins"}
 		}

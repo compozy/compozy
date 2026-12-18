@@ -57,7 +57,10 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 	t.Helper()
 	ctx := t.Context()
 	a := Actor{Kind: ActorHuman, ID: "operator", ProfileID: "alpha", WorkspaceID: "ws-runtime", IsOperator: true}
-	db, err := workspacedb.Open(ctx, workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: a.WorkspaceID, WorkspaceRoot: t.TempDir()})
+	db, err := workspacedb.Open(
+		ctx,
+		workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: a.WorkspaceID, WorkspaceRoot: t.TempDir()},
+	)
 	requireOK(t, err)
 	t.Cleanup(func() {
 		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
@@ -71,7 +74,12 @@ func runtimeService(t *testing.T) (*Manager, Actor, *runtimeTestDesktop, *profil
 	desktop := &runtimeTestDesktop{}
 	purges := &profileFixture{}
 	m := NewService(ServiceConfig{
-		Runtime:  RuntimeConfig{Purges: purges, Desktop: desktop, Cipher: testCipher{seal}, ProfileIDs: func(context.Context) ([]string, error) { return []string{"alpha", "beta"}, nil }},
+		Runtime: RuntimeConfig{
+			Purges:     purges,
+			Desktop:    desktop,
+			Cipher:     testCipher{seal},
+			ProfileIDs: func(context.Context) ([]string, error) { return []string{"alpha", "beta"}, nil },
+		},
 		Database: func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
 		OpenPage: func(context.Context, headless.Profile) (PageDriver, error) {
 			return &runtimeTestPage{runtime: RuntimeHeadless, cookies: []Cookie{{Name: "fixture", Session: true}}}, nil
@@ -174,39 +182,42 @@ func TestServiceRuntime(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should scope profile deletion and stage workspace purges without dispatch before commit", func(t *testing.T) {
-		t.Parallel()
-		m, a, _, purges := runtimeService(t)
-		ctx := t.Context()
-		b := a
-		b.ProfileID = "beta"
-		for _, actor := range []Actor{a, b} {
-			_, err := m.CreateProfile(ctx, actor, CreateProfileRequest{ID: "qa", Name: "QA"})
+	t.Run(
+		"Should scope profile deletion and stage workspace purges without dispatch before commit",
+		func(t *testing.T) {
+			t.Parallel()
+			m, a, _, purges := runtimeService(t)
+			ctx := t.Context()
+			b := a
+			b.ProfileID = "beta"
+			for _, actor := range []Actor{a, b} {
+				_, err := m.CreateProfile(ctx, actor, CreateProfileRequest{ID: "qa", Name: "QA"})
+				requireOK(t, err)
+			}
+			requireOK(t, m.DeleteProfile(ctx, a, "qa"))
+			list, err := m.ListProfiles(ctx, b)
 			requireOK(t, err)
-		}
-		requireOK(t, m.DeleteProfile(ctx, a, "qa"))
-		list, err := m.ListProfiles(ctx, b)
-		requireOK(t, err)
-		if len(list) != 3 || len(purges.pending) != 1 || purges.pending[0].ProfileID != a.ProfileID {
-			t.Fatal("A deletion affected another operator profile.")
-		}
-		requireOK(t, purges.Acknowledge(ctx, purges.pending[0].ID))
-		h, err := m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
-		requireOK(t, err)
-		if len(purges.pending) != 0 || len(purges.staged[a.WorkspaceID]) != 3 {
-			t.Fatal("The preparation did not stage exactly the remaining profiles.")
-		}
-		requireOK(t, m.RollbackWorkspaceRemoval(ctx, h))
-		if len(purges.pending) != 0 || len(purges.staged) != 0 {
-			t.Fatal("The rollback retained a purge.")
-		}
-		h, err = m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
-		requireOK(t, err)
-		requireOK(t, m.CommitWorkspaceRemoval(ctx, h))
-		if len(purges.pending) != 3 {
-			t.Fatal("The commit did not promote the staged rows.")
-		}
-	})
+			if len(list) != 3 || len(purges.pending) != 1 || purges.pending[0].ProfileID != a.ProfileID {
+				t.Fatal("A deletion affected another operator profile.")
+			}
+			requireOK(t, purges.Acknowledge(ctx, purges.pending[0].ID))
+			h, err := m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
+			requireOK(t, err)
+			if len(purges.pending) != 0 || len(purges.staged[a.WorkspaceID]) != 3 {
+				t.Fatal("The preparation did not stage exactly the remaining profiles.")
+			}
+			requireOK(t, m.RollbackWorkspaceRemoval(ctx, h))
+			if len(purges.pending) != 0 || len(purges.staged) != 0 {
+				t.Fatal("The rollback retained a purge.")
+			}
+			h, err = m.PrepareWorkspaceRemoval(ctx, a.WorkspaceID)
+			requireOK(t, err)
+			requireOK(t, m.CommitWorkspaceRemoval(ctx, h))
+			if len(purges.pending) != 3 {
+				t.Fatal("The commit did not promote the staged rows.")
+			}
+		},
+	)
 	t.Run("Should bind a single use relay ticket to the operator profile and product window", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -238,7 +249,9 @@ func TestServiceRuntime(t *testing.T) {
 type runtimeTestExport struct{ accepted int }
 
 func (e *runtimeTestExport) ListSources(context.Context) ([]importer.Source, error) {
-	return []importer.Source{{ID: "sample", Status: importer.Ready, Profiles: []importer.SourceProfile{{ID: "one"}}}}, nil
+	return []importer.Source{
+		{ID: "sample", Status: importer.Ready, Profiles: []importer.SourceProfile{{ID: "one"}}},
+	}, nil
 }
 func (e *runtimeTestExport) Entries(context.Context, string, string) ([]importer.Entry, error) {
 	return []importer.Entry{{ID: "a", Host: "example.org"}}, nil
@@ -266,7 +279,9 @@ func TestRuntimeImportSelection(t *testing.T) {
 		requireCode(t, err, ErrorCodeInvalidRequest)
 		consent, err := m.executeRuntime(ctx, a, "profile-import", "default", raw)
 		requireOK(t, err)
-		batch := []byte(`{"source":"sample","source_profile":"one","import_consent_id":"` + consent.(map[string]string)["import_consent_id"] + `"}`)
+		batch := []byte(
+			`{"source":"sample","source_profile":"one","import_consent_id":"` + consent.(map[string]string)["import_consent_id"] + `"}`,
+		)
 		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", batch)
 		requireOK(t, err)
 		_, err = m.executeRuntime(ctx, a, "cookie-batch", "default", batch)

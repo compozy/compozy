@@ -90,7 +90,8 @@ func (t *liveTab) fillSecret(ctx context.Context, a Actor, epoch uint64, r ActRe
 	if !exists {
 		return failure(ErrorCodeVaultSecretNotFound, "The browser secret does not exist.")
 	}
-	if p.ProfileID != a.ProfileID || p.WorkspaceID != a.WorkspaceID || p.Ref != r.SecretRef || len(p.AllowedOrigins) == 0 {
+	if p.ProfileID != a.ProfileID || p.WorkspaceID != a.WorkspaceID || p.Ref != r.SecretRef ||
+		len(p.AllowedOrigins) == 0 {
 		return originMismatch()
 	}
 	n, err := t.resolve(ctx, a, r.Ref, r.Selector)
@@ -107,9 +108,21 @@ func (t *liveTab) fillSecret(ctx context.Context, a Actor, epoch uint64, r ActRe
 	if err = v.Policy.authorize(ctx, a, r.SecretRef, f.Origin); err != nil {
 		return err
 	}
-	target := VaultTarget{TabID: t.id, SessionID: n.CDPSessionID, Epoch: epoch, Binding: FocusedReceiverBinding{FrameID: f.ID, Origin: f.Origin, BackendNodeID: n.BackendNodeID}}
+	target := VaultTarget{
+		TabID:     t.id,
+		SessionID: n.CDPSessionID,
+		Epoch:     epoch,
+		Binding:   FocusedReceiverBinding{FrameID: f.ID, Origin: f.Origin, BackendNodeID: n.BackendNodeID},
+	}
 	receiver := loginReceiver{PageDriver: t.driver, tab: t, document: f}
-	if err = t.driver.Call(ctx, n.CDPSessionID, epoch, "DOM.focus", map[string]int64{"backendNodeId": n.BackendNodeID}, nil); err != nil {
+	if err = t.driver.Call(
+		ctx,
+		n.CDPSessionID,
+		epoch,
+		"DOM.focus",
+		map[string]int64{"backendNodeId": n.BackendNodeID},
+		nil,
+	); err != nil {
 		return originMismatch()
 	}
 	binding, err := receiver.inspect(ctx, target)
@@ -170,12 +183,28 @@ func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (
 	var world struct{ ExecutionContextID int64 }
 	session := target.SessionID
 	params := map[string]string{"frameId": r.document.ID, "worldName": "compozy-focus"}
-	if err = r.Call(ctx, session, 0, "Page.createIsolatedWorld", params, &world); err != nil || world.ExecutionContextID <= 0 {
+	if err = r.Call(
+		ctx,
+		session,
+		0,
+		"Page.createIsolatedWorld",
+		params,
+		&world,
+	); err != nil ||
+		world.ExecutionContextID <= 0 {
 		return b, originMismatch()
 	}
 	var active struct{ Result struct{ ObjectID string } }
 	eval := map[string]any{"contextId": world.ExecutionContextID, "expression": loginFocusedNode, "silent": true}
-	if err = r.Call(ctx, session, target.Epoch, "Runtime.evaluate", eval, &active); err != nil || active.Result.ObjectID == "" {
+	if err = r.Call(
+		ctx,
+		session,
+		target.Epoch,
+		"Runtime.evaluate",
+		eval,
+		&active,
+	); err != nil ||
+		active.Result.ObjectID == "" {
 		return b, originMismatch()
 	}
 	ref := map[string]string{"objectId": active.Result.ObjectID}
@@ -188,5 +217,10 @@ func (r loginReceiver) inspectDesktop(ctx context.Context, target VaultTarget) (
 	if err = r.Call(ctx, session, 0, "DOM.describeNode", ref, &desc); err != nil {
 		return b, err
 	}
-	return FocusedReceiverBinding{FrameID: r.document.ID, Origin: r.document.Origin, DocumentGen: r.tab.loginDocs.record(r.document), BackendNodeID: desc.Node.BackendNodeID}, nil
+	return FocusedReceiverBinding{
+		FrameID:       r.document.ID,
+		Origin:        r.document.Origin,
+		DocumentGen:   r.tab.loginDocs.record(r.document),
+		BackendNodeID: desc.Node.BackendNodeID,
+	}, nil
 }

@@ -22,7 +22,9 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 		t.Parallel()
 		makeCipher := func() browser.CookieCipher {
 			t.Helper()
-			return browserCookieCipher{keys: vault.NewFileKeyProvider(t.TempDir(), func(string) (string, bool) { return "", false })}
+			return browserCookieCipher{
+				keys: vault.NewFileKeyProvider(t.TempDir(), func(string) (string, bool) { return "", false }),
+			}
 		}
 		a := makeCipher()
 		plain := []byte("example")
@@ -142,7 +144,13 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		if !desktop.Connected("alpha", "desktop") || desktop.Connected("beta", "desktop") {
 			t.Fatal("The relay used the wrong profile.")
 		}
-		tab := browser.DesktopTab{ID: "test", ProfileID: "alpha", WorkspaceID: "team", Partition: "persist:test", Notify: func(context.Context, string, bool, uint64, string) error { return nil }}
+		tab := browser.DesktopTab{
+			ID:          "test",
+			ProfileID:   "alpha",
+			WorkspaceID: "team",
+			Partition:   "persist:test",
+			Notify:      func(context.Context, string, bool, uint64, string) error { return nil },
+		}
 		type opened struct {
 			driver browser.PageDriver
 			err    error
@@ -150,7 +158,8 @@ func TestBrowserDesktopTransport(t *testing.T) {
 		result := make(chan opened, 1)
 		workers.Go(func() { driver, err := desktop.Open(ctx, tab); result <- opened{driver, err} })
 		strict := next("nav_guard_policy")
-		if strict.Required == nil || !*strict.Required || strict.TimeoutMS != 8000 || strict.PolicyVersion <= initial.PolicyVersion {
+		if strict.Required == nil || !*strict.Required || strict.TimeoutMS != 8000 ||
+			strict.PolicyVersion <= initial.PolicyVersion {
 			t.Fatal("The relay did not apply the workspace policy before attachment.")
 		}
 		open := next("open_tab")

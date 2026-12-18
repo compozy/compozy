@@ -56,7 +56,12 @@ func (r runtimeProfiles) InsertProfile(ctx context.Context, p ProfileRecord) err
 	}
 	now := time.Now().UnixMilli()
 	return sqlcgen.New(db).InsertBrowserProfile(ctx, sqlcgen.InsertBrowserProfileParams{
-		ProfileID: p.ProfileID, ID: p.BrowserProfile, Name: p.Name, PartitionHash: p.PartitionHash, CreatedAt: now, UpdatedAt: now,
+		ProfileID:     p.ProfileID,
+		ID:            p.BrowserProfile,
+		Name:          p.Name,
+		PartitionHash: p.PartitionHash,
+		CreatedAt:     now,
+		UpdatedAt:     now,
 	})
 }
 
@@ -65,7 +70,8 @@ func (r runtimeProfiles) checkpoint(ctx context.Context, key ProcessKey) (sqlcge
 	if err != nil {
 		return sqlcgen.BrowserProfile{}, err
 	}
-	return sqlcgen.New(db).GetBrowserProfile(ctx, sqlcgen.GetBrowserProfileParams{ProfileID: key.ProfileID, ID: key.BrowserProfile})
+	return sqlcgen.New(db).
+		GetBrowserProfile(ctx, sqlcgen.GetBrowserProfileParams{ProfileID: key.ProfileID, ID: key.BrowserProfile})
 }
 
 func (r runtimeProfiles) SaveCheckpoint(ctx context.Context, expected uint64, c CookieCheckpoint) error {
@@ -79,8 +85,14 @@ func (r runtimeProfiles) SaveCheckpoint(ctx context.Context, expected uint64, c 
 	}
 	now := time.Now().UnixMilli()
 	return requireRuntimeRow(sqlcgen.New(db).UpdateBrowserProfile(ctx, sqlcgen.UpdateBrowserProfileParams{
-		ProfileID: c.Profile.ProfileID, ID: c.Profile.BrowserProfile, Name: row.Name, ExpectedGen: int64(expected), ProfileGen: int64(c.Generation),
-		CookieSyncBlob: c.Ciphertext, CookieSyncedAt: sql.NullInt64{Int64: now, Valid: true}, UpdatedAt: now,
+		ProfileID:      c.Profile.ProfileID,
+		ID:             c.Profile.BrowserProfile,
+		Name:           row.Name,
+		ExpectedGen:    int64(expected),
+		ProfileGen:     int64(c.Generation),
+		CookieSyncBlob: c.Ciphertext,
+		CookieSyncedAt: sql.NullInt64{Int64: now, Valid: true},
+		UpdatedAt:      now,
 	}))
 }
 
@@ -111,13 +123,23 @@ func (r runtimeProfiles) ClearBrowserProfile(ctx context.Context, p ProfileRecor
 	q := sqlcgen.New(tx)
 	now := time.Now().UnixMilli()
 	err = requireRuntimeRow(q.UpdateBrowserProfile(ctx, sqlcgen.UpdateBrowserProfileParams{
-		ProfileID: p.ProfileID, ID: p.BrowserProfile, Name: p.Name, ExpectedGen: int64(p.Generation), ProfileGen: int64(p.Generation) + 1, UpdatedAt: now,
+		ProfileID:   p.ProfileID,
+		ID:          p.BrowserProfile,
+		Name:        p.Name,
+		ExpectedGen: int64(p.Generation),
+		ProfileGen:  int64(p.Generation) + 1,
+		UpdatedAt:   now,
 	}))
 	if err != nil {
 		return err
 	}
 	if remove {
-		if err = requireRuntimeRow(q.DeleteBrowserProfile(ctx, sqlcgen.DeleteBrowserProfileParams{ProfileID: p.ProfileID, ID: p.BrowserProfile})); err != nil {
+		if err = requireRuntimeRow(
+			q.DeleteBrowserProfile(
+				ctx,
+				sqlcgen.DeleteBrowserProfileParams{ProfileID: p.ProfileID, ID: p.BrowserProfile},
+			),
+		); err != nil {
 			return err
 		}
 	}
@@ -129,7 +151,16 @@ func (r runtimeProfiles) ClearBrowserProfile(ctx context.Context, p ProfileRecor
 		if tab.BrowserProfile != p.BrowserProfile {
 			continue
 		}
-		if err = requireRuntimeRow(q.CloseBrowserTab(ctx, sqlcgen.CloseBrowserTabParams{ID: tab.ID, ProfileID: p.ProfileID, ClosedAt: sql.NullInt64{Int64: now, Valid: true}})); err != nil {
+		if err = requireRuntimeRow(
+			q.CloseBrowserTab(
+				ctx,
+				sqlcgen.CloseBrowserTabParams{
+					ID:        tab.ID,
+					ProfileID: p.ProfileID,
+					ClosedAt:  sql.NullInt64{Int64: now, Valid: true},
+				},
+			),
+		); err != nil {
 			return err
 		}
 	}

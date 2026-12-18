@@ -1,0 +1,30 @@
+{
+    "title": "Browser",
+    "pages": [
+        "index",
+        "act",
+        "close",
+        "control",
+        "download",
+        "evaluate",
+        "get",
+        "list",
+        "logs",
+        "navigate",
+        "open",
+        "runtime",
+        "screenshot",
+        "servers",
+        "setup",
+        "snapshot",
+        "status",
+        "upload",
+        "wait",
+        "artifact",
+        "engine",
+        "journal",
+        "login",
+        "profiles",
+        "vault-policy"
+    ]
+}

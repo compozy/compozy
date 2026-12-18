@@ -26,7 +26,9 @@ func TestBrowserMediaAttachments(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		store, err := attachments.OpenFilesystemAttachmentStore(ctx, attachments.FilesystemStoreConfig{
-			Root: t.TempDir(), Retention: attachments.AttachmentRetention{MaxAge: time.Hour, MaxCount: 10, MaxBytes: 1 << 20}, Limits: attachments.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"image/png"}},
+			Root:      t.TempDir(),
+			Retention: attachments.AttachmentRetention{MaxAge: time.Hour, MaxCount: 10, MaxBytes: 1 << 20},
+			Limits:    attachments.StoreLimits{MaxFileBytes: 1 << 20, AllowedMIME: []string{"image/png"}},
 		})
 		if err != nil {
 			t.Fatal(err)

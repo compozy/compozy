@@ -76,7 +76,8 @@ func TestFrameWindow(t *testing.T) {
 			}
 		}
 		out, err := w.Next(now)
-		if err != nil || len(out) != 4 || string(out[0].Data) != `{"type":"dialog"}` || !bytes.Contains(out[1].Data, []byte("2")) {
+		if err != nil || len(out) != 4 || string(out[0].Data) != `{"type":"dialog"}` ||
+			!bytes.Contains(out[1].Data, []byte("2")) {
 			t.Fatal(out, err)
 		}
 		cfg, err := jpeg.DecodeConfig(bytes.NewReader(out[3].Data))
@@ -88,7 +89,10 @@ func TestFrameWindow(t *testing.T) {
 		if out, err = w.Next(now.Add(199 * time.Millisecond)); err != nil || len(out) != 0 {
 			t.Fatal(out, err)
 		}
-		if out, err = w.Next(now.Add(200 * time.Millisecond)); err != nil || len(out) != 2 || !bytes.Equal(out[1].Data, data) {
+		if out, err = w.Next(
+			now.Add(200 * time.Millisecond),
+		); err != nil || len(out) != 2 ||
+			!bytes.Equal(out[1].Data, data) {
 			t.Fatal("wrong still", err)
 		}
 	})

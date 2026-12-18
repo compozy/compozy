@@ -39,9 +39,18 @@ func TestBrowserMediaChromium(t *testing.T) {
 		ctx := t.Context()
 		writer := new(mediaPNGWriter)
 		m.cfg.Media.Attachments = writer
-		human := Actor{ID: "operator", Kind: ActorHuman, IsOperator: true, ProfileID: agent.ProfileID, WorkspaceID: agent.WorkspaceID}
+		human := Actor{
+			ID:          "operator",
+			Kind:        ActorHuman,
+			IsOperator:  true,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: agent.WorkspaceID,
+		}
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			fmt.Fprint(w, `<!doctype html><button id="buy" style="position:absolute;top:10px;left:10px;width:100px;height:40px;color:red">Buy</button>`)
+			fmt.Fprint(
+				w,
+				`<!doctype html><button id="buy" style="position:absolute;top:10px;left:10px;width:100px;height:40px;color:red">Buy</button>`,
+			)
 		}))
 		defer site.Close()
 		tab, err := m.Open(ctx, human, OpenRequest{URL: site.URL})
@@ -61,17 +70,35 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 		picked := invoke("pick", map[string]any{"annotation_session_id": s.ID, "x": 25, "y": 25}).(MediaSelection)
 		elem := picked.Element
-		if elem == nil || elem.Selector != "#buy" || elem.Role != "button" || elem.Name != "Buy" || len(picked.Quads) != 1 {
+		if elem == nil || elem.Selector != "#buy" || elem.Role != "button" || elem.Name != "Buy" ||
+			len(picked.Quads) != 1 {
 			t.Fatalf("pick = %+v", picked)
 		}
-		invoke("style-preview", map[string]string{"annotation_session_id": s.ID, "target_id": elem.TargetID, "property": "color", "value": "blue"})
+		invoke(
+			"style-preview",
+			map[string]string{
+				"annotation_session_id": s.ID,
+				"target_id":             elem.TargetID,
+				"property":              "color",
+				"value":                 "blue",
+			},
+		)
 		result := invoke("annotation-commit", map[string]any{"annotation_session_id": s.ID, "session_id": "session", "comment": "Contrast", "target_ids": []string{elem.TargetID}}).(MediaRecord)
 		cfg, err := png.DecodeConfig(bytes.NewReader(writer.png))
 		requireOK(t, err)
-		if writer.session != "session" || !strings.HasPrefix(result.AttachmentID, "att_") || cfg.Width != 100 || cfg.Height != 40 || len(result.StyleChanges) != 1 || result.StyleChanges[0].Before != "red" || result.StyleChanges[0].After != "blue" {
+		if writer.session != "session" || !strings.HasPrefix(result.AttachmentID, "att_") || cfg.Width != 100 ||
+			cfg.Height != 40 ||
+			len(result.StyleChanges) != 1 ||
+			result.StyleChanges[0].Before != "red" ||
+			result.StyleChanges[0].After != "blue" {
 			t.Fatalf("commit = %+v, crop = %v", result, cfg)
 		}
-		style, err := m.Evaluate(ctx, human, id, EvaluateRequest{Expression: "document.querySelector('#buy').style.color"})
+		style, err := m.Evaluate(
+			ctx,
+			human,
+			id,
+			EvaluateRequest{Expression: "document.querySelector('#buy').style.color"},
+		)
 		requireOK(t, err)
 		if string(style.Value) != `"red"` {
 			t.Fatalf("style after commit = %s", style.Value)
@@ -81,8 +108,12 @@ func TestBrowserMediaChromium(t *testing.T) {
 		privateSession, err := m.StartAnnotation(ctx, human, private.TabID)
 		requireOK(t, err)
 		raw, err := json.Marshal(MediaCommit{
-			AnnotationIdentity: AnnotationIdentity{Session: privateSession.ID}, TargetSession: "private-target", Confirm: true,
-			Region: &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
+			AnnotationIdentity: AnnotationIdentity{
+				Session: privateSession.ID,
+			},
+			TargetSession: "private-target",
+			Confirm:       true,
+			Region:        &AnnotationRect{X: 10, Y: 10, Width: 80, Height: 40},
 		})
 		requireOK(t, err)
 		privateResult, err := m.Execute(ctx, human, "annotation-commit", private.TabID, raw)
@@ -90,7 +121,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 		if writer.session != "private-target" || privateResult.(MediaRecord).AttachmentID == "" {
 			t.Fatal("The private transfer did not reach the selected session.")
 		}
-		rows, err := sqlcgen.New(db.DB()).ListBrowserArtifacts(ctx, sqlcgen.ListBrowserArtifactsParams{ProfileID: human.ProfileID, PageSize: 2})
+		rows, err := sqlcgen.New(db.DB()).
+			ListBrowserArtifacts(ctx, sqlcgen.ListBrowserArtifactsParams{ProfileID: human.ProfileID, PageSize: 2})
 		requireOK(t, err)
 		if len(rows) != 1 || rows[0].Kind != "annotation" || rows[0].TabID.String != id {
 			t.Fatalf("artifacts = %+v", rows)
@@ -114,13 +146,25 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireOK(t, err)
 		live, err := m.lookup(ctx, a, tab.TabID)
 		requireOK(t, err)
-		requireOK(t, live.until(ctx, func() (bool, error) { return len(live.snapshot().PendingFileChoosers) == 1, nil }))
+		requireOK(
+			t,
+			live.until(ctx, func() (bool, error) { return len(live.snapshot().PendingFileChoosers) == 1, nil }),
+		)
 		current, err := m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
-		req := ActRequest{Action: "upload", ChooserID: current.PendingFileChoosers[0].ChooserID, Paths: []string{"report.txt"}}
+		req := ActRequest{
+			Action:    "upload",
+			ChooserID: current.PendingFileChoosers[0].ChooserID,
+			Paths:     []string{"report.txt"},
+		}
 		_, err = m.Act(ctx, a, tab.TabID, req)
 		requireOK(t, err)
-		result, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: "document.querySelector('#upload').files[0].text()", AwaitPromise: true})
+		result, err := m.Evaluate(
+			ctx,
+			a,
+			tab.TabID,
+			EvaluateRequest{Expression: "document.querySelector('#upload').files[0].text()", AwaitPromise: true},
+		)
 		requireOK(t, err)
 		if string(result.Value) != `"contents"` {
 			t.Fatalf("uploaded bytes = %s", result.Value)
@@ -138,7 +182,15 @@ func TestBrowserMediaChromium(t *testing.T) {
 		requireOK(t, err)
 		var last SaveScreenshotResult
 		for i := range maxTabDownloads + 1 {
-			last, err = m.storeMedia(ctx, a, first.TabID, "download", "data.txt", "application/octet-stream", strings.NewReader(fmt.Sprint(i)))
+			last, err = m.storeMedia(
+				ctx,
+				a,
+				first.TabID,
+				"download",
+				"data.txt",
+				"application/octet-stream",
+				strings.NewReader(fmt.Sprint(i)),
+			)
 			requireOK(t, err)
 		}
 		_, err = m.Download(ctx, a, second.TabID, last.ArtifactID)
@@ -148,7 +200,8 @@ func TestBrowserMediaChromium(t *testing.T) {
 		data, err := io.ReadAll(file.Body)
 		requireOK(t, file.Body.Close())
 		requireOK(t, err)
-		rows, err := sqlcgen.New(db.DB()).ListBrowserArtifacts(ctx, sqlcgen.ListBrowserArtifactsParams{ProfileID: a.ProfileID, PageSize: 25})
+		rows, err := sqlcgen.New(db.DB()).
+			ListBrowserArtifacts(ctx, sqlcgen.ListBrowserArtifactsParams{ProfileID: a.ProfileID, PageSize: 25})
 		requireOK(t, err)
 		if len(rows) != 20 || string(data) != "20" {
 			t.Fatalf("retained = %d, last = %q", len(rows), data)

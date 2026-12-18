@@ -261,7 +261,8 @@ func extract(ctx context.Context, path, dir string, a archive) (err error) {
 		}
 		name, ok := strings.CutPrefix(entry.Name, "chrome-headless-shell-"+a.platform+"/")
 		name = strings.TrimSuffix(name, "/")
-		if !ok || strings.ContainsAny(name, "\\:") || name != "" && (!fs.ValidPath(name) || !filepath.IsLocal(name)) || entry.Flags&1 != 0 {
+		if !ok || strings.ContainsAny(name, "\\:") || name != "" && (!fs.ValidPath(name) || !filepath.IsLocal(name)) ||
+			entry.Flags&1 != 0 {
 			return errors.New("unsafe Chromium archive path")
 		}
 		if entry.FileInfo().IsDir() {

@@ -99,14 +99,21 @@ func (t *liveTab) resizeMedia(ctx context.Context, epoch uint64, v Viewport) err
 		return err
 	}
 	_, err = t.media.viewport.Resize(ctx, v, func(ctx context.Context, v Viewport, rev uint64) error {
-		args := map[string]any{"width": v.Width, "height": v.Height, "mobile": v.Mode == "preset", "deviceScaleFactor": 1}
+		args := map[string]any{
+			"width":             v.Width,
+			"height":            v.Height,
+			"mobile":            v.Mode == "preset",
+			"deviceScaleFactor": 1,
+		}
 		if err := t.driver.Call(ctx, "", epoch, "Emulation.setDeviceMetricsOverride", args, nil); err != nil {
 			return err
 		}
 		t.mu.Lock()
 		t.info.Viewport = v
 		t.mu.Unlock()
-		t.broadcastMedia(map[string]any{"type": "viewport", "viewport": v, "revision": rev, "width": v.Width, "height": v.Height})
+		t.broadcastMedia(
+			map[string]any{"type": "viewport", "viewport": v, "revision": rev, "width": v.Width, "height": v.Height},
+		)
 		return nil
 	})
 	return err
@@ -139,7 +146,14 @@ func (t *liveTab) openChooser(ctx context.Context, sid string, p pageEvent) {
 	}
 	info := FileChooser{ChooserID: "fc_" + rand.Text(), Accept: []string{}, Multiple: p.Mode == "selectMultiple"}
 	var desc struct{ Node struct{ Attributes []string } }
-	if err := t.driver.Call(ctx, sid, 0, "DOM.describeNode", map[string]int64{"backendNodeId": p.BackendNodeID}, &desc); err == nil {
+	if err := t.driver.Call(
+		ctx,
+		sid,
+		0,
+		"DOM.describeNode",
+		map[string]int64{"backendNodeId": p.BackendNodeID},
+		&desc,
+	); err == nil {
 		attrs := desc.Node.Attributes
 		for i := 0; i+1 < len(attrs); i += 2 {
 			if attrs[i] == "accept" {
@@ -168,7 +182,11 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	switch e.Method {
 	case "Fetch.requestPaused":
 		return t.mediaResponse(ctx, e)
-	case "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.frameDetached", "Target.detachedFromTarget", "DOM.documentUpdated":
+	case "Page.frameNavigated",
+		"Page.navigatedWithinDocument",
+		"Page.frameDetached",
+		"Target.detachedFromTarget",
+		"DOM.documentUpdated":
 		if err := t.invalidateAnnotation(); err != nil {
 			slog.Warn("Cannot restore browser styles after navigation", "tab_id", t.id)
 		}
@@ -181,7 +199,8 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 		if main || e.Method == "Page.navigatedWithinDocument" && e.SessionID == "" {
 			t.media.pdf.Invalidate()
 		}
-		if c := t.media.chooser; c != nil && (main || c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID || c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID) {
+		if c := t.media.chooser; c != nil &&
+			(main || c.node.FrameID == p.FrameID || c.node.FrameID == p.Frame.ID || c.node.CDPSessionID != "" && c.node.CDPSessionID == p.SessionID) {
 			t.clearChooserLocked()
 		}
 		if main {
@@ -207,7 +226,11 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	auth := ""
 	switch e.Method {
 	case "Page.javascriptDialogOpening":
-		dialog = &Dialog{Type: p.Type, Message: t.values.Scrub(p.Message), DefaultPrompt: t.values.Scrub(p.DefaultPrompt)}
+		dialog = &Dialog{
+			Type:          p.Type,
+			Message:       t.values.Scrub(p.Message),
+			DefaultPrompt: t.values.Scrub(p.DefaultPrompt),
+		}
 	case "Fetch.authRequired":
 		auth = p.RequestID
 		dialog = &Dialog{Type: "http_auth", Message: t.values.Scrub(p.Request.URL)}
@@ -215,7 +238,14 @@ func (t *liveTab) mediaEvent(ctx context.Context, e CDPEvent) (bool, error) {
 	t.mu.Lock()
 	if t.info.PendingDialog != nil && auth != "" {
 		t.mu.Unlock()
-		return true, t.driver.Call(ctx, e.SessionID, 0, "Fetch.continueWithAuth", map[string]any{"requestId": auth, "authChallengeResponse": map[string]string{"response": "CancelAuth"}}, nil)
+		return true, t.driver.Call(
+			ctx,
+			e.SessionID,
+			0,
+			"Fetch.continueWithAuth",
+			map[string]any{"requestId": auth, "authChallengeResponse": map[string]string{"response": "CancelAuth"}},
+			nil,
+		)
 	}
 	t.info.PendingDialog = dialog
 	t.media.dialogSession = e.SessionID
@@ -236,14 +266,32 @@ func (t *liveTab) answerDialog(ctx context.Context, a Actor, epoch uint64, answe
 		return err
 	}
 	if auth == "" {
-		return t.driver.Call(ctx, sid, epoch, "Page.handleJavaScriptDialog", map[string]any{"accept": answer.Accept, "promptText": answer.PromptText}, nil)
+		return t.driver.Call(
+			ctx,
+			sid,
+			epoch,
+			"Page.handleJavaScriptDialog",
+			map[string]any{"accept": answer.Accept, "promptText": answer.PromptText},
+			nil,
+		)
 	}
 	response := map[string]string{"response": "CancelAuth"}
 	if answer.Accept {
-		response = map[string]string{"response": "ProvideCredentials", "username": answer.Username, "password": answer.Password}
+		response = map[string]string{
+			"response": "ProvideCredentials",
+			"username": answer.Username,
+			"password": answer.Password,
+		}
 		t.values.Register(answer.Password)
 	}
-	if err := t.driver.Call(ctx, sid, epoch, "Fetch.continueWithAuth", map[string]any{"requestId": auth, "authChallengeResponse": response}, nil); err != nil {
+	if err := t.driver.Call(
+		ctx,
+		sid,
+		epoch,
+		"Fetch.continueWithAuth",
+		map[string]any{"requestId": auth, "authChallengeResponse": response},
+		nil,
+	); err != nil {
 		return err
 	}
 	t.mu.Lock()

@@ -12,25 +12,28 @@ import (
 
 func TestRemoteBrowserScopes(t *testing.T) {
 	t.Parallel()
-	t.Run("Should intersect renewed grants with the device snapshot and explicit host ceiling [UT-047]", func(t *testing.T) {
-		t.Parallel()
-		full := remoteproto.DefaultScopes(false)
-		old := remoteproto.HostScopes(false, false)
-		read, write := remoteproto.ScopeBrowserR, remoteproto.ScopeBrowserW
-		for _, tc := range []struct{ grant, allow, ceiling, want []remoteproto.Scope }{
-			{old, full, nil, nil}, {full, old, nil, nil},
-			{full, full, []remoteproto.Scope{}, nil},
-			{full, full, []remoteproto.Scope{read}, []remoteproto.Scope{read}},
-			{full, []remoteproto.Scope{write}, nil, []remoteproto.Scope{write}},
-			{full, full, nil, []remoteproto.Scope{write, read}},
-		} {
-			scopes := effectiveScopes(tc.grant, remoteproto.SnapshotDevice{Scopes: tc.allow}, tc.ceiling)
-			scopes = slices.DeleteFunc(scopes, func(s remoteproto.Scope) bool { return s != read && s != write })
-			if !slices.Equal(scopes, tc.want) {
-				t.Fatalf("browser scopes = %v, want %v", scopes, tc.want)
+	t.Run(
+		"Should intersect renewed grants with the device snapshot and explicit host ceiling [UT-047]",
+		func(t *testing.T) {
+			t.Parallel()
+			full := remoteproto.DefaultScopes(false)
+			old := remoteproto.HostScopes(false, false)
+			read, write := remoteproto.ScopeBrowserR, remoteproto.ScopeBrowserW
+			for _, tc := range []struct{ grant, allow, ceiling, want []remoteproto.Scope }{
+				{old, full, nil, nil}, {full, old, nil, nil},
+				{full, full, []remoteproto.Scope{}, nil},
+				{full, full, []remoteproto.Scope{read}, []remoteproto.Scope{read}},
+				{full, []remoteproto.Scope{write}, nil, []remoteproto.Scope{write}},
+				{full, full, nil, []remoteproto.Scope{write, read}},
+			} {
+				scopes := effectiveScopes(tc.grant, remoteproto.SnapshotDevice{Scopes: tc.allow}, tc.ceiling)
+				scopes = slices.DeleteFunc(scopes, func(s remoteproto.Scope) bool { return s != read && s != write })
+				if !slices.Equal(scopes, tc.want) {
+					t.Fatalf("browser scopes = %v, want %v", scopes, tc.want)
+				}
 			}
-		}
-	})
+		},
+	)
 	t.Run("Should require operator authority separately from browser administration", func(t *testing.T) {
 		t.Parallel()
 		p := Principal{Scopes: map[remoteproto.Scope]bool{remoteproto.ScopeBrowserW: true}}
@@ -47,7 +50,15 @@ func TestRemoteBrowserScopes(t *testing.T) {
 		sessions, storage, now, snapshot := newValidateCommitFixture(t)
 		defer sessions.Stop()
 		device := snapshot.Devices[1]
-		ctx, release := beginValidateRequest(t, sessions, storage, now, device.DeviceID, device.JKTs[0], remoteproto.ScopeBrowserR)
+		ctx, release := beginValidateRequest(
+			t,
+			sessions,
+			storage,
+			now,
+			device.DeviceID,
+			device.JKTs[0],
+			remoteproto.ScopeBrowserR,
+		)
 		defer release()
 		limits := config.DefaultBrowserConfig().Remote
 		local := config.BrowserRemoteConfig{Enabled: true, MaxFPS: 30, MaxQuality: 50, MaxWidth: 2560}

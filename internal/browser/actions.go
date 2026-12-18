@@ -118,7 +118,8 @@ func validActionArgs(r ActRequest, targets int) bool {
 	case "click", "double_click", "hover":
 		return targets == 1
 	case "fill":
-		return targets == 1 && ((r.Text != nil && r.SecretRef == "") || (r.Text == nil && strings.HasPrefix(r.SecretRef, "vault:browser/") && len(r.SecretRef) > len("vault:browser/")))
+		return targets == 1 &&
+			((r.Text != nil && r.SecretRef == "") || (r.Text == nil && strings.HasPrefix(r.SecretRef, "vault:browser/") && len(r.SecretRef) > len("vault:browser/")))
 	case "type":
 		return targets == 1 && r.Text != nil
 	case "select":

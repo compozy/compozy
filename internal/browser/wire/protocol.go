@@ -40,7 +40,8 @@ func messageType(data []byte, allowed []string) (string, error) {
 	var header struct {
 		Type string `json:"type"`
 	}
-	if len(data) > spec.Limits.MaxBuffered || json.Unmarshal(data, &header) != nil || !slices.Contains(allowed, header.Type) {
+	if len(data) > spec.Limits.MaxBuffered || json.Unmarshal(data, &header) != nil ||
+		!slices.Contains(allowed, header.Type) {
 		return "", ErrInvalidFrame
 	}
 	return header.Type, nil

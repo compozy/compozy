@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -29,7 +28,19 @@ func TestNativeBrowser(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		expected, err := m.Execute(t.Context(), browser.Actor{Kind: browser.ActorHuman, ID: "operator", WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID, IsOperator: true}, "list", "", nil)
+		expected, err := m.Execute(
+			t.Context(),
+			browser.Actor{
+				Kind:        browser.ActorHuman,
+				ID:          "operator",
+				WorkspaceID: scope.WorkspaceID,
+				ProfileID:   scope.ProfileID,
+				IsOperator:  true,
+			},
+			"list",
+			"",
+			nil,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +76,8 @@ func TestNativeBrowser(t *testing.T) {
 			if !ok {
 				continue
 			}
-			if d.Risk != risk || d.CheckInWritable() || (toolspkg.AccessOf(d) == toolspkg.AccessRead) != (risk == toolspkg.RiskRead) {
+			if d.Risk != risk || d.CheckInWritable() ||
+				(toolspkg.AccessOf(d) == toolspkg.AccessRead) != (risk == toolspkg.RiskRead) {
 				t.Fatalf("unexpected policy for %s", d.ID)
 			}
 			delete(want, d.ID)

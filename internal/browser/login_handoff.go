@@ -49,18 +49,37 @@ func (h *LoginHandoff) now() time.Time {
 	return time.Now()
 }
 
-func (h *LoginHandoff) RequestLogin(ctx context.Context, a Actor, tab string, req LoginRequest) (LoginRequestRecord, error) {
+func (h *LoginHandoff) RequestLogin(
+	ctx context.Context,
+	a Actor,
+	tab string,
+	req LoginRequest,
+) (LoginRequestRecord, error) {
 	var empty LoginRequestRecord
-	if !validActor(a) || a.ProfileID == "" || a.WorkspaceID == "" || (a.Kind != ActorAgent && a.Kind != ActorExtension && a.Kind != ActorHuman) {
+	if !validActor(a) || a.ProfileID == "" || a.WorkspaceID == "" ||
+		(a.Kind != ActorAgent && a.Kind != ActorExtension && a.Kind != ActorHuman) {
 		return empty, denied()
 	}
 	if tab == "" || strings.TrimSpace(req.Reason) == "" || req.TimeoutSeconds < 0 || req.TimeoutSeconds > 3600 {
-		return empty, failure(ErrorCodeInvalidRequest, "Specify a tab, a login reason and a timeout of up to 3600 seconds.")
+		return empty, failure(
+			ErrorCodeInvalidRequest,
+			"Specify a tab, a login reason and a timeout of up to 3600 seconds.",
+		)
 	}
 	if req.TimeoutSeconds == 0 {
 		req.TimeoutSeconds = 900
 	}
-	r := LoginReceipt{Requester: a, LoginRequestRecord: LoginRequestRecord{LoginRequest: req, TabID: tab, Status: "pending", DeliveryMode: "inline", DeliveryState: "pending", DeadlineAt: h.now().Add(time.Duration(req.TimeoutSeconds) * time.Second)}}
+	r := LoginReceipt{
+		Requester: a,
+		LoginRequestRecord: LoginRequestRecord{
+			LoginRequest:  req,
+			TabID:         tab,
+			Status:        "pending",
+			DeliveryMode:  "inline",
+			DeliveryState: "pending",
+			DeadlineAt:    h.now().Add(time.Duration(req.TimeoutSeconds) * time.Second),
+		},
+	}
 	if a.Kind == ActorAgent {
 		r.SessionID = a.ID
 	}
@@ -95,7 +114,9 @@ func (h *LoginHandoff) lookup(ctx context.Context, a Actor, tab, id string) (Log
 	if err != nil {
 		return LoginReceipt{}, err
 	}
-	if r.TabID != tab || r.ID != id || r.Requester.ProfileID != a.ProfileID || r.Requester.WorkspaceID != a.WorkspaceID || a.Kind != ActorHuman && a.OwnerKey() != r.Requester.OwnerKey() {
+	if r.TabID != tab || r.ID != id || r.Requester.ProfileID != a.ProfileID ||
+		r.Requester.WorkspaceID != a.WorkspaceID ||
+		a.Kind != ActorHuman && a.OwnerKey() != r.Requester.OwnerKey() {
 		return LoginReceipt{}, denied()
 	}
 	return r, nil
@@ -125,9 +146,17 @@ func (h *LoginHandoff) Ack(ctx context.Context, a Actor, tab, id string) error {
 	return h.Store.AdvanceReceipt(ctx, a, id, "acknowledged")
 }
 
-func (h *LoginHandoff) ResolveLogin(ctx context.Context, a Actor, tab, id string, res LoginResolution) (LoginRequestRecord, error) {
+func (h *LoginHandoff) ResolveLogin(
+	ctx context.Context,
+	a Actor,
+	tab, id string,
+	res LoginResolution,
+) (LoginRequestRecord, error) {
 	if a.Kind != ActorHuman {
-		return LoginRequestRecord{}, failure(ErrorCodeOperatorOnly, "Only a human operator can resolve a login request.")
+		return LoginRequestRecord{}, failure(
+			ErrorCodeOperatorOnly,
+			"Only a human operator can resolve a login request.",
+		)
 	}
 	if res.Outcome != "completed" && res.Outcome != "canceled" {
 		return LoginRequestRecord{}, failure(ErrorCodeInvalidRequest, "Choose completed or canceled.")
@@ -144,7 +173,11 @@ func (h *LoginHandoff) ResolveLogin(ctx context.Context, a Actor, tab, id string
 	return h.finish(ctx, r, res.Outcome, a.ID)
 }
 
-func (h *LoginHandoff) finish(ctx context.Context, r LoginReceipt, status, resolver string) (LoginRequestRecord, error) {
+func (h *LoginHandoff) finish(
+	ctx context.Context,
+	r LoginReceipt,
+	status, resolver string,
+) (LoginRequestRecord, error) {
 	won, err := h.Store.ResolvePending(ctx, r.Requester, r.ID, status, resolver)
 	if err != nil {
 		return LoginRequestRecord{}, err
@@ -250,7 +283,12 @@ func (h *LoginHandoff) reconcile(ctx context.Context, scope Actor, boot bool, cl
 // The session store deduplicates this ID across restarts, including a crash
 // after session delivery but before the receipt advances.
 func (h *LoginHandoff) wake(ctx context.Context, r LoginReceipt) error {
-	if err := h.Waker.WakeSession(ctx, r.SessionID, "browser-login-"+r.ID, "Browser login "+r.ID+" "+r.Status); err != nil {
+	if err := h.Waker.WakeSession(
+		ctx,
+		r.SessionID,
+		"browser-login-"+r.ID,
+		"Browser login "+r.ID+" "+r.Status,
+	); err != nil {
 		return err
 	}
 	if err := h.Store.AdvanceReceipt(ctx, r.Requester, r.ID, "delivered"); err != nil {

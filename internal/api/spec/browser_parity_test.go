@@ -65,8 +65,12 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 	})
 	t.Run("Should restrict desktop relay to the local socket and match app permissions", func(t *testing.T) {
 		t.Parallel()
-		allowed := strings.Fields("Status Open List Get Close Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles Servers Uploads Download Pdf JournalList JournalExport")
-		denied := strings.Fields("Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete")
+		allowed := strings.Fields(
+			"Status Open List Get Close Navigate AttachTicket Stream Snapshot SaveScreenshot Artifact Act Wait Logs Profiles Servers Uploads Download Pdf JournalList JournalExport",
+		)
+		denied := strings.Fields(
+			"Install Evaluate Control RelayTicket DesktopRelay Runtime ProfileCreate ProfileClear ProfileDelete ImportSources ProfileImport CookieBatch AnnotationStart Pick StylePreview AnnotationCommit AnnotationCancel RequestLogin LoginGet LoginResolve LoginAck VaultPolicies VaultPut VaultDelete",
+		)
 		seen := map[string]bool{}
 		for _, op := range browserOperations() {
 			id := strings.TrimPrefix(op.OperationID, "browser")
@@ -84,7 +88,8 @@ func TestCrossSurfaceParityAudit(t *testing.T) {
 				t.Errorf("App access for %s = %s, want %s", id, op.AppAccess, want)
 			}
 			if id == "RelayTicket" || id == "DesktopRelay" {
-				if !slices.Equal(op.Transports, []Transport{TransportUDS}) || op.Auth[TransportUDS] != OperationAuthLocalSocket {
+				if !slices.Equal(op.Transports, []Transport{TransportUDS}) ||
+					op.Auth[TransportUDS] != OperationAuthLocalSocket {
 					t.Errorf("Unsafe transport for %s", id)
 				}
 			} else if !slices.Contains(op.Transports, TransportHTTP) || !slices.Contains(op.Transports, TransportUDS) {

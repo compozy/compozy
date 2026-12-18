@@ -42,7 +42,8 @@ func TestBrowserHandlers(t *testing.T) {
 				rec := httptest.NewRecorder()
 				router.ServeHTTP(rec, req)
 				if op == "get" {
-					if rec.Code != 200 || !stub.actor.AppAllowed || stub.actor.Kind != browser.ActorApp || stub.actor.IsOperator {
+					if rec.Code != 200 || !stub.actor.AppAllowed || stub.actor.Kind != browser.ActorApp ||
+						stub.actor.IsOperator {
 						t.Fatalf("app get = %d %+v", rec.Code, stub.actor)
 					}
 				} else if rec.Code != 403 || stub.actor.ID != "" || op == "install" && !strings.Contains(rec.Body.String(), "browser_operator_only") {

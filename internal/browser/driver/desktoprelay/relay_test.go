@@ -49,7 +49,16 @@ func connect(t *testing.T, h *Hub) (*Relay, *testSocket) {
 	t.Helper()
 	s := &testSocket{frames: make(chan Envelope, 24)}
 	policy := Policy{Version: 1, Hooks: []browser.NavigationHook{{Timeout: time.Second, Required: true}}}
-	r, err := h.Connect(t.Context(), "p", "client", false, s, Callbacks{Guard: func(context.Context, Envelope) error { return nil }}, policy, nil)
+	r, err := h.Connect(
+		t.Context(),
+		"p",
+		"client",
+		false,
+		s,
+		Callbacks{Guard: func(context.Context, Envelope) error { return nil }},
+		policy,
+		nil,
+	)
 	must(t, err)
 	t.Cleanup(func() {
 		if err := r.Close(); err != nil {
@@ -67,7 +76,10 @@ func attach(t *testing.T, r *Relay, s *testSocket) *Driver {
 	must(t, r.Register(TabBinding{"tab", "jar", 7, 1}))
 	must(t, send(t, r, Envelope{Type: "authorize_tab_req", TabID: "tab", ProductWCID: 7}))
 	a := <-s.frames
-	must(t, send(t, r, Envelope{Type: "attached", TabID: "tab", DriverGen: 1, GuestWCID: 8, AttachNonce: a.AttachNonce}))
+	must(
+		t,
+		send(t, r, Envelope{Type: "attached", TabID: "tab", DriverGen: 1, GuestWCID: 8, AttachNonce: a.AttachNonce}),
+	)
 	d, err := r.Driver("tab")
 	must(t, err)
 	return d
@@ -86,7 +98,16 @@ func TestRelay(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		next, err := h.Connect(t.Context(), "p", "client", true, &testSocket{frames: make(chan Envelope, 1)}, Callbacks{}, Policy{Version: 2}, nil)
+		next, err := h.Connect(
+			t.Context(),
+			"p",
+			"client",
+			true,
+			&testSocket{frames: make(chan Envelope, 1)},
+			Callbacks{},
+			Policy{Version: 2},
+			nil,
+		)
 		must(t, err)
 		if !s.closed || d.DriverGeneration() != 2 {
 			t.Fatal("old connection survived")
@@ -140,7 +161,17 @@ func TestRelay(t *testing.T) {
 		open := true
 		e := Envelope{Type: "devtools", TabID: "tab", DriverGen: 1, Open: &open}
 		must(t, send(t, r, e))
-		if err := d.Call(t.Context(), "", 0, "DOM.getDocument", nil, nil); !errors.Is(err, &browser.Error{Code: browser.ErrorCodeDevToolsOpen}) {
+		if err := d.Call(
+			t.Context(),
+			"",
+			0,
+			"DOM.getDocument",
+			nil,
+			nil,
+		); !errors.Is(
+			err,
+			&browser.Error{Code: browser.ErrorCodeDevToolsOpen},
+		) {
 			t.Fatal(err)
 		}
 		must(t, send(t, r, Envelope{Type: "nav_guard_req", TabID: "tab", DriverGen: 1, PolicyVersion: 1}))
@@ -165,11 +196,37 @@ func TestRelay(t *testing.T) {
 		if call.SessionID != "child" || call.ExpectedEpoch != 1 {
 			t.Fatal(call)
 		}
-		must(t, send(t, r, Envelope{Type: "cdp_event", TabID: "tab", DriverGen: 1, SessionID: "other", Method: "Page.frameNavigated"}))
+		must(
+			t,
+			send(
+				t,
+				r,
+				Envelope{
+					Type:      "cdp_event",
+					TabID:     "tab",
+					DriverGen: 1,
+					SessionID: "other",
+					Method:    "Page.frameNavigated",
+				},
+			),
+		)
 		if event := <-events; event.SessionID != "other" {
 			t.Fatal(event)
 		}
-		must(t, send(t, r, Envelope{Type: "cdp_reply", RequestID: call.RequestID, TabID: "tab", DriverGen: 1, Result: json.RawMessage(`"ok"`)}))
+		must(
+			t,
+			send(
+				t,
+				r,
+				Envelope{
+					Type:      "cdp_reply",
+					RequestID: call.RequestID,
+					TabID:     "tab",
+					DriverGen: 1,
+					Result:    json.RawMessage(`"ok"`),
+				},
+			),
+		)
 		must(t, <-done)
 		if out != "ok" {
 			t.Fatal(out)
@@ -199,7 +256,8 @@ func TestRelay(t *testing.T) {
 				t.Fatal("stale epoch")
 			}
 			start := time.Now()
-			if d.FenceTakeover(t.Context(), 3) == nil || d.DriverGeneration() != 2 || time.Since(start) != browser.DrainTimeout {
+			if d.FenceTakeover(t.Context(), 3) == nil || d.DriverGeneration() != 2 ||
+				time.Since(start) != browser.DrainTimeout {
 				t.Fatal("dirty driver admitted")
 			}
 		})
@@ -215,10 +273,24 @@ func TestRelay(t *testing.T) {
 				if frame.Method != method {
 					t.Fatal(frame.Method)
 				}
-				if method == "Network.setCookies" && !strings.Contains(string(frame.Params), `"hasCrossSiteAncestor":true`) {
+				if method == "Network.setCookies" &&
+					!strings.Contains(string(frame.Params), `"hasCrossSiteAncestor":true`) {
 					t.Fatal("lost partition key")
 				}
-				must(t, send(t, r, Envelope{Type: "cdp_reply", TabID: "tab", DriverGen: 1, RequestID: frame.RequestID, Result: json.RawMessage(body)}))
+				must(
+					t,
+					send(
+						t,
+						r,
+						Envelope{
+							Type:      "cdp_reply",
+							TabID:     "tab",
+							DriverGen: 1,
+							RequestID: frame.RequestID,
+							Result:    json.RawMessage(body),
+						},
+					),
+				)
 			}
 			done := make(chan error, 1)
 			go func() {
@@ -228,7 +300,10 @@ func TestRelay(t *testing.T) {
 				}
 				done <- err
 			}()
-			reply("Network.getAllCookies", `{"cookies":[{"name":"sid","partitionKey":{"topLevelSite":"https://example.org","hasCrossSiteAncestor":true}}]}`)
+			reply(
+				"Network.getAllCookies",
+				`{"cookies":[{"name":"sid","partitionKey":{"topLevelSite":"https://example.org","hasCrossSiteAncestor":true}}]}`,
+			)
 			reply("Network.clearBrowserCookies", "{}")
 			reply("Network.setCookies", "{}")
 			must(t, <-done)

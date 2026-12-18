@@ -46,7 +46,14 @@ func (e evaluateReply) awaitSyntaxError() bool {
 
 // Evaluate runs inside SessionControl.Mutate after transport approval.
 // Retry only a parse error. Replaying a runtime exception could repeat effects.
-func Evaluate(ctx context.Context, driver CDPCaller, epoch uint64, req EvaluateRequest, tainted bool, values *RedactedValues) (json.RawMessage, error) {
+func Evaluate(
+	ctx context.Context,
+	driver CDPCaller,
+	epoch uint64,
+	req EvaluateRequest,
+	tainted bool,
+	values *RedactedValues,
+) (json.RawMessage, error) {
 	if err := ValidateEvaluateRequest(req, tainted); err != nil {
 		return nil, err
 	}
@@ -72,7 +79,11 @@ func Evaluate(ctx context.Context, driver CDPCaller, epoch uint64, req EvaluateR
 		stop, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), DrainTimeout)
 		defer stopCancel()
 		stopErr := driver.Call(stop, "", epoch, "Runtime.terminateExecution", nil, nil)
-		return nil, &Error{Code: ErrorCodeTimeout, Message: "The expression exceeded its deadline.", Err: errors.Join(context.DeadlineExceeded, stopErr)}
+		return nil, &Error{
+			Code:    ErrorCodeTimeout,
+			Message: "The expression exceeded its deadline.",
+			Err:     errors.Join(context.DeadlineExceeded, stopErr),
+		}
 	}
 	if err != nil {
 		return nil, err

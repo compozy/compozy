@@ -28,7 +28,10 @@ func browserError(c *gin.Context, err error) {
 			return
 		}
 		if e.Code == browser.ErrorCodeHostSetupRequired {
-			c.JSON(http.StatusServiceUnavailable, gin.H{"code": e.Code, "message": e.Message, "remediation_command": "compozy browser setup"})
+			c.JSON(
+				http.StatusServiceUnavailable,
+				gin.H{"code": e.Code, "message": e.Message, "remediation_command": "compozy browser setup"},
+			)
 			return
 		}
 		c.JSON(browser.HTTPStatus(e.Code), e)
@@ -96,7 +99,13 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 					c.Error(err)
 				}
 			}()
-			c.DataFromReader(200, artifact.Bytes, artifact.MIMEType, artifact.Body, map[string]string{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+			c.DataFromReader(
+				200,
+				artifact.Bytes,
+				artifact.MIMEType,
+				artifact.Body,
+				map[string]string{"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+			)
 			return
 		}
 		raw, err := browserInput(c)
@@ -113,7 +122,10 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 				browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
 				return
 			}
-			if principal, remote := remotehost.PrincipalFromContext(ctx); remote && ticket.Mode == browser.AttachOperate && !principal.Scopes[remoteproto.ScopeBrowserW] {
+			if principal, remote := remotehost.PrincipalFromContext(
+				ctx,
+			); remote && ticket.Mode == browser.AttachOperate &&
+				!principal.Scopes[remoteproto.ScopeBrowserW] {
 				browserError(c, browserDenied(browser.ErrorCodeRemoteScopeDenied))
 				return
 			}

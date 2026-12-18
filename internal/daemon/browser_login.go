@@ -47,10 +47,19 @@ func (b browserLoginBridge) NotifyLogin(ctx context.Context, a browser.Actor, r 
 			return errors.New("The session attention store is unavailable.")
 		}
 		commit, err := attention.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
-			SessionID: r.SessionID, InteractionID: r.ID, ProviderRequestID: r.ID, Kind: store.PendingInteractionKindClarify,
-			Title: "Sign in to the browser", CreatedAt: time.Now().UTC(), ExpiresAt: &r.DeadlineAt,
+			SessionID:         r.SessionID,
+			InteractionID:     r.ID,
+			ProviderRequestID: r.ID,
+			Kind:              store.PendingInteractionKindClarify,
+			Title:             "Sign in to the browser",
+			CreatedAt:         time.Now().UTC(),
+			ExpiresAt:         &r.DeadlineAt,
 			Payload: store.PendingInteractionPayload{
-				Mode: "blocking", Description: r.Reason, Resource: "/browser/" + r.TabID, Action: "browser.login", ToolID: "compozy__browser_request_login",
+				Mode:        "blocking",
+				Description: r.Reason,
+				Resource:    "/browser/" + r.TabID,
+				Action:      "browser.login",
+				ToolID:      "compozy__browser_request_login",
 			},
 		})
 		if err != nil {
@@ -72,7 +81,13 @@ func (b browserLoginBridge) clear(ctx context.Context, r browser.LoginReceipt) e
 	if !ok {
 		return errors.New("The session attention store is unavailable.")
 	}
-	change := store.PendingInteractionTransition{InteractionID: r.ID, At: time.Now().UTC(), Resolution: r.Status, ResolvedBy: "daemon", Status: store.PendingInteractionStatusCanceled}
+	change := store.PendingInteractionTransition{
+		InteractionID: r.ID,
+		At:            time.Now().UTC(),
+		Resolution:    r.Status,
+		ResolvedBy:    "daemon",
+		Status:        store.PendingInteractionStatusCanceled,
+	}
 	switch r.Status {
 	case "completed":
 		change.Status = store.PendingInteractionStatusResolved
@@ -81,7 +96,8 @@ func (b browserLoginBridge) clear(ctx context.Context, r browser.LoginReceipt) e
 		change.Status = store.PendingInteractionStatusTimedOut
 	}
 	commit, err := attention.TransitionPendingInteraction(ctx, change)
-	if errors.Is(err, store.ErrPendingInteractionNotFound) || errors.Is(err, store.ErrPendingInteractionAlreadyResolved) {
+	if errors.Is(err, store.ErrPendingInteractionNotFound) ||
+		errors.Is(err, store.ErrPendingInteractionAlreadyResolved) {
 		return nil
 	}
 	if err != nil {
@@ -113,8 +129,15 @@ func (b browserLoginBridge) WakeSession(ctx context.Context, sid, id, msg string
 		return session.ErrSessionNotActive
 	}
 	_, err = sessions.EnqueueSyntheticWake(ctx, sid, session.SyntheticPromptOpts{
-		MessageID: id, Message: msg, Priority: 1,
-		Metadata: acp.PromptSyntheticMeta{Kind: "browser_login", Reason: "browser_login_resolved", WakeEventID: id, Summary: "Browser login result"},
+		MessageID: id,
+		Message:   msg,
+		Priority:  1,
+		Metadata: acp.PromptSyntheticMeta{
+			Kind:        "browser_login",
+			Reason:      "browser_login_resolved",
+			WakeEventID: id,
+			Summary:     "Browser login result",
+		},
 	})
 	return err
 }

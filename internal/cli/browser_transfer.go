@@ -21,7 +21,15 @@ func browserJournalDownload(cmd *cobra.Command, transport browserTransport, path
 	if !ok {
 		return errors.New("This client cannot download a browser journal.")
 	}
-	resp, err := c.doRequestWithCredentials(cmd.Context(), http.MethodGet, path, query, nil, "", clientAgentCredentials(cmd.Context()))
+	resp, err := c.doRequestWithCredentials(
+		cmd.Context(),
+		http.MethodGet,
+		path,
+		query,
+		nil,
+		"",
+		clientAgentCredentials(cmd.Context()),
+	)
 	if err != nil {
 		return err
 	}
@@ -49,7 +57,12 @@ func browserUpload(cmd *cobra.Command, transport browserTransport, path, chooser
 	}()
 	ctx := cmd.Context()
 	resp, requestErr := c.doRequestWithReaderAndClient(ctx, clientReaderRequest{
-		Method: http.MethodPost, Path: path, Body: reader, ContentType: contentType, Credentials: clientAgentCredentials(ctx), Client: c.httpClient,
+		Method:      http.MethodPost,
+		Path:        path,
+		Body:        reader,
+		ContentType: contentType,
+		Credentials: clientAgentCredentials(ctx),
+		Client:      c.httpClient,
 	})
 	closeErr := reader.Close()
 	writeErr := <-done

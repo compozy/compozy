@@ -58,12 +58,21 @@ func (p *headlessPage) ImportCookies(ctx context.Context, cookies []Cookie) (Coo
 	return CookieImportReport(report), err
 }
 
-func (p *headlessPage) FillFocusedIfMatched(ctx context.Context, id string, epoch uint64, b FocusedReceiverBinding, text string) error {
+func (p *headlessPage) FillFocusedIfMatched(
+	ctx context.Context,
+	id string,
+	epoch uint64,
+	b FocusedReceiverBinding,
+	text string,
+) error {
 	return driverError(p.Driver.FillFocusedIfMatched(ctx, id, epoch, headless.FocusedReceiverBinding(b), text))
 }
 
 func (p *headlessPage) NotifyPointer(ctx context.Context, e PointerEvent) error {
-	return p.broadcast(ctx, map[string]any{"type": "pointer", "x": e.X, "y": e.Y, "action": e.Action, "owner": e.Owner, "epoch": e.Epoch})
+	return p.broadcast(
+		ctx,
+		map[string]any{"type": "pointer", "x": e.X, "y": e.Y, "action": e.Action, "owner": e.Owner, "epoch": e.Epoch},
+	)
 }
 
 func (p *headlessPage) SetAgentTurnActive(ctx context.Context, active bool) error {

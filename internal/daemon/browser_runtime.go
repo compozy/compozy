@@ -88,7 +88,13 @@ func (browserSourceMetadata) ListSources(ctx context.Context) ([]importer.Source
 	locations := []location{
 		{"chrome", "Google Chrome", "Google/Chrome", "google-chrome", "Google/Chrome/User Data"},
 		{"arc", "Arc", "Arc/User Data", "", ""},
-		{"brave", "Brave", "BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser/User Data"},
+		{
+			"brave",
+			"Brave",
+			"BraveSoftware/Brave-Browser",
+			"BraveSoftware/Brave-Browser",
+			"BraveSoftware/Brave-Browser/User Data",
+		},
 		{"edge", "Microsoft Edge", "Microsoft Edge", "microsoft-edge", "Microsoft/Edge/User Data"},
 		{"firefox", "Firefox", "Firefox/Profiles", "../.mozilla/firefox", "Mozilla/Firefox/Profiles"},
 	}
@@ -97,7 +103,12 @@ func (browserSourceMetadata) ListSources(ctx context.Context) ([]importer.Source
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		source := importer.Source{ID: loc.id, Name: loc.name, Status: importer.UnsupportedPlatform, Profiles: []importer.SourceProfile{}}
+		source := importer.Source{
+			ID:       loc.id,
+			Name:     loc.name,
+			Status:   importer.UnsupportedPlatform,
+			Profiles: []importer.SourceProfile{},
+		}
 		var base, sub string
 		switch runtime.GOOS {
 		case "darwin":

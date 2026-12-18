@@ -16,7 +16,12 @@ import (
 	"time"
 )
 
-func fixture(t *testing.T, name string, content []byte, wait <-chan struct{}) (*Installer, *atomic.Int32, <-chan struct{}) {
+func fixture(
+	t *testing.T,
+	name string,
+	content []byte,
+	wait <-chan struct{},
+) (*Installer, *atomic.Int32, <-chan struct{}) {
 	t.Helper()
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
@@ -183,7 +188,10 @@ func TestClassifyHostFailure(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
-			if failure, ok := errors.AsType[*HostFailure](err); ok && failure.RemediationCommand != "compozy browser setup" {
+			if failure, ok := errors.AsType[*HostFailure](
+				err,
+			); ok &&
+				failure.RemediationCommand != "compozy browser setup" {
 				t.Fatal(failure)
 			}
 		})

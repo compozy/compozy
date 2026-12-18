@@ -200,7 +200,12 @@ func installWorkspaceRemovalPreparer(state *bootState, sessions SessionManager) 
 			removal, err := state.browser.prepareRemoval(ctx, workspace.ID)
 			if err != nil {
 				clean := context.WithoutCancel(ctx)
-				return nil, errors.Join(err, windowPreparation.Rollback(clean), terminalPreparation.Rollback(clean), sessionPreparation.Rollback(clean))
+				return nil, errors.Join(
+					err,
+					windowPreparation.Rollback(clean),
+					terminalPreparation.Rollback(clean),
+					sessionPreparation.Rollback(clean),
+				)
 			}
 			return &workspaceRemovalPreparation{browser: removal,
 				windowManager: windowPreparation,

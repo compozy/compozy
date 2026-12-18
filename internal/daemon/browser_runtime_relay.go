@@ -102,7 +102,10 @@ func (d *browserDesktop) Connected(profile, client string) bool {
 }
 
 func relayUnavailable() error {
-	return &browser.Error{Code: browser.ErrorCodeDesktopUnavailable, Message: "Connect the desktop to use this runtime."}
+	return &browser.Error{
+		Code:    browser.ErrorCodeDesktopUnavailable,
+		Message: "Connect the desktop to use this runtime.",
+	}
 }
 
 func relayPurges(profile string, rows []browser.PartitionPurge) []desktoprelay.Purge {
@@ -208,12 +211,25 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 	if err != nil {
 		return err
 	}
-	cb := desktoprelay.Callbacks{Notify: s.notify, Guard: s.guard, Ack: func(ctx context.Context, p desktoprelay.Purge) error {
-		return cfg.Acknowledge(ctx, p.ID, true)
-	}}
+	cb := desktoprelay.Callbacks{
+		Notify: s.notify,
+		Guard:  s.guard,
+		Ack: func(ctx context.Context, p desktoprelay.Purge) error {
+			return cfg.Acknowledge(ctx, p.ID, true)
+		},
+	}
 	s.revision, s.policy.Hooks = s.currentPolicy()
 	s.policy.Version = 1
-	s.relay, err = d.hub.Connect(ctx, cfg.ProfileID, cfg.ClientID, cfg.Replace, s.socket, cb, s.policy, relayPurges(cfg.ProfileID, pending))
+	s.relay, err = d.hub.Connect(
+		ctx,
+		cfg.ProfileID,
+		cfg.ClientID,
+		cfg.Replace,
+		s.socket,
+		cb,
+		s.policy,
+		relayPurges(cfg.ProfileID, pending),
+	)
 	if err != nil {
 		return err
 	}
@@ -221,12 +237,21 @@ func (d *browserDesktop) connect(ctx context.Context, s *browserRelaySession) er
 	return nil
 }
 
-func (d *browserDesktop) Serve(ctx context.Context, cfg browser.DesktopConnection, conn io.ReadWriteCloser) (err error) {
+func (d *browserDesktop) Serve(
+	ctx context.Context,
+	cfg browser.DesktopConnection,
+	conn io.ReadWriteCloser,
+) (err error) {
 	socket := &browserRelaySocket{conn: conn, done: make(chan struct{})}
 	defer func() { err = errors.Join(err, socket.Close()) }()
 	stop := context.AfterFunc(ctx, socket.stop)
 	defer stop()
-	s := &browserRelaySession{cfg: cfg, socket: socket, tabs: make(map[string]*browserRelayBinding), notices: make(chan desktoprelay.Envelope, 128)}
+	s := &browserRelaySession{
+		cfg:     cfg,
+		socket:  socket,
+		tabs:    make(map[string]*browserRelayBinding),
+		notices: make(chan desktoprelay.Envelope, 128),
+	}
 	if err = d.connect(ctx, s); err != nil {
 		return err
 	}
@@ -381,11 +406,23 @@ func (s *browserRelaySession) attach(ctx context.Context, b *browserRelayBinding
 	if err := s.refreshPolicy(ctx); err != nil {
 		return nil, err
 	}
-	binding := desktoprelay.TabBinding{TabID: b.tab.ID, Partition: b.tab.Partition, ProductWCID: s.cfg.ProductWCID, DriverGen: b.generation}
+	binding := desktoprelay.TabBinding{
+		TabID:       b.tab.ID,
+		Partition:   b.tab.Partition,
+		ProductWCID: s.cfg.ProductWCID,
+		DriverGen:   b.generation,
+	}
 	if err := s.relay.Register(binding); err != nil {
 		return nil, err
 	}
-	line, err := json.Marshal(desktoprelay.Envelope{Type: "open_tab", TabID: b.tab.ID, ProductWCID: s.cfg.ProductWCID, DriverGen: b.generation})
+	line, err := json.Marshal(
+		desktoprelay.Envelope{
+			Type:        "open_tab",
+			TabID:       b.tab.ID,
+			ProductWCID: s.cfg.ProductWCID,
+			DriverGen:   b.generation,
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -424,7 +461,13 @@ func (p *browserDesktopPage) FenceTakeover(ctx context.Context, epoch uint64) er
 	return nil
 }
 
-func (p *browserDesktopPage) Call(ctx context.Context, sid string, epoch uint64, method string, params, result any) error {
+func (p *browserDesktopPage) Call(
+	ctx context.Context,
+	sid string,
+	epoch uint64,
+	method string,
+	params, result any,
+) error {
 	if epoch == 0 && method == "Runtime.evaluate" {
 		epoch = p.epoch.Load()
 	}

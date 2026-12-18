@@ -30,7 +30,13 @@ func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 	}
 	client := cdp.New(a)
 	proc := &process{client: client}
-	d := &Driver{proc: proc, control: client.NewSession(), root: "root", sessions: map[string]string{"root": "page"}, documents: map[string]document{}}
+	d := &Driver{
+		proc:      proc,
+		control:   client.NewSession(),
+		root:      "root",
+		sessions:  map[string]string{"root": "page"},
+		documents: map[string]document{},
+	}
 	calls := make(chan []command, 1)
 	finished := make(chan struct{})
 	go func() {
@@ -56,7 +62,13 @@ func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 			if s.result == "stall" {
 				continue
 			}
-			if _, err := fmt.Fprintf(b, "{\"id\":%d,\"sessionId\":%q,\"result\":%s}\x00", cmd.ID, cmd.Session, s.result); err != nil {
+			if _, err := fmt.Fprintf(
+				b,
+				"{\"id\":%d,\"sessionId\":%q,\"result\":%s}\x00",
+				cmd.ID,
+				cmd.Session,
+				s.result,
+			); err != nil {
 				t.Errorf("write reply: %v", err)
 				return
 			}
@@ -74,7 +86,10 @@ func scriptedPage(t *testing.T, steps []step) (*Driver, <-chan []command) {
 func TestNavigate(t *testing.T) {
 	t.Run("Should terminate synchronous JavaScript after a one second probe", func(t *testing.T) {
 		t.Parallel()
-		d, calls := scriptedPage(t, []step{{"Page.navigate", "{}"}, {"Runtime.evaluate", "stall"}, {"Runtime.terminateExecution", "{}"}})
+		d, calls := scriptedPage(
+			t,
+			[]step{{"Page.navigate", "{}"}, {"Runtime.evaluate", "stall"}, {"Runtime.terminateExecution", "{}"}},
+		)
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 		defer cancel()
 		if err := d.Navigate(ctx, "", 1, "https://example.test"); !errors.Is(err, context.DeadlineExceeded) {
@@ -103,7 +118,10 @@ func TestFillFocusedIfMatched(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			steps := []step{
-				{"Page.getFrameTree", `{"frameTree":{"frame":{"id":"f","loaderId":"l","securityOrigin":"https://example.test"}}}`},
+				{
+					"Page.getFrameTree",
+					`{"frameTree":{"frame":{"id":"f","loaderId":"l","securityOrigin":"https://example.test"}}}`,
+				},
 				{"Page.createIsolatedWorld", `{"executionContextId":51}`},
 				{"Runtime.evaluate", `{"result":{"objectId":"node"}}`},
 				{"DOM.describeNode", `{"node":{"backendNodeId":8}}`},
@@ -135,8 +153,13 @@ func TestCookies(t *testing.T) {
 	t.Run("Should clear only the selected browser context before replacement and on empty import", func(t *testing.T) {
 		t.Parallel()
 		d, calls := scriptedPage(t, []step{
-			{"Storage.getCookies", `{"cookies":[{"name":"a","value":"b","domain":"example.test","path":"/","session":true,"expires":-1,"partitionKey":{"topLevelSite":"https://example.test","hasCrossSiteAncestor":false}}]}`},
-			{"Storage.clearCookies", "{}"}, {"Storage.setCookies", "{}"}, {"Storage.clearCookies", "{}"},
+			{
+				"Storage.getCookies",
+				`{"cookies":[{"name":"a","value":"b","domain":"example.test","path":"/","session":true,"expires":-1,"partitionKey":{"topLevelSite":"https://example.test","hasCrossSiteAncestor":false}}]}`,
+			},
+			{"Storage.clearCookies", "{}"},
+			{"Storage.setCookies", "{}"},
+			{"Storage.clearCookies", "{}"},
 		})
 		d.contextID = "private"
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -167,7 +190,11 @@ func TestCookies(t *testing.T) {
 func TestDriverEvents(t *testing.T) {
 	t.Run("Should route paused frames and popups only to their owner", func(t *testing.T) {
 		t.Parallel()
-		d := &Driver{root: "r", sessions: map[string]string{"r": "page"}, subscribers: make(map[chan cdp.Event]struct{})}
+		d := &Driver{
+			root:        "r",
+			sessions:    map[string]string{"r": "page"},
+			subscribers: make(map[chan cdp.Event]struct{}),
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		events, err := d.SubscribeEvents(ctx)

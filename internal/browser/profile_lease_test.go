@@ -109,13 +109,16 @@ func TestProfileLease(t *testing.T) {
 				t.Fatal("missing cleanup or backup")
 			}
 			if fail != "" {
-				if !errors.Is(err, context.Canceled) || gen != 7 || runtime != RuntimeHeadless || op.committed || len(op.checkpoints) != 1 {
+				if !errors.Is(err, context.Canceled) || gen != 7 || runtime != RuntimeHeadless || op.committed ||
+					len(op.checkpoints) != 1 {
 					t.Fatal(fail, gen, err)
 				}
 				continue
 			}
 			requireOK(t, err)
-			if gen != 8 || !op.committed || runtime != RuntimeDesktop || len(result.Warnings) == 0 || len(op.target) != 1 || op.target[0].Name != "session" {
+			if gen != 8 || !op.committed || runtime != RuntimeDesktop || len(result.Warnings) == 0 ||
+				len(op.target) != 1 ||
+				op.target[0].Name != "session" {
 				t.Fatal(gen, result)
 			}
 			for i, cp := range op.checkpoints {

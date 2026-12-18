@@ -34,20 +34,41 @@ func registerBrowserRoutes(api operatorRouteGroups, handlers *Handlers) {
 	admin.DELETE("/workspaces/:workspace_id/browser-profiles/:id", handlers.BrowserOperation("profile-delete"))
 	admin.GET("/browser/import-sources", handlers.BrowserOperation("import-sources"))
 	admin.POST("/workspaces/:workspace_id/browser-profiles/:id/import", handlers.BrowserOperation("profile-import"))
-	admin.POST("/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch", handlers.BrowserOperation("cookie-batch"))
-	w.POST("/workspaces/:workspace_id/browsers/:tab_id/annotations/start", handlers.BrowserOperation("annotation-start"))
+	admin.POST(
+		"/workspaces/:workspace_id/browser-profiles/:id/cookies/import-batch",
+		handlers.BrowserOperation("cookie-batch"),
+	)
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/start",
+		handlers.BrowserOperation("annotation-start"),
+	)
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/pick", handlers.BrowserOperation("pick"))
-	w.POST("/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview", handlers.BrowserOperation("style-preview"))
-	w.POST("/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit", handlers.BrowserOperation("annotation-commit"))
-	w.DELETE("/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid", handlers.BrowserOperation("annotation-cancel"))
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/style-preview",
+		handlers.BrowserOperation("style-preview"),
+	)
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid/commit",
+		handlers.BrowserOperation("annotation-commit"),
+	)
+	w.DELETE(
+		"/workspaces/:workspace_id/browsers/:tab_id/annotations/:sid",
+		handlers.BrowserOperation("annotation-cancel"),
+	)
 	r.GET("/workspaces/:workspace_id/browser-servers", handlers.BrowserOperation("servers"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/uploads", handlers.BrowserMedia("uploads"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id", handlers.BrowserMedia("download"))
 	r.GET("/workspaces/:workspace_id/browsers/:tab_id/pdf", handlers.BrowserMedia("pdf"))
 	w.POST("/workspaces/:workspace_id/browsers/:tab_id/login-requests", handlers.BrowserOperation("request-login"))
 	w.GET("/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id", handlers.BrowserOperation("login-get"))
-	w.POST("/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve", handlers.BrowserOperation("login-resolve"))
-	w.POST("/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack", handlers.BrowserOperation("login-ack"))
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve",
+		handlers.BrowserOperation("login-resolve"),
+	)
+	w.POST(
+		"/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
+		handlers.BrowserOperation("login-ack"),
+	)
 	admin.GET("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-policies"))
 	admin.PUT("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-put"))
 	admin.DELETE("/workspaces/:workspace_id/browser-vault-policies", handlers.BrowserOperation("vault-delete"))

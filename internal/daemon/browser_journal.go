@@ -51,7 +51,18 @@ func (w *journalWorkspace) Insert(ctx context.Context, s journal.Scope, e journa
 	}
 	nullable := func(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 	n, err := sqlcgen.New(db).InsertBrowserJournalEntry(ctx, sqlcgen.InsertBrowserJournalEntryParams{
-		ID: e.ID, ProfileID: s.ProfileID, TabID: e.TabID, ActorID: e.ActorID, ActorKind: string(e.ActorKind), SessionID: nullable(e.SessionID), LoopRunID: nullable(e.LoopRunID), Kind: e.Kind, Url: e.URL, Summary: e.Summary, ArtifactID: nullable(e.ArtifactID), CreatedAt: e.CreatedAt,
+		ID:         e.ID,
+		ProfileID:  s.ProfileID,
+		TabID:      e.TabID,
+		ActorID:    e.ActorID,
+		ActorKind:  string(e.ActorKind),
+		SessionID:  nullable(e.SessionID),
+		LoopRunID:  nullable(e.LoopRunID),
+		Kind:       e.Kind,
+		Url:        e.URL,
+		Summary:    e.Summary,
+		ArtifactID: nullable(e.ArtifactID),
+		CreatedAt:  e.CreatedAt,
 	})
 	if err == nil && n != 1 {
 		return sql.ErrNoRows
@@ -60,7 +71,8 @@ func (w *journalWorkspace) Insert(ctx context.Context, s journal.Scope, e journa
 }
 
 func (w *journalWorkspace) DeleteEntry(ctx context.Context, tx *sql.Tx, s journal.Scope, id string) error {
-	_, err := sqlcgen.New(tx).DeleteBrowserJournalEntry(ctx, sqlcgen.DeleteBrowserJournalEntryParams{ProfileID: s.ProfileID, ID: id})
+	_, err := sqlcgen.New(tx).
+		DeleteBrowserJournalEntry(ctx, sqlcgen.DeleteBrowserJournalEntryParams{ProfileID: s.ProfileID, ID: id})
 	return err
 }
 func (w *journalWorkspace) DeleteArtifact(ctx context.Context, tx *sql.Tx, s journal.Scope, id string) error {
@@ -90,7 +102,8 @@ func (w *journalWorkspace) OpenPNG(ctx context.Context, s journal.Scope, id stri
 	if err != nil {
 		return nil, err
 	}
-	row, err := sqlcgen.New(db.DB()).GetBrowserArtifact(ctx, sqlcgen.GetBrowserArtifactParams{ProfileID: s.ProfileID, ID: id})
+	row, err := sqlcgen.New(db.DB()).
+		GetBrowserArtifact(ctx, sqlcgen.GetBrowserArtifactParams{ProfileID: s.ProfileID, ID: id})
 	if err != nil {
 		return nil, err
 	}
@@ -126,26 +139,63 @@ func (j *browserJournal) Watch(a browser.Actor) {
 }
 func (j *browserJournal) store(a browser.Actor) journal.JournalStore {
 	j.Watch(a)
-	return journal.JournalStore{Scope: scopeOf(a), Repository: journal.SQLite{Workspace: &journalWorkspace{pool: j.pool}}}
+	return journal.JournalStore{
+		Scope:      scopeOf(a),
+		Repository: journal.SQLite{Workspace: &journalWorkspace{pool: j.pool}},
+	}
 }
 
-func (j *browserJournal) Record(ctx context.Context, a browser.Actor, t browser.TabSnapshot, values *browser.RedactedValues, op, artifact string) error {
+func (j *browserJournal) Record(
+	ctx context.Context,
+	a browser.Actor,
+	t browser.TabSnapshot,
+	values *browser.RedactedValues,
+	op, artifact string,
+) error {
 	s := j.store(a)
 	s.Values = values
-	e := journal.Entry{ID: "bjr_" + rand.Text(), TabID: t.TabID, ProfileID: a.ProfileID, ActorKind: a.Kind, ActorID: a.ID, LoopRunID: a.LoopRunID, URL: t.URL, Kind: op, Summary: op, ArtifactID: artifact, CreatedAt: time.Now().UnixMilli()}
+	e := journal.Entry{
+		ID:         "bjr_" + rand.Text(),
+		TabID:      t.TabID,
+		ProfileID:  a.ProfileID,
+		ActorKind:  a.Kind,
+		ActorID:    a.ID,
+		LoopRunID:  a.LoopRunID,
+		URL:        t.URL,
+		Kind:       op,
+		Summary:    op,
+		ArtifactID: artifact,
+		CreatedAt:  time.Now().UnixMilli(),
+	}
 	if a.Kind == browser.ActorAgent {
 		e.SessionID = a.ID
 	}
 	return s.Record(ctx, t.BrowserProfile, e)
 }
-func (j *browserJournal) List(ctx context.Context, a browser.Actor, r browser.JournalListRequest) (browser.JournalPage, error) {
+
+func (j *browserJournal) List(
+	ctx context.Context,
+	a browser.Actor,
+	r browser.JournalListRequest,
+) (browser.JournalPage, error) {
 	page, err := j.store(a).List(ctx, r)
 	if err != nil {
 		return browser.JournalPage{}, err
 	}
 	out := browser.JournalPage{Entries: make([]browser.JournalEntry, 0, len(page.Entries)), NextCursor: page.NextCursor}
 	for _, e := range page.Entries {
-		out.Entries = append(out.Entries, browser.JournalEntry{ID: e.ID, TabID: e.TabID, Kind: e.Kind, Summary: e.Summary, URL: e.URL, ArtifactID: e.ArtifactID, CreatedAt: time.UnixMilli(e.CreatedAt).UTC()})
+		out.Entries = append(
+			out.Entries,
+			browser.JournalEntry{
+				ID:         e.ID,
+				TabID:      e.TabID,
+				Kind:       e.Kind,
+				Summary:    e.Summary,
+				URL:        e.URL,
+				ArtifactID: e.ArtifactID,
+				CreatedAt:  time.UnixMilli(e.CreatedAt).UTC(),
+			},
+		)
 	}
 	return out, nil
 }
@@ -159,7 +209,11 @@ func (b *browserArchive) Write(p []byte) (int, error) {
 	return b.data.Write(p)
 }
 
-func (j *browserJournal) Export(ctx context.Context, a browser.Actor, r browser.JournalExportRequest) (browser.JournalExport, error) {
+func (j *browserJournal) Export(
+	ctx context.Context,
+	a browser.Actor,
+	r browser.JournalExportRequest,
+) (browser.JournalExport, error) {
 	var dst browserArchive
 	if err := j.store(a).Export(ctx, "default", r, &dst); err != nil {
 		return browser.JournalExport{}, err

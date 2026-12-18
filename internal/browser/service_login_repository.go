@@ -31,10 +31,18 @@ func (s loginRepository) InsertPending(ctx context.Context, r LoginReceipt) (str
 	}
 	id := "blr_" + strings.ToLower(ulid.Make().String())
 	err = q.InsertBrowserLoginRequest(ctx, sqlcgen.InsertBrowserLoginRequestParams{
-		ID: id, TabID: r.TabID, ProfileID: r.Requester.ProfileID, RequesterActorKind: string(r.Requester.Kind),
-		RequesterActorID: r.Requester.ID, SessionID: sql.NullString{String: r.SessionID, Valid: r.SessionID != ""},
-		Reason: r.Reason, ExpectedUrlPattern: r.ExpectedURLPattern, DeliveryMode: r.DeliveryMode,
-		CreatedAt: r.DeadlineAt.Add(-time.Duration(r.TimeoutSeconds) * time.Second).UnixMilli(), DeadlineAt: r.DeadlineAt.UnixMilli(),
+		ID:                 id,
+		TabID:              r.TabID,
+		ProfileID:          r.Requester.ProfileID,
+		RequesterActorKind: string(r.Requester.Kind),
+		RequesterActorID:   r.Requester.ID,
+		SessionID:          sql.NullString{String: r.SessionID, Valid: r.SessionID != ""},
+		Reason:             r.Reason,
+		ExpectedUrlPattern: r.ExpectedURLPattern,
+		DeliveryMode:       r.DeliveryMode,
+		CreatedAt: r.DeadlineAt.Add(-time.Duration(r.TimeoutSeconds) * time.Second).
+			UnixMilli(),
+		DeadlineAt: r.DeadlineAt.UnixMilli(),
 	})
 	if store.IsSQLiteIdentityConstraint(err) {
 		return "", false, nil
@@ -47,11 +55,25 @@ func (s loginRepository) InsertPending(ctx context.Context, r LoginReceipt) (str
 
 func storedLogin(workspace string, row sqlcgen.BrowserLoginRequest) LoginReceipt {
 	return LoginReceipt{
-		Requester: Actor{ID: row.RequesterActorID, Kind: ActorKind(row.RequesterActorKind), ProfileID: row.ProfileID, WorkspaceID: workspace},
+		Requester: Actor{
+			ID:          row.RequesterActorID,
+			Kind:        ActorKind(row.RequesterActorKind),
+			ProfileID:   row.ProfileID,
+			WorkspaceID: workspace,
+		},
 		LoginRequestRecord: LoginRequestRecord{
-			ID: row.ID, TabID: row.TabID, SessionID: row.SessionID.String, Status: row.Status,
-			DeliveryMode: row.DeliveryMode, DeliveryState: row.DeliveryState, DeadlineAt: time.UnixMilli(row.DeadlineAt).UTC(),
-			LoginRequest: LoginRequest{Reason: row.Reason, ExpectedURLPattern: row.ExpectedUrlPattern, TimeoutSeconds: int((row.DeadlineAt - row.CreatedAt) / 1000)},
+			ID:            row.ID,
+			TabID:         row.TabID,
+			SessionID:     row.SessionID.String,
+			Status:        row.Status,
+			DeliveryMode:  row.DeliveryMode,
+			DeliveryState: row.DeliveryState,
+			DeadlineAt:    time.UnixMilli(row.DeadlineAt).UTC(),
+			LoginRequest: LoginRequest{
+				Reason:             row.Reason,
+				ExpectedURLPattern: row.ExpectedUrlPattern,
+				TimeoutSeconds:     int((row.DeadlineAt - row.CreatedAt) / 1000),
+			},
 		},
 	}
 }
@@ -77,7 +99,10 @@ func (s loginRepository) ResolvePending(ctx context.Context, a Actor, id, status
 		return false, err
 	}
 	n, err := q.ResolveBrowserLoginRequest(ctx, sqlcgen.ResolveBrowserLoginRequestParams{
-		ProfileID: a.ProfileID, ID: id, Status: status, ResolvedAt: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true},
+		ProfileID:         a.ProfileID,
+		ID:                id,
+		Status:            status,
+		ResolvedAt:        sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true},
 		ResolvedByActorID: sql.NullString{String: resolver, Valid: resolver != ""},
 	})
 	return n == 1, err
@@ -90,9 +115,15 @@ func (s loginRepository) AdvanceReceipt(ctx context.Context, a Actor, id, state 
 	}
 	switch state {
 	case "acknowledged":
-		_, err = q.AcknowledgeBrowserLoginRequest(ctx, sqlcgen.AcknowledgeBrowserLoginRequestParams{ProfileID: a.ProfileID, ID: id})
+		_, err = q.AcknowledgeBrowserLoginRequest(
+			ctx,
+			sqlcgen.AcknowledgeBrowserLoginRequestParams{ProfileID: a.ProfileID, ID: id},
+		)
 	case "delivered":
-		_, err = q.MarkBrowserLoginDelivered(ctx, sqlcgen.MarkBrowserLoginDeliveredParams{ProfileID: a.ProfileID, ID: id})
+		_, err = q.MarkBrowserLoginDelivered(
+			ctx,
+			sqlcgen.MarkBrowserLoginDeliveredParams{ProfileID: a.ProfileID, ID: id},
+		)
 	default:
 		return invalidAction()
 	}

@@ -69,8 +69,14 @@ func (cfg *ServiceConfig) initRuntime() {
 	db := runtimeProfiles{open: cfg.Database}
 	r.state = &runtimeState{
 		profiles: ProfileManager{Profiles: db, Purges: r.Purges},
-		store:    db, cookies: CookieSync{Cipher: r.Cipher, Store: db},
-		tickets: make(map[[32]byte]relayTicket), saved: make(map[ProcessKey]time.Time), staged: make(map[string][]ProfileRecord), opening: make(map[ProcessKey]chan struct{}),
+		store:    db,
+		cookies:  CookieSync{Cipher: r.Cipher, Store: db},
+		tickets: make(
+			map[[32]byte]relayTicket,
+		),
+		saved:   make(map[ProcessKey]time.Time),
+		staged:  make(map[string][]ProfileRecord),
+		opening: make(map[ProcessKey]chan struct{}),
 	}
 }
 
@@ -108,9 +114,14 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) (o
 		return invalidAction()
 	}
 	local := cfg.Remote == nil || !cfg.Remote(ctx)
-	desktop := local && cfg.Desktop != nil && (r.Reveal && cfg.Desktop.Connected(t.owner.ProfileID, "") || t.owner.Kind == ActorHuman && cfg.Desktop.Connected(t.owner.ProfileID, t.owner.ID))
+	desktop := local && cfg.Desktop != nil &&
+		(r.Reveal && cfg.Desktop.Connected(t.owner.ProfileID, "") || t.owner.Kind == ActorHuman && cfg.Desktop.Connected(t.owner.ProfileID, t.owner.ID))
 	if !t.profile.Ephemeral {
-		key := ProcessKey{ProfileID: t.owner.ProfileID, WorkspaceID: WorkspaceStorageID(t.owner.ProfileID, t.owner.WorkspaceID), BrowserProfile: r.BrowserProfile}
+		key := ProcessKey{
+			ProfileID:      t.owner.ProfileID,
+			WorkspaceID:    WorkspaceStorageID(t.owner.ProfileID, t.owner.WorkspaceID),
+			BrowserProfile: r.BrowserProfile,
+		}
 		release, err := s.beginOpen(ctx, key)
 		if err != nil {
 			return err
@@ -127,7 +138,8 @@ func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) (o
 		p = newProfile(t.owner, "default", "Default")
 	} else {
 		p, err = s.profiles.OpenProfile(ctx, t.owner, r)
-		if err != nil && !(p.BrowserProfile != "" && errors.Is(err, &Error{Code: ErrorCodeDesktopUnavailable}) && (auto || kind == RuntimeHeadless)) {
+		if err != nil &&
+			!(p.BrowserProfile != "" && errors.Is(err, &Error{Code: ErrorCodeDesktopUnavailable}) && (auto || kind == RuntimeHeadless)) {
 			return err
 		}
 		if err != nil {
@@ -284,7 +296,11 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	if err != nil {
 		return err
 	}
-	if err = m.closeMatching(ctx, func(t *liveTab) bool { return t.same(a) && t.profile.BrowserProfile == id }, true); err != nil {
+	if err = m.closeMatching(
+		ctx,
+		func(t *liveTab) bool { return t.same(a) && t.profile.BrowserProfile == id },
+		true,
+	); err != nil {
 		return err
 	}
 	if err = m.removeRuntimeData(p); err != nil {

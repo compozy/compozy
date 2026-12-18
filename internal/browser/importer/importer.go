@@ -117,7 +117,13 @@ type CookieImporter struct {
 }
 
 func New(reader SourceReader, sink BatchSink, enabled func() bool) *CookieImporter {
-	return &CookieImporter{reader: reader, sink: sink, enabled: enabled, now: time.Now, pending: make(map[string]consent)}
+	return &CookieImporter{
+		reader:  reader,
+		sink:    sink,
+		enabled: enabled,
+		now:     time.Now,
+		pending: make(map[string]consent),
+	}
 }
 
 func (c *CookieImporter) authorize(a Authority) error {
@@ -173,7 +179,8 @@ func (c *CookieImporter) validate(ctx context.Context, a Authority, selection Se
 	if strings.EqualFold(strings.TrimSpace(d.BrowserProfile), "incognito") {
 		return ErrIncognito
 	}
-	if strings.TrimSpace(d.ComputerID) == "" || strings.TrimSpace(d.ProfileID) == "" || strings.TrimSpace(d.WorkspaceID) == "" ||
+	if strings.TrimSpace(d.ComputerID) == "" || strings.TrimSpace(d.ProfileID) == "" ||
+		strings.TrimSpace(d.WorkspaceID) == "" ||
 		!sourceID.MatchString(d.BrowserProfile) {
 		return ErrInvalidDestination
 	}
@@ -199,7 +206,10 @@ func (c *CookieImporter) validate(ctx context.Context, a Authority, selection Se
 		case UnsupportedPlatform:
 			return ErrUnsupported
 		case Ready:
-			if slices.ContainsFunc(source.Profiles, func(p SourceProfile) bool { return p.ID == selection.SourceProfile }) {
+			if slices.ContainsFunc(
+				source.Profiles,
+				func(p SourceProfile) bool { return p.ID == selection.SourceProfile },
+			) {
 				return nil
 			}
 		}

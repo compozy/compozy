@@ -20,40 +20,264 @@ type browserCommandSpec struct {
 }
 
 var browserCommands = []browserCommandSpec{
-	{"runtime", "runtime <tab_id> <runtime>", "Switch the browser runtime for a profile.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/runtime", "scope"},
-	{"servers", "servers", "List local servers for this workspace.", "GET", "/api/workspaces/:workspace_id/browser-servers", ""},
+	{
+		"runtime",
+		"runtime <tab_id> <runtime>",
+		"Switch the browser runtime for a profile.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/runtime",
+		"scope",
+	},
+	{
+		"servers",
+		"servers",
+		"List local servers for this workspace.",
+		"GET",
+		"/api/workspaces/:workspace_id/browser-servers",
+		"",
+	},
 	{"profiles", "list", "List browser profiles.", "GET", "/api/workspaces/:workspace_id/browser-profiles", ""},
-	{"profile-create", "create", "Create a named browser profile.", "POST", "/api/workspaces/:workspace_id/browser-profiles", "browser_profile name"},
-	{"profile-clear", "clear", "Clear data for a browser profile.", "POST", "/api/workspaces/:workspace_id/browser-profiles/:id/clear", "browser_profile"},
-	{"profile-delete", "delete", "Delete a named browser profile.", "DELETE", "/api/workspaces/:workspace_id/browser-profiles/:id", "browser_profile"},
-	{"import-sources", "import-sources", "List available browser import sources.", "GET", "/api/browser/import-sources", ""},
-	{"profile-import", "import", "Confirm a browser cookie selection or redeem its consent.", "POST", "/api/workspaces/:workspace_id/browser-profiles/:id/import", "browser_profile source source_profile host_filter confirm import_consent_id"},
-	{"journal-list", "list", "List browser journal entries.", "GET", "/api/workspaces/:workspace_id/browser-journal", "tab session_id kind since until cursor limit"},
-	{"journal-export", "export", "Save a browser journal archive.", "GET", "/api/workspaces/:workspace_id/browser-journal/export", "tab session_id kind since until format"},
-	{"request-login", "request <tab_id>", "Ask the operator to sign in.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/login-requests", "reason expected_url_pattern timeout_seconds"},
-	{"login-get", "status <tab_id> <request_id>", "Read a login request.", "GET", "/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id", ""},
-	{"login-ack", "ack <tab_id> <request_id>", "Acknowledge a login request.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack", ""},
-	{"login-resolve", "resolve <tab_id> <request_id>", "Resolve a login request.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve", "outcome"},
-	{"vault-policies", "list", "List Vault origin policies.", "GET", "/api/workspaces/:workspace_id/browser-vault-policies", ""},
-	{"vault-put", "set <ref>", "Allow a Vault reference on specific origins.", "PUT", "/api/workspaces/:workspace_id/browser-vault-policies", "allow_origin"},
-	{"vault-delete", "delete <ref>", "Delete a Vault origin policy.", "DELETE", "/api/workspaces/:workspace_id/browser-vault-policies", ""},
-	{"uploads", "upload <tab_id> <file> [files...]", "Upload files to a pending file chooser.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/uploads", "chooser_id"},
-	{"download", "download <tab_id> <download_id>", "Save a browser download.", "GET", "/api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id", ""},
-	{"status", "status", "Read the Chromium installation state and active tab count.", "GET", "/api/browser/engine", ""},
-	{"open", "open [url]", "Open a browser tab in this workspace. Use ephemeral for a private tab.", "POST", "/api/workspaces/:workspace_id/browsers", "browser_profile ephemeral runtime viewport reveal reuse_existing"},
-	{"list", "list", "List browser tabs in this workspace and profile.", "GET", "/api/workspaces/:workspace_id/browsers", "cursor limit"},
-	{"get", "get <tab_id>", "Read tab state, pending dialogs and file choosers.", "GET", "/api/workspaces/:workspace_id/browsers/:tab_id", ""},
-	{"close", "close <tab_id>", "Close the specified browser tab.", "DELETE", "/api/workspaces/:workspace_id/browsers/:tab_id", ""},
-	{"navigate", "navigate <tab_id> [url]", "Navigate a tab, reload it, or move through its history.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/navigate", "direction reload readiness timeout_ms"},
-	{"control", "control <take|release> <tab_id>", "Take or release control of this tab.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/control", ""},
-	{"snapshot", "snapshot <tab_id>", "Read visible text and element references. Include an image without saving an artifact.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/snapshot", "include_image max_bytes"},
-	{"save_screenshot", "screenshot <tab_id>", "Save a PNG artifact for a persistent tab. Private tabs cannot save screenshots.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/screenshot", ""},
-	{"act", "act <tab_id>", "Interact with a tab. Use a reference from a current snapshot or a selector.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/act", "action ref selector x y text secret_ref paths chooser_id values source_ref target_ref key modifiers delta_x delta_y viewport color_scheme dialog timeout_ms"},
-	{"wait", "wait <tab_id>", "Wait for an element, text, URL fragment, or an idle network.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/wait", "selector ref text url_includes network_idle timeout_ms"},
-	{"logs", "logs <tab_id>", "Read console and network events after the specified sequence number.", "GET", "/api/workspaces/:workspace_id/browsers/:tab_id/logs", "kind level failed_only after_seq limit"},
-	{"evaluate", "evaluate <tab_id> <expr>", "Run JavaScript in this tab with operator approval. Treat the result as untrusted data.", "POST", "/api/workspaces/:workspace_id/browsers/:tab_id/evaluate", "await_promise timeout_ms"},
+	{
+		"profile-create",
+		"create",
+		"Create a named browser profile.",
+		"POST",
+		"/api/workspaces/:workspace_id/browser-profiles",
+		"browser_profile name",
+	},
+	{
+		"profile-clear",
+		"clear",
+		"Clear data for a browser profile.",
+		"POST",
+		"/api/workspaces/:workspace_id/browser-profiles/:id/clear",
+		"browser_profile",
+	},
+	{
+		"profile-delete",
+		"delete",
+		"Delete a named browser profile.",
+		"DELETE",
+		"/api/workspaces/:workspace_id/browser-profiles/:id",
+		"browser_profile",
+	},
+	{
+		"import-sources",
+		"import-sources",
+		"List available browser import sources.",
+		"GET",
+		"/api/browser/import-sources",
+		"",
+	},
+	{
+		"profile-import",
+		"import",
+		"Confirm a browser cookie selection or redeem its consent.",
+		"POST",
+		"/api/workspaces/:workspace_id/browser-profiles/:id/import",
+		"browser_profile source source_profile host_filter confirm import_consent_id",
+	},
+	{
+		"journal-list",
+		"list",
+		"List browser journal entries.",
+		"GET",
+		"/api/workspaces/:workspace_id/browser-journal",
+		"tab session_id kind since until cursor limit",
+	},
+	{
+		"journal-export",
+		"export",
+		"Save a browser journal archive.",
+		"GET",
+		"/api/workspaces/:workspace_id/browser-journal/export",
+		"tab session_id kind since until format",
+	},
+	{
+		"request-login",
+		"request <tab_id>",
+		"Ask the operator to sign in.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests",
+		"reason expected_url_pattern timeout_seconds",
+	},
+	{
+		"login-get",
+		"status <tab_id> <request_id>",
+		"Read a login request.",
+		"GET",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id",
+		"",
+	},
+	{
+		"login-ack",
+		"ack <tab_id> <request_id>",
+		"Acknowledge a login request.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
+		"",
+	},
+	{
+		"login-resolve",
+		"resolve <tab_id> <request_id>",
+		"Resolve a login request.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve",
+		"outcome",
+	},
+	{
+		"vault-policies",
+		"list",
+		"List Vault origin policies.",
+		"GET",
+		"/api/workspaces/:workspace_id/browser-vault-policies",
+		"",
+	},
+	{
+		"vault-put",
+		"set <ref>",
+		"Allow a Vault reference on specific origins.",
+		"PUT",
+		"/api/workspaces/:workspace_id/browser-vault-policies",
+		"allow_origin",
+	},
+	{
+		"vault-delete",
+		"delete <ref>",
+		"Delete a Vault origin policy.",
+		"DELETE",
+		"/api/workspaces/:workspace_id/browser-vault-policies",
+		"",
+	},
+	{
+		"uploads",
+		"upload <tab_id> <file> [files...]",
+		"Upload files to a pending file chooser.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/uploads",
+		"chooser_id",
+	},
+	{
+		"download",
+		"download <tab_id> <download_id>",
+		"Save a browser download.",
+		"GET",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id",
+		"",
+	},
+	{
+		"status",
+		"status",
+		"Read the Chromium installation state and active tab count.",
+		"GET",
+		"/api/browser/engine",
+		"",
+	},
+	{
+		"open",
+		"open [url]",
+		"Open a browser tab in this workspace. Use ephemeral for a private tab.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers",
+		"browser_profile ephemeral runtime viewport reveal reuse_existing",
+	},
+	{
+		"list",
+		"list",
+		"List browser tabs in this workspace and profile.",
+		"GET",
+		"/api/workspaces/:workspace_id/browsers",
+		"cursor limit",
+	},
+	{
+		"get",
+		"get <tab_id>",
+		"Read tab state, pending dialogs and file choosers.",
+		"GET",
+		"/api/workspaces/:workspace_id/browsers/:tab_id",
+		"",
+	},
+	{
+		"close",
+		"close <tab_id>",
+		"Close the specified browser tab.",
+		"DELETE",
+		"/api/workspaces/:workspace_id/browsers/:tab_id",
+		"",
+	},
+	{
+		"navigate",
+		"navigate <tab_id> [url]",
+		"Navigate a tab, reload it, or move through its history.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/navigate",
+		"direction reload readiness timeout_ms",
+	},
+	{
+		"control",
+		"control <take|release> <tab_id>",
+		"Take or release control of this tab.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/control",
+		"",
+	},
+	{
+		"snapshot",
+		"snapshot <tab_id>",
+		"Read visible text and element references. Include an image without saving an artifact.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/snapshot",
+		"include_image max_bytes",
+	},
+	{
+		"save_screenshot",
+		"screenshot <tab_id>",
+		"Save a PNG artifact for a persistent tab. Private tabs cannot save screenshots.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/screenshot",
+		"",
+	},
+	{
+		"act",
+		"act <tab_id>",
+		"Interact with a tab. Use a reference from a current snapshot or a selector.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/act",
+		"action ref selector x y text secret_ref paths chooser_id values source_ref target_ref key modifiers delta_x delta_y viewport color_scheme dialog timeout_ms",
+	},
+	{
+		"wait",
+		"wait <tab_id>",
+		"Wait for an element, text, URL fragment, or an idle network.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/wait",
+		"selector ref text url_includes network_idle timeout_ms",
+	},
+	{
+		"logs",
+		"logs <tab_id>",
+		"Read console and network events after the specified sequence number.",
+		"GET",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/logs",
+		"kind level failed_only after_seq limit",
+	},
+	{
+		"evaluate",
+		"evaluate <tab_id> <expr>",
+		"Run JavaScript in this tab with operator approval. Treat the result as untrusted data.",
+		"POST",
+		"/api/workspaces/:workspace_id/browsers/:tab_id/evaluate",
+		"await_promise timeout_ms",
+	},
 	{"install", "install", "Install the pinned Chromium version.", "POST", "/api/browser/engine/install", ""},
-	{"artifact", "get <id>", "Save the artifact to a new local file.", "GET", "/api/workspaces/:workspace_id/browser-artifacts/:id", ""},
+	{
+		"artifact",
+		"get <id>",
+		"Save the artifact to a new local file.",
+		"GET",
+		"/api/workspaces/:workspace_id/browser-artifacts/:id",
+		"",
+	},
 }
 
 type browserTransport interface {
@@ -121,7 +345,15 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 			cmd.Flags().Uint64(flag, 0, hint)
 		case "delta_x", "delta_y", "x", "y":
 			cmd.Flags().Float64(flag, 0, hint)
-		case "confirm", "ephemeral", "reuse_existing", "reveal", "reload", "include_image", "network_idle", "failed_only", "await_promise":
+		case "confirm",
+			"ephemeral",
+			"reuse_existing",
+			"reveal",
+			"reload",
+			"include_image",
+			"network_idle",
+			"failed_only",
+			"await_promise":
 			cmd.Flags().Bool(flag, false, hint)
 		case "values", "modifiers", "paths", "allow_origin":
 			cmd.Flags().StringArray(flag, nil, hint+" (repeat for each value)")
@@ -146,7 +378,13 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 		path := spec.path
 		ws := ""
 		if strings.Contains(path, ":workspace_id") || spec.op == "status" && workspace != "" {
-			resolved, err := resolveCommandWorkspace(cmd.Context(), cmd, deps, client, workspaceResolutionRequest{FlagRef: workspace})
+			resolved, err := resolveCommandWorkspace(
+				cmd.Context(),
+				cmd,
+				deps,
+				client,
+				workspaceResolutionRequest{FlagRef: workspace},
+			)
 			if err != nil {
 				return err
 			}
@@ -161,7 +399,13 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 			if !ok {
 				return errors.New("The client cannot verify the agent identity.")
 			}
-			caller, err := resolveAgentCallerFromEnvForWorkspace(cmd.Context(), deps, sessionClient, cmd.CommandPath(), ws)
+			caller, err := resolveAgentCallerFromEnvForWorkspace(
+				cmd.Context(),
+				deps,
+				sessionClient,
+				cmd.CommandPath(),
+				ws,
+			)
 			if err != nil {
 				return err
 			}

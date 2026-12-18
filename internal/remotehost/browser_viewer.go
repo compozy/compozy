@@ -10,13 +10,22 @@ import (
 
 // BindBrowserViewer runs after the browser ticket is claimed. Use the ticket's
 // mode for this check and for the viewer's input gate.
-func BindBrowserViewer(ctx context.Context, mode string, requested, limits config.BrowserRemoteConfig, closeStream func(int, string)) (config.BrowserRemoteConfig, error) {
+func BindBrowserViewer(
+	ctx context.Context,
+	mode string,
+	requested, limits config.BrowserRemoteConfig,
+	closeStream func(int, string),
+) (config.BrowserRemoteConfig, error) {
 	principal, remote := PrincipalFromContext(ctx)
 	if !remote {
 		return requested, nil
 	}
 	if !limits.Enabled {
-		return config.BrowserRemoteConfig{}, &Failure{Status: http.StatusForbidden, Code: "browser_remote_disabled", Message: "Remote browser streaming is disabled."}
+		return config.BrowserRemoteConfig{}, &Failure{
+			Status:  http.StatusForbidden,
+			Code:    "browser_remote_disabled",
+			Message: "Remote browser streaming is disabled.",
+		}
 	}
 	var scope remoteproto.Scope
 	switch mode {

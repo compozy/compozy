@@ -49,8 +49,22 @@ func TestLogBuffers(t *testing.T) {
 		t.Parallel()
 		v := &RedactedValues{}
 		l := NewLogBuffers("tab", v)
-		requireOK(t, l.Append(LogEntry{Kind: "console", Text: "Bearer private top+secret password=pw " + strings.Repeat("界", 2200)}))
-		requireOK(t, l.Append(LogEntry{Kind: "network", URL: "https://me:pwd@example.org/?access_token=private&key=abcd", ErrorText: "data:text/plain,masked"}))
+		requireOK(
+			t,
+			l.Append(
+				LogEntry{Kind: "console", Text: "Bearer private top+secret password=pw " + strings.Repeat("界", 2200)},
+			),
+		)
+		requireOK(
+			t,
+			l.Append(
+				LogEntry{
+					Kind:      "network",
+					URL:       "https://me:pwd@example.org/?access_token=private&key=abcd",
+					ErrorText: "data:text/plain,masked",
+				},
+			),
+		)
 		v.Register("top secret")
 		page, err := l.Read(LogsRequest{})
 		requireOK(t, err)

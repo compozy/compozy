@@ -71,7 +71,9 @@ func (h *BaseHandlers) browserActor(c *gin.Context, op string) (browser.Actor, e
 			return a, browserDenied(browser.ErrorCodePermissionDenied)
 		}
 		run, err := h.Sessions.ActivePromptRun(ctx, caller.Session.ID)
-		if err != nil || run.SessionID != caller.Session.ID || run.Generation <= 0 || run.RunID == "" || run.ProfileID != a.ProfileID || ws != "" && run.WorkspaceID != ws && !(ws == "@user" && run.WorkspaceID == "") {
+		if err != nil || run.SessionID != caller.Session.ID || run.Generation <= 0 || run.RunID == "" ||
+			run.ProfileID != a.ProfileID ||
+			ws != "" && run.WorkspaceID != ws && !(ws == "@user" && run.WorkspaceID == "") {
 			return a, browserDenied(browser.ErrorCodePermissionDenied)
 		}
 		a.Kind = browser.ActorAgent
@@ -84,7 +86,13 @@ func (h *BaseHandlers) browserActor(c *gin.Context, op string) (browser.Actor, e
 		if clientID == "" {
 			clientID = strings.TrimSpace(c.Query("client_id"))
 		}
-		human, err := h.bindTerminalHumanClient(c, ws, a.ProfileID, clientID, terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: a.ProfileID})
+		human, err := h.bindTerminalHumanClient(
+			c,
+			ws,
+			a.ProfileID,
+			clientID,
+			terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: a.ProfileID},
+		)
 		if err != nil {
 			return a, browserDenied(browser.ErrorCodePermissionDenied)
 		}

@@ -171,7 +171,10 @@ func TestCloudComputerAdmission(t *testing.T) {
 			!slices.Equal(claims.Scopes, remoteproto.HostScopes(true, false)) {
 			t.Fatalf("grant claims = %+v, %v", claims, err)
 		}
-		endpoint := "ws" + strings.TrimPrefix(replica.Server.URL, "http") + "/v1/computers/control?computer_id=cmp_owner"
+		endpoint := "ws" + strings.TrimPrefix(
+			replica.Server.URL,
+			"http",
+		) + "/v1/computers/control?computer_id=cmp_owner"
 		link, resp, err := websocket.DefaultDialer.DialContext(t.Context(), endpoint, nil)
 		if err != nil {
 			if resp != nil {
@@ -188,11 +191,19 @@ func TestCloudComputerAdmission(t *testing.T) {
 		})
 		frame := remotetest.ReadControlMessage(t, link, 2*time.Second)
 		var challenge remoteproto.ComputerChallenge
-		if frame.Type != remoteproto.ControlChallenge || json.Unmarshal(frame.Data, &challenge) != nil || challenge.Nonce == "" {
+		if frame.Type != remoteproto.ControlChallenge || json.Unmarshal(frame.Data, &challenge) != nil ||
+			challenge.Nonce == "" {
 			t.Fatal("missing host challenge")
 		}
 		remotetest.SendControl(t, link, remoteproto.ControlAuthenticate, remoteproto.ComputerAuthentication{
-			Signature: remoteproto.SignComputerChallenge(hostKey, remoteproto.CloudIssuer, "cmp_owner", challenge.Nonce), BrowserScopes: true, LegacySnapshotEpoch: claims.SecurityEpoch,
+			Signature: remoteproto.SignComputerChallenge(
+				hostKey,
+				remoteproto.CloudIssuer,
+				"cmp_owner",
+				challenge.Nonce,
+			),
+			BrowserScopes:       true,
+			LegacySnapshotEpoch: claims.SecurityEpoch,
 		})
 		frame = remotetest.ReadControlMessage(t, link, 2*time.Second)
 		var token string
@@ -204,7 +215,15 @@ func TestCloudComputerAdmission(t *testing.T) {
 			!slices.Equal(snapshot.Devices[0].Scopes, remoteproto.DefaultScopes(true)) {
 			t.Fatalf("capable snapshot = %+v, error = %v", snapshot, err)
 		}
-		controlRequest(t, replica, now(), owner, http.MethodPost, path, map[string]string{"route": "ssh"}).decode(t, http.StatusOK, &grant)
+		controlRequest(
+			t,
+			replica,
+			now(),
+			owner,
+			http.MethodPost,
+			path,
+			map[string]string{"route": "ssh"},
+		).decode(t, http.StatusOK, &grant)
 		renewed, err := verifier.VerifyGrant(t.Context(), grant.Grant, now())
 		if err != nil || !slices.Equal(renewed.Scopes, remoteproto.DefaultScopes(true)) {
 			t.Fatalf("renewed capable grant = %+v, error = %v", renewed, err)

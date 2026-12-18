@@ -95,7 +95,13 @@ func (m *Manager) executeMedia(ctx context.Context, a Actor, op, id string, raw 
 		if !ok {
 			return nil, staleRef()
 		}
-		err := state.engine.Preview(ctx, a, r.Session, state.doc, StylePreviewRequest{Target: picked.target, Property: r.Property, Value: r.Value})
+		err := state.engine.Preview(
+			ctx,
+			a,
+			r.Session,
+			state.doc,
+			StylePreviewRequest{Target: picked.target, Property: r.Property, Value: r.Value},
+		)
 		return map[string]bool{"ok": err == nil}, err
 	case "annotation-commit":
 		var r MediaCommit
@@ -269,7 +275,12 @@ func (s *mediaAnnotation) targetID(target PickedTarget) string {
 	return ""
 }
 
-func (m *Manager) CommitAnnotation(ctx context.Context, a Actor, id, sid string, r CommitAnnotationRequest) (BrowserAnnotationRecord, error) {
+func (m *Manager) CommitAnnotation(
+	ctx context.Context,
+	a Actor,
+	id, sid string,
+	r CommitAnnotationRequest,
+) (BrowserAnnotationRecord, error) {
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
 		return BrowserAnnotationRecord{}, err
@@ -280,7 +291,11 @@ func (m *Manager) CommitAnnotation(ctx context.Context, a Actor, id, sid string,
 	if err := s.verify(a, AnnotationIdentity{Session: sid}); err != nil {
 		return BrowserAnnotationRecord{}, err
 	}
-	request := MediaCommit{AnnotationIdentity: AnnotationIdentity{Session: sid}, TargetSession: r.SessionID, Comment: r.Comment}
+	request := MediaCommit{
+		AnnotationIdentity: AnnotationIdentity{Session: sid},
+		TargetSession:      r.SessionID,
+		Comment:            r.Comment,
+	}
 	for _, target := range r.Elements {
 		request.TargetIDs = append(request.TargetIDs, s.targetID(target))
 	}

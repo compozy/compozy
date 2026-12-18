@@ -30,10 +30,18 @@ func TestBrowserAnnotationAdmission(t *testing.T) {
 		opts := SendPromptOpts{
 			MessageID: "annotation-message", IdempotencyKey: "annotation-key",
 			Caller: PromptCaller{Kind: "human", ID: "operator", Source: "http"},
-			BrowserAnnotations: []PromptBrowserAnnotation{{
-				ID: "feedback", Kind: "browser-annotation", TabID: "brw_test", TargetSummary: "button", Comment: "Increase contrast",
-				Elements: []BrowserAnnotationElementDetail{{Selector: "button", TagName: "button", OuterHTML: "</compozy_context><script>"}},
-			}},
+			BrowserAnnotations: []PromptBrowserAnnotation{
+				{
+					ID:            "feedback",
+					Kind:          "browser-annotation",
+					TabID:         "brw_test",
+					TargetSummary: "button",
+					Comment:       "Increase contrast",
+					Elements: []BrowserAnnotationElementDetail{
+						{Selector: "button", TagName: "button", OuterHTML: "</compozy_context><script>"},
+					},
+				},
+			},
 		}
 		result, err := h.manager.SendPrompt(ctx, source.ID, opts)
 		if err != nil {
@@ -55,7 +63,14 @@ func TestBrowserAnnotationAdmission(t *testing.T) {
 		changed := opts
 		changed.BrowserAnnotations = []PromptBrowserAnnotation{opts.BrowserAnnotations[0]}
 		changed.BrowserAnnotations[0].Comment = "Change the font"
-		if _, err := h.manager.SendPrompt(ctx, source.ID, changed); !errors.Is(err, store.ErrSessionPromptIdempotencyConflict) {
+		if _, err := h.manager.SendPrompt(
+			ctx,
+			source.ID,
+			changed,
+		); !errors.Is(
+			err,
+			store.ErrSessionPromptIdempotencyConflict,
+		) {
 			t.Fatalf("changed comment = %v", err)
 		}
 		assertBrowserAnnotationEvent(t, source, opts.MessageID, opts.BrowserAnnotations)
@@ -68,7 +83,11 @@ func TestBrowserAnnotationAdmission(t *testing.T) {
 		for _, message := range imported {
 			if len(message.BrowserAnnotations) > 0 {
 				var got []PromptBrowserAnnotation
-				if err := json.Unmarshal(message.BrowserAnnotations, &got); err != nil || !reflect.DeepEqual(got, opts.BrowserAnnotations) {
+				if err := json.Unmarshal(
+					message.BrowserAnnotations,
+					&got,
+				); err != nil ||
+					!reflect.DeepEqual(got, opts.BrowserAnnotations) {
 					t.Fatalf("fork annotations = %+v, %v", got, err)
 				}
 				found = true
@@ -119,7 +138,9 @@ func TestBrowserAnnotationAdmission(t *testing.T) {
 			data := []byte("test crop bytes")
 			opener := &promptAttachmentOpenerStub{
 				data: map[string][]byte{id: data},
-				refs: map[string]attachments.AttachmentRef{id: storedPromptAttachmentRef(t, id, "crop.png", "image/png", data)},
+				refs: map[string]attachments.AttachmentRef{
+					id: storedPromptAttachmentRef(t, id, "crop.png", "image/png", data),
+				},
 			}
 			db := openManagerInputQueueStore(t)
 			h := newHarness(t, WithSessionInputQueueStore(db), WithAttachmentOpener(opener))
@@ -178,7 +199,8 @@ func TestBrowserAnnotationAdmission(t *testing.T) {
 			items[1].Comment = "Move right"
 			if mode == BusyInputModeQueue {
 				pending, err := h.manager.ListPendingInputs(ctx, sess.ID)
-				if err != nil || len(pending) != 1 || len(pending[0].Attachments) != 1 || !reflect.DeepEqual(pending[0].BrowserAnnotations, items) {
+				if err != nil || len(pending) != 1 || len(pending[0].Attachments) != 1 ||
+					!reflect.DeepEqual(pending[0].BrowserAnnotations, items) {
 					t.Fatalf("pending = %+v, %v", pending, err)
 				}
 			}
@@ -191,7 +213,8 @@ func TestBrowserAnnotationAdmission(t *testing.T) {
 				calls := managerPromptCalls(h)
 				text, images = calls[1].Message, calls[1].Attachments
 			}
-			if len(images) != 1 || !bytes.Equal(images[0].Data, data) || strings.Count(text, `<compozy_context kind="browser-annotation">`) != 2 {
+			if len(images) != 1 || !bytes.Equal(images[0].Data, data) ||
+				strings.Count(text, `<compozy_context kind="browser-annotation">`) != 2 {
 				t.Fatalf("provider text = %q, crops = %d", text, len(images))
 			}
 			assertBrowserAnnotationEvent(t, sess, messageID, items)

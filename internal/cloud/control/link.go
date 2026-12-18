@@ -52,7 +52,10 @@ func (s *Service) OpenLink(ctx context.Context, identity store.ControlComputer) 
 			}
 			snapshot := remoteproto.SecuritySnapshot{Devices: devices}
 			if snapshot.HasBrowserScopes() {
-				if _, err := q.AdvanceSecurity(ctx, store.ControlEvent{Type: remoteproto.ControlSnapshot, AccountID: account.ID}); err != nil {
+				if _, err := q.AdvanceSecurity(
+					ctx,
+					store.ControlEvent{Type: remoteproto.ControlSnapshot, AccountID: account.ID},
+				); err != nil {
 					return err
 				}
 			}

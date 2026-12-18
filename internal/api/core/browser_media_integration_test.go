@@ -20,7 +20,12 @@ import (
 
 type browserMediaFixture struct{ core.BrowserService }
 
-func (browserMediaFixture) Upload(_ context.Context, _ browser.Actor, tab, chooser string, next func() (browser.UploadFile, error)) (browser.ActResult, error) {
+func (browserMediaFixture) Upload(
+	_ context.Context,
+	_ browser.Actor,
+	tab, chooser string,
+	next func() (browser.UploadFile, error),
+) (browser.ActResult, error) {
 	file, err := next()
 	if err != nil {
 		return browser.ActResult{}, err
@@ -83,7 +88,12 @@ func TestBrowserMediaRoutes(t *testing.T) {
 		client := browserSocket(t, browserMediaFixture{})
 		get := func(path string, status int, want string) http.Header {
 			t.Helper()
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost/api/workspaces/ws/browsers/tab/"+path, nil)
+			req, err := http.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"http://localhost/api/workspaces/ws/browsers/tab/"+path,
+				nil,
+			)
 			browserCheck(t, err)
 			resp, err := client.Do(req)
 			browserCheck(t, err)
@@ -100,7 +110,9 @@ func TestBrowserMediaRoutes(t *testing.T) {
 			t.Fatalf("PDF headers = %v", pdf)
 		}
 		file := get("downloads/id", 200, "test")
-		if file.Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(file.Get("Content-Disposition"), "attachment") || file.Get("X-Content-Type-Options") != "nosniff" {
+		if file.Get("Content-Type") != "application/octet-stream" ||
+			!strings.HasPrefix(file.Get("Content-Disposition"), "attachment") ||
+			file.Get("X-Content-Type-Options") != "nosniff" {
 			t.Fatalf("download headers = %v", file)
 		}
 	})

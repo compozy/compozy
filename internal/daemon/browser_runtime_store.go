@@ -79,7 +79,10 @@ func (p browserPurges) Stage(ctx context.Context, rows []browser.PartitionPurge)
 	}()
 	q := sqlcgen.New(tx)
 	for _, row := range rows {
-		if err = q.StageDesktopPartitionPurge(ctx, sqlcgen.StageDesktopPartitionPurgeParams(browserPurgeParams(row))); err != nil {
+		if err = q.StageDesktopPartitionPurge(
+			ctx,
+			sqlcgen.StageDesktopPartitionPurgeParams(browserPurgeParams(row)),
+		); err != nil {
 			return err
 		}
 	}
@@ -88,7 +91,12 @@ func (p browserPurges) Stage(ctx context.Context, rows []browser.PartitionPurge)
 
 func browserPurgeParams(row browser.PartitionPurge) sqlcgen.EnqueueDesktopPartitionPurgeParams {
 	return sqlcgen.EnqueueDesktopPartitionPurgeParams{
-		PurgeID: row.ID, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, Partition: row.Partition, ProfileGen: int64(row.Generation), RequestedAt: time.Now().UnixMilli(),
+		PurgeID:     row.ID,
+		ProfileID:   row.ProfileID,
+		WorkspaceID: row.WorkspaceID,
+		Partition:   row.Partition,
+		ProfileGen:  int64(row.Generation),
+		RequestedAt: time.Now().UnixMilli(),
 	}
 }
 
@@ -117,13 +125,23 @@ func (p browserPurges) Pending(ctx context.Context) ([]browser.PartitionPurge, e
 	}
 	out := make([]browser.PartitionPurge, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, browser.PartitionPurge{ID: r.PurgeID, ProfileID: r.ProfileID, WorkspaceID: r.WorkspaceID, Partition: r.Partition, Generation: uint64(r.ProfileGen)})
+		out = append(
+			out,
+			browser.PartitionPurge{
+				ID:          r.PurgeID,
+				ProfileID:   r.ProfileID,
+				WorkspaceID: r.WorkspaceID,
+				Partition:   r.Partition,
+				Generation:  uint64(r.ProfileGen),
+			},
+		)
 	}
 	return out, nil
 }
 
 func (p browserPurges) Acknowledge(ctx context.Context, id string) error {
-	_, err := sqlcgen.New(p.db).AcknowledgeDesktopPartitionPurge(ctx, sqlcgen.AcknowledgeDesktopPartitionPurgeParams{PurgeID: id, AcknowledgedAt: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}})
+	_, err := sqlcgen.New(p.db).
+		AcknowledgeDesktopPartitionPurge(ctx, sqlcgen.AcknowledgeDesktopPartitionPurgeParams{PurgeID: id, AcknowledgedAt: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}})
 	return err
 }
 

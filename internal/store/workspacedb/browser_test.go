@@ -107,7 +107,13 @@ func TestBrowserStorage(t *testing.T) {
 		if err := q.InsertBrowserTab(ctx, tab); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "a", ID: "three"}); !errors.Is(err, sql.ErrNoRows) {
+		if _, err := q.GetBrowserTab(
+			ctx,
+			sqlcgen.GetBrowserTabParams{ProfileID: "a", ID: "three"},
+		); !errors.Is(
+			err,
+			sql.ErrNoRows,
+		) {
 			t.Fatalf("cross-profile read error = %v", err)
 		}
 		n, err := q.CloseLoopRunBrowserTabs(ctx, sqlcgen.CloseLoopRunBrowserTabsParams{

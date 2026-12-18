@@ -31,12 +31,19 @@ func (n *daemonNativeTools) browserToolBindings() map[toolspkg.ToolID]nativeTool
 	}
 }
 
-func (n *daemonNativeTools) browserCall(ctx context.Context, scope toolspkg.Scope, req toolspkg.CallRequest) (toolspkg.ToolResult, error) {
+func (n *daemonNativeTools) browserCall(
+	ctx context.Context,
+	scope toolspkg.Scope,
+	req toolspkg.CallRequest,
+) (toolspkg.ToolResult, error) {
 	var empty toolspkg.ToolResult
 	if n.deps.Browser == nil || n.deps.Browser() == nil {
 		return empty, &browser.Error{Code: browser.ErrorCodeDisabled, Message: "The browser service is disabled."}
 	}
-	denied := &browser.Error{Code: browser.ErrorCodePermissionDenied, Message: "This operation requires a matching active session."}
+	denied := &browser.Error{
+		Code:    browser.ErrorCodePermissionDenied,
+		Message: "This operation requires a matching active session.",
+	}
 	if scope.AllProfiles || scope.ProfileID == "" {
 		return empty, denied
 	}
@@ -49,7 +56,11 @@ func (n *daemonNativeTools) browserCall(ctx context.Context, scope toolspkg.Scop
 		a.Kind, a.ID, a.IsOperator = browser.ActorHuman, "operator", true
 	case req.SessionID != "" && req.RunID != "" && req.Generation > 0 && n.deps.Sessions != nil:
 		run, err := n.deps.Sessions.ActivePromptRun(ctx, req.SessionID)
-		if err != nil || run.SessionID != req.SessionID || run.ProfileID != scope.ProfileID || run.WorkspaceID != scope.WorkspaceID || run.RunID != req.RunID || run.Generation != req.Generation || scope.SessionID != "" && scope.SessionID != req.SessionID {
+		if err != nil || run.SessionID != req.SessionID || run.ProfileID != scope.ProfileID ||
+			run.WorkspaceID != scope.WorkspaceID ||
+			run.RunID != req.RunID ||
+			run.Generation != req.Generation ||
+			scope.SessionID != "" && scope.SessionID != req.SessionID {
 			return empty, denied
 		}
 		a.LoopRunID = run.LoopRunID

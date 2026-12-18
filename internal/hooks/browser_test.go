@@ -11,38 +11,59 @@ import (
 
 func TestBrowserHooks(t *testing.T) {
 	t.Parallel()
-	payload := BrowserPayload{WorkspaceID: "ws", ProfileID: "profile", TabID: "brw_1", URL: "https://user:pass@example.org/path?token=secret#fragment"}
-	decl := HookDecl{Name: "guard", Event: HookBrowserPreNavigate, Mode: HookModeSync, ExecutorKind: HookExecutorNative, Timeout: 4 * time.Second}
-	t.Run("Should publish the matching deadline and change from optional to required on reload [UT-036]", func(t *testing.T) {
-		t.Parallel()
-		guard := decl
-		executor := NewNativeExecutor(func(context.Context, RegisteredHook, []byte) ([]byte, error) { return nil, context.DeadlineExceeded })
-		h := newTestHooks(t, WithNativeDeclarationProvider(func(context.Context) ([]HookDecl, error) { return []HookDecl{guard}, nil }),
-			WithExecutorResolver(testExecutorResolver(map[string]Executor{"guard": executor})))
-		if err := h.Rebuild(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		before := h.BrowserPolicy("profile", "ws")
-		if !before.AllowsUnavailable(0) || before.ChainTimeoutMS != 5000 {
-			t.Fatalf("optional policy = %+v", before)
-		}
-		if _, err := h.DispatchBrowserPreNavigate(t.Context(), payload); err != nil {
-			t.Fatal(err)
-		}
-		guard.Required = true
-		guard.Timeout = time.Minute
-		if err := h.Rebuild(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		after := h.BrowserPolicy("profile", "ws")
-		if after.ChainTimeoutMS != 30000 || after.PolicyVersion <= before.PolicyVersion ||
-			after.AllowsUnavailable(before.PolicyVersion) || before.AllowsUnavailable(after.PolicyVersion) {
-			t.Fatalf("required policy = %+v", after)
-		}
-		if _, err := h.DispatchBrowserPreNavigate(t.Context(), payload); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("required error = %v", err)
-		}
-	})
+	payload := BrowserPayload{
+		WorkspaceID: "ws",
+		ProfileID:   "profile",
+		TabID:       "brw_1",
+		URL:         "https://user:pass@example.org/path?token=secret#fragment",
+	}
+	decl := HookDecl{
+		Name:         "guard",
+		Event:        HookBrowserPreNavigate,
+		Mode:         HookModeSync,
+		ExecutorKind: HookExecutorNative,
+		Timeout:      4 * time.Second,
+	}
+	t.Run(
+		"Should publish the matching deadline and change from optional to required on reload [UT-036]",
+		func(t *testing.T) {
+			t.Parallel()
+			guard := decl
+			executor := NewNativeExecutor(
+				func(context.Context, RegisteredHook, []byte) ([]byte, error) { return nil, context.DeadlineExceeded },
+			)
+			h := newTestHooks(
+				t,
+				WithNativeDeclarationProvider(
+					func(context.Context) ([]HookDecl, error) { return []HookDecl{guard}, nil },
+				),
+				WithExecutorResolver(testExecutorResolver(map[string]Executor{"guard": executor})),
+			)
+			if err := h.Rebuild(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			before := h.BrowserPolicy("profile", "ws")
+			if !before.AllowsUnavailable(0) || before.ChainTimeoutMS != 5000 {
+				t.Fatalf("optional policy = %+v", before)
+			}
+			if _, err := h.DispatchBrowserPreNavigate(t.Context(), payload); err != nil {
+				t.Fatal(err)
+			}
+			guard.Required = true
+			guard.Timeout = time.Minute
+			if err := h.Rebuild(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			after := h.BrowserPolicy("profile", "ws")
+			if after.ChainTimeoutMS != 30000 || after.PolicyVersion <= before.PolicyVersion ||
+				after.AllowsUnavailable(before.PolicyVersion) || before.AllowsUnavailable(after.PolicyVersion) {
+				t.Fatalf("required policy = %+v", after)
+			}
+			if _, err := h.DispatchBrowserPreNavigate(t.Context(), payload); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("required error = %v", err)
+			}
+		},
+	)
 	t.Run("Should allow two sequential required hooks and dispatch each only once [IT-017]", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			a, b, other := decl, decl, decl
@@ -62,7 +83,13 @@ func TestBrowserHooks(t *testing.T) {
 					return nil, ctx.Err()
 				}
 			})
-			h := newTestHooks(t, WithNativeDeclarations([]HookDecl{a, b, other}), WithExecutorResolver(testExecutorResolver(map[string]Executor{"guard": executor, "second": executor, "other": executor})))
+			h := newTestHooks(
+				t,
+				WithNativeDeclarations([]HookDecl{a, b, other}),
+				WithExecutorResolver(
+					testExecutorResolver(map[string]Executor{"guard": executor, "second": executor, "other": executor}),
+				),
+			)
 			if err := h.Rebuild(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -82,7 +109,11 @@ func TestBrowserHooks(t *testing.T) {
 			calls++
 			return []byte(`{"deny":true,"deny_reason":"policy"}`), nil
 		})
-		h := newTestHooks(t, WithNativeDeclarations([]HookDecl{decl}), WithExecutorResolver(testExecutorResolver(map[string]Executor{"guard": executor})))
+		h := newTestHooks(
+			t,
+			WithNativeDeclarations([]HookDecl{decl}),
+			WithExecutorResolver(testExecutorResolver(map[string]Executor{"guard": executor})),
+		)
 		if err := h.Rebuild(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -92,15 +123,28 @@ func TestBrowserHooks(t *testing.T) {
 	})
 	t.Run("Should publish only scrubbed observations at all four call sites", func(t *testing.T) {
 		t.Parallel()
-		events := []HookEvent{HookBrowserNavigated, HookBrowserConsoleError, HookBrowserControlTaken, HookBrowserLoginRequested}
+		events := []HookEvent{
+			HookBrowserNavigated,
+			HookBrowserConsoleError,
+			HookBrowserControlTaken,
+			HookBrowserLoginRequested,
+		}
 		seen := make(chan map[string]any, len(events))
 		var decls []HookDecl
 		executors := make(map[string]Executor)
 		for _, event := range events {
-			decls = append(decls, HookDecl{Name: event.String(), Event: event, Mode: HookModeAsync, ExecutorKind: HookExecutorNative})
+			decls = append(
+				decls,
+				HookDecl{Name: event.String(), Event: event, Mode: HookModeAsync, ExecutorKind: HookExecutorNative},
+			)
 			executors[event.String()] = terminalCaptureExecutor(t, seen)
 		}
-		h := newTestHooks(t, WithNativeDeclarations(decls), WithExecutorResolver(testExecutorResolver(executors)), WithAsyncWorkerCount(1))
+		h := newTestHooks(
+			t,
+			WithNativeDeclarations(decls),
+			WithExecutorResolver(testExecutorResolver(executors)),
+			WithAsyncWorkerCount(1),
+		)
 		if err := h.Rebuild(t.Context()); err != nil {
 			t.Fatal(err)
 		}

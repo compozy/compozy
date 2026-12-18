@@ -42,9 +42,13 @@ func (r *RedactedValues) Register(secret string) {
 
 var (
 	dataURI     = regexp.MustCompile(`(?i)\bdata:[^\s"'<>()]*`)
-	credentials = regexp.MustCompile(`(?i)\b(?:bearer|basic)\s+[^\s,;"]+|(?:authorization|(?:set-)?cookie)\s*:\s*[^\r\n]+`)
-	sensitive   = regexp.MustCompile(`(?i)(\b(?:[\w-]*(?:token|password|secret|api[-_]?key|session[-_]?id|signature)|passwd|key|code|auth|cookie|authorization)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^&\s,;#]+)`)
-	userInfo    = regexp.MustCompile(`(?i)(https?://)[^/\s@]+@`)
+	credentials = regexp.MustCompile(
+		`(?i)\b(?:bearer|basic)\s+[^\s,;"]+|(?:authorization|(?:set-)?cookie)\s*:\s*[^\r\n]+`,
+	)
+	sensitive = regexp.MustCompile(
+		`(?i)(\b(?:[\w-]*(?:token|password|secret|api[-_]?key|session[-_]?id|signature)|passwd|key|code|auth|cookie|authorization)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^&\s,;#]+)`,
+	)
+	userInfo = regexp.MustCompile(`(?i)(https?://)[^/\s@]+@`)
 )
 
 const redacted = "[redacted]"

@@ -259,7 +259,8 @@ func (e *entry) target() PullRequestTarget {
 func (e *entry) sameWatch(candidate *entry) bool {
 	if e.state.Kind == KindBrowser || candidate.state.Kind == KindBrowser {
 		return e.sameBrowser(candidate) && e.state.StatusMin == candidate.state.StatusMin && e.state.Until == candidate.state.Until &&
-			e.state.Pattern == candidate.state.Pattern && e.timeout == candidate.timeout && e.state.Description == candidate.state.Description
+			e.state.Pattern == candidate.state.Pattern && e.timeout == candidate.timeout &&
+			e.state.Description == candidate.state.Description
 	}
 	if e.state.Kind == KindTimer && candidate.state.Kind == KindTimer {
 		return e.state.Description == candidate.state.Description &&

@@ -65,7 +65,12 @@ func (m *Manager) relayTicket(ctx context.Context, a Actor, raw []byte) (any, er
 		return nil, denied()
 	}
 	token := "rtkt-" + rand.Text()
-	s.tickets[sha256.Sum256([]byte(token))] = relayTicket{client: req.DesktopClientID, product: req.ProductWCID, profile: a.ProfileID, expires: now.Add(AttachTicketTTL)}
+	s.tickets[sha256.Sum256([]byte(token))] = relayTicket{
+		client:  req.DesktopClientID,
+		product: req.ProductWCID,
+		profile: a.ProfileID,
+		expires: now.Add(AttachTicketTTL),
+	}
 	return RelayTicketResult{Ticket: token, ProtectedOrigins: m.cfg.Guard.Origins}, nil
 }
 
@@ -130,7 +135,13 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 					c.mu.Unlock()
 					return controlLost()
 				}
-				a := Actor{Kind: ActorHuman, ID: client, ProfileID: t.owner.ProfileID, WorkspaceID: t.owner.WorkspaceID, IsOperator: true}
+				a := Actor{
+					Kind:        ActorHuman,
+					ID:          client,
+					ProfileID:   t.owner.ProfileID,
+					WorkspaceID: t.owner.WorkspaceID,
+					IsOperator:  true,
+				}
 				if err := c.transfer(ctx, a); err != nil {
 					return err
 				}
@@ -169,17 +180,34 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab, disconnected 
 	}
 	for _, old := range restore {
 		info := old.snapshot()
-		req := OpenRequest{BrowserProfile: info.BrowserProfile, URL: info.URL, Viewport: info.Viewport, Runtime: RuntimeHeadless}
+		req := OpenRequest{
+			BrowserProfile: info.BrowserProfile,
+			URL:            info.URL,
+			Viewport:       info.Viewport,
+			Runtime:        RuntimeHeadless,
+		}
 		m.mu.Lock()
 		if m.closed || m.removing[old.owner.WorkspaceID] != "" {
 			m.mu.Unlock()
 			return result
 		}
-		m.dormant[old.id] = dormantTab{loopRunID: old.owner.LoopRunID, profile: old.owner.ProfileID, workspace: old.owner.WorkspaceID, request: req}
+		m.dormant[old.id] = dormantTab{
+			loopRunID: old.owner.LoopRunID,
+			profile:   old.owner.ProfileID,
+			workspace: old.owner.WorkspaceID,
+			request:   req,
+		}
 		m.mu.Unlock()
 		_, err := m.open(ctx, old.owner, old.id, req, true)
 		if err == nil {
-			slog.WarnContext(ctx, "The browser changed to the headless runtime.", "tab_id", old.id, "storage_warning", "The browser cannot transfer localStorage or IndexedDB.")
+			slog.WarnContext(
+				ctx,
+				"The browser changed to the headless runtime.",
+				"tab_id",
+				old.id,
+				"storage_warning",
+				"The browser cannot transfer localStorage or IndexedDB.",
+			)
 		} else if !errors.Is(err, &Error{Code: ErrorCodeProfileRuntimeConflict}) {
 			result = errors.Join(result, err)
 		}

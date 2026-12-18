@@ -44,7 +44,22 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 	now := time.Now().UnixMilli()
 	profile := t.owner.ProfileID
 	if create {
-		row := sqlcgen.InsertBrowserTabParams{ID: t.id, ProfileID: profile, BrowserProfile: info.BrowserProfile, CreatorKind: string(t.owner.Kind), CreatorID: t.owner.ID, OwnerLoopRunID: t.owner.LoopRunID, TaintedSecretRefsJson: "[]", LastUrl: info.URL, Title: info.Title, ViewportJson: string(raw), Zoom: 1, ColorScheme: "system", CreatedAt: now, UpdatedAt: now}
+		row := sqlcgen.InsertBrowserTabParams{
+			ID:                    t.id,
+			ProfileID:             profile,
+			BrowserProfile:        info.BrowserProfile,
+			CreatorKind:           string(t.owner.Kind),
+			CreatorID:             t.owner.ID,
+			OwnerLoopRunID:        t.owner.LoopRunID,
+			TaintedSecretRefsJson: "[]",
+			LastUrl:               info.URL,
+			Title:                 info.Title,
+			ViewportJson:          string(raw),
+			Zoom:                  1,
+			ColorScheme:           "system",
+			CreatedAt:             now,
+			UpdatedAt:             now,
+		}
 		if t.owner.Kind == ActorAgent {
 			row.OwnerSessionID = t.owner.ID
 			row.Autonomous = 1
@@ -54,12 +69,27 @@ func (m *Manager) persist(ctx context.Context, t *liveTab, create bool) error {
 		}
 		err = q.InsertBrowserTab(ctx, row)
 	} else {
-		_, err = q.UpdateBrowserTab(ctx, sqlcgen.UpdateBrowserTabParams{ID: t.id, ProfileID: profile, LastUrl: info.URL, Title: info.Title, ViewportJson: string(raw), Zoom: 1, ColorScheme: "system", UpdatedAt: now})
+		_, err = q.UpdateBrowserTab(
+			ctx,
+			sqlcgen.UpdateBrowserTabParams{
+				ID:           t.id,
+				ProfileID:    profile,
+				LastUrl:      info.URL,
+				Title:        info.Title,
+				ViewportJson: string(raw),
+				Zoom:         1,
+				ColorScheme:  "system",
+				UpdatedAt:    now,
+			},
+		)
 	}
 	if err != nil || info.URL == "about:blank" {
 		return err
 	}
-	err = q.UpsertBrowserRecentURL(ctx, sqlcgen.UpsertBrowserRecentURLParams{ProfileID: profile, Url: info.URL, Title: info.Title, VisitedAt: now})
+	err = q.UpsertBrowserRecentURL(
+		ctx,
+		sqlcgen.UpsertBrowserRecentURLParams{ProfileID: profile, Url: info.URL, Title: info.Title, VisitedAt: now},
+	)
 	if create && err != nil {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
@@ -74,7 +104,14 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 	if err != nil {
 		return err
 	}
-	_, err = q.CloseBrowserTab(ctx, sqlcgen.CloseBrowserTabParams{ID: id, ProfileID: a.ProfileID, ClosedAt: sql.NullInt64{Valid: true, Int64: time.Now().UnixMilli()}})
+	_, err = q.CloseBrowserTab(
+		ctx,
+		sqlcgen.CloseBrowserTabParams{
+			ID:        id,
+			ProfileID: a.ProfileID,
+			ClosedAt:  sql.NullInt64{Valid: true, Int64: time.Now().UnixMilli()},
+		},
+	)
 	return err
 }
 
@@ -85,7 +122,12 @@ type dormantTab struct {
 }
 
 // ReconcileWorkspace indexes persisted windows. It does not install or launch Chromium at startup.
-func (m *Manager) ReconcileWorkspace(ctx context.Context, a Actor, windowIDs func() (map[string]bool, error), liveRun func(string) (bool, error)) error {
+func (m *Manager) ReconcileWorkspace(
+	ctx context.Context,
+	a Actor,
+	windowIDs func() (map[string]bool, error),
+	liveRun func(string) (bool, error),
+) error {
 	q, _, err := m.storage(ctx, a)
 	if err != nil {
 		return err
@@ -126,7 +168,12 @@ func (m *Manager) ReconcileWorkspace(ctx context.Context, a Actor, windowIDs fun
 			return err
 		}
 		m.mu.Lock()
-		m.dormant[r.ID] = dormantTab{loopRunID: r.OwnerLoopRunID, profile: a.ProfileID, workspace: a.WorkspaceID, request: OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastUrl, Viewport: v}}
+		m.dormant[r.ID] = dormantTab{
+			loopRunID: r.OwnerLoopRunID,
+			profile:   a.ProfileID,
+			workspace: a.WorkspaceID,
+			request:   OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastUrl, Viewport: v},
+		}
 		m.mu.Unlock()
 	}
 	return nil
@@ -137,7 +184,12 @@ func (m *Manager) RestoreWorkspace(ctx context.Context, a Actor, windows, liveRu
 	if err := m.authorize(ctx, a); err != nil {
 		return err
 	}
-	err := m.ReconcileWorkspace(ctx, a, func() (map[string]bool, error) { return windows, nil }, func(id string) (bool, error) { return liveRuns[id], nil })
+	err := m.ReconcileWorkspace(
+		ctx,
+		a,
+		func() (map[string]bool, error) { return windows, nil },
+		func(id string) (bool, error) { return liveRuns[id], nil },
+	)
 	if err != nil {
 		return err
 	}
@@ -160,7 +212,10 @@ func (m *Manager) SaveScreenshot(ctx context.Context, a Actor, id string) (SaveS
 		return SaveScreenshotResult{}, err
 	}
 	if t.profile.Ephemeral {
-		return SaveScreenshotResult{}, failure(ErrorCodeIncognitoPersistenceDenied, "Private tabs cannot save screenshots.")
+		return SaveScreenshotResult{}, failure(
+			ErrorCodeIncognitoPersistenceDenied,
+			"Private tabs cannot save screenshots.",
+		)
 	}
 	var out SaveScreenshotResult
 	err = t.control.Mutate(ctx, a, func(ctx context.Context, epoch uint64) error {
@@ -197,9 +252,20 @@ func (m *Manager) GetArtifact(ctx context.Context, a Actor, id string) (Artifact
 	if err != nil {
 		return ArtifactHandle{}, err
 	}
-	return ArtifactHandle{Filename: row.Filename, MIMEType: row.MimeType, Digest: row.Digest, Bytes: row.Bytes, Body: f}, nil
+	return ArtifactHandle{
+		Filename: row.Filename,
+		MIMEType: row.MimeType,
+		Digest:   row.Digest,
+		Bytes:    row.Bytes,
+		Body:     f,
+	}, nil
 }
-func (m *Manager) RestorableTabs(ctx context.Context, a Actor, liveRun func(string) (bool, error)) (map[string]bool, error) {
+
+func (m *Manager) RestorableTabs(
+	ctx context.Context,
+	a Actor,
+	liveRun func(string) (bool, error),
+) (map[string]bool, error) {
 	q, _, err := m.storage(ctx, a)
 	if err != nil {
 		return nil, err

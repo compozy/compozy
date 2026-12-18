@@ -19,7 +19,8 @@ func (h *BaseHandlers) browserOriginAllowed(r *http.Request) bool {
 	if token, ok := AppTokenFromContext(r.Context()); ok {
 		// App-token middleware validates the origin and binds the stream to token revocation.
 		origin := r.Header.Get("Origin")
-		return token.ID != "" && token.RevokedAt.IsZero() && (origin == "" || slices.Contains(token.Origins, origin) || h.terminalRequestAllowed(r))
+		return token.ID != "" && token.RevokedAt.IsZero() &&
+			(origin == "" || slices.Contains(token.Origins, origin) || h.terminalRequestAllowed(r))
 	}
 	return h.terminalRequestAllowed(r)
 }
@@ -51,7 +52,13 @@ func (h *BaseHandlers) StreamBrowser(c *gin.Context) {
 			c.Error(err)
 		}
 	}()
-	limits, err := remotehost.BindBrowserViewer(ctx, stream.Mode(), config.BrowserRemoteConfig{Enabled: true, MaxFPS: 12, MaxQuality: 80}, h.Config.Browser.Remote, func(int, string) { cancel() })
+	limits, err := remotehost.BindBrowserViewer(
+		ctx,
+		stream.Mode(),
+		config.BrowserRemoteConfig{Enabled: true, MaxFPS: 12, MaxQuality: 80},
+		h.Config.Browser.Remote,
+		func(int, string) { cancel() },
+	)
 	if err != nil || limits.MaxFPS <= 0 || limits.MaxQuality <= 0 {
 		browserError(c, browserDenied(browser.ErrorCodeRemoteScopeDenied))
 		return

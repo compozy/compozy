@@ -1231,7 +1231,12 @@ func TestBrowserAnnotationIdentity(t *testing.T) {
 
 	t.Run("Should reject invalid annotation content before admission", func(t *testing.T) {
 		t.Parallel()
-		valid := PromptBrowserAnnotation{ID: "one", TabID: "tab", Kind: "browser-annotation", Comment: strings.Repeat("界", 8000)}
+		valid := PromptBrowserAnnotation{
+			ID:      "one",
+			TabID:   "tab",
+			Kind:    "browser-annotation",
+			Comment: strings.Repeat("界", 8000),
+		}
 		if err := ValidateBrowserAnnotations([]PromptBrowserAnnotation{valid}); err != nil {
 			t.Fatal(err)
 		}
@@ -1266,7 +1271,8 @@ func TestBrowserAnnotationIdentity(t *testing.T) {
 		}
 		projected, err := projectBrowserAnnotations("check", raw)
 		if err != nil || strings.Count(projected, "</compozy_context>") != 1 || !strings.Contains(projected, "&lt;/compozy_context&gt;") ||
-			!strings.Contains(projected, "&#93; &#91;other; ref=feedback]") || strings.Count(projected, preview) != 2 || strings.Contains(projected, "extra") {
+			!strings.Contains(projected, "&#93; &#91;other; ref=feedback]") || strings.Count(projected, preview) != 2 ||
+			strings.Contains(projected, "extra") {
 			t.Fatalf("projection failed to isolate page content, error = %v", err)
 		}
 	})

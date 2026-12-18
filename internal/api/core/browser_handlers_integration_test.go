@@ -46,7 +46,16 @@ func browserCheck(t *testing.T, err error) {
 }
 func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) string {
 	t.Helper()
-	srv, err := httpapi.New(append(opts, httpapi.WithHost("127.0.0.1"), httpapi.WithPort(0), httpapi.WithSessionManager(browserSessions{}), httpapi.WithObserver(browserObserver{}), httpapi.WithWorkspaceResolver(browserWorkspace{}), httpapi.WithBrowser(m))...)
+	srv, err := httpapi.New(
+		append(
+			opts,
+			httpapi.WithHost("127.0.0.1"),
+			httpapi.WithPort(0),
+			httpapi.WithSessionManager(browserSessions{}),
+			httpapi.WithObserver(browserObserver{}),
+			httpapi.WithWorkspaceResolver(browserWorkspace{}),
+			httpapi.WithBrowser(m),
+		)...)
 	browserCheck(t, err)
 	browserCheck(t, srv.Start(t.Context()))
 	t.Cleanup(func() {
@@ -61,12 +70,21 @@ func browserHTTP(t *testing.T, m core.BrowserService, opts ...httpapi.Option) st
 func browserSocket(t *testing.T, m core.BrowserService) *http.Client {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "api.sock")
-	srv, err := udsapi.New(udsapi.WithSocketPath(path), udsapi.WithSessionManager(browserSessions{}), udsapi.WithObserver(browserObserver{}), udsapi.WithWorkspaceResolver(browserWorkspace{}), udsapi.WithBrowser(m))
+	srv, err := udsapi.New(
+		udsapi.WithSocketPath(path),
+		udsapi.WithSessionManager(browserSessions{}),
+		udsapi.WithObserver(browserObserver{}),
+		udsapi.WithWorkspaceResolver(browserWorkspace{}),
+		udsapi.WithBrowser(m),
+	)
 	browserCheck(t, err)
 	browserCheck(t, srv.Start(t.Context()))
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", path)
-	}}}
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		}},
+	}
 	t.Cleanup(func() {
 		client.CloseIdleConnections()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
@@ -149,17 +167,50 @@ func TestBrowserLocalTransports(t *testing.T) {
 		defer cancel()
 		var buf bytes.Buffer
 		browserCheck(t, jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil))
-		p := &delayedBrowserPage{frame: base64.StdEncoding.EncodeToString(buf.Bytes()), started: make(chan struct{}), drained: make(chan struct{})}
-		m := browser.NewService(browser.ServiceConfig{OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return p, nil }})
+		p := &delayedBrowserPage{
+			frame:   base64.StdEncoding.EncodeToString(buf.Bytes()),
+			started: make(chan struct{}),
+			drained: make(chan struct{}),
+		}
+		m := browser.NewService(
+			browser.ServiceConfig{
+				OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return p, nil },
+			},
+		)
 		defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
 		origin := browserHTTP(t, m)
-		a := browser.Actor{Kind: browser.ActorAgent, ID: "session", RunID: "run", RunGeneration: 1, ProfileID: store.DefaultProfileID, WorkspaceID: "ws"}
+		a := browser.Actor{
+			Kind:          browser.ActorAgent,
+			ID:            "session",
+			RunID:         "run",
+			RunGeneration: 1,
+			ProfileID:     store.DefaultProfileID,
+			WorkspaceID:   "ws",
+		}
 		tab, err := m.Open(ctx, a, browser.OpenRequest{Ephemeral: true})
 		browserCheck(t, err)
-		human := browser.Actor{Kind: browser.ActorHuman, ID: "operator", IsOperator: true, WorkspaceID: a.WorkspaceID, ProfileID: a.ProfileID}
-		ticket, err := m.MintAttachTicket(ctx, human, browser.AttachBinding{WorkspaceID: a.WorkspaceID, ProfileID: a.ProfileID, TabID: tab.TabID, Mode: browser.AttachOperate})
+		human := browser.Actor{
+			Kind:        browser.ActorHuman,
+			ID:          "operator",
+			IsOperator:  true,
+			WorkspaceID: a.WorkspaceID,
+			ProfileID:   a.ProfileID,
+		}
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			human,
+			browser.AttachBinding{
+				WorkspaceID: a.WorkspaceID,
+				ProfileID:   a.ProfileID,
+				TabID:       tab.TabID,
+				Mode:        browser.AttachOperate,
+			},
+		)
 		browserCheck(t, err)
-		endpoint := "ws" + strings.TrimPrefix(origin, "http") + "/api/workspaces/ws/browsers/" + tab.TabID + "/stream?ticket=" + ticket.Token
+		endpoint := "ws" + strings.TrimPrefix(
+			origin,
+			"http",
+		) + "/api/workspaces/ws/browsers/" + tab.TabID + "/stream?ticket=" + ticket.Token
 		conn, resp, err := websocket.DefaultDialer.DialContext(ctx, endpoint, nil)
 		if resp != nil {
 			browserCheck(t, resp.Body.Close())
@@ -235,7 +286,11 @@ func TestBrowserLoopbackIsolation(t *testing.T) {
 		if resp.StatusCode != 403 {
 			t.Fatalf("DNS alias = %d", resp.StatusCode)
 		}
-		conn, resp, err := websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(origin, "http")+"/api/workspaces/ws/browsers/id/stream", http.Header{"Origin": {"https://evil.example"}})
+		conn, resp, err := websocket.DefaultDialer.DialContext(
+			ctx,
+			"ws"+strings.TrimPrefix(origin, "http")+"/api/workspaces/ws/browsers/id/stream",
+			http.Header{"Origin": {"https://evil.example"}},
+		)
 		if conn != nil {
 			browserCheck(t, conn.Close())
 		}
@@ -252,8 +307,16 @@ func TestBrowserLoopbackIsolation(t *testing.T) {
 			}
 			t.Skip("Chromium is unavailable")
 		}
-		pool := headless.NewPool(headless.Config{Installer: installer, ProfileRoot: t.TempDir(), DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true"})
-		m := browser.NewService(browser.ServiceConfig{Installer: installer, Pool: pool, Guard: browser.NavGuard{Origins: []string{origin}}})
+		pool := headless.NewPool(
+			headless.Config{
+				Installer:      installer,
+				ProfileRoot:    t.TempDir(),
+				DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
+			},
+		)
+		m := browser.NewService(
+			browser.ServiceConfig{Installer: installer, Pool: pool, Guard: browser.NavGuard{Origins: []string{origin}}},
+		)
 		defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
 		a := browser.Actor{Kind: browser.ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile"}
 		tab, err := m.Open(ctx, a, browser.OpenRequest{Ephemeral: true})
@@ -263,7 +326,12 @@ func TestBrowserLoopbackIsolation(t *testing.T) {
 		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeNavigationBlocked}) {
 			t.Fatalf("navigation = %v", err)
 		}
-		_, err = m.Evaluate(ctx, a, tab.TabID, browser.EvaluateRequest{Expression: fmt.Sprintf("fetch(%q)", url), AwaitPromise: true})
+		_, err = m.Evaluate(
+			ctx,
+			a,
+			tab.TabID,
+			browser.EvaluateRequest{Expression: fmt.Sprintf("fetch(%q)", url), AwaitPromise: true},
+		)
 		if !errors.Is(err, &browser.Error{Code: browser.ErrorCodeNavigationBlocked}) || target.hits.Load() != 0 {
 			t.Fatalf("fetch = %v, hits = %d", err, target.hits.Load())
 		}

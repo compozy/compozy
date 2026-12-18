@@ -21,9 +21,19 @@ import (
 func loginService(t *testing.T) (*Manager, Actor, Actor, *loginFixture) {
 	t.Helper()
 	ctx := t.Context()
-	a := Actor{Kind: ActorAgent, ID: "agent", WorkspaceID: "ws-browser", ProfileID: "profile", RunID: "run", RunGeneration: 1}
+	a := Actor{
+		Kind:          ActorAgent,
+		ID:            "agent",
+		WorkspaceID:   "ws-browser",
+		ProfileID:     "profile",
+		RunID:         "run",
+		RunGeneration: 1,
+	}
 	op := Actor{Kind: ActorHuman, ID: "operator", IsOperator: true, ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}
-	db, err := workspacedb.Open(ctx, workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: a.WorkspaceID, WorkspaceRoot: t.TempDir()})
+	db, err := workspacedb.Open(
+		ctx,
+		workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: a.WorkspaceID, WorkspaceRoot: t.TempDir()},
+	)
 	requireOK(t, err)
 	f := &loginFixture{}
 	f.r.SessionID = a.ID
@@ -74,7 +84,9 @@ func TestBrowserServiceLogin(t *testing.T) {
 		requireOK(t, err)
 		current, err = m.Get(ctx, a, tab.TabID)
 		requireOK(t, err)
-		if current.Control.LoginReqID != "" || current.Control.Owner != Unclaimed || f.attention || result.Status != "completed" || result.DeliveryState != "delivered" {
+		if current.Control.LoginReqID != "" || current.Control.Owner != Unclaimed || f.attention ||
+			result.Status != "completed" ||
+			result.DeliveryState != "delivered" {
 			t.Fatal("The terminal receipt did not release control.")
 		}
 		body = []byte(`{"request_id":"` + r.ID + `"}`)
@@ -100,7 +112,9 @@ func TestBrowserServiceLogin(t *testing.T) {
 		requireOK(t, m.recoverLogin(ctx, a))
 		record, err := m.cfg.Login.state.handoff.Get(ctx, a, tab.TabID, r.ID)
 		requireOK(t, err)
-		if record.Status != "interrupted" || record.DeliveryState != "delivered" || f.messages["browser-login-"+r.ID] == "" || f.attention {
+		if record.Status != "interrupted" || record.DeliveryState != "delivered" ||
+			f.messages["browser-login-"+r.ID] == "" ||
+			f.attention {
 			t.Fatal("Recovery lost the login result.")
 		}
 	})
@@ -148,15 +162,25 @@ func TestBrowserServiceTaint(t *testing.T) {
 		if row.VaultTainted != 1 || row.TaintedSecretRefsJson != `["vault:browser/test"]` {
 			t.Fatal("The database did not retain the secret reference.")
 		}
-		popup := &liveTab{owner: op, id: "popup", profile: source.profile, hub: NewStreamHub(op.ProfileID, op.WorkspaceID, "popup", m.tickets, source.control)}
+		popup := &liveTab{
+			owner:   op,
+			id:      "popup",
+			profile: source.profile,
+			hub:     NewStreamHub(op.ProfileID, op.WorkspaceID, "popup", m.tickets, source.control),
+		}
 		requireOK(t, m.openLogin(ctx, popup, false, source.id))
 		defer m.dropLogin(popup)
 		var insert sqlcgen.InsertBrowserTabParams
 		requireOK(t, popup.loginInsert(&insert))
-		if insert.VaultTainted != 1 || insert.TaintedSecretRefsJson != row.TaintedSecretRefsJson || strings.Contains(popup.values.Scrub("test value"), "test value") {
+		if insert.VaultTainted != 1 || insert.TaintedSecretRefsJson != row.TaintedSecretRefsJson ||
+			strings.Contains(popup.values.Scrub("test value"), "test value") {
 			t.Fatal("The popup lost its protection.")
 		}
-		requireCode(t, popup.vault.ValidateEvaluate(popup.id, EvaluateRequest{Expression: "1"}), ErrorCodeTabTaintedEvaluateDenied)
+		requireCode(
+			t,
+			popup.vault.ValidateEvaluate(popup.id, EvaluateRequest{Expression: "1"}),
+			ErrorCodeTabTaintedEvaluateDenied,
+		)
 		img := image.NewRGBA(image.Rect(0, 0, 2, 2))
 		img.Set(0, 0, color.White)
 		var raw bytes.Buffer
@@ -184,9 +208,21 @@ func TestBrowserServiceTaint(t *testing.T) {
 		_, f, a, req, _ := vaultSetup()
 		m := NewService(ServiceConfig{Login: LoginConfig{Policy: VaultPolicy{Store: f}}})
 		defer func() { requireOK(t, m.Shutdown(ctx)) }()
-		_, err := m.executeLogin(ctx, a, "vault-put", req.SecretRef, []byte(`{"ref":"vault:browser/other","allowed_origins":["https://test.invalid"]}`))
+		_, err := m.executeLogin(
+			ctx,
+			a,
+			"vault-put",
+			req.SecretRef,
+			[]byte(`{"ref":"vault:browser/other","allowed_origins":["https://test.invalid"]}`),
+		)
 		requireCode(t, err, ErrorCodeInvalidRequest)
-		out, err := m.executeLogin(ctx, a, "vault-put", req.SecretRef, []byte(`{"allowed_origins":["https://test.invalid"]}`))
+		out, err := m.executeLogin(
+			ctx,
+			a,
+			"vault-put",
+			req.SecretRef,
+			[]byte(`{"allowed_origins":["https://test.invalid"]}`),
+		)
 		requireOK(t, err)
 		data, err := json.Marshal(out)
 		requireOK(t, err)

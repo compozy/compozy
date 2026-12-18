@@ -46,7 +46,8 @@ type MediaDetail struct {
 }
 
 func (s *mediaAnnotation) selected(r MediaCommit) ([]MediaElement, error) {
-	if strings.TrimSpace(r.TargetSession) == "" || utf8.RuneCountInString(r.Comment) > 8000 || len(r.Elements)+len(r.TargetIDs) > MaxAnnotationElements {
+	if strings.TrimSpace(r.TargetSession) == "" || utf8.RuneCountInString(r.Comment) > 8000 ||
+		len(r.Elements)+len(r.TargetIDs) > MaxAnnotationElements {
 		return nil, invalidAction()
 	}
 	ids := r.TargetIDs
@@ -69,7 +70,10 @@ func (s *mediaAnnotation) selected(r MediaCommit) ([]MediaElement, error) {
 func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaCommit) (out MediaRecord, err error) {
 	s := &t.media.annotation
 	if t.profile.Ephemeral && (!r.Confirm || !a.IsOperator) {
-		return out, failure(ErrorCodeIncognitoPersistenceDenied, "Confirm the transfer to the session before you attach a private image.")
+		return out, failure(
+			ErrorCodeIncognitoPersistenceDenied,
+			"Confirm the transfer to the session before you attach a private image.",
+		)
 	}
 	defer func() {
 		err = errors.Join(err, s.cancel(a, r.Session))
@@ -83,7 +87,17 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 	}
 	info := t.snapshot()
 	clean := func(value string) string { return internalToken.ReplaceAllString(t.values.Scrub(value), redacted) }
-	out = MediaRecord{ID: "ann_" + rand.Text(), Kind: "browser-annotation", TabID: t.id, PageURL: clean(info.URL), PageTitle: clean(info.Title), Comment: clean(r.Comment), TargetSummary: "Page", RegionCount: len(r.Marks.Rectangles), StrokeCount: len(r.Marks.Strokes)}
+	out = MediaRecord{
+		ID:            "ann_" + rand.Text(),
+		Kind:          "browser-annotation",
+		TabID:         t.id,
+		PageURL:       clean(info.URL),
+		PageTitle:     clean(info.Title),
+		Comment:       clean(r.Comment),
+		TargetSummary: "Page",
+		RegionCount:   len(r.Marks.Rectangles),
+		StrokeCount:   len(r.Marks.Strokes),
+	}
 	if r.Region != nil {
 		out.RegionCount++
 	}
@@ -93,7 +107,10 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 			out.TargetSummary = elem.Summary
 		}
 		req.Elements = append(req.Elements, elem.target)
-		out.Elements = append(out.Elements, MediaDetail{Selector: elem.Selector, TagName: elem.TagName, Text: elem.Name, OuterHTML: elem.HTML})
+		out.Elements = append(
+			out.Elements,
+			MediaDetail{Selector: elem.Selector, TagName: elem.TagName, Text: elem.Name, OuterHTML: elem.HTML},
+		)
 	}
 	changes, err := s.engine.Commit(a, r.Session, s.doc, req)
 	if err != nil {
@@ -103,7 +120,16 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 		item := change.StylePreviewRequest
 		item.Value = clean(item.Value)
 		req.StyleChanges = append(req.StyleChanges, item)
-		out.StyleChanges = append(out.StyleChanges, MediaStyleChange{TargetID: s.targetID(item.Target), Selector: item.Target.Selector, Property: item.Property, Before: clean(change.Previous.Value), After: item.Value})
+		out.StyleChanges = append(
+			out.StyleChanges,
+			MediaStyleChange{
+				TargetID: s.targetID(item.Target),
+				Selector: item.Target.Selector,
+				Property: item.Property,
+				Before:   clean(change.Previous.Value),
+				After:    item.Value,
+			},
+		)
 	}
 	var image AnnotationCapture
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -125,21 +151,47 @@ func (m *Manager) commitMedia(ctx context.Context, t *liveTab, a Actor, r MediaC
 		if writer == nil {
 			return out, denied()
 		}
-		out.AttachmentID, err = writer.StorePNG(ctx, a.ProfileID, a.WorkspaceID, r.TargetSession, out.ID+".png", image.PNG)
+		out.AttachmentID, err = writer.StorePNG(
+			ctx,
+			a.ProfileID,
+			a.WorkspaceID,
+			r.TargetSession,
+			out.ID+".png",
+			image.PNG,
+		)
 		if err != nil {
 			return out, err
 		}
 		if !t.profile.Ephemeral {
-			if _, err = m.storeMedia(ctx, a, t.id, "annotation", out.ID+".png", "image/png", bytes.NewReader(image.PNG)); err != nil {
+			if _, err = m.storeMedia(
+				ctx,
+				a,
+				t.id,
+				"annotation",
+				out.ID+".png",
+				"image/png",
+				bytes.NewReader(image.PNG),
+			); err != nil {
 				return out, err
 			}
 		}
 	}
-	out.record = BrowserAnnotationRecord{ID: out.ID, TabID: t.id, PageURL: out.PageURL, PageTitle: out.PageTitle, AttachmentID: out.AttachmentID, CommitAnnotationRequest: req}
+	out.record = BrowserAnnotationRecord{
+		ID:                      out.ID,
+		TabID:                   t.id,
+		PageURL:                 out.PageURL,
+		PageTitle:               out.PageTitle,
+		AttachmentID:            out.AttachmentID,
+		CommitAnnotationRequest: req,
+	}
 	return out, nil
 }
 
-func (t *liveTab) captureAnnotation(ctx context.Context, r MediaCommit, elems []MediaElement) (AnnotationCapture, error) {
+func (t *liveTab) captureAnnotation(
+	ctx context.Context,
+	r MediaCommit,
+	elems []MediaElement,
+) (AnnotationCapture, error) {
 	var crop AnnotationRect
 	marks := r.Marks
 	for _, elem := range elems {

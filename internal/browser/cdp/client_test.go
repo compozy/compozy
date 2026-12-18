@@ -80,7 +80,11 @@ func TestPipe(t *testing.T) {
 		done := async(func() error { return c.SetAutoAttach(ctx, "child") })
 		m := p.next(t, "Target.setAutoAttach")
 		var flags map[string]bool
-		if err := json.Unmarshal(m.Params, &flags); err != nil || !flags["autoAttach"] || !flags["flatten"] || !flags["waitForDebuggerOnStart"] || m.SessionID != "child" {
+		if err := json.Unmarshal(
+			m.Params,
+			&flags,
+		); err != nil || !flags["autoAttach"] || !flags["flatten"] || !flags["waitForDebuggerOnStart"] ||
+			m.SessionID != "child" {
 			t.Fatalf("auto attach = %+v, err = %v", m, err)
 		}
 		p.send(t, fmt.Sprintf(`{"sessionId":"other","id":%d,"error":{"code":-1}}`, m.ID))
@@ -125,7 +129,14 @@ func TestFenceTakeover(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
 		done := async(func() error {
-			return c.Call(ctx, "page", 1, "Input.dispatchKeyEvent", map[string]string{"type": "keyDown", "key": "A"}, nil)
+			return c.Call(
+				ctx,
+				"page",
+				1,
+				"Input.dispatchKeyEvent",
+				map[string]string{"type": "keyDown", "key": "A"},
+				nil,
+			)
 		})
 		key := p.next(t, "Input.dispatchKeyEvent")
 		p.ack(t, key)
@@ -135,7 +146,11 @@ func TestFenceTakeover(t *testing.T) {
 		fence := async(func() error { return c.FenceTakeover(ctx, 2) })
 		up := p.next(t, key.Method)
 		var releaseEvent release
-		if err := json.Unmarshal(up.Params, &releaseEvent); err != nil || releaseEvent.Type != "keyUp" || releaseEvent.Key != "A" {
+		if err := json.Unmarshal(
+			up.Params,
+			&releaseEvent,
+		); err != nil || releaseEvent.Type != "keyUp" ||
+			releaseEvent.Key != "A" {
 			t.Fatal(releaseEvent, err)
 		}
 		if err := c.Call(ctx, "page", 2, "Input.insertText", nil, nil); !errors.Is(err, ErrControlLost) {

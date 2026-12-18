@@ -52,11 +52,22 @@ func TestInstallerProcess(t *testing.T) {
 				result = fmt.Sprintf(`{"browserContextId":"ctx-%d"}`, req.ID)
 			case "Target.createTarget":
 				result = fmt.Sprintf(`{"targetId":"target-%d"}`, req.ID)
-				if _, err := fmt.Fprintf(out, `{"method":"Target.attachedToTarget","params":{"sessionId":"page-%d","targetInfo":{"targetId":"target-%d"}}}`+"\x00", req.ID, req.ID); err != nil {
+				if _, err := fmt.Fprintf(
+					out,
+					`{"method":"Target.attachedToTarget","params":{"sessionId":"page-%d","targetInfo":{"targetId":"target-%d"}}}`+"\x00",
+					req.ID,
+					req.ID,
+				); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if _, err := fmt.Fprintf(out, `{"id":%d,"sessionId":%q,"result":%s}`+"\x00", req.ID, req.Session, result); err != nil {
+			if _, err := fmt.Fprintf(
+				out,
+				`{"id":%d,"sessionId":%q,"result":%s}`+"\x00",
+				req.ID,
+				req.Session,
+				result,
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -70,7 +81,11 @@ func TestInstallerLaunch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wrapper := "#!/bin/sh\nexec '" + strings.ReplaceAll(exe, "'", "'\\''") + "' -test.run=^TestInstallerProcess$ -- \"$@\"\n"
+		wrapper := "#!/bin/sh\nexec '" + strings.ReplaceAll(
+			exe,
+			"'",
+			"'\\''",
+		) + "' -test.run=^TestInstallerProcess$ -- \"$@\"\n"
 		i, count, _ := fixture(t, "chrome-headless-shell", []byte(wrapper), nil)
 		pool := NewPool(Config{Installer: i, ProfileRoot: t.TempDir(), MaxBrowserProcesses: 1})
 		t.Cleanup(func() {
@@ -150,7 +165,13 @@ func TestCachedChromium(t *testing.T) {
 			t.Skip("requires the preinstalled Chrome for Testing archive")
 		}
 		// The disposable CI runner can restrict user namespaces. The page has no network resources.
-		pool := NewPool(Config{Installer: installer, ProfileRoot: t.TempDir(), DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true"})
+		pool := NewPool(
+			Config{
+				Installer:      installer,
+				ProfileRoot:    t.TempDir(),
+				DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
+			},
+		)
 		t.Cleanup(func() {
 			if err := errors.Join(pool.Close(), installer.Close()); err != nil {
 				t.Errorf("stop Chromium: %v", err)
@@ -184,7 +205,15 @@ func TestCachedChromium(t *testing.T) {
 				Value string `json:"value"`
 			} `json:"result"`
 		}
-		if err := page.Call(ctx, "", 1, "Runtime.evaluate", map[string]string{"expression": "document.title"}, &value); err != nil || value.Result.Value != "fixture" {
+		if err := page.Call(
+			ctx,
+			"",
+			1,
+			"Runtime.evaluate",
+			map[string]string{"expression": "document.title"},
+			&value,
+		); err != nil ||
+			value.Result.Value != "fixture" {
 			t.Fatal(value, err)
 		}
 		if err := page.Close(ctx); err != nil {

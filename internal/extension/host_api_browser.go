@@ -32,7 +32,12 @@ func registerBrowserMethods(h *HostAPIHandler, handlers map[string]hostAPIMethod
 					return nil, err
 				}
 			}
-			a := browser.Actor{Kind: browser.ActorExtension, ID: hostAPIExtensionNameFromContext(ctx), WorkspaceID: ws, ProfileID: hostAPIProfileID(ctx)}
+			a := browser.Actor{
+				Kind:        browser.ActorExtension,
+				ID:          hostAPIExtensionNameFromContext(ctx),
+				WorkspaceID: ws,
+				ProfileID:   hostAPIProfileID(ctx),
+			}
 			action := op
 			switch op {
 			case "profiles/list":

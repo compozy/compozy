@@ -38,7 +38,12 @@ type mutation struct {
 }
 
 func NewSessionControl(driver TakeoverDriver) *SessionControl {
-	return &SessionControl{driver: driver, refs: NewRefRegistry(), state: ControlState{Owner: Unclaimed, Epoch: 1}, generation: driver.DriverGeneration()}
+	return &SessionControl{
+		driver:     driver,
+		refs:       NewRefRegistry(),
+		state:      ControlState{Owner: Unclaimed, Epoch: 1},
+		generation: driver.DriverGeneration(),
+	}
 }
 
 func (c *SessionControl) Refs() *RefRegistry { return c.refs }
@@ -110,7 +115,12 @@ func (c *SessionControl) Mutate(ctx context.Context, a Actor, fn func(context.Co
 	return c.mutate(ctx, a, 0, fn)
 }
 
-func (c *SessionControl) mutate(ctx context.Context, a Actor, expected uint64, fn func(context.Context, uint64) error) (err error) {
+func (c *SessionControl) mutate(
+	ctx context.Context,
+	a Actor,
+	expected uint64,
+	fn func(context.Context, uint64) error,
+) (err error) {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

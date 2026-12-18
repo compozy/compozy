@@ -72,7 +72,16 @@ func SplitInput(raw []byte) (workspace, tab string, body []byte, err error) {
 // Execute shares the typed request boundary across native, extension and HTTP callers.
 func (m *Manager) Execute(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
 	switch op {
-	case "open", "close", "navigate", "save_screenshot", "act", "evaluate", "control", "runtime", "request-login", "annotation-commit":
+	case "open",
+		"close",
+		"navigate",
+		"save_screenshot",
+		"act",
+		"evaluate",
+		"control",
+		"runtime",
+		"request-login",
+		"annotation-commit":
 		return m.executeRecorded(ctx, a, op, id, raw)
 	}
 	return m.execute(ctx, a, op, id, raw)
@@ -97,7 +106,11 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 		} else {
 			status, err = m.EnsureEngine(ctx, a)
 		}
-		out := StatusResult{Engine: status, DesktopBridge: m.desktopConnected(a.ProfileID), DevServers: []DevServerInfo{}}
+		out := StatusResult{
+			Engine:        status,
+			DesktopBridge: m.desktopConnected(a.ProfileID),
+			DevServers:    []DevServerInfo{},
+		}
 		if err == nil && a.WorkspaceID != "" {
 			out.DevServers, err = m.ListDevServers(ctx, a)
 		}
@@ -226,14 +239,45 @@ func (m *Manager) execute(ctx context.Context, a Actor, op, id string, raw []byt
 
 func OperatorOperation(op string) bool {
 	switch op {
-	case "relay-ticket", "desktop-relay", "profile-create", "profile-clear", "profile-delete", "import-sources", "profile-import", "cookie-batch", "vault-policies", "vault-put", "vault-delete", "install":
+	case "relay-ticket",
+		"desktop-relay",
+		"profile-create",
+		"profile-clear",
+		"profile-delete",
+		"import-sources",
+		"profile-import",
+		"cookie-batch",
+		"vault-policies",
+		"vault-put",
+		"vault-delete",
+		"install":
 		return true
 	}
 	return false
 }
 func AllowsApp(op string) bool {
 	switch op {
-	case "status", "open", "list", "get", "close", "navigate", "attach-ticket", "stream", "snapshot", "save_screenshot", "artifact", "act", "wait", "logs", "profiles", "servers", "uploads", "download", "pdf", "journal-list", "journal-export":
+	case "status",
+		"open",
+		"list",
+		"get",
+		"close",
+		"navigate",
+		"attach-ticket",
+		"stream",
+		"snapshot",
+		"save_screenshot",
+		"artifact",
+		"act",
+		"wait",
+		"logs",
+		"profiles",
+		"servers",
+		"uploads",
+		"download",
+		"pdf",
+		"journal-list",
+		"journal-export":
 		return true
 	}
 	return false
@@ -255,7 +299,9 @@ func (m *Manager) Attach(ctx context.Context, a Actor, id, token string, window 
 	m.tickets.mu.Lock()
 	ticket, ok := m.tickets.tickets[sha256.Sum256([]byte(token))]
 	m.tickets.mu.Unlock()
-	if !ok || ticket.Actor.OwnerKey() != a.OwnerKey() || ticket.Actor.RunGeneration != a.RunGeneration || ticket.Actor.RunID != a.RunID || a.Kind == ActorApp && ticket.Binding.Mode != AttachRead {
+	if !ok || ticket.Actor.OwnerKey() != a.OwnerKey() || ticket.Actor.RunGeneration != a.RunGeneration ||
+		ticket.Actor.RunID != a.RunID ||
+		a.Kind == ActorApp && ticket.Binding.Mode != AttachRead {
 		return nil, denied()
 	}
 	viewer, err := t.hub.Attach(token, ticket.Binding.Mode, window)
@@ -321,7 +367,14 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 		call := func(method string, p any) error { return t.driver.Call(ctx, "", epoch, method, p, nil) }
 		switch kind {
 		case "mouse", "wheel":
-			params := map[string]any{"type": msg.Action, "x": msg.X, "y": msg.Y, "buttons": msg.Buttons, "clickCount": msg.ClickCount, "modifiers": msg.Modifiers}
+			params := map[string]any{
+				"type":       msg.Action,
+				"x":          msg.X,
+				"y":          msg.Y,
+				"buttons":    msg.Buttons,
+				"clickCount": msg.ClickCount,
+				"modifiers":  msg.Modifiers,
+			}
 			if msg.Button != "" {
 				params["button"] = msg.Button
 			}
@@ -332,7 +385,16 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			}
 			return call("Input.dispatchMouseEvent", params)
 		case "key":
-			return call("Input.dispatchKeyEvent", map[string]any{"type": msg.Action, "key": msg.Key, "code": msg.Code, "modifiers": msg.Modifiers, "text": msg.Text})
+			return call(
+				"Input.dispatchKeyEvent",
+				map[string]any{
+					"type":      msg.Action,
+					"key":       msg.Key,
+					"code":      msg.Code,
+					"modifiers": msg.Modifiers,
+					"text":      msg.Text,
+				},
+			)
 		case "text":
 			return call("Input.insertText", map[string]string{"text": msg.Text})
 		case "resize":
@@ -341,7 +403,16 @@ func (s *Stream) Handle(ctx context.Context, raw []byte) error {
 			_, err := t.navigate(ctx, epoch, NavigateRequest{URL: msg.URL}, s.guard)
 			return err
 		case "dialog":
-			return t.answerDialog(ctx, s.viewer.actor, epoch, DialogAnswer{DialogResponse: DialogResponse{Accept: msg.Accept, PromptText: msg.PromptText}, Username: msg.Username, Password: msg.Password})
+			return t.answerDialog(
+				ctx,
+				s.viewer.actor,
+				epoch,
+				DialogAnswer{
+					DialogResponse: DialogResponse{Accept: msg.Accept, PromptText: msg.PromptText},
+					Username:       msg.Username,
+					Password:       msg.Password,
+				},
+			)
 		default:
 			return invalidAction()
 		}

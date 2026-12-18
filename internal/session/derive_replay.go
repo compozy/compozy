@@ -247,7 +247,12 @@ func trimLargestReplayField(message *transcript.Message, excess int) bool {
 		size int
 	}
 	fields := []field{
-		{text: &message.Content}, {text: &message.Thinking}, {raw: &message.ToolInput}, {raw: &message.BrowserAnnotations},
+		{
+			text: &message.Content,
+		},
+		{text: &message.Thinking},
+		{raw: &message.ToolInput},
+		{raw: &message.BrowserAnnotations},
 	}
 	if result := message.ToolResult; result != nil {
 		fields = append(fields,

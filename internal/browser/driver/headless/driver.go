@@ -59,7 +59,14 @@ func openDriver(ctx context.Context, p *process, ephemeral bool) (_ *Driver, err
 		var created struct {
 			ID string `json:"browserContextId"`
 		}
-		if err := p.client.Call(boot, "", 0, "Target.createBrowserContext", map[string]bool{"disposeOnDetach": true}, &created); err != nil {
+		if err := p.client.Call(
+			boot,
+			"",
+			0,
+			"Target.createBrowserContext",
+			map[string]bool{"disposeOnDetach": true},
+			&created,
+		); err != nil {
 			return nil, err
 		}
 		if created.ID == "" {
@@ -272,7 +279,14 @@ func (d *Driver) dispose(ctx context.Context) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	if d.contextID != "" {
-		return d.proc.client.Call(cleanup, "", 0, "Target.disposeBrowserContext", map[string]string{"browserContextId": d.contextID}, nil)
+		return d.proc.client.Call(
+			cleanup,
+			"",
+			0,
+			"Target.disposeBrowserContext",
+			map[string]string{"browserContextId": d.contextID},
+			nil,
+		)
 	}
 	if d.target != "" {
 		return d.proc.client.Call(cleanup, "", 0, "Target.closeTarget", map[string]string{"targetId": d.target}, nil)

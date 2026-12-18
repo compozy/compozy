@@ -150,16 +150,23 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
 		workspaceID, owner := registerHeartbeatWorkspaceAndSession(t, db, "browser-watch", "sess-browser")
-		record := monitor.Record{WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID, Version: 1, Timeout: time.Hour,
+		record := monitor.Record{
+			WorkspaceID: workspaceID,
+			ProfileID:   store.DefaultProfileID,
+			Version:     1,
+			Timeout:     time.Hour,
 			Monitor: monitor.Monitor{ID: "mon-browser", SessionID: owner, Kind: monitor.KindBrowser,
 				BrowserTabID: "brw_a", Until: monitor.UntilHTTPError, StatusMin: 500, Description: "checkout",
-				Status: monitor.StatusActive, CreatedAt: time.Now(), DeadlineAt: time.Now().Add(time.Hour)}}
+				Status: monitor.StatusActive, CreatedAt: time.Now(), DeadlineAt: time.Now().Add(time.Hour)},
+		}
 		if err := db.SaveMonitor(t.Context(), record); err != nil {
 			t.Fatal(err)
 		}
 		records, err := db.LoadMonitors(t.Context())
 		if err != nil || !slices.ContainsFunc(records, func(r monitor.Record) bool {
-			return r.Monitor.ID == record.Monitor.ID && r.Monitor.BrowserTabID == "brw_a" && r.Monitor.StatusMin == 500 && r.Timeout == time.Hour
+			return r.Monitor.ID == record.Monitor.ID && r.Monitor.BrowserTabID == "brw_a" &&
+				r.Monitor.StatusMin == 500 &&
+				r.Timeout == time.Hour
 		}) {
 			t.Fatalf("restored records = %+v, error = %v", records, err)
 		}

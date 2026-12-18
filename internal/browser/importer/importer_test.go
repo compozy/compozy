@@ -28,7 +28,11 @@ func (f *exportFixture) AcceptSelection(_ context.Context, _ Destination, entrie
 func importFixture() (*CookieImporter, *exportFixture, Authority, Selection) {
 	f := &exportFixture{
 		sources: []Source{{ID: "chrome", Status: Ready, Profiles: []SourceProfile{{ID: "Default"}}}},
-		entries: []Entry{{ID: "a", Host: ".Example.org"}, {ID: "b", Host: "other.example.org"}, {ID: "c", Host: "example.org.evil"}},
+		entries: []Entry{
+			{ID: "a", Host: ".Example.org"},
+			{ID: "b", Host: "other.example.org"},
+			{ID: "c", Host: "example.org.evil"},
+		},
 	}
 	auth := Authority{OperatorID: "op", Operator: true}
 	selection := Selection{Source: "chrome", SourceProfile: "Default", HostFilter: "example.org",

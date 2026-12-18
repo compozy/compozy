@@ -41,7 +41,12 @@ func (a archive) binary() string {
 // VerifyManifest verifies live archive bytes because the feed only supplies URLs.
 func VerifyManifest(ctx context.Context) (err error) {
 	client := &http.Client{Timeout: 5 * time.Minute}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://googlechromelabs.github.io/chrome-for-testing/"+Version+".json", nil)
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		"https://googlechromelabs.github.io/chrome-for-testing/"+Version+".json",
+		nil,
+	)
 	if err != nil {
 		return err
 	}

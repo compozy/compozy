@@ -13,7 +13,13 @@ import (
 )
 
 type browserMediaService interface {
-	Upload(context.Context, browser.Actor, string, string, func() (browser.UploadFile, error)) (browser.ActResult, error)
+	Upload(
+		context.Context,
+		browser.Actor,
+		string,
+		string,
+		func() (browser.UploadFile, error),
+	) (browser.ActResult, error)
 	Download(context.Context, browser.Actor, string, string) (browser.ArtifactHandle, error)
 	PDF(context.Context, browser.Actor, string, string) (browser.PDFDocument, error)
 }
@@ -52,14 +58,34 @@ func (h *BaseHandlers) BrowserMedia(op string) gin.HandlerFunc {
 				}
 			}()
 			disposition := mime.FormatMediaType("attachment", map[string]string{"filename": file.Filename})
-			c.DataFromReader(http.StatusOK, file.Bytes, "application/octet-stream", file.Body, map[string]string{"Content-Disposition": disposition, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+			c.DataFromReader(
+				http.StatusOK,
+				file.Bytes,
+				"application/octet-stream",
+				file.Body,
+				map[string]string{
+					"Content-Disposition":    disposition,
+					"Cache-Control":          "no-store",
+					"X-Content-Type-Options": "nosniff",
+				},
+			)
 		case "pdf":
 			doc, err := svc.PDF(ctx, a, tab, c.Query("doc_id"))
 			if err != nil {
 				browserError(c, err)
 				return
 			}
-			c.DataFromReader(http.StatusOK, -1, doc.ContentType, doc.Content, map[string]string{"Content-Security-Policy": doc.ContentSecurityPolicy, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+			c.DataFromReader(
+				http.StatusOK,
+				-1,
+				doc.ContentType,
+				doc.Content,
+				map[string]string{
+					"Content-Security-Policy": doc.ContentSecurityPolicy,
+					"Cache-Control":           "no-store",
+					"X-Content-Type-Options":  "nosniff",
+				},
+			)
 		default:
 			browserError(c, browserDenied(browser.ErrorCodeInvalidRequest))
 		}

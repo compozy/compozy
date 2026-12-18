@@ -40,8 +40,11 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	}
 	installer := headless.NewInstaller("", cfg.ExecutablePath)
 	pool := headless.NewPool(headless.Config{
-		Installer: installer, ProfileRoot: filepath.Join(d.homePaths.HomeDir, "browser", "profiles"),
-		MaxBrowserProcesses: cfg.MaxBrowserProcesses, IdleBrowserTimeout: cfg.IdleBrowserTimeout, DisableSandbox: !cfg.Sandbox,
+		Installer:           installer,
+		ProfileRoot:         filepath.Join(d.homePaths.HomeDir, "browser", "profiles"),
+		MaxBrowserProcesses: cfg.MaxBrowserProcesses,
+		IdleBrowserTimeout:  cfg.IdleBrowserTimeout,
+		DisableSandbox:      !cfg.Sandbox,
 	})
 	if err := pool.ReconcileSingletonLocks(ctx); err != nil {
 		return errors.Join(err, pool.Close(), installer.Close())
@@ -65,10 +68,20 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		}
 		origins = append(origins, "http://"+net.JoinHostPort(host, port))
 	}
-	options := browser.ServiceConfig{Pool: pool, Installer: installer, Database: db.Open, Guard: browser.NavGuard{Origins: origins},
-		MaxTabs: cfg.MaxTabsDaemon, WorkspaceTabs: cfg.MaxTabsPerWorkspace, IdleTimeout: cfg.IdleTabTimeout, Authorize: s.authorizeBrowser,
-		Processes: browserProcesses{s}, Journal: &browserJournal{pool: db, days: cfg.JournalRetentionDays},
-		PreNavigate: s.browserPreNavigate, Observe: s.browserObservation}
+	options := browser.ServiceConfig{
+		Pool:          pool,
+		Installer:     installer,
+		Database:      db.Open,
+		Guard:         browser.NavGuard{Origins: origins},
+		MaxTabs:       cfg.MaxTabsDaemon,
+		WorkspaceTabs: cfg.MaxTabsPerWorkspace,
+		IdleTimeout:   cfg.IdleTabTimeout,
+		Authorize:     s.authorizeBrowser,
+		Processes:     browserProcesses{s},
+		Journal:       &browserJournal{pool: db, days: cfg.JournalRetentionDays},
+		PreNavigate:   s.browserPreNavigate,
+		Observe:       s.browserObservation,
+	}
 	options.Runtime.Cipher = newBrowserCookieCipher(d.homePaths.HomeDir)
 	s.configureRuntime(&options)
 	s.configureMedia(&options)
@@ -126,7 +139,12 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 				key = "user-" + p.ID
 				desktop = windowmanager.UserDesktopWorkspaceID
 			}
-			if _, err := os.Stat(filepath.Join(d.homePaths.HomeDir, "workspaces", key, store.GlobalDatabaseName)); errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(
+				filepath.Join(d.homePaths.HomeDir, "workspaces", key, store.GlobalDatabaseName),
+			); errors.Is(
+				err,
+				os.ErrNotExist,
+			) {
 				continue
 			}
 			a := browser.Actor{Kind: browser.ActorSystem, ID: "daemon", WorkspaceID: ws, ProfileID: p.ID}
@@ -168,7 +186,10 @@ func (d *Daemon) reconcileBrowserTabs(ctx context.Context, s *bootState) {
 }
 
 func (s *bootState) authorizeBrowser(ctx context.Context, a browser.Actor) error {
-	denied := &browser.Error{Code: browser.ErrorCodePermissionDenied, Message: "The caller cannot access this browser workspace."}
+	denied := &browser.Error{
+		Code:    browser.ErrorCodePermissionDenied,
+		Message: "The caller cannot access this browser workspace.",
+	}
 	var enabled bool
 	if a.WorkspaceID == workspaceaccess.UserSelector {
 		resolved, err := s.workspaceResolver.ResolveUser(ctx, a.ProfileID)
@@ -200,8 +221,13 @@ func (s *bootState) authorizeBrowser(ctx context.Context, a browser.Actor) error
 		return denied
 	}
 	decision, err := s.accessPolicy.Authorize(ctx, workspaceaccess.Request{
-		Actor:  workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, SessionID: a.ID, WorkspaceID: a.WorkspaceID},
-		Target: workspaceaccess.ScopeTarget(a.WorkspaceID, a.ProfileID), Seam: workspaceaccess.SeamTool,
+		Actor: workspaceaccess.ActorRef{
+			Kind:        workspaceaccess.ActorAgentSession,
+			SessionID:   a.ID,
+			WorkspaceID: a.WorkspaceID,
+		},
+		Target: workspaceaccess.ScopeTarget(a.WorkspaceID, a.ProfileID),
+		Seam:   workspaceaccess.SeamTool,
 	})
 	if err != nil || !decision.Allowed {
 		return denied

@@ -80,7 +80,15 @@ func (r *Relay) SetPolicy(ctx context.Context, p Policy) error {
 	for _, h := range p.Hooks {
 		required = required || h.Required
 	}
-	return r.send(ctx, Envelope{Type: "nav_guard_policy", PolicyVersion: p.Version, Required: &required, TimeoutMS: browser.HookChainDeadline(p.Hooks).Milliseconds()})
+	return r.send(
+		ctx,
+		Envelope{
+			Type:          "nav_guard_policy",
+			PolicyVersion: p.Version,
+			Required:      &required,
+			TimeoutMS:     browser.HookChainDeadline(p.Hooks).Milliseconds(),
+		},
+	)
 }
 
 func (r *Relay) guard(ctx context.Context, e Envelope) error {
@@ -100,7 +108,17 @@ func (r *Relay) guard(ctx context.Context, e Envelope) error {
 	r.mu.Lock()
 	allow = allow && r.policy.Version == p.Version
 	r.mu.Unlock()
-	return r.send(ctx, Envelope{Type: "nav_guard_res", TabID: e.TabID, DriverGen: e.DriverGen, RequestID: e.RequestID, PolicyVersion: p.Version, Allow: &allow})
+	return r.send(
+		ctx,
+		Envelope{
+			Type:          "nav_guard_res",
+			TabID:         e.TabID,
+			DriverGen:     e.DriverGen,
+			RequestID:     e.RequestID,
+			PolicyVersion: p.Version,
+			Allow:         &allow,
+		},
+	)
 }
 
 // Handle consumes one NDJSON line. The socket reader must also enforce

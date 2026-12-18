@@ -54,7 +54,13 @@ func TestCoreBrowserAnnotationDispatch(t *testing.T) {
 				payload, err := json.Marshal(map[string]any{
 					"message_id": "feedback", "idempotency_key": "feedback-key",
 					"browser_annotations": []contract.PromptBrowserAnnotation{
-						{Kind: "browser-annotation", ID: "a", TabID: "tab", Comment: "Review this", AttachmentID: first},
+						{
+							Kind:         "browser-annotation",
+							ID:           "a",
+							TabID:        "tab",
+							Comment:      "Review this",
+							AttachmentID: first,
+						},
 						{Kind: "browser-annotation", ID: "b", TabID: "tab", AttachmentID: second},
 					},
 				})
@@ -67,7 +73,11 @@ func TestCoreBrowserAnnotationDispatch(t *testing.T) {
 				}
 				if expect == http.StatusAccepted {
 					var body contract.SendPromptResultResponse
-					if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Prompt.MessageID != "feedback" {
+					if err := json.Unmarshal(
+						response.Body.Bytes(),
+						&body,
+					); err != nil ||
+						body.Prompt.MessageID != "feedback" {
 						t.Fatalf("response = %+v, %v", body, err)
 					}
 				} else if !strings.Contains(response.Body.String(), "error") {

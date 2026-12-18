@@ -31,7 +31,12 @@ func (browserAppAuth) AuthenticateAppToken(context.Context, string) (apptoken.To
 	return apptoken.Token{ID: "test-app", Origins: []string{"https://client.example"}}, nil
 }
 func (browserAppAuth) TouchAppTokenLastSeen(context.Context, string, uint64) error { return nil }
-func (browserAppAuth) AppTokenOriginAllowed(s string) bool                         { return s == "https://client.example" }
+
+func (browserAppAuth) AppTokenOriginAllowed(
+	s string,
+) bool {
+	return s == "https://client.example"
+}
 func (browserAppAuth) AcquireMutation(ctx context.Context, _ string, _ uint64) (context.Context, error) {
 	return ctx, nil
 }
@@ -45,17 +50,47 @@ func TestBrowserAccess(t *testing.T) {
 		var frame bytes.Buffer
 		browserCheck(t, jpeg.Encode(&frame, image.NewRGBA(image.Rect(0, 0, 20, 20)), nil))
 		p := &delayedBrowserPage{frame: base64.StdEncoding.EncodeToString(frame.Bytes())}
-		m := browser.NewService(browser.ServiceConfig{OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return p, nil }})
+		m := browser.NewService(
+			browser.ServiceConfig{
+				OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) { return p, nil },
+			},
+		)
 		defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
 		auth := browserAppAuth{remotehost.NewConnectionRegistry()}
-		origin := browserHTTP(t, m, httpapi.WithAppTokenAuth(auth, func(_, route string) bool { return strings.HasSuffix(route, "/stream") }))
-		app := browser.Actor{Kind: browser.ActorApp, ID: "test-app", WorkspaceID: "ws", ProfileID: store.DefaultProfileID, AppAllowed: true}
+		origin := browserHTTP(
+			t,
+			m,
+			httpapi.WithAppTokenAuth(auth, func(_, route string) bool { return strings.HasSuffix(route, "/stream") }),
+		)
+		app := browser.Actor{
+			Kind:        browser.ActorApp,
+			ID:          "test-app",
+			WorkspaceID: "ws",
+			ProfileID:   store.DefaultProfileID,
+			AppAllowed:  true,
+		}
 		tab, err := m.Open(ctx, app, browser.OpenRequest{Ephemeral: true})
 		browserCheck(t, err)
-		ticket, err := m.MintAttachTicket(ctx, app, browser.AttachBinding{WorkspaceID: "ws", ProfileID: app.ProfileID, TabID: tab.TabID, Mode: browser.AttachRead})
+		ticket, err := m.MintAttachTicket(
+			ctx,
+			app,
+			browser.AttachBinding{
+				WorkspaceID: "ws",
+				ProfileID:   app.ProfileID,
+				TabID:       tab.TabID,
+				Mode:        browser.AttachRead,
+			},
+		)
 		browserCheck(t, err)
-		url := "ws" + strings.TrimPrefix(origin, "http") + "/api/workspaces/ws/browsers/" + tab.TabID + "/stream?ticket=" + ticket.Token
-		conn, resp, err := websocket.DefaultDialer.DialContext(ctx, url, http.Header{"Origin": {"https://client.example"}, "Authorization": {"Bearer cpz_app_fixture"}})
+		url := "ws" + strings.TrimPrefix(
+			origin,
+			"http",
+		) + "/api/workspaces/ws/browsers/" + tab.TabID + "/stream?ticket=" + ticket.Token
+		conn, resp, err := websocket.DefaultDialer.DialContext(
+			ctx,
+			url,
+			http.Header{"Origin": {"https://client.example"}, "Authorization": {"Bearer cpz_app_fixture"}},
+		)
 		if resp != nil {
 			browserCheck(t, resp.Body.Close())
 		}
@@ -86,9 +121,11 @@ func TestBrowserAccess(t *testing.T) {
 	})
 	t.Run("Should share tabs, navigation, ownership and closure between HTTP and UDS", func(t *testing.T) {
 		t.Parallel()
-		m := browser.NewService(browser.ServiceConfig{OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) {
-			return new(delayedBrowserPage), nil
-		}})
+		m := browser.NewService(
+			browser.ServiceConfig{OpenPage: func(context.Context, headless.Profile) (browser.PageDriver, error) {
+				return new(delayedBrowserPage), nil
+			}},
+		)
 		defer func() { browserCheck(t, m.Shutdown(t.Context())) }()
 		host := browserHTTP(t, m)
 		socket := browserSocket(t, m)

@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// AgentSpawnPayload is a daemon API value.
+type AgentSpawnPayload struct {
+	Session     SessionPayload               `json:"session"`
+	Lineage     SessionLineagePayload        `json:"lineage"`
+	Permissions SpawnPermissionPolicyPayload `json:"permissions"`
+	Worktree    *SpawnWorktreePayload        `json:"worktree,omitzero"`
+	Prompt      *SpawnPromptPayload          `json:"prompt,omitzero"`
+}
+
 // AgentSpawnRequest is a daemon API value.
 type AgentSpawnRequest struct {
 	AgentName          string                        `json:"agent_name"`
@@ -43,6 +52,40 @@ type AgentWorkspacePayload struct {
 // AgentsResponse is a daemon API value.
 type AgentsResponse struct {
 	Agents []AgentPayload `json:"agents"`
+}
+
+// AnnotationMarks is a daemon API value.
+type AnnotationMarks struct {
+	Rectangles []AnnotationRect
+	Strokes    []AnnotationStroke
+}
+
+// AnnotationPoint is a daemon API value.
+type AnnotationPoint struct {
+	X float64
+	Y float64
+}
+
+// AnnotationRect is a daemon API value.
+type AnnotationRect struct {
+	X      float64
+	Y      float64
+	Width  float64
+	Height float64
+}
+
+// AnnotationSession is a daemon API value.
+type AnnotationSession struct {
+	ID          string    `json:"annotation_session_id"`
+	TabID       string    `json:"tab_id"`
+	DocumentGen uint64    `json:"document_seq"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// AnnotationStroke is a daemon API value.
+type AnnotationStroke struct {
+	Start    AnnotationPoint
+	Segments []QuadraticSegment
 }
 
 // AppTokenIssuedResponse is a daemon API value.
@@ -394,55 +437,3 @@ type Blocker struct {
 
 // BoardColumn is a daemon API value.
 type BoardColumn string
-
-// Briefing is a daemon API value.
-type Briefing struct {
-	RunID     RunID         `json:"run_id"`
-	Status    Status        `json:"status"`
-	Tone      BriefingTone  `json:"tone"`
-	Headline  string        `json:"headline"`
-	Detail    string        `json:"detail,omitempty"`
-	Blockers  []Blocker     `json:"blockers"`
-	Outcome   *RunOutcome   `json:"outcome,omitzero"`
-	Artifacts []RunArtifact `json:"artifacts"`
-	Progress  StepProgress  `json:"progress"`
-	Usage     RunUsage      `json:"usage"`
-}
-
-// BriefingTone is a daemon API value.
-type BriefingTone string
-
-// BrowserApprovalStatus is a daemon API value.
-type BrowserApprovalStatus struct {
-	ApprovalID string    `json:"approval_id"`
-	State      string    `json:"state"`
-	ExpiresAt  time.Time `json:"expires_at"`
-}
-
-// BrowserPeersResponse is a daemon API value.
-type BrowserPeersResponse struct {
-	Peers []HostedPeer `json:"peers"`
-}
-
-// BrowserSessionRequest is a daemon API value.
-type BrowserSessionRequest struct {
-	Code         string `json:"code"`
-	CodeVerifier string `json:"code_verifier"`
-}
-
-// BrowserSessionResponse is a daemon API value.
-type BrowserSessionResponse struct {
-	SessionID string  `json:"session_id"`
-	ExpiresAt int64   `json:"expires_at"`
-	Scopes    []Scope `json:"scopes"`
-}
-
-// BrowserStatus is a daemon API value.
-type BrowserStatus struct {
-	State string `json:"state"`
-}
-
-// BrowserStreamTicketRequest is a daemon API value.
-type BrowserStreamTicketRequest struct {
-	Path string `json:"path"`
-}

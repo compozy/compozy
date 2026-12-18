@@ -312,7 +312,12 @@ func TestStreamLogsResumePages(t *testing.T) {
 		handlers := newTestHandlers(t, &stubSessionManager{}, observer, newTestHomePaths(t))
 		handlers.setStreamDone(done)
 		recorder := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1/api/logs/stream?limit=1", http.NoBody)
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodGet,
+			"http://127.0.0.1/api/logs/stream?limit=1",
+			http.NoBody,
+		)
 		req.Header.Set("Last-Event-ID", boundary.Format(time.RFC3339Nano)+"|legacy-id")
 		newTestRouter(t, handlers).ServeHTTP(recorder, req)
 

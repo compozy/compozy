@@ -49,10 +49,17 @@ func FlattenBitmapOntoWhite(src image.Image) *image.RGBA {
 
 func validCoordinate(n float64) bool { return math.Abs(n) <= 1<<20 }
 func (r AnnotationRect) pixels(dpr float64) (image.Rectangle, error) {
-	if !validCoordinate(r.X) || !validCoordinate(r.Y) || !validCoordinate(r.Width) || !validCoordinate(r.Height) || r.Width <= 0 || r.Height <= 0 {
+	if !validCoordinate(r.X) || !validCoordinate(r.Y) || !validCoordinate(r.Width) || !validCoordinate(r.Height) ||
+		r.Width <= 0 ||
+		r.Height <= 0 {
 		return image.Rectangle{}, invalidAction()
 	}
-	return image.Rect(int(math.Floor(r.X*dpr)), int(math.Floor(r.Y*dpr)), int(math.Ceil((r.X+r.Width)*dpr)), int(math.Ceil((r.Y+r.Height)*dpr))), nil
+	return image.Rect(
+		int(math.Floor(r.X*dpr)),
+		int(math.Floor(r.Y*dpr)),
+		int(math.Ceil((r.X+r.Width)*dpr)),
+		int(math.Ceil((r.Y+r.Height)*dpr)),
+	), nil
 }
 
 func CropAnnotationScreenshot(data []byte, region AnnotationRect, dpr float64) (AnnotationCapture, error) {
@@ -61,7 +68,12 @@ func CropAnnotationScreenshot(data []byte, region AnnotationRect, dpr float64) (
 
 // CompositeStreamedAnnotationMarks receives a masked full-resolution PNG and
 // CSS pixel coordinates relative to the viewport. It never reads stream JPEGs.
-func CompositeStreamedAnnotationMarks(data []byte, region AnnotationRect, dpr float64, marks AnnotationMarks) (AnnotationCapture, error) {
+func CompositeStreamedAnnotationMarks(
+	data []byte,
+	region AnnotationRect,
+	dpr float64,
+	marks AnnotationMarks,
+) (AnnotationCapture, error) {
 	if !(dpr > 0 && dpr <= 8) || len(marks.Rectangles) > MaxAnnotationElements || len(marks.Strokes) > 1000 {
 		return AnnotationCapture{}, invalidAction()
 	}
@@ -121,7 +133,14 @@ func tooLargeImage() error {
 	return failure(ErrorCodeResultTooLarge, "Reduce the screenshot size or the number of annotation marks.")
 }
 
-func drawStroke(dst *image.RGBA, brush image.Image, path AnnotationStroke, dpr float64, width int, remaining *int) error {
+func drawStroke(
+	dst *image.RGBA,
+	brush image.Image,
+	path AnnotationStroke,
+	dpr float64,
+	width int,
+	remaining *int,
+) error {
 	start := path.Start
 	for _, seg := range path.Segments {
 		mid, end := seg.Control, seg.End

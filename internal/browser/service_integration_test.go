@@ -25,7 +25,14 @@ import (
 func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
 	ctx := t.Context()
-	actor := Actor{Kind: ActorAgent, ID: "session", RunID: "run", RunGeneration: 1, ProfileID: "profile", WorkspaceID: "ws-browser"}
+	actor := Actor{
+		Kind:          ActorAgent,
+		ID:            "session",
+		RunID:         "run",
+		RunGeneration: 1,
+		ProfileID:     "profile",
+		WorkspaceID:   "ws-browser",
+	}
 	installer := headless.NewInstaller("", "")
 	if installer.Status().State != "installed" {
 		if os.Getenv("GITHUB_ACTIONS") == "true" {
@@ -33,11 +40,22 @@ func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 		}
 		t.Skip("Install the pinned Chromium binary to run this suite.")
 	}
-	db, err := workspacedb.Open(ctx, workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: actor.WorkspaceID, WorkspaceRoot: t.TempDir()})
+	db, err := workspacedb.Open(
+		ctx,
+		workspacedb.Options{HomeDir: t.TempDir(), WorkspaceID: actor.WorkspaceID, WorkspaceRoot: t.TempDir()},
+	)
 	requireOK(t, err)
 	root := t.TempDir()
-	pool := headless.NewPool(headless.Config{Installer: installer, ProfileRoot: root, DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true"})
-	m := NewService(ServiceConfig{Installer: installer, Pool: pool, Database: func(context.Context, string) (*workspacedb.DB, error) { return db, nil }})
+	pool := headless.NewPool(
+		headless.Config{Installer: installer, ProfileRoot: root, DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true"},
+	)
+	m := NewService(
+		ServiceConfig{
+			Installer: installer,
+			Pool:      pool,
+			Database:  func(context.Context, string) (*workspacedb.DB, error) { return db, nil },
+		},
+	)
 	t.Cleanup(func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
@@ -56,7 +74,9 @@ func TestBrowserPersistence(t *testing.T) {
 		t.Parallel()
 		m, a, db := chromiumService(t)
 		ctx := t.Context()
-		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<title>Alpha</title>") }))
+		site := httptest.NewServer(
+			http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<title>Alpha</title>") }),
+		)
 		defer site.Close()
 		first, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
 		requireOK(t, err)
@@ -77,7 +97,13 @@ func TestBrowserPersistence(t *testing.T) {
 		if !strings.Contains(string(args.Value), site.URL) {
 			t.Fatalf("unexpected URL %s", args.Value)
 		}
-		if _, err := os.Stat(m.cfg.Pool.ProfileDir(headless.Profile{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID}) + "/DevToolsActivePort"); !os.IsNotExist(err) {
+		if _, err := os.Stat(
+			m.cfg.Pool.ProfileDir(
+				headless.Profile{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID},
+			) + "/DevToolsActivePort",
+		); !os.IsNotExist(
+			err,
+		) {
 			t.Fatalf("debug port file: %v", err)
 		}
 		site.Close()
@@ -108,7 +134,9 @@ func TestBrowserPersistence(t *testing.T) {
 
 func browserForm(t *testing.T) string {
 	t.Helper()
-	child := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<button>Child</button>") }))
+	child := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<button>Child</button>") }),
+	)
 	t.Cleanup(child.Close)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/failed" {
@@ -141,84 +169,97 @@ func formRef(t *testing.T, snap SnapshotResult, label string) string {
 }
 
 func TestBrowserInteractions(t *testing.T) {
-	t.Run("Should keep observations separate from persisted artifacts and mutations", func(t *testing.T) { // IT-009, IT-010, IT-011
-		t.Parallel()
-		m, a, db := chromiumService(t)
-		ctx := t.Context()
-		tab, err := m.Open(ctx, a, OpenRequest{URL: browserForm(t)})
-		requireOK(t, err)
-		id := tab.TabID
-		_, err = m.Wait(ctx, a, id, WaitRequest{Selector: "#field", NetworkIdle: true})
-		requireOK(t, err)
-		snap, err := m.Snapshot(ctx, a, id, SnapshotRequest{IncludeImage: true})
-		requireOK(t, err)
-		if len(snap.Image) == 0 || strings.Contains(snap.Tree, "hidden-value") || !strings.Contains(snap.Tree, "Shadow") || !strings.Contains(snap.Tree, "Child") {
-			t.Fatalf("unexpected tree: %s", snap.Tree)
-		}
-		var artifacts int
-		requireOK(t, db.DB().QueryRowContext(ctx, "SELECT count(*) FROM browser_artifacts").Scan(&artifacts))
-		if artifacts != 0 {
-			t.Fatal("snapshot persisted an image")
-		}
-		first, second := formRef(t, snap, "First"), formRef(t, snap, "Second")
-		observer := a
-		observer.ID = "observer"
-		_, err = m.Snapshot(ctx, observer, id, SnapshotRequest{})
-		requireOK(t, err)
-		live, err := m.lookup(ctx, observer, id)
-		requireOK(t, err)
-		_, err = live.control.Refs().Resolve(observer, first)
-		requireCode(t, err, ErrorCodeStaleRef)
-		text := "sample"
-		delta := 12.0
-		for _, action := range []ActRequest{
-			{Action: "hover", Ref: first}, {Action: "click", Ref: first}, {Action: "double_click", Ref: second},
-			{Action: "type", Selector: "#field", Text: &text}, {Action: "fill", Selector: "#field", Text: &text},
-			{Action: "select", Selector: "#choice", Values: []string{"B"}}, {Action: "drag", SourceRef: first, TargetRef: second},
-			{Action: "press", Key: "Escape"}, {Action: "scroll", DeltaY: &delta},
-			{Action: "resize", Viewport: &Viewport{Mode: "freeform", Width: 900, Height: 600}}, {Action: "set_appearance", ColorScheme: "dark"},
-		} {
-			result, err := m.Act(ctx, a, id, action)
-			if err != nil || !result.OK {
-				t.Fatalf("%s: %+v, %v", action.Action, result, err)
+	t.Run(
+		"Should keep observations separate from persisted artifacts and mutations",
+		func(t *testing.T) { // IT-009, IT-010, IT-011
+			t.Parallel()
+			m, a, db := chromiumService(t)
+			ctx := t.Context()
+			tab, err := m.Open(ctx, a, OpenRequest{URL: browserForm(t)})
+			requireOK(t, err)
+			id := tab.TabID
+			_, err = m.Wait(ctx, a, id, WaitRequest{Selector: "#field", NetworkIdle: true})
+			requireOK(t, err)
+			snap, err := m.Snapshot(ctx, a, id, SnapshotRequest{IncludeImage: true})
+			requireOK(t, err)
+			if len(snap.Image) == 0 || strings.Contains(snap.Tree, "hidden-value") ||
+				!strings.Contains(snap.Tree, "Shadow") ||
+				!strings.Contains(snap.Tree, "Child") {
+				t.Fatalf("unexpected tree: %s", snap.Tree)
 			}
-		}
-		value, err := m.Evaluate(ctx, a, id, EvaluateRequest{Expression: `await Promise.resolve(document.querySelector('#choice').value)`, AwaitPromise: true})
-		requireOK(t, err)
-		if string(value.Value) != `"B"` {
-			t.Fatalf("selection = %s", value.Value)
-		}
-		_, err = m.Evaluate(ctx, a, id, EvaluateRequest{Expression: "'x'.repeat(70000)"})
-		requireCode(t, err, ErrorCodeResultTooLarge)
-		artifact, err := m.SaveScreenshot(ctx, a, id)
-		requireOK(t, err)
-		body, err := m.GetArtifact(ctx, a, artifact.ArtifactID)
-		requireOK(t, err)
-		data, err := io.ReadAll(body.Body)
-		requireOK(t, err)
-		requireOK(t, body.Body.Close())
-		if !bytes.HasPrefix(data, []byte("\x89PNG")) {
-			t.Fatal("invalid screenshot")
-		}
-		page, err := m.Logs(ctx, a, id, LogsRequest{Kind: "console", Limit: 1})
-		requireOK(t, err)
-		next, err := m.Logs(ctx, a, id, LogsRequest{Kind: "console", Limit: 1, AfterSeq: page.NextAfterSeq})
-		requireOK(t, err)
-		if len(page.Entries) != 1 || len(next.Entries) != 1 || next.Entries[0].Seq <= page.NextAfterSeq {
-			t.Fatal("log cursor did not advance")
-		}
-		failed, err := m.Logs(ctx, a, id, LogsRequest{Kind: "network", FailedOnly: true})
-		requireOK(t, err)
-		raw, err := json.Marshal([]LogsResult{page, next, failed})
-		requireOK(t, err)
-		if len(failed.Entries) == 0 || bytes.Contains(raw, []byte("hidden-value")) {
-			t.Fatalf("logs = %s", raw)
-		}
-		_, err = m.Navigate(ctx, a, id, NavigateRequest{URL: "about:blank"})
-		requireOK(t, err)
-		_, err = m.Act(ctx, a, id, ActRequest{Action: "click", Ref: first})
-		requireCode(t, err, ErrorCodeStaleRef)
-	})
+			var artifacts int
+			requireOK(t, db.DB().QueryRowContext(ctx, "SELECT count(*) FROM browser_artifacts").Scan(&artifacts))
+			if artifacts != 0 {
+				t.Fatal("snapshot persisted an image")
+			}
+			first, second := formRef(t, snap, "First"), formRef(t, snap, "Second")
+			observer := a
+			observer.ID = "observer"
+			_, err = m.Snapshot(ctx, observer, id, SnapshotRequest{})
+			requireOK(t, err)
+			live, err := m.lookup(ctx, observer, id)
+			requireOK(t, err)
+			_, err = live.control.Refs().Resolve(observer, first)
+			requireCode(t, err, ErrorCodeStaleRef)
+			text := "sample"
+			delta := 12.0
+			for _, action := range []ActRequest{
+				{Action: "hover", Ref: first}, {Action: "click", Ref: first}, {Action: "double_click", Ref: second},
+				{Action: "type", Selector: "#field", Text: &text}, {Action: "fill", Selector: "#field", Text: &text},
+				{Action: "select", Selector: "#choice", Values: []string{"B"}}, {Action: "drag", SourceRef: first, TargetRef: second},
+				{Action: "press", Key: "Escape"}, {Action: "scroll", DeltaY: &delta},
+				{Action: "resize", Viewport: &Viewport{Mode: "freeform", Width: 900, Height: 600}}, {Action: "set_appearance", ColorScheme: "dark"},
+			} {
+				result, err := m.Act(ctx, a, id, action)
+				if err != nil || !result.OK {
+					t.Fatalf("%s: %+v, %v", action.Action, result, err)
+				}
+			}
+			value, err := m.Evaluate(
+				ctx,
+				a,
+				id,
+				EvaluateRequest{
+					Expression:   `await Promise.resolve(document.querySelector('#choice').value)`,
+					AwaitPromise: true,
+				},
+			)
+			requireOK(t, err)
+			if string(value.Value) != `"B"` {
+				t.Fatalf("selection = %s", value.Value)
+			}
+			_, err = m.Evaluate(ctx, a, id, EvaluateRequest{Expression: "'x'.repeat(70000)"})
+			requireCode(t, err, ErrorCodeResultTooLarge)
+			artifact, err := m.SaveScreenshot(ctx, a, id)
+			requireOK(t, err)
+			body, err := m.GetArtifact(ctx, a, artifact.ArtifactID)
+			requireOK(t, err)
+			data, err := io.ReadAll(body.Body)
+			requireOK(t, err)
+			requireOK(t, body.Body.Close())
+			if !bytes.HasPrefix(data, []byte("\x89PNG")) {
+				t.Fatal("invalid screenshot")
+			}
+			page, err := m.Logs(ctx, a, id, LogsRequest{Kind: "console", Limit: 1})
+			requireOK(t, err)
+			next, err := m.Logs(ctx, a, id, LogsRequest{Kind: "console", Limit: 1, AfterSeq: page.NextAfterSeq})
+			requireOK(t, err)
+			if len(page.Entries) != 1 || len(next.Entries) != 1 || next.Entries[0].Seq <= page.NextAfterSeq {
+				t.Fatal("log cursor did not advance")
+			}
+			failed, err := m.Logs(ctx, a, id, LogsRequest{Kind: "network", FailedOnly: true})
+			requireOK(t, err)
+			raw, err := json.Marshal([]LogsResult{page, next, failed})
+			requireOK(t, err)
+			if len(failed.Entries) == 0 || bytes.Contains(raw, []byte("hidden-value")) {
+				t.Fatalf("logs = %s", raw)
+			}
+			_, err = m.Navigate(ctx, a, id, NavigateRequest{URL: "about:blank"})
+			requireOK(t, err)
+			_, err = m.Act(ctx, a, id, ActRequest{Action: "click", Ref: first})
+			requireCode(t, err, ErrorCodeStaleRef)
+		},
+	)
 }
 
 type stalledServicePage struct {
@@ -244,9 +285,18 @@ func TestBrowserDelayedFence(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx := t.Context()
 			p := &stalledServicePage{generation: 1, held: true}
-			m := NewService(ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return p, nil }})
+			m := NewService(
+				ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return p, nil }},
+			)
 			defer func() { requireOK(t, m.Shutdown(ctx)) }()
-			a := Actor{Kind: ActorAgent, ID: "session", RunID: "run", RunGeneration: 1, WorkspaceID: "ws", ProfileID: "profile"}
+			a := Actor{
+				Kind:          ActorAgent,
+				ID:            "session",
+				RunID:         "run",
+				RunGeneration: 1,
+				WorkspaceID:   "ws",
+				ProfileID:     "profile",
+			}
 			h := Actor{Kind: ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile"}
 			tab, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
 			requireOK(t, err)

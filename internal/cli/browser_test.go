@@ -9,7 +9,10 @@ func TestBrowserCommands(t *testing.T) {
 	t.Parallel()
 	t.Run("Should keep engine status as structured JSON", func(t *testing.T) {
 		t.Parallel()
-		client, _ := newRenameDaemonClient(t, map[string]string{"GET /api/browser/engine": `{"engine":{"state":"installed"},"active_tabs":2}`})
+		client, _ := newRenameDaemonClient(
+			t,
+			map[string]string{"GET /api/browser/engine": `{"engine":{"state":"installed"},"active_tabs":2}`},
+		)
 		stdout, _, err := executeRootCommand(t, newTestDeps(t, client), "browser", "status", "-o", "json")
 		if err != nil {
 			t.Fatal(err)
@@ -28,7 +31,9 @@ func TestBrowserCommands(t *testing.T) {
 				continue
 			}
 			cmd := newBrowserOperation(commandDeps{}, spec)
-			if err := cmd.ParseFlags([]string{"--browser-profile", "saved", "--reveal", "--viewport", `{"width":900,"height":600}`}); err != nil {
+			if err := cmd.ParseFlags(
+				[]string{"--browser-profile", "saved", "--reveal", "--viewport", `{"width":900,"height":600}`},
+			); err != nil {
 				t.Fatal(err)
 			}
 			params, _, err := browserArguments(cmd, spec, []string{"https://example.com"})
@@ -45,7 +50,11 @@ func TestBrowserCommands(t *testing.T) {
 				Viewport struct{ Width int }
 				URL      string
 			}
-			if err := json.Unmarshal(raw, &result); err != nil || result.Profile != "saved" || !result.Reveal || result.Viewport.Width != 900 || result.URL != "https://example.com" {
+			if err := json.Unmarshal(
+				raw,
+				&result,
+			); err != nil || result.Profile != "saved" || !result.Reveal || result.Viewport.Width != 900 ||
+				result.URL != "https://example.com" {
 				t.Fatalf("input = %s, %v", raw, err)
 			}
 			return

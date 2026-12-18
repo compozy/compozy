@@ -51,7 +51,14 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 		pdf = err == nil && tree.FrameTree.Frame.ID != "" && tree.FrameTree.Frame.ID == r.FrameID
 	}
 	if (!pdf && !attachment) || r.ResponseStatusCode < 200 || r.ResponseStatusCode >= 300 {
-		return true, t.driver.Call(ctx, e.SessionID, 0, "Fetch.continueRequest", map[string]string{"requestId": r.RequestID}, nil)
+		return true, t.driver.Call(
+			ctx,
+			e.SessionID,
+			0,
+			"Fetch.continueRequest",
+			map[string]string{"requestId": r.RequestID},
+			nil,
+		)
 	}
 	name := params["filename"]
 	if name == "" {
@@ -68,7 +75,14 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 	defer stop()
 	if err != nil {
 		t.broadcastMedia(map[string]string{"type": "error", "code": "browser_media_failed"})
-		return true, t.driver.Call(clean, e.SessionID, 0, "Fetch.failRequest", map[string]string{"requestId": r.RequestID, "errorReason": "Aborted"}, nil)
+		return true, t.driver.Call(
+			clean,
+			e.SessionID,
+			0,
+			"Fetch.failRequest",
+			map[string]string{"requestId": r.RequestID, "errorReason": "Aborted"},
+			nil,
+		)
 	}
 	// A 204 keeps the current document and prevents Chromium from writing a second copy.
 	if event.DownloadID != "" {
@@ -77,7 +91,14 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 		t.mu.Unlock()
 	}
 	t.broadcastMedia(event)
-	return true, t.driver.Call(clean, e.SessionID, 0, "Fetch.fulfillRequest", map[string]any{"requestId": r.RequestID, "responseCode": 204}, nil)
+	return true, t.driver.Call(
+		clean,
+		e.SessionID,
+		0,
+		"Fetch.fulfillRequest",
+		map[string]any{"requestId": r.RequestID, "responseCode": 204},
+		nil,
+	)
 }
 
 type mediaNotice struct {
@@ -87,12 +108,23 @@ type mediaNotice struct {
 	DocumentID string `json:"doc_id,omitempty"`
 }
 
-func (t *liveTab) consumeResponse(ctx context.Context, sid, request, name string, pdf bool) (event mediaNotice, err error) {
+func (t *liveTab) consumeResponse(
+	ctx context.Context,
+	sid, request, name string,
+	pdf bool,
+) (event mediaNotice, err error) {
 	if t.snapshot().VaultTainted {
 		return event, denied()
 	}
 	var remote struct{ Stream string }
-	if err = t.driver.Call(ctx, sid, 0, "Fetch.takeResponseBodyAsStream", map[string]string{"requestId": request}, &remote); err != nil {
+	if err = t.driver.Call(
+		ctx,
+		sid,
+		0,
+		"Fetch.takeResponseBodyAsStream",
+		map[string]string{"requestId": request},
+		&remote,
+	); err != nil {
 		return event, err
 	}
 	if remote.Stream == "" {
@@ -101,7 +133,10 @@ func (t *liveTab) consumeResponse(ctx context.Context, sid, request, name string
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		err = errors.Join(err, t.driver.Call(clean, sid, 0, "IO.close", map[string]string{"handle": remote.Stream}, nil))
+		err = errors.Join(
+			err,
+			t.driver.Call(clean, sid, 0, "IO.close", map[string]string{"handle": remote.Stream}, nil),
+		)
 	}()
 	source := &mediaReader{ctx: ctx, driver: t.driver, sid: sid, handle: remote.Stream}
 	event = mediaNotice{Type: "download", Name: name}
@@ -146,7 +181,14 @@ func (s *mediaReader) Read(p []byte) (int, error) {
 			Base64Encoded, EOF bool
 			Data               string
 		}
-		if err := s.driver.Call(s.ctx, s.sid, 0, "IO.read", map[string]any{"handle": s.handle, "size": 256 << 10}, &result); err != nil {
+		if err := s.driver.Call(
+			s.ctx,
+			s.sid,
+			0,
+			"IO.read",
+			map[string]any{"handle": s.handle, "size": 256 << 10},
+			&result,
+		); err != nil {
 			return 0, err
 		}
 		s.eof = result.EOF
@@ -193,7 +235,12 @@ func (m *Manager) Download(ctx context.Context, a Actor, tab, id string) (Artifa
 		v := t.media.download
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		return ArtifactHandle{Filename: t.media.downloadName, MIMEType: "application/octet-stream", Body: io.NopCloser(&volatileReader{source: v}), Bytes: int64(len(v.data))}, nil
+		return ArtifactHandle{
+			Filename: t.media.downloadName,
+			MIMEType: "application/octet-stream",
+			Body:     io.NopCloser(&volatileReader{source: v}),
+			Bytes:    int64(len(v.data)),
+		}, nil
 	}
 	q, _, err := m.storage(ctx, a)
 	if err != nil {

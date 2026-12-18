@@ -84,14 +84,26 @@ func NewService(cfg ServiceConfig) *Manager {
 		cfg.Installer = headless.NewInstaller("", "")
 	}
 	cfg.initRuntime()
-	m := &Manager{cfg: cfg, tabs: make(map[string]*liveTab), dormant: make(map[string]dormantTab), removing: make(map[string]string), tickets: NewAttachTickets()}
+	m := &Manager{
+		cfg:      cfg,
+		tabs:     make(map[string]*liveTab),
+		dormant:  make(map[string]dormantTab),
+		removing: make(map[string]string),
+		tickets:  NewAttachTickets(),
+	}
 	m.initLogin()
 	return m
 }
 
 func (m *Manager) EngineStatus(ctx context.Context) (EngineStatus, error) {
 	s := m.cfg.Installer.Status()
-	return EngineStatus{State: s.State, Version: s.Version, BytesDownloaded: s.BytesDownloaded, BytesTotal: s.BytesTotal, ExecutablePath: s.ExecutablePath}, ctx.Err()
+	return EngineStatus{
+		State:           s.State,
+		Version:         s.Version,
+		BytesDownloaded: s.BytesDownloaded,
+		BytesTotal:      s.BytesTotal,
+		ExecutablePath:  s.ExecutablePath,
+	}, ctx.Err()
 }
 func (m *Manager) EnsureEngine(ctx context.Context, a Actor) (EngineStatus, error) {
 	if !a.IsOperator || a.Kind != ActorHuman {
@@ -199,7 +211,9 @@ func (m *Manager) reserve(t *liveTab, reuse bool) (*liveTab, error) {
 			continue
 		}
 		count++
-		if reuse && old.ready && old.profile == t.profile && (t.info.Runtime == "" || t.info.Runtime == RuntimeAuto || t.info.Runtime == old.snapshot().Runtime) && old.snapshot().URL == t.info.URL {
+		if reuse && old.ready && old.profile == t.profile &&
+			(t.info.Runtime == "" || t.info.Runtime == RuntimeAuto || t.info.Runtime == old.snapshot().Runtime) &&
+			old.snapshot().URL == t.info.URL {
 			state := old.control.Observe()
 			if state.Owner == Unclaimed || state.Owner == t.owner.OwnerKey() {
 				return old, nil
@@ -217,7 +231,13 @@ func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot
 	return m.open(ctx, a, "brw_"+strings.ToLower(rand.Text()), r, false)
 }
 
-func (m *Manager) open(ctx context.Context, a Actor, id string, r OpenRequest, restore bool) (_ TabSnapshot, err error) {
+func (m *Manager) open(
+	ctx context.Context,
+	a Actor,
+	id string,
+	r OpenRequest,
+	restore bool,
+) (_ TabSnapshot, err error) {
 	if err := m.authorize(ctx, a); err != nil {
 		return TabSnapshot{}, err
 	}
@@ -239,9 +259,28 @@ func (m *Manager) open(ctx context.Context, a Actor, id string, r OpenRequest, r
 	if !validSize(r.Viewport) {
 		return TabSnapshot{}, invalidAction()
 	}
-	t := &liveTab{manager: m, id: id, owner: a, activity: time.Now(), frames: map[string]string{"": ""}, requests: make(map[string]LogEntry),
-		profile: headless.Profile{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, BrowserProfile: r.BrowserProfile, Ephemeral: r.BrowserProfile == "incognito"},
-		info:    TabSnapshot{TabID: id, BrowserProfile: r.BrowserProfile, Runtime: r.Runtime, URL: r.URL, Viewport: r.Viewport, PendingFileChoosers: []FileChooser{}}}
+	t := &liveTab{
+		manager:  m,
+		id:       id,
+		owner:    a,
+		activity: time.Now(),
+		frames:   map[string]string{"": ""},
+		requests: make(map[string]LogEntry),
+		profile: headless.Profile{
+			ProfileID:      a.ProfileID,
+			WorkspaceID:    a.WorkspaceID,
+			BrowserProfile: r.BrowserProfile,
+			Ephemeral:      r.BrowserProfile == "incognito",
+		},
+		info: TabSnapshot{
+			TabID:               id,
+			BrowserProfile:      r.BrowserProfile,
+			Runtime:             r.Runtime,
+			URL:                 r.URL,
+			Viewport:            r.Viewport,
+			PendingFileChoosers: []FileChooser{},
+		},
+	}
 	existing, err := m.reserve(t, r.ReuseExisting)
 	if err != nil {
 		return TabSnapshot{}, err
@@ -388,7 +427,10 @@ func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string) error {
 	if id == "" {
 		return invalidAction()
 	}
-	return errors.Join(m.closeDormantRun(ctx, id), m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, true))
+	return errors.Join(
+		m.closeDormantRun(ctx, id),
+		m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, true),
+	)
 }
 func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, mark bool) error {
 	m.mu.Lock()
@@ -448,7 +490,11 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 		return denied()
 	}
 	if commit {
-		if err := m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.WorkspaceID == h.WorkspaceID }, false); err != nil {
+		if err := m.closeMatching(
+			ctx,
+			func(t *liveTab) bool { return t.owner.WorkspaceID == h.WorkspaceID },
+			false,
+		); err != nil {
 			return err
 		}
 	}
@@ -470,7 +516,10 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 }
 func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 	err := m.closeMatching(ctx, func(t *liveTab) bool {
-		return !t.loginPinned() && !t.watches.pinned() && m.cfg.IdleTimeout > 0 && now.Sub(t.activity) >= m.cfg.IdleTimeout && len(t.hub.Viewers()) == 0 && t.control.Observe().Owner == Unclaimed
+		return !t.loginPinned() && !t.watches.pinned() && m.cfg.IdleTimeout > 0 &&
+			now.Sub(t.activity) >= m.cfg.IdleTimeout &&
+			len(t.hub.Viewers()) == 0 &&
+			t.control.Observe().Owner == Unclaimed
 	}, true)
 	if m.cfg.Pool != nil {
 		err = errors.Join(err, m.cfg.Pool.ReapIdle(now))
@@ -481,7 +530,11 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
 	m.mu.Unlock()
-	err := errors.Join(m.checkpointRuntime(ctx, time.Now().Add(10*time.Second)), m.closeRuntime(), m.closeMatching(ctx, func(*liveTab) bool { return true }, false))
+	err := errors.Join(
+		m.checkpointRuntime(ctx, time.Now().Add(10*time.Second)),
+		m.closeRuntime(),
+		m.closeMatching(ctx, func(*liveTab) bool { return true }, false),
+	)
 	if m.cfg.Pool != nil {
 		err = errors.Join(err, m.cfg.Pool.Close())
 	}

@@ -25,7 +25,10 @@ func (p *mediaPage) Call(ctx context.Context, sid string, epoch uint64, method s
 	case "Fetch.takeResponseBodyAsStream":
 		return json.Unmarshal([]byte(`{"stream":"handle"}`), out)
 	case "IO.read":
-		return json.Unmarshal([]byte(`{"base64Encoded":true,"eof":true,"data":"`+base64.StdEncoding.EncodeToString([]byte(p.body))+`"}`), out)
+		return json.Unmarshal(
+			[]byte(`{"base64Encoded":true,"eof":true,"data":"`+base64.StdEncoding.EncodeToString([]byte(p.body))+`"}`),
+			out,
+		)
 	case "IO.close":
 		p.closedStreams++
 	}
@@ -38,7 +41,9 @@ func TestBrowserMediaEvents(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		page := new(mediaPage)
-		m := NewService(ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }})
+		m := NewService(
+			ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }},
+		)
 		defer func() { requireOK(t, m.Shutdown(ctx)) }()
 		a := Actor{Kind: ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile", IsOperator: true}
 		tab, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
@@ -50,7 +55,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 			requireOK(t, live.handle(ctx, m.cfg, CDPEvent{Method: method, Params: json.RawMessage(params)}))
 		}
 		page.body = "%PDF-1.4"
-		event("Fetch.requestPaused", `{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`)
+		event(
+			"Fetch.requestPaused",
+			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
+		)
 		id := live.media.pdf.id
 		doc, err := m.PDF(ctx, a, tab.TabID, id)
 		requireOK(t, err)
@@ -63,7 +71,10 @@ func TestBrowserMediaEvents(t *testing.T) {
 		_, err = m.PDF(ctx, a, tab.TabID, id)
 		requireCode(t, err, ErrorCodePermissionDenied)
 		page.body = "private"
-		event("Fetch.requestPaused", `{"requestId":"file","responseStatusCode":200,"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`)
+		event(
+			"Fetch.requestPaused",
+			`{"requestId":"file","responseStatusCode":200,"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
+		)
 		f, err := m.Download(ctx, a, tab.TabID, live.media.latest.DownloadID)
 		requireOK(t, err)
 		defer func() { requireOK(t, f.Body.Close()) }()
@@ -92,29 +103,45 @@ func TestBrowserMediaEvents(t *testing.T) {
 			t.Fatalf("staged files = %d", staged)
 		}
 	})
-	t.Run("Should reject a forged target and clear the annotation when the operating viewer disconnects", func(t *testing.T) {
-		t.Parallel()
-		ctx := t.Context()
-		m := NewService(ServiceConfig{OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return new(mediaPage), nil }})
-		defer func() { requireOK(t, m.Shutdown(ctx)) }()
-		a := Actor{Kind: ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile", IsOperator: true}
-		tab, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
-		requireOK(t, err)
-		s, err := m.StartAnnotation(ctx, a, tab.TabID)
-		requireOK(t, err)
-		input, err := json.Marshal(MediaPreview{AnnotationIdentity: AnnotationIdentity{Session: s.ID}, TargetID: "other", Property: "color", Value: "red"})
-		requireOK(t, err)
-		_, err = m.Execute(ctx, a, "style-preview", tab.TabID, input)
-		requireCode(t, err, ErrorCodeStaleRef)
-		input, err = json.Marshal(MediaCommit{AnnotationIdentity: AnnotationIdentity{Session: s.ID}, TargetSession: "session"})
-		requireOK(t, err)
-		_, err = m.Execute(ctx, a, "annotation-commit", tab.TabID, input)
-		requireCode(t, err, ErrorCodeIncognitoPersistenceDenied)
-		live, err := m.lookup(ctx, a, tab.TabID)
-		requireOK(t, err)
-		requireOK(t, live.disconnectMedia(&Viewer{mode: AttachOperate, actor: a}))
-		if live.snapshot().Control.Annotating {
-			t.Fatal("The disconnected viewer retained the annotation lock.")
-		}
-	})
+	t.Run(
+		"Should reject a forged target and clear the annotation when the operating viewer disconnects",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m := NewService(
+				ServiceConfig{
+					OpenPage: func(context.Context, headless.Profile) (PageDriver, error) { return new(mediaPage), nil },
+				},
+			)
+			defer func() { requireOK(t, m.Shutdown(ctx)) }()
+			a := Actor{Kind: ActorHuman, ID: "operator", WorkspaceID: "ws", ProfileID: "profile", IsOperator: true}
+			tab, err := m.Open(ctx, a, OpenRequest{Ephemeral: true})
+			requireOK(t, err)
+			s, err := m.StartAnnotation(ctx, a, tab.TabID)
+			requireOK(t, err)
+			input, err := json.Marshal(
+				MediaPreview{
+					AnnotationIdentity: AnnotationIdentity{Session: s.ID},
+					TargetID:           "other",
+					Property:           "color",
+					Value:              "red",
+				},
+			)
+			requireOK(t, err)
+			_, err = m.Execute(ctx, a, "style-preview", tab.TabID, input)
+			requireCode(t, err, ErrorCodeStaleRef)
+			input, err = json.Marshal(
+				MediaCommit{AnnotationIdentity: AnnotationIdentity{Session: s.ID}, TargetSession: "session"},
+			)
+			requireOK(t, err)
+			_, err = m.Execute(ctx, a, "annotation-commit", tab.TabID, input)
+			requireCode(t, err, ErrorCodeIncognitoPersistenceDenied)
+			live, err := m.lookup(ctx, a, tab.TabID)
+			requireOK(t, err)
+			requireOK(t, live.disconnectMedia(&Viewer{mode: AttachOperate, actor: a}))
+			if live.snapshot().Control.Annotating {
+				t.Fatal("The disconnected viewer retained the annotation lock.")
+			}
+		},
+	)
 }

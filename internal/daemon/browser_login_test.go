@@ -29,7 +29,12 @@ func (s *loginTestSessions) Status(ctx context.Context, id string) (*session.Inf
 func (s *loginTestSessions) SyntheticWakeAdmitted(ctx context.Context, sid, id string) (bool, error) {
 	return s.wake.SyntheticWakeAdmitted(ctx, sid, id)
 }
-func (s *loginTestSessions) EnqueueSyntheticWake(ctx context.Context, id string, opts session.SyntheticPromptOpts) (store.SessionInputQueueEntry, error) {
+
+func (s *loginTestSessions) EnqueueSyntheticWake(
+	ctx context.Context,
+	id string,
+	opts session.SyntheticPromptOpts,
+) (store.SessionInputQueueEntry, error) {
 	return s.wake.EnqueueSyntheticWake(ctx, id, opts)
 }
 
@@ -40,25 +45,51 @@ func TestBrowserLoginBridge(t *testing.T) {
 		ctx := t.Context()
 		db := openDaemonTestGlobalDB(t)
 		now := time.Now().UTC()
-		a := browser.Actor{Kind: browser.ActorAgent, ID: "sess-login", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-login"}
-		if err := db.InsertWorkspace(ctx, workspace.Workspace{ID: a.WorkspaceID, Name: "Login", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now}); err != nil {
+		a := browser.Actor{
+			Kind:        browser.ActorAgent,
+			ID:          "sess-login",
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: "ws-login",
+		}
+		if err := db.InsertWorkspace(
+			ctx,
+			workspace.Workspace{ID: a.WorkspaceID, Name: "Login", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.RegisterSession(ctx, &store.SessionInfo{
-			ID: a.ID, ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, AgentName: "coder", Provider: "mock",
-			State: string(session.StateActive), RuntimeStatus: store.SessionRuntimeUnbound, CreatedAt: now, UpdatedAt: now,
+			ID:          a.ID,
+			ProfileID:   a.ProfileID,
+			WorkspaceID: a.WorkspaceID,
+			AgentName:   "coder",
+			Provider:    "mock",
+			State: string(
+				session.StateActive,
+			),
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			CreatedAt:     now,
+			UpdatedAt:     now,
 		}); err != nil {
 			t.Fatal(err)
 		}
-		sessions := &loginTestSessions{wake: monitorWakeManagerStub{status: &session.Info{ID: a.ID, State: session.StateActive}}}
+		sessions := &loginTestSessions{
+			wake: monitorWakeManagerStub{status: &session.Info{ID: a.ID, State: session.StateActive}},
+		}
 		state := bootState{registry: db, sessions: sessions}
 		var cfg browser.ServiceConfig
 		state.configureLogin(&cfg)
-		r := browser.LoginRequestRecord{ID: "blr_request", TabID: "brw_login", SessionID: a.ID, DeadlineAt: now.Add(time.Minute), LoginRequest: browser.LoginRequest{Reason: "Complete MFA"}}
+		r := browser.LoginRequestRecord{
+			ID:           "blr_request",
+			TabID:        "brw_login",
+			SessionID:    a.ID,
+			DeadlineAt:   now.Add(time.Minute),
+			LoginRequest: browser.LoginRequest{Reason: "Complete MFA"},
+		}
 		if err := cfg.Login.Attention.NotifyLogin(ctx, a, r); err != nil {
 			t.Fatal(err)
 		}
-		if len(sessions.commits) != 1 || sessions.commits[0].After.PendingClarifyCount != 1 || sessions.commits[0].Interaction.Payload.Resource != "/browser/brw_login" {
+		if len(sessions.commits) != 1 || sessions.commits[0].After.PendingClarifyCount != 1 ||
+			sessions.commits[0].Interaction.Payload.Resource != "/browser/brw_login" {
 			t.Fatal("Missing browser attention target.")
 		}
 		r.Status = "completed"
@@ -84,7 +115,10 @@ func TestBrowserLoginBridge(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		db := openDaemonTestGlobalDB(t)
-		secrets, err := vault.NewService(db, vault.NewFileKeyProvider(t.TempDir(), func(string) (string, bool) { return "", false }))
+		secrets, err := vault.NewService(
+			db,
+			vault.NewFileKeyProvider(t.TempDir(), func(string) (string, bool) { return "", false }),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,8 +134,18 @@ func TestBrowserLoginBridge(t *testing.T) {
 		state := bootState{registry: db, providerVault: secrets}
 		var cfg browser.ServiceConfig
 		state.configureLogin(&cfg)
-		a := browser.Actor{ID: "operator", Kind: browser.ActorHuman, IsOperator: true, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-login"}
-		if _, err := cfg.Login.Policy.SetVaultPolicy(ctx, a, browser.SetVaultPolicyRequest{Ref: ref, AllowedOrigins: []string{origin}}); err != nil {
+		a := browser.Actor{
+			ID:          "operator",
+			Kind:        browser.ActorHuman,
+			IsOperator:  true,
+			ProfileID:   store.DefaultProfileID,
+			WorkspaceID: "ws-login",
+		}
+		if _, err := cfg.Login.Policy.SetVaultPolicy(
+			ctx,
+			a,
+			browser.SetVaultPolicyRequest{Ref: ref, AllowedOrigins: []string{origin}},
+		); err != nil {
 			t.Fatal(err)
 		}
 		put("rotated")

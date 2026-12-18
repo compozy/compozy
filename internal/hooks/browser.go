@@ -32,7 +32,13 @@ func browserHookEventDescriptors() map[HookEvent]EventDescriptor {
 		if def.syncEligible {
 			patch = "ControlPatch"
 		}
-		out[def.event] = EventDescriptor{Event: def.event, Family: def.family, SyncEligible: def.syncEligible, PayloadSchema: "BrowserPayload", PatchSchema: patch}
+		out[def.event] = EventDescriptor{
+			Event:         def.event,
+			Family:        def.family,
+			SyncEligible:  def.syncEligible,
+			PayloadSchema: "BrowserPayload",
+			PatchSchema:   patch,
+		}
 	}
 	return out
 }
@@ -85,8 +91,15 @@ func (p BrowserNavigationPolicy) AllowsUnavailable(lastVersion int64) bool {
 func (h *Hooks) BrowserPolicy(profileID, workspaceID string) BrowserNavigationPolicy {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	selected, _ := selectMatchingHooks(h.snapshot[HookBrowserPreNavigate], BrowserPayload{ProfileID: profileID, WorkspaceID: workspaceID}, matchBrowser)
-	policy := BrowserNavigationPolicy{PolicyVersion: h.Version(), ChainTimeoutMS: browserHookTimeout(selected).Milliseconds()}
+	selected, _ := selectMatchingHooks(
+		h.snapshot[HookBrowserPreNavigate],
+		BrowserPayload{ProfileID: profileID, WorkspaceID: workspaceID},
+		matchBrowser,
+	)
+	policy := BrowserNavigationPolicy{
+		PolicyVersion:  h.Version(),
+		ChainTimeoutMS: browserHookTimeout(selected).Milliseconds(),
+	}
 	for _, hook := range selected {
 		policy.HasRequiredPreNavigateHook = policy.HasRequiredPreNavigateHook || hook.Required
 	}
@@ -107,17 +120,27 @@ func browserHookTimeout(selected []*ResolvedHook) time.Duration {
 
 // DispatchBrowserPreNavigate runs once at the interception point before network access.
 func (h *Hooks) DispatchBrowserPreNavigate(ctx context.Context, p BrowserPayload) (BrowserPayload, error) {
-	return h.executeDispatch(ctx, HookBrowserPreNavigate, p.scrub(HookBrowserPreNavigate), dispatchConfig[BrowserPayload, ControlPatch]{
-		match: matchBrowser, apply: applyNoop[BrowserPayload, ControlPatch],
-		guard:  func(ctx context.Context, _ RegisteredHook, _ BrowserPayload, _ ControlPatch) error { return ctx.Err() },
-		denied: func(patch ControlPatch) bool { return patch.Deny },
-		denyErr: func(_ BrowserPayload, r dispatchReport) error {
-			return hookDeniedByError(HookBrowserPreNavigate, r.DenySource, r.DenyReason)
+	return h.executeDispatch(
+		ctx,
+		HookBrowserPreNavigate,
+		p.scrub(HookBrowserPreNavigate),
+		dispatchConfig[BrowserPayload, ControlPatch]{
+			match:  matchBrowser,
+			apply:  applyNoop[BrowserPayload, ControlPatch],
+			guard:  func(ctx context.Context, _ RegisteredHook, _ BrowserPayload, _ ControlPatch) error { return ctx.Err() },
+			denied: func(patch ControlPatch) bool { return patch.Deny },
+			denyErr: func(_ BrowserPayload, r dispatchReport) error {
+				return hookDeniedByError(HookBrowserPreNavigate, r.DenySource, r.DenyReason)
+			},
 		},
-	})
+	)
 }
 
-func (h *Hooks) dispatchBrowserObservation(ctx context.Context, event HookEvent, p BrowserPayload) (BrowserPayload, error) {
+func (h *Hooks) dispatchBrowserObservation(
+	ctx context.Context,
+	event HookEvent,
+	p BrowserPayload,
+) (BrowserPayload, error) {
 	return h.executeDispatch(ctx, event, p.scrub(event), dispatchConfig[BrowserPayload, BrowserObservationPatch]{
 		match: matchBrowser, apply: applyNoop[BrowserPayload, BrowserObservationPatch],
 	})

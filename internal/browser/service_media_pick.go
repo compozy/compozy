@@ -44,7 +44,8 @@ func (t *liveTab) pickMedia(ctx context.Context, r MediaPick) (result MediaSelec
 		}
 	} else {
 		v := t.snapshot().Viewport
-		if r.X == nil || r.Y == nil || !(*r.X >= 0 && *r.X < float64(v.Width) && *r.Y >= 0 && *r.Y < float64(v.Height)) {
+		if r.X == nil || r.Y == nil ||
+			!(*r.X >= 0 && *r.X < float64(v.Width) && *r.Y >= 0 && *r.Y < float64(v.Height)) {
 			return result, invalidAction()
 		}
 		var hit struct {
@@ -176,7 +177,10 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 	defer func() {
 		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		err = errors.Join(err, t.driver.Call(release, sid, 0, "Runtime.releaseObject", map[string]string{"objectId": obj}, nil))
+		err = errors.Join(
+			err,
+			t.driver.Call(release, sid, 0, "Runtime.releaseObject", map[string]string{"objectId": obj}, nil),
+		)
 	}()
 	read := func(ctx context.Context, fn string) (map[string]any, error) {
 		var reply struct {
@@ -198,7 +202,15 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 	}
 	var ax struct{ Nodes []axRecord }
 	params["fetchRelatives"] = false
-	if err := t.driver.Call(ctx, sid, 0, "Accessibility.getPartialAXTree", params, &ax); err == nil && len(ax.Nodes) > 0 {
+	if err := t.driver.Call(
+		ctx,
+		sid,
+		0,
+		"Accessibility.getPartialAXTree",
+		params,
+		&ax,
+	); err == nil &&
+		len(ax.Nodes) > 0 {
 		fields["role"], fields["name"] = ax.Nodes[0].Role.text(), ax.Nodes[0].Name.text()
 	}
 	probe, stop := context.WithTimeout(ctx, 5*time.Second)
@@ -218,8 +230,27 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 		return element, staleRef()
 	}
 	summary := capChars(strings.TrimSpace(clean["tag_name"]+" "+clean["name"]+" "+clean["component_name"]), 500)
-	element = MediaElement{Selector: clean["selector"], TagName: clean["tag_name"], HTML: clean["html_preview"], Styles: clean["styles"], Role: clean["role"], Name: clean["name"], Component: clean["component_name"], Source: clean["source"], Summary: summary}
-	element.target = PickedTarget{SessionID: sid, Selector: element.Selector, Summary: summary, Binding: FocusedReceiverBinding{FrameID: node.FrameID, BackendNodeID: node.BackendNodeID, DocumentGen: state.doc}}
+	element = MediaElement{
+		Selector:  clean["selector"],
+		TagName:   clean["tag_name"],
+		HTML:      clean["html_preview"],
+		Styles:    clean["styles"],
+		Role:      clean["role"],
+		Name:      clean["name"],
+		Component: clean["component_name"],
+		Source:    clean["source"],
+		Summary:   summary,
+	}
+	element.target = PickedTarget{
+		SessionID: sid,
+		Selector:  element.Selector,
+		Summary:   summary,
+		Binding: FocusedReceiverBinding{
+			FrameID:       node.FrameID,
+			BackendNodeID: node.BackendNodeID,
+			DocumentGen:   state.doc,
+		},
+	}
 	return element, nil
 }
 
@@ -246,10 +277,20 @@ func (t *liveTab) marqueeNodes(ctx context.Context, region AnnotationRect) (node
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		err = errors.Join(err, t.driver.Call(clean, "", 0, "Runtime.releaseObjectGroup", map[string]string{"objectGroup": group}, nil))
+		err = errors.Join(
+			err,
+			t.driver.Call(clean, "", 0, "Runtime.releaseObjectGroup", map[string]string{"objectGroup": group}, nil),
+		)
 	}()
 	var reply struct{ Result struct{ ObjectID string } }
-	if err := t.driver.Call(ctx, "", t.media.annotation.epoch, "Runtime.evaluate", map[string]any{"expression": marqueeScript + "(" + string(raw) + ")", "objectGroup": group}, &reply); err != nil {
+	if err := t.driver.Call(
+		ctx,
+		"",
+		t.media.annotation.epoch,
+		"Runtime.evaluate",
+		map[string]any{"expression": marqueeScript + "(" + string(raw) + ")", "objectGroup": group},
+		&reply,
+	); err != nil {
 		return nil, err
 	}
 	if reply.Result.ObjectID == "" {
@@ -260,7 +301,14 @@ func (t *liveTab) marqueeNodes(ctx context.Context, region AnnotationRect) (node
 			Value struct{ ObjectID, Subtype string }
 		}
 	}
-	if err := t.driver.Call(ctx, "", 0, "Runtime.getProperties", map[string]any{"objectId": reply.Result.ObjectID, "ownProperties": true}, &props); err != nil {
+	if err := t.driver.Call(
+		ctx,
+		"",
+		0,
+		"Runtime.getProperties",
+		map[string]any{"objectId": reply.Result.ObjectID, "ownProperties": true},
+		&props,
+	); err != nil {
 		return nil, err
 	}
 	for _, prop := range props.Result {
@@ -273,7 +321,14 @@ func (t *liveTab) marqueeNodes(ctx context.Context, region AnnotationRect) (node
 				FrameID       string
 			}
 		}
-		if err := t.driver.Call(ctx, "", 0, "DOM.describeNode", map[string]string{"objectId": prop.Value.ObjectID}, &item); err != nil {
+		if err := t.driver.Call(
+			ctx,
+			"",
+			0,
+			"DOM.describeNode",
+			map[string]string{"objectId": prop.Value.ObjectID},
+			&item,
+		); err != nil {
 			return nil, err
 		}
 		nodes = append(nodes, NodeRef{BackendNodeID: item.Node.BackendNodeID, FrameID: item.Node.FrameID})

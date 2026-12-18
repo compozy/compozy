@@ -51,7 +51,8 @@ func TestGlobalDBBrowserPolicies(t *testing.T) {
 		}
 		key := sqlcgen.GetVaultBrowserPolicyParams{ProfileID: "p1", WorkspaceID: "ws2", Ref: ref}
 		got, err := q.GetVaultBrowserPolicy(ctx, key)
-		if err != nil || got.CreatedAt != 1 || got.UpdatedAt != 2 || got.AllowedOriginsJson != update.AllowedOriginsJson {
+		if err != nil || got.CreatedAt != 1 || got.UpdatedAt != 2 ||
+			got.AllowedOriginsJson != update.AllowedOriginsJson {
 			t.Fatalf("surviving policy = %+v, error = %v", got, err)
 		}
 		if _, err := db.ExecContext(ctx, "DELETE FROM vault_secrets WHERE ref = ?", ref); err != nil {

@@ -16,7 +16,12 @@ type runtimeSwitch struct {
 
 var _ RuntimeSwitch = (*runtimeSwitch)(nil)
 
-func (m *Manager) SwitchRuntime(ctx context.Context, a Actor, id string, r SwitchRuntimeRequest) (SwitchRuntimeResult, error) {
+func (m *Manager) SwitchRuntime(
+	ctx context.Context,
+	a Actor,
+	id string,
+	r SwitchRuntimeRequest,
+) (SwitchRuntimeResult, error) {
 	var empty SwitchRuntimeResult
 	if a.Kind != ActorHuman && a.Kind != ActorAgent {
 		return empty, denied()
@@ -32,7 +37,10 @@ func (m *Manager) SwitchRuntime(ctx context.Context, a Actor, id string, r Switc
 		return empty, err
 	}
 	if tab.lease == nil {
-		return empty, failure(ErrorCodeIncognitoPersistenceDenied, "Select a persistent profile before you change the runtime.")
+		return empty, failure(
+			ErrorCodeIncognitoPersistenceDenied,
+			"Select a persistent profile before you change the runtime.",
+		)
 	}
 	if s.profiles.Purges == nil {
 		return empty, denied()
@@ -76,7 +84,8 @@ func runtimeSwitchAllowed(t *liveTab) error {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 || t.media.authRequest != "" || t.media.chooser != nil {
+	if t.info.PendingDialog != nil || len(t.info.PendingFileChoosers) > 0 || t.media.authRequest != "" ||
+		t.media.chooser != nil {
 		return failure(ErrorCodeProfileRuntimeConflict, "Close the dialog before you change the browser runtime.")
 	}
 	return nil
@@ -96,7 +105,8 @@ func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 			c.mu.Unlock()
 			return failure(ErrorCodeAnnotating, "Complete the annotation before you change the browser runtime.")
 		}
-		if c.state.LoginReqID != "" || c.state.Draining || c.state.DevTools || len(c.queue) > 0 || c.state.Owner != Unclaimed && !c.owns(op.actor) {
+		if c.state.LoginReqID != "" || c.state.Draining || c.state.DevTools || len(c.queue) > 0 ||
+			c.state.Owner != Unclaimed && !c.owns(op.actor) {
 			c.mu.Unlock()
 			return controlLost()
 		}
@@ -113,7 +123,14 @@ func (op *runtimeSwitch) Quiesce(ctx context.Context, ids []string) error {
 			c.mu.Unlock()
 			return err
 		}
-		if err := t.driver.Call(ctx, "", epoch, "Page.setWebLifecycleState", map[string]string{"state": "frozen"}, nil); err != nil {
+		if err := t.driver.Call(
+			ctx,
+			"",
+			epoch,
+			"Page.setWebLifecycleState",
+			map[string]string{"state": "frozen"},
+			nil,
+		); err != nil {
 			return err
 		}
 	}
@@ -204,7 +221,14 @@ func (op *runtimeSwitch) Finish(ctx context.Context, commit bool) error {
 		}
 		for _, t := range op.paused {
 			c := t.control
-			e := t.driver.Call(ctx, "", c.Observe().Epoch, "Page.setWebLifecycleState", map[string]string{"state": "active"}, nil)
+			e := t.driver.Call(
+				ctx,
+				"",
+				c.Observe().Epoch,
+				"Page.setWebLifecycleState",
+				map[string]string{"state": "active"},
+				nil,
+			)
 			err = errors.Join(err, e)
 			c.mu.Lock()
 			c.state.Draining = c.invalid || e != nil

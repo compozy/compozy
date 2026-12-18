@@ -17,7 +17,8 @@ func (t *liveTab) actMedia(ctx context.Context, a Actor, epoch uint64, r ActRequ
 	if r.Action == "dialog" && r.Dialog != nil {
 		return t.answerDialog(ctx, a, epoch, DialogAnswer{DialogResponse: *r.Dialog})
 	}
-	if r.Action != "upload" || t.media.cfg.UploadRoots == nil || (a.Kind != ActorAgent && (a.Kind != ActorHuman || !a.IsOperator)) {
+	if r.Action != "upload" || t.media.cfg.UploadRoots == nil ||
+		(a.Kind != ActorAgent && (a.Kind != ActorHuman || !a.IsOperator)) {
 		return denied()
 	}
 	t.mu.Lock()
@@ -61,7 +62,12 @@ func (t *liveTab) actMedia(ctx context.Context, a Actor, epoch uint64, r ActRequ
 }
 
 // Upload consumes one bounded multipart stream under the same control fence as act.
-func (m *Manager) Upload(ctx context.Context, a Actor, id, chooser string, next func() (UploadFile, error)) (ActResult, error) {
+func (m *Manager) Upload(
+	ctx context.Context,
+	a Actor,
+	id, chooser string,
+	next func() (UploadFile, error),
+) (ActResult, error) {
 	var result ActResult
 	t, err := m.lookup(ctx, a, id)
 	if err != nil {
@@ -107,12 +113,21 @@ const commitUpload = `function(){
  for (const type of ["input","change"]) input.dispatchEvent(new Event(type,{bubbles:true}));
 }`
 
-func (t *liveTab) sendUpload(ctx context.Context, c *mediaChooser, epoch uint64, next func() (UploadFile, error)) (err error) {
+func (t *liveTab) sendUpload(
+	ctx context.Context,
+	c *mediaChooser,
+	epoch uint64,
+	next func() (UploadFile, error),
+) (err error) {
 	call := func(method string, p, out any) error {
 		return t.driver.Call(ctx, c.node.CDPSessionID, epoch, method, p, out)
 	}
 	var world struct{ ExecutionContextID int64 }
-	if err = call("Page.createIsolatedWorld", map[string]string{"frameId": c.node.FrameID, "worldName": "compozy-upload"}, &world); err != nil {
+	if err = call(
+		"Page.createIsolatedWorld",
+		map[string]string{"frameId": c.node.FrameID, "worldName": "compozy-upload"},
+		&world,
+	); err != nil {
 		return err
 	}
 	if world.ExecutionContextID == 0 {
@@ -122,10 +137,28 @@ func (t *liveTab) sendUpload(ctx context.Context, c *mediaChooser, epoch uint64,
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		err = errors.Join(err, t.driver.Call(cleanup, c.node.CDPSessionID, 0, "Runtime.releaseObjectGroup", map[string]string{"objectGroup": group}, nil))
+		err = errors.Join(
+			err,
+			t.driver.Call(
+				cleanup,
+				c.node.CDPSessionID,
+				0,
+				"Runtime.releaseObjectGroup",
+				map[string]string{"objectGroup": group},
+				nil,
+			),
+		)
 	}()
 	var input struct{ Object struct{ ObjectID string } }
-	if err = call("DOM.resolveNode", map[string]any{"backendNodeId": c.node.BackendNodeID, "executionContextId": world.ExecutionContextID, "objectGroup": group}, &input); err != nil {
+	if err = call(
+		"DOM.resolveNode",
+		map[string]any{
+			"backendNodeId":      c.node.BackendNodeID,
+			"executionContextId": world.ExecutionContextID,
+			"objectGroup":        group,
+		},
+		&input,
+	); err != nil {
 		return err
 	}
 	object := input.Object.ObjectID
@@ -141,7 +174,11 @@ func (t *liveTab) sendUpload(ctx context.Context, c *mediaChooser, epoch uint64,
 			ExceptionDetails *struct{}
 			Result           struct{ ObjectID string }
 		}
-		if err := call("Runtime.callFunctionOn", map[string]any{"objectId": object, "functionDeclaration": fn, "arguments": args, "objectGroup": group}, &reply); err != nil {
+		if err := call(
+			"Runtime.callFunctionOn",
+			map[string]any{"objectId": object, "functionDeclaration": fn, "arguments": args, "objectGroup": group},
+			&reply,
+		); err != nil {
 			return err
 		}
 		if reply.ExceptionDetails != nil {
@@ -173,10 +210,27 @@ func (t *liveTab) sendUpload(ctx context.Context, c *mediaChooser, epoch uint64,
 	}
 	var result struct{ ExceptionDetails *struct{} }
 	expression := "(()=>{const staged=globalThis.pendingUpload;delete globalThis.pendingUpload;(" + commitUpload + ").call(staged)})()"
-	if err := call("Runtime.evaluate", map[string]any{"expression": expression, "contextId": world.ExecutionContextID}, &result); err != nil {
+	if err := call(
+		"Runtime.evaluate",
+		map[string]any{"expression": expression, "contextId": world.ExecutionContextID},
+		&result,
+	); err != nil {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancel()
-		return errors.Join(err, t.driver.Call(clean, c.node.CDPSessionID, 0, "Runtime.callFunctionOn", map[string]string{"objectId": object, "functionDeclaration": "function(){if(globalThis.pendingUpload===this) delete globalThis.pendingUpload}"}, nil))
+		return errors.Join(
+			err,
+			t.driver.Call(
+				clean,
+				c.node.CDPSessionID,
+				0,
+				"Runtime.callFunctionOn",
+				map[string]string{
+					"objectId":            object,
+					"functionDeclaration": "function(){if(globalThis.pendingUpload===this) delete globalThis.pendingUpload}",
+				},
+				nil,
+			),
+		)
 	}
 	if result.ExceptionDetails != nil {
 		return noMediaChooser()
@@ -184,7 +238,12 @@ func (t *liveTab) sendUpload(ctx context.Context, c *mediaChooser, epoch uint64,
 	return nil
 }
 
-func streamUploadFiles(ctx context.Context, multiple bool, next func() (UploadFile, error), invoke func(string, ...string) error) error {
+func streamUploadFiles(
+	ctx context.Context,
+	multiple bool,
+	next func() (UploadFile, error),
+	invoke func(string, ...string) error,
+) error {
 	buf := make([]byte, 256<<10)
 	var total int64
 	for count := 0; ; count++ {

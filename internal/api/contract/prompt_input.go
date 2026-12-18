@@ -41,7 +41,8 @@ func ExtractPromptInputWithAttachmentLimit(req SendPromptRequest, maxAttachments
 	}
 	topLevelMessage := strings.TrimSpace(req.Message)
 	if len(req.Messages) == 0 {
-		if topLevelMessage == "" && len(attachments) == 0 && len(req.BrowserAnnotations) == 0 && req.Mode != PromptModeInterrupt {
+		if topLevelMessage == "" && len(attachments) == 0 && len(req.BrowserAnnotations) == 0 &&
+			req.Mode != PromptModeInterrupt {
 			return PromptInput{}, errors.New("message is required")
 		}
 		return PromptInput{
@@ -61,7 +62,8 @@ func ExtractPromptInputWithAttachmentLimit(req SendPromptRequest, maxAttachments
 			return PromptInput{}, errors.New("latest user message id must equal message_id")
 		}
 		authored := promptUIMessageText(message)
-		if authored == "" && len(attachments) == 0 && len(req.BrowserAnnotations) == 0 && req.Mode != PromptModeInterrupt {
+		if authored == "" && len(attachments) == 0 && len(req.BrowserAnnotations) == 0 &&
+			req.Mode != PromptModeInterrupt {
 			return PromptInput{}, errors.New("message is required")
 		}
 		if topLevelMessage != "" && topLevelMessage != authored {

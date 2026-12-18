@@ -27,41 +27,48 @@ func browserSpec() Spec {
 
 func TestBrowserMonitors(t *testing.T) {
 	t.Parallel()
-	t.Run("Should reuse an identical watch and release every pin after cancellation or refused admission [UT-035]", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			tabs := &pinnedTabs{events: make(chan BrowserEvent)}
-			service := newTestService(t, nil, &recordingWaker{})
-			WithBrowserSource(tabs)(service)
-			spec := browserSpec()
-			first, err := service.Create(t.Context(), spec)
-			if err != nil {
-				t.Fatal(err)
-			}
-			retry, err := service.Create(t.Context(), spec)
-			if err != nil || !retry.Reused || retry.ID != first.ID || tabs.pins.Load() != 1 {
-				t.Fatalf("retry = %+v, error = %v", retry, err)
-			}
-			for i := 1; i < MaxActivePerBrowser; i++ {
-				spec.StatusMin++
-				if m, err := service.Create(t.Context(), spec); err != nil || m.Reused {
-					t.Fatalf("distinct status = %+v, error = %v", m, err)
-				}
-			}
-			spec.SessionID = "another-owner"
-			if _, err := service.Create(t.Context(), spec); !errors.Is(err, ErrLimit) || tabs.pins.Load() != MaxActivePerBrowser {
-				t.Fatalf("cap error = %v, pins = %d", err, tabs.pins.Load())
-			}
-			for _, m := range service.List("owner") {
-				if _, err := service.Cancel("owner", m.ID); err != nil {
+	t.Run(
+		"Should reuse an identical watch and release every pin after cancellation or refused admission [UT-035]",
+		func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tabs := &pinnedTabs{events: make(chan BrowserEvent)}
+				service := newTestService(t, nil, &recordingWaker{})
+				WithBrowserSource(tabs)(service)
+				spec := browserSpec()
+				first, err := service.Create(t.Context(), spec)
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			synctest.Wait()
-			if tabs.pins.Load() != 0 {
-				t.Fatal("tab is still pinned")
-			}
-		})
-	})
+				retry, err := service.Create(t.Context(), spec)
+				if err != nil || !retry.Reused || retry.ID != first.ID || tabs.pins.Load() != 1 {
+					t.Fatalf("retry = %+v, error = %v", retry, err)
+				}
+				for i := 1; i < MaxActivePerBrowser; i++ {
+					spec.StatusMin++
+					if m, err := service.Create(t.Context(), spec); err != nil || m.Reused {
+						t.Fatalf("distinct status = %+v, error = %v", m, err)
+					}
+				}
+				spec.SessionID = "another-owner"
+				if _, err := service.Create(
+					t.Context(),
+					spec,
+				); !errors.Is(err, ErrLimit) ||
+					tabs.pins.Load() != MaxActivePerBrowser {
+					t.Fatalf("cap error = %v, pins = %d", err, tabs.pins.Load())
+				}
+				for _, m := range service.List("owner") {
+					if _, err := service.Cancel("owner", m.ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				synctest.Wait()
+				if tabs.pins.Load() != 0 {
+					t.Fatal("tab is still pinned")
+				}
+			})
+		},
+	)
 	for _, tc := range []struct {
 		condition, pattern, reason string
 		event                      BrowserEvent
@@ -95,7 +102,9 @@ func TestBrowserMonitors(t *testing.T) {
 				synctest.Wait()
 				got := waker.notifications()
 				if len(got) != 1 || got[0].Monitor.SessionID != "owner" || got[0].Outcome.Reason != tc.reason || got[0].Outcome.Output != "" ||
-					strings.Contains(got[0].Message(), "sensitive") || !strings.Contains(got[0].Message(), spec.BrowserTabID) || tabs.pins.Load() != 0 {
+					strings.Contains(got[0].Message(), "sensitive") ||
+					!strings.Contains(got[0].Message(), spec.BrowserTabID) ||
+					tabs.pins.Load() != 0 {
 					t.Fatalf("wake = %+v, pins = %d", got, tabs.pins.Load())
 				}
 			})
@@ -134,7 +143,8 @@ func TestBrowserMonitors(t *testing.T) {
 			synctest.Wait()
 			time.Sleep(time.Second)
 			synctest.Wait()
-			if got := waker.notifications(); len(got) != 1 || got[0].Outcome.Reason != ReasonTimeout || tabs.pins.Load() != 0 {
+			if got := waker.notifications(); len(got) != 1 || got[0].Outcome.Reason != ReasonTimeout ||
+				tabs.pins.Load() != 0 {
 				t.Fatalf("timeout wake = %+v", got)
 			}
 		})

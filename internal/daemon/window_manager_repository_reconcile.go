@@ -33,7 +33,10 @@ func (r *windowManagerRepository) reconcileLoadedSnapshot(
 			}
 			if ids != nil {
 				var repaired bool
-				reconciled, repaired = windowmanager.ReconcileBrowserWindows(reconciled, func(id string) bool { return ids[id] })
+				reconciled, repaired = windowmanager.ReconcileBrowserWindows(
+					reconciled,
+					func(id string) bool { return ids[id] },
+				)
 				changed = changed || repaired
 			}
 			break

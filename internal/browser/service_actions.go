@@ -16,7 +16,13 @@ func (t *liveTab) capture(ctx context.Context, width int) ([]byte, error) {
 
 	params := map[string]any{"format": "png", "fromSurface": true}
 	if width > 0 && info.Viewport.Width > width {
-		params["clip"] = map[string]any{"x": 0, "y": 0, "width": info.Viewport.Width, "height": info.Viewport.Height, "scale": float64(width) / float64(info.Viewport.Width)}
+		params["clip"] = map[string]any{
+			"x":      0,
+			"y":      0,
+			"width":  info.Viewport.Width,
+			"height": info.Viewport.Height,
+			"scale":  float64(width) / float64(info.Viewport.Width),
+		}
 	}
 	var image struct{ Data string }
 	if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &image); err != nil {
@@ -128,7 +134,12 @@ func (m *Manager) Wait(ctx context.Context, a Actor, id string, r WaitRequest) (
 		page, err := t.metadata(ctx)
 		return strings.Contains(page.VisibleText, r.Text) && strings.Contains(page.URL, r.URLIncludes), err
 	})
-	return WaitResult{TabID: id, Matched: err == nil, URL: t.snapshot().URL, ElapsedMS: time.Since(start).Milliseconds()}, err
+	return WaitResult{
+		TabID:     id,
+		Matched:   err == nil,
+		URL:       t.snapshot().URL,
+		ElapsedMS: time.Since(start).Milliseconds(),
+	}, err
 }
 
 func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (NodeRef, error) {
@@ -143,14 +154,28 @@ func (t *liveTab) resolve(ctx context.Context, a Actor, ref, selector string) (N
 		return NodeRef{}, err
 	}
 	var match struct{ NodeID int64 }
-	if err := t.driver.Call(ctx, "", 0, "DOM.querySelector", map[string]any{"nodeId": doc.Root.NodeID, "selector": selector}, &match); err != nil {
+	if err := t.driver.Call(
+		ctx,
+		"",
+		0,
+		"DOM.querySelector",
+		map[string]any{"nodeId": doc.Root.NodeID, "selector": selector},
+		&match,
+	); err != nil {
 		return NodeRef{}, err
 	}
 	if match.NodeID == 0 {
 		return NodeRef{}, staleRef()
 	}
 	var desc struct{ Node struct{ BackendNodeID int64 } }
-	if err := t.driver.Call(ctx, "", 0, "DOM.describeNode", map[string]int64{"nodeId": match.NodeID}, &desc); err != nil {
+	if err := t.driver.Call(
+		ctx,
+		"",
+		0,
+		"DOM.describeNode",
+		map[string]int64{"nodeId": match.NodeID},
+		&desc,
+	); err != nil {
 		return NodeRef{}, err
 	}
 	return NodeRef{BackendNodeID: desc.Node.BackendNodeID}, nil
@@ -175,7 +200,14 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 			return 0, 0, staleRef()
 		}
 		if prev == nil {
-			if err := call("Runtime.evaluate", map[string]any{"expression": "new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))", "awaitPromise": true}, nil); err != nil {
+			if err := call(
+				"Runtime.evaluate",
+				map[string]any{
+					"expression":   "new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))",
+					"awaitPromise": true,
+				},
+				nil,
+			); err != nil {
 				return 0, 0, err
 			}
 		}
@@ -183,7 +215,11 @@ func (t *liveTab) point(ctx context.Context, node NodeRef, epoch uint64) (float6
 	}
 	x, y := (prev[0]+prev[4])/2, (prev[1]+prev[5])/2
 	var hit struct{ BackendNodeID int64 }
-	if err := call("DOM.getNodeForLocation", map[string]int{"x": int(math.Round(x)), "y": int(math.Round(y))}, &hit); err != nil {
+	if err := call(
+		"DOM.getNodeForLocation",
+		map[string]int{"x": int(math.Round(x)), "y": int(math.Round(y))},
+		&hit,
+	); err != nil {
 		return 0, 0, err
 	}
 	if hit.BackendNodeID != node.BackendNodeID {
@@ -266,7 +302,10 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 		}
 	}
 	mouse := func(kind, button string, count int) error {
-		return call("Input.dispatchMouseEvent", map[string]any{"type": kind, "x": x, "y": y, "button": button, "clickCount": count, "modifiers": modifiers})
+		return call(
+			"Input.dispatchMouseEvent",
+			map[string]any{"type": kind, "x": x, "y": y, "button": button, "clickCount": count, "modifiers": modifiers},
+		)
 	}
 	focus := func() error {
 		if n.BackendNodeID == 0 {
@@ -299,7 +338,16 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 		}
 		return nil
 	case "scroll":
-		return call("Input.dispatchMouseEvent", map[string]any{"type": "mouseWheel", "x": x, "y": y, "deltaX": number(r.DeltaX), "deltaY": number(r.DeltaY)})
+		return call(
+			"Input.dispatchMouseEvent",
+			map[string]any{
+				"type":   "mouseWheel",
+				"x":      x,
+				"y":      y,
+				"deltaX": number(r.DeltaX),
+				"deltaY": number(r.DeltaY),
+			},
+		)
 	case "hover":
 		return mouse("mouseMoved", "none", 0)
 	case "select":
@@ -309,7 +357,10 @@ func (t *liveTab) act(ctx context.Context, a Actor, epoch uint64, r ActRequest) 
 			return err
 		}
 		if r.Action == "fill" {
-			if err := call("Input.dispatchKeyEvent", map[string]any{"type": "rawKeyDown", "commands": []string{"selectAll"}}); err != nil {
+			if err := call(
+				"Input.dispatchKeyEvent",
+				map[string]any{"type": "rawKeyDown", "commands": []string{"selectAll"}},
+			); err != nil {
 				return err
 			}
 			if err := call("Input.dispatchKeyEvent", map[string]string{"type": "keyUp"}); err != nil {
@@ -375,7 +426,11 @@ func (t *liveTab) selectValues(ctx context.Context, n NodeRef, epoch uint64, val
 	}
 	defer func() { err = errors.Join(err, call("Runtime.releaseObject", map[string]string{"objectId": id}, nil)) }()
 	var result struct{ ExceptionDetails json.RawMessage }
-	args := map[string]any{"objectId": id, "functionDeclaration": "function(values){for(const o of this.options)o.selected=values.includes(o.value);for(const name of ['input','change'])this.dispatchEvent(new Event(name,{bubbles:true}))}", "arguments": []map[string]any{{"value": values}}}
+	args := map[string]any{
+		"objectId":            id,
+		"functionDeclaration": "function(values){for(const o of this.options)o.selected=values.includes(o.value);for(const name of ['input','change'])this.dispatchEvent(new Event(name,{bubbles:true}))}",
+		"arguments":           []map[string]any{{"value": values}},
+	}
 	if err := call("Runtime.callFunctionOn", args, &result); err != nil {
 		return err
 	}

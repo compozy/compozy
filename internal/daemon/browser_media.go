@@ -16,7 +16,11 @@ type browserAttachmentWriter struct{ state *bootState }
 var _ browser.SessionAttachmentWriter = browserAttachmentWriter{}
 
 func (s *bootState) configureMedia(cfg *browser.ServiceConfig) {
-	cfg.Media = browser.MediaConfig{Attachments: browserAttachmentWriter{s}, UploadRoots: s.browserUploadRoots, DefaultViewport: s.cfg.Browser.DefaultViewport}
+	cfg.Media = browser.MediaConfig{
+		Attachments:     browserAttachmentWriter{s},
+		UploadRoots:     s.browserUploadRoots,
+		DefaultViewport: s.cfg.Browser.DefaultViewport,
+	}
 }
 
 func (s *bootState) browserUploadRoots(ctx context.Context, a browser.Actor) ([]string, error) {
@@ -42,10 +46,17 @@ func (s *bootState) browserUploadRoots(ctx context.Context, a browser.Actor) ([]
 }
 
 func mediaScopeDenied() error {
-	return &browser.Error{Code: browser.ErrorCodePermissionDenied, Message: "Select a session in this workspace and profile."}
+	return &browser.Error{
+		Code:    browser.ErrorCodePermissionDenied,
+		Message: "Select a session in this workspace and profile.",
+	}
 }
 
-func (w browserAttachmentWriter) StorePNG(ctx context.Context, profile, workspace, target, name string, data []byte) (string, error) {
+func (w browserAttachmentWriter) StorePNG(
+	ctx context.Context,
+	profile, workspace, target, name string,
+	data []byte,
+) (string, error) {
 	s := w.state
 	if s.sessions == nil || s.sessionAttachments == nil || target == "" || profile == "" || workspace == "" {
 		return "", mediaScopeDenied()
@@ -54,12 +65,17 @@ func (w browserAttachmentWriter) StorePNG(ctx context.Context, profile, workspac
 		workspace = ""
 	}
 	info, err := s.sessions.Status(ctx, target)
-	if err != nil || info == nil || info.Type == session.SessionTypeTriage || info.ID != target || info.ProfileID != profile || info.WorkspaceID != workspace {
+	if err != nil || info == nil || info.Type == session.SessionTypeTriage || info.ID != target ||
+		info.ProfileID != profile ||
+		info.WorkspaceID != workspace {
 		return "", mediaScopeDenied()
 	}
 	if _, err = png.DecodeConfig(bytes.NewReader(data)); err != nil {
 		return "", err
 	}
-	ref, err := s.sessionAttachments.Put(ctx, attachments.PutRequest{WorkspaceID: workspace, SessionID: target, Name: name, Data: data})
+	ref, err := s.sessionAttachments.Put(
+		ctx,
+		attachments.PutRequest{WorkspaceID: workspace, SessionID: target, Name: name, Data: data},
+	)
 	return ref.ID, err
 }

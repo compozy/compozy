@@ -62,7 +62,10 @@ func (c *SessionControl) pinLogin(ctx context.Context, r LoginReceipt) error {
 		c.mu.Unlock()
 		return nil
 	}
-	return c.transfer(ctx, Actor{Kind: ActorHuman, ID: "operator", ProfileID: r.Requester.ProfileID, WorkspaceID: r.Requester.WorkspaceID})
+	return c.transfer(
+		ctx,
+		Actor{Kind: ActorHuman, ID: "operator", ProfileID: r.Requester.ProfileID, WorkspaceID: r.Requester.WorkspaceID},
+	)
 }
 
 func (c *SessionControl) finishLogin(ctx context.Context, id string) error {
@@ -108,7 +111,15 @@ func (m *Manager) NotifyLogin(ctx context.Context, a Actor, r LoginRequestRecord
 		return missingTab()
 	}
 	t.observe("login", "", 0)
-	msg, err := json.Marshal(map[string]any{"type": "login_request", "request_id": r.ID, "tab_id": r.TabID, "reason": r.Reason, "deadline_at": r.DeadlineAt})
+	msg, err := json.Marshal(
+		map[string]any{
+			"type":        "login_request",
+			"request_id":  r.ID,
+			"tab_id":      r.TabID,
+			"reason":      r.Reason,
+			"deadline_at": r.DeadlineAt,
+		},
+	)
 	if err != nil {
 		return err
 	}
@@ -127,7 +138,12 @@ func (m *Manager) FinishLogin(ctx context.Context, r LoginReceipt) error {
 	var err error
 	if t := m.loginTab(r.Requester, r.TabID); t != nil && t.control.Observe().LoginReqID == r.ID {
 		if r.Status == "completed" && !t.profile.Ephemeral {
-			scope := Actor{Kind: ActorSystem, ID: "daemon", ProfileID: r.Requester.ProfileID, WorkspaceID: r.Requester.WorkspaceID}
+			scope := Actor{
+				Kind:        ActorSystem,
+				ID:          "daemon",
+				ProfileID:   r.Requester.ProfileID,
+				WorkspaceID: r.Requester.WorkspaceID,
+			}
 			err = m.CheckpointTab(clean, scope, t.id)
 		}
 		err = errors.Join(err, t.control.finishLogin(clean, r.ID), t.hub.BroadcastControl())
@@ -203,7 +219,12 @@ func (m *Manager) RequestLogin(ctx context.Context, a Actor, id string, r LoginR
 	return m.cfg.Login.state.handoff.RequestLogin(ctx, a, id, r)
 }
 
-func (m *Manager) ResolveLogin(ctx context.Context, a Actor, tab, id string, res LoginResolution) (LoginRequestRecord, error) {
+func (m *Manager) ResolveLogin(
+	ctx context.Context,
+	a Actor,
+	tab, id string,
+	res LoginResolution,
+) (LoginRequestRecord, error) {
 	if err := m.authorize(ctx, a); err != nil {
 		return LoginRequestRecord{}, err
 	}

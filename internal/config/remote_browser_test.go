@@ -15,14 +15,21 @@ func TestBrowserRemoteScopeCeiling(t *testing.T) {
 		if !slices.Equal(cfg.Remote.MaxScopes, remoteproto.DefaultScopes(true)) {
 			t.Fatalf("default ceiling = %v", cfg.Remote.MaxScopes)
 		}
-		overlay, err := loadConfigOverlayBytes([]byte(`remote.max_scopes=["sessions:operate","browsers:read"]`), "user.toml")
+		overlay, err := loadConfigOverlayBytes(
+			[]byte(`remote.max_scopes=["sessions:operate","browsers:read"]`),
+			"user.toml",
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := overlay.Apply(&cfg); err != nil {
 			t.Fatal(err)
 		}
-		if err := cfg.Remote.Validate(); err != nil || !slices.Equal(cfg.Remote.MaxScopes, []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeBrowserR}) {
+		if err := cfg.Remote.Validate(); err != nil ||
+			!slices.Equal(
+				cfg.Remote.MaxScopes,
+				[]remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeBrowserR},
+			) {
 			t.Fatalf("explicit ceiling = %v, error = %v", cfg.Remote.MaxScopes, err)
 		}
 	})

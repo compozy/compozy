@@ -37,7 +37,12 @@ func (m *Manager) openLogin(ctx context.Context, t *liveTab, restore bool, opene
 			return denied()
 		}
 		if row.VaultTainted != 0 {
-			if err := v.Restore(ctx, t.id, json.RawMessage(row.TaintedSecretRefsJson), t.info.Runtime == RuntimeDesktop); err != nil {
+			if err := v.Restore(
+				ctx,
+				t.id,
+				json.RawMessage(row.TaintedSecretRefsJson),
+				t.info.Runtime == RuntimeDesktop,
+			); err != nil {
 				return err
 			}
 			t.info.URL = t.values.Scrub(t.info.URL)
@@ -164,7 +169,15 @@ func (s loginSurfaces) PersistTaint(ctx context.Context, key ProcessKey, id stri
 	if err != nil {
 		return err
 	}
-	n, err := q.TaintBrowserTab(ctx, sqlcgen.TaintBrowserTabParams{ID: id, ProfileID: key.ProfileID, TaintedSecretRefsJson: string(refs), UpdatedAt: time.Now().UnixMilli()})
+	n, err := q.TaintBrowserTab(
+		ctx,
+		sqlcgen.TaintBrowserTabParams{
+			ID:                    id,
+			ProfileID:             key.ProfileID,
+			TaintedSecretRefsJson: string(refs),
+			UpdatedAt:             time.Now().UnixMilli(),
+		},
+	)
 	if err != nil {
 		return err
 	}

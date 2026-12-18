@@ -14,12 +14,23 @@ func TestBrowserConfigLifecycle(t *testing.T) {
 	t.Parallel()
 
 	defaults := BrowserConfig{
-		DefaultViewport: "fill", DefaultZoom: 1, DefaultAppearance: "system", SearchEngine: "duckduckgo", LinkTarget: "app",
-		JournalRetentionDays: 30, CookieImportEnabled: true, VaultAllowedOrigins: []string{},
-		Remote:  BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
-		Enabled: true, Sandbox: true, DefaultRuntime: "auto",
-		MaxTabsPerWorkspace: 16, MaxTabsDaemon: 32, MaxBrowserProcesses: 8,
-		IdleTabTimeout: 30 * time.Minute, IdleBrowserTimeout: 5 * time.Minute,
+		DefaultViewport:      "fill",
+		DefaultZoom:          1,
+		DefaultAppearance:    "system",
+		SearchEngine:         "duckduckgo",
+		LinkTarget:           "app",
+		JournalRetentionDays: 30,
+		CookieImportEnabled:  true,
+		VaultAllowedOrigins:  []string{},
+		Remote:               BrowserRemoteConfig{Enabled: true, MaxFPS: 15, MaxQuality: 60, MaxWidth: 1440},
+		Enabled:              true,
+		Sandbox:              true,
+		DefaultRuntime:       "auto",
+		MaxTabsPerWorkspace:  16,
+		MaxTabsDaemon:        32,
+		MaxBrowserProcesses:  8,
+		IdleTabTimeout:       30 * time.Minute,
+		IdleBrowserTimeout:   5 * time.Minute,
 	}
 	for _, tc := range []struct {
 		name, global, profile, workspace string
@@ -176,7 +187,11 @@ func TestBrowserRemoteOverlay(t *testing.T) {
 			if v, ok := errors.AsType[ValidationError](err); !ok || v.Code != profileConfigKeyDeniedCode {
 				t.Fatalf("profile accepted %s: %v", doc, err)
 			}
-			if _, err = loadWorkspaceConfigOverlayBytes([]byte(doc), "w.toml"); err == nil || !strings.Contains(err.Error(), "global-only") {
+			if _, err = loadWorkspaceConfigOverlayBytes(
+				[]byte(doc),
+				"w.toml",
+			); err == nil ||
+				!strings.Contains(err.Error(), "global-only") {
 				t.Fatalf("workspace accepted %s: %v", doc, err)
 			}
 		}
@@ -203,7 +218,9 @@ journal_retention_days=14`} {
 			}
 		}
 		b := cfg.Browser
-		if err := b.Validate(); err != nil || b.Remote.MaxWidth != 1800 || b.Remote.MaxFPS != 15 || !b.TerminalOpen || b.JournalRetentionDays != 14 || b.DefaultZoom != 1.25 {
+		if err := b.Validate(); err != nil || b.Remote.MaxWidth != 1800 || b.Remote.MaxFPS != 15 || !b.TerminalOpen ||
+			b.JournalRetentionDays != 14 ||
+			b.DefaultZoom != 1.25 {
 			t.Fatalf("merged browser = %+v, error = %v", b, err)
 		}
 		b.CustomSearchURL = "https://example.org/"

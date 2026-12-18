@@ -32,7 +32,13 @@ func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, ra
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"tab_id": id, "control": tab.Control, "runtime": result.Runtime, "migrated_tabs": result.MigratedTabs, "warnings": result.Warnings}, nil
+		return map[string]any{
+			"tab_id":        id,
+			"control":       tab.Control,
+			"runtime":       result.Runtime,
+			"migrated_tabs": result.MigratedTabs,
+			"warnings":      result.Warnings,
+		}, nil
 	case "profiles":
 		if err := decodeInput(raw, &struct{}{}); err != nil {
 			return nil, err
@@ -86,7 +92,10 @@ func importError(err error) error {
 		return err
 	}
 	switch code {
-	case importer.ErrInvalidConsent, importer.ErrInvalidDestination, importer.ErrInvalidFilter, importer.ErrInvalidSource:
+	case importer.ErrInvalidConsent,
+		importer.ErrInvalidDestination,
+		importer.ErrInvalidFilter,
+		importer.ErrInvalidSource:
 		return invalidAction()
 	case importer.ErrUnavailable:
 		return failure(ErrorCodeHostSetupRequired, "Select an available browser export.")
@@ -165,8 +174,17 @@ func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r Run
 	if auth.Remote {
 		computer = "remote:" + auth.OperatorID
 	}
-	selection := importer.Selection{Source: r.Source, SourceProfile: r.SourceProfile, HostFilter: r.HostFilter,
-		Destination: importer.Destination{ComputerID: computer, ProfileID: a.ProfileID, WorkspaceID: WorkspaceStorageID(a.ProfileID, a.WorkspaceID), BrowserProfile: id}}
+	selection := importer.Selection{
+		Source:        r.Source,
+		SourceProfile: r.SourceProfile,
+		HostFilter:    r.HostFilter,
+		Destination: importer.Destination{
+			ComputerID:     computer,
+			ProfileID:      a.ProfileID,
+			WorkspaceID:    WorkspaceStorageID(a.ProfileID, a.WorkspaceID),
+			BrowserProfile: id,
+		},
+	}
 	if r.Confirm {
 		token, err := cfg.Importer.Consent(ctx, auth, selection)
 		if err != nil {
@@ -178,8 +196,23 @@ func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r Run
 	return result, importError(err)
 }
 
-func (m *Manager) ImportProfileCookies(ctx context.Context, a Actor, id string, r ImportCookiesRequest) (CookieImportReport, error) {
-	value, err := m.importSelection(ctx, a, id, RuntimeImportRequest{Source: r.Source.Browser, SourceProfile: r.Source.Profile, HostFilter: r.HostFilter, ImportConsentID: r.ImportConsentID})
+func (m *Manager) ImportProfileCookies(
+	ctx context.Context,
+	a Actor,
+	id string,
+	r ImportCookiesRequest,
+) (CookieImportReport, error) {
+	value, err := m.importSelection(
+		ctx,
+		a,
+		id,
+		RuntimeImportRequest{
+			Source:          r.Source.Browser,
+			SourceProfile:   r.Source.Profile,
+			HostFilter:      r.HostFilter,
+			ImportConsentID: r.ImportConsentID,
+		},
+	)
 	if err != nil {
 		return CookieImportReport{}, err
 	}
@@ -187,5 +220,9 @@ func (m *Manager) ImportProfileCookies(ctx context.Context, a Actor, id string, 
 	if !ok {
 		return CookieImportReport{}, invalidAction()
 	}
-	return CookieImportReport{ImportedCount: result.ImportedCount, SkippedCount: result.SkippedCount, SkippedHosts: result.SkippedHosts}, nil
+	return CookieImportReport{
+		ImportedCount: result.ImportedCount,
+		SkippedCount:  result.SkippedCount,
+		SkippedHosts:  result.SkippedHosts,
+	}, nil
 }

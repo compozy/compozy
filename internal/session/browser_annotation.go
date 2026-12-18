@@ -121,7 +121,10 @@ func LinkBrowserAttachments(items []PromptBrowserAnnotation, refs []AttachmentMe
 	}
 	for _, item := range items {
 		if id := item.AttachmentID; id != "" && !linked[id] {
-			result = append(result, AttachmentMeta{ID: id, Name: "annotation.png", Kind: AttachmentKindImage, MIMEType: "image/png"})
+			result = append(
+				result,
+				AttachmentMeta{ID: id, Name: "annotation.png", Kind: AttachmentKindImage, MIMEType: "image/png"},
+			)
 			linked[id] = true
 		}
 	}
@@ -159,7 +162,12 @@ func projectBrowserAnnotations(message, raw string) (string, error) {
 		if out.Len() != 0 {
 			out.WriteString("\n\n")
 		}
-		fmt.Fprintf(&out, "[Browser annotation: %s; ref=%s]\n", annotationMarkerText(label), annotationMarkerText(item.ID))
+		fmt.Fprintf(
+			&out,
+			"[Browser annotation: %s; ref=%s]\n",
+			annotationMarkerText(label),
+			annotationMarkerText(item.ID),
+		)
 		out.WriteString(`<compozy_context kind="browser-annotation">`)
 		out.WriteString(html.EscapeString(strings.TrimSuffix(data.String(), "\n")))
 		out.WriteString("</compozy_context>")
