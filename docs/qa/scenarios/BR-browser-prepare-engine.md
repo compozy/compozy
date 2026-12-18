@@ -1,0 +1,26 @@
+---
+id: BR-browser-prepare-engine
+area: BR
+title: Prepare Chromium and enforce workspace limits
+persona: Dora
+journey: J-integrated-browser
+expected: The operator sees one installation and the workspace respects the daemon limit.
+entry_points: compozy browser status; Settings → Browser
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps:
+---
+
+Integrated Browser · S1 · US-003 · IT-003 · UT-048
+
+1. Start with a disposable host that has no browser engine or custom executable.
+2. Request two headless tabs concurrently. Check `compozy browser status` for one installation and progress.
+3. On a Linux fixture with missing libraries, confirm `browser_host_setup_required` identifies `compozy browser setup`.
+4. Set the daemon limit below the workspace limit. Open tabs until `browser_tab_limit_reached` appears.
+5. Try to override `browser.sandbox` from the profile and workspace. Confirm both reject the change.
+6. Close one tab. Confirm another tab can open without a new installation.

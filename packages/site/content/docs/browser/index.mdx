@@ -1,0 +1,72 @@
+---
+title: Integrated Browser
+description: Open a workspace page, watch an agent, take control and send visual feedback to a session.
+---
+
+Open **Browser** from the dock or beside a session. Enter a URL, select a live browser tab or choose a development server.
+Check the session and worktree beside each port before you open it. On a Remote Computer, `localhost` refers to that computer.
+
+A browser tab is one page in your workspace. A desktop tab can hold a Browser window beside other windows.
+Closing the last Browser window leaves autonomous background tabs available in the live list until they close or expire.
+
+## Inspect a development server
+
+Start your application in the [integrated terminal](/docs/terminal). For a server on port 5173, run these commands in the same workspace.
+
+```bash
+compozy browser status
+compozy browser servers
+compozy browser open http://localhost:5173 --reveal
+```
+
+Use **Device Toolbar** to rotate a preset or set a custom viewport. Press Cmd+F or Ctrl+F to find text.
+Persistent tabs recover their last URL, viewport, zoom and color scheme after a daemon restart.
+
+The first headless tab can trigger a Chromium download. Check progress with `compozy browser status`.
+An operator can install the engine in advance with `compozy browser engine install`.
+On Linux, run `compozy browser setup` on the host if the daemon reports `browser_host_setup_required`.
+
+## Choose a browser profile
+
+A browser profile holds cookies and web storage within one CompozyOS profile and workspace.
+Agents use the persistent `default` browser profile unless they request another one.
+
+- Use **Settings → Browser** to create a named browser profile for a separate account. You can create up to 24.
+- Use `--browser-profile` to select that account. The global `--profile` flag selects the CompozyOS profile.
+- Use `--ephemeral` for an isolated incognito tab. Leave the browser profile unspecified.
+- To change the browser profile, open a new tab. **Clear cookies & cache** removes data for the selected browser profile.
+
+Incognito tabs keep no browser history, journal or saved screenshots. Downloads expire when you close the tab.
+If you confirm an annotation transfer, the target session keeps the attachment.
+
+## Share control with an agent
+
+Open the agent's tab from the live list or select **Open in Browser** on a screenshot card.
+The cursor and banner identify the driver. Select **Take control** or click inside the page to interrupt agent input.
+Release control when you finish. The agent needs fresh page references before it resumes.
+
+If an agent requests a [login handoff](/docs/browser/automation#login-handoff-and-vault), open **Needs you**.
+Complete the challenge in the browser tab. Select **Done signing in** or **Cancel**.
+
+## Send visual feedback
+
+1. Select **Annotate**. Pick an element or drag a rectangle around up to 20 elements.
+2. Draw or erase marks, preview a style change or dictate a note.
+3. Choose the target session. Inspect the cropped image in the composer.
+4. Send the prompt or steer the active turn.
+
+The session receives element details, the cropped image and any style changes.
+CompozyOS reverses live style previews when you commit or cancel. Press Escape to cancel.
+
+## Choose where the page runs
+
+With `auto`, new tabs join the runtime that already serves their browser profile.
+Otherwise, visible local desktop tabs use Electron. Web, remote and unattended tabs use daemon-managed headless Chromium.
+
+A runtime change can affect every tab in the same browser profile.
+Review those tabs before you use `compozy browser runtime "$TAB_ID" headless --scope profile`.
+Cookies can transfer. Local storage and IndexedDB stay with the previous runtime.
+Close desktop DevTools before you resume automation.
+
+See [Browser automation](/docs/browser/automation) for the CLI, tools and extension permissions.
+See [Browser settings](/docs/browser/settings) for default values and remote access.
