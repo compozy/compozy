@@ -400,13 +400,19 @@ func missingCLIClassification(
 	providerName string,
 	nativeCLI *providerauth.NativeCLIStatus,
 ) Classification {
-	message := providerauth.NativeCLIMissingMessage(providerName, nativeCLI)
+	action := ProviderFailureActionInstallCLI
+	message := providerauth.StandaloneAgyCommandHint(providerName, nativeCLI)
+	if message != "" {
+		action = ProviderFailureActionInspect
+	} else {
+		message = providerauth.NativeCLIMissingMessage(providerName, nativeCLI)
+	}
 	return Classification{
 		State:   ProviderAuthStateMissingCLI,
 		Code:    diagcontract.CodeProviderCLIMissing,
 		Message: message,
 		Kind:    ProviderFailureCLIMissing,
-		Action:  ProviderFailureActionInstallCLI,
+		Action:  action,
 	}
 }
 

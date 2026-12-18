@@ -96,7 +96,17 @@ export function getProviderStateView(provider: SettingsProviderEntry): ProviderS
         cta: { label: "Add key", intent: "configure" },
       };
     }
-    case "binary-missing":
+    case "binary-missing": {
+      const status = provider.auth_status;
+      if (status?.state === "missing_cli" && status.login?.recommended_action === "inspect") {
+        return {
+          tone: "warning",
+          label,
+          display: "Command unavailable",
+          hint: status.message?.trim() || "Check the provider command in settings.",
+          cta: { label: "Edit settings", intent: "edit" },
+        };
+      }
       // Absence is a fact, not a warning: the amber stays for broken setups.
       return {
         tone: "neutral",
@@ -105,6 +115,7 @@ export function getProviderStateView(provider: SettingsProviderEntry): ProviderS
         hint: "The app for this provider isn't installed on this computer yet.",
         cta: { label: "Edit settings", intent: "edit" },
       };
+    }
     case "needs-sign-in":
       return {
         tone: "warning",

@@ -307,6 +307,41 @@ func TestProviderAGYAuthOperations(t *testing.T) {
 		}
 	})
 
+	t.Run("Should distinguish obsolete server overrides from a missing native CLI", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name     string
+			override compozyconfig.ProviderConfig
+			action   authproviders.ProviderFailureAction
+		}{
+			{"builtin", compozyconfig.ProviderConfig{}, authproviders.ProviderFailureActionInstallCLI},
+			{"command", compozyconfig.ProviderConfig{Command: "agy_acp_server.par --uid="}, authproviders.ProviderFailureActionInspect},
+			{"login", compozyconfig.ProviderConfig{AuthLoginCmd: "agy_acp_server.exe --login"}, authproviders.ProviderFailureActionInspect},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				deps := newTestDeps(t, nil)
+				cfg := compozyconfig.DefaultWithHome(mustTestHomePaths(t))
+				cfg.Providers["agy"] = tc.override
+				deps.loadConfig = func() (compozyconfig.Config, error) { return cfg, nil }
+				deps.resolveProviderAuthCommand = func(context.Context, string, []string, string) (string, error) {
+					return "", exec.ErrNotFound
+				}
+				stdout, _, err := executeRootCommand(t, deps, "provider", "auth", "status", "agy", "-o", "json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got providerAuthStatusRecord
+				if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.State != "missing_cli" || got.Login.RecommendedAction != tc.action {
+					t.Fatalf("status = %s, login = %+v, want missing_cli with %s", got.State, got.Login, tc.action)
+				}
+			})
+		}
+	})
+
 	t.Run("Should identify a missing standalone override and recover through the built-in CLI", func(t *testing.T) {
 		t.Parallel()
 		deps := newTestDeps(t, nil)
