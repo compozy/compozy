@@ -254,7 +254,7 @@ func (m *Service) startExec(
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.prepareEnvironment(ctx, workspaceID, request.Actor, &spec)
+	release, err := m.prepareEnvironment(ctx, workspaceID, request.Actor, settings, &spec)
 	if err != nil {
 		return nil, err
 	}

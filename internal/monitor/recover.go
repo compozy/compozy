@@ -362,6 +362,8 @@ func (s *Service) runRecovered(ctx context.Context, mon Monitor, item *entry) {
 	}
 	var watch Watch
 	switch mon.Kind {
+	case KindBrowser:
+		watch = func(context.Context) (Outcome, error) { return Outcome{Reason: ReasonBrowserUnavailable}, nil }
 	case KindTimer:
 		spec.Delay = remaining
 	case KindSession:

@@ -60,13 +60,13 @@ func (r *controlRoutes) controlLink(w http.ResponseWriter, req *http.Request) {
 	}
 	defer socket.Close()
 	link := &computerControlLink{routes: r, socket: socket}
-	if !link.authenticate(identity) {
+	if !link.authenticate(&identity) {
 		return
 	}
 	link.serve(req.Context(), identity)
 }
 
-func (p *computerControlLink) authenticate(identity store.ControlComputer) bool {
+func (p *computerControlLink) authenticate(identity *store.ControlComputer) bool {
 	p.socket.SetReadLimit(controlRequestLimit)
 	if err := p.socket.SetReadDeadline(time.Now().Add(controlHandshakeTimeout)); err != nil {
 		return false
@@ -80,9 +80,14 @@ func (p *computerControlLink) authenticate(identity store.ControlComputer) bool 
 		return false
 	}
 	var proof remoteproto.ComputerAuthentication
-	return json.Unmarshal(message.Data, &proof) == nil && remoteproto.VerifyComputerChallenge(
+	if json.Unmarshal(message.Data, &proof) != nil || !remoteproto.VerifyComputerChallenge(
 		identity.Key, p.routes.config.Issuer, identity.ID, nonce, proof.Signature,
-	)
+	) {
+		return false
+	}
+	identity.BrowserScopes = proof.BrowserScopes
+	identity.LegacySnapshotEpoch = proof.LegacySnapshotEpoch
+	return true
 }
 
 func (p *computerControlLink) serve(ctx context.Context, identity store.ControlComputer) {

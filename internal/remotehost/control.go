@@ -133,12 +133,16 @@ func (c *controlLink) authenticate(ctx context.Context, socket *websocket.Conn) 
 		return errors.New("invalid computer control challenge")
 	}
 	signature := remoteproto.SignComputerChallenge(c.key, c.cloud.Origin(), c.id, challenge.Nonce)
+	auth := remoteproto.ComputerAuthentication{Signature: signature, BrowserScopes: true}
+	if old := c.sessions.Snapshot(); old.Linked && !old.HasBrowserScopes() {
+		auth.LegacySnapshotEpoch = old.SecurityEpoch
+	}
 	return sendControl(
 		handshake,
 		socket,
 		remoteproto.ControlAuthenticate,
 		0,
-		remoteproto.ComputerAuthentication{Signature: signature},
+		auth,
 	)
 }
 

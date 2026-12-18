@@ -142,7 +142,11 @@ func (q *Queries) EffectiveControlScopes(
 	if err != nil {
 		return nil, err
 	}
-	scopes := remoteproto.DefaultScopes(device.Admin)
+	host, err := q.ControlComputer(ctx, computer)
+	if err != nil {
+		return nil, err
+	}
+	scopes := remoteproto.HostScopes(device.Admin, host.BrowserScopes)
 	for _, row := range rows {
 		scopes = restrictScopes(scopes, row.Scopes)
 	}
@@ -158,9 +162,13 @@ func (q *Queries) ControlSnapshotDevices(
 	if err != nil {
 		return nil, err
 	}
+	host, err := q.ControlComputer(ctx, computer)
+	if err != nil {
+		return nil, err
+	}
 	devices := make([]remoteproto.SnapshotDevice, 0, len(rows))
 	for _, row := range rows {
-		scopes := remoteproto.DefaultScopes(row.Admin)
+		scopes := remoteproto.HostScopes(row.Admin, host.BrowserScopes)
 		if row.HasGlobalScopes {
 			scopes = restrictScopes(scopes, row.GlobalScopes)
 		}

@@ -18,15 +18,15 @@ const fixtureIssuedAt = 1795392000
 func TestVerifyGrant(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should accept browser scopes without granting them by default", func(t *testing.T) {
+	t.Run("Should grant browser scopes only to capable hosts [UT-047]", func(t *testing.T) {
 		t.Parallel()
 		for _, scope := range []Scope{ScopeBrowserR, ScopeBrowserW} {
 			if !scope.Valid() {
 				t.Errorf("Scope(%q).Valid() = false", scope)
 			}
 			for _, admin := range []bool{false, true} {
-				if slices.Contains(DefaultScopes(admin), scope) {
-					t.Errorf("DefaultScopes(%t) contains %q", admin, scope)
+				if !slices.Contains(DefaultScopes(admin), scope) || slices.Contains(HostScopes(admin, false), scope) {
+					t.Errorf("incorrect capability gate for admin=%t, scope=%q", admin, scope)
 				}
 			}
 		}
