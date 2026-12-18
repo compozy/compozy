@@ -143,6 +143,57 @@ func TestCORSMiddlewareRejectsReboundRequestHost(t *testing.T) {
 func TestBrowserRequestProtectionRouteBoundary(t *testing.T) {
 	t.Parallel()
 
+	for _, method := range []string{
+		http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodConnect, http.MethodTrace,
+	} {
+		t.Run("Should reject a foreign Host without browser metadata on "+method+" [UT-046]", func(t *testing.T) {
+			t.Parallel()
+			for _, guard := range []gin.HandlerFunc{
+				corsMiddleware("127.0.0.1:2123"),
+				browserRequestProtectionMiddleware("[::1]:2123"),
+			} {
+				engine := gin.New()
+				engine.Use(guard)
+				engine.Handle(method, "/api/status", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+				req := httptest.NewRequestWithContext(t.Context(), method, "/api/status", http.NoBody)
+				req.Host = "evil.example:2123"
+				response := httptest.NewRecorder()
+				engine.ServeHTTP(response, req)
+				if response.Code != http.StatusForbidden {
+					t.Fatalf("%s status = %d, want 403", method, response.Code)
+				}
+				var payload contract.ErrorPayload
+				decodeJSONResponse(t, response, &payload)
+				if payload.Error != errRequestHostNotAllowed.Error() {
+					t.Fatalf("%s error = %q", method, payload.Error)
+				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		host      string
+		forwarded bool
+	}{
+		{"localhost:2123", false},
+		{"127.0.0.1:2123", false},
+		{"[::1]:2123", false},
+		{"bridge.example:2123", true},
+	} {
+		t.Run("Should accept the configured request target "+tc.host, func(t *testing.T) {
+			t.Parallel()
+			engine := gin.New()
+			engine.Use(corsMiddlewareWithForwardedTarget("127.0.0.1:2123", tc.forwarded))
+			engine.Use(browserRequestProtectionMiddlewareWithForwardedTarget("127.0.0.1:2123", tc.forwarded))
+			engine.GET("/api/status", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+			response := performRequest(t, engine, http.MethodGet, "http://"+tc.host+"/api/status", nil)
+			if response.Code != http.StatusNoContent {
+				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+			}
+		})
+	}
+
 	t.Run("Should reject cross-site unsafe requests on ordinary API routes", func(t *testing.T) {
 		t.Parallel()
 

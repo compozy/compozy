@@ -859,10 +859,8 @@ func TestRemovedRoutesUseUnknownRouteBehaviorIT011(t *testing.T) {
 	} {
 		t.Run("Should use unknown route behavior for "+tc.method+" "+tc.path, func(t *testing.T) {
 			t.Parallel()
-			unknown := httptest.NewRecorder()
-			engine.ServeHTTP(unknown, httptest.NewRequestWithContext(t.Context(), tc.method, "/api/nope", http.NoBody))
-			response := httptest.NewRecorder()
-			engine.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, http.NoBody))
+			unknown := performRequest(t, engine, tc.method, "/api/nope", nil)
+			response := performRequest(t, engine, tc.method, tc.path, nil)
 			if response.Code != http.StatusNotFound || response.Code != unknown.Code ||
 				response.Body.String() != unknown.Body.String() ||
 				response.Header().Get("Content-Type") != unknown.Header().Get("Content-Type") {
@@ -3345,7 +3343,7 @@ func TestPromptSessionHandlerSeparatesPromptExecutionFromDelivery(t *testing.T) 
 		req := httptest.NewRequestWithContext(
 			requestCtx,
 			http.MethodPost,
-			"/api/workspaces/ws-workspace/sessions/sess-123/prompt",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/prompt",
 			strings.NewReader(
 				`{"message":"hello","message_id":"msg-delivery-cancel","idempotency_key":"idem-delivery-cancel"}`,
 			),
@@ -4887,7 +4885,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 			if verb == "archive" {
 				method, path = http.MethodPost, "/api/workspaces/ws-workspace/sessions/sess-123/archive?stop=true&processes=terminate"
 			}
-			request := httptest.NewRequestWithContext(ctx, method, path, http.NoBody)
+			request := httptest.NewRequestWithContext(ctx, method, "http://127.0.0.1"+path, http.NoBody)
 			response := httptest.NewRecorder()
 			newTestRouter(t, handlers).ServeHTTP(response, request)
 			if response.Code < 400 || processes.afterStop == nil || processes.calls != 0 {
@@ -4933,7 +4931,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 		request := httptest.NewRequestWithContext(
 			ctx,
 			http.MethodDelete,
-			"/api/workspaces/ws-workspace/sessions/sess-123?processes=terminate",
+			"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123?processes=terminate",
 			http.NoBody,
 		)
 		response := httptest.NewRecorder()
@@ -4977,7 +4975,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 				request := httptest.NewRequestWithContext(
 					ctx,
 					http.MethodPost,
-					"/api/workspaces/ws-workspace/sessions/sess-123/stop",
+					"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stop",
 					strings.NewReader(tc.body),
 				)
 				request.Header.Set("Content-Type", "application/json")
@@ -5021,7 +5019,7 @@ func TestSessionProcessHandlers(t *testing.T) {
 			request := httptest.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
-				"/api/workspaces/ws-workspace/sessions/sess-123/stop",
+				"http://127.0.0.1/api/workspaces/ws-workspace/sessions/sess-123/stop",
 				strings.NewReader(body),
 			)
 			request.Header.Set("Content-Type", "application/json")

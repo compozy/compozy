@@ -93,6 +93,7 @@ func corsMiddleware(boundHost string) gin.HandlerFunc {
 }
 
 func corsMiddlewareWithForwardedTarget(boundHost string, allowForwardedTarget bool) gin.HandlerFunc {
+	loopback := requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(boundHost))
 	return func(c *gin.Context) {
 		origin := strings.TrimSpace(c.GetHeader("Origin"))
 		headers := c.Writer.Header()
@@ -123,6 +124,11 @@ func corsMiddlewareWithForwardedTarget(boundHost string, allowForwardedTarget bo
 			headers.Set("Access-Control-Allow-Origin", allowedOrigin)
 		}
 
+		// Preflight and public routes can bypass the API route guard.
+		if loopback && !requestorigin.RequestTargetAllowedForMode(c.Request, boundHost, allowForwardedTarget) {
+			abortForbiddenRequest(c, errRequestHostNotAllowed)
+			return
+		}
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
@@ -156,9 +162,10 @@ func browserRequestProtectionMiddlewareWithForwardedTarget(
 	boundHost string,
 	allowForwardedTarget bool,
 ) gin.HandlerFunc {
+	loopback := requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(boundHost))
 	protection := http.NewCrossOriginProtection()
 	return func(c *gin.Context) {
-		if requestorigin.HasBrowserRequestMetadata(c.Request) &&
+		if (loopback || requestorigin.HasBrowserRequestMetadata(c.Request)) &&
 			!requestorigin.RequestTargetAllowedForMode(c.Request, boundHost, allowForwardedTarget) {
 			abortForbiddenRequest(c, errRequestHostNotAllowed)
 			return

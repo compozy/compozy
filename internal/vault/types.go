@@ -28,17 +28,18 @@ var (
 var EnvNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 var vaultRefPattern = regexp.MustCompile(
-	`^vault:(providers|profiles|automation|mcp|hooks|extensions|sessions|observability)/` +
+	`^vault:(providers|profiles|automation|mcp|hooks|extensions|sessions|observability|browser)/` +
 		`[a-z0-9][a-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*$`,
 )
 
 var vaultRefPrefixPattern = regexp.MustCompile(
-	`^vault:(providers|profiles|automation|mcp|hooks|extensions|sessions|observability)/` +
+	`^vault:(providers|profiles|automation|mcp|hooks|extensions|sessions|observability|browser)/` +
 		`(?:[A-Za-z0-9][A-Za-z0-9_.-]*(?:/|$))*$`,
 )
 
 var supportedNamespaces = map[string]struct{}{
 	"automation":     {},
+	"browser":        {},
 	"extensions":     {},
 	"hooks":          {},
 	"mcp":            {},
@@ -128,9 +129,9 @@ func ValidateSecretRef(ref string) error {
 	if !vaultRefPattern.MatchString(normalized) {
 		return fmt.Errorf(
 			"%w: use vault:<namespace>/<path> with providers, profiles, automation, mcp, hooks, extensions, sessions, "+
-				"or observability. "+
-				"Path segments must start with a letter or digit and contain only letters, digits, dots, underscores, or hyphens; "+
-				"keep the first path segment lowercase",
+				"observability, or browser. "+
+				"Path segments must start with a letter or digit and contain only letters, digits, dots, underscores, or hyphens. "+
+				"Use lowercase letters in the first path segment",
 			ErrUnsupportedSecretRef,
 		)
 	}

@@ -648,7 +648,7 @@ func newSession(id string) *session.Session {
 
 func performRequest(t *testing.T, engine http.Handler, method, path string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
-	return testutil.PerformRequest(t, engine, method, path, body)
+	return performRequestWithHeaders(t, engine, method, path, body, nil)
 }
 
 func performRequestWithHeaders(
@@ -659,6 +659,9 @@ func performRequestWithHeaders(
 	headers map[string]string,
 ) *httptest.ResponseRecorder {
 	t.Helper()
+	if strings.HasPrefix(path, "/") {
+		path = "http://127.0.0.1" + path
+	}
 	return testutil.PerformRequestWithHeaders(t, engine, method, path, body, headers)
 }
 
