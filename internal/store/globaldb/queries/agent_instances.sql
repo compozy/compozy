@@ -65,12 +65,13 @@ ON CONFLICT(instance_id, day) DO NOTHING;
 UPDATE agent_instances SET state = 'active', pause_reason = '', updated_at = ?
 WHERE id = ? AND state = 'paused' AND archived_at IS NULL;
 
--- name: ArchiveAgentInstance :execrows
-UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL;
+-- name: ArchiveAgentInstance :one
+UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
+RETURNING main_session_id;
 
--- name: ArchiveInstanceMain :exec
+-- name: ArchiveInstanceMain :execrows
 UPDATE sessions SET archived_at = COALESCE(archived_at, sqlc.arg(now)), pinned_at = NULL, pin_position = NULL
-WHERE sessions.id = (SELECT i.main_session_id FROM agent_instances AS i WHERE i.id = sqlc.arg(instance_id));
+WHERE id = sqlc.arg(session_id) AND state = 'stopped';
 
 -- name: UnarchiveAgentInstance :exec
 UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?

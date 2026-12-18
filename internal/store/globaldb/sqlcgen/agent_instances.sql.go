@@ -10,8 +10,9 @@ import (
 	"database/sql"
 )
 
-const archiveAgentInstance = `-- name: ArchiveAgentInstance :execrows
+const archiveAgentInstance = `-- name: ArchiveAgentInstance :one
 UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
+RETURNING main_session_id
 `
 
 type ArchiveAgentInstanceParams struct {
@@ -20,27 +21,29 @@ type ArchiveAgentInstanceParams struct {
 	ID         string         `json:"id"`
 }
 
-func (q *Queries) ArchiveAgentInstance(ctx context.Context, arg ArchiveAgentInstanceParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, archiveAgentInstance, arg.ArchivedAt, arg.UpdatedAt, arg.ID)
+func (q *Queries) ArchiveAgentInstance(ctx context.Context, arg ArchiveAgentInstanceParams) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, archiveAgentInstance, arg.ArchivedAt, arg.UpdatedAt, arg.ID)
+	var main_session_id sql.NullString
+	err := row.Scan(&main_session_id)
+	return main_session_id, err
+}
+
+const archiveInstanceMain = `-- name: ArchiveInstanceMain :execrows
+UPDATE sessions SET archived_at = COALESCE(archived_at, ?1), pinned_at = NULL, pin_position = NULL
+WHERE id = ?2 AND state = 'stopped'
+`
+
+type ArchiveInstanceMainParams struct {
+	Now       sql.NullString `json:"now"`
+	SessionID string         `json:"session_id"`
+}
+
+func (q *Queries) ArchiveInstanceMain(ctx context.Context, arg ArchiveInstanceMainParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, archiveInstanceMain, arg.Now, arg.SessionID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const archiveInstanceMain = `-- name: ArchiveInstanceMain :exec
-UPDATE sessions SET archived_at = COALESCE(archived_at, ?1), pinned_at = NULL, pin_position = NULL
-WHERE sessions.id = (SELECT i.main_session_id FROM agent_instances AS i WHERE i.id = ?2)
-`
-
-type ArchiveInstanceMainParams struct {
-	Now        sql.NullString `json:"now"`
-	InstanceID string         `json:"instance_id"`
-}
-
-func (q *Queries) ArchiveInstanceMain(ctx context.Context, arg ArchiveInstanceMainParams) error {
-	_, err := q.db.ExecContext(ctx, archiveInstanceMain, arg.Now, arg.InstanceID)
-	return err
 }
 
 const archiveWorkspaceAgentInstances = `-- name: ArchiveWorkspaceAgentInstances :exec

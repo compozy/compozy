@@ -4213,6 +4213,15 @@ func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
 				t.Fatalf("metrics leaked profile=%+v %v", other, err)
 			}
 
+			_, err = db.Instances().Archive(ctx, instance.ID)
+			live, ok := errors.AsType[*store.SessionArchiveLiveMemberError](err)
+			if !ok || live.SessionID != successor {
+				t.Fatalf("archive with live successor = %v", err)
+			}
+			if held, err := db.Instances().HeldWakes(ctx, instance.ID); err != nil || held != 3 {
+				t.Fatalf("held after refused archive = %d, %v", held, err)
+			}
+			stopInstanceMainForArchive(t, db, successor)
 			if _, err := db.Instances().Archive(ctx, instance.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -4283,6 +4292,7 @@ func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
 			if _, err := db.Instances().Pause(ctx, instance.ID, reason); err != nil {
 				t.Fatal(err)
 			}
+			stopInstanceMainForArchive(t, db, main)
 			if _, err := db.Instances().Archive(ctx, instance.ID); err != nil {
 				t.Fatal(err)
 			}

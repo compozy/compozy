@@ -275,11 +275,12 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 		"archive instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
+			at := sql.NullString{String: now, Valid: true}
 			if err := q.CancelInstanceAutoPicks(
 				ctx,
 				sqlcgen.CancelInstanceAutoPicksParams{
-					CanceledAt: sql.NullString{String: store.FormatTimestamp(r.now()), Valid: true},
-					UpdatedAt:  store.FormatTimestamp(r.now()),
+					CanceledAt: at,
+					UpdatedAt:  now,
 					InstanceID: id,
 				},
 			); err != nil {
@@ -292,26 +293,32 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 				ctx,
 				sqlcgen.CancelInstanceLineageInputsParams{
 					InstanceID: id,
-					Now:        sql.NullString{String: now, Valid: true},
+					Now:        at,
 				},
 			); err != nil {
 				return err
 			}
 
-			if err := q.ArchiveInstanceMain(ctx, sqlcgen.ArchiveInstanceMainParams{
-				InstanceID: id, Now: sql.NullString{String: now, Valid: true},
-			}); err != nil {
+			main, err := q.ArchiveAgentInstance(ctx, sqlcgen.ArchiveAgentInstanceParams{
+				ID: id, ArchivedAt: at, UpdatedAt: now,
+			})
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil || !main.Valid {
 				return err
 			}
-			_, err := q.ArchiveAgentInstance(
-				ctx,
-				sqlcgen.ArchiveAgentInstanceParams{
-					ID:         id,
-					ArchivedAt: sql.NullString{String: now, Valid: true},
-					UpdatedAt:  now,
-				},
-			)
-			return err
+			// Only the session manager can stop a live main. Refuse a live successor and roll back the archive.
+			changed, err := q.ArchiveInstanceMain(ctx, sqlcgen.ArchiveInstanceMainParams{
+				SessionID: main.String, Now: at,
+			})
+			if err != nil {
+				return err
+			}
+			if changed == 0 {
+				return &store.SessionArchiveLiveMemberError{SessionID: main.String}
+			}
+			return nil
 		},
 	)
 	if err != nil {
@@ -347,13 +354,13 @@ func (r *InstanceRepo) Unarchive(
 			if err := checkInstanceRestore(ctx, q, row, limit, operator, r.now()); err != nil {
 				return agentinstance.Instance{}, err
 			}
+			if err := q.UnarchiveInstanceMain(ctx, id); err != nil {
+				return agentinstance.Instance{}, err
+			}
 			if err := q.UnarchiveAgentInstance(
 				ctx,
 				sqlcgen.UnarchiveAgentInstanceParams{ID: id, UpdatedAt: store.FormatTimestamp(r.now())},
 			); err != nil {
-				return agentinstance.Instance{}, err
-			}
-			if err := q.UnarchiveInstanceMain(ctx, id); err != nil {
 				return agentinstance.Instance{}, err
 			}
 			if err := q.ClearLatchedAgentInstanceBudgetPause(ctx, id); err != nil {

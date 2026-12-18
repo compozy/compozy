@@ -157,7 +157,7 @@ func (h *BaseHandlers) ListAgentInstances(c *gin.Context) {
 		h.respondError(c, 422, err)
 		return
 	}
-	query.IncludeArchived = !peers && query.State == "archived"
+	query.IncludeArchived = !peers && query.State == queryFilterArchivedValue
 	var result contract.AgentInstanceListResponse
 	if peers {
 		result, err = h.AgentInstances.PeersPage(c.Request.Context(), query, actor, h.WorkspaceAccess, "")

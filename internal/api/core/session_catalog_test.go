@@ -144,9 +144,17 @@ func TestSessionCatalogInstanceAuthority(t *testing.T) {
 		f := newInstanceCatalogFixture(t)
 		main := f.adopt(t, "coder")
 		f.adopt(t, "peer")
-		f.register(t, "predecessor", "coder")
-		f.exec(t, "UPDATE sessions SET instance_id=?, archived_at=? WHERE id='predecessor'",
-			main.ID, store.FormatTimestamp(main.CreatedAt))
+		const successor = "sess-coder-successor"
+		f.register(t, successor, "coder")
+		if err := f.db.Instances().PublishRotation(t.Context(), agentinstance.RotationPublication{
+			InstanceID: main.ID, PredecessorID: main.MainSessionID, SuccessorID: successor,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(t, "UPDATE sessions SET state='stopped' WHERE instance_id=?", main.ID)
+		if _, err := f.db.SetSessionArchived(t.Context(), catalogWorkspace, main.MainSessionID, true); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := f.db.Instances().Archive(t.Context(), main.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +166,7 @@ func TestSessionCatalogInstanceAuthority(t *testing.T) {
 			}
 			for i := range page.Sessions {
 				row := &page.Sessions[i]
-				if !peer && row.ID == main.MainSessionID {
+				if !peer && row.ID == successor {
 					if row.InstanceSummary == nil || row.InstanceSummary.InstanceID != main.ID ||
 						row.InstanceSummary.State != "archived" {
 						t.Fatalf("archived main: %+v", row)

@@ -72,7 +72,7 @@ func (api *AgentInstanceAPI) catalogInstanceIDs(
 		IncludeArchived: query.Archive == session.ArchiveOnly || query.Archive == session.ArchiveInclude,
 	}
 	if query.Archive == session.ArchiveOnly {
-		list.State = "archived"
+		list.State = queryFilterArchivedValue
 	}
 	if query.WorkspaceID != userScopeWorkspaceRef {
 		list.WorkspaceID = query.WorkspaceID
@@ -105,7 +105,7 @@ func (api *AgentInstanceAPI) catalogInstanceIDs(
 
 func catalogInstanceInScope(row *agentinstance.Instance, list *agentinstance.ListQuery) bool {
 	return (list.IncludeArchived || row.ArchivedAt == nil) &&
-		(list.State != "archived" || row.ArchivedAt != nil) &&
+		(list.State != queryFilterArchivedValue || row.ArchivedAt != nil) &&
 		(list.AllProfiles || row.ProfileID == list.ProfileID) &&
 		(list.AllWorkspaces || row.WorkspaceID == list.WorkspaceID)
 }

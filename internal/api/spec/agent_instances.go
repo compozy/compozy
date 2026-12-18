@@ -8,6 +8,7 @@ import (
 
 func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
+	operations = append(operations, agentInstanceProposalOperations()...)
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentSkillReviewOperations()...)
 	operations = append(operations, agentSkillInstallConflictOperations()...)
@@ -152,7 +153,7 @@ func agentInstanceCatalogOperations() []OperationSpec {
 	}
 }
 
-func agentInstanceDetailOperations() []OperationSpec {
+func agentInstanceProposalOperations() []OperationSpec {
 	var operations []OperationSpec
 	for _, proposal := range []struct {
 		verb, summary     string
@@ -180,6 +181,11 @@ func agentInstanceDetailOperations() []OperationSpec {
 			Responses:   []ResponseSpec{{Status: 200, Description: "OK", Body: proposal.response}},
 		})
 	}
+	return operations
+}
+
+func agentInstanceDetailOperations() []OperationSpec {
+	var operations []OperationSpec
 	for _, verb := range []struct{ method, path, id, summary string }{
 		{httpMethodGet, "", "getAgentInstance", "Get an agent instance"},
 		{httpMethodPost, "/pause", "pauseAgentInstance", "Pause an agent instance"},

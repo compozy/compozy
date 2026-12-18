@@ -210,6 +210,15 @@ func TestInstanceSessionRegistration(t *testing.T) {
 	}
 }
 
+func stopInstanceMainForArchive(t *testing.T, db *GlobalDB, id string) {
+	t.Helper()
+	if err := db.UpdateSessionState(t.Context(), store.SessionStateUpdate{
+		ID: id, State: globalDBSessionStateStopped,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInstanceLifecycle(t *testing.T) {
 	t.Run(
 		"Should retain a paused instance when resume exceeds the cap and allow recreation after archive",
@@ -303,6 +312,7 @@ func TestInstanceLifecycle(t *testing.T) {
 			if wake, err := repo.WakeState(t.Context(), first.ID); err != nil || wake.UnattendedTurns != 0 {
 				t.Fatalf("resumed wake state: %+v %v", wake, err)
 			}
+			stopInstanceMainForArchive(t, db, main)
 			if _, err := repo.Archive(t.Context(), first.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -336,6 +346,26 @@ func TestInstanceLifecycle(t *testing.T) {
 }
 
 func TestInstanceAdoption(t *testing.T) {
+	t.Run("Should reject an archived root as the main of a live instance", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "archived-root", "sess-archived-root")
+		stopInstanceMainForArchive(t, db, main)
+		if _, err := db.SetSessionArchived(ctx, workspace, main, true); err != nil {
+			t.Fatal(err)
+		}
+		_, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 1)
+		if !errors.Is(err, agentinstance.ErrScopeMismatch) {
+			t.Fatalf("adopt archived root = %v", err)
+		}
+		if count, err := db.Instances().CountActive(ctx, store.DefaultProfileID); err != nil || count != 0 {
+			t.Fatalf("active instances after rejected adoption = %d, %v", count, err)
+		}
+	})
 	t.Run("Should roll back failed adoption and atomically adopt a matching root", func(t *testing.T) {
 		t.Parallel()
 		db, err := OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), GlobalDatabaseName))
@@ -1192,10 +1222,7 @@ func TestInstanceWorkspaceArchive(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := db.DB().
-				ExecContext(t.Context(), "UPDATE sessions SET state='stopped' WHERE id=?", main); err != nil {
-				t.Fatal(err)
-			}
+			stopInstanceMainForArchive(t, db, main)
 			_, err = db.SetWorkspaceArchived(t.Context(), workspaceID, true)
 			busy, ok := errors.AsType[*workspace.BusyError](err)
 			if !ok || len(busy.Blockers) != 1 || busy.Blockers[0].Kind != "instance" ||
@@ -1437,6 +1464,12 @@ func TestInstanceLifecycleHooks(t *testing.T) {
 			agentinstance.WithMainSessions(
 				&instanceServiceStarter{
 					start: func(context.Context, agentinstance.StartMainSession) (string, error) { return main, nil },
+					stop: func(ctx context.Context, id string) error {
+						return db.UpdateSessionState(
+							ctx,
+							store.SessionStateUpdate{ID: id, State: globalDBSessionStateStopped},
+						)
+					},
 				},
 			),
 			agentinstance.WithActiveLimit(10),
@@ -3502,6 +3535,7 @@ func TestInstanceChecksToggle(t *testing.T) {
 			if err != nil || !again.SkillAutoApprove || !again.UpdatedAt.Equal(on.UpdatedAt) {
 				t.Fatalf("repeated on = %+v, %v; want a no-op", again, err)
 			}
+			stopInstanceMainForArchive(t, db, main)
 			if _, err := repo.Archive(t.Context(), instance.ID); err != nil {
 				t.Fatal(err)
 			}
