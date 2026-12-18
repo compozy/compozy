@@ -17,6 +17,40 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
+func TestAddWindowsInheritedHandles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should preserve session flags and handle order across process group setup", func(t *testing.T) {
+		t.Parallel()
+		in, out, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := errors.Join(in.Close(), out.Close()); err != nil {
+				t.Error(err)
+			}
+		})
+
+		cmd := exec.CommandContext(t.Context(), "cmd.exe")
+		ConfigureCommandSession(cmd)
+		read, write := syscall.Handle(in.Fd()), syscall.Handle(out.Fd())
+		if err := AddWindowsInheritedHandles(cmd, read, write); err != nil {
+			t.Fatal(err)
+		}
+		ConfigureCommandProcessGroup(cmd)
+
+		attr := cmd.SysProcAttr
+		const flags = windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP
+		if !attr.HideWindow || attr.CreationFlags&flags != flags {
+			t.Fatalf("process attributes = %+v, want both session and process group flags", attr)
+		}
+		if got := attr.AdditionalInheritedHandles; len(got) != 2 || got[0] != read || got[1] != write {
+			t.Fatalf("inherited handles = %v, want [%d %d]", got, read, write)
+		}
+	})
+}
+
 // Invariant: process inspection returns the target account, not the caller's account.
 // Owner: procutil Windows process identity; canonical suite: native Windows process tests.
 func TestWindowsProcessIdentity(t *testing.T) {

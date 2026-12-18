@@ -28,7 +28,8 @@ var archives = map[string]archive{
 }
 
 func (a archive) url() string {
-	return "https://storage.googleapis.com/chrome-for-testing-public/" + Version + "/" + a.platform + "/chrome-headless-shell-" + a.platform + ".zip"
+	return "https://storage.googleapis.com/chrome-for-testing-public/" + Version + "/" +
+		a.platform + "/chrome-headless-shell-" + a.platform + ".zip"
 }
 
 func (a archive) binary() string {
