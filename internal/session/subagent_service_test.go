@@ -1621,7 +1621,7 @@ func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.Sessi
 func TestSubagentRecovery(t *testing.T) {
 	t.Parallel()
 	// Invariant: a lost row or failed fact write cannot block unrelated parent wakes or orphan cleanup.
-	for _, failure := range []string{"row removed", "fact write failed"} {
+	for _, failure := range []string{"row removed", "fact write failed", "blocked parent"} {
 		t.Run("Should continue recovery when deleted child facts have "+failure, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -1662,7 +1662,11 @@ func TestSubagentRecovery(t *testing.T) {
 				}
 				db.orphans = []string{"orphan"}
 				runtime.snapshots["orphan"] = subagentSnapshot{Info: &Info{ID: "orphan", State: StateActive}}
-				if err := s.Recover(t.Context()); err != nil {
+				ctx := t.Context()
+				if failure == "blocked parent" {
+					ctx = NewCheckpointResumeFilter("parent").WithContext(ctx)
+				}
+				if err := s.Recover(ctx); err != nil {
 					t.Fatal(err)
 				}
 				healthy, err := db.GetSubagent(t.Context(), "ws", "other")
@@ -1675,6 +1679,16 @@ func TestSubagentRecovery(t *testing.T) {
 				if healthy.Delivery != store.SubagentDeliveryClaimed || queued != 1 || !orphanStopped {
 					t.Fatalf("unrelated recovery blocked: row=%+v queues=%d orphanStopped=%v",
 						healthy, queued, orphanStopped)
+				}
+				if failure == "blocked parent" {
+					synctest.Wait()
+					s.mu.Lock()
+					scheduled := s.wakeRetries[row.ParentSessionID]
+					s.mu.Unlock()
+					got, err := db.GetSubagent(t.Context(), "ws", row.ID)
+					if scheduled || err != nil || got.Delivery != store.SubagentDeliveryPending {
+						t.Fatalf("blocked batch = %+v, retry = %t, error = %v", got, scheduled, err)
+					}
 				}
 				if failure == "fact write failed" {
 					got, err := db.GetSubagent(t.Context(), "ws", row.ID)

@@ -252,7 +252,7 @@ func workingEntry(ctx context.Context, root *os.Root, local string, width int) (
 	if !info.Mode().IsRegular() {
 		return treeEntry{}, ErrSkippedPathConflict
 	}
-	file, err := fileutil.OpenRegularFileAt(root, local)
+	file, err := fileutil.OpenRegularFileAt(ctx, root, local)
 	if err != nil {
 		return treeEntry{}, err
 	}

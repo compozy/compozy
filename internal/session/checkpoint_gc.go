@@ -11,18 +11,20 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-func (m *Manager) visitCheckpointSessions(ctx context.Context, fn func(context.Context, string) error) error {
+func (m *Manager) visitCheckpointSessions(
+	ctx context.Context, blocked *CheckpointResumeFilter, fn func(context.Context, string) error,
+) error {
 	dirs, err := os.ReadDir(m.homePaths.SessionsDir)
-	if errors.Is(err, os.ErrNotExist) {
+	if blocked == nil && errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return err
+		return errors.Join(errCheckpointEnumeration, err)
 	}
 	var failures []error
 	for _, dir := range dirs {
 		if err := ctx.Err(); err != nil {
-			return err
+			return errors.Join(errCheckpointEnumeration, err, errors.Join(failures...))
 		}
 		if !dir.IsDir() {
 			continue
@@ -31,17 +33,27 @@ func (m *Manager) visitCheckpointSessions(ctx context.Context, fn func(context.C
 		if err != nil || id != dir.Name() {
 			continue
 		}
-		if _, err := os.Stat(
-			store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, id)),
-		); errors.Is(
-			err,
-			os.ErrNotExist,
-		) {
+		if blocked != nil && blocked.blocks(ctx, id) {
 			continue
 		}
-		if err := m.visitCheckpointSession(ctx, id, fn); err != nil && !errors.Is(err, ErrSessionNotFound) {
-			failures = append(failures, err)
+		_, err = os.Stat(store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, id)))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
+		if err == nil {
+			err = m.visitCheckpointSession(ctx, id, fn)
+		}
+		if err == nil || (blocked == nil && errors.Is(err, ErrSessionNotFound)) {
+			continue
+		}
+		// Move and conversation guards can fail before the receipt callback runs.
+		if blocked != nil {
+			blocked.sessions[id] = true
+			if root, readErr := m.sessionCheckoutRoot(ctx, id); readErr == nil {
+				blocked.blockCheckout(root, id)
+			}
+		}
+		failures = append(failures, err)
 	}
 	return errors.Join(failures...)
 }
@@ -73,7 +85,7 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	defer endSweep()
 	cfg := m.checkpoints.settings.Load()
 	before := m.now().UTC().Add(-cfg.Retention)
-	err := m.visitCheckpointSessions(ctx, func(ctx context.Context, id string) (retErr error) {
+	err := m.visitCheckpointSessions(ctx, nil, func(ctx context.Context, id string) (retErr error) {
 		if active, ok := m.Get(id); ok && active.CurrentTurnID() != "" {
 			owners.KeepSession(id)
 			return nil

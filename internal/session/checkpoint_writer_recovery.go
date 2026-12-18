@@ -17,8 +17,11 @@ func (m *Manager) reconcileCheckoutWriters(ctx context.Context, blocked *Checkpo
 		return nil
 	}
 	writers, err := c.history.OpenCheckoutWriters(ctx)
-	if err != nil || len(writers) == 0 {
-		return err
+	if err != nil {
+		return errors.Join(errCheckpointEnumeration, err)
+	}
+	if len(writers) == 0 {
+		return nil
 	}
 	owners, incomplete, err := m.checkoutOwners(ctx)
 	if err != nil {

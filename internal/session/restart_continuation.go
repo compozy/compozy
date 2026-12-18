@@ -31,12 +31,12 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 		return err
 	}
 	blocked.lookup = m.sessionCheckoutRoot
-	infos = slices.DeleteFunc(infos, func(info *Info) bool {
+	resumable := slices.DeleteFunc(slices.Clone(infos), func(info *Info) bool {
 		return info != nil && blocked.blocks(ctx, info.ID)
 	})
 	ctx = blocked.WithContext(ctx)
-	waiting := m.restartWaitingSessions(ctx, infos)
-	if err := runRestartResumes(ctx, planRestartResumes(infos), restartResumeConcurrency,
+	waiting := m.restartWaitingSessions(ctx, resumable)
+	if err := runRestartResumes(ctx, planRestartResumes(resumable), restartResumeConcurrency,
 		func(ctx context.Context, id string) {
 			resumed, err := m.ResumeInterruptedSession(ctx, id)
 			if err == nil && !resumed && waiting[id] {
@@ -55,7 +55,7 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 	if err := m.recoverSpawnShutdownWakes(ctx, infos); err != nil {
 		return err
 	}
-	m.recoverChildSettleWakes(ctx, infos)
+	m.recoverChildSettleWakes(ctx, resumable)
 	m.retryChildSettleWakes(ctx)
 	return ctx.Err()
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
@@ -2538,6 +2539,7 @@ func (m *signInRecoverySessionManager) ResumeInterruptedSessions(
 
 type failedCheckpointBoot struct {
 	checkpointRecordingSessionManager
+	trace       []string
 	attempts    int
 	failures    int
 	partial     bool
@@ -2545,6 +2547,7 @@ type failedCheckpointBoot struct {
 }
 
 func (m *failedCheckpointBoot) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
+	m.trace = append(m.trace, "checkpoint")
 	m.attempts++
 	if m.attempts <= m.failures {
 		return nil, errors.New("cannot enumerate checkout recovery records")
@@ -2559,6 +2562,7 @@ func (m *failedCheckpointBoot) ResumeInterruptedSessions(
 	ctx context.Context,
 	blocked session.CheckpointResumeFilter,
 ) error {
+	m.trace = append(m.trace, "interrupted")
 	m.interrupted.resume(blocked.WithContext(ctx))
 	return nil
 }
@@ -2580,12 +2584,25 @@ func (p *checkpointBootPass) resume(ctx context.Context) {
 	}
 }
 
+type checkpointBootInstances struct {
+	agentinstance.InstanceStore
+	agentinstance.Admission
+	trace *[]string
+}
+
+func (s checkpointBootInstances) ReconciliationPage(context.Context, string, int) ([]agentinstance.Instance, error) {
+	*s.trace = append(*s.trace, "instances")
+	return nil, nil
+}
+
 type checkpointBootDelegations struct {
 	session.SubagentService
-	pass checkpointBootPass
+	trace *[]string
+	pass  checkpointBootPass
 }
 
 func (s *checkpointBootDelegations) Recover(ctx context.Context) error {
+	*s.trace = append(*s.trace, "delegated")
 	s.pass.resume(ctx)
 	return nil
 }
@@ -2613,8 +2630,19 @@ func TestBootCheckpointRecoveryFence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			manager := &failedCheckpointBoot{partial: tc.partial, failures: tc.failures}
-			delegated := &checkpointBootDelegations{}
-			state := &bootState{sessions: manager, subagents: delegated, logger: slog.New(slog.DiscardHandler)}
+			delegated := &checkpointBootDelegations{trace: &manager.trace}
+			instances := checkpointBootInstances{trace: &manager.trace}
+			service, err := agentinstance.NewService(
+				agentinstance.WithStore(instances), agentinstance.WithAdmission(instances),
+				agentinstance.WithMainSessions(instanceMainSessions{}), agentinstance.WithActiveLimit(1),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := &bootState{
+				sessions: manager, subagents: delegated, logger: slog.New(slog.DiscardHandler),
+				agentInstances: &core.AgentInstanceAPI{Service: service},
+			}
 			if tc.deferRecovery {
 				service, err := account.New(t.Context(), openDaemonTestGlobalDB(t), nil, t.TempDir(),
 					account.WithSignInRequired(true))
@@ -2649,14 +2677,24 @@ func TestBootCheckpointRecoveryFence(t *testing.T) {
 					}
 				}
 			}
-			if tc.deferRecovery &&
-				(manager.attempts != 0 || manager.interrupted.calls != 0 || delegated.pass.calls != 0) {
+			if tc.deferRecovery && len(manager.trace) != 0 {
 				t.Fatal("a recovery pass ran before the deferred journal read")
 			}
 			for _, work := range state.signInDeferred {
 				if err := work(t.Context()); err != nil {
 					t.Fatal(err)
 				}
+			}
+			var wantTrace []string
+			for range tc.failures + tc.want.calls {
+				wantTrace = append(wantTrace, "checkpoint")
+			}
+			wantTrace = append(wantTrace, "instances")
+			if tc.want.calls != 0 {
+				wantTrace = append(wantTrace, "delegated", "interrupted")
+			}
+			if !slices.Equal(manager.trace, wantTrace) {
+				t.Fatalf("boot order = %v, want %v", manager.trace, wantTrace)
 			}
 			if manager.attempts != tc.failures+tc.want.calls ||
 				!reflect.DeepEqual(manager.interrupted, tc.want) || !reflect.DeepEqual(delegated.pass, tc.want) {

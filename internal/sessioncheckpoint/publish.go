@@ -11,61 +11,57 @@ import (
 )
 
 func (t transition) publish(ctx context.Context) (state publicationState, err error) {
-	dir, leaf, err := fileutil.OpenParentDirectoryAt(t.root, t.local)
+	if t.after.mode == symlink || (t.after.mode == "" && t.before.mode == symlink) {
+		return t.publishLink(ctx)
+	}
+	dir, leaf, err := fileutil.OpenParentDirectoryAt(ctx, t.root, t.local)
 	if err != nil {
 		return notPublished, err
 	}
 	defer func() { err = errors.Join(err, dir.Close()) }()
 	if t.after.mode == "" {
-		if t.before.mode == symlink {
-			if err := t.verifyPublication(ctx, dir); err != nil {
-				return notPublished, err
-			}
-			if err := t.root.Remove(t.local); err != nil {
-				return publicationUncertain, err
-			}
-			return published, dir.Sync()
-		}
 		return t.remove(ctx, dir, leaf)
-	}
-	if t.after.mode == symlink {
-		return t.publishLink(ctx, dir)
 	}
 	return t.publishFile(ctx, dir, leaf)
 }
 
 func (t transition) publishFile(ctx context.Context, dir *fileutil.Directory, leaf string) (publicationState, error) {
 	mode := os.FileMode(0o600)
+	var original os.FileInfo
+	var err error
 	if t.before.mode == regular || t.before.mode == executable {
-		info, err := t.root.Lstat(t.local)
+		original, err = t.root.Lstat(t.local)
 		if err != nil {
 			return notPublished, err
 		}
-		mode = info.Mode().Perm() &^ 0o111
+		mode = original.Mode().Perm() &^ 0o111
 	}
 	if t.after.mode == executable {
 		mode |= (mode&0o444)>>2 | 0o100
 	}
-	var err error
 	if t.before.mode == "" {
-		// No replacement: Unix links the temporary file only if the leaf is absent.
-		err = dir.AtomicWriteFile(leaf, t.data, mode, false)
-		if errors.Is(err, os.ErrExist) && !errors.Is(err, fileutil.ErrPublishedNotDurable) {
-			return notPublished, errors.Join(ErrPreimageChanged, err)
-		}
-	} else {
-		// The precondition is the last operation before the atomic replacement.
-		verified := false
-		err = dir.AtomicWriteFileIf(leaf, t.data, mode, func() error {
-			if err := t.verifyPublication(ctx, dir); err != nil {
-				return err
-			}
-			verified = true
-			return nil
+		// The check runs after the staging sync, immediately before exclusive publication.
+		err = dir.AtomicCreateFileIf(leaf, t.data, mode, func() error {
+			return t.verifyParent(ctx, dir)
 		})
-		if !verified {
-			return notPublished, err
+		if err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable) {
+			return published, err
 		}
+		if errors.Is(err, os.ErrExist) {
+			err = errors.Join(ErrPreimageChanged, err)
+		}
+		return notPublished, err
+	}
+	verified := false
+	err = dir.AtomicWriteFileIf(leaf, t.data, mode, func() error {
+		if err := t.verifyPublication(ctx, dir, original); err != nil {
+			return err
+		}
+		verified = true
+		return nil
+	})
+	if !verified {
+		return notPublished, err
 	}
 	if err == nil || errors.Is(err, fileutil.ErrPublishedNotDurable) {
 		return published, err
@@ -73,14 +69,8 @@ func (t transition) publishFile(ctx context.Context, dir *fileutil.Directory, le
 	return publicationUncertain, err
 }
 
-// Verify the content and both identities before mutation. POSIX cannot make
-// a rename or unlink conditional on the contents of an existing file.
-func (t transition) verifyPublication(ctx context.Context, dir *fileutil.Directory) error {
-	before, err := t.root.Lstat(t.local)
-	if err != nil {
-		return errors.Join(ErrPreimageChanged, err)
-	}
-	if err := t.verify(ctx); err != nil {
+func (t transition) verifyParent(ctx context.Context, dir *fileutil.Directory) error {
+	if err := t.parents(); err != nil {
 		return err
 	}
 	held, err := dir.Stat()
@@ -90,6 +80,26 @@ func (t transition) verifyPublication(ctx context.Context, dir *fileutil.Directo
 	current, err := t.root.Lstat(filepath.Dir(t.local))
 	if err != nil || !os.SameFile(held, current) {
 		return errors.Join(ErrPreimageChanged, err)
+	}
+	return ctx.Err()
+}
+
+// Verify the content and both identities before mutation. POSIX cannot make
+// a rename or unlink conditional on the contents of an existing file.
+func (t transition) verifyPublication(ctx context.Context, dir *fileutil.Directory, original os.FileInfo) error {
+	before, err := t.root.Lstat(t.local)
+	if err != nil {
+		return errors.Join(ErrPreimageChanged, err)
+	}
+	// A chmod during staging must not restore the earlier permissions.
+	if original != nil && (!os.SameFile(original, before) || original.Mode() != before.Mode()) {
+		return ErrPreimageChanged
+	}
+	if err := t.verify(ctx); err != nil {
+		return err
+	}
+	if err := t.verifyParent(ctx, dir); err != nil {
+		return err
 	}
 	after, err := t.root.Lstat(t.local)
 	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() ||
@@ -107,35 +117,61 @@ func (t transition) remove(
 		return notPublished, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if err := t.verifyPublication(ctx, dir); err != nil {
+	if err := t.verifyPublication(ctx, dir, nil); err != nil {
 		return notPublished, err
 	}
 	if err := dir.RemoveBoundRegularFile(file, leaf); err != nil {
+		if errors.Is(err, fileutil.ErrPublishedNotDurable) {
+			return published, err
+		}
 		// Absence alone cannot identify which writer removed the file.
 		return publicationUncertain, err
 	}
 	return published, nil
 }
 
-func (t transition) publishLink(ctx context.Context, dir *fileutil.Directory) (publicationState, error) {
-	if t.before.mode == "" {
-		if err := t.root.Symlink(string(t.data), t.local); err != nil {
+func (t transition) publishLink(ctx context.Context) (state publicationState, err error) {
+	// Resolve the parent once. All link operations use leaf names on this root.
+	dir, err := t.root.OpenRoot(filepath.Dir(t.local))
+	if err != nil {
+		return notPublished, err
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	// os.Root has no Sync method. Acquire the flush handle from the pinned directory itself.
+	parent, leaf, err := fileutil.OpenParentDirectoryAt(ctx, dir, filepath.Base(t.local))
+	if err != nil {
+		return notPublished, err
+	}
+	defer func() { err = errors.Join(err, parent.Close()) }()
+	if err := t.verifyParent(ctx, parent); err != nil {
+		return notPublished, err
+	}
+	switch {
+	case t.after.mode == "":
+		if err := t.verifyPublication(ctx, parent, nil); err != nil {
+			return notPublished, err
+		}
+		if err := dir.Remove(leaf); err != nil {
+			return publicationUncertain, err
+		}
+	case t.before.mode == "":
+		if err := dir.Symlink(string(t.data), leaf); err != nil {
 			if errors.Is(err, os.ErrExist) {
 				return notPublished, errors.Join(ErrPreimageChanged, err)
 			}
-			return publicationUncertain, err
-		}
-	} else {
-		temp := filepath.Join(filepath.Dir(t.local), ".checkpoint-"+rand.Text())
-		if err := t.root.Symlink(string(t.data), temp); err != nil {
 			return notPublished, err
 		}
-		if err := t.verifyPublication(ctx, dir); err != nil {
-			return notPublished, errors.Join(err, t.root.Remove(temp))
+	default:
+		temp := ".checkpoint-" + rand.Text()
+		if err := dir.Symlink(string(t.data), temp); err != nil {
+			return notPublished, err
 		}
-		if err := t.root.Rename(temp, t.local); err != nil {
-			return publicationUncertain, errors.Join(err, t.root.Remove(temp))
+		if err := t.verifyPublication(ctx, parent, nil); err != nil {
+			return notPublished, errors.Join(err, dir.Remove(temp))
+		}
+		if err := dir.Rename(temp, leaf); err != nil {
+			return publicationUncertain, errors.Join(err, dir.Remove(temp))
 		}
 	}
-	return published, dir.Sync()
+	return published, parent.Sync()
 }
