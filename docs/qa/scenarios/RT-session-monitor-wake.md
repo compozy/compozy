@@ -318,6 +318,9 @@ transcript epoch and attention revision; a newer revision must invalidate the pr
    In a separate lab, try an older daemon with an active `next-idle` monitor. Expect recovery to stop.
    Resume with the current version. Cancel the monitor and verify the older version can recover.
 6. Repeat with a storage failure during settlement. Verify cancellation reports an error despite the final status.
-7. Restore storage and repeat cancellation from the owner session. Verify success and recovery with the older version.
-8. On AGY, let two terminal monitors fire before the owner finishes its turn.
-9. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.
+7. Restore storage and repeat cancellation from the owner session. Verify success.
+8. Register another `next-idle` monitor from a second session before shutdown. Stop the lab daemon.
+9. Run the offline query in the monitor guide. Expect one incompatible registration. Keep the current version.
+10. Cancel the late registration with the current version. Stop the daemon and verify zero registrations before testing the older reader.
+11. On AGY, let two terminal monitors fire before the owner finishes its turn.
+12. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.

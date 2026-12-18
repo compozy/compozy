@@ -3,14 +3,17 @@
 - `compozy__session_prompt` preserves agent fallback inputs and groups replies by sender and consuming turn.
   `compozy__session_inputs_list` shows the queued fallback. Replacement, cancellation and dispatch failure have distinct reply text.
   Pending inputs and successful Swarm completion reports suppress false early-stop warnings.
-  Optional session metadata preserves a deferred decision and its alarm across restarts.
+  Optional session metadata preserves a deferred decision, its original restart binding and its alarm across restarts.
+  A command that fails during setup cannot change the warning's binding or trigger command replay.
   The creator can resume independently. Admission, dismissal or new work retires the alarm.
 - `compozy__monitor_create` accepts `next-idle`. The native tool catalog includes the selector.
   The private target scope stores each baseline in the existing JSON field. Current `idle` behavior remains available.
   An active `next-idle` monitor requires a compatible reader. Before a downgrade, require a successful `compozy__monitor_cancel` for each registration.
   A final status alone cannot confirm storage. The call preserves an existing final result.
+  Stop the daemon and verify zero object-encoded scopes across all profiles before installing an older reader.
 - Extension prompt delivery survives the caller's admission timeout. Swarm reconciles retries against the original key.
-  The Go and TypeScript SDKs expose the optional `receipt_missing` flag on `sessions/prompt/status`.
+  The Go and TypeScript SDKs expose optional `receipt_missing` and `reservation_retryable` flags on `sessions/prompt/status`.
+  The host checks for overlapping requests. Only an identical request can reclaim an abandoned reservation before dispatch.
   An unknown status alone cannot confirm that the host has no pending request.
   `ext__swarm__status` adds optional `wakes.failed` and member `rate_limit`. Notices omit raw provider errors.
   `ext__swarm__list` and panel history rank open swarms first. Versioned list cursors detect changes to workspace, filters and mutable state ranks.

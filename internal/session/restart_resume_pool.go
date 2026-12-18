@@ -109,8 +109,8 @@ func (m *Manager) restartWaitingChild(ctx context.Context, info *Info) (child, c
 	}
 	// A completed turn can still owe its creator a queue decision. Supervision
 	// retries it after recovery, when monitor coverage is available again.
-	if meta.RestartBoundary != nil && earlyStopRetryMatches(info, meta.EarlyStopRetry) {
-		reason, err := m.restartSkipReason(ctx, &meta, *meta.RestartBoundary)
+	if retry := meta.EarlyStopRetry; retry.Boundary != nil && earlyStopRetryMatches(info, retry) {
+		reason, err := m.restartSkipReason(ctx, &meta, *retry.Boundary)
 		if err != nil || (reason != "" && reason != restartParentStoppedReason) {
 			return false, false, err
 		}

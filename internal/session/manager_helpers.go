@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"time"
 
@@ -33,7 +34,7 @@ func (m *Manager) writeMeta(session *Session) error {
 		return fmt.Errorf("session: write meta for %q: %w", session.ID, err)
 	}
 	session.mu.Lock()
-	if session.earlyStopRetry == meta.EarlyStopRetry {
+	if session.earlyStopRetryDirty && reflect.DeepEqual(session.earlyStopRetry, meta.EarlyStopRetry) {
 		session.earlyStopRetryDirty = false
 	}
 	session.mu.Unlock()

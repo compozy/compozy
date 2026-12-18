@@ -139,6 +139,14 @@ func (m *Manager) updateEarlyStopRetry(ctx context.Context, target *Session, tur
 }
 
 func (s *Session) setEarlyStopRetryLocked(retry store.SessionEarlyStopRetry) bool {
+	// Retain the original binding across repeated lookups and the transition to delivery.
+	if retry.TurnID != "" {
+		if retry.TurnID == s.earlyStopRetry.TurnID {
+			retry.Boundary = s.earlyStopRetry.Boundary
+		} else {
+			retry.Boundary = store.CloneSessionRestartCheckpoint(s.restartBoundary)
+		}
+	}
 	if retry == s.earlyStopRetry && !s.earlyStopRetryDirty {
 		return false
 	}

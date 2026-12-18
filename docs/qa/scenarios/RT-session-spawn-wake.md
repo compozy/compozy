@@ -399,3 +399,5 @@ independently of whether the stop caller or process watcher finalizes it.
 11. Repeat with a worker that requires its parent. Verify both sessions resume without replaying prompts.
 12. Make delivery setup fail for a replacement prompt before the provider receives it.
 13. Verify that the creator still receives one warning for the original turn.
+14. Repeat with a maintenance command and an advertised agent command. Restart the lab daemon before the retry.
+15. Verify neither command runs. Resume the creator and verify one warning for the original turn.

@@ -1254,8 +1254,10 @@ func TestServiceDurabilityOfDecisions(t *testing.T) {
 				t.Fatalf("listed = %+v, want one undelivered monitor", listed)
 			}
 			id := listed[0].ID
-			if _, err := service.Cancel("sess-r", id); err == nil || store.status(id) != StatusActive {
-				t.Fatalf("unconfirmed terminal outcome returned %v with durable status %s", err, store.status(id))
+			unconfirmed, err := service.Cancel("sess-r", id)
+			if err == nil || !strings.Contains(err.Error(), "persist cancellation: database is locked") ||
+				unconfirmed.Status != StatusUndelivered || store.status(id) != StatusActive {
+				t.Fatalf("unconfirmed outcome = %+v, %v, durable status = %s", unconfirmed, err, store.status(id))
 			}
 			store.setFail(false)
 			confirmed, err := service.Cancel("sess-r", id)
@@ -4346,34 +4348,45 @@ func TestServiceSessionMonitorConditions(t *testing.T) {
 }
 
 func TestServiceSessionMonitorsAcrossRestart(t *testing.T) {
-	t.Run("Should use the registered settlement revision after recovery", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			store, waker := newMemoryStore(), &recordingWaker{}
-			targets := newFakeTargets(map[string]string{"a": TargetStateIdle})
-			targets.revisions = map[string]int64{"a": 5}
-			first := newTargetService(t, targets, waker, store)
-			spec := sessionSpec("owner", "a")
-			spec.States = []string{TargetStateNextIdle}
-			spec.TargetScopes = []TargetScope{{SessionID: "a", WorkspaceID: spec.WorkspaceID, SettledRevision: 5}}
-			created, err := first.Create(t.Context(), spec)
-			if err != nil {
-				t.Fatal(err)
-			}
-			wokenTargets(t, waker, 0)
-			first.SuspendSession("owner")
-			if err := first.Shutdown(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			targets.revisions["a"]++
-			second := newTargetService(t, targets, waker, store)
-			if err := second.Recover(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if got := wokenTargets(t, waker, 1); got[0].Monitor.ID != created.ID {
-				t.Fatalf("recovered monitor = %+v", got)
-			}
+	for _, timing := range []string{"before", "after"} {
+		t.Run("Should require a new settlement "+timing+" recovery", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store, waker := newMemoryStore(), &recordingWaker{}
+				targets := newFakeTargets(map[string]string{"a": TargetStateIdle})
+				targets.revisions = map[string]int64{"a": 5}
+				first := newTargetService(t, targets, waker, store)
+				spec := sessionSpec("owner", "a")
+				spec.States = []string{TargetStateNextIdle}
+				spec.TargetScopes = []TargetScope{{SessionID: "a", WorkspaceID: spec.WorkspaceID, SettledRevision: 5}}
+				created, err := first.Create(t.Context(), spec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wokenTargets(t, waker, 0)
+				first.SuspendSession("owner")
+				if err := first.Shutdown(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				if timing == "before" {
+					targets.revisions["a"]++
+				}
+				second := newTargetService(t, targets, waker, store)
+				if err := second.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if timing == "after" {
+					wokenTargets(t, waker, 0)
+					targets.mu.Lock()
+					targets.revisions["a"]++
+					targets.mu.Unlock()
+					targets.set("a", TargetStateIdle)
+				}
+				if got := wokenTargets(t, waker, 1); got[0].Monitor.ID != created.ID {
+					t.Fatalf("recovered monitor = %+v", got)
+				}
+			})
 		})
-	})
+	}
 	t.Run("Should evaluate targets that changed while the daemon was down", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			store, waker := newMemoryStore(), &recordingWaker{}

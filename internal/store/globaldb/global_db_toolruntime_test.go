@@ -299,6 +299,28 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 			}
 			watch.Version++
 		}
+		// A second registration can commit after the operator confirms the first cancellation.
+		incompatible := func(want int) {
+			t.Helper()
+			var count int
+			const query = "SELECT count(*) FROM session_monitors WHERE json_type(target_scopes) = 'object'"
+			if err := db.DB().QueryRowContext(ctx, query).Scan(&count); err != nil || count != want {
+				t.Fatalf("incompatible registrations = %d, %v, want %d", count, err, want)
+			}
+		}
+		incompatible(0)
+		watch.Monitor.ID, watch.Monitor.SessionID = "mon-eeeeeeeeeeee", "sess-2"
+		watch.Monitor.Status = monitor.StatusActive
+		if err := db.SaveMonitor(ctx, watch); err != nil {
+			t.Fatal(err)
+		}
+		incompatible(1)
+		watch.Version++
+		watch.Monitor.Status = monitor.StatusCanceled
+		if err := db.SaveMonitor(ctx, watch); err != nil {
+			t.Fatal(err)
+		}
+		incompatible(0)
 	})
 	t.Run("Should store session targets and record their fired states", func(t *testing.T) {
 		ctx := globalMigrationTestContext(t)

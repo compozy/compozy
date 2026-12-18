@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1789,6 +1790,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		"recovery", "settled monitor", "restart", "restart with monitor", "queued input", "new turn",
 		"restart after clear", "restart with required parent", "restart twice",
 		"async answer", "restart after async answer", "restart then dismiss", "failed setup",
+		"restart after failed maintenance", "restart after failed agent command",
 	} {
 		t.Run("Should recheck an unanswered settlement after queue failure and "+outcome, func(t *testing.T) {
 			t.Parallel()
@@ -1921,6 +1923,41 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					t.Fatalf("restored transcript epoch = %d, want %d", got, settled.TranscriptEpoch)
 				}
 			}
+			if outcome == "failed setup" || strings.HasPrefix(outcome, "restart after failed") {
+				calls := len(managerPromptCalls(h))
+				recorder := child.recorderHandle()
+				readErr := errors.New("cannot open prompt delivery")
+				child.setRecorder(&promptDeliveryQueryRecorder{EventRecorder: recorder, maxReadError: readErr})
+				var delivery PromptDelivery
+				var setupErr error
+				switch outcome {
+				case "restart after failed maintenance":
+					delivery = PromptDeliveryMaintenance
+					_, setupErr = h.manager.PromptWithOpts(t.Context(), child.ID, PromptOpts{
+						Delivery: delivery, Message: "/compact",
+					})
+				case "restart after failed agent command":
+					delivery = PromptDeliveryAgentCommand
+					child.replaceAdvertisedCommands([]store.SessionAdvertisedCommand{{Name: "deploy"}}, h.manager.now())
+					_, setupErr = h.manager.RequestAgentCommand(t.Context(), child.ID, AgentCommandRequest{
+						Name: "deploy", Caller: PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+					})
+				default:
+					_, setupErr = h.manager.Prompt(t.Context(), child.ID, "replacement")
+				}
+				child.setRecorder(recorder)
+				if !errors.Is(setupErr, readErr) || len(managerPromptCalls(h)) != calls {
+					t.Fatalf("expected delivery setup failure before provider dispatch, got %v", setupErr)
+				}
+				attempt := readMeta(t, child.MetaPath())
+				if attempt.RestartBoundary == nil || attempt.RestartBoundary.TurnID == dispatched.TurnID ||
+					attempt.RestartBoundary.Delivery != string(delivery) ||
+					!reflect.DeepEqual(attempt.EarlyStopRetry, meta.EarlyStopRetry) ||
+					!reflect.DeepEqual(attempt.EarlyStopRetry.Boundary, dispatched) {
+					t.Fatalf("replacement changed the pending warning: %+v", attempt.EarlyStopRetry)
+				}
+				dispatched = attempt.RestartBoundary
+			}
 			if restart {
 				restartManager(child.ID, parent.ID)
 			}
@@ -1933,25 +1970,9 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 						info.LastSettledRevision == settled.LastSettledRevision
 				})
 			case "recovery", "restart", "async answer", "restart after async answer",
-				"restart after clear", "restart with required parent", "restart twice":
+				"restart after clear", "restart with required parent", "restart twice", "failed setup",
+				"restart after failed maintenance", "restart after failed agent command":
 				want = 1
-			case "failed setup":
-				want = 1
-				calls := len(managerPromptCalls(h))
-				recorder := child.recorderHandle()
-				readErr := errors.New("cannot open prompt delivery")
-				child.setRecorder(&promptDeliveryQueryRecorder{EventRecorder: recorder, maxReadError: readErr})
-				_, err := h.manager.Prompt(t.Context(), child.ID, "replacement")
-				child.setRecorder(recorder)
-				if !errors.Is(err, readErr) || len(managerPromptCalls(h)) != calls {
-					t.Fatalf("expected delivery setup failure before provider dispatch, got %v", err)
-				}
-				attempt := readMeta(t, child.MetaPath())
-				if attempt.RestartBoundary == nil || attempt.RestartBoundary.TurnID == dispatched.TurnID ||
-					attempt.EarlyStopRetry != meta.EarlyStopRetry {
-					t.Fatalf("replacement changed the pending warning: %+v", attempt.EarlyStopRetry)
-				}
-				dispatched = attempt.RestartBoundary
 			case "queued input":
 				if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
 					ID: "later", SessionID: child.ID, Text: "more work", QueueCap: 8, Now: h.manager.now(),

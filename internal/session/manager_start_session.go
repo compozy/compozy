@@ -23,7 +23,7 @@ func (s *sessionStartSpec) newStartingSession(
 
 	var retry store.SessionEarlyStopRetry
 	if s.resumeMeta != nil {
-		retry = s.resumeMeta.EarlyStopRetry
+		retry = s.resumeMeta.EarlyStopRetry.Clone()
 	}
 	return &Session{
 		InitiatorKind: s.initiatorKind, InitiatorID: s.initiatorID,

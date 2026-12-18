@@ -114,11 +114,19 @@ type SessionMeta struct {
 // SessionEarlyStopRetry identifies an unanswered settlement independently of the
 // last dispatched prompt. An async clarification can start a turn without a dispatch.
 type SessionEarlyStopRetry struct {
+	// Boundary retains the settled turn's binding when a later command fails before it starts.
+	Boundary *SessionRestartCheckpoint `json:"boundary,omitzero"`
 	// AlarmPending separates delivery from classification. A dismissed alarm must stay dismissed.
 	AlarmPending    bool   `json:"alarm_pending,omitempty"`
 	TurnID          string `json:"turn_id"`
 	CreatorID       string `json:"creator_id"`
 	TranscriptEpoch int64  `json:"transcript_epoch"`
+}
+
+// Clone keeps the route snapshot private to each retry.
+func (r SessionEarlyStopRetry) Clone() SessionEarlyStopRetry {
+	r.Boundary = CloneSessionRestartCheckpoint(r.Boundary)
+	return r
 }
 
 // SessionRestartCheckpoint binds recovery to the policy and route accepted at dispatch.
