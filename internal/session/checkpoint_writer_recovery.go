@@ -38,7 +38,7 @@ func (m *Manager) reconcileCheckoutWriters(ctx context.Context) error {
 	// Require a fresh process inventory after the turn has settled. An absent
 	// session can still have retained processes after archive or deletion.
 	snapshot, err := c.liveProcesses(ctx)
-	if err != nil || !snapshot.Supported {
+	if err != nil || !snapshot.Supported || snapshot.Incomplete {
 		return err
 	}
 	var failures []error

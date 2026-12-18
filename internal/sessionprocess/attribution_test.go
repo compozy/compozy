@@ -1058,12 +1058,65 @@ func TestCheckoutSnapshot(t *testing.T) {
 		}
 	})
 
+	t.Run("Should include an external PID 1 without disclosing its identity", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		scan := &attributionScan{
+			selfPID: 2,
+			byPID: map[int]procutil.ScannedProcess{
+				1: {PID: 1, CWD: root, Command: "external"},
+				2: {PID: 2, CWD: t.TempDir()},
+			},
+		}
+		rows := scan.checkoutProcesses(nil)
+		if len(rows) != 1 || rows[0].CWD != root || rows[0].PID != 0 || rows[0].Command != "" {
+			t.Fatalf("external checkout rows = %+v", rows)
+		}
+	})
+
 	t.Run("Should preserve spaces and newlines in working directories from lsof", func(t *testing.T) {
 		t.Parallel()
-		output := []byte("p12\x00\nn/work tree\x00\np34\x00\nn/a\nb\x00\n")
+		output := []byte("p1\x00\nn/container\x00\np12\x00\nn/work tree\x00\np34\x00\nn/a\nb\x00\n")
 		got := parseCheckoutDirectories(output)
-		if len(got) != 2 || got[12] != "/work tree" || got[34] != "/a\nb" {
+		if len(got) != 3 || got[1] != "/container" || got[12] != "/work tree" || got[34] != "/a\nb" {
 			t.Fatalf("working directories = %v", got)
 		}
 	})
+}
+
+func TestCheckoutDirectoryIdentity(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for _, tc := range []struct {
+		name                string
+		path                string
+		readErr, inspectErr error
+		reused              bool
+		want                error
+	}{
+		{name: "Should accept a verified directory", path: root},
+		{name: "Should ignore an exited process", readErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
+		{name: "Should ignore an exit during lsof", inspectErr: procutil.ErrProcessIdentityGone, want: procutil.ErrProcessIdentityGone},
+		{name: "Should refuse an unreadable directory", readErr: os.ErrPermission, want: errCheckoutScanIncomplete},
+		{name: "Should refuse an absent lsof entry for a live process", want: errCheckoutScanIncomplete},
+		{name: "Should refuse an unverified process", path: root, inspectErr: os.ErrPermission, want: errCheckoutScanIncomplete},
+		{name: "Should refuse a reused PID", path: root, reused: true, want: errCheckoutScanIncomplete},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := procutil.ScannedProcess{PID: 1, StartedAt: time.Unix(11, 0), KernelToken: "original"}
+			inspect := func(pid int) (procutil.ScannedProcess, error) {
+				current := p
+				current.PID = pid
+				if tc.reused {
+					current.KernelToken = "replacement"
+				}
+				return current, tc.inspectErr
+			}
+			err := verifyCheckoutDirectory(&p, tc.path, tc.readErr, inspect)
+			if !errors.Is(err, tc.want) || (err == nil && p.CWD != root) || (err != nil && p.CWD != "") {
+				t.Fatalf("directory = %q, error = %v, want %v", p.CWD, err, tc.want)
+			}
+		})
+	}
 }

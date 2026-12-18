@@ -50,6 +50,26 @@ func TestCheckoutProcessIsolation(t *testing.T) {
 		assertHidden()
 	})
 
+	t.Run("Should refuse restore when the process scan is incomplete", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolationHarness(t)
+		initIsolationCheckout(t, h.workspace)
+		target := createSession(t, h.harness)
+		opts := checkoutRewindRequest(t, h.harness, target)
+		h.manager.checkpoints.liveProcesses = func(context.Context) (sessionprocess.Snapshot, error) {
+			return sessionprocess.Snapshot{Supported: true, Incomplete: true}, nil
+		}
+		preview := checkpointPreviewFor(t, h.manager, target.ID, opts.MessageID)
+		if preview.FileRestoreEligible || !preview.HasHiddenConflicts || len(preview.ConflictingSessions) != 0 {
+			t.Fatalf("incomplete preview = %+v", preview)
+		}
+		_, err := h.manager.RewindConversation(t.Context(), target.ID, opts)
+		refusal, ok := errors.AsType[*RewindError](err)
+		if !ok || refusal.Code != "rewind_shared_workspace" || refusal.Details["has_hidden_conflicts"] != "true" {
+			t.Fatalf("incomplete restore = %v", err)
+		}
+	})
+
 	t.Run("Should refuse an external watcher without disclosing process details", func(t *testing.T) {
 		t.Parallel()
 		h := newIsolationHarness(t)
