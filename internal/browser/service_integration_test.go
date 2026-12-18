@@ -134,7 +134,10 @@ func TestBrowserPersistence(t *testing.T) {
 func browserForm(t *testing.T) string {
 	t.Helper()
 	child := httptest.NewServer(
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<button>Child</button>") }),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(w, "<!doctype html><button>Child</button>")
+		}),
 	)
 	t.Cleanup(child.Close)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -181,10 +184,16 @@ func TestBrowserInteractions(t *testing.T) {
 			requireOK(t, err)
 			snap, err := m.Snapshot(ctx, a, id, SnapshotRequest{IncludeImage: true})
 			requireOK(t, err)
-			if len(snap.Image) == 0 || strings.Contains(snap.Tree, "hidden-value") ||
-				!strings.Contains(snap.Tree, "Shadow") ||
-				!strings.Contains(snap.Tree, "Child") {
-				t.Fatalf("unexpected tree: %s", snap.Tree)
+			if len(snap.Image) == 0 {
+				t.Fatal("snapshot omitted the requested image")
+			}
+			if strings.Contains(snap.Tree, "hidden-value") {
+				t.Fatal("snapshot exposed the password")
+			}
+			for _, label := range []string{"Shadow", "Child"} {
+				if !strings.Contains(snap.Tree, `button "`+label+`"`) {
+					t.Fatalf("missing %s button in snapshot: %s", label, snap.Tree)
+				}
 			}
 			var artifacts int
 			requireOK(t, db.DB().QueryRowContext(ctx, "SELECT count(*) FROM browser_artifacts").Scan(&artifacts))

@@ -111,40 +111,60 @@ func TestFormatSnapshot(t *testing.T) {
 			t.Fatal("password disclosure or missing label")
 		}
 	})
-	t.Run("Should read flattened child sessions without taking control", func(t *testing.T) {
+	t.Run("Should read local and remote frames once without taking control", func(t *testing.T) {
 		t.Parallel()
+		var reads []FrameSession
 		driver := mockPage{
-			call: func(_ context.Context, session string, epoch uint64, method string, _ any, result any) error {
-				if method != "Accessibility.getFullAXTree" || epoch != 0 {
-					t.Fatal(method, epoch)
+			call: func(_ context.Context, session string, epoch uint64, method string, params any, result any) error {
+				if epoch != 0 {
+					t.Fatalf("read %s used control epoch %d", method, epoch)
 				}
-				if session == "" {
-					return json.Unmarshal([]byte(`{"nodes":[{"nodeId":"1","role":{"value":"main"}}]}`), result)
+				if method == "Page.getFrameTree" {
+					if session == "" {
+						return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"top"},"childFrames":[
+							{"frame":{"id":"local"},"childFrames":[{"frame":{"id":"child"}}]}
+						]}}`), result)
+					}
+					return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"child"},
+						"childFrames":[{"frame":{"id":"nested"}}]}}`), result)
 				}
-				return json.Unmarshal(
-					[]byte(
+				if method != "Accessibility.getFullAXTree" {
+					t.Fatal(method)
+				}
+				frame := params.(map[string]string)["frameId"]
+				reads = append(reads, FrameSession{session, frame})
+				if frame == "child" {
+					return json.Unmarshal([]byte(
 						`{"nodes":[{"nodeId":"1","role":{"value":"button"},"name":{"value":"Submit"},"backendDOMNodeId":42}]}`,
-					),
-					result,
-				)
+					), result)
+				}
+				return json.Unmarshal([]byte(`{"nodes":[{"nodeId":"1","role":{"value":"main"},"backendDOMNodeId":11}]}`), result)
 			},
 		}
 		source := &DriverSnapshotSource{
 			Driver: driver,
-			Frames: []FrameSession{{"", "top"}, {"o", "child"}},
+			Frames: []FrameSession{{"", ""}, {"o", "child"}},
 			State:  func(context.Context) (SnapshotPage, error) { return SnapshotPage{TabID: "tab"}, nil },
 		}
 		c := NewSessionControl(fenceDriver{})
 		a := Actor{Kind: ActorHuman, ID: "a"}
 		out, err := c.Refs().Snapshot(t.Context(), a, source, SnapshotRequest{}, nil)
 		requireOK(t, err)
-		if !strings.Contains(out.Tree, `button "Submit" [ref=1:2]`) || c.Observe().Owner != Unclaimed {
+		want := []FrameSession{{"", "top"}, {"", "local"}, {"o", "child"}, {"o", "nested"}}
+		if !slices.Equal(reads, want) {
+			t.Fatalf("frame reads = %v, want %v", reads, want)
+		}
+		if !strings.Contains(out.Tree, `button "Submit" [ref=1:3]`) || c.Observe().Owner != Unclaimed {
 			t.Fatal(out)
 		}
-		node, err := c.Refs().Resolve(a, "1:2")
-		requireOK(t, err)
-		if node != (NodeRef{"o", "child", 42}) {
-			t.Fatal(node)
+		for ref, wantNode := range map[string]NodeRef{
+			"1:2": {"", "local", 11}, "1:3": {"o", "child", 42}, "1:4": {"o", "nested", 11},
+		} {
+			node, err := c.Refs().Resolve(a, ref)
+			requireOK(t, err)
+			if node != wantNode {
+				t.Fatalf("ref %s = %+v, want %+v", ref, node, wantNode)
+			}
 		}
 	})
 	t.Run("Should report unfinished stages after ten seconds", func(t *testing.T) {

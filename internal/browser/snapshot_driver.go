@@ -60,10 +60,54 @@ type axRecord struct {
 	}
 }
 
+type snapshotFrameTree struct {
+	Frame    struct{ ID string }
+	Children []snapshotFrameTree `json:"childFrames"`
+}
+
+// A target can contain several documents. Only out-of-process frames get a
+// separate CDP session. Leave those subtrees to their owning session.
+func (s *DriverSnapshotSource) snapshotFrames(ctx context.Context) ([]FrameSession, error) {
+	targets := s.Frames
+	if len(targets) == 0 {
+		targets = []FrameSession{{}}
+	}
+	attached := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		if target.FrameID != "" {
+			attached[target.FrameID] = true
+		}
+	}
+	var frames []FrameSession
+	for _, target := range targets {
+		var reply struct{ FrameTree snapshotFrameTree }
+		if err := s.Driver.Call(ctx, target.SessionID, 0, "Page.getFrameTree", nil, &reply); err != nil {
+			return nil, err
+		}
+		if target.FrameID == "" {
+			target.FrameID = reply.FrameTree.Frame.ID
+		}
+		frames = append(frames, target)
+		var visit func(snapshotFrameTree)
+		visit = func(tree snapshotFrameTree) {
+			for _, child := range tree.Children {
+				id := child.Frame.ID
+				if id == "" || attached[id] {
+					continue
+				}
+				frames = append(frames, FrameSession{SessionID: target.SessionID, FrameID: id})
+				visit(child)
+			}
+		}
+		visit(reply.FrameTree)
+	}
+	return frames, nil
+}
+
 func (s *DriverSnapshotSource) AXTree(ctx context.Context) ([]AXNode, error) {
-	frames := s.Frames
-	if len(frames) == 0 {
-		frames = []FrameSession{{}}
+	frames, err := s.snapshotFrames(ctx)
+	if err != nil {
+		return nil, err
 	}
 	var nodes []AXNode
 	for _, frame := range frames {
