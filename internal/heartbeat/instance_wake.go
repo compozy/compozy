@@ -70,5 +70,5 @@ type InstanceWakeStore interface {
 	Admit(context.Context, AdmitRequest) (bool, error)
 	Skip(context.Context, SkipRequest) (bool, error)
 	BindTriage(context.Context, string, string, string) (bool, error)
-	Finish(context.Context, FinishRequest) (FinishResult, error)
+	Finish(context.Context, *FinishRequest) (FinishResult, error)
 }

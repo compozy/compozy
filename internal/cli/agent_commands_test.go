@@ -1218,27 +1218,28 @@ func TestAgentInstanceCommands(t *testing.T) {
 					"/api/agent-instances/ainst-test/resume",
 					"/api/agent-instances/ainst-test/unarchive",
 					"/api/agent-instances/ainst-test/ensure-main":
-					if tc.name == "dismiss" && r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet {
+					switch {
+					case tc.name == "dismiss" && r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet:
 						if r.URL.Query().Get("workspace") != "@user" || r.URL.Query().Get("agent") != "triage" {
 							t.Errorf("dismiss scope=%s", r.URL.RawQuery)
 						}
 						body = `{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`
-					} else if r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet &&
-						r.URL.Query().Get("state") == "archived" {
+					case r.URL.Path == "/api/agent-instances" && r.Method == http.MethodGet &&
+						r.URL.Query().Get("state") == "archived":
 						if r.URL.Query().Get("workspace") != "@user" || r.URL.Query().Get("agent") != "triage" {
 							t.Errorf("unexpected archive scope: %s", r.URL.RawQuery)
 						}
 						body = `{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`
-					} else if r.URL.Path == "/api/agent-instances" &&
+					case r.URL.Path == "/api/agent-instances" &&
 						r.Method == http.MethodGet &&
-						r.URL.Query().Get("peers") == "true" {
+						r.URL.Query().Get("peers") == "true":
 						if query := r.URL.Query(); query.Get("all_workspaces") != "true" ||
 							query.Get("profile") != "default" || query.Get("all_profiles") == "true" ||
 							query.Get("workspace") != "" {
 							t.Errorf("unexpected peer list scope: %s", r.URL.RawQuery)
 						}
 						body = `{"instances":[],"peers_note":"Access restrictions hid every peer candidate."}`
-					} else if r.Method != http.MethodPost {
+					case r.Method != http.MethodPost:
 						t.Errorf("unexpected method %s", r.Method)
 					}
 				case "/api/agent-instances/ainst-test":

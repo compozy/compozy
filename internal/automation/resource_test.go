@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1204,6 +1205,57 @@ func TestAutomationResourceManagerCRUDRollsBackCommittedMutationsOnApplyFailure(
 			}
 		},
 	)
+}
+
+func TestManagedJobRequiredReads(t *testing.T) {
+	t.Parallel()
+	t.Run("Should resync each change to a required read and retain unchanged versions", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerResourceHarness(t)
+		manager := h.newResourceManager(t)
+		actor := manager.resourceActorForSource(JobSourceConfig)
+		job := testJob(AutomationScopeGlobal, "managed-reads", "")
+		job.TargetKind = TargetKindAgentInstance
+		job.RequiredReads = []RequiredReadSpec{{
+			ID: "thread", Tool: "mcp__fixture__read", ExpectedArgs: map[string]string{"threadId": "A"},
+		}}
+		var version int64
+		syncJob := func(changed bool) {
+			t.Helper()
+			if _, err := manager.SyncManagedDefinitions(h.ctx, JobSourceConfig, []Job{job}, nil); err != nil {
+				t.Fatal(err)
+			}
+			record, err := h.jobStore.Get(h.ctx, actor, job.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(record.Spec.RequiredReads, job.RequiredReads) ||
+				(record.Version > version) != changed {
+				t.Fatalf("version %d -> %d, reads %+v", version, record.Version, record.Spec.RequiredReads)
+			}
+			version = record.Version
+			if err := manager.applyJobResourcesFromStore(h.ctx); err != nil {
+				t.Fatal(err)
+			}
+			projected, err := h.db.GetJob(h.ctx, job.ID)
+			if err != nil || !reflect.DeepEqual(projected.RequiredReads, job.RequiredReads) {
+				t.Fatalf("projected reads %+v: %v", projected.RequiredReads, err)
+			}
+		}
+		syncJob(true)
+		job.RequiredReads[0].ExpectedArgs["threadId"] = "B"
+		syncJob(true)
+		job.RequiredReads[0].RequireComplete = new(false)
+		syncJob(true)
+		job.RequiredReads[0].RequireComplete = new(false)
+		syncJob(false)
+		job.RequiredReads[0].RequireComplete = new(true)
+		syncJob(true)
+		job.RequiredReads[0].Tool = "mcp__fixture__list"
+		syncJob(true)
+		job.RequiredReads[0].ID = "threads"
+		syncJob(true)
+	})
 }
 
 func TestAutomationResourceSyncManagedDefinitionsPublishesAndPrunesSourceRecords(t *testing.T) {

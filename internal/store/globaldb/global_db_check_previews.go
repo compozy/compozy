@@ -95,7 +95,7 @@ func (r *InstanceRepo) BindCheckPreviewSession(ctx context.Context, id, occurren
 	return count == 1, err
 }
 
-func (r *InstanceRepo) CompleteCheckPreview(ctx context.Context, req heartbeat.FinishRequest) error {
+func (r *InstanceRepo) CompleteCheckPreview(ctx context.Context, req *heartbeat.FinishRequest) error {
 	missing, evidence, err := encodeReadAudit(req.ReadAudit)
 	if err != nil {
 		return err
@@ -110,7 +110,7 @@ func (r *InstanceRepo) CompleteCheckPreview(ctx context.Context, req heartbeat.F
 		ReadEvidence:     evidence,
 		PreviewProposals: "[]",
 	}
-	if req.Report != nil && req.Result != "failed" {
+	if req.Report != nil && req.Result != string(heartbeat.WakeResultFailed) {
 		var draft struct {
 			Proposals []agentinstance.PreviewProposal `json:"proposals"`
 			Summary   *agentinstance.CheckSummary     `json:"summary"`

@@ -11,8 +11,8 @@ import (
 )
 
 func bindRequiredReads(cmd *cobra.Command, values *[]string) {
-	cmd.Flags().
-		StringArrayVar(values, "require-read", nil, "Require id=<id>,tool=<selector>[,arg:<key>=<value>][,complete=true|false]. Repeat for each read.")
+	cmd.Flags().StringArrayVar(values, "require-read", nil,
+		"Require id=<id>,tool=<selector>[,arg:<key>=<value>][,complete=true|false]. Repeat for each read.")
 }
 
 func parseRequiredReads(values []string) ([]model.RequiredReadSpec, error) {
@@ -32,10 +32,10 @@ func parseRequiredReads(values []string) ([]model.RequiredReadSpec, error) {
 			case "tool":
 				rule.Tool = v
 			case "complete":
-				if v != "true" && v != "false" {
+				if v != toolBoolTrue && v != toolBoolFalse {
 					return nil, model.ErrInvalidRequiredRead
 				}
-				rule.RequireComplete = new(v == "true")
+				rule.RequireComplete = new(v == toolBoolTrue)
 			default:
 				name, ok := strings.CutPrefix(key, "arg:")
 				if !ok {

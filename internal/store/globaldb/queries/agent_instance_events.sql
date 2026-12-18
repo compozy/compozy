@@ -60,6 +60,13 @@ AND source_kind = 'trigger' AND id NOT IN (SELECT retained.id FROM agent_instanc
 DELETE FROM agent_instance_events WHERE agent_instance_events.instance_id = sqlc.arg(instance_id)
 AND source_kind = 'trigger' AND id NOT IN (SELECT retained.id FROM agent_instance_events AS retained WHERE retained.source_kind = 'trigger' AND retained.instance_id = sqlc.arg(instance_id) ORDER BY retained.received_at DESC, retained.id DESC LIMIT 200);
 
+-- name: TrimConsumedScheduledEvents :exec
+DELETE FROM agent_instance_events WHERE id IN (
+ SELECT e.id FROM agent_instance_events e
+ WHERE e.instance_id = ? AND e.source_kind = 'job' AND e.consumed_at IS NOT NULL
+ ORDER BY e.consumed_at DESC, e.received_at DESC, e.id DESC LIMIT -1 OFFSET 200
+);
+
 -- name: AddOmittedInstanceEvents :exec
 UPDATE agent_instance_wake_state SET events_omitted = events_omitted + sqlc.arg(omitted)
 WHERE instance_id = sqlc.arg(instance_id);

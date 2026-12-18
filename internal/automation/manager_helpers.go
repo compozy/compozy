@@ -89,6 +89,7 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.TargetInstanceScope == right.TargetInstanceScope &&
 		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
 		left.RespectsQuietWindow() == right.RespectsQuietWindow() && left.SameExpiry(right) &&
+		slices.EqualFunc(left.RequiredReads, right.RequiredReads, sameRequiredRead) &&
 		sameJobTaskConfig(left.Task, right.Task) &&
 		left.RetiredTarget == right.RetiredTarget &&
 		sameLoopTarget(left.LoopTarget, right.LoopTarget) &&
@@ -96,6 +97,16 @@ func sameJobDefinition(left Job, right Job) bool {
 		left.Retry == right.Retry &&
 		left.FireLimit == right.FireLimit &&
 		left.Source == right.Source
+}
+
+func sameRequiredRead(a, b RequiredReadSpec) bool {
+	if a.ID != b.ID || a.Tool != b.Tool || !maps.Equal(a.ExpectedArgs, b.ExpectedArgs) {
+		return false
+	}
+	if a.RequireComplete == nil || b.RequireComplete == nil {
+		return a.RequireComplete == b.RequireComplete
+	}
+	return *a.RequireComplete == *b.RequireComplete
 }
 
 func sameTriggerDefinition(left Trigger, right Trigger) bool {

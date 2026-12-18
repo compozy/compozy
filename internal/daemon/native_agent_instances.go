@@ -92,14 +92,8 @@ func (n *daemonNativeTools) agentInstanceCall(
 	if scope.Operator {
 		actor.Kind = workspaceaccess.ActorHuman
 	}
-	if input.Peers && req.ToolID != toolspkg.ToolIDAgentInstanceList {
-		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("peers requires instance list"))
-	}
-	if input.Agent == "" && !input.Peers {
-		input.Agent = scope.AgentName
-	}
-	if input.Workspace == "" && !input.Peers {
-		input.Workspace = scope.WorkspaceID
+	if err := input.applyScope(scope, req.ToolID); err != nil {
+		return toolspkg.ToolResult{}, err
 	}
 	if req.ToolID == toolspkg.ToolIDAgentActivity {
 		return n.nativeAgentActivity(ctx, scope, req, input, actor)
@@ -140,6 +134,19 @@ func (n *daemonNativeTools) agentInstanceCall(
 		return n.clearNativeInstanceMain(ctx, api, req, instance, input)
 	}
 	return executeNativeInstanceAction(ctx, api, actor, instance, input, action, req.View)
+}
+
+func (input *nativeInstanceInput) applyScope(scope toolspkg.Scope, id toolspkg.ToolID) error {
+	if input.Peers && id != toolspkg.ToolIDAgentInstanceList {
+		return nativeInputError(id, errors.New("peers requires instance list"))
+	}
+	if input.Agent == "" && !input.Peers {
+		input.Agent = scope.AgentName
+	}
+	if input.Workspace == "" && !input.Peers {
+		input.Workspace = scope.WorkspaceID
+	}
+	return nil
 }
 
 func executeNativeInstanceAction(
@@ -184,7 +191,7 @@ func executeNativeInstanceAction(
 		instance, err = api.Service.Pause(ctx, instance.ID, "manual")
 	case "resume":
 		instance, err = api.Service.Resume(ctx, instance.ID, actor)
-	case "unarchive":
+	case nativeInstanceActionUnarchive:
 		instance, err = api.Service.Unarchive(ctx, instance.ID, actor)
 	case "archive":
 		err = api.Service.Archive(ctx, instance.ID)
@@ -305,10 +312,12 @@ func nativeInstanceMarkSeen(ctx context.Context, api *core.AgentInstanceAPI, id 
 }
 
 const (
-	nativeInstanceActionCheck    = "check"
-	nativeInstanceActionGet      = "get"
-	nativeInstanceActionCheckIns = "check_ins"
-	nativeInstanceActionReports  = "reports"
+	nativeInstanceStateArchived   = "archived"
+	nativeInstanceActionUnarchive = "unarchive"
+	nativeInstanceActionCheck     = "check"
+	nativeInstanceActionGet       = "get"
+	nativeInstanceActionCheckIns  = "check_ins"
+	nativeInstanceActionReports   = "reports"
 	// nativeInstanceActionSkillAutoApprove is compozy__agent_instance_skill_auto_approve.
 	nativeInstanceActionSkillAutoApprove = "skill_auto_approve"
 )

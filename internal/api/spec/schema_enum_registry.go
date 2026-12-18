@@ -24,6 +24,8 @@ import (
 )
 
 const (
+	specRunningKey = "running"
+	specDismissKey = "dismiss"
 	specFailedKey  = "failed"
 	specStoppedKey = "stopped"
 	specNoneKey    = "none"
@@ -50,7 +52,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			"terminated", "already_exited", "identity_mismatch", specFailedKey, "unproven",
 		},
 		reflect.TypeFor[session.Badge](): {
-			"running",
+			specRunningKey,
 			"idle",
 			"unhealthy",
 			"hung",

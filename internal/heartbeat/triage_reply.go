@@ -136,7 +136,7 @@ func triageReply(reply string, digest CheckDigest, limit int, actions ...ActionD
 		return invalidTriageReply(reply, err)
 	}
 	if len(proposals) == 0 {
-		return TriageOutcome{Result: "quiet", Reason: "quiet"}
+		return TriageOutcome{Result: string(WakeResultQuiet), Reason: string(WakeReasonQuiet)}
 	}
 	var diagnostics []string
 	unwrapped, err := unwrapTriageFence(strings.TrimSpace(reply))
@@ -188,7 +188,7 @@ func triageReply(reply string, digest CheckDigest, limit int, actions ...ActionD
 	if err := validation.Validate(); err != nil {
 		return failedTriage("triage_output_invalid")
 	}
-	return TriageOutcome{Result: "reported", Reason: "reported", Report: report}
+	return TriageOutcome{Result: string(WakeResultReported), Reason: string(WakeReasonReported), Report: report}
 }
 
 // Source attribution comes from the admitted digest, never from provider-authored IDs.

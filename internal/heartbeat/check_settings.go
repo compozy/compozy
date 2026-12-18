@@ -86,3 +86,24 @@ func (s *CheckService) checkGate(target *CheckTarget, dryRun bool, now time.Time
 	}
 	return "", nil
 }
+
+func (s *CheckService) skipTarget(
+	ctx context.Context, state InstanceWakeState, target *CheckTarget, req SkipRequest, dryRun, busyOverride bool,
+) (CheckResult, error) {
+	if dryRun || (req.ManualCheck && req.Reason != checkHookCancelled) {
+		return CheckResult{Gate: req.Reason}, nil
+	}
+	req.Deferred = state.Deferred
+	req.InstanceID = state.InstanceID
+	req.ExpectedDue = state.NextWakeAt
+	req.ExpiresAt = req.Now.Add(s.config.Retention)
+	if busyOverride {
+		req.NextWakeAt = NextCheckTime(req.Now, s.config.MinInterval, state.InstanceID)
+	} else {
+		prefs := target.Policy.Preferences
+		cadence := s.checkBackoff(s.checkInterval(&target.Policy), state, len(prefs.Context.Sources) > 0)
+		req.NextWakeAt = NextAllowedCheckTime(req.Now, cadence, state.InstanceID, prefs)
+	}
+	_, err := s.store.Skip(ctx, req)
+	return CheckResult{Gate: req.Reason}, err
+}

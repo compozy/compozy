@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	instanceOperator = "operator"
 	ProposalPick     = "pick"
 	ProposalDismiss  = "dismiss"
 	ProposalSnooze   = "snooze"
@@ -102,7 +103,7 @@ func (api *AgentInstanceAPI) ChangeProposal(
 		return nil, errProposalsUnavailable
 	}
 	req := agentinstance.ProposalDispositionRequest{
-		InstanceID: instance.ID, ReportID: report, ProposalIndex: *proposal, Actor: "operator",
+		InstanceID: instance.ID, ReportID: report, ProposalIndex: *proposal, Actor: instanceOperator,
 	}
 	switch verb {
 	case ProposalUnsnooze:
@@ -170,7 +171,7 @@ func (api *AgentInstanceAPI) pickProposal(
 		InstanceID:    id,
 		ReportID:      report,
 		ProposalIndex: index,
-		Actor:         "operator",
+		Actor:         instanceOperator,
 		QueueCap:      api.QueueCap,
 	})
 	if err != nil {

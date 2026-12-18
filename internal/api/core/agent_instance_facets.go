@@ -69,6 +69,10 @@ func (api *AgentInstanceAPI) catalogInstanceIDs(
 	list := agentinstance.ListQuery{
 		ProfileID: query.ReadScope.ProfileID, AllProfiles: query.ReadScope.AllProfiles,
 		AllWorkspaces: query.AllWorkspaces, Limit: 100,
+		IncludeArchived: query.Archive == session.ArchiveOnly || query.Archive == session.ArchiveInclude,
+	}
+	if query.Archive == session.ArchiveOnly {
+		list.State = "archived"
 	}
 	if query.WorkspaceID != userScopeWorkspaceRef {
 		list.WorkspaceID = query.WorkspaceID
@@ -79,16 +83,15 @@ func (api *AgentInstanceAPI) catalogInstanceIDs(
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range rows {
-			if row.ArchivedAt != nil || !list.AllProfiles && row.ProfileID != list.ProfileID ||
-				!list.AllWorkspaces &&
-					row.WorkspaceID != list.WorkspaceID || !query.MatchesWorkspaceFacet(row.WorkspaceID) {
+		for index := range rows {
+			row := &rows[index]
+			if !catalogInstanceInScope(row, &list) || !query.MatchesWorkspaceFacet(row.WorkspaceID) {
 				continue
 			}
 			if query.ExcludeInstanceMain && row.MainSessionID != "" {
 				query.InstanceMainIDs = append(query.InstanceMainIDs, row.MainSessionID)
 			}
-			if canRead(row) && (facets || !query.ExcludeInstanceMain && row.MainSessionID != "") {
+			if canRead(*row) && (facets || !query.ExcludeInstanceMain && row.MainSessionID != "") {
 				authorized = append(authorized, row.ID)
 			}
 		}
@@ -98,6 +101,13 @@ func (api *AgentInstanceAPI) catalogInstanceIDs(
 		list.AfterID = rows[len(rows)-1].ID
 	}
 	return authorized, nil
+}
+
+func catalogInstanceInScope(row *agentinstance.Instance, list *agentinstance.ListQuery) bool {
+	return (list.IncludeArchived || row.ArchivedAt == nil) &&
+		(list.State != "archived" || row.ArchivedAt != nil) &&
+		(list.AllProfiles || row.ProfileID == list.ProfileID) &&
+		(list.AllWorkspaces || row.WorkspaceID == list.WorkspaceID)
 }
 
 func addInstanceFacets(response *contract.SessionCatalogFacetsResponse, rows []store.SessionInstanceSignal) {

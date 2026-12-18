@@ -87,7 +87,7 @@ type CheckService struct {
 	cancel             context.CancelFunc
 	mu                 sync.Mutex
 	ready, closed      bool
-	pending            map[string]FinishRequest
+	pending            map[string]*FinishRequest
 	wg                 sync.WaitGroup
 }
 
@@ -126,7 +126,7 @@ func NewCheckService(
 		now:         now,
 		ctx:         lifetime,
 		cancel:      cancel,
-		pending:     map[string]FinishRequest{},
+		pending:     map[string]*FinishRequest{},
 		running:     map[string]checkRun{},
 	}, nil
 }
@@ -221,30 +221,6 @@ func (s *CheckService) checkTarget(
 	if skipped, err := s.skipInitialCheck(ctx, state, target, manual, cadence, now); skipped {
 		return CheckResult{Gate: "cooldown_active"}, err
 	}
-	skip := func(reason, detail string) (CheckResult, error) {
-		if dryRun || (manual && reason != checkHookCancelled) {
-			return CheckResult{Gate: reason}, nil
-		}
-		_, err := s.store.Skip(
-			ctx,
-			SkipRequest{
-				Deferred:    state.Deferred,
-				ManualCheck: manual,
-				InstanceID:  state.InstanceID,
-				ExpectedDue: state.NextWakeAt,
-				Reason:      reason,
-				Detail:      diagnostics.RedactAndBound(detail, 300),
-				Now:         now,
-				NextWakeAt: NextAllowedCheckTime(
-					now,
-					s.checkBackoff(cadence, state, len(target.Policy.Preferences.Context.Sources) > 0),
-					state.InstanceID, target.Policy.Preferences,
-				),
-				ExpiresAt: now.Add(s.config.Retention),
-			},
-		)
-		return CheckResult{Gate: reason}, err
-	}
 	gate, err := s.checkGate(target, dryRun, now)
 	if err != nil {
 		return CheckResult{}, err
@@ -253,9 +229,14 @@ func (s *CheckService) checkTarget(
 	if err != nil {
 		return CheckResult{}, err
 	}
+	skip := func(reason, detail string) (CheckResult, error) {
+		return s.skipTarget(ctx, state, target, SkipRequest{
+			ManualCheck: manual, Reason: reason, Detail: diagnostics.RedactAndBound(detail, 300), Now: now,
+		}, dryRun, scheduled != nil)
+	}
 	if scheduled != nil {
-		if target.MainPrompting {
-			return skip("session_prompt_active", "")
+		if target.MainPrompting || gate == string(WakeReasonSessionPromptActive) {
+			return skip(string(WakeReasonSessionPromptActive), "")
 		}
 		return s.checkScheduled(ctx, state, target, scheduled, manual, dryRun)
 	}
@@ -358,7 +339,7 @@ func (s *CheckService) collectTarget(
 
 func (s *CheckService) flush(ctx context.Context) error {
 	s.mu.Lock()
-	pending := make([]FinishRequest, 0, len(s.pending))
+	pending := make([]*FinishRequest, 0, len(s.pending))
 	for _, req := range s.pending {
 		pending = append(pending, req)
 	}
@@ -431,7 +412,11 @@ func (s *CheckService) skipInitialCheck(
 		return false, nil
 	}
 	firstCheck := target.Instance.CreatedAt.Add(cadence)
-	if allowed, _ := target.Policy.Preferences.AllowsAt(firstCheck); !allowed {
+	allowed, err := target.Policy.Preferences.AllowsAt(firstCheck)
+	if err != nil {
+		return true, err
+	}
+	if !allowed {
 		firstCheck = NextAllowedCheckTime(
 			target.Instance.CreatedAt,
 			cadence,
@@ -442,7 +427,7 @@ func (s *CheckService) skipInitialCheck(
 	if !firstCheck.After(now) {
 		return false, nil
 	}
-	_, err := s.store.Skip(ctx, SkipRequest{
+	_, err = s.store.Skip(ctx, SkipRequest{
 		Deferred:    state.Deferred,
 		InstanceID:  state.InstanceID,
 		ExpectedDue: state.NextWakeAt,

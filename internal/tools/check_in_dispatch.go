@@ -104,22 +104,7 @@ func (a *checkInDispatch) finish(ctx context.Context, callErr error) error {
 	if a.decision == nil {
 		return nil
 	}
-	outcome := "denied"
-	if a.invoked {
-		outcome = "ok"
-		if callErr != nil || a.semanticError {
-			outcome = "error"
-			reason = string(ErrorCodeBackendFailed)
-			if e, ok := errors.AsType[*ToolError](callErr); ok {
-				reason = string(e.Code)
-			}
-			if errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) ||
-				errors.Is(callErr, ErrToolCanceled) ||
-				errors.Is(callErr, ErrToolTimedOut) {
-				outcome = "cancelled" //nolint:misspell // persisted enum
-			}
-		}
-	}
+	outcome, reason := a.callOutcome(callErr, reason)
 	decision := "denied"
 	if a.decision.Allowed {
 		decision = "allowed"
@@ -144,6 +129,27 @@ func (a *checkInDispatch) finish(ctx context.Context, callErr error) error {
 	)
 	return a.recorder.Finish(ctx, a.policy.OccurrenceID, a.decision.Seq, outcome, reason, time.Since(a.started))
 }
+
+func (a *checkInDispatch) callOutcome(callErr error, reason string) (string, string) {
+	outcome := "denied"
+	if a.invoked {
+		outcome = "ok"
+		if callErr != nil || a.semanticError {
+			outcome = "error"
+			reason = string(ErrorCodeBackendFailed)
+			if e, ok := errors.AsType[*ToolError](callErr); ok {
+				reason = string(e.Code)
+			}
+			if errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) ||
+				errors.Is(callErr, ErrToolCanceled) ||
+				errors.Is(callErr, ErrToolTimedOut) {
+				outcome = "cancelled" //nolint:misspell // persisted enum
+			}
+		}
+	}
+	return outcome, reason
+}
+
 func WithCheckInRecorder(recorder CheckInRecorder) RegistryOption {
 	return func(r *RuntimeRegistry) { r.checkInRecorder = recorder }
 }

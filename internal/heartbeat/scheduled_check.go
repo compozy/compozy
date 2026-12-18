@@ -26,7 +26,9 @@ func (s *CheckService) pendingScheduled(
 	dryRun bool,
 	now time.Time,
 ) (*ScheduledEvent, error) {
-	if gate != "" && gate != "quiet_window" && gate != "outside_active_days" {
+	switch gate {
+	case "", string(WakeReasonQuietWindow), string(WakeReasonOutsideActiveDays), string(WakeReasonSessionPromptActive):
+	default:
 		return nil, nil
 	}
 	repo, ok := s.store.(scheduledEvents)

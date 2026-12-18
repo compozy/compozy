@@ -51,9 +51,9 @@ func briefingReply(reply string, digest CheckDigest) (TriageOutcome, bool) {
 		return invalidTriageReply(reply, err), true
 	}
 	return TriageOutcome{
-		Result: "reported",
+		Result: string(WakeResultReported),
 		Reason: "scheduled_briefing",
 		Detail: summary.Body,
-		Report: &agentinstance.ReportInput{Kind: "activity", Payload: payload},
+		Report: &agentinstance.ReportInput{Kind: reportKindActivity, Payload: payload},
 	}, true
 }

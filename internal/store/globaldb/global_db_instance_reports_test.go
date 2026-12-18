@@ -1558,7 +1558,7 @@ func TestCheckInActivityReports(t *testing.T) {
 				}
 				result, err := repo.Finish(
 					t.Context(),
-					heartbeat.FinishRequest{
+					&heartbeat.FinishRequest{
 						InstanceID:   instance.ID,
 						OccurrenceID: "activity-occ",
 						Source:       "instance_check",
@@ -1626,7 +1626,7 @@ func TestCheckInActivityReports(t *testing.T) {
 				}
 				repeat, err := repo.Finish(
 					t.Context(),
-					heartbeat.FinishRequest{
+					&heartbeat.FinishRequest{
 						InstanceID:   instance.ID,
 						OccurrenceID: "activity-occ",
 						Source:       "instance_check",
@@ -1787,7 +1787,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 				QueueCap:            queueCap,
 				UnattendedTurnLimit: unattended,
 			}
-			result, err := repo.Finish(t.Context(), req)
+			result, err := repo.Finish(t.Context(), &req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1798,7 +1798,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 			if len(result.Picks) != want {
 				t.Fatalf("picks=%+v", result.Picks)
 			}
-			retry, err := repo.Finish(t.Context(), req)
+			retry, err := repo.Finish(t.Context(), &req)
 			if err != nil || len(retry.Picks) != 0 {
 				t.Fatalf("retry=%+v err=%v", retry, err)
 			}
@@ -1820,7 +1820,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 				next := req
 				next.OccurrenceID = "pick-next"
 				next.Now = now.Add(time.Minute)
-				second, err := repo.Finish(t.Context(), next)
+				second, err := repo.Finish(t.Context(), &next)
 				if err != nil || len(second.Picks) != 0 {
 					t.Fatalf("deduped finish=%+v err=%v", second, err)
 				}

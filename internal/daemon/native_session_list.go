@@ -110,16 +110,7 @@ func (n *daemonNativeTools) sessionList(
 	if err := query.NormalizeFacets(); err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
-	var instances *core.AgentInstanceAPI
-	if n.deps.AgentInstances != nil {
-		instances = n.deps.AgentInstances()
-		actor := workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, Operator: scope.Operator,
-			SessionID: scope.SessionID, AgentName: scope.AgentName, WorkspaceID: scope.WorkspaceID}
-		if _, err := instances.ProjectCatalog(ctx, actor, &query, false); err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-	}
-	page, err := instances.CatalogPage(ctx, pager, query)
+	page, err := n.nativeCatalogPage(ctx, scope, pager, &query)
 	if err != nil {
 		if failure, ok := errors.AsType[*store.LabelError](err); ok {
 			if failure.Code == "session_labels_unavailable" {
@@ -133,6 +124,21 @@ func (n *daemonNativeTools) sessionList(
 		return toolspkg.ToolResult{}, err
 	}
 	return n.sessionListPayload(ctx, req, input.IncludeHealth, page)
+}
+
+func (n *daemonNativeTools) nativeCatalogPage(
+	ctx context.Context, scope toolspkg.Scope, pager core.SessionPageManager, query *session.ListQuery,
+) (session.ListPage, error) {
+	var instances *core.AgentInstanceAPI
+	if n.deps.AgentInstances != nil {
+		instances = n.deps.AgentInstances()
+		actor := workspaceaccess.ActorRef{Kind: workspaceaccess.ActorAgentSession, Operator: scope.Operator,
+			SessionID: scope.SessionID, AgentName: scope.AgentName, WorkspaceID: scope.WorkspaceID}
+		if _, err := instances.ProjectCatalog(ctx, actor, query, false); err != nil {
+			return session.ListPage{}, err
+		}
+	}
+	return instances.CatalogPage(ctx, pager, query)
 }
 
 func (n *daemonNativeTools) sessionListWorkspaceID(

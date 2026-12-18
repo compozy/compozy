@@ -209,7 +209,7 @@ func parsePreferences(value any) (FrontmatterPreferences, error) {
 				return FrontmatterPreferences{}, err
 			}
 			parsed.ActiveDays = days
-		case "timezone":
+		case preferenceTimezone:
 			zone, err := stringOnly(raw[key])
 			if err != nil || strings.TrimSpace(zone) == "" {
 				return FrontmatterPreferences{}, errors.New(
@@ -310,7 +310,7 @@ func parseTimeWindows(value any, field string) ([]TimeWindow, error) {
 				return nil, fmt.Errorf("HEARTBEAT.md frontmatter field %q[%d].%s must be a string", field, idx, key)
 			}
 			switch key {
-			case "timezone":
+			case preferenceTimezone:
 				window.Timezone = text
 			case "start":
 				window.Start = text

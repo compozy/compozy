@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -56,7 +57,8 @@ func waitInstanceOccurrence(
 				return err
 			}
 			if result.Preview &&
-				(result.ReadStatus == "failed" || result.ReadStatus == "incomplete_read" || result.Result == "failed") {
+				(result.ReadStatus == cliStatusFailed || result.ReadStatus == "incomplete_read" ||
+					result.Result == cliStatusFailed) {
 				return &commandExitError{code: 1}
 			}
 			return nil
@@ -131,21 +133,18 @@ func instanceOccurrenceText(
 	result contract.AgentInstanceOccurrenceResponse,
 ) (string, error) {
 	if result.Preview {
-		text := fmt.Sprintf(
-			"Preview %s (%s)\n",
-			result.Result,
-			result.Reason,
-		) + readAuditText(
-			result.ReadAudit,
-			result.ToolCalls,
-		)
+		var text strings.Builder
+		fmt.Fprintf(&text, "Preview %s (%s)\n", result.Result, result.Reason)
+		text.WriteString(readAuditText(result.ReadAudit, result.ToolCalls))
 		for _, proposal := range result.PreviewProposals {
-			text += proposal.Title + "\n" + proposal.Body + "\n"
+			fmt.Fprintln(&text, proposal.Title)
+			fmt.Fprintln(&text, proposal.Body)
 		}
-		if result.PreviewSummary != nil {
-			text += result.PreviewSummary.Title + "\n" + result.PreviewSummary.Body + "\n"
+		if summary := result.PreviewSummary; summary != nil {
+			fmt.Fprintln(&text, summary.Title)
+			fmt.Fprintln(&text, summary.Body)
 		}
-		return text, nil
+		return text.String(), nil
 	}
 	if result.Result != "reported" || result.ReportID == "" {
 		return fmt.Sprintf("Check finished: %s (%s)\n", result.Result, result.Reason), nil

@@ -59,35 +59,22 @@ type ListQuery struct {
 	Labels           *store.LabelQuery
 	AnnotationFilter *store.SessionAnnotationFilter
 	Facets           *store.SessionListFacets
-	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
-	ExcludeInstanceMain bool
-	InstanceMainIDs     []string
-	// ExcludeFinishedAutomation hides settled automation-run sessions from a
-	// default read; normalizeListQuery clears it for an explicit lookup.
-	ExcludeFinishedAutomation bool
-	// ExcludeAutomation hides every automation job or trigger run family the
-	// operator has not prompted; normalizeListQuery clears it for an explicit lookup.
-	ExcludeAutomation bool
-	Columns           []string
-	HideChildren      bool
-	Subagents         string
-	ReadScope         store.ReadScope
-	WorkspaceID       string
-	WorkspaceIDs      []string
-	AllWorkspaces     bool
-	WorktreeID        string
-	Folder            string
-	State             string
-	SessionType       Type
-	AgentName         string
-	ParentSessionID   string
-	RootSessionID     string
+	Columns          []string
+	Subagents        string
+	ReadScope        store.ReadScope
+	WorkspaceID      string
+	WorkspaceIDs     []string
+	WorktreeID       string
+	Folder           string
+	State            string
+	SessionType      Type
+	AgentName        string
+	ParentSessionID  string
+	RootSessionID    string
 	// ExcludeRootSessionID leaves out that session and every session rooted at it.
 	ExcludeRootSessionID string
 	SearchFields         string
 	Search               string
-	Resumable            bool
-	AttentionOnly        bool
 	Badges               []Badge
 	Archive              store.SessionArchiveFilter
 	Later                store.SessionLaterFilter
@@ -96,12 +83,25 @@ type ListQuery struct {
 	Sort            string
 	Cursor          string
 	Limit           int
-	SkipTotal       bool
-	SkipDecorations bool
+	AncestorScope   AncestorScope
+	catalogMains    map[string]store.SessionCatalogMainOwner
+	InstanceMainIDs []string
+	HideChildren    bool
+	AllWorkspaces   bool
+	Resumable       bool
+	AttentionOnly   bool
+	// ExcludeInstanceMain hides InstanceMainIDs from pages and facets.
+	ExcludeInstanceMain bool
+	// ExcludeFinishedAutomation hides settled automation-run sessions from a
+	// default read; normalizeListQuery clears it for an explicit lookup.
+	ExcludeFinishedAutomation bool
+	// ExcludeAutomation hides every automation job or trigger run family the
+	// operator has not prompted; normalizeListQuery clears it for an explicit lookup.
+	ExcludeAutomation bool
+	SkipTotal         bool
+	SkipDecorations   bool
 	// IncludeAncestors adds hierarchy context to a decorated page.
 	IncludeAncestors bool
-	AncestorScope    AncestorScope
-	catalogMains     map[string]store.SessionCatalogMainOwner
 }
 
 // ListPage contains one bounded public session catalog result.
@@ -409,7 +409,7 @@ func (m *Manager) activeSessionCatalogRowsFromInfos(
 		info = normalizeExpiredSessionAttach(info, now)
 		activeByID[info.ID] = info
 		activeIDs = append(activeIDs, info.ID)
-		if sessionMatchesListQuery(info, query, now) {
+		if sessionMatchesListQuery(info, &query, now) {
 			activeMatches = append(activeMatches, sessionCatalogInfoFromRuntime(info))
 		}
 	}

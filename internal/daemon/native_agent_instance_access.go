@@ -20,7 +20,8 @@ func (n *daemonNativeTools) authorizeNativeInstanceApproval(
 	action string,
 ) error {
 	if !scope.Operator &&
-		(action == "create" || action == "archive" || action == "unarchive" || (action == nativeInstanceActionCheck && input.Mode == heartbeat.CheckModeRun)) &&
+		(action == "create" || action == "archive" || action == nativeInstanceActionUnarchive ||
+			(action == nativeInstanceActionCheck && input.Mode == heartbeat.CheckModeRun)) &&
 		!req.ApprovalGranted {
 		approved := false
 		if n.deps.Sessions != nil {
@@ -79,6 +80,14 @@ func (n *daemonNativeTools) createNativeInstance(
 	return agentInstanceCreateViews.result(req.View, payload)
 }
 
+func validateNativeUnarchive(scope toolspkg.Scope, input *nativeInstanceInput) error {
+	if scope.AllProfiles || input.AllWorkspaces || input.DryRun || (input.Agent == "" && input.ID == "") {
+		return nativeInputError(toolspkg.ToolIDAgentInstanceUnarchive,
+			errors.New("specify one agent or instance in one profile and workspace without dry_run"))
+	}
+	return nil
+}
+
 func (n *daemonNativeTools) nativeInstanceQuery(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -86,12 +95,9 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 	actor workspaceaccess.ActorRef,
 	action string,
 ) (agentinstance.ListQuery, error) {
-	if action == "unarchive" {
-		if scope.AllProfiles || input.AllWorkspaces || input.DryRun || (input.Agent == "" && input.ID == "") {
-			return agentinstance.ListQuery{}, nativeInputError(
-				toolspkg.ToolIDAgentInstanceUnarchive,
-				errors.New("specify one agent or instance in one profile and workspace without dry_run"),
-			)
+	if action == nativeInstanceActionUnarchive {
+		if err := validateNativeUnarchive(scope, input); err != nil {
+			return agentinstance.ListQuery{}, err
 		}
 	}
 	if input.Limit == 0 {
@@ -150,11 +156,11 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 	if action == "list" {
 		query.AfterID = input.Cursor
 		query.State = input.State
-		query.IncludeArchived = !input.Peers && input.State == "archived"
+		query.IncludeArchived = !input.Peers && input.State == nativeInstanceStateArchived
 	}
-	if action == "unarchive" {
+	if action == nativeInstanceActionUnarchive {
 		query.IncludeArchived = true
-		query.State = "archived"
+		query.State = nativeInstanceStateArchived
 	}
 	return query, nil
 }
@@ -194,12 +200,10 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 		decision, accessErr := n.deps.WorkspaceAccess.Authorize(
 			ctx,
 			workspaceaccess.Request{
-				Actor:  actor,
-				Target: workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
-				ReadOnly: verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
-					action == nativeInstanceActionGet ||
-					action == nativeInstanceActionCheckIns,
-				Seam: workspaceaccess.SeamTool,
+				Actor:    actor,
+				Target:   workspaceaccess.ScopeTarget(instance.WorkspaceID, instance.ProfileID),
+				ReadOnly: nativeInstanceReadOnly(verb, action),
+				Seam:     workspaceaccess.SeamTool,
 			},
 		)
 		if accessErr != nil {
@@ -211,6 +215,12 @@ func (n *daemonNativeTools) authorizeNativeInstanceAction(
 		markNativeCrossing(ctx, decision)
 	}
 	return nil
+}
+
+func nativeInstanceReadOnly(verb, action string) bool {
+	return verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
+		action == nativeInstanceActionGet ||
+		action == nativeInstanceActionCheckIns
 }
 
 // nativeInstanceAuthorityVerb maps a native instance action to the authority verb it must hold.
@@ -234,7 +244,8 @@ func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (stri
 			return action, nil // operator only: no agent verb turns it on
 		}
 		return "skill_auto_approve_off", nil
-	case action == nativeInstanceActionCheck && (input.Mode == heartbeat.CheckModeDryRun || input.Mode == heartbeat.CheckModeReadPreview):
+	case action == nativeInstanceActionCheck &&
+		(input.Mode == heartbeat.CheckModeDryRun || input.Mode == heartbeat.CheckModeReadPreview):
 		return "check_dry_run", nil
 	default:
 		return action, nil

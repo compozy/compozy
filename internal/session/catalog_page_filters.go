@@ -186,7 +186,7 @@ func sessionMatchesLinkedWorkSearch(info *Info, search string) bool {
 	return false
 }
 
-func sessionMatchesListQuery(info *Info, query ListQuery, now time.Time) bool {
+func sessionMatchesListQuery(info *Info, query *ListQuery, now time.Time) bool {
 	if !sessionMatchesIdentityFilters(info, query) || !sessionMatchesLineageFilters(info, query) ||
 		query.Resumable && !AttachableForInfo(info, now) || !sessionMatchesShelfFilters(info, query) {
 		return false
@@ -232,12 +232,12 @@ func sessionMatchesListQuery(info *Info, query ListQuery, now time.Time) bool {
 }
 
 // sessionMatchesShelfFilters applies the archive, Later and pinned populations.
-func sessionMatchesShelfFilters(info *Info, query ListQuery) bool {
+func sessionMatchesShelfFilters(info *Info, query *ListQuery) bool {
 	return sessionMatchesArchiveFilter(info, query.Archive) && sessionMatchesLaterFilter(info, query.Later) &&
 		sessionMatchesPinnedFilter(info, query.Pinned)
 }
 
-func sessionMatchesIdentityFilters(info *Info, query ListQuery) bool {
+func sessionMatchesIdentityFilters(info *Info, query *ListQuery) bool {
 	if !isPublicSessionCatalogInfo(info) ||
 		(query.SessionType == "" && isInternalVerificationSession(info)) {
 		return false
@@ -260,7 +260,7 @@ func isPublicSessionCatalogInfo(info *Info) bool {
 	return lineage == nil || (!isSideLineage(lineage) && !IsInternalSpawnRole(lineage.SpawnRole))
 }
 
-func sessionMatchesLineageFilters(info *Info, query ListQuery) bool {
+func sessionMatchesLineageFilters(info *Info, query *ListQuery) bool {
 	if query.HideChildren && store.HierarchyParentSessionID(info.Lineage) != "" {
 		return false
 	}

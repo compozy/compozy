@@ -55,7 +55,7 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		return
 	}
 	query.Folder = strings.TrimSpace(c.Query("folder"))
-	page, err := h.AgentInstances.CatalogPage(c.Request.Context(), pager, query)
+	page, err := h.AgentInstances.CatalogPage(c.Request.Context(), pager, &query)
 	if err != nil {
 		if _, ok := errors.AsType[*store.LabelError](err); ok {
 			respondLabelError(c, err)

@@ -130,7 +130,7 @@ func instanceCheckInsText(result contract.AgentInstanceCheckInsResponse) string 
 			if call.Access == "write" && call.Decision == "allowed" {
 				writes++
 			}
-			if call.Decision == "allowed" && call.Outcome == "error" {
+			if call.Decision == "allowed" && call.Outcome == automationErrorKey {
 				failures++
 			}
 			if call.Decision == "denied" {

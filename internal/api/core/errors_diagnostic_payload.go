@@ -25,25 +25,32 @@ import (
 
 const successorSessionIDKey = "successor_session_id"
 
-func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
-	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
-	payload := contract.ErrorPayload{Error: message}
+func checkDiagnosticCode(err error) string {
 	for _, sentinel := range []error{
-		automationpkg.ErrInvalidRequiredRead, heartbeat.ErrConflictingCheckMode, heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
+		automationpkg.ErrInvalidRequiredRead, heartbeat.ErrConflictingCheckMode,
+		heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
 		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidExpiresAt,
 	} {
 		if errors.Is(err, sentinel) {
-			payload.Code = sentinel.Error()
-			return payload
+			return sentinel.Error()
 		}
 	}
 	if invalid, ok := errors.AsType[*heartbeat.DiagnosticError](err); ok {
 		for _, diag := range invalid.Diagnostics {
 			if diag.Code == "invalid_active_days" {
-				payload.Code = diag.Code
-				return payload
+				return diag.Code
 			}
 		}
+	}
+	return ""
+}
+
+func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
+	message = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(message))
+	payload := contract.ErrorPayload{Error: message}
+	if code := checkDiagnosticCode(err); code != "" {
+		payload.Code = code
+		return payload
 	}
 	if code := session.MoveErrorCode(err); code != "" {
 		payload.Code = code

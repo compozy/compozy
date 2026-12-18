@@ -3,6 +3,7 @@ package cli
 import (
 	"strings"
 
+	automationpkg "github.com/compozy/compozy/internal/automation"
 	"github.com/spf13/cobra"
 )
 
@@ -38,19 +39,8 @@ func runAutomationJobsCreate(
 	if err != nil {
 		return err
 	}
-	schedule, err := parseAutomationScheduleFlag(input.ScheduleRaw)
+	schedule, err := input.schedule(cmd)
 	if err != nil {
-		return err
-	}
-	schedule.Timezone = input.Timezone
-	if err := applyAutomationScheduleReliability(
-		cmd,
-		&schedule,
-		automationScheduleReliabilityInput{
-			CatchUpPolicyRaw:    input.CatchUpPolicyRaw,
-			MisfireGraceSeconds: input.MisfireGraceSeconds,
-		},
-	); err != nil {
 		return err
 	}
 	retry, err := parseAutomationRetryFlag(input.RetryRaw)
@@ -105,4 +95,23 @@ func runAutomationJobsCreate(
 		return err
 	}
 	return writeCommandOutput(cmd, automationJobBundle(created))
+}
+
+func (input *automationJobCreateInput) schedule(cmd *cobra.Command) (automationpkg.ScheduleSpec, error) {
+	schedule, err := parseAutomationScheduleFlag(input.ScheduleRaw)
+	if err != nil {
+		return schedule, err
+	}
+	schedule.Timezone = input.Timezone
+	if err := applyAutomationScheduleReliability(
+		cmd,
+		&schedule,
+		automationScheduleReliabilityInput{
+			CatchUpPolicyRaw:    input.CatchUpPolicyRaw,
+			MisfireGraceSeconds: input.MisfireGraceSeconds,
+		},
+	); err != nil {
+		return schedule, err
+	}
+	return schedule, nil
 }

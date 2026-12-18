@@ -135,6 +135,9 @@ func expireScheduledEvent(
 	if err != nil || n == 0 {
 		return false, err
 	}
+	if err := q.TrimConsumedScheduledEvents(ctx, id); err != nil {
+		return false, err
+	}
 	row, err := q.GetAutomationJob(ctx, jobID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
@@ -160,7 +163,7 @@ func expireScheduledEvent(
 	if err := insertInstanceWakeReport(ctx, q, &req); err != nil {
 		return false, err
 	}
-	return true, writeScheduledStatus(ctx, q, req, jobID, runID, "skipped", "automation_job_expired")
+	return true, writeScheduledStatus(ctx, q, &req, jobID, runID, "skipped", "automation_job_expired")
 }
 
 func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest, completed int) error {
@@ -178,42 +181,45 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 		return err
 	}
 	req.Scheduled = true
-	status, code := "ok", ""
-	if req.Reason == "scheduled_briefing" {
+	status, code := req.ReadStatus, ""
+	if status == string(heartbeat.WakeResultFailed) {
+		code = "tool_error"
+	} else if req.Reason == string(heartbeat.WakeReasonScheduledBriefing) {
 		status = "briefing"
 	}
 	if completed == 0 {
-		status, code = "failed", req.Reason
+		status, code = string(heartbeat.WakeResultFailed), req.Reason
 		if req.Reason == heartbeat.ReasonIncompleteRead {
 			status = heartbeat.ReasonIncompleteRead
 		}
 		if row.AttemptCount >= 3 {
-			if req.Report == nil || req.Report.Kind != "failure" {
+			if req.Report == nil || req.Report.Kind != instanceReportKindFailure {
 				req.Report = &agentinstance.ReportInput{
-					Kind:    "failure",
+					Kind:    instanceReportKindFailure,
 					Payload: []byte(`{"reason":"triage_failed","detail":"The scheduled check failed three times."}`),
 				}
 			}
-			if err := consumeFinishedInstanceEvents(ctx, q, *req, 1); err != nil {
+			if err := consumeFinishedInstanceEvents(ctx, q, req, 1); err != nil {
 				return err
 			}
-		} else if req.Report != nil && req.Report.Kind == "failure" &&
-			req.Reason != "fatigue" && req.Reason != heartbeat.ReasonIncompleteRead && !heartbeat.IsTriageDiagnostic(req.Reason) {
+		} else if req.Report != nil && req.Report.Kind == instanceReportKindFailure &&
+			req.Reason != instancePauseFatigue && req.Reason != heartbeat.ReasonIncompleteRead &&
+			!heartbeat.IsTriageDiagnostic(req.Reason) {
 			req.Report = nil
 		}
 	}
-	return writeScheduledStatus(ctx, q, *req, row.JobID, row.RunID, status, code)
+	return writeScheduledStatus(ctx, q, req, row.JobID, row.RunID, status, code)
 }
 
 func writeScheduledStatus(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	req heartbeat.FinishRequest,
+	req *heartbeat.FinishRequest,
 	jobID, runID, status, code string,
 ) error {
 	checked := store.FormatTimestamp(req.Now)
 	verified := ""
-	if status == "ok" || status == "briefing" {
+	if req.ReadStatus == "ok" && (status == "ok" || status == "briefing") {
 		verified = checked
 	}
 	unsatisfied, err := json.Marshal(req.UnsatisfiedReads)

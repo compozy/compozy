@@ -1311,7 +1311,7 @@ func TestGlobalDBAutomationSuggestionsEnforceConsentInvariants(t *testing.T) {
 		)
 		marketingSuggestion.ProfileID = profileID
 		marketingSuggestion.Payload.ProfileID = profileID
-		for _, suggestion := range []automation.Suggestion{defaultSuggestion, marketingSuggestion} {
+		for _, suggestion := range []*automation.Suggestion{defaultSuggestion, marketingSuggestion} {
 			if _, err := globalDB.CreateSuggestion(ctx, suggestion, 1); err != nil {
 				t.Fatalf("CreateSuggestion(%s) error = %v", suggestion.ProfileID, err)
 			}
@@ -1463,7 +1463,7 @@ func TestGlobalDBAutomationSuggestionsEnforceConsentInvariants(t *testing.T) {
 				for attempt := range 2 {
 					if err := globalDB.RecordSuggestionTransition(
 						testutil.Context(t),
-						resolved,
+						&resolved,
 						tc.jobID,
 					); err != nil {
 						t.Fatalf("RecordSuggestionTransition(attempt %d) error = %v", attempt, err)
@@ -3036,8 +3036,8 @@ func automationRunForTrigger(triggerID string, status automation.RunStatus, atte
 	}
 }
 
-func automationSuggestionForTest(id string, workspaceID string, dedupKey string) automation.Suggestion {
-	return automation.Suggestion{
+func automationSuggestionForTest(id string, workspaceID string, dedupKey string) *automation.Suggestion {
+	return &automation.Suggestion{
 		ID:          id,
 		ProfileID:   store.DefaultProfileID,
 		WorkspaceID: workspaceID,

@@ -2113,6 +2113,7 @@ func TestInstanceCallApproval(t *testing.T) {
 			}
 			d.InputSchema = json.RawMessage(
 				`{"type":"object","properties":{"enabled":{"type":"boolean"},"dry_run":{"type":"boolean"},` +
+					`"mode":{"type":"string","enum":["run","dry_run","read_preview"]},` +
 					`"action":{"type":"string"},"name":{"type":"string"},"inputs":{"type":"object"},` +
 					`"force":{"type":"boolean"}},` +
 					`"additionalProperties":false}`,

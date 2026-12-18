@@ -127,6 +127,7 @@ func TestScheduledInstanceSettlement(t *testing.T) {
 				t.Fatal(err)
 			}
 			repo := db.Instances()
+			seedConsumedJobEvents(t, db, id)
 			wantStatus, wantAttempts := "failed", 3
 			if tc.expire {
 				wantStatus, wantAttempts = "skipped", 0
@@ -171,7 +172,7 @@ func TestScheduledInstanceSettlement(t *testing.T) {
 					}
 					settled, err := repo.Finish(
 						ctx,
-						heartbeat.FinishRequest{
+						&heartbeat.FinishRequest{
 							InstanceID:   id,
 							OccurrenceID: occ,
 							Source:       "instance_check",
@@ -187,6 +188,7 @@ func TestScheduledInstanceSettlement(t *testing.T) {
 					}
 				}
 			}
+			assertJobEventRetention(t, db, id, 0)
 			var attempts, reports int
 			if err := db.DB().
 				QueryRowContext(ctx, `SELECT attempt_count,(SELECT count(*) FROM agent_instance_reports WHERE instance_id=?) FROM agent_instance_events WHERE id=? AND consumed_at IS NOT NULL`, id, delivery.EventID).
@@ -204,4 +206,106 @@ func TestScheduledInstanceSettlement(t *testing.T) {
 			}
 		})
 	}
+}
+
+func seedConsumedJobEvents(t *testing.T, db *GlobalDB, id string) {
+	t.Helper()
+	_, err := db.DB().ExecContext(t.Context(), `
+		WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 201)
+		INSERT INTO agent_instance_events
+		(id,instance_id,trigger_id,run_id,summary,received_at,consumed_at,source_kind,job_id)
+		SELECT printf('old-%03d',n),?,'',printf('run-%03d',n),'News',
+		'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','job','old' FROM seq`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertJobEventRetention(t *testing.T, db *GlobalDB, id string, pending int) {
+	t.Helper()
+	var consumed, waiting, oldest int
+	err := db.DB().QueryRowContext(t.Context(), `
+		SELECT count(consumed_at), sum(consumed_at IS NULL), sum(id IN ('old-001','old-002'))
+		FROM agent_instance_events WHERE instance_id=? AND source_kind='job'`, id).
+		Scan(&consumed, &waiting, &oldest)
+	if err != nil || consumed != 200 || waiting != pending || oldest != 0 {
+		t.Fatalf("retention: consumed=%d waiting=%d oldest=%d err=%v", consumed, waiting, oldest, err)
+	}
+}
+
+func TestScheduledInstanceReadStatus(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve ambient activity and the last verified read across isolated checks", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, target, id := instanceEventTestTarget(t)
+		repo := db.Instances()
+		job := automationJobForTest(
+			automation.AutomationScopeWorkspace, "reads", target.WorkspaceID, automation.JobSourceDynamic,
+		)
+		job.TargetKind, job.AgentName = automation.TargetKindAgentInstance, target.AgentName
+		job, err := db.CreateJob(ctx, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const ambientAt = "2026-05-01T08:00:00Z"
+		if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instance_wake_state SET last_digest='ambient',
+			last_digest_at=?, automation_cursor='cursor' WHERE instance_id=?`, ambientAt, id); err != nil {
+			t.Fatal(err)
+		}
+		seedConsumedJobEvents(t, db, id)
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_events
+			(id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id)
+			VALUES ('pending',?,'','waiting','Read','2025-01-01T00:00:00Z','job',?)`, id, job.ID); err != nil {
+			t.Fatal(err)
+		}
+		verified := time.Date(2030, 5, 1, 8, 0, 0, 0, time.UTC)
+		for i, tc := range []struct{ status, result, reason, code, catalog string }{
+			{"ok", "quiet", "quiet", "", "quiet"},
+			{"failed", "quiet", "quiet", "tool_error", "quiet"},
+			{"", "quiet", "quiet", "", "quiet"},
+			{"incomplete_read", "failed", "incomplete_read", "incomplete_read", "incomplete_read"},
+		} {
+			now := verified.Add(time.Duration(i) * time.Minute)
+			occ := fmt.Sprintf("read-%d", i)
+			if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_events
+				(id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id)
+				VALUES (?,?,'',?,'Read','2030-05-01T08:00:00Z','job',?)`, occ, id, occ, job.ID); err != nil {
+				t.Fatal(err)
+			}
+			admitted, err := repo.Admit(ctx, heartbeat.AdmitRequest{
+				InstanceID: id, OccurrenceID: occ, Now: now, Scheduled: true, ManualCheck: true,
+				MaxConcurrent: 1, EventIDs: []string{occ},
+			})
+			if err != nil || !admitted {
+				t.Fatalf("admission %s: %v %v", occ, admitted, err)
+			}
+			req := &heartbeat.FinishRequest{
+				InstanceID: id, OccurrenceID: occ, Source: "instance_check", Now: now, ExpiresAt: now.Add(time.Hour),
+				Result: tc.result, Reason: tc.reason, Scheduled: true, Digest: "isolated", ReadStatus: tc.status,
+			}
+			if result, err := repo.Finish(ctx, req); err != nil || !result.Changed {
+				t.Fatalf("finish %s: %+v %v", occ, result, err)
+			}
+			jobs := []automation.Job{job}
+			if err := db.HydrateJobReadStatuses(ctx, jobs); err != nil {
+				t.Fatal(err)
+			}
+			status := jobs[0].LastReadStatus
+			if status == nil || status.ReadStatus != tc.status || status.ErrorCode != tc.code ||
+				!status.CheckedAt.Equal(now) || status.VerifiedAt == nil || !status.VerifiedAt.Equal(verified) {
+				t.Fatalf("status %s: %+v", occ, status)
+			}
+			rows, err := repo.InstanceCatalog(ctx, []string{id}, true)
+			if err != nil || len(rows) != 1 || rows[0].Summary.LastCheckStatus != tc.catalog {
+				t.Fatalf("catalog %s: %+v %v", occ, rows, err)
+			}
+		}
+		state, err := repo.WakeState(ctx, id)
+		if err != nil || state.LastDigest != "ambient" || state.LastDigestAt != ambientAt ||
+			state.AutomationCursor != "cursor" {
+			t.Fatalf("ambient state: %+v %v", state, err)
+		}
+		assertJobEventRetention(t, db, id, 2)
+	})
 }

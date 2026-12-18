@@ -139,6 +139,39 @@ func (f *instanceCatalogFixture) read(t *testing.T, path, query string, peer boo
 }
 
 func TestSessionCatalogInstanceAuthority(t *testing.T) {
+	t.Run("Should hydrate only the authorized archived main after rotation", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		main := f.adopt(t, "coder")
+		f.adopt(t, "peer")
+		f.register(t, "predecessor", "coder")
+		f.exec(t, "UPDATE sessions SET instance_id=?, archived_at=? WHERE id='predecessor'",
+			main.ID, store.FormatTimestamp(main.CreatedAt))
+		if _, err := f.db.Instances().Archive(t.Context(), main.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, peer := range []bool{false, true} {
+			var page contract.SessionCatalogResponse
+			f.read(t, "", "&archive=only", peer, &page)
+			if len(page.Sessions) != 2 {
+				t.Fatalf("archive: %+v", page.Sessions)
+			}
+			for i := range page.Sessions {
+				row := &page.Sessions[i]
+				if !peer && row.ID == main.MainSessionID {
+					if row.InstanceSummary == nil || row.InstanceSummary.InstanceID != main.ID ||
+						row.InstanceSummary.State != "archived" {
+						t.Fatalf("archived main: %+v", row)
+					}
+				} else if row.InstanceSummary != nil {
+					t.Fatalf("unexpected summary for %s: %+v", row.ID, row.InstanceSummary)
+				}
+			}
+		}
+		if len(f.batches) != 1 || !slices.Equal(f.batches[0], []string{main.ID}) {
+			t.Fatalf("archive batches: %v", f.batches)
+		}
+	})
 	t.Run("Should limit attention and hydration to the caller before counting and paging", func(t *testing.T) {
 		t.Parallel()
 		f := newInstanceCatalogFixture(t)

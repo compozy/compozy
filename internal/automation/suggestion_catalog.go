@@ -53,7 +53,7 @@ func (m *Manager) ensureStarterSuggestions(
 ) error {
 	for _, entry := range starterSuggestionCatalog {
 		dedupKey := starterSuggestionDedupKey(entry.key)
-		_, err := m.store.CreateSuggestion(ctx, Suggestion{
+		_, err := m.store.CreateSuggestion(ctx, &Suggestion{
 			ID:          stableConfigID("sugcat", profileID, workspaceID, dedupKey),
 			ProfileID:   profileID,
 			WorkspaceID: workspaceID,

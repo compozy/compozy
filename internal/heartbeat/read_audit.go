@@ -14,7 +14,12 @@ import (
 type RequiredReadSpec = model.RequiredReadSpec
 type ReadEvidence = agentinstance.ReadEvidence
 
-const ReasonIncompleteRead = "incomplete_read"
+const (
+	ReasonIncompleteRead = "incomplete_read"
+	reportKindFailure    = "failure"
+	reportKindActivity   = "activity"
+	checkInCallAllowed   = "allowed"
+)
 
 func IsTriageDiagnostic(reason string) bool {
 	return reason == string(WakeReasonTriageUnsupported) || reason == ReasonTriageConfigUnavailable
@@ -31,18 +36,15 @@ func (s *CheckService) auditReads(
 	out TriageOutcome,
 ) TriageOutcome {
 	switch out.Result {
-	case "quiet", "reported", "proposal", "activity":
-	case "skipped":
-		out.ReadStatus = "skipped"
+	case string(WakeResultQuiet), string(WakeResultReported), "proposal", reportKindActivity:
+	case string(WakeResultSkipped):
+		out.ReadStatus = string(WakeResultSkipped)
 		return out
 	default:
-		out.ReadStatus = "failed"
+		out.ReadStatus = string(WakeResultFailed)
 		return out
 	}
-	if len(target.RequiredReads) == 0 {
-		if target.Preview || target.Scheduled != nil {
-			out.ReadStatus = "ok"
-		}
+	if len(target.RequiredReads) == 0 && !target.Preview && target.Scheduled == nil {
 		return out
 	}
 	reader, ok := s.store.(callReader)
@@ -53,6 +55,10 @@ func (s *CheckService) auditReads(
 	if err != nil {
 		return auditFailure(out)
 	}
+	if len(target.RequiredReads) == 0 {
+		out.ReadStatus = observedReadStatus(calls)
+		return out
+	}
 	out = verifyRequiredReads(target.RequiredReads, calls, out)
 	if len(out.UnsatisfiedReads) > 0 {
 		slog.WarnContext(ctx, "instance.check.required_read_failed", "instance_id", target.Instance.ID,
@@ -61,9 +67,23 @@ func (s *CheckService) auditReads(
 	return out
 }
 
+func observedReadStatus(calls []agentinstance.CheckInToolCall) string {
+	status := ""
+	for _, call := range calls {
+		if call.Access != "read" || call.Decision != checkInCallAllowed {
+			continue
+		}
+		if call.Outcome != "ok" {
+			return string(WakeResultFailed)
+		}
+		status = "ok"
+	}
+	return status
+}
+
 func auditFailure(out TriageOutcome) TriageOutcome {
 	failure := failedTriage("triage_failed")
-	failure.ReadStatus = "failed"
+	failure.ReadStatus = string(WakeResultFailed)
 	failure.ToolsStatus, failure.DeniedCalls = out.ToolsStatus, out.DeniedCalls
 	return failure
 }
@@ -85,7 +105,7 @@ func verifyRequiredReads(
 	if len(out.UnsatisfiedReads) == 0 {
 		return out
 	}
-	out.Result, out.Reason, out.ReadStatus = "failed", ReasonIncompleteRead, ReasonIncompleteRead
+	out.Result, out.Reason, out.ReadStatus = string(WakeResultFailed), ReasonIncompleteRead, ReasonIncompleteRead
 	out.Detail = "The check did not verify all required reads."
 	payload, err := json.Marshal(struct {
 		Reason      string                  `json:"reason"`
@@ -95,7 +115,7 @@ func verifyRequiredReads(
 	if err != nil {
 		return auditFailure(out)
 	}
-	out.Report = &agentinstance.ReportInput{Kind: "failure", Payload: payload}
+	out.Report = &agentinstance.ReportInput{Kind: reportKindFailure, Payload: payload}
 	return out
 }
 
@@ -117,7 +137,7 @@ func unsatisfiedReason(rule RequiredReadSpec, calls []agentinstance.CheckInToolC
 			best = max(best, writeOnly)
 		case !slices.Contains(call.MatchedReadIDs, rule.ID):
 			best = max(best, wrongArgs)
-		case call.Decision != "allowed":
+		case call.Decision != checkInCallAllowed:
 			best = max(best, denied)
 		case call.Outcome != "ok":
 			best = max(best, failed)
@@ -132,7 +152,9 @@ func unsatisfiedReason(rule RequiredReadSpec, calls []agentinstance.CheckInToolC
 			best = partial
 		}
 	}
-	return [...]string{"missing_call", "read_access_required", "expected_args_mismatch", "call_denied", "tool_error", "coverage_incomplete"}[best]
+	return [...]string{
+		"missing_call", "read_access_required", "expected_args_mismatch", "call_denied", "tool_error", "coverage_incomplete",
+	}[best]
 }
 
 func validReadEvidence(entries []ReadEvidence) bool {

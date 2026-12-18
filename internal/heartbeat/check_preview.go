@@ -64,7 +64,7 @@ type CheckPreviewStore interface {
 	CheckPreviewGate(context.Context, string, bool, int) (string, error)
 	AdmitCheckPreview(context.Context, CheckPreviewRecord, int) (string, error)
 	BindCheckPreviewSession(context.Context, string, string, string) (bool, error)
-	CompleteCheckPreview(context.Context, FinishRequest) error
+	CompleteCheckPreview(context.Context, *FinishRequest) error
 	ListRunningCheckPreviews(context.Context) ([]CheckPreviewRecord, error)
 }
 
@@ -150,9 +150,9 @@ func (s *CheckService) recoverPreviews(ctx context.Context) error {
 				return err
 			}
 		}
-		req := FinishRequest{InstanceID: row.InstanceID, OccurrenceID: row.OccurrenceID, Preview: true,
-			Result: "failed", Reason: "triage_interrupted", Now: s.now()}
-		req.ReadStatus = "failed"
+		req := &FinishRequest{InstanceID: row.InstanceID, OccurrenceID: row.OccurrenceID, Preview: true,
+			Result: string(WakeResultFailed), Reason: string(WakeReasonTriageInterrupted), Now: s.now(),
+			ReadStatus: string(WakeResultFailed)}
 		if err := repo.CompleteCheckPreview(ctx, req); err != nil {
 			return err
 		}
@@ -160,7 +160,7 @@ func (s *CheckService) recoverPreviews(ctx context.Context) error {
 	return nil
 }
 
-func (s *CheckService) finishPreview(ctx context.Context, req FinishRequest) error {
+func (s *CheckService) finishPreview(ctx context.Context, req *FinishRequest) error {
 	repo, ok := s.store.(CheckPreviewStore)
 	if !ok {
 		return errors.New("heartbeat: preview storage is unavailable")
@@ -184,7 +184,7 @@ func (s *CheckService) finishPreview(ctx context.Context, req FinishRequest) err
 		}
 		total = len(calls)
 		for _, call := range calls {
-			if call.Decision == "allowed" && call.Outcome == "error" {
+			if call.Decision == checkInCallAllowed && call.Outcome == "error" {
 				failures++
 			}
 		}

@@ -1937,7 +1937,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 				}
 				changed, err := repo.Finish(
 					t.Context(),
-					heartbeat.FinishRequest{
+					&heartbeat.FinishRequest{
 						InstanceID:   instance.ID,
 						OccurrenceID: "event-occ",
 						Source:       "timer",
@@ -2128,7 +2128,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 				if err != nil || !admitted {
 					t.Fatalf("admit: %v %v", admitted, err)
 				}
-				if changed, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+				if changed, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: "head-occ",
 					Source:       "timer",
@@ -2211,10 +2211,10 @@ func TestInstanceWakeTransactions(t *testing.T) {
 			Digest:           "digest-one",
 			AutomationCursor: "cursor-one",
 		}
-		if changed, err := repo.Finish(t.Context(), finish); err != nil || !changed.Changed {
+		if changed, err := repo.Finish(t.Context(), &finish); err != nil || !changed.Changed {
 			t.Fatalf("finish=%v %v", changed, err)
 		}
-		if changed, err := repo.Finish(t.Context(), finish); err != nil || changed.Changed {
+		if changed, err := repo.Finish(t.Context(), &finish); err != nil || changed.Changed {
 			t.Fatalf("retry=%v %v", changed, err)
 		}
 		state, err := repo.WakeState(t.Context(), instance.ID)
@@ -2257,7 +2257,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 			Kind:    "failure",
 			Payload: []byte(`{"reason":"test","detail":"canceled"}`),
 		}
-		if changed, err := repo.Finish(t.Context(), finish); err != nil || !changed.Changed {
+		if changed, err := repo.Finish(t.Context(), &finish); err != nil || !changed.Changed {
 			t.Fatalf("cancel finish=%v %v", changed, err)
 		}
 		state, err = repo.WakeState(t.Context(), instance.ID)
@@ -2292,7 +2292,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 		finish.OccurrenceID = req.OccurrenceID
 		finish.Result = "failed"
 		finish.Reason = "invalid-reason"
-		if _, err := repo.Finish(t.Context(), finish); err == nil {
+		if _, err := repo.Finish(t.Context(), &finish); err == nil {
 			t.Fatal("invalid event accepted")
 		}
 		state, err = repo.WakeState(t.Context(), instance.ID)
@@ -2311,7 +2311,7 @@ func TestInstanceWakeTransactions(t *testing.T) {
 			t.Fatal("report escaped rolled back transaction")
 		}
 		finish.Reason = "triage_failed"
-		if changed, err := repo.Finish(t.Context(), finish); err != nil || !changed.Changed {
+		if changed, err := repo.Finish(t.Context(), &finish); err != nil || !changed.Changed {
 			t.Fatalf("failure finish=%v %v", changed, err)
 		}
 		state, err = repo.WakeState(t.Context(), instance.ID)
@@ -2676,7 +2676,7 @@ func TestInstanceCheckBackoff(t *testing.T) {
 					if result == "failed" {
 						reason = "triage_failed"
 					}
-					finished, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+					finished, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 						InstanceID: id, OccurrenceID: occurrence, Source: "timer", Result: result, Reason: reason,
 						Now: now, ExpiresAt: now.Add(48 * time.Hour), Interval: 8 * time.Hour,
 						MaxInterval: 2 * time.Hour, QuietBackoffCap: time.Hour,
@@ -2931,7 +2931,7 @@ func TestInstanceCheckBackoff(t *testing.T) {
 				Interval:     time.Hour,
 				MaxInterval:  4 * time.Hour,
 			}
-			if changed, err := repo.Finish(t.Context(), req); err != nil || !changed.Changed {
+			if changed, err := repo.Finish(t.Context(), &req); err != nil || !changed.Changed {
 				t.Fatalf("finish=%v %v", changed, err)
 			}
 			state, err := repo.WakeState(t.Context(), instance.ID)
@@ -2949,7 +2949,7 @@ func TestInstanceCheckBackoff(t *testing.T) {
 			} else if next.Before(now.Add(tc.delay)) || next.After(now.Add(tc.delay+tc.delay/10)) {
 				t.Fatalf("step %d next=%s expected delay=%s plus at most ten percent", i, state.NextWakeAt, tc.delay)
 			}
-			if changed, err := repo.Finish(t.Context(), req); err != nil || changed.Changed {
+			if changed, err := repo.Finish(t.Context(), &req); err != nil || changed.Changed {
 				t.Fatalf("retry=%v %v", changed, err)
 			}
 			repeated, err := repo.WakeState(t.Context(), instance.ID)
@@ -3014,7 +3014,7 @@ func TestInstanceProposalDedupe(t *testing.T) {
 			}
 			changed, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: occurrence,
 					Source:       "instance_check",
@@ -3083,7 +3083,7 @@ func TestInstanceCheckFatigue(t *testing.T) {
 			}); err != nil || !ok {
 				t.Fatalf("admit=%v %v", ok, err)
 			}
-			if ok, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+			if ok, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 				InstanceID: instance.ID, OccurrenceID: occurrence, Source: "instance_check",
 				Result: outcome.Result, Reason: outcome.Reason, Detail: outcome.Detail, Report: outcome.Report,
 				Now: now, ExpiresAt: now.Add(time.Hour), FatigueLimit: 2, UnattendedTurnLimit: 2,
@@ -3122,7 +3122,7 @@ func TestInstanceCheckFatigue(t *testing.T) {
 			t.Fatalf("timer admit=%v %v", ok, err)
 		}
 		retry := heartbeat.ConfigUnavailableTriage("rejected")
-		if ok, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+		if ok, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 			InstanceID: instance.ID, OccurrenceID: "occ-config-timer", Source: "timer",
 			Result: retry.Result, Reason: retry.Reason, Detail: retry.Detail, Report: retry.Report,
 			Now: now, ExpiresAt: now.Add(time.Hour), Interval: time.Hour, MaxInterval: 24 * time.Hour,
@@ -3208,7 +3208,7 @@ func TestInstanceCheckFatigue(t *testing.T) {
 			}
 			if ok, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: occurrence,
 					Source:       "instance_check",
@@ -3251,10 +3251,10 @@ func TestInstanceCheckFatigue(t *testing.T) {
 					Payload: []byte(`{"reason":"triage_failed","detail":"Failed"}`),
 				},
 			}
-			if ok, err := repo.Finish(t.Context(), req); err != nil || !ok.Changed {
+			if ok, err := repo.Finish(t.Context(), &req); err != nil || !ok.Changed {
 				t.Fatalf("finish=%v %v", ok, err)
 			}
-			if ok, err := repo.Finish(t.Context(), req); err != nil || ok.Changed {
+			if ok, err := repo.Finish(t.Context(), &req); err != nil || ok.Changed {
 				t.Fatalf("retry=%v %v", ok, err)
 			}
 			finished, err := repo.Occurrence(t.Context(), instance.ID, occurrence)
@@ -3321,7 +3321,7 @@ func TestInstanceCheckFatigue(t *testing.T) {
 		}
 		if ok, err := repo.Finish(
 			t.Context(),
-			heartbeat.FinishRequest{
+			&heartbeat.FinishRequest{
 				InstanceID:   instance.ID,
 				OccurrenceID: "after-resume",
 				Source:       "instance_check",
@@ -3994,7 +3994,7 @@ func TestInstanceDigestSuppression(t *testing.T) {
 			}
 			if _, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: "seed",
 					Source:       "instance_check",
@@ -4398,7 +4398,7 @@ func TestInstanceProfileDedupe(t *testing.T) {
 			}
 			if _, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: occurrence,
 					Source:       "instance_check",
@@ -4473,7 +4473,7 @@ func TestInstanceFinishOutcomes(t *testing.T) {
 			}
 			if changed, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: "outcome",
 					Source:       "timer",
@@ -4608,7 +4608,7 @@ func TestInstanceCollectorCompletion(t *testing.T) {
 			}
 			if changed, err := repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:       instance.ID,
 					OccurrenceID:     occurrence,
 					Source:           "instance_check",
@@ -5685,7 +5685,7 @@ func TestInstanceCheckUnattendedCounter(t *testing.T) {
 				InstanceID: instance.ID, OccurrenceID: "counted-check", Source: "timer", Result: outcome,
 				Reason: reason, Now: now, ExpiresAt: now.Add(time.Hour), UnattendedTurnLimit: 2,
 			}
-			result, err := repo.Finish(ctx, req)
+			result, err := repo.Finish(ctx, &req)
 			if err != nil || !result.Changed {
 				t.Fatalf("finish=%+v %v", result, err)
 			}
@@ -5696,7 +5696,7 @@ func TestInstanceCheckUnattendedCounter(t *testing.T) {
 			if counted && (result.Paused.State != "paused" || result.Paused.PauseReason != "unattended") {
 				t.Fatalf("snapshot=%+v", result.Paused)
 			}
-			replay, err := repo.Finish(ctx, req)
+			replay, err := repo.Finish(ctx, &req)
 			if err != nil || replay.Changed || replay.Paused != nil {
 				t.Fatalf("replay=%+v %v", replay, err)
 			}
@@ -5950,7 +5950,7 @@ func TestHeartbeatSourceTransactions(t *testing.T) {
 			}
 			_, err = repo.Finish(
 				t.Context(),
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   "source-test",
 					OccurrenceID: "occ",
 					Source:       "timer",
@@ -6321,7 +6321,7 @@ func TestCheckInToolRecorder(t *testing.T) {
 			if tc.outcome == "unknown" {
 				result, err := repo.Finish(
 					t.Context(),
-					heartbeat.FinishRequest{
+					&heartbeat.FinishRequest{
 						InstanceID:   instance.ID,
 						OccurrenceID: policy.OccurrenceID,
 						Source:       "instance_check",

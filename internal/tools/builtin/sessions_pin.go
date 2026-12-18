@@ -13,7 +13,8 @@ func sessionPinDescriptor(pin bool) toolspkg.Descriptor {
 		id,
 		name,
 		title,
-		description+" Use workspace @user for User scope. A rotated session returns session_superseded with current_main_session_id.",
+		description+" Use workspace @user for User scope. "+
+			"A rotated session returns session_superseded with current_main_session_id.",
 		scopedSessionInputSchema,
 		toolspkg.RiskMutating,
 		false,

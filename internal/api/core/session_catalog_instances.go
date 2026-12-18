@@ -27,9 +27,9 @@ func (api *AgentInstanceAPI) readCatalog(
 
 // CatalogPage hydrates the final page and its ancestors in one batch, including multi-row pins.
 func (api *AgentInstanceAPI) CatalogPage(
-	ctx context.Context, pager SessionPageManager, query session.ListQuery,
+	ctx context.Context, pager SessionPageManager, query *session.ListQuery,
 ) (session.ListPage, error) {
-	page, err := pager.ListPage(ctx, query)
+	page, err := pager.ListPage(ctx, *query)
 	if err != nil || len(query.InstanceSignals) == 0 {
 		return page, err
 	}

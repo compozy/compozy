@@ -38,31 +38,20 @@ func (s *CheckService) dispatch(
 		return nil
 	})
 	if err != nil || ctx.Err() != nil {
-		reason := "triage_failed"
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			reason = "triage_timeout"
-		}
-		if errors.Is(ctx.Err(), context.Canceled) {
-			reason = "triage_interrupted"
-		}
-		deniedCalls := outcome.DeniedCalls
-		toolsStatus := outcome.ToolsStatus
-		outcome = failedTriage(reason)
-		outcome.DeniedCalls = deniedCalls
-		outcome.ToolsStatus = toolsStatus
+		outcome = dispatchFailure(ctx, err, outcome)
 	}
 	now := s.now()
 	authorityDigest, digestErr := AuthorityDigest(
 		target.Policy.Frontmatter.CheckIns,
 		AuthorityActions(target.Policy.Frontmatter.Actions), target.ReadOnlyTools,
 	)
-	if digestErr != nil && outcome.Result != "failed" {
+	if digestErr != nil && outcome.Result != string(WakeResultFailed) {
 		outcome = failedTriage("triage_failed")
 	}
 	settleCtx, settleCancel := context.WithTimeout(context.WithoutCancel(s.ctx), s.config.Timeout)
 	defer settleCancel()
 	outcome = s.auditReads(settleCtx, target, occurrence, outcome)
-	req := FinishRequest{
+	req := &FinishRequest{
 		Preview:             target.Preview,
 		Duration:            now.Sub(started),
 		ReadAudit:           outcome.ReadAudit,
@@ -102,6 +91,20 @@ func (s *CheckService) dispatch(
 	}
 }
 
+func dispatchFailure(ctx context.Context, err error, outcome TriageOutcome) TriageOutcome {
+	reason := "triage_failed"
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		reason = "triage_timeout"
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		reason = string(WakeReasonTriageInterrupted)
+	}
+	failure := failedTriage(reason)
+	failure.DeniedCalls = outcome.DeniedCalls
+	failure.ToolsStatus = outcome.ToolsStatus
+	return failure
+}
+
 // ReasonTriageConfigUnavailable marks a check whose provider rejected the configured
 // triage model or runtime options. It is a configuration diagnostic, not a check failure,
 // so it never advances the failure streak that pauses an instance.
@@ -130,7 +133,7 @@ func ConfigUnavailableTriage(detail string) TriageOutcome {
 		Result: string(WakeResultFailed),
 		Reason: ReasonTriageConfigUnavailable,
 		Detail: detail,
-		Report: &agentinstance.ReportInput{Kind: "failure", Payload: payload},
+		Report: &agentinstance.ReportInput{Kind: reportKindFailure, Payload: payload},
 	}
 }
 
@@ -143,13 +146,13 @@ func failedTriage(reason string) TriageOutcome {
 		payload = `{"reason":"triage_unsupported","detail":"The provider does not support read-only triage."}`
 	case "triage_timeout":
 		payload = `{"reason":"triage_timeout","detail":"The proactive check timed out."}`
-	case "triage_interrupted":
+	case string(WakeReasonTriageInterrupted):
 		payload = `{"reason":"triage_interrupted","detail":"The proactive check was interrupted."}`
 	}
 	return TriageOutcome{
-		Result: "failed",
+		Result: string(WakeResultFailed),
 		Reason: reason,
-		Report: &agentinstance.ReportInput{Kind: "failure", Payload: []byte(payload)},
+		Report: &agentinstance.ReportInput{Kind: reportKindFailure, Payload: []byte(payload)},
 	}
 }
 
@@ -198,9 +201,9 @@ func (s *CheckService) Recover(ctx context.Context) error {
 				return err
 			}
 		}
-		outcome := failedTriage("triage_interrupted")
-		if err := s.finish(ctx, FinishRequest{
-			ReadAudit:           agentinstance.ReadAudit{ReadStatus: "failed"},
+		outcome := failedTriage(string(WakeReasonTriageInterrupted))
+		if err := s.finish(ctx, &FinishRequest{
+			ReadStatus:          string(WakeResultFailed),
 			UnattendedTurnLimit: s.config.UnattendedTurnLimit,
 			QuietBackoffCap:     s.config.QuietBackoffCap,
 			FatigueLimit:        int64(s.config.FatigueLimit),

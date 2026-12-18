@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const deliveryModeCheck = "check"
+
 var (
 	ErrInvalidScheduleTimezone = errors.New("invalid_schedule_timezone")
 	ErrInvalidExpiresAt        = errors.New("invalid_expires_at")
@@ -39,7 +41,7 @@ func (j Job) SameExpiry(other Job) bool {
 
 func (j Job) EffectiveDeliveryMode() string {
 	if j.DeliveryMode == "" {
-		return "check"
+		return deliveryModeCheck
 	}
 	return j.DeliveryMode
 }
@@ -60,7 +62,7 @@ func (j Job) ValidateResponsibility(path string) error {
 	}
 	scope := strings.TrimSpace(j.TargetInstanceScope)
 	if j.TargetKind.Normalize() != TargetKindAgentInstance {
-		if scope != "" || j.EffectiveDeliveryMode() != "check" || !j.RespectsQuietWindow() {
+		if scope != "" || j.EffectiveDeliveryMode() != deliveryModeCheck || !j.RespectsQuietWindow() {
 			return errors.New(path + " requires an agent_instance target for instance options")
 		}
 	} else {
@@ -71,10 +73,14 @@ func (j Job) ValidateResponsibility(path string) error {
 		if scope != "" && scope != expected {
 			return errors.New(nestedPath(path, "target_instance_scope") + " must match the job scope")
 		}
-		if j.EffectiveDeliveryMode() != "check" && j.DeliveryMode != "report_always" {
+		if j.EffectiveDeliveryMode() != deliveryModeCheck && j.DeliveryMode != "report_always" {
 			return errors.New(nestedPath(path, "delivery_mode") + " must be check or report_always")
 		}
 	}
+	return j.validateExpiry(path)
+}
+
+func (j Job) validateExpiry(path string) error {
 	if j.ExpiresAt == nil {
 		return nil
 	}

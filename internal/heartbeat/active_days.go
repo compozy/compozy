@@ -54,6 +54,8 @@ func (p Preferences) dayLocation() (*time.Location, error) {
 	return time.LoadLocation(zone)
 }
 
+const preferenceTimezone = "timezone"
+
 func (p Preferences) AllowsAtDetailed(now time.Time) (bool, string, error) {
 	loc, err := p.dayLocation()
 	if err != nil {
@@ -142,7 +144,7 @@ func NextAllowedCheckTime(now time.Time, cadence time.Duration, id string, prefs
 	if next.IsZero() {
 		return due.AddDate(0, 0, 7)
 	}
-	if allowed, _ := prefs.AllowsAt(next.Add(jitter)); allowed {
+	if allowed, err := prefs.AllowsAt(next.Add(jitter)); err == nil && allowed {
 		return next.Add(jitter)
 	}
 	return next

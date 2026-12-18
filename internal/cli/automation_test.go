@@ -1959,7 +1959,7 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 			"--target-kind",
 			"agent_instance",
 			"--schedule",
-			"cron:0 8 * * *",
+			"0 8 * * *",
 			"--timezone",
 			"America/New_York",
 			"--expires-at",
@@ -1971,7 +1971,9 @@ func TestScheduledInstanceJobCommands(t *testing.T) {
 			"--require-read", "id=calendar,tool=mcp__calendar__*",
 		)
 		if len(created.RequiredReads) != 2 || created.RequiredReads[0].ExpectedArgs["threadId"] != "A" ||
-			created.RequiredReads[1].Tool != "mcp__calendar__*" || created.TargetKind != automationpkg.TargetKindAgentInstance || created.TargetInstanceScope != "global" ||
+			created.RequiredReads[1].Tool != "mcp__calendar__*" ||
+			created.TargetKind != automationpkg.TargetKindAgentInstance || created.TargetInstanceScope != "global" ||
+			created.Schedule.Mode != automationpkg.ScheduleModeCron || created.Schedule.Expr != "0 8 * * *" ||
 			created.Prompt != "" ||
 			created.ExpiresAt == nil ||
 			created.DeliveryMode != "report_always" ||

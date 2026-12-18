@@ -102,7 +102,7 @@ func newAutomationJobsCreateCommand(deps commandDeps) *cobra.Command {
 			return runAutomationJobsCreate(cmd, deps, input)
 		},
 	}
-	input.responsibilityFlags.bind(cmd, false)
+	input.bind(cmd, false)
 	cmd.Flags().StringVar(&input.TargetKind, "target-kind", "", "Target kind (agent, agent_instance or loop)")
 	cmd.Flags().StringVar(&input.Name, automationNameKey, "", "Job name")
 	cmd.Flags().

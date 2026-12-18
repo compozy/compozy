@@ -1365,7 +1365,7 @@ func TestHeartbeatSourceRecovery(t *testing.T) {
 			}); err != nil || !admitted {
 				t.Fatalf("admit=%v error=%v", admitted, err)
 			}
-			if result, err := repo.Finish(t.Context(), heartbeat.FinishRequest{
+			if result, err := repo.Finish(t.Context(), &heartbeat.FinishRequest{
 				InstanceID: h.instance.ID, OccurrenceID: "config-rejected", Source: "timer",
 				Result: "failed", Reason: heartbeat.ReasonTriageConfigUnavailable,
 				Interval: time.Hour, MaxInterval: 24 * time.Hour, Now: now, ExpiresAt: now.Add(48 * time.Hour),
@@ -1982,9 +1982,12 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 		}
 	})
 
-	for _, mode := range []string{"approved", "scheduled", "narrowed", "no-main", "semantic-error", "override-unapproved", "override-invalid", "override-malformed",
+	for _, mode := range []string{
+		"approved", "scheduled", "scheduled-read-error", "narrowed", "no-main", "semantic-error",
+		"override-unapproved", "override-invalid", "override-malformed",
 		"read-preview", "verified", "wrong-thread", "partial", "read-error", "write-only", "omitted", "diagnostic"} {
 		t.Run("Should enforce current main authority and project MCP audit for "+mode+" [IT-006]", func(t *testing.T) {
+			scheduled := mode == "scheduled" || mode == "scheduled-read-error"
 			verified := mode == "verified" || mode == "wrong-thread" || mode == "partial" || mode == "read-error" ||
 				mode == "write-only" ||
 				mode == "omitted" ||
@@ -2008,7 +2011,7 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 					Annotations: &sdkmcp.ToolAnnotations{ReadOnlyHint: true},
 				}, func(context.Context, *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 					return &sdkmcp.CallToolResult{
-						IsError: mode == "read-error",
+						IsError: mode == "read-error" || mode == "scheduled-read-error",
 						Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "read fixture"}},
 					}, nil
 				})
@@ -2287,7 +2290,7 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 					StopTimeout:  time.Second,
 				},
 				call: func(ctx context.Context, target *heartbeat.CheckTarget, id string) error {
-					if mode == "scheduled" &&
+					if scheduled &&
 						(target.Scheduled == nil || target.Instance.GrantCeiling != "" || target.Scope.Unrestricted) {
 						return errors.New("scheduled check exceeded the author grant")
 					}
@@ -2370,14 +2373,30 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 				h.assertScheduledReads(t, mode)
 				return
 			}
-			if mode == "scheduled" {
+			var briefing automationpkg.Job
+			if scheduled {
 				if _, err := h.db.DB().
 					ExecContext(t.Context(), "UPDATE agent_instances SET grant_ceiling='unrestricted' WHERE id=?", h.instance.ID); err != nil {
 					t.Fatal(err)
 				}
-				h.dispatchScheduledBriefing(t)
+				briefing = h.dispatchScheduledBriefing(t)
 			}
 			h.tick(t, 1)
+			if scheduled {
+				jobs := []automationpkg.Job{briefing}
+				if err := h.db.HydrateJobReadStatuses(t.Context(), jobs); err != nil {
+					t.Fatal(err)
+				}
+				status := jobs[0].LastReadStatus
+				if mode == "scheduled-read-error" {
+					if status == nil || status.ReadStatus != "failed" || status.ErrorCode != "tool_error" ||
+						status.VerifiedAt != nil {
+						t.Fatalf("failed optional read: %+v", status)
+					}
+				} else if status == nil || status.ReadStatus != "briefing" || status.VerifiedAt == nil {
+					t.Fatalf("successful optional read: %+v", status)
+				}
+			}
 			checksRows, err := h.db.Instances().ListCheckIns(t.Context(), h.instance.ID, "", 10)
 			if err != nil || len(checksRows) != 1 || len(checksRows[0].ToolCalls) != 3 {
 				t.Fatalf("checks=%+v err=%v", checksRows, err)
@@ -2400,22 +2419,29 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 			if mode == "semantic-error" && (calls[2].Outcome != "error" || calls[2].Effect != "maybe") {
 				t.Fatalf("semantic MCP failure=%+v", calls[2])
 			}
-			if (mode == "override-unapproved" || mode == "scheduled") &&
+			if (mode == "override-unapproved" || scheduled) &&
 				calls[2].DenyReason != "check_in_write_not_allowed" {
 				t.Fatalf("unapproved override widened writes: %+v", calls[2])
 			}
 
-			if mode == "no-main" {
+			switch mode {
+			case "no-main":
 				if calls[0].DenyReason != "check_in_no_main_session" {
 					t.Fatalf("read=%+v", calls[0])
 				}
-			} else if calls[0].Outcome != "ok" || calls[0].Access != "read" {
-				t.Fatalf("read=%+v", calls[0])
+			case "scheduled-read-error":
+				if calls[0].Outcome != "error" || calls[0].Decision != "allowed" || calls[0].Access != "read" {
+					t.Fatalf("read=%+v", calls[0])
+				}
+			default:
+				if calls[0].Outcome != "ok" || calls[0].Access != "read" {
+					t.Fatalf("read=%+v", calls[0])
+				}
 			}
 			if calls[1].Decision != "denied" || calls[1].Access != "write" || calls[1].Effect != "none" {
 				t.Fatalf("unannotated=%+v", calls[1])
 			}
-			if mode != "approved" && mode != "scheduled" && mode != "semantic-error" && mode != "override-unapproved" &&
+			if mode != "approved" && !scheduled && mode != "semantic-error" && mode != "override-unapproved" &&
 				(calls[2].Decision != "denied" || calls[2].DenyReason != map[bool]string{true: "check_in_no_main_session", false: "check_in_write_needs_approval"}[mode == "no-main"]) {
 				t.Fatalf("denied write=%+v", calls[2])
 			}
@@ -2521,7 +2547,7 @@ func TestAutoPickQueueDelivery(t *testing.T) {
 					QueueCap:            10,
 					UnattendedTurnLimit: 300,
 				}
-				result, err := h.db.Instances().Finish(t.Context(), req)
+				result, err := h.db.Instances().Finish(t.Context(), &req)
 				if err != nil || len(result.Picks) != 1 {
 					t.Fatalf("result=%+v err=%v", result, err)
 				}
@@ -2583,7 +2609,7 @@ func TestAutoPickQueueDelivery(t *testing.T) {
 				if err != nil || state.UnattendedTurns != 0 {
 					t.Fatalf("operator state=%+v err=%v", state, err)
 				}
-				repeated, err := h.db.Instances().Finish(t.Context(), req)
+				repeated, err := h.db.Instances().Finish(t.Context(), &req)
 				if err != nil || len(repeated.Picks) != 0 {
 					t.Fatalf("repeated=%+v err=%v", repeated, err)
 				}
@@ -2782,8 +2808,11 @@ func TestScheduledInstanceBriefingIntegration(t *testing.T) {
 				len(preview.Digest.Items) != 1 {
 				t.Fatalf("preview: %+v %v", preview, err)
 			}
-			if _, err := h.db.DB().
-				ExecContext(ctx, "UPDATE agent_instance_wake_state SET last_digest=?, last_digest_at=? WHERE instance_id=?", preview.Digest.Fingerprint, store.FormatTimestamp(h.now().Add(-time.Minute)), h.instance.ID); err != nil {
+			ambientAt := store.FormatTimestamp(h.now().Add(-time.Minute))
+			if _, err := h.db.DB().ExecContext(ctx,
+				"UPDATE agent_instance_wake_state SET last_digest=?, last_digest_at=? WHERE instance_id=?",
+				preview.Digest.Fingerprint, ambientAt, h.instance.ID,
+			); err != nil {
 				t.Fatal(err)
 			}
 			h.tick(t, 1)
@@ -2802,8 +2831,12 @@ func TestScheduledInstanceBriefingIntegration(t *testing.T) {
 				ctx,
 				jobs,
 			); err != nil || jobs[0].LastReadStatus == nil || jobs[0].LastReadStatus.ReadStatus != "briefing" ||
-				jobs[0].LastReadStatus.VerifiedAt == nil {
+				jobs[0].LastReadStatus.VerifiedAt != nil {
 				t.Fatalf("status: %+v %v", jobs[0].LastReadStatus, err)
+			}
+			state, err := h.db.Instances().WakeState(ctx, h.instance.ID)
+			if err != nil || state.LastDigest != preview.Digest.Fingerprint || state.LastDigestAt != ambientAt {
+				t.Fatalf("ambient state: %+v %v", state, err)
 			}
 			after, err := h.checks.Check(ctx, h.instance.ID, true)
 			if err != nil || after.Gate != "outside_active_days" {
@@ -3068,7 +3101,7 @@ func TestReadPreviewLifecycleIntegration(t *testing.T) {
 			if row.State != "finished" {
 				return false
 			}
-			if row.Result != "quiet" || row.ReadStatus != "ok" {
+			if row.Result != "quiet" || row.ReadStatus != "" || len(row.ToolCalls) != 0 {
 				t.Fatalf("paused preview %+v", row)
 			}
 			return true
@@ -3123,7 +3156,7 @@ func TestReadPreviewLifecycleIntegration(t *testing.T) {
 			}
 			err := repo.CompleteCheckPreview(
 				ctx,
-				heartbeat.FinishRequest{InstanceID: h.instance.ID, OccurrenceID: preview.OccurrenceID,
+				&heartbeat.FinishRequest{InstanceID: h.instance.ID, OccurrenceID: preview.OccurrenceID,
 					Preview: true, Result: outcome.Result, Reason: outcome.Reason, Report: outcome.Report, Now: h.now(),
 					ReadAudit: agentinstance.ReadAudit{ReadStatus: "ok"}},
 			)

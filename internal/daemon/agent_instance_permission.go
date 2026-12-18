@@ -23,7 +23,7 @@ func instancePermissionWaitResolver(state *bootState) acp.PermissionWaitResolver
 			return 0
 		}
 		instance, err := repo.Get(ctx, caller.InstanceID)
-		if err != nil || instance.ArchivedAt != nil || instance.State == "archived" {
+		if err != nil || instance.ArchivedAt != nil || instance.State == nativeInstanceStateArchived {
 			return 0
 		}
 		return wait

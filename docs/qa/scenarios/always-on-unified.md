@@ -22,7 +22,10 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Pin the active always-on main session, assign a Session Label, and place it in a folder.
    - Trigger main-session context rotation and verify the successor atomically inherits the pin slot, labels, and folder placement while the predecessor is unpinned and rejects stale pin attempts with `409 session_superseded`.
    - Confirm `Later` on an active always-on main returns `409 session_later_instance_main` without stopping the main session, child sessions, or active monitors.
-   - Archive the always-on agent from the session row menu (verifying it unpins and moves to Archive), then use `Restore` (`POST /api/agent-instances/{id}/unarchive`) on the Archive shelf to restore the active instance and unarchive its main session.
+   - Archive the agent. Verify that Archive shows its unpinned current main and the rotated session.
+   - Verify that only the authorized current main has `instance_summary` and the agent `Restore` action.
+   - Check another profile, workspace, and peer session. None can read the archived agent summary.
+   - Use `Restore` (`POST /api/agent-instances/{id}/unarchive`). Verify that only the current main returns to the active list.
 
 3. **Companion Panel, Daily Budget & Read-Only Preview (`US-004`, `US-006`, `US-010`):**
    - Open the always-on main session and toggle the right-region `Companion` panel (`SessionWindowRightRegion` kind `"companion"`). Verify `Escape` inside the panel closes it and restores composer focus, and narrow viewports (`< 900px`) present it as a drawer.
@@ -32,6 +35,15 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
 
 4. **Scheduled Responsibilities, Verified `required_reads` & Briefings (`US-008`, `US-009`):**
    - Create a scheduled `agent_instance` job with an IANA timezone, `expires_at`, `delivery_mode` (`check` and `report_always`), `respect_quiet_window`, and `required_reads` (both from Check-ins & Schedules and the shared Automations editor, verifying Trigger <-> Schedule tab switching preserves all always-on fields).
+   - Change only `expected_args.threadId` in `config.toml`. Reload the config and verify the next run checks the new thread.
+   - Repeat with only `require_complete` changed. Verify the new coverage rule applies.
+   - Keep the main busy on an inactive day.
+   - Deliver a job with `respect_quiet_window=false` and a deadline before the next active day.
+   - Release the main. Verify that the job starts after the minimum retry interval and before expiry.
+   - Verify that the session catalog shows `running` during the check and `incomplete_read` after a missing required read.
+   - Create ambient activity before the job. Verify that the next ambient check still includes it.
+   - Remove the read rules. Compare a successful read, a failed allowed read, and a check without reads.
+   - Only success advances `verified_at`. A failed read shows a tool error. A check without reads has no verification badge.
    - Verify a run with incomplete or errored required reads fails closed to `incomplete_read`, surfaces an honest `@compozy/ui` `<Alert>` and per-job `last_read_status`, and never emits a false "nothing new" claim.
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 

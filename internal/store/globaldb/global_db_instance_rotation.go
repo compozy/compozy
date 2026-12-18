@@ -16,6 +16,24 @@ func (r *InstanceRepo) RotationAdmissionCount(ctx context.Context, sessionID str
 	return r.readQueries.InstanceRotationAdmissionCount(ctx, sessionID)
 }
 
+func validateRotationAdmission(ctx context.Context, q *sqlcgen.Queries, req agentinstance.RotationPublication) error {
+	ready, err := q.InstanceRotationPersistenceReady(ctx, req.PredecessorID)
+	if err != nil {
+		return err
+	}
+	if !ready.Valid || !ready.Bool {
+		return agentinstance.ErrRotationChanged
+	}
+	count, err := q.InstanceRotationAdmissionCount(ctx, req.PredecessorID)
+	if err != nil {
+		return err
+	}
+	if count != req.AdmissionCount {
+		return agentinstance.ErrRotationChanged
+	}
+	return nil
+}
+
 // PublishRotation checks persisted dependencies while the caller holds admission against monitors and turns.
 func (r *InstanceRepo) PublishRotation(ctx context.Context, req agentinstance.RotationPublication) error {
 	if req.PredecessorID == "" || req.SuccessorID == "" || req.PredecessorID == req.SuccessorID {
@@ -29,19 +47,8 @@ func (r *InstanceRepo) PublishRotation(ctx context.Context, req agentinstance.Ro
 		"publish instance rotation",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
-			ready, err := q.InstanceRotationPersistenceReady(ctx, req.PredecessorID)
-			if err != nil {
+			if err := validateRotationAdmission(ctx, q, req); err != nil {
 				return err
-			}
-			if !ready.Valid || !ready.Bool {
-				return agentinstance.ErrRotationChanged
-			}
-			count, err := q.InstanceRotationAdmissionCount(ctx, req.PredecessorID)
-			if err != nil {
-				return err
-			}
-			if count != req.AdmissionCount {
-				return agentinstance.ErrRotationChanged
 			}
 			stamped, err := q.StampInstanceMainSession(
 				ctx,

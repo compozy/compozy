@@ -571,6 +571,19 @@ func (q *Queries) RecordInstanceEventReceipt(ctx context.Context, arg RecordInst
 	return err
 }
 
+const trimConsumedScheduledEvents = `-- name: TrimConsumedScheduledEvents :exec
+DELETE FROM agent_instance_events WHERE id IN (
+ SELECT e.id FROM agent_instance_events e
+ WHERE e.instance_id = ? AND e.source_kind = 'job' AND e.consumed_at IS NOT NULL
+ ORDER BY e.consumed_at DESC, e.received_at DESC, e.id DESC LIMIT -1 OFFSET 200
+)
+`
+
+func (q *Queries) TrimConsumedScheduledEvents(ctx context.Context, instanceID string) error {
+	_, err := q.db.ExecContext(ctx, trimConsumedScheduledEvents, instanceID)
+	return err
+}
+
 const trimInstanceEvents = `-- name: TrimInstanceEvents :exec
 DELETE FROM agent_instance_events WHERE agent_instance_events.instance_id = ?1
 AND source_kind = 'trigger' AND id NOT IN (SELECT retained.id FROM agent_instance_events AS retained WHERE retained.source_kind = 'trigger' AND retained.instance_id = ?1 ORDER BY retained.received_at DESC, retained.id DESC LIMIT 200)

@@ -22,7 +22,8 @@ func agentInstanceOperations() []OperationSpec {
 		for _, status := range []int{403, 404, 409, 422, 429, 500, 503} {
 			description := "Request failed"
 			if operations[i].OperationID == "unarchiveAgentInstance" && status == 409 {
-				description = "Another live instance occupies the same profile, agent and workspace (agent_instance_conflict), or activation is blocked."
+				description = "Another live instance occupies the same profile, agent and workspace " +
+					"(agent_instance_conflict), or activation is blocked."
 			}
 			operations[i].Responses = append(
 				operations[i].Responses,
@@ -158,9 +159,18 @@ func agentInstanceDetailOperations() []OperationSpec {
 		request, response any
 	}{
 		{"pick", "Pick an instance proposal", contract.AgentInstancePickRequest{}, contract.AgentInstancePickResponse{}},
-		{"dismiss", "Dismiss an instance proposal", contract.AgentInstancePickRequest{}, contract.AgentInstanceDispositionResponse{}},
-		{"snooze", "Snooze an instance proposal until a future RFC3339 time within 90 days", contract.AgentInstanceSnoozeRequest{}, contract.AgentInstanceDispositionResponse{}},
-		{"unsnooze", "Clear an instance proposal snooze", contract.AgentInstancePickRequest{}, contract.AgentInstanceUnsnoozeResponse{}},
+		{
+			specDismissKey, "Dismiss an instance proposal",
+			contract.AgentInstancePickRequest{}, contract.AgentInstanceDispositionResponse{},
+		},
+		{
+			"snooze", "Snooze an instance proposal until a future RFC3339 time within 90 days",
+			contract.AgentInstanceSnoozeRequest{}, contract.AgentInstanceDispositionResponse{},
+		},
+		{
+			"unsnooze", "Clear an instance proposal snooze",
+			contract.AgentInstancePickRequest{}, contract.AgentInstanceUnsnoozeResponse{},
+		},
 	} {
 		operations = append(operations, OperationSpec{
 			Method: httpMethodPost, Path: "/api/agent-instances/{id}/reports/{report_id}/" + proposal.verb,

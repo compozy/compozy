@@ -2135,7 +2135,7 @@ func TestCheckInActions(t *testing.T) {
 			func(context.Context, []agentinstance.Pick) error { return errors.New("release failed") },
 		)
 		service.SetPauseHandler(func(context.Context, agentinstance.Instance) error { paused = true; return nil })
-		if err := service.finish(t.Context(), FinishRequest{InstanceID: "instance"}); err != nil || !paused {
+		if err := service.finish(t.Context(), &FinishRequest{InstanceID: "instance"}); err != nil || !paused {
 			t.Fatalf("postcommit effects: paused=%v err=%v", paused, err)
 		}
 	})
@@ -2226,15 +2226,81 @@ type finishedCheckStore struct{ InstanceWakeStore }
 
 var _ InstanceWakeStore = finishedCheckStore{}
 
-func (finishedCheckStore) Finish(context.Context, FinishRequest) (FinishResult, error) {
+func (finishedCheckStore) Finish(context.Context, *FinishRequest) (FinishResult, error) {
 	return FinishResult{
 		Picks:  []agentinstance.Pick{{InstanceID: "instance"}},
 		Paused: &agentinstance.Instance{ID: "instance"},
 	}, nil
 }
 
+type scheduledCheckProbe struct {
+	InstanceWakeStore
+	calls    []agentinstance.CheckInToolCall
+	skipped  SkipRequest
+	override bool
+}
+
+func (p *scheduledCheckProbe) CheckInToolCalls(
+	context.Context,
+	string,
+	string,
+) ([]agentinstance.CheckInToolCall, error) {
+	return p.calls, nil
+}
+
+func (p *scheduledCheckProbe) PendingScheduledEvent(
+	_ context.Context, _ string, overrideOnly, dryRun bool, _ time.Time,
+) (*ScheduledEvent, error) {
+	if !overrideOnly || dryRun {
+		return nil, errors.New("expected an override lookup")
+	}
+	if !p.override {
+		return nil, nil
+	}
+	return &ScheduledEvent{}, nil
+}
+
+func (p *scheduledCheckProbe) Skip(_ context.Context, req SkipRequest) (bool, error) {
+	p.skipped = req
+	return true, nil
+}
+
 func TestHeartbeatActiveDays(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retry a busy main on Saturday only for a pending override", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2030, 5, 4, 10, 0, 0, 0, time.UTC)
+		target := CheckTarget{
+			MainPrompting: true,
+			Instance:      agentinstance.Instance{ID: "busy", ChecksEnabled: true, State: "active"},
+			Policy: ResolvedPolicy{
+				Enabled:     true,
+				Preferences: Preferences{ActiveDays: []Weekday{"mon"}, Timezone: "UTC"},
+			},
+		}
+		state := InstanceWakeState{InstanceID: "busy", NextWakeAt: "due", QuietStreak: 9}
+		probe := &scheduledCheckProbe{override: true}
+		service := CheckService{
+			store: probe,
+			now:   func() time.Time { return now },
+			config: CheckConfig{
+				Enabled:     true,
+				Interval:    time.Hour,
+				MinInterval: time.Minute,
+				Retention:   24 * time.Hour,
+			},
+		}
+		result, err := service.checkTarget(t.Context(), state, &target, false, false)
+		if err != nil || result.Gate != "session_prompt_active" || probe.skipped.ExpectedDue != "due" ||
+			!probe.skipped.NextWakeAt.Equal(NextCheckTime(now, time.Minute, "busy")) {
+			t.Fatalf("busy override: %+v, %+v, %v", result, probe.skipped, err)
+		}
+		probe.override = false
+		result, err = service.checkTarget(t.Context(), state, &target, false, false)
+		if err != nil || result.Gate != "outside_active_days" || probe.skipped.NextWakeAt.Weekday() != time.Monday {
+			t.Fatalf("ambient check: %+v, %+v, %v", result, probe.skipped, err)
+		}
+	})
 	t.Run("Should attribute an overnight shift to the starting weekday", func(t *testing.T) {
 		t.Parallel()
 		root, path := heartbeatWorkspace(t)
@@ -2373,6 +2439,29 @@ func TestRequiredReadAudit(t *testing.T) {
 			}
 		})
 	}
+	t.Run(
+		"Should require successful allowed reads before verifying a scheduled check without rules",
+		func(t *testing.T) {
+			t.Parallel()
+			probe := &scheduledCheckProbe{}
+			service := CheckService{store: probe}
+			target := &CheckTarget{Scheduled: &ScheduledEvent{}}
+			for _, tc := range []struct{ decision, outcome, want string }{
+				{"denied", "denied", ""},
+				{"allowed", "ok", "ok"},
+				{"allowed", "error", "failed"},
+				{"allowed", "ok", "failed"},
+			} {
+				probe.calls = append(probe.calls, agentinstance.CheckInToolCall{
+					Access: "read", Decision: tc.decision, Outcome: tc.outcome,
+				})
+				got := service.auditReads(t.Context(), target, "occ", TriageOutcome{Result: "quiet"})
+				if got.ReadStatus != tc.want {
+					t.Fatalf("calls %+v: status %q, want %q", probe.calls, got.ReadStatus, tc.want)
+				}
+			}
+		},
+	)
 	t.Run("Should preserve primary diagnostics with missing reads [UT-008]", func(t *testing.T) {
 		t.Parallel()
 		target := &CheckTarget{RequiredReads: []RequiredReadSpec{rule}}
@@ -2442,7 +2531,7 @@ type previewCheckProbe struct {
 	TriageDispatcher
 	occurrence string
 	bound      chan string
-	finished   chan FinishRequest
+	finished   chan *FinishRequest
 }
 
 var _ CheckPreviewStore = (*previewCheckProbe)(nil)
@@ -2497,7 +2586,7 @@ func (p *previewCheckProbe) Dispatch(
 func (p *previewCheckProbe) WakeState(context.Context, string) (InstanceWakeState, error) {
 	return InstanceWakeState{InstanceID: "instance"}, nil
 }
-func (p *previewCheckProbe) CompleteCheckPreview(_ context.Context, req FinishRequest) error {
+func (p *previewCheckProbe) CompleteCheckPreview(_ context.Context, req *FinishRequest) error {
 	p.finished <- req
 	return nil
 }
@@ -2510,7 +2599,7 @@ func TestCheckServicePreviewCancellation(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			probe := &previewCheckProbe{bound: make(chan string, 1), finished: make(chan FinishRequest, 1)}
+			probe := &previewCheckProbe{bound: make(chan string, 1), finished: make(chan *FinishRequest, 1)}
 			service, err := NewCheckService(t.Context(), probe, probe, probe, CheckConfig{
 				Enabled:       true,
 				Interval:      time.Hour,

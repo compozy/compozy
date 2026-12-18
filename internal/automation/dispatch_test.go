@@ -138,6 +138,11 @@ func TestDispatchInstanceEvents(t *testing.T) {
 		if err := job.Validate("job"); err != nil {
 			t.Fatal(err)
 		}
+		job.TargetKind = TargetKindAgent
+		if err := job.Validate("job"); err == nil || !strings.Contains(err.Error(), "prompt") {
+			t.Fatalf("agent job without a prompt: %v", err)
+		}
+		job.TargetKind = TargetKindAgentInstance
 		job.TargetInstanceScope = "workspace-a"
 		if err := job.Validate("job"); err == nil {
 			t.Fatal("cross-scope scheduled job accepted")

@@ -225,7 +225,7 @@ func heartbeatFrontmatterForRollback(front Frontmatter) map[string]any {
 	}
 	preferences := map[string]any{}
 	if front.Preferences.Timezone != "" {
-		preferences["timezone"] = front.Preferences.Timezone
+		preferences[preferenceTimezone] = front.Preferences.Timezone
 	}
 	if front.Preferences.ActiveDays != nil {
 		preferences["active_days"] = front.Preferences.ActiveDays
@@ -252,9 +252,9 @@ func heartbeatWindowMaps(windows []TimeWindow) []map[string]any {
 	result := make([]map[string]any, 0, len(windows))
 	for _, window := range windows {
 		entry := map[string]any{
-			"timezone": window.Timezone,
-			"start":    window.Start,
-			"end":      window.End,
+			preferenceTimezone: window.Timezone,
+			"start":            window.Start,
+			"end":              window.End,
 		}
 		if window.Days != nil {
 			entry["days"] = window.Days

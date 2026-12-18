@@ -13,7 +13,7 @@ import (
 const readInstanceCatalog = `-- name: ReadInstanceCatalog :many
 WITH RECURSIVE authorized AS (
  SELECT i.id, i.profile_id, i.agent_name, i.workspace_id, i.state, i.pause_reason, i.main_session_id, i.grant_ceiling, i.permission_ceiling, i.checks_enabled, i.depth, i.created_by_kind, i.created_by_id, i.created_at, i.updated_at, i.archived_at, i.skill_auto_approve FROM agent_instances i
- WHERE i.archived_at IS NULL AND i.id IN (SELECT value FROM json_each(?3))
+ WHERE i.id IN (SELECT value FROM json_each(?3))
 ), lineage(instance_id, session_id, profile_id) AS (
  SELECT a.id, s.id, a.profile_id FROM authorized a
  JOIN sessions s ON s.instance_id = a.id AND s.profile_id = a.profile_id
@@ -21,7 +21,8 @@ WITH RECURSIVE authorized AS (
  SELECT parent.instance_id, s.id, parent.profile_id FROM lineage parent
  JOIN sessions s ON s.parent_session_id = parent.session_id AND s.profile_id = parent.profile_id
 )
-SELECT i.id, i.profile_id, i.workspace_id, i.agent_name, i.state, i.pause_reason, i.checks_enabled,
+SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
+ CAST(CASE WHEN i.archived_at IS NOT NULL THEN 'archived' ELSE i.state END AS TEXT) AS state, i.pause_reason, i.checks_enabled,
  CAST(COALESCE(i.main_session_id, '') AS TEXT) AS main_id,
  CAST(COALESCE(w.occurrence_id, '') <> '' AS INTEGER) AS checking,
  CAST(EXISTS (
@@ -59,8 +60,9 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name, i.state, i.pause_reason
  CAST(COALESCE((SELECT max(r.created_at) FROM agent_instance_reports r
   WHERE r.instance_id = i.id AND r.kind IN ('proposal','activity','failure','rotation_failed','approval_expired')), '') AS TEXT) AS report_at,
  CAST(COALESCE(w.next_wake_at, '') AS TEXT) AS next_wake,
- CAST(COALESCE(e.result, '') AS TEXT) AS last_status,
- CAST(COALESCE(e.created_at, NULLIF(w.last_wake_at,''), '') AS TEXT) AS last_check
+ CAST(CASE WHEN w.occurrence_id <> '' THEN 'running'
+  WHEN e.read_status = 'incomplete_read' THEN e.read_status ELSE COALESCE(e.result, '') END AS TEXT) AS last_status,
+ CAST(COALESCE(NULLIF(w.occurrence_started_at,''), e.created_at, NULLIF(w.last_wake_at,''), '') AS TEXT) AS last_check
 FROM authorized i
 LEFT JOIN agent_instance_wake_state w ON w.instance_id = i.id
 LEFT JOIN agent_instance_seen seen ON seen.instance_id = i.id AND seen.operator_id = 'local-operator'

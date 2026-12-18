@@ -64,22 +64,7 @@ func (d *TriageDispatcher) Dispatch(
 	}
 	var deniedCalls int64
 	defer func() { outcome.DeniedCalls = deniedCalls }()
-	reports, err := d.Reports.RecentReports(ctx, target.Instance.ID, 20)
-	if err != nil {
-		return outcome, err
-	}
-	guidance, err := d.checkInGuidance(ctx, target)
-	if err != nil {
-		return outcome, err
-	}
-	var dispositions agentinstance.TriageDispositions
-	if d.Dispositions != nil {
-		dispositions, err = d.Dispositions(ctx, target.Instance.ID)
-		if err != nil {
-			return outcome, err
-		}
-	}
-	prompt, err := triagePrompt(digest.Items, reports, guidance, dispositions, target)
+	prompt, err := d.checkPrompt(ctx, target, digest.Items)
 	if err != nil {
 		return outcome, err
 	}
@@ -123,6 +108,27 @@ func (d *TriageDispatcher) Dispatch(
 		return outcome, fmt.Errorf("session: triage turn did not complete successfully")
 	}
 	return heartbeat.TriageReplyOutcome(result.Text, digest, d.MaxProposals, target.Policy.Frontmatter.Actions...), nil
+}
+
+func (d *TriageDispatcher) checkPrompt(
+	ctx context.Context, target *heartbeat.CheckTarget, items []heartbeat.DigestItem,
+) (string, error) {
+	reports, err := d.Reports.RecentReports(ctx, target.Instance.ID, 20)
+	if err != nil {
+		return "", err
+	}
+	guidance, err := d.checkInGuidance(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	var dispositions agentinstance.TriageDispositions
+	if d.Dispositions != nil {
+		dispositions, err = d.Dispositions(ctx, target.Instance.ID)
+		if err != nil {
+			return "", err
+		}
+	}
+	return triagePrompt(items, reports, guidance, dispositions, target)
 }
 
 func (d *TriageDispatcher) cleanup(ctx context.Context, id, workspaceID string, quiet bool) error {
@@ -202,13 +208,7 @@ func waitTriageEvents(ctx context.Context, events <-chan acp.AgentEvent) (int64,
 	}
 }
 
-func triagePrompt(
-	items []heartbeat.DigestItem,
-	reports []agentinstance.Report,
-	guidance string,
-	dispositions agentinstance.TriageDispositions,
-	targets ...*heartbeat.CheckTarget,
-) (string, error) {
+func triagePromptItems(items []heartbeat.DigestItem, guidance string) ([]heartbeat.DigestItem, string) {
 	var instructions []string
 	items = slices.Clone(items)
 	for i := range items {
@@ -225,6 +225,17 @@ func triagePrompt(
 	if len(instructions) > 0 {
 		guidance += "\nEvent trigger instructions:\n" + strings.Join(instructions, "\n\n")
 	}
+	return items, guidance
+}
+
+func triagePrompt(
+	items []heartbeat.DigestItem,
+	reports []agentinstance.Report,
+	guidance string,
+	dispositions agentinstance.TriageDispositions,
+	targets ...*heartbeat.CheckTarget,
+) (string, error) {
+	items, guidance = triagePromptItems(items, guidance)
 	target := &heartbeat.CheckTarget{}
 	if len(targets) > 0 {
 		target = targets[0]
@@ -257,7 +268,8 @@ func triagePrompt(
 		final = "Return only the JSON object. Include read_evidence with each result, including a quiet result. "
 	}
 	if target.Scheduled != nil && target.Scheduled.DeliveryMode == "report_always" {
-		output = `Return a JSON object with "summary" containing title, body and optional item_keys. Use "proposals" for actionable items. `
+		output = `Return a JSON object with "summary" containing title, body and optional item_keys. ` +
+			`Use "proposals" for actionable items. `
 		if evidence {
 			output += `Set "quiet" to true for an empty briefing. `
 		} else {

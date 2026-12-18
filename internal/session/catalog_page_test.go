@@ -283,9 +283,15 @@ func TestCatalogInstanceActivity(t *testing.T) {
 			if err != nil || !admitted {
 				t.Fatalf("admit: %v, %v", admitted, err)
 			}
+			running, err := repo.InstanceCatalog(ctx, []string{instance.ID}, true)
+			if err != nil || len(running) != 1 || running[0].Summary.LastCheckStatus != "running" ||
+				running[0].Summary.LastCheckAt == nil || !running[0].Summary.LastCheckAt.Equal(now) ||
+				running[0].Signal.Column != store.SessionBoardWorking {
+				t.Fatalf("running summary: %+v, %v", running, err)
+			}
 			result, err := repo.Finish(
 				ctx,
-				heartbeat.FinishRequest{
+				&heartbeat.FinishRequest{
 					InstanceID:   instance.ID,
 					OccurrenceID: "ambient",
 					Source:       "timer",

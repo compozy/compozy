@@ -50,7 +50,7 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 			now := m.now().UTC()
 			rowQuery := withoutCatalogKind(rows)
 			matches = slices.DeleteFunc(slices.Clone(activeMatches), func(row store.SessionInfo) bool {
-				return !sessionMatchesListQuery(activeByID[row.ID], rowQuery, now)
+				return !sessionMatchesListQuery(activeByID[row.ID], &rowQuery, now)
 			})
 		}
 		durableQuery.Overlay.LabelLive = labelLiveRows(rows, activeByID, matches)

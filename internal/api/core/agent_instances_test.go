@@ -1944,9 +1944,10 @@ func TestAgentInstanceApprovalAdmission(t *testing.T) {
 			allowed := mode == "operator" || mode == "approve-all"
 			for _, operation := range []string{"create", "archive", "unarchive"} {
 				method, path := "POST", "/instances"
-				if operation == "archive" {
+				switch operation {
+				case "archive":
 					method, path = "DELETE", path+"/"+instance.ID
-				} else if operation == "unarchive" {
+				case "unarchive":
 					path += "/" + instance.ID + "/unarchive"
 				}
 				req := httptest.NewRequestWithContext(

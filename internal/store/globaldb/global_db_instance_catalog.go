@@ -57,6 +57,9 @@ func (r *InstanceRepo) InstanceCatalog(
 }
 
 func instanceCatalogColumn(row sqlcgen.ReadInstanceCatalogRow) string {
+	if row.State == "archived" {
+		return store.SessionBoardDone
+	}
 	if row.Interaction != 0 || row.Proposals > 0 || row.Reviews > 0 || row.Failures > 0 {
 		return store.SessionBoardNeedsYou
 	}
@@ -64,7 +67,7 @@ func instanceCatalogColumn(row sqlcgen.ReadInstanceCatalogRow) string {
 		switch row.PauseReason {
 		case dailyBudgetPauseReason,
 			dailyBudgetRecoveryPauseReason,
-			"fatigue",
+			instancePauseFatigue,
 			"unattended",
 			"definition_missing",
 			"definition_not_always_on":
