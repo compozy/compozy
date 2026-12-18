@@ -37,14 +37,14 @@ Incognito tabs reject screenshot saves and journal exports.
 Use `--workspace` and `--computer` to select the target. Use `-o json` for structured output.
 Set `TAB_ID` from the list before running commands on an existing page.
 
-| Task | CLI |
-| --- | --- |
-| Find a page | `compozy browser list --limit 20` |
-| Inspect control, dialogs and file choosers | `compozy browser get "$TAB_ID"` |
-| Visit another page | `compozy browser navigate "$TAB_ID" http://localhost:5173/settings --readiness network_idle` |
-| Take control | `compozy browser control take "$TAB_ID"` |
-| Release control | `compozy browser control release "$TAB_ID"` |
-| Inspect errors | `compozy browser journal list --tab "$TAB_ID" --kind error` |
+| Task                                       | CLI                                                                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Find a page                                | `compozy browser list --limit 20`                                                            |
+| Inspect control, dialogs and file choosers | `compozy browser get "$TAB_ID"`                                                              |
+| Visit another page                         | `compozy browser navigate "$TAB_ID" http://localhost:5173/settings --readiness network_idle` |
+| Take control                               | `compozy browser control take "$TAB_ID"`                                                     |
+| Release control                            | `compozy browser control release "$TAB_ID"`                                                  |
+| Inspect errors                             | `compozy browser journal list --tab "$TAB_ID" --kind error`                                  |
 
 CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only commands return `browser_operator_only` for these calls.
 
@@ -52,16 +52,16 @@ CLI calls with `COMPOZY_SESSION_ID` retain the agent's identity. Operator-only c
 
 Use the [tool registry](/docs/tools) to inspect available inputs and permissions.
 
-| Task | Canonical tools |
-| --- | --- |
-| Inspect the engine, servers and browser profiles | `compozy__browser_status`, `compozy__browser_profiles` |
-| Find an existing page | `compozy__browser_list`, `compozy__browser_get` |
-| Open and close a tab | `compozy__browser_open`, `compozy__browser_close` |
-| Navigate and interact | `compozy__browser_navigate`, `compozy__browser_act` |
-| Inspect a page or wait for a condition | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
-| Save a PNG or read the journal | `compozy__browser_save_screenshot`, `compozy__browser_journal` |
-| Request control, change runtime or request login | `compozy__browser_control`, `compozy__browser_request_login` |
-| Evaluate JavaScript with approval by default | `compozy__browser_evaluate` |
+| Task                                             | Canonical tools                                                               |
+| ------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Inspect the engine, servers and browser profiles | `compozy__browser_status`, `compozy__browser_profiles`                        |
+| Find an existing page                            | `compozy__browser_list`, `compozy__browser_get`                               |
+| Open and close a tab                             | `compozy__browser_open`, `compozy__browser_close`                             |
+| Navigate and interact                            | `compozy__browser_navigate`, `compozy__browser_act`                           |
+| Inspect a page or wait for a condition           | `compozy__browser_snapshot`, `compozy__browser_wait`, `compozy__browser_logs` |
+| Save a PNG or read the journal                   | `compozy__browser_save_screenshot`, `compozy__browser_journal`                |
+| Request control, change runtime or request login | `compozy__browser_control`, `compozy__browser_request_login`                  |
+| Evaluate JavaScript with approval by default     | `compozy__browser_evaluate`                                                   |
 
 Stop input on `browser_control_lost` or `browser_control_human`. Inspect the control owner before you resume.
 For file uploads, obtain the current `chooser_id` with `compozy__browser_get`. Agent paths must stay within authorized workspace roots.
@@ -120,10 +120,10 @@ These hooks receive data with Vault values removed. They cannot block navigation
 
 Declare each method in the [extension](/docs/extensions) manifest. CompozyOS derives the consent area from those methods.
 
-| Consent area | Methods |
-| --- | --- |
-| `browser.read` | `browser/list`, `browser/get`, `browser/snapshot`, `browser/logs`, `browser/wait`, `browser/profiles/list`, `browser/journal/list`, `browser/journal/export` |
-| `browser.write` | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/request_login` |
+| Consent area    | Methods                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `browser.read`  | `browser/list`, `browser/get`, `browser/snapshot`, `browser/logs`, `browser/wait`, `browser/profiles/list`, `browser/journal/list`, `browser/journal/export` |
+| `browser.write` | `browser/open`, `browser/navigate`, `browser/save_screenshot`, `browser/act`, `browser/close`, `browser/request_login`                                       |
 
 An undeclared method returns `capability_denied` (JSON-RPC `-32001`).
 Extensions cannot evaluate JavaScript, change control or runtime, manage browser profiles or Vault policies, or resolve login requests.
