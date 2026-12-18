@@ -325,10 +325,21 @@ before the swarm's finish time.
 
 ## Recover after a Swarm upgrade
 
-Swarm upgrades each writable workspace and profile store to schema 17.
-A binary that supports only schema 16 cannot open that store.
-To retain new messages and pending wakes, use a binary that supports schema 17.
-An older backup excludes changes made after the backup.
+Swarm upgrades each store to schema 17 the first time it opens that store for writing.
+A schema 16 binary cannot open the upgraded store. It does not reverse the migration.
+
+Before the upgrade, keep a schema 17 binary available for recovery.
+The [database backup commands](/docs/operations/database) omit Swarm data.
+To preserve a copy of the earlier state, follow these steps while the daemon is offline.
+
+1. Prevent automatic restarts until the copy is complete.
+2. Find each `$COMPOZY_HOME/extension-data/swarm@ws-<workspace-id>@pf-<profile-id>/` directory.
+3. Copy each directory into the same protected backup as the daemon databases. Preserve its name.
+4. Verify the copy includes `swarm.db`, any `swarm.db-wal` and `swarm.db-shm` files, and the `assets/` directory if present.
+
+If the upgrade fails after migration, open the current store with a binary that supports schema 17.
+This preserves later messages and pending wakes. The earlier backup lacks those writes.
+Before a daemon downgrade, also [check active session monitors](/docs/sessions/monitors#before-a-downgrade).
 
 ## Recover a read-only Swarm store
 

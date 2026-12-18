@@ -418,7 +418,11 @@ and Retire. Check themes, keyboard navigation and recovery in the live walk.
 ## Upgrade a Swarm store with existing turns
 
 1. In an isolated workspace, use schema 16 to record a failed turn, a feed message and a pending notice.
-2. Open that workspace and profile with the current extension. Verify the feed, read position and pending notice survive.
-3. Verify the earlier failure has no inferred `rate_limit`. Trigger a new provider limit and verify its retry delay.
-4. Open a copy of the upgraded store with a schema 16 binary. Expect a schema version error.
-5. Reopen the copy with a compatible binary. Verify the latest feed and notice state remain intact.
+2. Post a capture. Stop the lab daemon. Copy the workspace and profile store with the daemon backup.
+3. Verify the copy contains `swarm.db`, all existing SQLite sidecars and the capture in `assets/`.
+4. Open that workspace and profile with the current extension. Verify the feed, capture, read position and pending notice survive.
+5. Verify the earlier failure has no inferred `rate_limit`. Trigger a new provider limit and verify its retry delay.
+6. Post another message. Stop the lab daemon and copy the upgraded store separately.
+7. Open the upgraded copy with a schema 16 binary. Expect a schema version error.
+8. Reopen the copy with a compatible binary. Verify the latest message, capture and notice state remain intact.
+9. Inspect the pre-upgrade copy in isolation. Verify the capture opens and the later message is absent.

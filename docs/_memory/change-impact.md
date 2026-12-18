@@ -31,6 +31,7 @@
 - Swarm migration 17 adds the nullable `rate_limit` column to `turn_spans` in each writable workspace and profile store.
   Existing spans retain their values and have no inferred limit. Schema 16 readers cannot open an upgraded store.
   Use a compatible Swarm binary to retain messages and pending wakes after the upgrade.
+  The database backup examples omit Swarm stores. The recovery guide identifies each workspace and profile directory, SQLite sidecars and assets.
 - Web renders the existing panel and reply payloads. Session tree folding remains unchanged.
   See the site guides for orchestration, monitors and Swarm, and the official native tool and Swarm references.
   QA covers session message origin, replies, monitor wakes, spawn wakes and Swarm.
