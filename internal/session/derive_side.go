@@ -81,22 +81,28 @@ func deriveChildRuntime(
 			return source, true, nil
 		}
 	}
-	resolved, err := cfg.ResolveSessionAgentWithRuntime(agent, compozyconfig.RuntimeOverrides{
-		Provider: r.Provider, Model: r.Model, Reasoning: r.ReasoningEffort,
-	})
-	if err != nil {
-		return nil, false, fmt.Errorf("%w: %w", ErrInvalidRuntimeOverride, err)
-	}
-	r.Provider, r.Model, r.ReasoningEffort = resolved.Provider, resolved.Model, resolved.ReasoningEffort
-	if r.Speed == "" {
-		r.Speed = resolved.SpeedValue()
-	}
-	selection, err := NormalizeRuntimeSelection(RuntimeSelection(r))
+	selection, err := resolveSideRuntimeSelection(cfg, agent, r)
 	if err != nil {
 		return nil, false, err
 	}
 	inherit := canFork && source != nil && runtimeSelectionsEqual(selection, RuntimeSelection(*source))
 	return new(DeriveRuntime(selection)), inherit, nil
+}
+
+func resolveSideRuntimeSelection(
+	cfg *compozyconfig.Config, agent compozyconfig.AgentDef, r DeriveRuntime,
+) (RuntimeSelection, error) {
+	resolved, err := cfg.ResolveSessionAgentWithRuntime(agent, compozyconfig.RuntimeOverrides{
+		Provider: r.Provider, Model: r.Model, Reasoning: r.ReasoningEffort,
+	})
+	if err != nil {
+		return RuntimeSelection{}, fmt.Errorf("%w: %w", ErrInvalidRuntimeOverride, err)
+	}
+	r.Provider, r.Model, r.ReasoningEffort = resolved.Provider, resolved.Model, resolved.ReasoningEffort
+	if r.Speed == "" {
+		r.Speed = resolved.SpeedValue()
+	}
+	return NormalizeRuntimeSelection(RuntimeSelection(r))
 }
 
 type sideAttachmentToken struct {

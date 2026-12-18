@@ -71,16 +71,8 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 			finishSubagent(err == nil)
 		}
 	}()
-	if err := m.refuseReplacedSession(ctx, target, true); err != nil {
+	if err := m.validateSessionDeleteTarget(ctx, target, opts.archived); err != nil {
 		return err
-	}
-	if err := m.guardInstanceMain(ctx, target); err != nil {
-		return err
-	}
-	if opts.archived != nil {
-		if err := m.requireArchivedDelete(ctx, target, *opts.archived); err != nil {
-			return err
-		}
 	}
 	if opts.sideFamily != nil && opts.expectedFamilyRevision != "" {
 		release := m.reserveSideDeletePrompts(opts.sideFamily)
@@ -125,6 +117,21 @@ func (m *Manager) deleteSession(ctx context.Context, id string, opts sessionDele
 		return err
 	}
 	return m.deletePreparedSession(ctx, target, info, opts)
+}
+
+func (m *Manager) validateSessionDeleteTarget(
+	ctx context.Context, target string, archived *store.ArchivedSessionDelete,
+) error {
+	if err := m.refuseReplacedSession(ctx, target, true); err != nil {
+		return err
+	}
+	if err := m.guardInstanceMain(ctx, target); err != nil {
+		return err
+	}
+	if archived != nil {
+		return m.requireArchivedDelete(ctx, target, *archived)
+	}
+	return nil
 }
 
 func (m *Manager) cleanSessionBeforeDelete(
