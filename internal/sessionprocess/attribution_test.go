@@ -1061,47 +1061,54 @@ func TestCheckoutSnapshot(t *testing.T) {
 		}
 	})
 
-	t.Run("Should exempt an unreadable foreign process only outside sessions and terminals", func(t *testing.T) {
+	t.Run("Should exempt an unreadable opaque process only outside sessions and terminals", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		start := time.Unix(123, 0)
 		pid := os.Getpid() + 1
 		parent := procutil.ScannedProcess{PID: pid, PGID: pid, StartedAt: start, CWD: t.TempDir()}
 		child := procutil.ScannedProcess{PID: pid + 1, PGID: pid, PPID: pid, StartedAt: start.Add(time.Second)}
-		verified, incomplete, err := collectCheckoutDirectories(ctx, []procutil.ScannedProcess{child},
-			func(int) (string, error) { return "", os.ErrPermission },
-			func(int) (procutil.ScannedProcess, error) { return child, nil }, func(int) bool { return true })
-		if err != nil || incomplete || len(verified) != 1 {
-			t.Fatalf("foreign process before attribution = %+v, incomplete = %t, error = %v", verified, incomplete, err)
-		}
-		raw := procutil.ProcessSnapshot{
-			Supported: true,
-			ScannedAt: child.StartedAt,
-			Processes: append(verified, parent),
-		}
 		owner := Owner{SessionID: "session", ProfileID: "profile", LeaderPID: pid, LeaderStartedAt: start, Live: true}
 		terminal := Terminal{ID: "terminal", PID: pid, StartedAt: start, Owner: owner}
 		service := &Service{source: attributionSource{}}
-		for _, tc := range []struct {
+		// A sandboxed browser renderer of the daemon user denies its directory like another user's process.
+		for _, kind := range []struct {
 			name      string
-			owners    []Owner
-			terminals []Terminal
-			blocked   bool
-		}{
-			{name: "system service"},
-			{name: "session descendant", owners: []Owner{owner}, blocked: true},
-			{name: "terminal group member", terminals: []Terminal{terminal}, blocked: true},
-		} {
-			scan, groups, err := service.attribute(ctx, raw, tc.owners, tc.terminals, true)
-			if err != nil {
-				t.Fatal(err)
+			otherUser bool
+		}{{name: "another user", otherUser: true}, {name: "denied same user"}} {
+			verified, incomplete, err := collectCheckoutDirectories(ctx, []procutil.ScannedProcess{child},
+				func(int) (string, error) { return "", os.ErrPermission },
+				func(int) (procutil.ScannedProcess, error) { return child, nil },
+				func(int) bool { return kind.otherUser })
+			if err != nil || incomplete || len(verified) != 1 {
+				t.Fatalf("%s before attribution = %+v, incomplete = %t, error = %v", kind.name, verified, incomplete, err)
 			}
-			snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, incomplete)
-			found := slices.ContainsFunc(snapshot.Processes, func(p Process) bool {
-				return p.PID == child.PID && p.CWD == "" && p.Owner.SessionID == owner.SessionID
-			})
-			if snapshot.Incomplete != tc.blocked || found != tc.blocked {
-				t.Fatalf("%s snapshot = %+v", tc.name, snapshot)
+			raw := procutil.ProcessSnapshot{
+				Supported: true,
+				ScannedAt: child.StartedAt,
+				Processes: append(verified, parent),
+			}
+			for _, tc := range []struct {
+				name      string
+				owners    []Owner
+				terminals []Terminal
+				blocked   bool
+			}{
+				{name: "system service"},
+				{name: "session descendant", owners: []Owner{owner}, blocked: true},
+				{name: "terminal group member", terminals: []Terminal{terminal}, blocked: true},
+			} {
+				scan, groups, err := service.attribute(ctx, raw, tc.owners, tc.terminals, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, incomplete)
+				found := slices.ContainsFunc(snapshot.Processes, func(p Process) bool {
+					return p.PID == child.PID && p.CWD == "" && p.Owner.SessionID == owner.SessionID
+				})
+				if snapshot.Incomplete != tc.blocked || found != tc.blocked {
+					t.Fatalf("%s %s snapshot = %+v", kind.name, tc.name, snapshot)
+				}
 			}
 		}
 	})
@@ -1148,10 +1155,10 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 			t.Fatalf("verified = %v, incomplete = %t, error = %v", verified, incomplete, err)
 		}
 	})
-	t.Run("Should refuse a live process with unreadable cwd when foreign ownership is unproven", func(t *testing.T) {
+	t.Run("Should refuse a live process with a missing cwd when foreign ownership is unproven", func(t *testing.T) {
 		t.Parallel()
 		p := procutil.ScannedProcess{PID: os.Getpid() + 1, StartedAt: time.Unix(11, 0)}
-		for _, readErr := range []error{os.ErrPermission, nil, os.ErrNotExist} {
+		for _, readErr := range []error{nil, os.ErrNotExist} {
 			verified, incomplete, err := collectCheckoutDirectories(t.Context(), []procutil.ScannedProcess{p},
 				func(int) (string, error) { return "", readErr },
 				func(int) (procutil.ScannedProcess, error) { return p, nil }, func(int) bool { return false })
@@ -1173,9 +1180,10 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 		{name: "Should accept a verified directory", path: root},
 		{name: "Should ignore an exited process", inspectErr: os.ErrNotExist, want: procutil.ErrProcessIdentityGone},
 		{name: "Should ignore an exit during lsof", inspectErr: procutil.ErrProcessIdentityGone, want: procutil.ErrProcessIdentityGone},
+		{name: "Should retain a non-dumpable process of the same user for attribution", readErr: os.ErrPermission},
 		{
-			name:    "Should refuse a non-dumpable process of the same user",
-			readErr: os.ErrPermission, want: errCheckoutScanIncomplete,
+			name:    "Should refuse a non-dumpable process with a session marker",
+			readErr: os.ErrPermission, marked: true, want: errCheckoutScanIncomplete,
 		},
 		{name: "Should retain an unreadable system service for attribution", readErr: os.ErrPermission, foreign: true},
 		{name: "Should retain an absent lsof entry for another user", foreign: true},
