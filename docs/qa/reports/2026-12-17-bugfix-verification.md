@@ -93,6 +93,38 @@ Deleting the session also deleted its recovery record. The account and daemon ch
 Apply cloud migration 14 before the server rollout. Long interruptions require the new server on all replicas.
 The original Antigravity configuration was unavailable. The CLI tests cover both standard login and the obsolete command override.
 
+### Review checks
+
+These runs include the changes from [PR #2348](https://github.com/compozy/compozy/pull/2348) where they affect the session list.
+The suite counts overlap the earlier checks.
+
+| Test | Passed / failed / skipped |
+| --- | ---: |
+| Refresh replay after a second device changed the account epoch, sign-out and rotation storage | 18 / 0 / 0 |
+| Worktree replay in the session manager | 51 / 0 / 0 |
+| Clarification delivery during handoff, saturation and overlapping answers | 150 / 0 / 0 |
+| Prompt setup and resume after the return type changed | 63 / 0 / 0 |
+| Installer deadline renewal after the operator decision, CLI | 7 / 0 / 0 |
+| Packaged macOS restart and quit | 3 / 0 / 0 |
+| npm preparation, shared installation and process shutdown | 54 / 0 / 0 |
+| Cold Codex installation and Claude repair with a missing SDK | 6 / 0 / 0 |
+| Image response limits, including a reader that stops accepting data | 39 / 0 / 0 |
+| MCP authentication and transport classification on the current exchange | 112 / 0 / 0 |
+| MCP failure codes, SQLite upgrade, catalog and daemon | 192 / 0 / 0 |
+| Label groups, denial, eviction and recovery | 176 / 0 / 0 |
+| Image, avatar and chart components | 65 / 0 / 0 |
+| Existing List, Kanban, label editing and two-window browser journeys, retries disabled | 4 / 0 / 0 |
+| Chart accessibility checks in Chromium | 4 / 0 / 0 |
+| Browser profile recovery and browser plus Electron media checks | 2 / 0 / 0 |
+
+SQLite migration 256 adds a reason code to the saved MCP failures. The upgrade preserved the existing diagnostic and timestamp.
+For an old record without a code, the UI does not infer a key problem from text.
+A replacement HTTP client records the current connection error. A previous authorization rejection cannot replace that result.
+
+An accepted clarification keeps its prompt slot while the provider sends buffered output.
+The regression tests force the first oversized event and a full queue. Both paths report a delivery failure.
+A second answer cannot replace an answer that is in transit.
+
 ### Adapter installation
 
 Two additional macOS checks used the ACP integration launcher with Node 26.14.0 and npm 11.21.3.
@@ -102,6 +134,9 @@ Each used a temporary home and cache. Neither required provider sign-in.
   The next launch completed in 11.18 seconds. ACP initialization completed in 2.73 seconds.
 - The second check moved the installed Claude SDK into a temporary npm staging directory to model an incomplete install.
   npm restored the SDK. Launch took 5.31 seconds. ACP initialization took 4.98 seconds.
+
+The process shutdown test stopped an active installer and waited for its child to exit.
+A caller deadline alone left the shared install available to the next launch.
 
 ### Open Design execution paths
 
@@ -127,8 +162,13 @@ Both files passed lint. Only the digest distinguished the two reads.
 - Chrome used an isolated daemon with two real label groups. The browser intercepted the denial, delayed read and 503.
   A fresh read recovered the first group. The new group showed loading, one Retry action and then the second group's rows.
   The button fit at widths of 320, 900 and 1680 pixels in both themes.
+- When two profiles returned no rows, a third pending profile caused a false empty result.
+  The separate and Together views now wait for that profile. The browser showed the loading state and no empty message.
 - Chromium and Electron displayed a 512-pixel public image from a host without CORS permission.
   The browser used the local session route. It did not send a direct request to that host.
+  The owner, table and timeline avatars also loaded through the local route.
+- Four chart stories kept one polite live region. Active points exposed one status. Escape removed the status.
+  The checks used the Chromium accessibility tree. They did not measure screen reader speech.
 - In the packaged app, Stay kept the editor open. A later restart with Leave installed the staged update.
   A clean update and ordinary Quit also passed.
 - In the always-on agent journey, the ordinary root appeared in List and Kanban.
@@ -150,7 +190,9 @@ A recovered retry remains evidence of an earlier failure. The ledger stays open 
 
 The 76 Go entries include 64 exact names and nine tests that moved to another parent. All 73 passed.
 The current Swarm and prompt-origin tests also passed. They cover the two earlier names for queued input and the ninth hop.
-The Swarm test appears in the ledger under both names. The remaining entry checks Windows ConPTY. It needs native Windows CI.
+The Swarm test appears in the ledger under both names.
+The [Windows runtime job](https://github.com/compozy/compozy/actions/runs/50180455088/job/154754696291) covered the remaining ConPTY entry.
+Its nine Go runs passed 194 / 0 / 0 on eed7c3a0d. No Windows test required a retry.
 The 13 Playwright entries include 12 browser journeys and one desktop journey. All 13 passed locally without retries.
 The remote fixtures used a local PostgreSQL server and the test process's in-memory keyring.
 The first local runs also exposed macOS path differences and a cleanup race. The results below include the corrected runs.
@@ -197,6 +239,28 @@ The first local runs also exposed macOS path differences and a cleanup race. The
   Repeated macOS runs passed 12 / 0 / 0 alone and 50 / 0 / 0 with sibling journeys.
   Linux runs with two and four Go processors passed 120 / 0 / 0.
   Those runs did not establish the cause of the earlier timeout. The deadline remains unchanged.
+
+### Integration concurrency on this branch
+
+Two tests passed on their second attempt in the [first full run](https://github.com/compozy/compozy/actions/runs/50180455088).
+The [webhook request](https://github.com/compozy/compozy/actions/runs/50180455088/job/154752115215) exceeded its ten-second limit.
+The [computer isolation test](https://github.com/compozy/compozy/actions/runs/50180455088/job/154752115407) exceeded the database shutdown budget.
+Both test intervals overlapped multi-daemon moves in the respective Go event logs.
+
+The local comparison ran three times per version with two Go processors, four parallel test slots, PostgreSQL and race detection.
+Each run included computer isolation, hosted routes and checkout release. The timing probes used a temporary Go overlay.
+A stack sample 355 ms into the slowest first webhook showed contention on the SQLite allocator mutex during loop insertion.
+The original move slot now also covers these two fixtures until their daemons stop. Other tests can still run in parallel.
+
+| Observation | Separate slots | Shared slot |
+| --- | ---: | ---: |
+| Passed / failed / skipped | 30 / 0 / 0 | 30 / 0 / 0 |
+| First response byte for the first webhook, three samples, median | 115.752 ms | 31.135 ms |
+| Global database close, nine samples, median | 714.969 ms | 277.420 ms |
+| Slowest database close in the isolation test | 1,232.616 ms | 311.028 ms |
+
+Neither local run reached a CI timeout. These samples show local contention. They cannot establish the full delay on either CI runner.
+The change keeps the original assertions, server budgets, request timeouts and retry limits.
 
 The [December 16 census](https://github.com/compozy/compozy/actions/runs/49734963476/job/153209898109)
 and the [December 17 census](https://github.com/compozy/compozy/actions/runs/49992148236/job/154098302987)
