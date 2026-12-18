@@ -1,0 +1,149 @@
+package browser
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"strings"
+	"time"
+)
+
+type relayTicket struct {
+	client, profile string
+	product         int64
+	expires         time.Time
+}
+
+type relayReplacement struct{}
+
+func WithRelayReplacement(ctx context.Context) context.Context {
+	return context.WithValue(ctx, relayReplacement{}, true)
+}
+
+func (m *Manager) relayOperator(ctx context.Context, a Actor) error {
+	cfg := m.cfg.Runtime
+	if cfg.Remote != nil && cfg.Remote(ctx) || a.ID != "operator" || cfg.Desktop == nil || cfg.Purges == nil {
+		return denied()
+	}
+	return profileOperator(a)
+}
+
+func (m *Manager) relayTicket(ctx context.Context, a Actor, raw []byte) (any, error) {
+	if err := m.relayOperator(ctx, a); err != nil {
+		return nil, err
+	}
+	var req struct {
+		Client  string `json:"desktop_client_id"`
+		Product int64  `json:"product_wc_id"`
+	}
+	if err := decodeInput(raw, &req); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.Client) == "" || len(req.Client) > 256 || req.Product <= 0 {
+		return nil, invalidAction()
+	}
+	s := m.cfg.Runtime.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for key, t := range s.tickets {
+		if !now.Before(t.expires) {
+			delete(s.tickets, key)
+		}
+	}
+	if len(s.tickets) >= attachCapacity {
+		return nil, denied()
+	}
+	token := "rtkt-" + rand.Text()
+	s.tickets[sha256.Sum256([]byte(token))] = relayTicket{client: req.Client, product: req.Product, profile: a.ProfileID, expires: now.Add(AttachTicketTTL)}
+	return map[string]any{"ticket": token, "protected_origins": m.cfg.Guard.Origins}, nil
+}
+
+func (m *Manager) ServeDesktopRelay(ctx context.Context, a Actor, ticket string, conn io.ReadWriteCloser) error {
+	if err := m.relayOperator(ctx, a); err != nil {
+		return err
+	}
+	if conn == nil || !strings.HasPrefix(ticket, "rtkt-") || len(ticket) > 128 {
+		return denied()
+	}
+	cfg := m.cfg.Runtime
+	s := cfg.state
+	digest := sha256.Sum256([]byte(ticket))
+	s.mu.Lock()
+	t, ok := s.tickets[digest]
+	delete(s.tickets, digest)
+	s.mu.Unlock()
+	if !ok || t.profile != a.ProfileID || !time.Now().Before(t.expires) {
+		return denied()
+	}
+	replace, _ := ctx.Value(relayReplacement{}).(bool)
+	return cfg.Desktop.Serve(ctx, DesktopConnection{
+		ProfileID: t.profile, ClientID: t.client, ProductWCID: t.product, Replace: replace,
+		Hooks: m.cfg.Hooks, Pending: cfg.Purges.Pending, Acknowledge: s.profiles.AcknowledgePurge,
+	}, conn)
+}
+
+func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
+	return DesktopTab{ProfileID: p.ProfileID, ID: t.id, Partition: p.Partition(),
+		Guard: func(ctx context.Context, url, resource string, top bool) error {
+			if err := m.runtimeAccess(ctx, t.owner); err != nil {
+				return err
+			}
+			return m.cfg.Guard.Check(ctx, NavigationRequest{Actor: t.owner, TabID: t.id, URL: url, ResourceType: resource, TopLevel: top}, m.cfg.Hooks)
+		},
+		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
+			m.mu.Lock()
+			ready := m.tabs[t.id] == t && t.ready && !m.closed && m.removing[t.owner.WorkspaceID] == ""
+			m.mu.Unlock()
+			if !ready {
+				return nil
+			}
+			switch kind {
+			case "devtools":
+				t.control.mu.Lock()
+				t.control.state.DevTools = open
+				t.control.mu.Unlock()
+			case "human_input":
+				c := t.control
+				c.mu.Lock()
+				if c.state.Draining || c.state.Epoch+1 != epoch {
+					c.mu.Unlock()
+					return controlLost()
+				}
+				a := Actor{Kind: ActorHuman, ID: client, ProfileID: t.owner.ProfileID, WorkspaceID: t.owner.WorkspaceID, IsOperator: true}
+				if err := c.transfer(ctx, a); err != nil {
+					return err
+				}
+			case "detached":
+				return m.desktopDetached(ctx, t)
+			default:
+				return nil
+			}
+			return t.hub.BroadcastControl()
+		}}
+}
+
+func (m *Manager) desktopDetached(ctx context.Context, t *liveTab) error {
+	info := t.snapshot()
+	if err := m.closeTab(ctx, t, false); err != nil {
+		return err
+	}
+	if t.profile.Ephemeral || info.VaultTainted {
+		return nil
+	}
+	req := OpenRequest{BrowserProfile: info.BrowserProfile, URL: info.URL, Viewport: info.Viewport, Runtime: RuntimeHeadless}
+	m.mu.Lock()
+	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
+		m.mu.Unlock()
+		return nil
+	}
+	m.dormant[t.id] = dormantTab{profile: t.owner.ProfileID, workspace: t.owner.WorkspaceID, request: req}
+	m.mu.Unlock()
+	_, err := m.open(ctx, t.owner, t.id, req, true)
+	if errors.Is(err, &Error{Code: ErrorCodeProfileRuntimeConflict}) {
+		return nil
+	}
+	return err
+}
