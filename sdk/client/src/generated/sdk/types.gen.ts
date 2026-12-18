@@ -47972,11 +47972,11 @@ export type DeleteSessionSideData = {
      */
     side_id: string;
   };
-  query?: {
+  query: {
     /**
      * Family revision from the side chat list
      */
-    expected_family_revision?: string;
+    expected_family_revision: string;
     /**
      * Act as this profile by name
      */
@@ -47986,6 +47986,10 @@ export type DeleteSessionSideData = {
 };
 
 export type DeleteSessionSideErrors = {
+  /**
+   * Missing family revision
+   */
+  400: ErrorPayload;
   /**
    * Session not found
    */

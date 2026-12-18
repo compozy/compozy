@@ -268,7 +268,7 @@ type DeleteSessionSideParams struct {
 	WorkspaceID            string  `url:"workspace_id"`
 	SessionID              string  `url:"session_id"`
 	SideID                 string  `url:"side_id"`
-	ExpectedFamilyRevision *string `url:"expected_family_revision"`
+	ExpectedFamilyRevision string  `url:"expected_family_revision"`
 	Profile                *string `url:"profile"`
 }
 
@@ -279,9 +279,7 @@ func (c *Client) DeleteSessionSide(ctx context.Context, params DeleteSessionSide
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	path = strings.ReplaceAll(path, "{side_id}", url.PathEscape(params.SideID))
 	query := url.Values{}
-	if params.ExpectedFamilyRevision != nil {
-		query.Set("expected_family_revision", *params.ExpectedFamilyRevision)
-	}
+	query.Set("expected_family_revision", params.ExpectedFamilyRevision)
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}

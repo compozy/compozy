@@ -101,11 +101,27 @@ func (c *daemonClient) DeleteSessionSide(
 	if workspace == "" {
 		workspace = workspaceaccess.UserSelector
 	}
-	path, err := c.sessionPathInWorkspace(ctx, workspace, record.Lineage.ParentSessionID, "/sides/"+url.PathEscape(id))
+	path, err := c.sessionPathInWorkspace(ctx, workspace, record.Lineage.ParentSessionID, "/sides")
 	if err != nil {
 		return result, fmt.Errorf("cli: resolve side deletion route: %w", err)
 	}
-	if err := c.doJSON(ctx, http.MethodDelete, path, nil, nil, &result); err != nil {
+	sides, err := c.listSessionSidesAt(ctx, path, true)
+	if err != nil {
+		return result, err
+	}
+	var revision string
+	for i := range sides.Sides {
+		if sides.Sides[i].ID == id {
+			revision = sides.Sides[i].DeleteFamilyRevision
+			break
+		}
+	}
+	if strings.TrimSpace(revision) == "" {
+		return result, &daemonAPIError{statusCode: http.StatusConflict, payload: contract.ErrorPayload{
+			Code: "session_side_family_changed", Error: "Read the side chat list again before deletion."}}
+	}
+	query := url.Values{"expected_family_revision": {revision}}
+	if err := c.doJSON(ctx, http.MethodDelete, path+"/"+url.PathEscape(id), query, nil, &result); err != nil {
 		return result, fmt.Errorf("cli: delete side chat: %w", err)
 	}
 	return result, nil

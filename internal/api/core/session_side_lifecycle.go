@@ -71,6 +71,11 @@ func (h *BaseHandlers) DeleteSessionSide(c *gin.Context) {
 		h.respondError(c, http.StatusServiceUnavailable, errDeriveUnavailable)
 		return
 	}
+	expected := c.Query("expected_family_revision")
+	if strings.TrimSpace(expected) == "" {
+		h.respondError(c, http.StatusBadRequest, errors.New("expected_family_revision is required"))
+		return
+	}
 	id := strings.TrimSpace(c.Param("side_id"))
 	result, err := manager.DeleteSideFamily(
 		c.Request.Context(),
@@ -78,7 +83,7 @@ func (h *BaseHandlers) DeleteSessionSide(c *gin.Context) {
 		info.ProfileID,
 		parent,
 		id,
-		c.Query("expected_family_revision"),
+		expected,
 	)
 	if err == nil {
 		c.JSON(http.StatusOK, DeletedSidePayload(result))

@@ -40,6 +40,9 @@ func (m *Manager) DeleteSideFamily(
 	ctx context.Context,
 	workspace, profile, parent, id, expected string,
 ) (DeleteSideFamilyResult, error) {
+	if strings.TrimSpace(expected) == "" {
+		return DeleteSideFamilyResult{}, fmt.Errorf("%w: expected_family_revision is required", ErrValidation)
+	}
 	return m.deleteSideFamily(ctx, workspace, profile, parent, id, expected, nil)
 }
 

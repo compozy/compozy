@@ -69063,9 +69063,9 @@ export interface operations {
   };
   deleteSessionSide: {
     parameters: {
-      query?: {
+      query: {
         /** @description Family revision from the side chat list */
-        expected_family_revision?: string;
+        expected_family_revision: string;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -69089,6 +69089,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DeleteSideFamilyResponse"];
+        };
+      };
+      /** @description Missing family revision */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
       /** @description Session not found */

@@ -314,12 +314,18 @@ func (c *daemonClient) ListSessionSides(
 	if err != nil {
 		return contract.SessionSidesResponse{}, fmt.Errorf("cli: resolve side list scope: %w", err)
 	}
+	return c.listSessionSidesAt(ctx, path, archived)
+}
+
+func (c *daemonClient) listSessionSidesAt(
+	ctx context.Context, path string, archived bool,
+) (contract.SessionSidesResponse, error) {
 	var response contract.SessionSidesResponse
 	query := url.Values{}
 	if archived {
 		query.Set("archived", "true")
 	}
-	err = c.doJSON(ctx, http.MethodGet, path, query, nil, &response)
+	err := c.doJSON(ctx, http.MethodGet, path, query, nil, &response)
 	if err != nil {
 		return contract.SessionSidesResponse{}, fmt.Errorf("cli: list side chats: %w", err)
 	}

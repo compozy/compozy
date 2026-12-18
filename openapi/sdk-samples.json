@@ -751,8 +751,8 @@
             "app_access": "allowed"
         },
         "deleteSessionSide": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.deleteSessionSide({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"side_id\": \"side_id\" } });",
-            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DeleteSessionSide(ctx, client.DeleteSessionSideParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", SideID: \"side_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.deleteSessionSide({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"side_id\": \"side_id\" }, query: { \"expected_family_revision\": \"expected_family_revision\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DeleteSessionSide(ctx, client.DeleteSessionSideParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", SideID: \"side_id\", ExpectedFamilyRevision: \"expected_family_revision\"})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
             "app_access": "allowed"

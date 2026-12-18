@@ -121246,6 +121246,7 @@
             "description": "Family revision from the side chat list",
             "in": "query",
             "name": "expected_family_revision",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -121269,6 +121270,16 @@
               }
             },
             "description": "Deleted side chat family"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Missing family revision"
           },
           "404": {
             "content": {

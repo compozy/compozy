@@ -742,6 +742,16 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 			},
 		},
 		{
+			name: "Should require a family revision for side chat deletion",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const path = "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}"
+				op := operationFor(t, doc, path, http.MethodDelete)
+				assertParameter(t, op, "expected_family_revision", openapi3.ParameterInQuery, true)
+				assertRequired(t, jsonResponseSchema(t, op, http.StatusBadRequest), "error")
+			},
+		},
+		{
 			name: "Should describe unavailable side chat operations with ErrorPayload",
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()

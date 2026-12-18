@@ -18273,6 +18273,12 @@ func TestNativeSessionSideTools(t *testing.T) {
 				}
 			}
 			path := "source/sides/side?expected_family_revision="
+			for _, invalid := range []string{"source/sides/side", path, path + "%20"} {
+				body := call(http.MethodDelete, invalid, http.StatusBadRequest)
+				if !bytes.Contains(body, []byte("expected_family_revision")) {
+					t.Fatalf("missing revision = %s", body)
+				}
+			}
 			if body := call(
 				http.MethodDelete,
 				path+"stale",
@@ -18295,7 +18301,7 @@ func TestNativeSessionSideTools(t *testing.T) {
 			}
 			if body := call(
 				http.MethodDelete,
-				"source/sides/side",
+				path+"rev_family",
 				200,
 			); !bytes.Contains(
 				body,
