@@ -77,7 +77,7 @@ func decodeBrowserAnnotations(raw string) ([]PromptBrowserAnnotation, error) {
 }
 
 // The session attachment store resolves each distinct crop in the target session.
-func linkBrowserAttachments(items []PromptBrowserAnnotation, refs []AttachmentMeta) []AttachmentMeta {
+func LinkBrowserAttachments(items []PromptBrowserAnnotation, refs []AttachmentMeta) []AttachmentMeta {
 	if len(items) == 0 {
 		return refs
 	}

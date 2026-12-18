@@ -17,7 +17,7 @@ func (m *Manager) parseSendPromptRequest(
 	if err != nil {
 		return promptRequest{}, err
 	}
-	refs := linkBrowserAttachments(opts.BrowserAnnotations, cloneAttachmentMeta(opts.Attachments))
+	refs := LinkBrowserAttachments(opts.BrowserAnnotations, cloneAttachmentMeta(opts.Attachments))
 	allowEmpty := len(refs) > 0 || annotations != "" || opts.Mode == BusyInputModeInterrupt
 	req, err := m.parsePromptRequestWithMessagePolicy(ctx, id, PromptOpts{
 		Message:         opts.Message,
