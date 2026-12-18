@@ -46,9 +46,15 @@ func (m *Manager) recordTurnEndedEarly(ctx context.Context, target *Session, tur
 	}
 	turnID := strings.TrimSpace(turnState.turnID)
 	m.clearEndedEarly(ctx, target)
-	if turnID != "" && m.turnEndedEarly(ctx, target, turnState) {
-		m.classifyEarlyStopQueue(ctx, target, turnID)
+	info, held := earlyStopSnapshot(target.Info())
+	if turnID == "" || !m.turnEndedEarly(ctx, target, info, turnState) {
+		return
 	}
+	if held {
+		m.updateEarlyStopRetry(ctx, target, turnID)
+		return
+	}
+	m.classifyEarlyStopQueue(ctx, target, turnID)
 }
 
 // clearEndedEarly drops the early-stop mark when the session receives its next prompt.
@@ -178,7 +184,7 @@ func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Sess
 	if pending.TurnID == "" || busy {
 		return false
 	}
-	info := target.Info()
+	info, held := earlyStopSnapshot(target.Info())
 	if info.Supervision == nil || supervisionSourceUnknown(info.Supervision) {
 		return false
 	}
@@ -186,6 +192,9 @@ func (m *Manager) retryEarlyStopClassification(ctx context.Context, target *Sess
 	if !earlyStopRetryMatches(info, pending) || !m.earlyStopEligible(ctx, info, pending.TurnID) ||
 		m.spawnWakeCovered(pending.CreatorID, info, BadgeDone) {
 		m.updateEarlyStopRetry(ctx, target, "")
+		return false
+	}
+	if held {
 		return false
 	}
 	// The mark can commit before the delivery phase reaches the metadata file.
@@ -208,11 +217,12 @@ func earlyStopRetryMatches(info *Info, retry store.SessionEarlyStopRetry) bool {
 // turnEndedEarly applies the early-stop trigger: a child or orchestrated session ended
 // a turn with end_turn, holds no open work signal or pending interaction, has no linked
 // pull request, and its creator has no answer, reply watch, or completion monitor.
-func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState *promptTurnDispatchState) bool {
+func (m *Manager) turnEndedEarly(
+	ctx context.Context, target *Session, info *Info, turnState *promptTurnDispatchState,
+) bool {
 	if turnState.stopReason != acp.PromptStopReasonEndTurn || promptTurnWasCanceled(target, turnState) {
 		return false
 	}
-	info := target.Info()
 	if !m.earlyStopEligible(ctx, info, turnState.turnID) {
 		return false
 	}

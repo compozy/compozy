@@ -3,6 +3,8 @@
 - `compozy__session_prompt` preserves agent fallback inputs and groups replies by sender and consuming turn.
   `compozy__session_inputs_list` shows the queued fallback. Replacement, cancellation and dispatch failure have distinct reply text.
   Pending child inputs defer early-stop decisions and queued creator warnings until cancellation or dispatch.
+  An instance pause preserves the decision. Queue selection and claim skip the same blocked warnings for one dispatch attempt.
+  Other children can still notify the creator. The next selection checks each blocked warning again.
   Cancellation preserves the original occurrence. A new child turn supersedes it. Successful Swarm completion reports suppress false warnings.
   Optional session metadata preserves a deferred decision, its original restart binding and its alarm across restarts.
   A command that fails during setup cannot change the warning's binding or trigger command replay.

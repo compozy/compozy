@@ -388,6 +388,11 @@ independently of whether the stop caller or process watcher finalizes it.
 8. Verify the warning waits. Cancel the input. Verify the parent receives the same warning once.
 9. Repeat with input that arrives during parent dispatch. Verify the same result after cancellation.
 10. Let the child start a new turn instead. Verify the parent receives no warning for the previous turn.
+11. Pause the child's instance while input waits. Let supervision inspect the hold twice.
+12. Cancel that input before dispatch. Verify one warning for the original unanswered turn.
+13. Queue two child warnings with equal priority for a busy parent. Hold input for the first child.
+14. Let the parent finish. Verify it receives the second warning while the first stays queued with zero dispatch attempts.
+15. Cancel the held input. Verify the parent receives the original first warning exactly once.
 
 ## Recover an unanswered clarification turn
 

@@ -804,6 +804,7 @@ stopped before delivering. Its parent receives one wake with the child's final a
 the parent opted out of completion wakes. A session monitor that covers the child's
 `needs-attention` state is the sole wake path for that alarm.
 Pending child input delays the warning, even if the warning has already entered the parent's queue.
+A pause keeps the warning pending. The parent can still receive warnings from other children.
 If you cancel the last input before it starts, supervision checks the original turn again.
 The parent receives one warning if that turn still needs attention.
 The alarm asks the parent to review the answer without assuming a code or PR deliverable. A queued

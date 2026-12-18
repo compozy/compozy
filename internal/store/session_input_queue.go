@@ -390,9 +390,14 @@ type SessionInputQueueStore interface {
 		sessionID string,
 		now time.Time,
 	) (SessionInputQueueEntry, bool, error)
+	ClaimSelectedSessionInput(
+		ctx context.Context, sessionID, expectedID string, now time.Time,
+		deferredWakeIDs ...string,
+	) (SessionInputQueueEntry, bool, error)
 	PeekNextSessionInput(
 		ctx context.Context,
 		sessionID string,
+		deferredWakeIDs ...string,
 	) (SessionInputQueueEntry, bool, error)
 	GetSessionInputQueueEntry(
 		ctx context.Context,

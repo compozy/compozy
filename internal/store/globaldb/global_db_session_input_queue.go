@@ -144,10 +144,20 @@ func validateCallerOwnedQueueIdentity(req store.SessionInputQueueInsert) error {
 	return nil
 }
 
+// Peek and claim must exclude the same blocked wakes for one dispatch attempt.
+func deferredWakeIDsJSON(ids []string) (string, error) {
+	if len(ids) == 0 {
+		return "[]", nil
+	}
+	data, err := json.Marshal(ids)
+	return string(data), err
+}
+
 // PeekNextSessionInput returns the oldest eligible human or managed row without claiming it.
 func (g *SessionRepo) PeekNextSessionInput(
 	ctx context.Context,
 	sessionID string,
+	deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	if err := g.checkReady(ctx, "peek next session input"); err != nil {
 		return store.SessionInputQueueEntry{}, false, err
@@ -156,8 +166,13 @@ func (g *SessionRepo) PeekNextSessionInput(
 	if target == "" {
 		return store.SessionInputQueueEntry{}, false, errors.New("store: session id is required")
 	}
+	deferred, err := deferredWakeIDsJSON(deferredWakeIDs)
+	if err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
 	row, err := g.readQueries.PeekNextSessionInput(ctx, sqlcgen.PeekNextSessionInputParams{
-		SessionID: target, QueuedStatus: store.SessionInputQueueStatusQueued,
+		DeferredWakeIds: deferred,
+		SessionID:       target, QueuedStatus: store.SessionInputQueueStatusQueued,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.SessionInputQueueEntry{}, false, nil

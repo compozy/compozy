@@ -310,6 +310,16 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 			return fmt.Errorf("%w: %w", errSpawnWakeLookup, err)
 		}
 	}
+	return m.validateAttentionWake(ctx, creatorID, meta, info)
+}
+
+func (m *Manager) validateAttentionWake(
+	ctx context.Context, creatorID string, meta *acp.PromptSyntheticMeta, info *Info,
+) error {
+	var held bool
+	if meta.Kind == SpawnWakeKindEndedEarly {
+		info, held = earlyStopSnapshot(info)
+	}
 	badge := BadgeForInfo(info)
 	reason, attention := spawnWakeReasonForBadge(badge)
 	if !attention || reason != SpawnWakeReasonNeedsAttention ||
@@ -318,6 +328,9 @@ func (m *Manager) validateSpawnWake(ctx context.Context, creatorID string, meta 
 		spawnWakeEventID(info, SpawnWakeReasonNeedsAttention) != meta.WakeEventID ||
 		m.spawnWakeCovered(creatorID, info, badge) {
 		return fmt.Errorf("%w: child attention changed or a session monitor covers it", errSpawnWakeStale)
+	}
+	if held {
+		return errSpawnWakeInputPending
 	}
 	if meta.Kind == SpawnWakeKindEndedEarly {
 		return m.checkEarlyStopQueue(ctx, info.ID)

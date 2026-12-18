@@ -3,9 +3,27 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store"
 )
+
+// A pause defers delivery. Check the original settlement against all other
+// evidence without changing the held-input attention shown on the child.
+func earlyStopSnapshot(info *Info) (*Info, bool) {
+	held := func(signal WorkSignal) bool { return signal.Kind == WorkSignalHeldInput }
+	if info == nil || info.Supervision == nil || !slices.ContainsFunc(info.Supervision.WorkSignals, held) {
+		return info, false
+	}
+	candidate := *info
+	state := CloneSupervisionState(info.Supervision)
+	state.WorkSignals = slices.DeleteFunc(state.WorkSignals, held)
+	state.Sources = slices.DeleteFunc(state.Sources, func(source SignalSourceState) bool {
+		return source.Kind == WorkSignalHeldInput && source.State == "attention"
+	})
+	candidate.Supervision = state
+	return &candidate, true
+}
 
 func (m *Manager) prepareEarlyStopAlarm(
 	ctx context.Context, creator string, info *Info, event *SpawnWakeEvent,

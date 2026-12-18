@@ -1521,7 +1521,11 @@ func earlyStopWorkSources(open WorkSignalKind) []WorkSignalSource {
 					return nil, nil
 				}
 				now := time.Now().UTC()
-				return []WorkSignal{{Kind: kind, Since: now, ValidUntil: now.Add(time.Hour), Ref: "open-work"}}, nil
+				signal := WorkSignal{Kind: kind, Since: now, ValidUntil: now.Add(time.Hour), Ref: "open-work"}
+				if kind == WorkSignalHeldInput {
+					signal.AttentionReason = "Input held by paused instance"
+				}
+				return []WorkSignal{signal}, nil
 			}),
 		})
 	}
@@ -1984,9 +1988,17 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					readMeta(t, child.MetaPath()).EarlyStopRetry.TurnID != turnID {
 					t.Fatalf("pending input changed the deferred settlement: %+v", wakes)
 				}
+				h.manager.SetWorkSignalSources(earlyStopWorkSources(WorkSignalHeldInput)...)
+				supervise()
+				supervise()
+				if _, wakes := notifier.calls(); len(wakes) != 0 || child.Info().EndedEarlyTurnID != "" ||
+					readMeta(t, child.MetaPath()).EarlyStopRetry.TurnID != turnID {
+					t.Fatalf("held input changed the deferred settlement: %+v", wakes)
+				}
 				if _, err := h.manager.CancelQueuedPrompt(t.Context(), child.ID, "later"); err != nil {
 					t.Fatal(err)
 				}
+				h.manager.SetWorkSignalSources(earlyStopWorkSources("")...)
 				want = 1
 			case "new turn":
 				h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
@@ -2647,6 +2659,97 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run(
+		"Should dispatch a sibling alarm before a held alarm and retry the original after cancellation",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+			sibling, err := h.manager.Create(ctx, &CreateOpts{
+				AgentName: "coder", Name: "sibling", Workspace: h.workspaceID,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: parent.ID, RootSessionID: parent.ID, Kind: store.LineageKindProvenance,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, sibling.ID) })
+			h.manager.restartInputsHeld.Store(parent.ID, true)
+			promptChild(t, h, child)
+			promptChild(t, h, sibling)
+			_, wakes := notifier.calls()
+			if len(wakes) != 2 || wakes[0].ChildSessionID != child.ID || wakes[1].ChildSessionID != sibling.ID {
+				t.Fatalf("expected two distinct child alarms, got %+v", wakes)
+			}
+			var ids []string
+			for _, wake := range wakes {
+				entry, enqueueErr := h.manager.EnqueueSyntheticWake(ctx, parent.ID, SyntheticPromptOpts{
+					MessageID: wake.WakeEventID, Message: "Child turn ended with no open work.",
+					Metadata: acp.PromptSyntheticMeta{
+						Kind: SpawnWakeKindEndedEarly, ChildSessionID: wake.ChildSessionID,
+						Reason: string(wake.Reason), WakeEventID: wake.WakeEventID,
+					},
+				})
+				if enqueueErr != nil {
+					t.Fatal(enqueueErr)
+				}
+				ids = append(ids, entry.ID)
+			}
+			if first, ok, peekErr := db.PeekNextSessionInput(
+				ctx,
+				parent.ID,
+			); peekErr != nil || !ok ||
+				first.ID != ids[0] {
+				t.Fatalf("queue head = %q, want %q: %v", first.ID, ids[0], peekErr)
+			}
+			h.manager.restartInputsHeld.Store(child.ID, true)
+			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: "held", SessionID: child.ID, Text: "continue", QueueCap: 8, Now: h.manager.now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			inspectChild := func(kind WorkSignalKind) {
+				t.Helper()
+				h.manager.SetWorkSignalSources(earlyStopWorkSources(kind)...)
+				if err := h.manager.superviseSession(ctx, child, h.manager.now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			inspectChild(WorkSignalHeldInput)
+			h.manager.SetWorkSignalSources(earlyStopWorkSources("")...)
+			h.manager.restartInputsHeld.Delete(parent.ID)
+			h.manager.startNextQueuedInputPrompt(parent.ID)
+			waitSent := func(id string) {
+				t.Helper()
+				waitForCondition(t, "the creator to receive the child alarm", func() bool {
+					entry, readErr := h.manager.inputQueue.Get(ctx, parent.ID, id)
+					return readErr == nil && entry.Status == store.SessionInputQueueStatusSent
+				})
+			}
+			waitSent(ids[1])
+			first, err := h.manager.inputQueue.Get(ctx, parent.ID, ids[0])
+			if err != nil || first.Status != store.SessionInputQueueStatusQueued || first.AttemptCount != 0 ||
+				first.MessageID != wakes[0].WakeEventID {
+				t.Fatalf("held alarm changed during sibling dispatch: %+v, %v", first, err)
+			}
+			if _, err := h.manager.CancelQueuedPrompt(ctx, child.ID, "held"); err != nil {
+				t.Fatal(err)
+			}
+			inspectChild("")
+			waitSent(ids[0])
+			var order []string
+			for _, call := range managerPromptCalls(h) {
+				if meta := call.Meta.Synthetic; meta != nil && meta.Kind == SpawnWakeKindEndedEarly {
+					order = append(order, meta.WakeEventID)
+				}
+			}
+			if !slices.Equal(order, []string{wakes[1].WakeEventID, wakes[0].WakeEventID}) {
+				t.Fatalf("unexpected child alarm delivery order: %q", order)
+			}
+		},
+	)
 
 	t.Run("Should retry a transient durable child lookup without losing its alarm", func(t *testing.T) {
 		t.Parallel()

@@ -92,7 +92,8 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 	if !ok {
 		return false
 	}
-	if m.deferQueuedInputClaim(ctx, session, &selected) {
+	deferred, ready := m.selectUnblockedInput(ctx, session, &selected)
+	if !ready || m.deferQueuedInputForBudget(session, &selected) {
 		return true
 	}
 	if selected.OwnerKind == managedInputOwnerGoal {
@@ -100,40 +101,38 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 		return false
 	}
 	defer m.trackPromptAdmission(target)()
-	claimCtx := ctx
-	if err := admission.CheckRuntime(claimCtx, m.workAdmission); err != nil {
+	if err := admission.CheckRuntime(ctx, m.workAdmission); err != nil {
 		return false
 	}
-	dispatchCtx, unlock := m.lockSubagentInputDispatch(claimCtx, &selected)
+	dispatchCtx, unlock := m.lockSubagentInputDispatch(ctx, &selected)
 	defer unlock()
 	var entry store.SessionInputQueueEntry
 	var claimed bool
 	claim := func(ctx context.Context) error {
 		var err error
-		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID)
+		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID, deferred...)
 		return err
 	}
 	var err error
 	if selected.HumanIngress && !selected.AppIngress {
-		err = claim(claimCtx)
+		err = claim(ctx)
 	} else {
-		err = m.withDailyBudgetAdmission(claimCtx, target, claim)
+		err = m.withDailyBudgetAdmission(ctx, target, claim)
 	}
 	if err != nil {
 		m.sessionLogger(session).Warn("session: claim queued input failed", "error", err)
 		return errors.Is(err, store.ErrSessionInputSelectionChanged) ||
 			errors.Is(err, store.ErrDailyBudgetRecoveryPending)
 	}
-	ok = claimed
-	m.applyQueuedInputInstancePause(claimCtx, session, entry.PausedInstance)
-	if !ok {
+	m.applyQueuedInputInstancePause(ctx, session, entry.PausedInstance)
+	if !claimed {
 		// A newly committed budget pause changes the eligible queue head: the
 		// agent-authored input stays held, but operator ingress may now pass.
 		// Re-select within the existing bounded loop.
 		if entry.PausedInstance != nil {
 			return true
 		}
-		next, found, peekErr := m.inputQueue.PeekNext(m.fallbackLifecycleContext(), target)
+		next, found, peekErr := m.inputQueue.PeekNext(m.fallbackLifecycleContext(), target, deferred...)
 		return peekErr == nil && found && next.ID != selected.ID
 	}
 	if entry.ID != selected.ID {
@@ -159,14 +158,10 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 	return false
 }
 
-func (m *Manager) deferQueuedInputClaim(
-	ctx context.Context,
+func (m *Manager) deferQueuedInputForBudget(
 	session *Session,
 	selected *store.SessionInputQueueEntry,
 ) bool {
-	if m.earlyStopWakeBlocked(ctx, session.ID, selected.SyntheticPrompt) {
-		return true
-	}
 	// Repair a failed Done projection before the claim transaction reads
 	// the totals. The later check in submitPromptRequest cannot undo a claim.
 	if !selected.HumanIngress || selected.AppIngress {

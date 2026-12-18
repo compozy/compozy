@@ -18,18 +18,24 @@ func (g *SessionRepo) ClaimNextSessionInput(
 	sessionID string,
 	now time.Time,
 ) (entry store.SessionInputQueueEntry, ok bool, err error) {
-	return g.claimNextSessionInput(ctx, sessionID, "", now)
+	return g.ClaimSelectedSessionInput(ctx, sessionID, "", now)
 }
 
 // ClaimSelectedSessionInput leases a row only if the queue head still matches the prior selection.
 func (g *SessionRepo) ClaimSelectedSessionInput(
 	ctx context.Context, sessionID, expectedID string, now time.Time,
+	deferredWakeIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	return g.claimNextSessionInput(ctx, sessionID, expectedID, now)
+	deferred, err := deferredWakeIDsJSON(deferredWakeIDs)
+	if err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	return g.claimNextSessionInput(ctx, sessionID, expectedID, now, deferred)
 }
 
 func (g *SessionRepo) claimNextSessionInput(
 	ctx context.Context, sessionID, expectedID string, now time.Time,
+	deferred string,
 ) (entry store.SessionInputQueueEntry, ok bool, err error) {
 	if err := g.checkReady(ctx, "claim session input"); err != nil {
 		return store.SessionInputQueueEntry{}, false, err
@@ -49,7 +55,8 @@ func (g *SessionRepo) claimNextSessionInput(
 		row, scanErr := queries.GetNextDispatchableSessionInput(
 			ctx,
 			sqlcgen.GetNextDispatchableSessionInputParams{
-				SessionID: target, QueuedStatus: store.SessionInputQueueStatusQueued,
+				DeferredWakeIds: deferred,
+				SessionID:       target, QueuedStatus: store.SessionInputQueueStatusQueued,
 			},
 		)
 		if errors.Is(scanErr, sql.ErrNoRows) {
