@@ -90,7 +90,8 @@ Verify a separate retained process and a foreign member of the launcher group bo
 Use a different profile for the Workspace case and a different workspace for the User case.
 `TestDaemonRestartReapsOrphanedACPProcesses` owns these cases.
 
-After an unverified stop, let the orphan exit without a file change.
+After an unverified stop, let the last group member exit without a file change.
+Reap the member before the next scan. Repeat with unrelated Linux processes that start and exit.
 Verify the next reconciliation settles the session. `TestReconciliationReadsOnlyChangedSessions`
 owns this case.
 
