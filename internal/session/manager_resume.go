@@ -58,6 +58,9 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 	if err != nil {
 		return nil, err
 	}
+	if err := m.repairPendingPromotion(ctx, target); err != nil {
+		return nil, err
+	}
 	admissionCtx := ctx
 	ctx, releaseMove, err := m.guardMove(ctx, target, resumeMoveOperation(ctx, target, mode))
 	if err != nil {

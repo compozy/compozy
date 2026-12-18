@@ -25,6 +25,9 @@ func marshalStructuredPayload(args []string, payload any) ([]byte, bool) {
 }
 
 func marshalStructuredExecutionError(args []string, err error) ([]byte, bool) {
+	if partial, ok := errors.AsType[*sideDeleteAPIError](err); ok {
+		return marshalStructuredPayload(args, partial.payload)
+	}
 	if stale, ok := errors.AsType[*releaseCheckoutStale](err); ok {
 		return marshalStructuredPayload(args, stale)
 	}

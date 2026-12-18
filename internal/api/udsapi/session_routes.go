@@ -208,6 +208,8 @@ func registerSessionDeriveRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/derive/preview", handlers.PreviewSessionDerive)
 	sessions.POST("/:session_id/sides", handlers.OpenSessionSide)
 	sessions.GET("/:session_id/sides", handlers.ListSessionSides)
+	sessions.POST("/:session_id/promote", handlers.PromoteSessionSide)
+	sessions.DELETE("/:session_id/sides/:side_id", handlers.DeleteSessionSide)
 }
 
 func registerSessionComponentRoutes(sessions gin.IRouter, handlers *Handlers) {

@@ -45,7 +45,27 @@ func sessionSideListDescriptor() toolspkg.Descriptor {
 		[]string{"list side chats", "side questions"},
 	)
 	d.OutputSchema = []byte(
-		`{"type":"object","required":["sides"],"properties":{"sides":{"type":"array","items":{"type":"object","required":["id","name","state","prompting","pending_permission_count","pending_clarify_count","archived_at","created_at","updated_at","agent_name","badge","has_failure","last_reply_revision"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"state":{"type":"string"},"prompting":{"type":"boolean"},"pending_permission_count":{"type":"integer"},"pending_clarify_count":{"type":"integer"},"archived_at":{"type":["string","null"],"format":"date-time"},"created_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"},"agent_name":{"type":"string"},"badge":{"type":"string"},"has_failure":{"type":"boolean"},"last_reply_revision":{"type":"integer"}},"additionalProperties":false}}},"additionalProperties":false}`,
+		`{"type":"object","required":["sides"],"properties":{"sides":{"type":"array","items":{"type":"object","required":["id","name","state","prompting","pending_permission_count","pending_clarify_count","archived_at","created_at","updated_at","agent_name","badge","has_failure","last_reply_revision","owned_subagent_count","delete_family_revision"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"state":{"type":"string"},"prompting":{"type":"boolean"},"pending_permission_count":{"type":"integer"},"pending_clarify_count":{"type":"integer"},"archived_at":{"type":["string","null"],"format":"date-time"},"created_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"},"agent_name":{"type":"string"},"badge":{"type":"string"},"has_failure":{"type":"boolean"},"last_reply_revision":{"type":"integer"},"owned_subagent_count":{"type":"integer"},"delete_family_revision":{"type":"string"},"subagent_summary":{"type":"object","properties":{"live":{"type":"integer"},"total":{"type":"integer"},"failed":{"type":"integer"},"attention":{"type":"integer"},"most_urgent":{"type":"string"}}}},"additionalProperties":false}}},"additionalProperties":false}`,
 	)
+	return d
+}
+
+const sessionSideTargetSchema = `{"type":"object","required":["session_id"],"properties":{"workspace":{"type":"string"},"session_id":{"type":"string","minLength":1}},"additionalProperties":false}`
+
+func sessionSidePromoteDescriptor() toolspkg.Descriptor {
+	d := nativeDescriptor(toolspkg.ToolIDSessionSidePromote, "session_side_promote", "Session Side Promote",
+		"Promote an open side chat to an independent session. Keep its history, ID and delegated subagents.",
+		sessionSideTargetSchema, toolspkg.RiskMutating, false, false, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
+		[]string{sessionsSessionsKey, "side"}, []string{"promote side chat"})
+	d.OutputSchema = []byte(`{"type":"object","required":["session","former_parent_session_id"],"properties":{"session":{"type":"object"},"former_parent_session_id":{"type":"string"}},"additionalProperties":false}`)
+	return d
+}
+
+func sessionSideDeleteDescriptor() toolspkg.Descriptor {
+	d := nativeDescriptor(toolspkg.ToolIDSessionSideDelete, "session_side_delete", "Session Side Delete",
+		"Permanently delete another side chat, its replaced predecessors and their delegated subagents. This operation requires approval.",
+		sessionSideTargetSchema, toolspkg.RiskDestructive, false, true, false, []toolspkg.ToolsetID{toolspkg.ToolsetIDSessions},
+		[]string{sessionsSessionsKey, "side"}, []string{"delete side chat"})
+	d.OutputSchema = []byte(`{"type":"object","required":["deleted_session_id","deleted_subagent_ids","deleted_predecessor_ids"],"properties":{"deleted_session_id":{"type":"string"},"deleted_subagent_ids":{"type":"array","items":{"type":"string"}},"deleted_predecessor_ids":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}`)
 	return d
 }

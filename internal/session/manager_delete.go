@@ -17,6 +17,7 @@ import (
 var ErrDeleteStopAccepted = errors.New("session: delete stop accepted")
 
 type sessionDeleteOptions struct {
+	sideFamily    *store.OwnedSideChain
 	archived      *store.ArchivedSessionDelete
 	beforeDelete  func(context.Context, *Info) error
 	deleteCatalog func(context.Context, string) error
@@ -319,7 +320,7 @@ func (m *Manager) deleteSessionCatalogRow(
 
 // Deletion takes profile-move locks before conversation locks, as profile moves do.
 func (m *Manager) lockSessionDelete(ctx context.Context, target string) (context.Context, func(), error) {
-	ctx, unlock, err := m.lockConversationOperations(ctx, []string{profileMoveLockPrefix + target, target})
+	ctx, unlock, err := m.lockLifecycleFamilies(ctx, target, true)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -333,19 +334,26 @@ func (m *Manager) lockSessionDelete(ctx context.Context, target string) (context
 func (m *Manager) lockDeleteTree(
 	ctx context.Context, treeStore store.SessionTreeStore, workspaceID, rootID string,
 ) (context.Context, func(), map[string]string, error) {
-	ids, err := sessionTreeLockIDs(ctx, treeStore, workspaceID, rootID)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	replacements, err := m.sessionReplacements(ctx)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	predecessors := make(map[string]string, len(replacements))
-	for source, successor := range replacements {
-		predecessors[successor] = source
-	}
-	ctx, unlock, err := m.lockConversationOperations(ctx, deleteTreeLockKeys(ids, predecessors))
+	var predecessors map[string]string
+	ctx, unlock, err := m.lockStableFamily(ctx, func(ctx context.Context) ([]string, error) {
+		ids, err := sessionTreeLockIDs(ctx, treeStore, workspaceID, rootID)
+		if err != nil {
+			return nil, err
+		}
+		ids, err = m.lifecycleFamilyIDs(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		replacements, err := m.sessionReplacements(ctx)
+		if err != nil {
+			return nil, err
+		}
+		predecessors = make(map[string]string, len(replacements))
+		for source, successor := range replacements {
+			predecessors[successor] = source
+		}
+		return deleteTreeLockKeys(ids, predecessors), nil
+	})
 	return ctx, unlock, predecessors, err
 }
 

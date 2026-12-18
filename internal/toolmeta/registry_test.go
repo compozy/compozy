@@ -293,6 +293,8 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__session_folder_reorder":        expectedNativeEntry("Reordering", " ", false, "💬", "auto"),
 		"compozy__session_fork":                  expectedNativeEntry("Forking", " ", false, "💬", "auto"),
 		"compozy__session_side_open":             expectedNativeEntry("Opening", " ", false, "💬", "auto"),
+		"compozy__session_side_promote":          expectedNativeEntry("Promoting", " ", false, "💬", "auto"),
+		"compozy__session_side_delete":           expectedNativeEntry("Deleting", " ", false, "💬", "auto"),
 		"compozy__session_side_list":             expectedNativeEntry("Reading", " ", false, "💬", "auto"),
 		"compozy__session_link":                  expectedNativeEntry("Linking", " ", false, "💬", "auto"),
 		"compozy__session_unlink":                expectedNativeEntry("Unlinking", " ", false, "💬", "auto"),

@@ -50,6 +50,7 @@ type sessionStartSpec struct {
 	transcriptEpoch int64
 	// derivation, importedContext, and deriveReceipt are set only for continued or
 	// forked children; deriveReceipt selects RegisterDerivedSession at the commit.
+	sidePromotion            *store.SessionSidePromotion
 	derivation               *store.SessionDerivation
 	importedContext          *store.SessionImportedContext
 	deriveReceipt            *store.SessionDerivationReceipt

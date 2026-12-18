@@ -454,6 +454,7 @@ func (m *Manager) consumeReservedPromptContext(session *Session, req promptReque
 	if req.delivery != PromptDeliveryNormal {
 		return
 	}
+	m.consumePromotionNotice(session, req.promotionGeneration)
 	m.consumeResumeReplay(session.ID, replayBlock)
 	m.consumeWorktreeBindingNotice(session)
 	m.recordImportedContextConsumption(session, req, replayBlock)

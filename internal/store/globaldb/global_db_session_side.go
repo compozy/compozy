@@ -16,7 +16,7 @@ const sessionSideHiddenIDs = `WITH RECURSIVE side_family(id, workspace_id, profi
  SELECT id, workspace_id, profile_id FROM sessions WHERE lineage_kind = 'side'
  UNION
  SELECT receipt.child_session_id, receipt.workspace_id, receipt.profile_id
- FROM session_derivations receipt WHERE receipt.kind = 'side'
+ FROM session_derivations receipt WHERE receipt.kind = 'side' AND receipt.promoted_at IS NULL
    AND NOT EXISTS (SELECT 1 FROM sessions existing WHERE existing.id = receipt.child_session_id)
  UNION
  SELECT child.id, child.workspace_id, child.profile_id

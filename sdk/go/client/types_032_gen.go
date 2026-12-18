@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// TerminalCommandDetection is a daemon API value.
+type TerminalCommandDetection string
+
 // TerminalCommandRowPayload is a daemon API value.
 type TerminalCommandRowPayload struct {
 	ID          string                      `json:"command_id"`
@@ -434,15 +437,4 @@ type ToolAvailabilityPayload struct {
 	Executable  bool         `json:"executable"`
 	Conflicted  bool         `json:"conflicted"`
 	ReasonCodes []ReasonCode `json:"reason_codes,omitempty"`
-}
-
-// ToolBackendRefPayload is a daemon API value.
-type ToolBackendRefPayload struct {
-	Kind                 BackendKind `json:"kind"`
-	ExtensionID          string      `json:"extension_id,omitempty"`
-	Handler              string      `json:"handler,omitempty"`
-	MCPServer            string      `json:"mcp_server,omitempty"`
-	MCPTool              string      `json:"mcp_tool,omitempty"`
-	NativeName           string      `json:"native_name,omitempty"`
-	RequiresCapabilities []string    `json:"requires_capabilities,omitempty"`
 }

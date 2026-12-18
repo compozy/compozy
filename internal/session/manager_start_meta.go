@@ -59,6 +59,7 @@ func sessionStartSpecFromMeta(
 		creationIdentityPinned:  meta.CreationProfile != nil,
 		creationIdentityEnabled: meta.CreationProfile != nil,
 		advertisedCommands:      store.CloneSessionAdvertisedCommands(meta.AdvertisedCommandsValue()),
+		sidePromotion:           meta.SidePromotion.Clone(),
 		derivation:              store.CloneSessionDerivation(meta.Derivation),
 		importedContext:         store.CloneSessionImportedContext(meta.ImportedContext),
 		resumeReplayBlock:       meta.PendingResumeReplayValue(),

@@ -222,6 +222,10 @@ func (g *SessionRepo) OwnedSideChain(ctx context.Context, workspaceID, ownerID s
 }
 
 func readOwnedSideChain(ctx context.Context, exec globalSQLExecutor, workspaceID, ownerID string) (store.OwnedSideChain, error) {
+	return readSideFamily(ctx, exec, workspaceID, ownerID, false)
+}
+
+func readSideFamily(ctx context.Context, exec globalSQLExecutor, workspaceID, ownerID string, recovery bool) (store.OwnedSideChain, error) {
 	owner, err := sessionInWorkspace(ctx, exec, workspaceID, ownerID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.OwnedSideChain{}, store.ErrSessionNotFound
@@ -234,12 +238,14 @@ func readOwnedSideChain(ctx context.Context, exec globalSQLExecutor, workspaceID
 	if owner.Lineage != nil && owner.Lineage.Kind == store.LineageKindSide {
 		chain.ParentID = owner.Lineage.ParentSessionID
 		parent = chain.ParentID
-	} else if owner.Lineage != nil && owner.Lineage.Kind != store.LineageKindRoot {
+	} else if !recovery && owner.Lineage != nil && owner.Lineage.Kind != store.LineageKindRoot {
 		return chain, store.ErrSessionNotReplaceable
 	}
 	q := sqlcgen.New(exec)
-	if err := guardSessionReplacement(ctx, q, ownerID, true); err != nil {
-		return chain, err
+	if !recovery {
+		if err := guardSessionReplacement(ctx, q, ownerID, true); err != nil {
+			return chain, err
+		}
 	}
 	seen := map[string]bool{ownerID: true}
 	for tip := ownerID; ; {
@@ -258,7 +264,7 @@ func readOwnedSideChain(ctx context.Context, exec globalSQLExecutor, workspaceID
 			break
 		}
 		if parent == "" {
-			parent = prev.Lineage.ParentSessionID
+			parent = ownerID
 		}
 		if parent == "" || seen[id] || prev.ProfileID != owner.ProfileID || prev.Lineage.ParentSessionID != parent || prev.SessionType != userSessionType {
 			return chain, store.ErrSessionNotReplaceable
@@ -267,31 +273,26 @@ func readOwnedSideChain(ctx context.Context, exec globalSQLExecutor, workspaceID
 		chain.Predecessors = append(chain.Predecessors, id)
 		tip = id
 	}
-	if owner.SessionType != userSessionType || (chain.ParentID == "" && len(chain.Predecessors) == 0) {
+	if owner.SessionType != userSessionType || (!recovery && chain.ParentID == "" && len(chain.Predecessors) == 0) {
 		return chain, store.ErrSessionNotReplaceable
 	}
-	pending := append([]string{ownerID}, chain.Predecessors...)
+	return readSideDelegates(ctx, q, chain, seen)
+}
+
+// A spawn can commit before the roster links the child. Lineage already proves ownership.
+func readSideDelegates(ctx context.Context, q *sqlcgen.Queries, chain store.OwnedSideChain, seen map[string]bool) (store.OwnedSideChain, error) {
+	pending := append([]string{chain.OwnerID}, chain.Predecessors...)
 	for len(pending) > 0 {
 		id := pending[0]
 		pending = pending[1:]
-		rows, err := q.ListSubagentsByParent(ctx, sqlcgen.ListSubagentsByParentParams{
-			Parent: id, Workspace: workspaceID, Origins: `["delegated"]`, Statuses: "[]", CursorID: "", PageLimit: -1,
+		ids, err := q.ListOwnedSideChildren(ctx, sqlcgen.ListOwnedSideChildrenParams{
+			WorkspaceID: chain.WorkspaceID, ProfileID: chain.ProfileID, ParentSessionID: nullableSessionString(id),
 		})
 		if err != nil {
 			return chain, err
 		}
-		for _, row := range rows {
-			childID := row.SessionSubagent.ChildSessionID.String
-			if childID == "" {
-				continue
-			}
-			child, err := sessionInWorkspace(ctx, exec, workspaceID, childID)
-			if err != nil {
-				return chain, err
-			}
-			if seen[childID] || child.ProfileID != owner.ProfileID || child.Lineage == nil ||
-				child.Lineage.ParentSessionID != id || child.Lineage.Kind != store.LineageKindSpawn ||
-				child.Lineage.SpawnRole != store.SubagentSpawnRole {
+		for _, childID := range ids {
+			if seen[childID] {
 				return chain, store.ErrSessionNotReplaceable
 			}
 			seen[childID] = true
@@ -314,7 +315,7 @@ func (g *SessionRepo) DeleteOwnedSideChainTx(ctx context.Context, expected store
 			return err
 		}
 		if !chain.Equal(expected) {
-			return store.ErrSessionNotReplaceable
+			return store.ErrSessionSideFamilyChanged
 		}
 		q := sqlcgen.New(exec)
 		ids := slices.Clone(chain.Subagents)

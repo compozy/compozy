@@ -29,6 +29,32 @@ func (c *Client) PromoteSessionInput(ctx context.Context, params PromoteSessionI
 	return &out, nil
 }
 
+// PromoteSessionSideParams carries the path, query, and header parameters.
+type PromoteSessionSideParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// PromoteSessionSide Promote a side chat to an independent session
+func (c *Client) PromoteSessionSide(ctx context.Context, params PromoteSessionSideParams) (*PromoteSessionSideResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/promote"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out PromoteSessionSideResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PutAgentHeartbeatParams carries the path, query, and header parameters.
 type PutAgentHeartbeatParams struct {
 	Name    string  `url:"name"`
@@ -413,22 +439,4 @@ func (c *Client) QueryTerminalJournal(ctx context.Context, params QueryTerminalJ
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ReadComponentImage Read a public HTTPS image for the local transcript Experimental: pin the exact SDK version.
-func (c *Client) ReadComponentImage(ctx context.Context, body ComponentImageRequest) (*[]byte, error) {
-	path := "/api/session-components/image"
-	var out []byte
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", "*/*"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ReadExtensionAssetParams carries the path, query, and header parameters.
-type ReadExtensionAssetParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Extension   string  `url:"extension"`
-	Asset       string  `url:"asset"`
-	Profile     *string `url:"profile"`
 }

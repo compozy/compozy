@@ -155,6 +155,7 @@ type sessionResumeRun struct {
 
 // Manager owns active session lifecycle and runtime orchestration.
 type Manager struct {
+	pendingSidePromotions         sync.Map
 	checkpoints                   *checkpointServices
 	childWakePending              sync.Map
 	checkInToolsDisabled          bool

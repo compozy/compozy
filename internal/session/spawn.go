@@ -115,6 +115,15 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 	}
 	defer unlock()
 
+	if opts != nil && opts.SpawnRole == store.SubagentSpawnRole {
+		locked, release, err := m.lockConversationOperations(ctx, []string{opts.ParentSessionID})
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		ctx = locked
+	}
+
 	normalized, parent, lineage, parentPolicy, childPolicy, err := m.prepareSpawnWithPolicies(ctx, opts)
 	if err != nil {
 		return nil, err

@@ -2875,6 +2875,20 @@ export type DeleteResourceRequest = {
   expected_version: number;
 };
 
+export type DeleteSideFamilyPartialErrorPayload = {
+  code: string;
+  deleted_ids: Array<string>;
+  failed_id: string;
+  message: string;
+  phase: string;
+};
+
+export type DeleteSideFamilyResponse = {
+  deleted_predecessor_ids: Array<string>;
+  deleted_session_id: string;
+  deleted_subagent_ids: Array<string>;
+};
+
 export type Deprecation = {
   code: string;
   message: string;
@@ -7873,6 +7887,11 @@ export type PromoteSessionInputRequest = {
   text: string;
 };
 
+export type PromoteSessionSideResponse = {
+  former_parent_session_id: string;
+  session: SessionPayload;
+};
+
 export type PromptAttachmentRef = {
   bytes: number;
   height: number;
@@ -10713,14 +10732,17 @@ export type SessionSideItemPayload = {
   archived_at: string | null;
   badge: string;
   created_at: string;
+  delete_family_revision: string;
   has_failure: boolean;
   id: string;
   last_reply_revision: number;
   name: string;
+  owned_subagent_count: number;
   pending_clarify_count: number;
   pending_permission_count: number;
   prompting: boolean;
   state: string;
+  subagent_summary?: SubagentSummaryPayload | null;
   updated_at: string;
 };
 
@@ -47037,6 +47059,54 @@ export type TerminateSessionProcessesResponses = {
 export type TerminateSessionProcessesResponse2 =
   TerminateSessionProcessesResponses[keyof TerminateSessionProcessesResponses];
 
+export type PromoteSessionSideData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Side chat id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/promote";
+};
+
+export type PromoteSessionSideErrors = {
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Promotion refused
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type PromoteSessionSideError = PromoteSessionSideErrors[keyof PromoteSessionSideErrors];
+
+export type PromoteSessionSideResponses = {
+  /**
+   * Promoted session
+   */
+  200: PromoteSessionSideResponse;
+};
+
+export type PromoteSessionSideResponse2 =
+  PromoteSessionSideResponses[keyof PromoteSessionSideResponses];
+
 export type CancelSessionPromptData = {
   body?: never;
   path: {
@@ -47877,6 +47947,62 @@ export type OpenSessionSideResponses = {
 };
 
 export type OpenSessionSideResponse = OpenSessionSideResponses[keyof OpenSessionSideResponses];
+
+export type DeleteSessionSideData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Parent session id
+     */
+    session_id: string;
+    /**
+     * Side chat id
+     */
+    side_id: string;
+  };
+  query?: {
+    /**
+     * Family revision from the side chat list
+     */
+    expected_family_revision?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/sides/{side_id}";
+};
+
+export type DeleteSessionSideErrors = {
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Side chat deletion refused
+   */
+  409: ErrorPayload;
+  /**
+   * Catalog rollback or cleanup failure
+   */
+  500: DeleteSideFamilyPartialErrorPayload;
+};
+
+export type DeleteSessionSideError = DeleteSessionSideErrors[keyof DeleteSessionSideErrors];
+
+export type DeleteSessionSideResponses = {
+  /**
+   * Deleted side chat family
+   */
+  200: DeleteSideFamilyResponse;
+};
+
+export type DeleteSessionSideResponse =
+  DeleteSessionSideResponses[keyof DeleteSessionSideResponses];
 
 export type RefreshSessionSoulData = {
   /**

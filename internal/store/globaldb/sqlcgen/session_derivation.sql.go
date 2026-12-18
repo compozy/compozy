@@ -10,6 +10,15 @@ import (
 	"database/sql"
 )
 
+const clearPromotedSessionOrigin = `-- name: ClearPromotedSessionOrigin :exec
+UPDATE sessions SET origin_message_id = NULL, origin_agent_name = '' WHERE id = ?
+`
+
+func (q *Queries) ClearPromotedSessionOrigin(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, clearPromotedSessionOrigin, id)
+	return err
+}
+
 const copyReplacementPin = `-- name: CopyReplacementPin :exec
 UPDATE sessions
 SET pinned_at = (SELECT source.pinned_at FROM sessions AS source WHERE source.id = ?1),
@@ -64,7 +73,8 @@ func (q *Queries) GetCurrentSessionReplacement(ctx context.Context, sourceID str
 
 const getSessionDerivation = `-- name: GetSessionDerivation :one
 SELECT workspace_id, idempotency_key, profile_id, request_fingerprint, source_session_id,
-       child_session_id, kind, outcome_json, created_at, child_deleted_at
+       child_session_id, kind, outcome_json, created_at, child_deleted_at,
+       promoted_at, promoted_from_parent_id, promoted_generation
 FROM session_derivations
 WHERE workspace_id = ?1
   AND idempotency_key = ?2
@@ -91,6 +101,9 @@ func (q *Queries) GetSessionDerivation(ctx context.Context, arg GetSessionDeriva
 		&i.OutcomeJson,
 		&i.CreatedAt,
 		&i.ChildDeletedAt,
+		&i.PromotedAt,
+		&i.PromotedFromParentID,
+		&i.PromotedGeneration,
 	)
 	return i, err
 }
@@ -129,7 +142,7 @@ FROM session_derivations receipt
 WHERE receipt.child_session_id = ?1
   AND receipt.workspace_id = ?2
   AND receipt.profile_id = ?3
-  AND receipt.kind = 'side'
+  AND receipt.kind = 'side' AND receipt.promoted_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM sessions existing WHERE existing.id = receipt.child_session_id)
 LIMIT 1
 `
@@ -192,6 +205,43 @@ func (q *Queries) InsertSessionDerivation(ctx context.Context, arg InsertSession
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listOwnedSideChildren = `-- name: ListOwnedSideChildren :many
+SELECT id FROM sessions
+WHERE workspace_id = ?1 AND profile_id = ?2
+  AND parent_session_id = ?3
+  AND lineage_kind = 'spawn' AND spawn_role = 'subagent'
+ORDER BY id
+`
+
+type ListOwnedSideChildrenParams struct {
+	WorkspaceID     string         `json:"workspace_id"`
+	ProfileID       string         `json:"profile_id"`
+	ParentSessionID sql.NullString `json:"parent_session_id"`
+}
+
+func (q *Queries) ListOwnedSideChildren(ctx context.Context, arg ListOwnedSideChildrenParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listOwnedSideChildren, arg.WorkspaceID, arg.ProfileID, arg.ParentSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPendingReplacementStops = `-- name: ListPendingReplacementStops :many
@@ -309,6 +359,54 @@ func (q *Queries) ListSessionReplacements(ctx context.Context) ([]SessionReplace
 	return items, nil
 }
 
+const listSessionSidePromotions = `-- name: ListSessionSidePromotions :many
+SELECT receipt.workspace_id, receipt.profile_id, receipt.child_session_id,
+       receipt.promoted_at, receipt.promoted_from_parent_id, receipt.promoted_generation
+FROM session_derivations AS receipt
+JOIN sessions AS owner ON owner.id = receipt.child_session_id
+WHERE receipt.promoted_at IS NOT NULL AND receipt.child_deleted_at IS NULL
+  AND (?1 = '' OR receipt.child_session_id = ?1)
+`
+
+type ListSessionSidePromotionsRow struct {
+	WorkspaceID          string         `json:"workspace_id"`
+	ProfileID            string         `json:"profile_id"`
+	ChildSessionID       string         `json:"child_session_id"`
+	PromotedAt           sql.NullString `json:"promoted_at"`
+	PromotedFromParentID sql.NullString `json:"promoted_from_parent_id"`
+	PromotedGeneration   sql.NullInt64  `json:"promoted_generation"`
+}
+
+func (q *Queries) ListSessionSidePromotions(ctx context.Context, targetID any) ([]ListSessionSidePromotionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionSidePromotions, targetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionSidePromotionsRow{}
+	for rows.Next() {
+		var i ListSessionSidePromotionsRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.ProfileID,
+			&i.ChildSessionID,
+			&i.PromotedAt,
+			&i.PromotedFromParentID,
+			&i.PromotedGeneration,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSessionDerivationChildDeleted = `-- name: MarkSessionDerivationChildDeleted :exec
 UPDATE session_derivations
 SET child_deleted_at = ?1
@@ -324,6 +422,35 @@ type MarkSessionDerivationChildDeletedParams struct {
 func (q *Queries) MarkSessionDerivationChildDeleted(ctx context.Context, arg MarkSessionDerivationChildDeletedParams) error {
 	_, err := q.db.ExecContext(ctx, markSessionDerivationChildDeleted, arg.ChildDeletedAt, arg.ChildSessionID)
 	return err
+}
+
+const recordSessionSidePromotion = `-- name: RecordSessionSidePromotion :execrows
+UPDATE session_derivations
+SET promoted_at = ?1,
+    promoted_from_parent_id = ?2,
+    promoted_generation = ?3
+WHERE child_session_id = ?4
+  AND kind IN ('side', 'continue') AND promoted_at IS NULL
+`
+
+type RecordSessionSidePromotionParams struct {
+	PromotedAt           sql.NullString `json:"promoted_at"`
+	PromotedFromParentID sql.NullString `json:"promoted_from_parent_id"`
+	PromotedGeneration   sql.NullInt64  `json:"promoted_generation"`
+	ChildSessionID       string         `json:"child_session_id"`
+}
+
+func (q *Queries) RecordSessionSidePromotion(ctx context.Context, arg RecordSessionSidePromotionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordSessionSidePromotion,
+		arg.PromotedAt,
+		arg.PromotedFromParentID,
+		arg.PromotedGeneration,
+		arg.ChildSessionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const replaceDerivedSource = `-- name: ReplaceDerivedSource :execrows
