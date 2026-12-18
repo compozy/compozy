@@ -8,11 +8,22 @@ import { sessionSidesOptions } from "../lib/session-side-query-options";
 
 const NO_SIDES: SessionSideItem[] = [];
 
+export type SessionSidesClosedStatus = "loading" | "error" | "ready";
+
+/** A list read once stays on screen through a failed reread; a failed first read is an error. */
+function closedStatus(query: { data?: unknown; isError: boolean }): SessionSidesClosedStatus {
+  if (query.data !== undefined) return "ready";
+  return query.isError ? "error" : "loading";
+}
+
 export interface SessionSidesModel {
   /** Open side chats, newest first (the switcher order). */
   sides: SessionSideItem[];
   /** Closed side chats, newest first; read only while `closed` is enabled. */
   closed: SessionSideItem[];
+  /** The closed list's read: a failure is not an empty list, and Retry rereads it. */
+  closedStatus: SessionSidesClosedStatus;
+  refetchClosed: () => void;
   /** Any open side chat, or one of its subagents, waits on you (the head toggle's dot). */
   attention: boolean;
   /** Open side chats that answer or whose subagents work. */
@@ -50,6 +61,10 @@ export function useSessionSides(
   return {
     sides,
     closed: closedSideChats(archived.data ?? NO_SIDES),
+    closedStatus: closedStatus(archived),
+    refetchClosed: () => {
+      void archived.refetch();
+    },
     attention: sides.some(sideChatNeedsYou),
     runningCount: sides.filter(sideChatRunning).length,
     isLoading: query.isPending && query.fetchStatus !== "idle",

@@ -131,6 +131,8 @@ export function sideChatHeaderModelFixture(
     readOnly: false,
     renaming: false,
     closed: [sideChatArchivedFixture],
+    closedStatus: "ready",
+    onClosedRetry: ignore,
     closedOpen: false,
     onClosedOpenChange: ignore,
     onSelectSide: ignore,

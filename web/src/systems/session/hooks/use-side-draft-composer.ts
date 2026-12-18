@@ -70,6 +70,9 @@ export function useSideDraftComposer({
     models: runtimeOptions.models,
     providers: runtimeOptions.providers,
     route: SESSION_CONTINUE_DEFAULT_ROUTE,
+    // The daemon fills a kept agent's omitted values from the parent's runtime, not the agent's:
+    // a choice equal to the agent default but not to the parent's must travel explicitly.
+    ...(inherited ? { baseline: inherited.value } : {}),
   });
   const ready = draft.attachments.filter(item => item.state === "ready" && item.serverId);
   const uploading = draft.attachments.some(item => item.state === "uploading");
@@ -135,7 +138,7 @@ export function useSideDraftComposer({
     runtimeOptions,
     runtimeValue: selection.value,
     runtimeSpeed: selection.speed,
-    runtimeError: draft.runtime ? selection.error : null,
+    runtimeError: selection.error,
     canSend,
     opening,
     onTextChange: (text: string) => edit({ text }),

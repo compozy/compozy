@@ -1,5 +1,5 @@
 import { toast } from "@compozy/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { createClientId } from "@/lib/client-id";
 
@@ -106,7 +106,13 @@ export function useSideChatActions({
   const close = useCloseSideChat(scope);
   const [closingId, setClosingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
-  const openIds = () => list.sides.map(side => side.id);
+  // A lifecycle action settles after later list reads: it leaves for the side chats listed now,
+  // not the ones listed when it started.
+  const listedSides = useRef(list.sides);
+  useEffect(() => {
+    listedSides.current = list.sides;
+  });
+  const openIds = () => listedSides.current.map(side => side.id);
   const findSide = (id: string) =>
     list.sides.find(side => side.id === id) ?? closed.find(side => side.id === id) ?? null;
   // A confirmation whose side chat left the list (closed elsewhere) dismisses itself.

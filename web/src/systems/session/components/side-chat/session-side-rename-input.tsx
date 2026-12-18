@@ -42,6 +42,8 @@ export function SessionSideRenameInput({
         }}
         onFocus={event => event.currentTarget.select()}
         onKeyDown={event => {
+          // An IME owns Enter and Escape while it composes: they confirm or drop the candidate.
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") {
             event.preventDefault();
             commit();

@@ -4,6 +4,8 @@ import {
   PopoverContent,
   PopoverTitle,
   PopoverTrigger,
+  SkeletonRegion,
+  SkeletonRows,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -11,6 +13,7 @@ import {
 import { Archive, RotateCcw, Trash2 } from "@compozy/ui/icons";
 
 import type { SessionSideItem } from "../../adapters/session-side-api";
+import type { SessionSidesClosedStatus } from "../../hooks/use-session-sides";
 import { SIDE_CHAT_COPY, sideChatTitle } from "../../lib/session-side";
 
 function subagentCount(count: number): string {
@@ -64,20 +67,57 @@ function ClosedRow({
   );
 }
 
+/** The list's read while it has no rows: loading, a failed read with Retry, or empty. */
+function ClosedListNotice({
+  status,
+  onRetry,
+}: {
+  status: SessionSidesClosedStatus;
+  onRetry: () => void;
+}) {
+  if (status === "loading") {
+    return (
+      <SkeletonRegion className="p-3">
+        <SkeletonRows count={2} rowClassName="py-1.5" />
+      </SkeletonRegion>
+    );
+  }
+  if (status === "error") {
+    return (
+      <div className="flex flex-col items-center gap-2 px-3 py-5" role="alert">
+        <p className="text-small-body text-muted-foreground">{SIDE_CHAT_COPY.listFailed}</p>
+        <Button onClick={onRetry} size="sm" type="button" variant="ghost">
+          {SIDE_CHAT_COPY.retry}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <p className="px-3 py-5 text-center text-small-body text-muted-foreground">
+      {SIDE_CHAT_COPY.noClosedSideChats}
+    </p>
+  );
+}
+
 /**
  * Closed side chats (`_uiux.md` S4): an icon-only trigger without a label or count, and a list of
- * closed side chats with Reopen and Delete. The list reads `archived=true` only while open.
+ * closed side chats with Reopen and Delete. The list reads `archived=true` only while open. A
+ * failed read shows Retry, never the empty list.
  */
 export function SessionSideClosedPopover({
   closed,
+  status,
   open,
   readOnly,
   onOpenChange,
+  onRetry,
   onReopen,
   onDelete,
 }: {
   closed: readonly SessionSideItem[];
+  status: SessionSidesClosedStatus;
   open: boolean;
+  onRetry: () => void;
   readOnly: boolean;
   onOpenChange: (open: boolean) => void;
   onReopen: (id: string) => void;
@@ -117,9 +157,7 @@ export function SessionSideClosedPopover({
           </PopoverTitle>
         </div>
         {closed.length === 0 ? (
-          <p className="px-3 py-5 text-center text-small-body text-muted-foreground">
-            {SIDE_CHAT_COPY.noClosedSideChats}
-          </p>
+          <ClosedListNotice onRetry={onRetry} status={status} />
         ) : (
           <ul className="max-h-80 min-h-0 overflow-y-auto overscroll-contain p-1.5">
             {closed.map(side => (

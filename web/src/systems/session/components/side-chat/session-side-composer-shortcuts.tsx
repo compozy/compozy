@@ -11,6 +11,7 @@ import { AtSign, Ellipsis, SquareSlash } from "@compozy/ui/icons";
 import { useRef, useState } from "react";
 
 import type { SessionComposerCommand } from "@/components/assistant-ui/session-command-menu-model";
+import { pathMentionToken } from "@/components/assistant-ui/session-mention-model";
 
 import { useSessionFileSearch } from "../../hooks/use-session-file-search";
 
@@ -169,7 +170,7 @@ export function SessionSideComposerShortcuts({
         ) : null}
         {panel === "mentions" ? (
           <MentionList
-            onPick={path => pick(`@${path}`)}
+            onPick={path => pick(pathMentionToken(path))}
             sessionId={sessionId}
             workspaceId={workspaceId}
           />

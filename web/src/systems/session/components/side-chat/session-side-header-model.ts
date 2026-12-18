@@ -1,4 +1,5 @@
 import type { SessionSideItem } from "../../adapters/session-side-api";
+import type { SessionSidesClosedStatus } from "../../hooks/use-session-sides";
 
 /** A local draft as the switcher lists it. */
 export interface SessionSideDraftTab {
@@ -29,6 +30,8 @@ export interface SessionSideHeaderModel {
   /** The current side chat's title is an inline input. */
   renaming: boolean;
   closed: readonly SessionSideItem[];
+  closedStatus: SessionSidesClosedStatus;
+  onClosedRetry: () => void;
   closedOpen: boolean;
   onClosedOpenChange: (open: boolean) => void;
   onSelectSide: (id: string) => void;

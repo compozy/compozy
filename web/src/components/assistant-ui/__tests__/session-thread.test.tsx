@@ -9188,10 +9188,8 @@ describe("SessionThread composer attachments", () => {
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
 
-  // A side chat draft stages its own files (`model.onAttach`) through the same drop handling.
-  it("Should stage dropped and pasted files on a side chat draft and keep a text paste", async () => {
-    const onAttach = vi.fn<(files: readonly File[]) => void>();
-    const model = {
+  function sideDraftModel(overrides: Partial<SideDraftComposerModel> = {}): SideDraftComposerModel {
+    return {
       agents: [],
       agentsLoading: false,
       agentsError: null,
@@ -9212,10 +9210,110 @@ describe("SessionThread composer attachments", () => {
       onAgentChange: vi.fn(),
       onRuntimeChange: vi.fn(),
       onSpeedChange: vi.fn(),
-      onAttach,
+      onAttach: vi.fn(),
       onRemoveAttachment: vi.fn(),
       send: vi.fn(),
-    } satisfies SideDraftComposerModel;
+      ...overrides,
+    };
+  }
+
+  // A viewer's draft, or one whose send is on its way, keeps its staged files.
+  it.each([
+    ["an editable draft", false, true],
+    ["a read-only draft", true, false],
+  ] as const)(
+    "Should offer attachment removal on %s only when it is editable",
+    async (_label, disabled, removable) => {
+      const onRemoveAttachment = vi.fn<(localId: string) => void>();
+      const draft = {
+        ...emptySideDraft("draft-1"),
+        attachments: [
+          {
+            localId: "l-1",
+            serverId: "att-1",
+            name: "run.log",
+            mimeType: "text/plain",
+            bytes: 12,
+            state: "ready" as const,
+          },
+        ],
+      };
+      render(
+        <QueryClientProvider client={createQueryClient()}>
+          <SessionSideDraftComposer
+            commands={[]}
+            disabled={disabled}
+            draft={draft}
+            model={sideDraftModel({ onRemoveAttachment })}
+            parent={primarySessionFixture}
+            workspaceId={fixtureWorkspaceId()}
+          />
+        </QueryClientProvider>
+      );
+      await screen.findByTestId("side-chat-question-input");
+
+      const remove = screen.queryByRole("button", { name: "Remove run.log" });
+      if (!removable) {
+        expect(remove).not.toBeInTheDocument();
+        return;
+      }
+      expect(remove).toBeVisible();
+      fireEvent.click(remove!);
+      expect(onRemoveAttachment).toHaveBeenCalledExactlyOnceWith("l-1");
+    }
+  );
+
+  // Send takes focus on the way; a refusal gives the draft back, so the question takes it back,
+  // unless the operator moved focus out of the composer meanwhile.
+  it.each([
+    ["Send kept focus", false, "question"],
+    ["focus moved out of the composer", true, "outside"],
+  ] as const)(
+    "Should refocus a refused draft's question only when %s",
+    async (_label, moveOut, expected) => {
+      const user = userEvent.setup();
+      const draft = { ...emptySideDraft("draft-1"), text: "is this too early?" };
+      const sending = {
+        ...draft,
+        opening: {
+          key: "k-1",
+          message: draft.text,
+          request: { idempotency_key: "k-1", message: draft.text },
+          error: null,
+          edited: false,
+        },
+      };
+      const queryClient = createQueryClient();
+      const view = (current: typeof draft, model: SideDraftComposerModel) => (
+        <QueryClientProvider client={queryClient}>
+          <button type="button">Outside</button>
+          <SessionSideDraftComposer
+            commands={[]}
+            disabled={false}
+            draft={current}
+            model={model}
+            parent={primarySessionFixture}
+            workspaceId={fixtureWorkspaceId()}
+          />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(view(draft, sideDraftModel({ canSend: true })));
+      const question = await screen.findByTestId("side-chat-question-input");
+
+      await user.click(screen.getByTestId("side-chat-question-send"));
+      rerender(view(sending, sideDraftModel({ opening: true })));
+      if (moveOut) screen.getByRole("button", { name: "Outside" }).focus();
+      rerender(view(draft, sideDraftModel({ canSend: true })));
+
+      if (expected === "question") expect(question).toHaveFocus();
+      else expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
+    }
+  );
+
+  // A side chat draft stages its own files (`model.onAttach`) through the same drop handling.
+  it("Should stage dropped and pasted files on a side chat draft and keep a text paste", async () => {
+    const onAttach = vi.fn<(files: readonly File[]) => void>();
+    const model = sideDraftModel({ onAttach });
     render(
       <QueryClientProvider client={createQueryClient()}>
         <SessionSideDraftComposer
