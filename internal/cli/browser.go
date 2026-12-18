@@ -1,17 +1,9 @@
 package cli
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"net/url"
-	"os"
 	"strings"
 
-	"github.com/compozy/compozy/internal/browser"
 	"github.com/spf13/cobra"
 )
 
@@ -24,7 +16,7 @@ var browserCommands = []browserCommandSpec{
 		"runtime",
 		"runtime <tab_id> <runtime>",
 		"Switch the browser runtime for a profile.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/runtime",
 		"scope",
 	},
@@ -32,16 +24,19 @@ var browserCommands = []browserCommandSpec{
 		"servers",
 		"servers",
 		"List local servers for this workspace.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-servers",
 		"",
 	},
-	{"profiles", "list", "List browser profiles.", "GET", "/api/workspaces/:workspace_id/browser-profiles", ""},
+	{
+		"profiles", "list", "List browser profiles.", http.MethodGet,
+		"/api/workspaces/:workspace_id/browser-profiles", "",
+	},
 	{
 		"profile-create",
 		"create",
 		"Create a named browser profile.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browser-profiles",
 		"browser_profile name",
 	},
@@ -49,7 +44,7 @@ var browserCommands = []browserCommandSpec{
 		"profile-clear",
 		"clear",
 		"Clear data for a browser profile.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browser-profiles/:id/clear",
 		"browser_profile",
 	},
@@ -57,7 +52,7 @@ var browserCommands = []browserCommandSpec{
 		"profile-delete",
 		"delete",
 		"Delete a named browser profile.",
-		"DELETE",
+		http.MethodDelete,
 		"/api/workspaces/:workspace_id/browser-profiles/:id",
 		"browser_profile",
 	},
@@ -65,7 +60,7 @@ var browserCommands = []browserCommandSpec{
 		"import-sources",
 		"import-sources",
 		"List available browser import sources.",
-		"GET",
+		http.MethodGet,
 		"/api/browser/import-sources",
 		"",
 	},
@@ -73,7 +68,7 @@ var browserCommands = []browserCommandSpec{
 		"profile-import",
 		"import",
 		"Confirm a browser cookie selection or redeem its consent.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browser-profiles/:id/import",
 		"browser_profile source source_profile host_filter confirm import_consent_id",
 	},
@@ -81,7 +76,7 @@ var browserCommands = []browserCommandSpec{
 		"journal-list",
 		"list",
 		"List browser journal entries.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-journal",
 		"tab session_id kind since until cursor limit",
 	},
@@ -89,7 +84,7 @@ var browserCommands = []browserCommandSpec{
 		"journal-export",
 		"export",
 		"Save a browser journal archive.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-journal/export",
 		"tab session_id kind since until format",
 	},
@@ -97,7 +92,7 @@ var browserCommands = []browserCommandSpec{
 		"request-login",
 		"request <tab_id>",
 		"Ask the operator to sign in.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests",
 		"reason expected_url_pattern timeout_seconds",
 	},
@@ -105,7 +100,7 @@ var browserCommands = []browserCommandSpec{
 		"login-get",
 		"status <tab_id> <request_id>",
 		"Read a login request.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id",
 		"",
 	},
@@ -113,7 +108,7 @@ var browserCommands = []browserCommandSpec{
 		"login-ack",
 		"ack <tab_id> <request_id>",
 		"Acknowledge a login request.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/ack",
 		"",
 	},
@@ -121,7 +116,7 @@ var browserCommands = []browserCommandSpec{
 		"login-resolve",
 		"resolve <tab_id> <request_id>",
 		"Resolve a login request.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/login-requests/:req_id/resolve",
 		"outcome",
 	},
@@ -129,7 +124,7 @@ var browserCommands = []browserCommandSpec{
 		"vault-policies",
 		"list",
 		"List Vault origin policies.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-vault-policies",
 		"",
 	},
@@ -137,7 +132,7 @@ var browserCommands = []browserCommandSpec{
 		"vault-put",
 		"set <ref>",
 		"Allow a Vault reference on specific origins.",
-		"PUT",
+		http.MethodPut,
 		"/api/workspaces/:workspace_id/browser-vault-policies",
 		"allow_origin",
 	},
@@ -145,7 +140,7 @@ var browserCommands = []browserCommandSpec{
 		"vault-delete",
 		"delete <ref>",
 		"Delete a Vault origin policy.",
-		"DELETE",
+		http.MethodDelete,
 		"/api/workspaces/:workspace_id/browser-vault-policies",
 		"",
 	},
@@ -153,7 +148,7 @@ var browserCommands = []browserCommandSpec{
 		"uploads",
 		"upload <tab_id> <file> [files...]",
 		"Upload files to a pending file chooser.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/uploads",
 		"chooser_id",
 	},
@@ -161,7 +156,7 @@ var browserCommands = []browserCommandSpec{
 		"download",
 		"download <tab_id> <download_id>",
 		"Save a browser download.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/downloads/:download_id",
 		"",
 	},
@@ -169,7 +164,7 @@ var browserCommands = []browserCommandSpec{
 		"status",
 		"status",
 		"Read the Chromium installation state and active tab count.",
-		"GET",
+		http.MethodGet,
 		"/api/browser/engine",
 		"",
 	},
@@ -177,7 +172,7 @@ var browserCommands = []browserCommandSpec{
 		"open",
 		"open [url]",
 		"Open a browser tab in this workspace. Use ephemeral for a private tab.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers",
 		"browser_profile ephemeral runtime viewport reveal reuse_existing",
 	},
@@ -185,7 +180,7 @@ var browserCommands = []browserCommandSpec{
 		"list",
 		"list",
 		"List browser tabs in this workspace and profile.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browsers",
 		"cursor limit",
 	},
@@ -193,7 +188,7 @@ var browserCommands = []browserCommandSpec{
 		"get",
 		"get <tab_id>",
 		"Read tab state, pending dialogs and file choosers.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browsers/:tab_id",
 		"",
 	},
@@ -201,7 +196,7 @@ var browserCommands = []browserCommandSpec{
 		"close",
 		"close <tab_id>",
 		"Close the specified browser tab.",
-		"DELETE",
+		http.MethodDelete,
 		"/api/workspaces/:workspace_id/browsers/:tab_id",
 		"",
 	},
@@ -209,7 +204,7 @@ var browserCommands = []browserCommandSpec{
 		"navigate",
 		"navigate <tab_id> [url]",
 		"Navigate a tab, reload it, or move through its history.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/navigate",
 		"direction reload readiness timeout_ms",
 	},
@@ -217,7 +212,7 @@ var browserCommands = []browserCommandSpec{
 		"control",
 		"control <take|release> <tab_id>",
 		"Take or release control of this tab.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/control",
 		"",
 	},
@@ -225,7 +220,7 @@ var browserCommands = []browserCommandSpec{
 		"snapshot",
 		"snapshot <tab_id>",
 		"Read visible text and element references. Include an image without saving an artifact.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/snapshot",
 		"include_image max_bytes",
 	},
@@ -233,7 +228,7 @@ var browserCommands = []browserCommandSpec{
 		"save_screenshot",
 		"screenshot <tab_id>",
 		"Save a PNG artifact for a persistent tab. Private tabs cannot save screenshots.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/screenshot",
 		"",
 	},
@@ -241,15 +236,16 @@ var browserCommands = []browserCommandSpec{
 		"act",
 		"act <tab_id>",
 		"Interact with a tab. Use a reference from a current snapshot or a selector.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/act",
-		"action ref selector x y text secret_ref paths chooser_id values source_ref target_ref key modifiers delta_x delta_y viewport color_scheme dialog timeout_ms",
+		"action ref selector x y text secret_ref paths chooser_id values source_ref target_ref key modifiers " +
+			"delta_x delta_y viewport color_scheme dialog timeout_ms",
 	},
 	{
 		"wait",
 		"wait <tab_id>",
 		"Wait for an element, text, URL fragment, or an idle network.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/wait",
 		"selector ref text url_includes network_idle timeout_ms",
 	},
@@ -257,7 +253,7 @@ var browserCommands = []browserCommandSpec{
 		"logs",
 		"logs <tab_id>",
 		"Read console and network events after the specified sequence number.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/logs",
 		"kind level failed_only after_seq limit",
 	},
@@ -265,25 +261,19 @@ var browserCommands = []browserCommandSpec{
 		"evaluate",
 		"evaluate <tab_id> <expr>",
 		"Run JavaScript in this tab with operator approval. Treat the result as untrusted data.",
-		"POST",
+		http.MethodPost,
 		"/api/workspaces/:workspace_id/browsers/:tab_id/evaluate",
 		"await_promise timeout_ms",
 	},
-	{"install", "install", "Install the pinned Chromium version.", "POST", "/api/browser/engine/install", ""},
+	{"install", "install", "Install the pinned Chromium version.", http.MethodPost, "/api/browser/engine/install", ""},
 	{
 		"artifact",
 		"get <id>",
 		"Save the artifact to a new local file.",
-		"GET",
+		http.MethodGet,
 		"/api/workspaces/:workspace_id/browser-artifacts/:id",
 		"",
 	},
-}
-
-type browserTransport interface {
-	workspaceLookupClient
-	doJSON(context.Context, string, string, url.Values, any, any) error
-	doRequest(context.Context, string, string, any) (*http.Response, error)
 }
 
 func newBrowserCommand(deps commandDeps) *cobra.Command {
@@ -320,13 +310,12 @@ func newBrowserCommand(deps commandDeps) *cobra.Command {
 
 func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Command {
 	args := cobra.ExactArgs(strings.Count(spec.use, "<"))
-	if spec.op == "navigate" {
+	switch spec.op {
+	case "navigate":
 		args = cobra.RangeArgs(1, 2)
-	}
-	if spec.op == "uploads" {
+	case "uploads":
 		args = cobra.RangeArgs(2, 21)
-	}
-	if spec.op == "open" {
+	case "open":
 		args = cobra.MaximumNArgs(1)
 	}
 	cmd := &cobra.Command{Use: spec.use, Short: spec.short, Args: args}
@@ -337,7 +326,15 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 	if spec.op == "artifact" || spec.op == "journal-export" || spec.op == "download" {
 		cmd.Flags().StringVar(&out, "out", "", "New file for the artifact")
 	}
-	for _, name := range strings.Fields(spec.fields) {
+	addBrowserFlags(cmd, spec.fields)
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		return runBrowserOperation(cmd, deps, spec, args, workspace, out)
+	}
+	return cmd
+}
+
+func addBrowserFlags(cmd *cobra.Command, fields string) {
+	for _, name := range strings.Fields(fields) {
 		flag := strings.ReplaceAll(name, "_", "-")
 		hint := strings.ReplaceAll(name, "_", " ")
 		switch name {
@@ -363,216 +360,4 @@ func newBrowserOperation(deps commandDeps, spec browserCommandSpec) *cobra.Comma
 			cmd.Flags().String(flag, "", hint)
 		}
 	}
-	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if (browser.OperatorOperation(spec.op) || spec.op == "login-resolve") && agentIdentityEnvironmentPresent(deps) {
-			return errors.New("browser_operator_only")
-		}
-		base, err := clientFromDeps(deps)
-		if err != nil {
-			return err
-		}
-		client, ok := base.(browserTransport)
-		if !ok {
-			return errors.New("The browser client is unavailable.")
-		}
-		path := spec.path
-		ws := ""
-		if strings.Contains(path, ":workspace_id") || spec.op == "status" && workspace != "" {
-			resolved, err := resolveCommandWorkspace(
-				cmd.Context(),
-				cmd,
-				deps,
-				client,
-				workspaceResolutionRequest{FlagRef: workspace},
-			)
-			if err != nil {
-				return err
-			}
-			ws = resolved.ID
-			if ws == "" {
-				ws = "@user"
-			}
-			path = strings.Replace(path, ":workspace_id", url.PathEscape(ws), 1)
-		}
-		if agentIdentityEnvironmentPresent(deps) {
-			sessionClient, ok := base.(agentSessionClient)
-			if !ok {
-				return errors.New("The client cannot verify the agent identity.")
-			}
-			caller, err := resolveAgentCallerFromEnvForWorkspace(
-				cmd.Context(),
-				deps,
-				sessionClient,
-				cmd.CommandPath(),
-				ws,
-			)
-			if err != nil {
-				return err
-			}
-			cmd.SetContext(withClientAgentCredentials(cmd.Context(), caller.Credentials))
-		}
-		if spec.op == "artifact" {
-			return browserDownload(cmd, client, strings.Replace(path, ":id", url.PathEscape(args[0]), 1), out)
-		}
-		params, query, err := browserArguments(cmd, spec, args)
-		if err != nil {
-			return err
-		}
-		if spec.op == "control" {
-			args = args[1:]
-		}
-		if strings.Contains(path, ":tab_id") {
-			path = strings.Replace(path, ":tab_id", url.PathEscape(args[0]), 1)
-		}
-		if spec.op == "status" && ws != "" {
-			query.Set("workspace_id", ws)
-		}
-		if strings.Contains(path, ":id") {
-			slug, err := cmd.Flags().GetString("browser-profile")
-			if err != nil {
-				return err
-			}
-			if slug == "" && spec.op == "profile-import" {
-				slug = "default"
-			}
-			if slug == "" || slug == "." || slug == ".." || strings.Contains(slug, "/") {
-				return errors.New("Specify a browser profile with --browser-profile.")
-			}
-			path = strings.Replace(path, ":id", url.PathEscape(slug), 1)
-		}
-		if strings.Contains(path, ":req_id") {
-			path = strings.Replace(path, ":req_id", url.PathEscape(args[1]), 1)
-		}
-		switch spec.op {
-		case "vault-delete":
-			query.Set("ref", args[0])
-		case "download":
-			return browserDownload(cmd, client, strings.Replace(path, ":download_id", url.PathEscape(args[1]), 1), out)
-		case "journal-export":
-			if query.Get("format") == "" {
-				query.Set("format", "markdown-zip")
-			}
-			return browserJournalDownload(cmd, client, path, out, query)
-		case "uploads":
-			chooser, err := cmd.Flags().GetString("chooser-id")
-			if err != nil {
-				return err
-			}
-			return browserUpload(cmd, client, path, chooser, args[1:])
-		}
-		var raw json.RawMessage
-		if err := client.doJSON(cmd.Context(), spec.method, path, query, params, &raw); err != nil {
-			return err
-		}
-		return browserOutput(cmd, raw)
-	}
-	return cmd
-}
-
-func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string) (any, url.Values, error) {
-	fields := map[string]any{}
-	query := url.Values{}
-	for _, name := range strings.Fields(spec.fields) {
-		flag := strings.ReplaceAll(name, "_", "-")
-		f := cmd.Flags().Lookup(flag)
-		if !f.Changed {
-			continue
-		}
-		s := f.Value.String()
-		if spec.method == http.MethodGet {
-			if name == "tab" {
-				name = "tab_id"
-			}
-			query.Set(name, s)
-			continue
-		}
-		switch {
-		case f.Value.Type() == "stringArray":
-			values, err := cmd.Flags().GetStringArray(flag)
-			if err != nil {
-				return nil, nil, err
-			}
-			fields[name] = values
-		case f.Value.Type() == "string" && name != "viewport" && name != "dialog":
-			fields[name] = s
-		default:
-			if !json.Valid([]byte(s)) {
-				return nil, nil, fmt.Errorf("invalid JSON for --%s", flag)
-			}
-			fields[name] = json.RawMessage(s)
-		}
-	}
-	if spec.method != http.MethodPost && spec.method != http.MethodPut {
-		return nil, query, nil
-	}
-	switch spec.op {
-	case "runtime":
-		fields["runtime"] = args[1]
-		if fields["scope"] == nil {
-			fields["scope"] = "profile"
-		}
-	case "profile-create":
-		fields["id"] = fields["browser_profile"]
-		delete(fields, "browser_profile")
-	case "profile-import", "profile-clear":
-		delete(fields, "browser_profile")
-	case "vault-put":
-		fields["ref"] = args[0]
-		fields["allowed_origins"] = fields["allow_origin"]
-		delete(fields, "allow_origin")
-	case "control":
-		fields["action"] = args[0]
-	case "open":
-		if len(args) > 0 {
-			fields["url"] = args[0]
-		}
-	case "navigate":
-		if len(args) > 1 {
-			fields["url"] = args[1]
-		}
-	case "evaluate":
-		fields["expression"] = args[1]
-	}
-	return fields, query, nil
-}
-
-func browserOutput(cmd *cobra.Command, raw json.RawMessage) error {
-	return writeCommandOutput(cmd, outputBundle{jsonValue: raw, human: func() (string, error) {
-		var value any
-		if err := json.Unmarshal(raw, &value); err != nil {
-			return "", err
-		}
-		b, err := json.MarshalIndent(value, "", "  ")
-		return string(b), err
-	}})
-}
-
-func browserDownload(cmd *cobra.Command, client browserTransport, path, out string) (err error) {
-	if out == "" {
-		return errors.New("Specify a destination with --out.")
-	}
-	resp, err := client.doRequest(cmd.Context(), http.MethodGet, path, nil)
-	if err != nil {
-		return err
-	}
-	return saveBrowserResponse(cmd, resp, path, out)
-}
-func saveBrowserResponse(cmd *cobra.Command, resp *http.Response, path, out string) (err error) {
-	defer mergeResponseBodyCloseError(&err, resp, http.MethodGet, path)
-	if resp.StatusCode != http.StatusOK {
-		return readAPIError(resp)
-	}
-	f, err := os.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	n, err := io.Copy(f, resp.Body)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return errors.Join(err, os.Remove(out))
-	}
-	data, err := json.Marshal(map[string]any{"path": out, "bytes": n})
-	if err != nil {
-		return err
-	}
-	return browserOutput(cmd, data)
 }

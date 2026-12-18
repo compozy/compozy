@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -105,6 +104,7 @@ func (m *Manager) EngineStatus(ctx context.Context) (EngineStatus, error) {
 		ExecutablePath:  s.ExecutablePath,
 	}, ctx.Err()
 }
+
 func (m *Manager) EnsureEngine(ctx context.Context, a Actor) (EngineStatus, error) {
 	if !a.IsOperator || a.Kind != ActorHuman {
 		return EngineStatus{}, failure(ErrorCodeOperatorOnly, "Only an operator can install Chromium.")
@@ -123,10 +123,13 @@ func (m *Manager) authorize(ctx context.Context, a Actor) error {
 	}
 	return ctx.Err()
 }
+
 func missingTab() error { return failure(ErrorCodeTabNotFound, "The browser tab does not exist.") }
+
 func (t *liveTab) same(a Actor) bool {
 	return t.owner.WorkspaceID == a.WorkspaceID && t.owner.ProfileID == a.ProfileID
 }
+
 func (t *liveTab) snapshot() TabSnapshot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -135,6 +138,7 @@ func (t *liveTab) snapshot() TabSnapshot {
 	out.PendingFileChoosers = slices.Clone(out.PendingFileChoosers)
 	return out
 }
+
 func (m *Manager) lookup(ctx context.Context, a Actor, id string) (*liveTab, error) {
 	if err := m.authorize(ctx, a); err != nil {
 		return nil, err
@@ -196,149 +200,13 @@ func (m *Manager) List(ctx context.Context, a Actor, r ListRequest) (TabPage, er
 	return page, nil
 }
 
-func (m *Manager) reserve(t *liveTab, reuse bool) (*liveTab, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed || m.removing[t.owner.WorkspaceID] != "" {
-		return nil, denied()
-	}
-	if m.tabs[t.id] != nil {
-		return nil, denied()
-	}
-	count := 0
-	for _, old := range m.tabs {
-		if !old.same(t.owner) {
-			continue
-		}
-		count++
-		if reuse && old.ready && old.profile == t.profile &&
-			(t.info.Runtime == "" || t.info.Runtime == RuntimeAuto || t.info.Runtime == old.snapshot().Runtime) &&
-			old.snapshot().URL == t.info.URL {
-			state := old.control.Observe()
-			if state.Owner == Unclaimed || state.Owner == t.owner.OwnerKey() {
-				return old, nil
-			}
-		}
-	}
-	if len(m.tabs) >= m.cfg.MaxTabs || count >= m.cfg.WorkspaceTabs {
-		return nil, failure(ErrorCodeTabLimitReached, "Close a browser tab before you open another tab.")
-	}
-	m.tabs[t.id] = t
-	return nil, nil
-}
-
-func (m *Manager) Open(ctx context.Context, a Actor, r OpenRequest) (TabSnapshot, error) {
-	return m.open(ctx, a, "brw_"+strings.ToLower(rand.Text()), r, false)
-}
-
-func (m *Manager) open(
-	ctx context.Context,
-	a Actor,
-	id string,
-	r OpenRequest,
-	restore bool,
-) (_ TabSnapshot, err error) {
-	if err := m.authorize(ctx, a); err != nil {
-		return TabSnapshot{}, err
-	}
-
-	if r.URL == "" {
-		r.URL = "about:blank"
-	}
-	if err := m.cfg.Guard.CheckURL(ctx, r.URL, true); err != nil {
-		return TabSnapshot{}, err
-	}
-	r.BrowserProfile, err = ValidateProfile("", r.BrowserProfile, r.Ephemeral)
-	if err != nil {
-		return TabSnapshot{}, err
-	}
-	r.Viewport, err = m.cfg.Media.initialViewport(r.Viewport)
-	if err != nil {
-		return TabSnapshot{}, err
-	}
-	if !validSize(r.Viewport) {
-		return TabSnapshot{}, invalidAction()
-	}
-	t := &liveTab{
-		manager:  m,
-		id:       id,
-		owner:    a,
-		activity: time.Now(),
-		frames:   map[string]string{"": ""},
-		requests: make(map[string]LogEntry),
-		profile: headless.Profile{
-			ProfileID:      a.ProfileID,
-			WorkspaceID:    a.WorkspaceID,
-			BrowserProfile: r.BrowserProfile,
-			Ephemeral:      r.BrowserProfile == "incognito",
-		},
-		info: TabSnapshot{
-			TabID:               id,
-			BrowserProfile:      r.BrowserProfile,
-			Runtime:             r.Runtime,
-			URL:                 r.URL,
-			Viewport:            r.Viewport,
-			PendingFileChoosers: []FileChooser{},
-		},
-	}
-	existing, err := m.reserve(t, r.ReuseExisting)
-	if err != nil {
-		return TabSnapshot{}, err
-	}
-	if existing != nil {
-		return existing.snapshot(), nil
-	}
-	defer func() {
-		if err != nil {
-			m.mu.Lock()
-			delete(m.tabs, id)
-			m.mu.Unlock()
-			m.dropLogin(t)
-			err = errors.Join(driverError(err), t.stop(ctx))
-		}
-	}()
-	if err = m.openRuntime(ctx, t, r); err != nil {
-		return TabSnapshot{}, err
-	}
-	t.control = NewSessionControl(t.driver)
-
-	t.hub = NewStreamHub(a.ProfileID, a.WorkspaceID, id, m.tickets, t.control)
-	if err = m.openLogin(ctx, t, restore, ""); err != nil {
-		return TabSnapshot{}, err
-	}
-	t.logs = NewLogBuffers(id, t.values)
-	t.media.manager = m
-	if err = t.start(ctx, m.cfg); err != nil {
-		return TabSnapshot{}, err
-	}
-	if err = t.resize(ctx, 1, r.Viewport); err != nil {
-		return TabSnapshot{}, err
-	}
-	if r.URL != "about:blank" {
-		if _, err = t.navigate(ctx, 1, NavigateRequest{URL: r.URL}, m.cfg.Guard); err != nil {
-			return TabSnapshot{}, err
-		}
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed || m.removing[a.WorkspaceID] != "" {
-		return TabSnapshot{}, denied()
-	}
-	if err = m.persist(ctx, t, !restore); err != nil {
-		return TabSnapshot{}, err
-	}
-
-	delete(m.dormant, id)
-	t.ready = true
-	return t.snapshot(), nil
-}
-
 func (t *liveTab) stop(ctx context.Context) error {
 	if t.lease != nil {
 		defer t.lease.Release(t.id)
 	}
 	return t.stopDriver(ctx)
 }
+
 func (t *liveTab) stopDriver(ctx context.Context) error {
 	if t.cancel != nil {
 		t.cancel()
@@ -432,6 +300,7 @@ func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string) error {
 		m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, true),
 	)
 }
+
 func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, mark bool) error {
 	m.mu.Lock()
 	var tabs []*liveTab
@@ -461,6 +330,7 @@ func (m *Manager) PrepareWorkspaceRemoval(ctx context.Context, ws string) (Remov
 	}
 	return h, nil
 }
+
 func (m *Manager) reserveRemoval(ws string) (RemovalHandle, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -476,12 +346,15 @@ func (m *Manager) reserveRemoval(ws string) (RemovalHandle, error) {
 	m.removing[ws] = h.ID
 	return h, nil
 }
+
 func (m *Manager) RollbackWorkspaceRemoval(ctx context.Context, h RemovalHandle) error {
 	return m.finishRemoval(ctx, h, false)
 }
+
 func (m *Manager) CommitWorkspaceRemoval(ctx context.Context, h RemovalHandle) error {
 	return m.finishRemoval(ctx, h, true)
 }
+
 func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit bool) error {
 	m.mu.Lock()
 	valid := h.ID != "" && m.removing[h.WorkspaceID] == h.ID
@@ -514,6 +387,7 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 	m.mu.Unlock()
 	return nil
 }
+
 func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 	err := m.closeMatching(ctx, func(t *liveTab) bool {
 		return !t.loginPinned() && !t.watches.pinned() && m.cfg.IdleTimeout > 0 &&
@@ -526,6 +400,7 @@ func (m *Manager) Sweep(ctx context.Context, now time.Time) error {
 	}
 	return errors.Join(err, m.sweepLogin(ctx), m.checkpointRuntime(ctx, now), m.pruneJournal(ctx, now))
 }
+
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	m.closed = true
