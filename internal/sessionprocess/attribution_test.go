@@ -1026,8 +1026,9 @@ func TestCheckoutSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, incomplete := scan.checkoutProcesses(groups)
-		if incomplete || len(rows) != 2 || !slices.ContainsFunc(rows, func(p Process) bool {
+		snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, false)
+		rows := snapshot.Processes
+		if snapshot.Incomplete || len(rows) != 2 || !slices.ContainsFunc(rows, func(p Process) bool {
 			return p.PID == pid && p.Owner == owner
 		}) || !slices.ContainsFunc(rows, func(p Process) bool {
 			return p.PID == pid+1 && p.Owner == owner && p.Kind == kindTool
@@ -1052,8 +1053,10 @@ func TestCheckoutSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, incomplete := scan.checkoutProcesses(groups)
-		if incomplete || len(rows) != 1 || rows[0].Owner.SessionID != owner.SessionID || rows[0].Owner.LeaderPID != 0 {
+		snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, false)
+		rows := snapshot.Processes
+		if snapshot.Incomplete || len(rows) != 1 || rows[0].Owner.SessionID != owner.SessionID ||
+			rows[0].Owner.LeaderPID != 0 {
 			t.Fatalf("unverified runtime = %+v", rows)
 		}
 	})
@@ -1093,12 +1096,12 @@ func TestCheckoutSnapshot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			rows, missingCWD := scan.checkoutProcesses(groups)
-			found := slices.ContainsFunc(rows, func(p Process) bool {
+			snapshot := scan.checkoutSnapshot(groups, raw.ScannedAt, incomplete)
+			found := slices.ContainsFunc(snapshot.Processes, func(p Process) bool {
 				return p.PID == child.PID && p.CWD == "" && p.Owner.SessionID == owner.SessionID
 			})
-			if missingCWD != tc.blocked || found != tc.blocked {
-				t.Fatalf("%s missing cwd = %t, rows = %+v", tc.name, missingCWD, rows)
+			if snapshot.Incomplete != tc.blocked || found != tc.blocked {
+				t.Fatalf("%s snapshot = %+v", tc.name, snapshot)
 			}
 		}
 	})
@@ -1113,8 +1116,9 @@ func TestCheckoutSnapshot(t *testing.T) {
 				2: {PID: 2, CWD: t.TempDir()},
 			},
 		}
-		rows, incomplete := scan.checkoutProcesses(nil)
-		if incomplete || len(rows) != 1 || rows[0].CWD != root || rows[0].PID != 0 || rows[0].Command != "" {
+		snapshot := scan.checkoutSnapshot(nil, time.Now(), false)
+		rows := snapshot.Processes
+		if snapshot.Incomplete || len(rows) != 1 || rows[0].CWD != root || rows[0].PID != 0 || rows[0].Command != "" {
 			t.Fatalf("external checkout rows = %+v", rows)
 		}
 	})
@@ -1138,8 +1142,10 @@ func TestCheckoutDirectoryIdentity(t *testing.T) {
 			verified, incomplete, err := collectCheckoutDirectories(t.Context(), []procutil.ScannedProcess{p},
 				func(int) (string, error) { return "", readErr },
 				func(int) (procutil.ScannedProcess, error) { return p, nil }, func(int) bool { return false })
-			if err != nil || !incomplete || len(verified) != 0 {
-				t.Fatalf("cwd error %v, incomplete = %t, verified = %v, err = %v", readErr, incomplete, verified, err)
+			scan := newAttributionScan(procutil.ProcessSnapshot{Processes: verified}, nil)
+			snapshot := scan.checkoutSnapshot(nil, time.Now(), incomplete)
+			if err != nil || !snapshot.Incomplete || len(verified) != 0 {
+				t.Fatalf("cwd error %v, snapshot = %+v, verified = %v, err = %v", readErr, snapshot, verified, err)
 			}
 		}
 	})
