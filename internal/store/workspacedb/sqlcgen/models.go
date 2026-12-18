@@ -8,6 +8,98 @@ import (
 	"database/sql"
 )
 
+type BrowserArtifact struct {
+	ID        string         `json:"id"`
+	TabID     sql.NullString `json:"tab_id"`
+	ProfileID string         `json:"profile_id"`
+	Kind      string         `json:"kind"`
+	Filename  string         `json:"filename"`
+	MimeType  string         `json:"mime_type"`
+	Digest    string         `json:"digest"`
+	Path      string         `json:"path"`
+	Bytes     int64          `json:"bytes"`
+	CreatedAt int64          `json:"created_at"`
+	ExpiresAt int64          `json:"expires_at"`
+}
+
+type BrowserJournalEntry struct {
+	ID         string         `json:"id"`
+	TabID      string         `json:"tab_id"`
+	ProfileID  string         `json:"profile_id"`
+	ActorKind  string         `json:"actor_kind"`
+	ActorID    string         `json:"actor_id"`
+	SessionID  sql.NullString `json:"session_id"`
+	LoopRunID  sql.NullString `json:"loop_run_id"`
+	Kind       string         `json:"kind"`
+	Url        string         `json:"url"`
+	Summary    string         `json:"summary"`
+	DetailJson sql.NullString `json:"detail_json"`
+	ArtifactID sql.NullString `json:"artifact_id"`
+	DurationMs int64          `json:"duration_ms"`
+	CreatedAt  int64          `json:"created_at"`
+}
+
+type BrowserLoginRequest struct {
+	ID                 string         `json:"id"`
+	TabID              string         `json:"tab_id"`
+	ProfileID          string         `json:"profile_id"`
+	RequesterActorKind string         `json:"requester_actor_kind"`
+	RequesterActorID   string         `json:"requester_actor_id"`
+	SessionID          sql.NullString `json:"session_id"`
+	Reason             string         `json:"reason"`
+	ExpectedUrlPattern string         `json:"expected_url_pattern"`
+	Status             string         `json:"status"`
+	DeliveryMode       string         `json:"delivery_mode"`
+	DeliveryState      string         `json:"delivery_state"`
+	CreatedAt          int64          `json:"created_at"`
+	DeadlineAt         int64          `json:"deadline_at"`
+	ResolvedAt         sql.NullInt64  `json:"resolved_at"`
+	ResolvedByActorID  sql.NullString `json:"resolved_by_actor_id"`
+}
+
+type BrowserProfile struct {
+	ProfileID      string        `json:"profile_id"`
+	ID             string        `json:"id"`
+	Name           string        `json:"name"`
+	Kind           string        `json:"kind"`
+	PartitionHash  string        `json:"partition_hash"`
+	ProfileGen     int64         `json:"profile_gen"`
+	CookieSyncBlob []byte        `json:"cookie_sync_blob"`
+	CookieSyncedAt sql.NullInt64 `json:"cookie_synced_at"`
+	CreatedAt      int64         `json:"created_at"`
+	UpdatedAt      int64         `json:"updated_at"`
+}
+
+type BrowserRecentUrl struct {
+	ProfileID  string         `json:"profile_id"`
+	Url        string         `json:"url"`
+	Title      string         `json:"title"`
+	FaviconUrl sql.NullString `json:"favicon_url"`
+	VisitedAt  int64          `json:"visited_at"`
+}
+
+type BrowserTab struct {
+	ID                    string         `json:"id"`
+	ProfileID             string         `json:"profile_id"`
+	BrowserProfile        string         `json:"browser_profile"`
+	CreatorKind           string         `json:"creator_kind"`
+	CreatorID             string         `json:"creator_id"`
+	OwnerSessionID        string         `json:"owner_session_id"`
+	OwnerLoopRunID        string         `json:"owner_loop_run_id"`
+	Autonomous            int64          `json:"autonomous"`
+	VaultTainted          int64          `json:"vault_tainted"`
+	TaintedSecretRefsJson string         `json:"tainted_secret_refs_json"`
+	LastUrl               string         `json:"last_url"`
+	Title                 string         `json:"title"`
+	ViewportJson          string         `json:"viewport_json"`
+	Zoom                  float64        `json:"zoom"`
+	ColorScheme           string         `json:"color_scheme"`
+	OpenerTabID           sql.NullString `json:"opener_tab_id"`
+	ClosedAt              sql.NullInt64  `json:"closed_at"`
+	CreatedAt             int64          `json:"created_at"`
+	UpdatedAt             int64          `json:"updated_at"`
+}
+
 type LegacyImport struct {
 	SourceWorkspaceID string `json:"source_workspace_id"`
 	SourceRowID       string `json:"source_row_id"`

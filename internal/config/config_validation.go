@@ -53,6 +53,9 @@ func (c *Config) validateCore() error {
 	if err := c.WindowManager.Validate(); err != nil {
 		return err
 	}
+	if err := c.Browser.Validate(); err != nil {
+		return err
+	}
 	if err := c.Terminal.Validate(); err != nil {
 		return err
 	}

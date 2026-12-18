@@ -1,0 +1,42 @@
+-- name: InsertBrowserTab :exec
+INSERT INTO browser_tabs (
+  id, profile_id, browser_profile, creator_kind, creator_id, owner_session_id, owner_loop_run_id,
+  autonomous, vault_tainted, tainted_secret_refs_json, last_url, title, viewport_json, zoom,
+  color_scheme, opener_tab_id, created_at, updated_at
+) VALUES (
+  sqlc.arg(id), sqlc.arg(profile_id), sqlc.arg(browser_profile), sqlc.arg(creator_kind), sqlc.arg(creator_id),
+  sqlc.arg(owner_session_id), sqlc.arg(owner_loop_run_id), sqlc.arg(autonomous), sqlc.arg(vault_tainted),
+  sqlc.arg(tainted_secret_refs_json), sqlc.arg(last_url), sqlc.arg(title), sqlc.arg(viewport_json),
+  sqlc.arg(zoom), sqlc.arg(color_scheme), sqlc.narg(opener_tab_id), sqlc.arg(created_at), sqlc.arg(updated_at)
+);
+
+-- name: GetBrowserTab :one
+SELECT * FROM browser_tabs WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id);
+
+-- name: ListOpenBrowserTabs :many
+SELECT * FROM browser_tabs
+WHERE profile_id = sqlc.arg(profile_id) AND closed_at IS NULL
+ORDER BY updated_at DESC, id DESC;
+
+-- name: UpdateBrowserTab :execrows
+UPDATE browser_tabs
+SET last_url = sqlc.arg(last_url), title = sqlc.arg(title), viewport_json = sqlc.arg(viewport_json),
+    zoom = sqlc.arg(zoom), color_scheme = sqlc.arg(color_scheme), updated_at = sqlc.arg(updated_at)
+WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id) AND closed_at IS NULL;
+
+-- name: TaintBrowserTab :execrows
+UPDATE browser_tabs
+SET vault_tainted = 1, tainted_secret_refs_json = sqlc.arg(tainted_secret_refs_json), updated_at = sqlc.arg(updated_at)
+WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id) AND closed_at IS NULL;
+
+-- name: CloseBrowserTab :execrows
+UPDATE browser_tabs SET closed_at = sqlc.arg(closed_at), updated_at = sqlc.arg(closed_at)
+WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id) AND closed_at IS NULL;
+
+-- name: CloseLoopRunBrowserTabs :execrows
+UPDATE browser_tabs SET closed_at = sqlc.arg(closed_at), updated_at = sqlc.arg(closed_at)
+WHERE profile_id = sqlc.arg(profile_id) AND owner_loop_run_id = sqlc.arg(owner_loop_run_id)
+  AND owner_loop_run_id != '' AND closed_at IS NULL;
+
+-- name: DeleteBrowserTab :execrows
+DELETE FROM browser_tabs WHERE profile_id = sqlc.arg(profile_id) AND id = sqlc.arg(id);

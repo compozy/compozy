@@ -1,0 +1,228 @@
+package workspacedb
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
+)
+
+func TestBrowserStorage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should retain terminal records when a version five workspace opens", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		options := Options{HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir()}
+		path, err := workspaceDatabasePath(options.HomeDir, options.WorkspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
+			stepper, err := store.NewMigrationStepper(ctx, db, MigrationStream())
+			if err != nil {
+				return err
+			}
+			if _, err := stepper.UpTo(ctx, 5); err != nil {
+				return err
+			}
+			_, err = db.ExecContext(ctx, `INSERT INTO terminal_recordings (
+				id, terminal_id, profile_id, digest, path, started_at, bytes, expires_at
+			) VALUES ('rec', 'term', 'owner', 'digest', 'recording', 10, 12, 100)`)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := previous.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db := openWorkspaceTestDB(ctx, t, options)
+		status, err := store.Status(ctx, db.DB(), MigrationStream())
+		if err != nil || status.Version != 6 || status.AppliedCount != 6 {
+			t.Fatalf("workspace status = %+v, error = %v", status, err)
+		}
+		q := sqlcgen.New(db.DB())
+		recording, err := q.GetTerminalRecording(ctx, "rec")
+		if err != nil || recording.ProfileID != "owner" || recording.Bytes != 12 {
+			t.Fatalf("recording after upgrade = %+v, error = %v", recording, err)
+		}
+		if err := q.InsertBrowserProfile(ctx, sqlcgen.InsertBrowserProfileParams{
+			ID: "default", ProfileID: "owner", Name: "Default", PartitionHash: "1234567890abcdef1234",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("Should preserve profile ownership on every browser table", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openBrowserTestDB(t)
+		for _, tc := range []struct{ table, values string }{
+			{"browser_profiles", `(profile_id,id,name,kind,partition_hash,created_at,updated_at)
+				VALUES ('a','default','Default','persistent','hash',1,1)`},
+			{"browser_tabs", `(id,profile_id,browser_profile,creator_kind,creator_id,viewport_json,created_at,updated_at)
+				VALUES ('tab','a','default','human','operator','{}',1,1)`},
+			{"browser_artifacts", `(id,profile_id,kind,filename,mime_type,digest,path,bytes,created_at,expires_at)
+				VALUES ('art','a','annotation','a.png','image/png','digest','a.png',1,1,2)`},
+			{"browser_journal_entries", `(id,tab_id,profile_id,actor_kind,actor_id,kind,url,summary,created_at)
+				VALUES ('entry','tab','a','human','operator','navigate','url','summary',1)`},
+			{"browser_recent_urls", `(profile_id,url,title,visited_at) VALUES ('a','url','title',1)`},
+			{"browser_login_requests", `(id,tab_id,profile_id,requester_actor_kind,requester_actor_id,
+				reason,status,delivery_mode,created_at,deadline_at)
+				VALUES ('req','tab','a','session','actor','login','pending','inline',1,2)`},
+		} {
+			if _, err := db.ExecContext(ctx, "INSERT INTO "+tc.table+" "+tc.values); err != nil {
+				t.Fatalf("insert %s: %v", tc.table, err)
+			}
+			_, err := db.ExecContext(ctx, "UPDATE "+tc.table+" SET profile_id = 'b'")
+			if err == nil || !strings.Contains(err.Error(), "profile_owner_immutable") {
+				t.Errorf("update %s owner error = %v", tc.table, err)
+			}
+		}
+	})
+
+	t.Run("Should isolate tab ownership and close only the requested loop run", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		q := sqlcgen.New(openBrowserTestDB(t))
+		tab := sqlcgen.InsertBrowserTabParams{
+			ID: "one", ProfileID: "a", BrowserProfile: "default", CreatorKind: "session",
+			CreatorID: "agent", OwnerSessionID: "session", OwnerLoopRunID: "run", Autonomous: 1,
+			TaintedSecretRefsJson: "[]", ViewportJson: "{}", Zoom: 1, ColorScheme: "system",
+		}
+		if err := q.InsertBrowserTab(ctx, tab); err != nil {
+			t.Fatal(err)
+		}
+		tab.ID, tab.OwnerLoopRunID = "two", "other"
+		if err := q.InsertBrowserTab(ctx, tab); err != nil {
+			t.Fatal(err)
+		}
+		tab.ID, tab.ProfileID, tab.OwnerLoopRunID = "three", "b", "run"
+		if err := q.InsertBrowserTab(ctx, tab); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ProfileID: "a", ID: "three"}); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("cross-profile read error = %v", err)
+		}
+		n, err := q.CloseLoopRunBrowserTabs(ctx, sqlcgen.CloseLoopRunBrowserTabsParams{
+			ProfileID: "a", OwnerLoopRunID: "run", ClosedAt: sql.NullInt64{Int64: 42, Valid: true},
+		})
+		if err != nil || n != 1 {
+			t.Fatalf("closed tabs = %d, error = %v", n, err)
+		}
+		for profile, id := range map[string]string{"a": "two", "b": "three"} {
+			rows, err := q.ListOpenBrowserTabs(ctx, profile)
+			if err != nil || len(rows) != 1 || rows[0].ID != id || rows[0].OwnerSessionID != "session" {
+				t.Fatalf("open tabs for %s = %+v, error = %v", profile, rows, err)
+			}
+		}
+	})
+
+	t.Run("Should preserve journal entries when the associated artifact expires", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		q := sqlcgen.New(openBrowserTestDB(t))
+		if err := q.InsertBrowserArtifact(ctx, sqlcgen.InsertBrowserArtifactParams{
+			ID: "art", ProfileID: "a", Kind: "screenshot", Filename: "image.png", MimeType: "image/png",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		entry := sqlcgen.InsertBrowserJournalEntryParams{
+			ID: "entry", ProfileID: "b", TabID: "tab", ArtifactID: sql.NullString{String: "art", Valid: true},
+		}
+		if n, err := q.InsertBrowserJournalEntry(ctx, entry); err != nil || n != 0 {
+			t.Fatalf("cross-profile artifact links = %d, error = %v", n, err)
+		}
+		entry.ProfileID = "a"
+		if n, err := q.InsertBrowserJournalEntry(ctx, entry); err != nil || n != 1 {
+			t.Fatalf("journal entries = %d, error = %v", n, err)
+		}
+		n, err := q.DeleteBrowserArtifact(ctx, sqlcgen.DeleteBrowserArtifactParams{ProfileID: "a", ID: "art"})
+		if err != nil || n != 1 {
+			t.Fatalf("deleted artifacts = %d, error = %v", n, err)
+		}
+		got, err := q.GetBrowserJournalEntry(ctx, sqlcgen.GetBrowserJournalEntryParams{ProfileID: "a", ID: "entry"})
+		if err != nil || got.ArtifactID.Valid {
+			t.Fatalf("journal entry = %+v, error = %v", got, err)
+		}
+	})
+
+	t.Run("Should retain the latest 32 distinct URLs per profile", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		q := sqlcgen.New(openBrowserTestDB(t))
+		for i := range 33 {
+			if err := q.UpsertBrowserRecentURL(ctx, sqlcgen.UpsertBrowserRecentURLParams{
+				ProfileID: "a", Url: fmt.Sprintf("https://example.org/%d", i), VisitedAt: int64(i),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, profile := range []string{"a", "b"} {
+			if err := q.UpsertBrowserRecentURL(ctx, sqlcgen.UpsertBrowserRecentURLParams{
+				ProfileID: profile, Url: "https://example.org/1", VisitedAt: 50,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := q.ListBrowserRecentURLs(ctx, "a")
+		if err != nil || len(rows) != 32 || rows[0].VisitedAt != 50 || rows[31].VisitedAt != 2 {
+			t.Fatalf("recent URLs = %+v, error = %v", rows, err)
+		}
+	})
+
+	t.Run("Should allow one pending login and preserve its first resolution and receipt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		q := sqlcgen.New(openBrowserTestDB(t))
+		req := sqlcgen.InsertBrowserLoginRequestParams{
+			ProfileID: "a", ID: "first", TabID: "tab", RequesterActorKind: "session", RequesterActorID: "agent",
+			Reason: "sign in", DeliveryMode: "inline", CreatedAt: 1, DeadlineAt: 10,
+		}
+		if err := q.InsertBrowserLoginRequest(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		req.ID = "second"
+		if err := q.InsertBrowserLoginRequest(ctx, req); err == nil {
+			t.Fatal("second pending login succeeded")
+		}
+		resolution := sqlcgen.ResolveBrowserLoginRequestParams{
+			ProfileID: "a", ID: "first", Status: "completed", ResolvedAt: sql.NullInt64{Int64: 5, Valid: true},
+		}
+		if n, err := q.ResolveBrowserLoginRequest(ctx, resolution); err != nil || n != 1 {
+			t.Fatalf("first resolution rows = %d, error = %v", n, err)
+		}
+		resolution.Status = "canceled"
+		if n, err := q.ResolveBrowserLoginRequest(ctx, resolution); err != nil || n != 0 {
+			t.Fatalf("second resolution rows = %d, error = %v", n, err)
+		}
+		if err := q.InsertBrowserLoginRequest(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		ack := sqlcgen.AcknowledgeBrowserLoginRequestParams{ProfileID: "a", ID: "first"}
+		if n, err := q.AcknowledgeBrowserLoginRequest(ctx, ack); err != nil || n != 1 {
+			t.Fatalf("receipt rows = %d, error = %v", n, err)
+		}
+		late := sqlcgen.MarkBrowserLoginDeliveredParams{ProfileID: "a", ID: "first"}
+		if n, err := q.MarkBrowserLoginDelivered(ctx, late); err != nil || n != 0 {
+			t.Fatalf("late delivery rows = %d, error = %v", n, err)
+		}
+		got, err := q.GetBrowserLoginRequest(ctx, sqlcgen.GetBrowserLoginRequestParams{ProfileID: "a", ID: "first"})
+		if err != nil || got.Status != "completed" || got.DeliveryState != "acknowledged" {
+			t.Fatalf("resolved login = %+v, error = %v", got, err)
+		}
+	})
+}
+
+func openBrowserTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	return openWorkspaceTestDB(t.Context(), t, Options{
+		HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir(),
+	}).DB()
+}

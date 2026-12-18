@@ -17,6 +17,10 @@ var profileOverlayDeniedRoots = []string{
 var profileOverlayDeniedPaths = [][]string{
 	{"window_manager", "global_shortcuts"},
 	{"terminal", "max_per_daemon"},
+	{browserConfigKey, "executable_path"},
+	{browserConfigKey, "sandbox"},
+	{browserConfigKey, "max_tabs_daemon"},
+	{browserConfigKey, "max_browser_processes"},
 	toolSurfaceToolsClarifyTimeoutSegments,
 	mcpStdioConfigSegments,
 	mcpStatusProbeTimeoutSegments,
@@ -51,7 +55,15 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 	if err := validateProfileOverlayContent(contents); err != nil {
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, err)
 	}
-	return loadConfigOverlayBytes(contents, source)
+	overlay, err := loadConfigOverlayBytes(contents, source)
+	if err != nil {
+		return configOverlay{}, err
+	}
+	if key := overlay.Browser.globalKey(); key != "" {
+		denied := profileOverlayPathError([]string{browserConfigKey, key})
+		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
+	}
+	return overlay, nil
 }
 
 func validateProfileOverlayContent(contents []byte) error {

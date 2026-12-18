@@ -53,7 +53,7 @@ func ValidateConfigWriteScope(scope WriteScope, path []string) error {
 			strings.Join(clean, "."),
 		)
 	}
-	if scope == WriteScopeWorkspace && bootConsumedGlobalPath(clean) {
+	if scope == WriteScopeWorkspace && (bootConsumedGlobalPath(clean) || browserGlobalPath(clean)) {
 		return fmt.Errorf(
 			"config: path %q is global-only and cannot be written at workspace scope; write this key with --scope user",
 			strings.Join(clean, "."),
