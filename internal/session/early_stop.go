@@ -98,13 +98,10 @@ func (m *Manager) setEndedEarly(ctx context.Context, target *Session, turnID str
 // The settlement and supervision paths hold supervisionInspectMu. Keep a deferred
 // decision through publication so a restart cannot lose the alarm after the mark commits.
 func (m *Manager) classifyEarlyStopQueue(ctx context.Context, target *Session, turnID string) bool {
-	err := m.checkEarlyStopQueue(ctx, target.ID)
-	if errors.Is(err, errSpawnWakeLookup) || (err == nil && !m.setEndedEarly(ctx, target, turnID)) {
+	// A queued input can still be canceled. Only a new turn supersedes this
+	// settlement. Supervision rechecks it after the queue drains.
+	if m.checkEarlyStopQueue(ctx, target.ID) != nil || !m.setEndedEarly(ctx, target, turnID) {
 		m.updateEarlyStopRetry(ctx, target, turnID)
-		return false
-	}
-	if err != nil {
-		m.updateEarlyStopRetry(ctx, target, "")
 		return false
 	}
 	// Save the alarm before dispatch. The notifier can race a daemon shutdown.

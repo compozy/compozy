@@ -11,7 +11,7 @@ func (m *Manager) prepareEarlyStopAlarm(
 	ctx context.Context, creator string, info *Info, event *SpawnWakeEvent,
 ) bool {
 	if err := m.checkEarlyStopQueue(ctx, info.ID); err != nil {
-		m.setEarlyStopAlarmPending(info, creator, errors.Is(err, errSpawnWakeLookup))
+		m.setEarlyStopAlarmPending(info, creator, true)
 		m.releaseSpawnWakeEvent(event.WakeEventID)
 		m.logSpawnWakeSuppressed(ctx, creator, *event, "early_stop_queue", err)
 		return false
@@ -31,6 +31,23 @@ func (m *Manager) prepareEarlyStopAlarm(
 	event.EndedEarly = true
 	event.FinalAnswer = sanitizeSpawnWakeAnswer(m.endedEarlyAnswer(ctx, info))
 	return true
+}
+
+// Keep the original queue entry while the child's input can still be canceled.
+// Revalidate at dispatch as well, since the queue can change after selection.
+func (m *Manager) earlyStopWakeBlocked(
+	ctx context.Context,
+	creator string,
+	prompt *store.SessionInputSyntheticPrompt,
+) bool {
+	if prompt == nil {
+		return false
+	}
+	meta, err := syntheticPromptMeta(prompt)
+	if err != nil || meta == nil || meta.Kind != SpawnWakeKindEndedEarly {
+		return false
+	}
+	return errors.Is(m.validateSpawnWake(ctx, creator, meta), errSpawnWakeInputPending)
 }
 
 func (m *Manager) earlyStopCreatorWaiting(ctx context.Context, creator string) bool {

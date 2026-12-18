@@ -36,8 +36,10 @@ const (
 )
 
 var (
-	errSpawnWakeStale  = errors.New("session: stale child wake")
-	errSpawnWakeLookup = errors.New("session: child wake lookup can be retried")
+	errSpawnWakeStale = errors.New("session: stale child wake")
+	// Pending input invalidates this dispatch attempt, but cancellation can make the same alarm eligible again.
+	errSpawnWakeInputPending = fmt.Errorf("%w: child has pending input", errSpawnWakeStale)
+	errSpawnWakeLookup       = errors.New("session: child wake lookup can be retried")
 	// ErrSpawnWakeValidation reports structurally invalid child wake input.
 	ErrSpawnWakeValidation = errors.New("session: spawn wake validation failed")
 	// ErrSpawnWakeSessionNotLive reports that the creator cannot accept a wake prompt.
@@ -334,10 +336,9 @@ func (m *Manager) checkEarlyStopQueue(ctx context.Context, id string) error {
 	if queue.PendingActive == 0 {
 		return nil
 	}
-	pending := fmt.Errorf("%w: child has pending input", errSpawnWakeStale)
 	child, live := m.Get(id)
 	if !live || queue.PendingActive != len(queue.PendingLeaseIDs) {
-		return pending
+		return errSpawnWakeInputPending
 	}
 	child.mu.RLock()
 	consumed := child.consumedQueueIDs
@@ -345,7 +346,7 @@ func (m *Manager) checkEarlyStopQueue(ctx context.Context, id string) error {
 	// Only exclude leases that this turn consumed in the same queue snapshot.
 	for _, entryID := range queue.PendingLeaseIDs {
 		if !slices.Contains(consumed, entryID) {
-			return pending
+			return errSpawnWakeInputPending
 		}
 	}
 	return nil

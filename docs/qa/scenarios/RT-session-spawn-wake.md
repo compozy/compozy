@@ -383,6 +383,11 @@ independently of whether the stop caller or process watcher finalizes it.
 3. Have a member complete `ext__swarm__done` and end its turn. Verify the lead receives the completion report.
 4. Verify no extra `needs_attention` wake arrives. Repeat with a failed tool call and no other work.
 5. Verify the failed call does not suppress early-stop supervision.
+6. Cancel the only queued child input before dispatch. Verify the parent receives one warning for the original unanswered turn.
+7. Repeat after the warning enters the parent's queue. Add child input before the parent claims the warning.
+8. Verify the warning waits. Cancel the input. Verify the parent receives the same warning once.
+9. Repeat with input that arrives during parent dispatch. Verify the same result after cancellation.
+10. Let the child start a new turn instead. Verify the parent receives no warning for the previous turn.
 
 ## Recover an unanswered clarification turn
 

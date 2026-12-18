@@ -1980,9 +1980,14 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					t.Fatal(err)
 				}
 				supervise()
-				if _, err := db.CancelSessionInput(t.Context(), child.ID, "later", h.manager.now()); err != nil {
+				if _, wakes := notifier.calls(); len(wakes) != 0 || child.Info().EndedEarlyTurnID != "" ||
+					readMeta(t, child.MetaPath()).EarlyStopRetry.TurnID != turnID {
+					t.Fatalf("pending input changed the deferred settlement: %+v", wakes)
+				}
+				if _, err := h.manager.CancelQueuedPrompt(t.Context(), child.ID, "later"); err != nil {
 					t.Fatal(err)
 				}
+				want = 1
 			case "new turn":
 				h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 					out := make(chan acp.AgentEvent, 1)
@@ -2104,7 +2109,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 
 	t.Run("Should suppress early stop while an accepted wake or message waits", func(t *testing.T) {
 		t.Parallel()
-		h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+		h, db, notifier, _, child := newEarlyStopHarness(t, "", true, nil)
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 			h.manager.restartInputsHeld.Store(child.ID, true)
 			if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
@@ -2137,7 +2142,34 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 			t.Fatalf("pending monitor wake triggered early stop: %+v", wakes)
 		}
 
-		// A previously prepared alarm must also recheck the queue before dispatch.
+		retry := readMeta(t, child.MetaPath()).EarlyStopRetry
+		boundary := child.Meta().RestartBoundary
+		if boundary == nil || retry.TurnID == "" || retry.TurnID != boundary.TurnID || retry.AlarmPending {
+			t.Fatalf("missing deferred decision for the unanswered turn: %+v", retry)
+		}
+		if _, err := h.manager.CancelQueuedPrompt(ctx, child.ID, "monitor-wake"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := h.manager.Supervise(ctx, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 1 || !wakes[0].EndedEarly ||
+			child.Info().EndedEarlyTurnID != retry.TurnID || readMeta(t, child.MetaPath()).EarlyStopRetry.TurnID != "" {
+			t.Fatalf("expected one alarm for the original turn after cancellation, got %+v", wakes)
+		}
+	})
+
+	t.Run("Should retain a prepared alarm until the child input is canceled", func(t *testing.T) {
+		t.Parallel()
+		h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+		ctx := t.Context()
+		if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "monitor-wake", SessionID: child.ID, Text: "follow-up", QueueCap: 8, Now: h.manager.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		child.mu.Lock()
 		child.EndedEarlyTurnID = "prior-turn"
 		child.mu.Unlock()
@@ -2164,8 +2196,16 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		if !errors.Is(err, errSpawnWakeLookup) || !errors.Is(err, context.Canceled) {
 			t.Fatalf("lookup failure = %v, want retryable cancellation", err)
 		}
-		if _, err := db.CancelSessionInput(ctx, child.ID, "monitor-wake", h.manager.now()); err != nil {
+		if _, err := h.manager.CancelQueuedPrompt(ctx, child.ID, "monitor-wake"); err != nil {
 			t.Fatal(err)
+		}
+		for range 2 {
+			if err := h.manager.Supervise(ctx, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, wakes := notifier.calls(); len(wakes) != 1 || wakes[0].WakeEventID != meta.WakeEventID {
+			t.Fatalf("supervision lost the prepared alarm: %+v", wakes)
 		}
 		for range 2 {
 			h.manager.dispatchSpawnWake(ctx, info, BadgeNeedsAttention)
@@ -2409,8 +2449,11 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 		advance bool
 		during  string
 		seen    bool
+		pending string
 	}{
 		{name: "Should dispatch an early-stop wake while its child occurrence is current"},
+		{name: "Should retain a queued alarm while the child has pending input", pending: "before claim"},
+		{name: "Should release the alarm if child input arrives during dispatch", pending: "after claim"},
 		{name: "Should retain the queued alarm when the operator views its child", seen: true},
 		{name: "Should drop a queued early-stop wake after its child starts another turn", advance: true},
 		{name: "Should revalidate the child after input hooks", during: "input"},
@@ -2420,7 +2463,7 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h, _, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
+			h, db, notifier, parent, child := newEarlyStopHarness(t, "", true, nil)
 			promptChild(t, h, child)
 			_, wakes := notifier.calls()
 			if len(wakes) != 1 {
@@ -2529,8 +2572,39 @@ func TestManagerEarlyStopSupervision(t *testing.T) {
 					}
 				}
 			}
+			if tc.pending != "" {
+				holdChildInput := sync.OnceFunc(func() {
+					h.manager.restartInputsHeld.Store(child.ID, true)
+					if _, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+						ID: "follow-up", SessionID: child.ID, Text: "continue", QueueCap: 8, Now: h.manager.now(),
+					}); err != nil {
+						t.Fatal(err)
+					}
+				})
+				if tc.pending == "before claim" {
+					holdChildInput()
+				} else {
+					h.manager.inputAugmenter = func(_ context.Context, target *Session, message string) (string, error) {
+						if target.ID == parent.ID {
+							holdChildInput()
+						}
+						return message, nil
+					}
+				}
+			}
 			h.manager.restartInputsHeld.Delete(parent.ID)
 			h.manager.startNextQueuedInputPrompt(parent.ID)
+			if tc.pending != "" {
+				entry, err := h.manager.inputQueue.Get(t.Context(), parent.ID, queued.ID)
+				if err != nil || entry.Status != store.SessionInputQueueStatusQueued ||
+					entry.MessageID != wake.WakeEventID || (tc.pending == "before claim" && entry.AttemptCount != 0) ||
+					len(managerPromptCalls(h)) != 1 {
+					t.Fatalf("alarm changed while child input waited: %+v, %v", entry, err)
+				}
+				if _, err := h.manager.CancelQueuedPrompt(t.Context(), child.ID, "follow-up"); err != nil {
+					t.Fatal(err)
+				}
+			}
 			wantStatus := store.SessionInputQueueStatusSent
 			if tc.advance || tc.during != "" {
 				wantStatus = store.SessionInputQueueStatusFailed
