@@ -35,7 +35,7 @@ The [impact audit](../../_memory/change-impact.md) lists the affected contracts.
 | [#2171] Worker lifetime | [PR #2182] removed the Tasks starvation worker. Loop workers renew action leases. The former 15-minute reaper no longer owns these sessions. |
 | [#2142] Daemon CPU | [PR #2143], [PR #2149], [PR #2255] and [PR #2299] covered workspace registration reads and hosted index reuse. The branch keeps these paths. |
 | [#2012] Always-on roots | The existing filter excludes the instance main session by ID. A new browser test checks another root in List and Kanban. |
-| [#1813] CI retry ledger | Observers now receive the released turn state. Move and provider tests wait for the correct response and model. The timed hosted route runs in a separate process on its assigned shard. |
+| [#1813] CI retry ledger | Observers now receive the released turn state. Move and provider tests wait for the correct response and model. The timed hosted route runs in a separate process on its assigned shard. A pending read cannot delay the terminal close at lease expiry. |
 | [#1790] Performance census | [PR #2304] deferred secondary views. This branch also avoids mounting an empty desktop before the first layout. The original restore and median limits apply. |
 | [#1433] SQLite controls | The experiment upgrades only an isolated copy. Session writers stagger periodic and idle checkpoints. The historical core COMMIT still lacks a trace. |
 
@@ -546,6 +546,26 @@ The original sequence failed on the first reopen in three separate runs.
 The updated sequence passed all three runs. Each run canceled ten times and then confirmed once.
 The original scenario with this change passed 5 / 0 / 0 without retries.
 The production menu, animations and scenario timeout did not change.
+
+### Remote terminal at lease expiry
+
+The [bridge test](https://github.com/compozy/compozy/actions/runs/50263416165/job/155027598897) timed out after Cloud disconnected.
+The controller dropped the route during a health check. The [retry](https://github.com/compozy/compozy/actions/runs/50263416165/artifacts/17214080585) passed.
+The runner did not record how long the host held the session lock.
+
+A temporary overlay delayed one host session read by 2.3 seconds after the outage.
+The real controller, daemon and PostgreSQL ran the original test with its two-second WebSocket deadline.
+All three trials timed out before the host sent the policy close.
+The expiry tick now uses the same published lease as request admission.
+It detaches expired streams under the session state lock. It sends the close after it releases that lock.
+The host checks the lease again before it revokes stored sessions.
+
+- The delayed read passed 3 / 0 / 0 after the change. Three more timed trials received `4402` after 103, 55 and 252 ms.
+  Each trial also reached the `cloud` diagnosis.
+- The lock regression failed on the previous code. It checks that a valid stream stays open and the expired session loses access.
+  The expiry suite passed 200 / 0 / 0 with race detection on macOS and 120 / 0 / 0 on Linux.
+- The host and controller suites passed 130 / 0 / 0 with race detection.
+  Three runs of the unmodified bridge suite passed 12 / 0 / 0 with race detection.
 
 ## Desktop restore and switching
 

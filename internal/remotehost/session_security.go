@@ -310,19 +310,23 @@ func (s *Sessions) revokeMatching(
 	return err
 }
 
-func (s *Sessions) Expire(ctx context.Context) error {
-	s.serial.Lock()
-	defer s.serial.Unlock()
+func (s *Sessions) expireLiveRequests() {
 	now := s.now()
+	// endRequests checks the published lease and detaches streams under mu.
+	// A session read can hold serial past the deadline for the stream close.
 	s.endRequests(func(session Session) error {
 		if !now.Before(session.ExpiresAt) {
 			return ErrSessionExpired
 		}
-		if _, available := s.security.CurrentLease(now); !available {
-			return ErrEntitlement
-		}
-		return nil
+		return s.admission.entitled(session.Route, now)
 	})
+}
+
+func (s *Sessions) expireLease(ctx context.Context) error {
+	s.serial.Lock()
+	defer s.serial.Unlock()
+	// A renewal can publish a new lease while this tick waits for storage.
+	now := s.now()
 	s.mu.RLock()
 	lease := s.admission.lease
 	s.mu.RUnlock()

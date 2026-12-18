@@ -19,6 +19,8 @@
   On Windows, Claude uses authenticated loopback HTTP for hosted tools unless the operator selects a transport.
   Direct Node entry points for supported adapters keep the bind requirement. No hook or configuration key changes.
 - **Isolation and storage.** A worktree stays bound to its workspace and profile. Web discards protected rows when access ends.
+  Remote streams use the published lease. Expiry closes the stream before a pending session read can delay revocation.
+  The host checks the current lease again before it revokes stored sessions. The close codes and admission rules stay the same.
   Selection and continuation checks use existing lineage records. User files keep their format.
   Global migration 256 adds an optional reason code to dead runtime records. Existing records retain the diagnostic and timestamp.
   A new MCP failure supplies the code. Cached reads and suppressed probes can then show the same advice after restart.
