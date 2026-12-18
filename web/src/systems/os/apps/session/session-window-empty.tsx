@@ -6,18 +6,16 @@ import { useDataScope } from "@/systems/workspace";
 
 import { OsSessionsDeriveHost } from "../../components/os-sessions-derive-host";
 import { useOsAppLauncher } from "../../hooks/use-os-app-launcher";
-import { useMeasuredWidth } from "./use-measured-width";
+import { useMeasuredWidth } from "@/hooks/use-measured-width";
 import { useSessionWindowSidebar } from "./use-session-window-sidebar";
 import {
   SessionDeriveContext,
-  SessionPanelToggle,
+  SessionListHeadStart,
   SessionSidebar,
   SessionSidebarLayout,
-  SessionWindowViewControls,
   isSessionWindowPhone,
   useSessionSidebarState,
   useSessionWindowViewState,
-  type SessionWindowViewMode,
 } from "@/systems/session";
 
 const SessionProcessChoiceDialog = lazy(() =>
@@ -43,53 +41,6 @@ function SessionWindowEmptyHost({ children }: { children: ReactNode }) {
     <OsSessionsDeriveHost workspaceId={scope?.kind === "project" ? scope.workspaceId : null}>
       {() => children}
     </OsSessionsDeriveHost>
-  );
-}
-
-/**
- * The head's start edge over the list view: the rail toggle and the view controls. With the
- * rail open the edge spans the rail, so its divider continues the rail's own; with the rail
- * closed the controls fold into one menu. A phone-width window keeps them in the rail.
- */
-function SessionListHeadStart({
-  windowId,
-  phone,
-  rail,
-  view,
-  onViewChange,
-  onManageComputers,
-}: {
-  windowId: string;
-  phone: boolean;
-  /** The window's rail; the head renders outside the window, so it comes in resolved. */
-  rail: { open: boolean; toggle: () => void; width: number };
-  view: SessionWindowViewMode;
-  onViewChange: (next: SessionWindowViewMode) => void;
-  onManageComputers: () => void;
-}) {
-  const { open, toggle, width } = rail;
-  const aligned = open && !phone;
-  return (
-    <div
-      className={
-        aligned
-          ? "flex h-window-head items-center gap-2 border-r border-line pr-3"
-          : "flex items-center gap-1"
-      }
-      data-testid="session-window-head-start"
-      style={aligned ? { width: `calc(${width}px - 1rem)` } : undefined}
-    >
-      <SessionPanelToggle panel="sidebar" open={open} onToggle={toggle} />
-      {phone ? null : (
-        <SessionWindowViewControls
-          compact={!aligned}
-          onManageComputers={onManageComputers}
-          onValueChange={onViewChange}
-          value={view}
-          windowScopeId={windowId}
-        />
-      )}
-    </div>
   );
 }
 

@@ -5,7 +5,7 @@ title: Review a session's branch and uncommitted changes in the Changes tab
 persona: Dora
 journey: J-14
 expected: The Review panel shows only Changes (no tab strip): the session root's diff against its base with scope, head → base, totals and a changed-files tree; sensitive sides stay gated, generated files collapse, split/unified persists; Uncommitted drops committed files; any git-resolvable base works and a missing one shows "Base <ref> not found" with Choose base; agent edits appear without a manual refresh and external edits appear on Refresh; a turn's changed-file row focuses that file; diffs over 200 files or 20,000 lines show one file at a time; a file too large to expand says so instead of failing silently; a saved missing base falls back to the default with a notice; focusing the session window from another in-app window refreshes the summary.
-entry_points: web session Review panel (Changes toggle in the session head); PR chip menu Review changes; a turn's Changed files rows; compozy session changes
+entry_points: web session Review panel (More session actions → Changes); PR chip menu Review changes; a turn's Changed files rows; compozy session changes
 qa_status: untested
 bug_ids:
 fix_status:
@@ -22,7 +22,7 @@ git project on a feature branch that has a committed edit, uncommitted edits (in
 
 Walk:
 
-1. Open the Review panel with **Changes** in the session head. It has no tab strip. The header shows the scope (**Branch**),
+1. Open **More session actions**. Select **Changes**, the first item. It has no tab strip. The header shows the scope (**Branch**),
    `head → base` (for example `feat/review → main`), the totals and the toolbar. The tree and the
    diff list hold the same files.
 2. Select `.env` in the tree: its diff is gated behind **Show contents**. The generated lock file

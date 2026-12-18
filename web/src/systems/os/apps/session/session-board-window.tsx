@@ -24,7 +24,7 @@ import { useOsAppLauncher } from "../../hooks/use-os-app-launcher";
 import { useSessionBoardWindow } from "./hooks/use-session-board-window";
 import { useSessionWindowRuntime } from "./hooks/use-session-window-runtime";
 import { SessionBoardDrawer } from "./session-board-drawer";
-import { useMeasuredWidth } from "./use-measured-width";
+import { useMeasuredWidth } from "@/hooks/use-measured-width";
 
 const SessionProcessChoiceDialog = lazy(() =>
   import("@/systems/session").then(module => ({

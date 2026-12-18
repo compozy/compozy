@@ -28,7 +28,7 @@ for the native line, one that advertises `session/fork` + `session/load`
 2. Click "Fork from here": the dialog shows the locked agent and "Carries over N of M messages · X B";
    there is no fork-point field and no Open in choice. Cancel closes without creating anything.
 3. Fork session: the same window now shows the child (same window id, no second session window);
-   the pill reads "Forked from {source title}" and opens the source; `GET …/transcript` on the source
+   the **Forked** link opens the source. Focus the link to read "Forked from {source title}"; `GET …/transcript` on the source
    reports the same `max_sequence` as before and all three turns remain.
 4. From the window overflow → "Fork session…": the line reads "Carries over N messages"; on the native agent
    (idle, bound) the line adds "Uses the agent's own session clone."; on a replay-only agent it does not.

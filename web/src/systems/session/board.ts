@@ -3,6 +3,7 @@
  * plus the pull-request and waiting facts its cards share with the session
  * topbar. Grouped so the public barrel reads as one contract.
  */
+export { SessionListHeadStart } from "./components/session-board/session-list-head-start";
 export { SessionViewToggle } from "./components/session-board/session-view-toggle";
 export {
   SessionWindowViewControls,

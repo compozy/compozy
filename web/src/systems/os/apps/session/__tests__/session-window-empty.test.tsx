@@ -15,7 +15,7 @@ import { SessionDeriveContext } from "@/systems/session";
 
 const hostSpy = vi.fn();
 let railOpen = true;
-let savedRailWidth = 320;
+let savedRailWidth = 360;
 let mockScope: { kind: "project"; workspaceId: string } | { kind: "all" } | null = {
   kind: "project",
   workspaceId: "ws-empty-test",
@@ -60,16 +60,21 @@ vi.mock("../use-session-window-sidebar", () => ({
   }),
 }));
 
+vi.mock("@/systems/session/components/session-panel-toggle", () => ({
+  SessionPanelToggle: ({ open }: { open: boolean }) => (
+    <button data-testid="mock-rail-toggle" data-open={String(open)} type="button" />
+  ),
+}));
+vi.mock("@/systems/session/components/session-board/session-window-view-controls", () => ({
+  SessionWindowViewControls: ({ compact }: { compact?: boolean }) => (
+    <div data-testid="mock-view-controls" data-compact={String(compact === true)} />
+  ),
+}));
+
 vi.mock("@/systems/session", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/session")>();
   return {
     ...actual,
-    SessionPanelToggle: ({ open }: { open: boolean }) => (
-      <button data-testid="mock-rail-toggle" data-open={String(open)} type="button" />
-    ),
-    SessionWindowViewControls: ({ compact }: { compact?: boolean }) => (
-      <div data-testid="mock-view-controls" data-compact={String(compact === true)} />
-    ),
     useSessionWindowViewState: () => ({ view: "list", setView: vi.fn() }),
     useSessionSidebarState: () => ({ width: savedRailWidth }),
     SessionSidebarLayout: ({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) => (
@@ -101,7 +106,7 @@ describe("SessionWindowEmpty", () => {
   beforeEach(() => {
     hostSpy.mockClear();
     railOpen = true;
-    savedRailWidth = 320;
+    savedRailWidth = 360;
     mockScope = { kind: "project", workspaceId: "ws-empty-test" };
   });
 
@@ -158,7 +163,7 @@ describe("SessionWindowEmpty", () => {
       render(<SessionWindowEmpty windowId="win-empty-head" />);
 
       const start = renderHeadStart();
-      expect(start.style.width).toBe("calc(320px - 1rem)");
+      expect(start.style.width).toBe("calc(360px - 1rem)");
       expect(screen.getByTestId("mock-rail-toggle")).toHaveAttribute("data-open", "true");
       expect(screen.getByTestId("mock-view-controls")).toHaveAttribute("data-compact", "false");
     });

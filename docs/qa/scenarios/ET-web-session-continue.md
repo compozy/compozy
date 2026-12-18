@@ -29,7 +29,8 @@ commands:
 3. Continue with a first message. Confirm the current window shows the target agent.
    Confirm the source stops without archiving. Read its transcript by ID.
 4. Switch once more. Expand **Earlier conversation** and confirm both prior agents' turns appear in order.
-5. Continue without a message. Confirm the divider appears above "Nothing said here yet".
+   Focus **Switched** to read the previous agent. Select the link to open the earlier conversation.
+5. Continue without a message. Focus **Continued** to read the source agent. Confirm the divider appears above "Nothing said here yet".
 6. Use Continue from the sessions modal and agent detail. Check that an open source window is reused.
    Close the source window and repeat. Confirm the replacement opens in its own window.
 7. Rate-limit a user session's turn (RT-provider-error-handoff): the marker offers

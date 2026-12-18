@@ -11,7 +11,6 @@ import {
   type SessionPayload,
   sideChatHostRefusal,
   type SessionSideView,
-  SessionPanelToggle,
   SIDE_CHAT_COPY,
   SIDE_CHAT_PANEL_TOGGLE,
   sessionWindowDrawerLogic,
@@ -141,16 +140,16 @@ export function useSessionWindowSideChat({
     submitInterceptor,
     onCommandAction,
     /** The head toggle; absent where the session can't hold side chats. */
-    control: supported ? (
-      <SessionPanelToggle
-        {...SIDE_CHAT_PANEL_TOGGLE}
-        attention={list.attention}
-        count={list.sides.length}
-        onToggle={toggle}
-        open={panel.open}
-        shortcut={shortcut ?? undefined}
-      />
-    ) : undefined,
+    control: supported
+      ? {
+          ...SIDE_CHAT_PANEL_TOGGLE,
+          attention: list.attention,
+          count: list.sides.length,
+          onToggle: toggle,
+          open: panel.open,
+          shortcut: shortcut ?? undefined,
+        }
+      : undefined,
   };
 }
 

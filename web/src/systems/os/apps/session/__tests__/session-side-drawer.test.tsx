@@ -13,6 +13,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  SessionPanelToggle,
   type SessionPayload,
   type SessionSideItem,
   sessionWindowDrawerKind,
@@ -70,7 +71,7 @@ function MainPane({ value, permission }: { value: SessionWindowSideChat; permiss
   Object.assign(chat, value);
   return (
     <div>
-      {value.control}
+      {value.control && <SessionPanelToggle {...value.control} />}
       <textarea
         aria-label="Session prompt"
         data-focus-target="session-composer"

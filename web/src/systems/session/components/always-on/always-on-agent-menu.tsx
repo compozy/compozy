@@ -3,13 +3,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { Archive, Bot, HeartPulse, Pause, Play } from "@compozy/ui/icons";
 
 import {
-  Button,
-  DropdownMenu,
-  DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  TopbarOverflowIcon,
 } from "@compozy/ui";
 
 import {
@@ -37,14 +34,10 @@ export function AlwaysOnAgentMenu({
   const openCheckIns = () =>
     void navigate({ to: "/agents/$name/$page", params: { name, page: "check-ins" }, search });
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={`${instance.label} actions`}
-        render={<Button size="icon-sm" type="button" variant="quiet" />}
-      >
-        <TopbarOverflowIcon aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-48">
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Always-on agent</DropdownMenuLabel>
         {paused ? (
           <DropdownMenuItem
             disabled={agentInstanceResumeBlocked(instance)}
@@ -76,7 +69,7 @@ export function AlwaysOnAgentMenu({
           <Archive aria-hidden="true" />
           Archive
         </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </DropdownMenuGroup>
+    </>
   );
 }

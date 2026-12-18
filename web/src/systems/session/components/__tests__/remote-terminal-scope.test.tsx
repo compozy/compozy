@@ -201,6 +201,7 @@ describe("Remote session terminal & files scope gating (UT-089)", () => {
     await waitFor(() =>
       expect(screen.getByTestId(`session-computer-chip-${DEVBOX_ID}`)).toBeInTheDocument()
     );
+    fireEvent.click(screen.getByTestId("session-actions-trigger"));
     expect(screen.getByTestId("session-remote-files-action")).toBeInTheDocument();
     // No Terminal control anywhere for a principal without `terminal:operate`.
     expect(screen.queryByTestId("session-remote-terminal-action")).toBeNull();
@@ -229,7 +230,9 @@ describe("Remote session terminal & files scope gating (UT-089)", () => {
       </QueryClientProvider>
     );
 
-    const terminalButton = await screen.findByRole("button", { name: "Terminal on devbox" });
+    await screen.findByTestId(`session-computer-chip-${DEVBOX_ID}`);
+    fireEvent.click(screen.getByTestId("session-actions-trigger"));
+    const terminalButton = await screen.findByRole("menuitem", { name: "Terminal" });
     fireEvent.click(terminalButton);
     expect(userOpen).toHaveBeenCalledWith(
       expect.objectContaining({

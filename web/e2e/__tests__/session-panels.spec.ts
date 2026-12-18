@@ -424,7 +424,13 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       "e2e-panel-first"
     );
     const toggle = panelsMenu(first);
-    const reviewToggle = first.getByTestId("session-review-toggle");
+    const selectChanges = async () => {
+      await first.getByTestId("session-actions-trigger").click();
+      await page
+        .getByRole("menu", { name: "Session actions" })
+        .getByTestId("session-review-toggle")
+        .click();
+    };
     const review = first.getByTestId("session-review-panel");
     const slot = first.getByTestId("session-extension-panel-slot");
 
@@ -439,7 +445,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
     });
 
     await test.step("Review takes a split diff mode before the panel opens", async () => {
-      await reviewToggle.click();
+      await selectChanges();
       await expect(review).toBeVisible();
       await review.getByTestId("changes-diff-mode").click();
       await expect(review.locator("[data-slot='diff-viewer']")).toHaveAttribute(
@@ -465,7 +471,7 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
     });
 
     await test.step("the Review toggle closes the panel and keeps the diff mode", async () => {
-      await reviewToggle.click();
+      await selectChanges();
       await expect(slot).toHaveCount(0);
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
       await expect(review).toBeVisible();

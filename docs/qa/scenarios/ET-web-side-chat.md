@@ -5,7 +5,7 @@ title: Ask side questions while the main session works
 persona: Rafa
 journey: J-15-operate-session-via-cli-api
 expected: Side questions use frozen main context without interrupting main work or adding messages to its transcript; side history, attention, lifecycle, and profile ownership remain attached to the source.
-entry_points: Web session Side chats; /side <question>; session.side.toggle; POST/GET /api/workspaces/{workspace_id}/sessions/{session_id}/sides
+entry_points: Web More session actions → Side chats; /side <question>; session.side.toggle; POST/GET /api/workspaces/{workspace_id}/sessions/{session_id}/sides
 qa_status: planned
 bug_ids:
 fix_status:
@@ -15,6 +15,8 @@ evidence:
 last_report:
 overlaps: RT-session-derive-native-fork; RT-session-derive-retry; ET-cli-session-continue
 ---
+
+Open **More session actions**. Check the count next to **Side chats**. Select **Side chats** to open the drawer.
 
 Planned 2026-11-19 for the side-chat spec. No scenario walk was executed in the backend slice:
 the authorized local validation is generation and `go build ./...`; integration owns the combined walk.

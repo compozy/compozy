@@ -132,7 +132,7 @@ export function useSessionWindowController(input: {
   origin?: SessionOriginView | null;
   onOpenOriginSource?: (sessionId: string) => void;
   /** The side chats head toggle, owned by the window's side chat host. */
-  sideChatsControl?: React.ReactNode;
+  sideChatsControl?: Parameters<typeof useSessionTopbarSlot>[0]["sideChatsControl"];
   /** The extension panel toggles, after Side chats; owned by the panel host. */
   panelsControl?: React.ReactNode;
   /** The extension panels active on the session, in display order (`session.panel.toggle`). */
@@ -276,6 +276,7 @@ export function useSessionWindowController(input: {
     panelsControl,
     sidebarOpen: sidebar.open,
     onSidebarToggle: sidebar.toggle,
+    windowLive: liveDataEnabled,
     transportChip: <SessionTransportChip windowLive={liveDataEnabled} />,
     hasLiveGoal: goal.hasLiveGoal,
     onInspectorToggle: inspector.toggle,
