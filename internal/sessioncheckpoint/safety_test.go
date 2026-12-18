@@ -213,6 +213,34 @@ func TestRestoreExclusions(t *testing.T) {
 
 func TestConditionalApply(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve a new file created between verification and publication", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		root, err := openCheckoutRoot(f.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := root.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		change := transition{
+			name:  "file",
+			local: "file",
+			root:  root,
+			after: treeEntry{mode: regular},
+			data:  []byte("restore"),
+		}
+		if err := change.verify(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.write("file", "editor")
+		state, err := change.publish(t.Context())
+		if state != notPublished || !errors.Is(err, ErrPreimageChanged) || f.read("file") != "editor" {
+			t.Fatalf("publication = %v, error = %v, contents = %q", state, err, f.read("file"))
+		}
+	})
 	t.Run(
 		"Should restore missing files privately and reverse only the directories created by apply",
 		func(t *testing.T) {

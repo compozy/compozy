@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
@@ -58,6 +59,23 @@ func rewindRequest(t *testing.T, db *SessionDB, id string) store.ConversationRew
 		ExpectedGeneration: target.Generation, ExpectedMaxSequence: target.MaxSequence,
 		TranscriptEpoch: target.Generation + 1, BaselineJSON: string(baseline),
 	}
+}
+
+func testRewindStopImpact(t *testing.T) {
+	t.Parallel()
+	db := openTestSessionDB(t, "sess-stop-impact")
+	recordRewindPrompt(t, db, "turn", "first", "prompt")
+	recordRewindEvent(t, db, acp.AgentEvent{Type: events.SessionStopEscalated, TurnID: "turn"})
+	assertImpact := func(want int64) {
+		t.Helper()
+		impact, err := db.ConversationRewindTarget(t.Context(), "first")
+		if err != nil || impact.DiscardedTurns != 1 || impact.DiscardedMessages != want {
+			t.Fatalf("impact = %+v, %v, want one turn and %d messages", impact, err, want)
+		}
+	}
+	assertImpact(1)
+	recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "turn", Text: "reply"})
+	assertImpact(2)
 }
 
 func testRepeatedRewind(t *testing.T) {

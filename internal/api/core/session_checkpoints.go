@@ -110,6 +110,10 @@ func invalidCheckpointRequest(c *gin.Context, message string) {
 }
 
 func (h *BaseHandlers) respondCheckpointError(c *gin.Context, err error) {
+	if errors.Is(err, apptoken.ErrRouteForbidden) {
+		RespondAppTokenError(c, err, true)
+		return
+	}
 	err = CheckpointError(c.Request.Context(), err)
 	status := StatusForSessionError(err)
 	if status == http.StatusInternalServerError {
@@ -168,8 +172,11 @@ func (h *BaseHandlers) PreviewSessionRewind(c *gin.Context) {
 	c.JSON(http.StatusOK, SessionRewindPreviewPayload(result, route.access))
 }
 
-// CheckRewindFileWrite rejects remote restore requests before workspace resolution.
+// CheckRewindFileWrite checks file mutation access before workspace resolution.
 func CheckRewindFileWrite(ctx context.Context) error {
+	if _, app := AppTokenFromContext(ctx); app {
+		return apptoken.ErrRouteForbidden
+	}
 	if principal, remote := remotehost.PrincipalFromContext(ctx); remote {
 		if err := remotehost.CheckScope(principal, remoteproto.ScopeFilesW); err != nil {
 			return &session.RewindError{Code: rewindScopeRequired}

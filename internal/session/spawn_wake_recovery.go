@@ -72,7 +72,7 @@ func (m *Manager) recoverSpawnShutdownWakes(ctx context.Context, infos []*Info) 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if restartResumeBlocked(ctx, info.Lineage.ParentSessionID) {
+		if RestartResumeBlocked(ctx, info.Lineage.ParentSessionID) {
 			continue
 		}
 		if err := m.recoverSpawnShutdownWake(ctx, info); err != nil && ctx.Err() == nil {

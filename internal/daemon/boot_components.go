@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"fmt"
-	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -90,7 +89,8 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 func (d *Daemon) servingBootSteps(
 	ctx context.Context, state *bootState, cleanup *bootCleanup, bootStarted time.Time,
 ) []bootStep {
-	var resumeFilter atomic.Pointer[session.CheckpointResumeFilter]
+	// Boot and the deferred queue run these steps in order, on one goroutine at a time.
+	var resumeFilter *session.CheckpointResumeFilter
 	return []bootStep{
 		// Everything below runs in the serving phase: the read model is reachable, and only now may
 		// recovery start providers, whose hosted MCP proxies need the listeners.
@@ -103,7 +103,7 @@ func (d *Daemon) servingBootSteps(
 		}},
 		{name: "recoverCheckpointRewinds", run: func() error {
 			return state.admitBootWork(ctx, func(ctx context.Context) error {
-				resumeFilter.Store(recoverBootCheckpointRewinds(ctx, state))
+				resumeFilter = d.recoverBootCheckpointRewinds(ctx, state)
 				return ctx.Err()
 			})
 		}},
@@ -115,7 +115,7 @@ func (d *Daemon) servingBootSteps(
 		}},
 		{name: "recoverBootDelegatedSessions", run: func() error {
 			return state.admitBootWork(ctx, func(ctx context.Context) error {
-				blocked := resumeFilter.Load()
+				blocked := resumeFilter
 				if blocked == nil {
 					state.logger.WarnContext(
 						ctx,
@@ -129,7 +129,7 @@ func (d *Daemon) servingBootSteps(
 		{name: "resumeBootInterruptedSessions",
 			run: func() error {
 				return state.admitBootWork(ctx, func(ctx context.Context) error {
-					blocked := resumeFilter.Load()
+					blocked := resumeFilter
 					if blocked == nil {
 						state.logger.WarnContext(
 							ctx,

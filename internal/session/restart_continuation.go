@@ -17,8 +17,8 @@ var ErrRestartContinuationSkipped = errors.New("session: restart continuation re
 
 type checkpointResumeFilterKey struct{}
 
-// Shutdown wakes can reach ancestors outside the filtered restart plan.
-func restartResumeBlocked(ctx context.Context, id string) bool {
+// RestartResumeBlocked checks the boot filter for delegated children and parent wakes.
+func RestartResumeBlocked(ctx context.Context, id string) bool {
 	filter, ok := ctx.Value(checkpointResumeFilterKey{}).(CheckpointResumeFilter)
 	return ok && filter.blocks(ctx, id)
 }
@@ -63,7 +63,7 @@ func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked Checkpo
 // Idle instance mains and required worker parents reopen their binding without replaying a
 // completed turn. Preserve a refused binding in the existing restart history as well as the log.
 func (m *Manager) resumeRestartWaitingSession(ctx context.Context, id string) error {
-	if restartResumeBlocked(ctx, id) {
+	if RestartResumeBlocked(ctx, id) {
 		return ErrRestartContinuationSkipped
 	}
 	ctx, releaseMove, err := m.guardMove(ctx, id, moveRestart)
@@ -381,6 +381,9 @@ func (m *Manager) pendingRestartCheckpoint(
 func (m *Manager) skipRestartContinuation(
 	ctx context.Context, meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint, reason string,
 ) error {
+	if reason == restartParentStoppedReason && m.restartAncestorBlocked(ctx, meta.Lineage) {
+		return ErrRestartContinuationSkipped
+	}
 	checkpoint.Reason = reason
 	if err := m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
 		"Interrupted by CompozyOS restart. Automatic continuation paused: "+strings.ReplaceAll(reason, "_", " ")+
