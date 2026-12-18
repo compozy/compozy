@@ -1,4 +1,4 @@
-import { additionalSessions } from "./additional-sessions.fixtures";
+import { additionalSessions } from "./session-header-additional-fixtures";
 import { continuedSessionFixture } from "@/systems/session/mocks/derive-fixtures";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { sessionOriginView } from "@/systems/session/lib/session-origin";
@@ -6,7 +6,6 @@ import { SESSION_LINK_SETS } from "@/systems/session/mocks/session-links-fixture
 import { linkFacts } from "@/systems/session/lib/session-linked-work";
 import type { WorktreeChipState } from "@/systems/workspace/components/worktree-state-chip";
 import type { SessionStatusMove } from "@/systems/session/components/session-status-line";
-import { TRIAGE } from "../always-on-agents-shared/fixtures";
 import { COMPUTERS_PRO, LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
 import type { RemoteSessionRowEntry } from "@/systems/computers/mocks/remote-computers-fixtures-sessions";
 import {
@@ -15,7 +14,9 @@ import {
 } from "@/systems/session/mocks/session-pull-request-fixtures";
 import type { SessionPullRequestFacts } from "@/systems/session/lib/session-pull-request";
 
-export const studio = { ...COMPUTERS_PRO.find(c => c.name === "studio")!, name: "mac-studio" };
+const studioComputer = COMPUTERS_PRO.find(c => c.name === "studio");
+if (!studioComputer) throw new Error("The session header requires the studio computer fixture.");
+export const studio = { ...studioComputer, name: "mac-studio" };
 
 export const extensionPanels = {
   Swarm: {
@@ -41,7 +42,7 @@ export interface Example extends RemoteSessionRowEntry {
   pullRequestState?: string;
   agentMode?: "active" | "paused";
   superseded?: boolean;
-  sideChats?: string[][];
+  sideChats?: ExampleMessage[][];
   stopContext?: { hasLiveGoal: boolean; runningProcesses: number; processPorts: number[] };
   userScope?: boolean;
   child?: boolean;
@@ -86,7 +87,10 @@ export const sessions: Example[] = [
     prNumber: 2347,
     branch: "swarm-messaging-reliability",
     panels: [{ name: "Swarm" }, { name: "Checks" }],
-    sideChats: [["Which receipts were duplicated?"], ["What happens on a retry?"]],
+    sideChats: [
+      [{ id: "receipts", text: "Which receipts were duplicated?" }],
+      [{ id: "retry", text: "What happens on a retry?" }],
+    ],
     prompt:
       "Check delivery when a worker reconnects. Keep the pull request open while the checks run.",
     answer:
@@ -104,7 +108,10 @@ export const sessions: Example[] = [
       { name: "Swarm", needsReview: true },
       { name: "Checks", unavailable: true },
     ],
-    sideChats: [["Which receipts were duplicated?"], ["What happens on a retry?"]],
+    sideChats: [
+      [{ id: "receipts", text: "Which receipts were duplicated?" }],
+      [{ id: "retry", text: "What happens on a retry?" }],
+    ],
     prompt: "Check whether replaying a receipt can duplicate the message.",
     answer:
       "Both workers received the same delivery ID. I replayed the receipt after reconnecting. The message appeared once in each inbox.",
@@ -232,8 +239,8 @@ export const sessions: Example[] = [
   {
     ...local,
     id: "always",
-    agent: TRIAGE.label,
-    title: TRIAGE.label,
+    agent: "Triage Lead",
+    title: "Triage Lead",
     agentMode: "active",
     seenRequired: true,
     state: "attention",
@@ -385,3 +392,5 @@ export function sessionSource(active: Example, all: Example[]) {
     parent && !active.source.unavailable ? parent : null
   );
 }
+
+export type ExampleMessage = { id: string; text: string };

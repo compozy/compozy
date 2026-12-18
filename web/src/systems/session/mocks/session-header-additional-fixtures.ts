@@ -1,4 +1,4 @@
-import type { Example } from "./sessions.fixtures";
+import type { Example } from "./session-header-fixtures";
 
 export const additionalSessions: Pick<
   Example,

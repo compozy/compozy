@@ -7,20 +7,8 @@ import { SessionTransportContext } from "@/systems/session/lib/session-transcrip
 import { SESSION_TRANSPORT_LIVE } from "@/systems/session/lib/session-transport";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type { WorktreeChipState } from "@/systems/workspace/components/worktree-state-chip";
-import { studio, type Example } from "./sessions.fixtures";
+import { studio } from "@/systems/session/mocks/session-header-fixtures";
 import type { HeaderProps } from "./header";
-
-export function hasSessionSignals(active: Example) {
-  return Boolean(
-    active.move ||
-    active.archived ||
-    active.unrestricted ||
-    active.worktree ||
-    (active.stream && !active.computerOffline) ||
-    active.agentMode ||
-    active.superseded
-  );
-}
 
 export function OriginLink({ options }: { options: HeaderProps }) {
   const { origin, select } = options;
@@ -108,8 +96,8 @@ const WORKTREE_SIGNAL = {
 } satisfies Record<WorktreeChipState, { icon: typeof FolderGit2; tone: string }>;
 
 export function SessionSignals({ options }: { options: HeaderProps }) {
-  const { active, select, viewer, update, reveal } = options;
-  const { move, archived, worktree } = active;
+  const { active, select, reveal } = options;
+  const { worktree } = active;
   const signal = worktree && WORKTREE_SIGNAL[worktree];
   return (
     <>
@@ -134,30 +122,37 @@ export function SessionSignals({ options }: { options: HeaderProps }) {
         </Button>
       )}
       {active.stream && <Transport options={options} />}
-      {(move || archived) && (
-        <SessionStatusLine
-          session={{
-            ...primarySessionFixture,
-            badge: active.state === "attention" ? "needs-attention" : active.state,
-            archived_at: archived ? "2026-12-18T02:08:00Z" : null,
-          }}
-          showState={false}
-          move={
-            move && move !== "moved"
-              ? {
-                  phase: move,
-                  targetName: studio.name,
-                  onAction: viewer
-                    ? undefined
-                    : move === "review"
-                      ? () => reveal("Move session")
-                      : () => update({ move: undefined }),
-                }
-              : null
-          }
-          movedTo={move === "moved" ? studio.name : null}
-        />
-      )}
+      <MoveStatus options={options} />
     </>
+  );
+}
+
+function MoveStatus({ options }: { options: HeaderProps }) {
+  const { active, viewer, reveal, update } = options;
+  const { move, archived } = active;
+  if (!move && !archived) return null;
+  return (
+    <SessionStatusLine
+      session={{
+        ...primarySessionFixture,
+        badge: active.state === "attention" ? "needs-attention" : active.state,
+        archived_at: archived ? "2026-12-18T02:08:00Z" : null,
+      }}
+      showState={false}
+      move={
+        move && move !== "moved"
+          ? {
+              phase: move,
+              targetName: studio.name,
+              onAction: viewer
+                ? undefined
+                : move === "review"
+                  ? () => reveal("Move session")
+                  : () => update({ move: undefined }),
+            }
+          : null
+      }
+      movedTo={move === "moved" ? studio.name : null}
+    />
   );
 }

@@ -1,4 +1,4 @@
-import { workspaceWorkingLabel } from "@/systems/workspace/lib/workspace-working-label";
+import { workspaceWorkingLabel } from "@/systems/workspace/labels";
 import type { SessionListGroupSpec } from "./session-list-groups";
 
 /**

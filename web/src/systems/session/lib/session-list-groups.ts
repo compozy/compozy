@@ -15,7 +15,7 @@ import {
   workspaceBadgeIdentity,
   type WorkspaceBadgeIdentity,
 } from "@/systems/workspace/lib/workspace-badge-identity";
-import { workspaceWorkingLabel } from "@/systems/workspace/lib/workspace-working-label";
+import { workspaceWorkingLabel } from "@/systems/workspace/labels";
 
 import type { fetchSessionFacets } from "../adapters/session-catalog-api";
 import type { SessionListFilters } from "../types";

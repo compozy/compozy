@@ -12,9 +12,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  StateGlyph,
   TopbarOverflowIcon,
-  type TopbarSlotValue,
 } from "@compozy/ui";
 import {
   ChevronDown,
@@ -35,7 +33,6 @@ import {
   SquareTerminal,
   type LucideIcon,
 } from "@compozy/ui/icons";
-import { ComputerChip } from "@/systems/computers/components/computer-chip";
 import { ComputerScopePicker } from "@/systems/computers/components/computer-scope-picker";
 import {
   LOCAL_COMPUTER,
@@ -43,21 +40,18 @@ import {
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { SessionViewToggle } from "@/systems/session/components/session-board/session-view-toggle";
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
-import { ExtensionPanels } from "./panels";
+
 import { SESSION_MENU_ACTIONS } from "@/systems/session/lib/session-menu-actions";
-import {
-  SessionPrimaryAction,
-  SessionStopDialog,
-} from "@/systems/session/components/session-primary-action";
-import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
-import { TRIAGE } from "../always-on-agents-shared/fixtures";
+import { SessionStopDialog } from "@/systems/session/components/session-primary-action";
 import type { useFixtureLinks } from "../always-on-agents-shared/hooks/use-fixture-links";
 import type { SessionOriginView } from "@/systems/session/lib/session-origin";
-import { hasSessionSignals, SessionSignals, OriginLink } from "./signals";
-import { WorkLink, showInlineWork } from "./work-menu";
+import { showInlineWork } from "./header-state";
 import { SESSION_SIDEBAR_DEFAULT_WIDTH } from "@/systems/session/lib/session-sidebar-width";
-import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
-import { worktreeBlocked, type Example, type ExtensionPanelName } from "./sessions.fixtures";
+import {
+  worktreeBlocked,
+  type Example,
+  type ExtensionPanelName,
+} from "@/systems/session/mocks/session-header-fixtures";
 
 export type Panel =
   | "Details"
@@ -166,7 +160,7 @@ export function ViewOptions({ options, inline }: { options: HeaderProps; inline:
   );
 }
 
-function ListControls({ options }: { options: HeaderProps }) {
+export function ListControls({ options }: { options: HeaderProps }) {
   const aligned = options.mode === "list" && options.rail && !options.compact;
   const inline = options.mode === "kanban" ? !options.phone : aligned;
   return (
@@ -188,36 +182,11 @@ function ListControls({ options }: { options: HeaderProps }) {
   );
 }
 
-function SessionActions({ options, canStop }: { options: HeaderProps; canStop: boolean }) {
+export function SessionActions({ options, canStop }: { options: HeaderProps; canStop: boolean }) {
   const [confirmStop, setConfirmStop] = useState(false);
-  const { active, panel, reveal, viewer, computer, update } = options;
-  const agent = active.archived ? undefined : active.agentMode;
-  const canRead = !active.userScope && (active.isLocal || computer.scopes.includes("files:read"));
-  const terminal = !active.isLocal && !viewer && computer.scopes.includes("terminal:operate");
-  const files = canRead && !active.isLocal;
-  const offline = Boolean(active.computerOffline);
+  const { active } = options;
   const stopContext = active.stopContext;
   const { icon: StopIcon, label: stopLabel } = SESSION_MENU_ACTIONS.stop;
-  const closed = active.archived || active.superseded || active.move === "moved";
-  const detailsLabel =
-    !showInlineWork(options) && active.prNumber
-      ? "Session details · #" + active.prNumber
-      : "Session details";
-  function entry(name: Panel, Icon: LucideIcon, disabled = false, label: string = name) {
-    const open = panel === name;
-    return (
-      <DropdownMenuItem disabled={disabled} onClick={() => reveal(open ? null : name)}>
-        <Icon />
-        {label}
-        {name === "Side chats" && Boolean(active.sideChats?.length) && (
-          <span className="ml-auto text-muted-foreground tabular-nums">
-            {active.sideChats?.length}
-          </span>
-        )}
-        {open && <Check className="ml-auto" />}
-      </DropdownMenuItem>
-    );
-  }
   return (
     <>
       <DropdownMenu defaultOpen={options.menuOpen}>
@@ -227,6 +196,7 @@ function SessionActions({ options, canStop }: { options: HeaderProps; canStop: b
               variant="quiet"
               size="icon-sm"
               aria-label="More session actions"
+              aria-description={active.seenRequired ? "Needs attention" : undefined}
               className="relative"
             />
           }
@@ -234,95 +204,18 @@ function SessionActions({ options, canStop }: { options: HeaderProps; canStop: b
           <TopbarOverflowIcon />
           {active.seenRequired && (
             <span
-              aria-label="Needs attention"
+              aria-hidden
               className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-attn"
             />
           )}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60" aria-label="Session actions">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Session</DropdownMenuLabel>
-            {!active.agentMode &&
-              canRead &&
-              entry("Changes", FileDiff, offline || worktreeBlocked(active))}
-            {!active.agentMode &&
-              !active.child &&
-              !closed &&
-              entry("Side chats", MessagesSquare, viewer || offline)}
-            {active.superseded && entry("Context", History)}
-            {entry("Details", Info, false, detailsLabel)}
-            {active.seenRequired && !viewer && (
-              <DropdownMenuItem
-                onClick={() => update({ seenRequired: false, state: "idle", column: "in_review" })}
-              >
-                <CheckCheck />
-                Mark as seen
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
-          {(terminal || files) && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuLabel className="tracking-normal normal-case">
-                  {active.computerName}
-                </DropdownMenuLabel>
-                {terminal && entry("Terminal", SquareTerminal, offline)}
-                {files && entry("Files", FolderOpen, offline)}
-              </DropdownMenuGroup>
-            </>
-          )}
-          {agent && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Always-on agent</DropdownMenuLabel>
-                {entry("Agent", Bot, false, "Open agent")}
-                {entry("Heartbeat", Activity)}
-                {!viewer && (
-                  <>
-                    <DropdownMenuItem
-                      onClick={() =>
-                        update({ agentMode: agent === "paused" ? "active" : "paused" })
-                      }
-                    >
-                      {agent === "paused" ? (
-                        <>
-                          <Play />
-                          Resume
-                        </>
-                      ) : (
-                        <>
-                          <Pause />
-                          Pause
-                        </>
-                      )}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        update({
-                          archived: true,
-                          seenRequired: false,
-                          state: "done",
-                          column: "done",
-                        });
-                        reveal(null);
-                      }}
-                    >
-                      <Archive />
-                      Archive
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuGroup>
-            </>
-          )}
+          <ActionGroups options={options} />
           {canStop && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 data-testid="stop-button"
-                disabled={Boolean(active.stream)}
                 onClick={() => (stopContext ? setConfirmStop(true) : options.stop())}
               >
                 <StopIcon />
@@ -344,85 +237,130 @@ function SessionActions({ options, canStop }: { options: HeaderProps; canStop: b
   );
 }
 
-export function sessionHeader(options: HeaderProps): TopbarSlotValue {
-  const { active, phone, compact, stopped, viewer, computer, reconnect, origin, update } = options;
-  const start = <ListControls options={options} />;
-  if (options.mode === "kanban") return { start, crumb: "Sessions" };
-  const roomy = !compact && (!options.rail || options.wide);
-  const showComputer =
-    !active.isLocal &&
-    !phone &&
-    ((active.computerOffline && (!origin || roomy)) ||
-      (roomy && !origin && !active.stream && !active.unrestricted && !active.worktree));
-  const glyph = stopped ? "stopped" : active.computerOffline ? "idle" : active.state;
-  const canControl = !viewer && !active.computerOffline && active.move !== "moved";
-  const canStop =
-    canControl &&
-    !stopped &&
-    !active.agentMode &&
-    !active.archived &&
-    !active.superseded &&
-    (!active.move || active.move === "after-turn") &&
-    active.state !== "done";
-  const showWork = showInlineWork(options);
-  const signals = hasSessionSignals(active);
+function ActionGroups({ options }: { options: HeaderProps }) {
+  const { active, panel, reveal, viewer, update } = options;
+
+  const { showChanges, terminal, files, offline, showChats, detailsLabel } =
+    actionVisibility(options);
+  function entry(name: Panel, Icon: LucideIcon, disabled = false, label: string = name) {
+    const open = panel === name;
+    return (
+      <DropdownMenuItem disabled={disabled} onClick={() => reveal(open ? null : name)}>
+        <Icon />
+        {label}
+        {name === "Side chats" && Boolean(active.sideChats?.length) && (
+          <span className="ml-auto text-muted-foreground tabular-nums">
+            {active.sideChats?.length}
+          </span>
+        )}
+        {open && <Check className="ml-auto" />}
+      </DropdownMenuItem>
+    );
+  }
+  return (
+    <>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Session</DropdownMenuLabel>
+        {showChanges && entry("Changes", FileDiff, offline || worktreeBlocked(active))}
+        {showChats && entry("Side chats", MessagesSquare, viewer || offline)}
+        {active.superseded && entry("Context", History)}
+        {entry("Details", Info, false, detailsLabel)}
+        {active.seenRequired && !viewer && (
+          <DropdownMenuItem
+            onClick={() => update({ seenRequired: false, state: "idle", column: "in_review" })}
+          >
+            <CheckCheck />
+            Mark as seen
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuGroup>
+      {(terminal || files) && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel className="tracking-normal normal-case">
+              {active.computerName}
+            </DropdownMenuLabel>
+            {terminal && entry("Terminal", SquareTerminal, offline)}
+            {files && entry("Files", FolderOpen, offline)}
+          </DropdownMenuGroup>
+        </>
+      )}
+      <AgentActions options={options} />
+    </>
+  );
+}
+function AgentActions({ options }: { options: HeaderProps }) {
+  const { active, viewer, update, reveal } = options;
+  const agent = active.archived ? undefined : active.agentMode;
+  if (!agent) return null;
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Always-on agent</DropdownMenuLabel>
+        <DropdownMenuItem onClick={() => reveal(options.panel === "Agent" ? null : "Agent")}>
+          <Bot /> Open agent {options.panel === "Agent" && <Check className="ml-auto" />}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => reveal(options.panel === "Heartbeat" ? null : "Heartbeat")}
+        >
+          <Activity /> Heartbeat {options.panel === "Heartbeat" && <Check className="ml-auto" />}
+        </DropdownMenuItem>
+        {!viewer && (
+          <>
+            <DropdownMenuItem
+              onClick={() => update({ agentMode: agent === "paused" ? "active" : "paused" })}
+            >
+              {agent === "paused" ? (
+                <>
+                  <Play />
+                  Resume
+                </>
+              ) : (
+                <>
+                  <Pause />
+                  Pause
+                </>
+              )}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                update({
+                  archived: true,
+                  seenRequired: false,
+                  state: "done",
+                  column: "done",
+                });
+                reveal(null);
+              }}
+            >
+              <Archive />
+              Archive
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuGroup>
+    </>
+  );
+}
+function actionVisibility(options: HeaderProps) {
+  const { active, computer, viewer } = options;
+  const canRead = !active.userScope && (active.isLocal || computer.scopes.includes("files:read"));
+  const terminal = !active.isLocal && !viewer && computer.scopes.includes("terminal:operate");
+  const files = canRead && !active.isLocal;
+  const offline = Boolean(active.computerOffline);
+  const closed = active.archived || active.superseded || active.move === "moved";
+  const detailsLabel =
+    !showInlineWork(options) && active.prNumber
+      ? "Session details · #" + active.prNumber
+      : "Session details";
   return {
-    start,
-    leading:
-      roomy && !active.agentMode ? (
-        <WorkspaceBadge
-          identity={
-            active.userScope
-              ? { kind: "user", name: "User" }
-              : { kind: "project", name: active.project }
-          }
-          variant="chrome"
-        />
-      ) : undefined,
-    glyph: active.agentMode ? (
-      <AgentAvatar
-        appearance={TRIAGE.appearance}
-        label={active.agent}
-        size={20}
-        state={active.seenRequired ? "needs-you" : "idle"}
-        quietIdle
-      />
-    ) : (
-      <StateGlyph size="sm" state={glyph} label={active.computerOffline ? "Offline" : glyph} />
-    ),
-    glyphPresentation: "state",
-    context:
-      origin && !phone && (!active.stream || options.wide) ? (
-        <OriginLink options={options} />
-      ) : undefined,
-    actions: (
-      <>
-        {showWork && <WorkLink options={options} />}
-        {!phone && signals && <SessionSignals options={options} />}
-        {showComputer && (
-          <ComputerChip
-            computer={computer}
-            className="border-transparent bg-transparent hover:border-transparent"
-            onReconnect={reconnect}
-          />
-        )}
-        {!phone && (showComputer || showWork || signals) && (
-          <span aria-hidden className="mx-1 h-4 w-px bg-line" />
-        )}
-        {canControl && active.archived && (
-          <SessionPrimaryAction
-            showStopAction={false}
-            showUnarchiveAction
-            isStopping={false}
-            isUnarchiving={false}
-            controlsBusy={Boolean(active.stream)}
-            onStop={options.stop}
-            onUnarchive={() => update({ archived: false, state: "idle", column: "in_review" })}
-          />
-        )}
-        <ExtensionPanels key={"panels-" + active.id} options={options} />
-        <SessionActions key={active.id} options={options} canStop={canStop} />
-      </>
-    ),
+    showChanges: !active.agentMode && canRead,
+    terminal,
+    files,
+    offline,
+    showChats: !active.agentMode && !active.child && !closed,
+    detailsLabel,
   };
 }

@@ -80,6 +80,7 @@ function SessionPublisher({
   onReviewToggle = vi.fn(),
   companionOpen = false,
   companionAttention,
+  sideChatsControl,
   companionCount,
   onCompanionToggle,
   sidebarOpen = false,
@@ -104,6 +105,7 @@ function SessionPublisher({
   reviewOpen?: boolean;
   onReviewToggle?: () => void;
   companionOpen?: boolean;
+  sideChatsControl?: Parameters<typeof useSessionTopbarSlot>[0]["sideChatsControl"];
   companionAttention?: boolean;
   companionCount?: number;
   onCompanionToggle?: () => void;
@@ -126,6 +128,7 @@ function SessionPublisher({
     onReviewToggle,
     companionOpen,
     companionAttention,
+    sideChatsControl,
     companionCount,
     onCompanionToggle,
     sidebarOpen,
@@ -173,6 +176,50 @@ const withPullRequest = (patch: Partial<SessionPayload> = {}): SessionPayload =>
 });
 
 describe("useSessionTopbarSlot", () => {
+  it("Keeps details open through a lifecycle change and shows a branch without a PR once", async () => {
+    const user = userEvent.setup();
+    const session = withPullRequest({ pull_request: null });
+    const publisher = (current: SessionPayload) => (
+      <SessionPublisher
+        session={current}
+        onStop={vi.fn()}
+        linkedWork={{ ...NO_LINKED_WORK, clipped: true }}
+      />
+    );
+    const view = renderWithTopbar(publisher(session));
+    await user.click(screen.getByTestId("session-actions-trigger"));
+    await user.click(await screen.findByRole("menuitem", { name: "Session details" }));
+    const dialog = await screen.findByRole("dialog", { name: "Session details" });
+    expect(within(dialog).getAllByText("feat/forge-gql")).toHaveLength(1);
+    view.rerender(publisher({ ...session, state: "stopped" }));
+    expect(dialog).toBeVisible();
+  });
+  it("Shows the open side chat count and attention in the session menu", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    renderWithTopbar(
+      <SessionPublisher
+        onStop={vi.fn()}
+        sideChatsControl={{
+          name: "Side chats",
+          testId: "session-side-toggle",
+          attention: true,
+          open: true,
+          count: 2,
+          onToggle,
+        }}
+      />
+    );
+    const trigger = screen.getByTestId("session-actions-trigger");
+    expect(trigger).toHaveAttribute("aria-description", "Needs attention");
+    await user.click(trigger);
+    const item = await screen.findByRole("menuitem", { name: "Side chats" });
+    expect(item).toHaveAttribute("data-state", "open");
+    expect(within(item).getByTestId("session-side-toggle-count")).toHaveTextContent("2");
+    expect(within(item).getByTestId("session-side-toggle-attention")).toBeInTheDocument();
+    await user.click(item);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
   // Invariant: stopping a Goal session explains its pause and requires confirmation before mutation.
   // Owner: session lifecycle header; canonical suite: use-session-topbar-slot.
   it("Should confirm session stop and explain that its Goal needs an explicit resume", () => {
@@ -675,6 +722,9 @@ describe("useSessionTopbarSlot", () => {
     );
     const chip = screen.getByTestId("session-transport-chip");
     expect(chip).toHaveTextContent(/Reconnecting/);
+    const stop = openActions().getByRole("menuitem", { name: "Stop session" });
+    expect(stop).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(stop, { key: "Escape" });
     expect(screen.getByTestId("session-transport-chip-count")).toHaveTextContent("3");
 
     view.rerender(

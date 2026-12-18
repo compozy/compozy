@@ -96,8 +96,6 @@ export function SessionWorktreeBindingChip({
   const name = worktree?.name ?? worktreeId;
   // No record for a bound id means the row is gone, which is the missing state.
   const state = worktree ? toWorktreeDisplayState(worktree) : "missing";
-  const missing = state === "missing";
-
   if (compact) {
     if (state === "ready") return null;
     return (
@@ -110,6 +108,17 @@ export function SessionWorktreeBindingChip({
     );
   }
 
+  return (
+    <BindingDetails name={name} state={state} onResolve={onResolve} onOpenContext={onOpenContext} />
+  );
+}
+function BindingDetails({
+  name,
+  state,
+  onResolve,
+  onOpenContext,
+}: Omit<CompactBindingChipProps, "state"> & { state: WorktreeChipState | "ready" }) {
+  const missing = state === "missing";
   return (
     <span
       className="inline-flex items-center gap-1.5"

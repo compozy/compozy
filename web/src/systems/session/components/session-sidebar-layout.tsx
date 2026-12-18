@@ -1,6 +1,13 @@
 import type { ReactNode } from "react";
 
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@compozy/ui";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 
@@ -9,8 +16,10 @@ import {
   useSessionSidebarLayout,
 } from "../hooks/use-session-sidebar-layout";
 import { SessionWindowPhoneContext } from "../contexts/session-window-phone-context";
-import { useSessionWindowPhone } from "../hooks/use-session-window-phone";
-import { SESSION_SIDEBAR_MAX_WIDTH } from "../lib/session-sidebar-width";
+import {
+  SESSION_SIDEBAR_DEFAULT_WIDTH,
+  SESSION_SIDEBAR_MAX_WIDTH,
+} from "../lib/session-sidebar-width";
 import { SESSION_SIDEBAR_PANE_FRAME, SESSION_SIDEBAR_SPLIT_FRAME } from "./session-sidebar-frame";
 
 /**
@@ -30,7 +39,7 @@ export function SessionSidebarLayout({
   children: ReactNode;
 }) {
   const layout = useSessionSidebarLayout();
-  const phone = useSessionWindowPhone(layout.groupRef);
+  const { phone } = layout;
 
   return (
     <SessionWindowPhoneContext value={phone}>
@@ -56,7 +65,7 @@ export function SessionSidebarLayout({
           groupResizeBehavior="preserve-pixel-size"
           style={{ overflow: "hidden" }}
         >
-          {sidebar}
+          {!phone && sidebar}
         </ResizablePanel>
         {/* The library's own reset targets the mount size, so the group resets to the default. */}
         <ResizableHandle
@@ -73,6 +82,21 @@ export function SessionSidebarLayout({
           {children}
         </ResizablePanel>
       </ResizablePanelGroup>
+      {phone && (
+        <Sheet open={layout.sheetOpen} onOpenChange={layout.setOpen}>
+          <SheetContent
+            side="left"
+            className="max-w-[92vw] gap-0 p-0"
+            style={{ width: SESSION_SIDEBAR_DEFAULT_WIDTH }}
+            aria-describedby={undefined}
+          >
+            <SheetTitle className="flex h-window-head shrink-0 items-center border-b border-line px-4">
+              Sessions
+            </SheetTitle>
+            <div className="min-h-0 flex-1">{sidebar}</div>
+          </SheetContent>
+        </Sheet>
+      )}
     </SessionWindowPhoneContext>
   );
 }

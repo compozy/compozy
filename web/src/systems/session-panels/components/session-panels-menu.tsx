@@ -141,7 +141,7 @@ export function SessionPanelsMenu({ items, openId, onToggle, shortcut }: Session
                 data-attention={item.attention ? "true" : undefined}
                 data-testid={testId}
                 data-unhealthy={item.unhealthyReason ? "true" : undefined}
-                disabled={Boolean(item.unhealthyReason)}
+                disabled={Boolean(item.unhealthyReason) && openId !== item.id}
                 key={item.id}
                 onCheckedChange={() => onToggle(item.id)}
               >

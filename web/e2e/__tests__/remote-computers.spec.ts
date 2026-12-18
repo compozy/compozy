@@ -1,6 +1,7 @@
 import http from "node:http";
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
+import { sessionWindowSelectors } from "../fixtures/selectors";
 import { appWindow, openCommandPalette, setGlobalScope, windowID } from "../fixtures/os-navigation";
 import {
   cliComputerStatus,
@@ -1511,7 +1512,11 @@ test.describe("Remote session terminal and files", () => {
     await expect(remoteRow).toBeVisible({ timeout: 20_000 });
     await remoteRow.click();
 
-    await expect(session.getByTestId(`session-computer-chip-${host.id}`)).toBeVisible();
+    const ui = sessionWindowSelectors(session);
+    const details = await ui.openSessionDetails();
+    await expect(details.getByTestId(`session-computer-chip-${host.id}`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
     const sessionWindowId = await windowID(session);
 
     const sessionActions = page.getByRole("menu", { name: "Session actions" });

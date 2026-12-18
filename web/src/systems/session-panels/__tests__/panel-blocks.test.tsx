@@ -1,3 +1,4 @@
+import { SessionPanelsMenu } from "../components/session-panels-menu";
 // Suite: panel block registry and panel list (US-029, US-032, UT-044), graph and media blocks
 // (US-023, US-034, UT-049)
 // Invariant: every block goes through the one registry; an unknown block draws its fallback or a
@@ -786,6 +787,34 @@ describe("panel list [UT-044]", () => {
       "global",
       expect.any(AbortSignal)
     );
+  });
+
+  it("Should still close a selected panel after its extension goes offline", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(
+      <UIProvider>
+        <SessionPanelsMenu
+          items={[
+            {
+              id: "checks",
+              title: "Checks",
+              icon: "check",
+              unhealthyReason: UNHEALTHY_PANEL_REASON,
+              count: 0,
+              attention: false,
+            },
+          ]}
+          openId="checks"
+          onToggle={onToggle}
+        />
+      </UIProvider>
+    );
+    await user.click(screen.getByRole("button", { name: "Extension panels" }));
+    const checks = await screen.findByRole("menuitemcheckbox", { name: /Checks, unavailable/ });
+    expect(checks).toHaveAttribute("aria-checked", "true");
+    await user.click(checks);
+    expect(onToggle).toHaveBeenCalledWith("checks");
   });
 
   it("Should open, switch and close panels from one Extension panels menu", async () => {

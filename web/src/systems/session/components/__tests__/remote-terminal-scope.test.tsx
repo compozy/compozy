@@ -2,6 +2,7 @@
 // Invariant: a principal without `terminal:operate` on `devbox` sees NO Terminal control on
 // `devbox` sessions (neither in the session header nor on supervised terminal tool rows), while a
 // principal WITH `terminal:operate` sees `Terminal on devbox` and opening it targets `/c/cmp_devbox`.
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -231,9 +232,10 @@ describe("Remote session terminal & files scope gating (UT-089)", () => {
     );
 
     await screen.findByTestId(`session-computer-chip-${DEVBOX_ID}`);
-    fireEvent.click(screen.getByTestId("session-actions-trigger"));
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("session-actions-trigger"));
     const terminalButton = await screen.findByRole("menuitem", { name: "Terminal" });
-    fireEvent.click(terminalButton);
+    await user.click(terminalButton);
     expect(userOpen).toHaveBeenCalledWith(
       expect.objectContaining({
         app: "terminal",

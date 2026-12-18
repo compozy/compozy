@@ -197,7 +197,10 @@ function setRoute(sessionId: string | null, drawer: boolean) {
 /** The session view the drawer shows: it publishes its head the way the real one does. */
 function FakeSessionView() {
   const { sessionId } = useSessionWindowRuntime(WINDOW_ID);
-  useTopbarSlot({ crumb: `Session ${sessionId}` });
+  useTopbarSlot({
+    crumb: `Session ${sessionId}`,
+    toolbar: <button type="button">Review transfer</button>,
+  });
   return <textarea aria-label="Composer" />;
 }
 
@@ -338,6 +341,7 @@ describe("SessionBoardWindow drawer", () => {
     expect(screen.getByTestId("sessions-board")).toBeVisible();
     expect(screen.getByTestId("session-board-card-w2")).toHaveAttribute("aria-current", "true");
     // The session's head renders in the drawer; the window keeps the board's.
+    expect(within(drawer).getByRole("button", { name: "Review transfer" })).toBeVisible();
     expect(within(drawer).getByTestId("session-board-drawer-head")).toHaveTextContent("Session w2");
     expect(windowSlot.getSnapshot()?.crumb).toBe("Sessions");
   });

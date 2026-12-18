@@ -46,6 +46,14 @@ function SessionWindowEmptyHost({ children }: { children: ReactNode }) {
 
 /** Keep catalog actions and their confirmation dialogs available without an active session. */
 export function SessionWindowEmpty({ windowId }: { windowId: string }) {
+  return (
+    <SessionWindowEmptyHost>
+      <EmptySessionPane windowId={windowId} />
+    </SessionWindowEmptyHost>
+  );
+}
+
+function EmptySessionPane({ windowId }: { windowId: string }) {
   const launcher = useOsAppLauncher();
   const sidebar = useSessionWindowSidebar({ windowId });
   const view = useSessionWindowViewState();
@@ -71,68 +79,66 @@ export function SessionWindowEmpty({ windowId }: { windowId: string }) {
   });
 
   return (
-    <SessionWindowEmptyHost>
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" ref={setBody}>
-        <SessionSidebarLayout
-          sidebar={
-            <SessionSidebar
-              open={sidebar.open}
-              sessions={sidebar.sessions}
-              disconnected={sidebar.disconnected}
-              collapsedThreadIds={sidebar.collapsedThreadIds}
-              subagentThreadIds={sidebar.subagentThreadIds}
-              view={sidebar.view}
-              onThreadBranchChange={sidebar.onThreadBranchChange}
-              onSelectSession={sidebar.onSelectSession}
-              onNewSession={sidebar.onNewSession}
-              sessionActions={sidebar.sessionActions}
-            />
-          }
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" ref={setBody}>
+      <SessionSidebarLayout
+        sidebar={
+          <SessionSidebar
+            open={sidebar.open}
+            sessions={sidebar.sessions}
+            disconnected={sidebar.disconnected}
+            collapsedThreadIds={sidebar.collapsedThreadIds}
+            subagentThreadIds={sidebar.subagentThreadIds}
+            view={sidebar.view}
+            onThreadBranchChange={sidebar.onThreadBranchChange}
+            onSelectSession={sidebar.onSelectSession}
+            onNewSession={sidebar.onNewSession}
+            sessionActions={sidebar.sessionActions}
+          />
+        }
+      >
+        <div
+          className="flex min-h-0 min-w-0 flex-1 items-center justify-center"
+          data-testid="session-window-empty"
         >
-          <div
-            className="flex min-h-0 min-w-0 flex-1 items-center justify-center"
-            data-testid="session-window-empty"
-          >
-            <Empty
-              action={
-                <Button
-                  data-testid="session-window-empty-new"
-                  onClick={() => sidebar.onNewSession()}
-                  type="button"
-                  variant="primary"
-                >
-                  <Plus aria-hidden="true" data-icon="inline-start" />
-                  New session
-                </Button>
-              }
-              description="Pick one from the list, or start a new one."
-              icon={MessagesSquare}
-              title="No session selected"
-            />
-          </div>
-        </SessionSidebarLayout>
-        {sidebar.rowProcessDialog.open ? (
-          <Suspense fallback={null}>
-            <SessionProcessChoiceDialog {...sidebar.rowProcessDialog} />
-          </Suspense>
-        ) : null}
-        {sidebar.rowLaterDialog.open ? (
-          <Suspense fallback={null}>
-            <SessionLaterDialog {...sidebar.rowLaterDialog} />
-          </Suspense>
-        ) : null}
-        {sidebar.rowRenameDialog.open && sidebar.rowRenameDialog.session ? (
-          <Suspense fallback={null}>
-            <SessionRenameDialog
-              open
-              onOpenChange={sidebar.rowRenameDialog.onOpenChange}
-              session={sidebar.rowRenameDialog.session}
-              isRenaming={sidebar.rowRenameDialog.isRenaming}
-              onConfirm={sidebar.rowRenameDialog.onConfirm}
-            />
-          </Suspense>
-        ) : null}
-      </div>
-    </SessionWindowEmptyHost>
+          <Empty
+            action={
+              <Button
+                data-testid="session-window-empty-new"
+                onClick={() => sidebar.onNewSession()}
+                type="button"
+                variant="primary"
+              >
+                <Plus aria-hidden="true" data-icon="inline-start" />
+                New session
+              </Button>
+            }
+            description="Pick one from the list, or start a new one."
+            icon={MessagesSquare}
+            title="No session selected"
+          />
+        </div>
+      </SessionSidebarLayout>
+      {sidebar.rowProcessDialog.open ? (
+        <Suspense fallback={null}>
+          <SessionProcessChoiceDialog {...sidebar.rowProcessDialog} />
+        </Suspense>
+      ) : null}
+      {sidebar.rowLaterDialog.open ? (
+        <Suspense fallback={null}>
+          <SessionLaterDialog {...sidebar.rowLaterDialog} />
+        </Suspense>
+      ) : null}
+      {sidebar.rowRenameDialog.open && sidebar.rowRenameDialog.session ? (
+        <Suspense fallback={null}>
+          <SessionRenameDialog
+            open
+            onOpenChange={sidebar.rowRenameDialog.onOpenChange}
+            session={sidebar.rowRenameDialog.session}
+            isRenaming={sidebar.rowRenameDialog.isRenaming}
+            onConfirm={sidebar.rowRenameDialog.onConfirm}
+          />
+        </Suspense>
+      ) : null}
+    </div>
   );
 }

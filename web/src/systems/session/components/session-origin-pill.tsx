@@ -69,7 +69,7 @@ function CompactSessionOriginPill({ origin, onOpenSource }: SessionOriginPillPro
         <Glyph aria-hidden="true" className="size-3.5 shrink-0" />
         {compactOriginLabel(origin)}
       </TooltipTrigger>
-      <TooltipContent className="max-w-80 text-wrap wrap-anywhere" side="bottom">
+      <TooltipContent role="tooltip" className="max-w-80 text-wrap wrap-anywhere" side="bottom">
         {full}
         {linked ? null : " · Source unavailable"}
       </TooltipContent>
@@ -82,7 +82,11 @@ function CompactSessionOriginPill({ origin, onOpenSource }: SessionOriginPillPro
  * status line. Information, not state: a neutral pill that keeps its verb when
  * the head narrows, truncating only the subject.
  */
-export function SessionOriginPill({ origin, onOpenSource, compact = false }: SessionOriginPillProps) {
+export function SessionOriginPill({
+  origin,
+  onOpenSource,
+  compact = false,
+}: SessionOriginPillProps) {
   if (compact) {
     return <CompactSessionOriginPill onOpenSource={onOpenSource} origin={origin} />;
   }

@@ -3,6 +3,7 @@ import { use } from "react";
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 
 import { SessionWindowPhoneContext } from "../contexts/session-window-phone-context";
+import { useSessionSidebarState } from "../hooks/use-session-sidebar-state";
 import { useSessionWindowViewState } from "../hooks/use-session-window-view-state";
 import type { SessionThreadBranchChange } from "../lib/session-thread-branch";
 import type { SessionCreateOpenOptions } from "../lib/session-create-target";
@@ -51,6 +52,7 @@ export function SessionSidebar({
   sessionActions,
 }: SessionSidebarProps) {
   const phone = use(SessionWindowPhoneContext);
+  const { setOpen } = useSessionSidebarState();
   return (
     <aside
       aria-label="Sessions"
@@ -73,8 +75,14 @@ export function SessionSidebar({
             currentSessionId={currentSessionId}
             revealedSession={revealedSession}
             onThreadBranchChange={onThreadBranchChange}
-            onSelectSession={onSelectSession}
-            onNewSession={onNewSession}
+            onSelectSession={target => {
+              if (phone) setOpen(false);
+              onSelectSession(target);
+            }}
+            onNewSession={options => {
+              if (phone) setOpen(false);
+              onNewSession(options);
+            }}
             sessionActions={sessionActions}
             testIdPrefix="session-sidebar"
           />
@@ -90,7 +98,7 @@ function SessionSidebarViewControls() {
   const view = useSessionWindowViewState();
   return (
     <div
-      className="flex shrink-0 border-b border-line px-3 py-2"
+      className="flex shrink-0 border-b border-line px-3 py-2 [&>div]:flex-wrap"
       data-testid="session-sidebar-view-controls"
     >
       <SessionWindowViewControls

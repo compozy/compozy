@@ -22,8 +22,14 @@ import { copySessionText } from "@/systems/session/lib/session-copy";
 import { SessionOriginPill } from "@/systems/session/components/session-origin-pill";
 import { DraftComposer, TranscriptColumn, UserTurn } from "../session-labels-shared/transcript";
 import type { HeaderProps } from "./header";
-import { WorkLink, showInlineWork } from "./work-menu";
-import { extensionPanels, worktreeBlocked, type Example } from "./sessions.fixtures";
+import { WorkLink } from "./work-menu";
+import { showInlineWork } from "./header-state";
+import {
+  extensionPanels,
+  worktreeBlocked,
+  type Example,
+  type ExampleMessage,
+} from "@/systems/session/mocks/session-header-fixtures";
 
 export const DRAWER_BREAKPOINT = 1160;
 
@@ -104,7 +110,7 @@ export function ExtensionPanels({ options }: { options: HeaderProps }) {
 }
 
 function SessionDetails({ options }: { options: HeaderProps }) {
-  const { active, computer, reconnect, origin, select, update, viewer } = options;
+  const { active, computer, reconnect, origin, select } = options;
 
   const branch = active.branch;
   const showPr =
@@ -164,51 +170,7 @@ function SessionDetails({ options }: { options: HeaderProps }) {
         </section>
       )}
 
-      {worktreeBlocked(active) && (
-        <section className="flex flex-col items-start gap-3 p-4">
-          <p>
-            {active.worktree === "missing" ? "The worktree directory is missing." : active.answer}{" "}
-            This session can use the project checkout instead.
-          </p>
-          {!viewer && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                update({
-                  worktree: undefined,
-                  pullRequestState: undefined,
-                  branch: undefined,
-                  state: "idle",
-                  column: "in_review",
-                });
-                options.reveal(null);
-              }}
-            >
-              Use project checkout
-            </Button>
-          )}
-        </section>
-      )}
-      {active.stream && !active.computerOffline && (
-        <section className="flex flex-col items-start gap-3 p-4">
-          <p>
-            {active.stream === "catching-up" || active.stream === "connecting"
-              ? "Waiting for the latest messages."
-              : "Live updates have stopped. The last saved messages are still available."}
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              update({ stream: undefined });
-              options.reveal(null);
-            }}
-          >
-            Reconnect
-          </Button>
-        </section>
-      )}
+      <Recovery options={options} />
     </div>
   );
 }
@@ -221,13 +183,13 @@ function SideChats({ options }: { options: HeaderProps }) {
       <div className="flex flex-col items-start gap-2 p-3">
         {chats.map((messages, i) => (
           <Button
-            key={i}
+            key={messages[0]?.id}
             className="max-w-full"
             variant="quiet"
             size="sm"
             onClick={() => setThread(i)}
           >
-            <span className="truncate">{messages[0]}</span>
+            <span className="truncate">{messages[0]?.text}</span>
           </Button>
         ))}
         <Button variant="outline" size="sm" onClick={() => setThread(chats.length)}>
@@ -261,9 +223,16 @@ function SideChats({ options }: { options: HeaderProps }) {
   );
 }
 
-function SideChat({ messages, onSend }: { messages: string[]; onSend: (items: string[]) => void }) {
+function SideChat({
+  messages,
+  onSend,
+}: {
+  messages: ExampleMessage[];
+  onSend: (items: ExampleMessage[]) => void;
+}) {
   const [draft, setDraft] = useState("");
-  const send = (message: string) => onSend([...messages, message]);
+  const send = (message: string) =>
+    onSend([...messages, { id: crypto.randomUUID(), text: message }]);
   return (
     <SessionSidePanelBody
       state={
@@ -274,8 +243,8 @@ function SideChat({ messages, onSend }: { messages: string[]; onSend: (items: st
               thread: (
                 <>
                   <TranscriptColumn>
-                    {messages.map((message, index) => (
-                      <UserTurn key={index}>{message}</UserTurn>
+                    {messages.map(message => (
+                      <UserTurn key={message.id}>{message.text}</UserTurn>
                     ))}
                   </TranscriptColumn>
                   <DraftComposer placeholder="Ask a side question…" onSend={send} />
@@ -363,24 +332,7 @@ function PanelBody({ options }: { options: HeaderProps }) {
         </Button>
       </div>
     );
-  if (panel === "Heartbeat" || panel === "Agent")
-    return (
-      <div className="flex flex-col gap-3 p-4 text-small-body">
-        <Eyebrow>{active.agent}</Eyebrow>
-        {panel === "Agent" ? (
-          <>
-            <p>Review duplicate issues in {active.project}.</p>
-            <p>Always-on · {active.agentMode === "paused" ? "Paused" : "Active"}</p>
-          </>
-        ) : (
-          <>
-            <p>Every 30 minutes · {active.agentMode === "paused" ? "Paused" : "Active"}</p>
-            <p>Last check · {active.updatedLabel} ago</p>
-            <p>{active.answer}</p>
-          </>
-        )}
-      </div>
-    );
+  if (panel === "Heartbeat" || panel === "Agent") return <AgentPanel options={options} />;
   if (panel === "Changes" || panel === "Files")
     return <ProjectFiles active={active} changes={panel === "Changes"} />;
   if (panel === "Terminal")
@@ -423,5 +375,78 @@ export function SessionPanel({ options }: { options: HeaderProps }) {
       )}
       <PanelBody options={options} />
     </>
+  );
+}
+
+function Recovery({ options }: { options: HeaderProps }) {
+  const { active, viewer, update } = options;
+  return (
+    <>
+      {worktreeBlocked(active) && (
+        <section className="flex flex-col items-start gap-3 p-4">
+          <p>
+            {active.worktree === "missing" ? "The worktree directory is missing." : active.answer}{" "}
+            This session can use the project checkout instead.
+          </p>
+          {!viewer && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                update({
+                  worktree: undefined,
+                  pullRequestState: undefined,
+                  branch: undefined,
+                  state: "idle",
+                  column: "in_review",
+                });
+                options.reveal(null);
+              }}
+            >
+              Use project checkout
+            </Button>
+          )}
+        </section>
+      )}
+      {active.stream && !active.computerOffline && (
+        <section className="flex flex-col items-start gap-3 p-4">
+          <p>
+            {active.stream === "catching-up" || active.stream === "connecting"
+              ? "Waiting for the latest messages."
+              : "Live updates have stopped. The last saved messages are still available."}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              update({ stream: undefined });
+              options.reveal(null);
+            }}
+          >
+            Reconnect
+          </Button>
+        </section>
+      )}
+    </>
+  );
+}
+function AgentPanel({ options }: { options: HeaderProps }) {
+  const { active, panel } = options;
+  return (
+    <div className="flex flex-col gap-3 p-4 text-small-body">
+      <Eyebrow>{active.agent}</Eyebrow>
+      {panel === "Agent" ? (
+        <>
+          <p>Review duplicate issues in {active.project}.</p>
+          <p>Always-on · {active.agentMode === "paused" ? "Paused" : "Active"}</p>
+        </>
+      ) : (
+        <>
+          <p>Every 30 minutes · {active.agentMode === "paused" ? "Paused" : "Active"}</p>
+          <p>Last check · {active.updatedLabel} ago</p>
+          <p>{active.answer}</p>
+        </>
+      )}
+    </div>
   );
 }

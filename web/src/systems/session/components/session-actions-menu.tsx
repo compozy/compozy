@@ -16,12 +16,13 @@ import {
   StateGlyph,
   TopbarOverflowIcon,
 } from "@compozy/ui";
-import { Bot, Check, FileDiff, History, Info, MessagesSquare } from "@compozy/ui/icons";
+import { Bot, Check, Copy, FileDiff, History, Info, MessagesSquare } from "@compozy/ui/icons";
 
 import type { ComputerId } from "@/lib/computer-scope";
 import type { AgentInstancePayload } from "@/systems/agent";
 import type { UseSessionTopbarSlotInput } from "../hooks/session-topbar-actions";
 import { sessionHasFileRoot } from "../lib/session-file-root";
+import { copySessionText } from "../lib/session-copy";
 import { SESSION_MENU_ACTIONS } from "../lib/session-menu-actions";
 import { sessionProcessPorts, sessionRunningProcesses } from "../lib/session-processes";
 import { AlwaysOnAgentMenu } from "./always-on/always-on-agent-menu";
@@ -42,9 +43,9 @@ interface SessionActionsMenuProps {
   computer: ReactNode;
   remote: RemoteSessionHeaderControls | null;
   canStop: boolean;
+  canOperate: boolean;
   canReadFiles: boolean;
   worktreeBlocked: boolean;
-  transportBusy: boolean;
   title: string;
   project: string;
   agent: string;
@@ -60,7 +61,7 @@ function SessionDetails({
   computer,
   linkedWork,
 }: SessionActionsMenuProps) {
-  const { session, worktreeBinding, origin } = input;
+  const { session, origin } = input;
   return (
     <SheetContent side="right" className="w-full gap-0 sm:max-w-sm" aria-describedby={undefined}>
       <SheetHeader className="border-b border-line">
@@ -83,30 +84,7 @@ function SessionDetails({
             <dd className="min-w-0 wrap-anywhere">{computer}</dd>
           </dl>
         </section>
-        {(linkedWork || session.branch || worktreeBinding) && (
-          <section className="flex min-w-0 flex-col items-start gap-2 p-4">
-            {linkedWork && (
-              <>
-                <p className="text-muted-foreground">Linked work</p>
-                {linkedWork}
-              </>
-            )}
-            {session.branch && (
-              <>
-                <p className="text-muted-foreground">Branch</p>
-                <span className="max-w-full font-mono text-meta select-text wrap-anywhere">
-                  {session.branch}
-                </span>
-              </>
-            )}
-            {worktreeBinding && (
-              <>
-                <p className="text-muted-foreground">Worktree</p>
-                <SessionWorktreeBindingChip {...worktreeBinding} />
-              </>
-            )}
-          </section>
-        )}
+        <WorkDetails input={input} linkedWork={linkedWork} />
       </div>
     </SheetContent>
   );
@@ -153,33 +131,13 @@ function SideChatsItem({
 }
 
 export function SessionActionsMenu(props: SessionActionsMenuProps) {
-  const {
-    input,
-    instance,
-    computerId,
-    canStop,
-    canReadFiles,
-    worktreeBlocked,
-    remote,
-    transportBusy,
-    prNumber,
-  } = props;
-  const { session, sideChatsControl, reviewOpen, inspectorOpen } = input;
+  const { input, instance, computerId, canStop, remote } = props;
+  const { session } = input;
   const [details, setDetails] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
+  if (!canStop && confirmStop) setConfirmStop(false);
   const processes = sessionRunningProcesses(session);
   const StopIcon = input.isStopping ? Spinner : SESSION_MENU_ACTIONS.stop.icon;
-  const attention =
-    session.attention_dismissible ||
-    sideChatsControl?.attention ||
-    (instance && input.companionAttention);
-  const showContext = instance ? inspectorOpen : input.composerContextControl === false;
-  const showReview = instance ? reviewOpen : canReadFiles;
-  const showSideChats =
-    !instance &&
-    session.archived_at === null &&
-    input.composerContextControl !== false &&
-    sideChatsControl;
   const stop = () => {
     if (input.hasLiveGoal !== false || processes > 0) setConfirmStop(true);
     else input.onStop();
@@ -187,97 +145,23 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              ref={props.triggerRef}
-              variant="quiet"
-              size="icon-sm"
-              className="relative"
-              aria-label={instance ? instance.label + " actions" : "More session actions"}
-              data-testid="session-actions-trigger"
-            />
-          }
-        >
-          <TopbarOverflowIcon aria-hidden />
-          {attention && (
-            <span
-              aria-label="Needs attention"
-              className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-attn"
-            />
-          )}
-        </DropdownMenuTrigger>
+        <ActionTrigger {...props} />
         <DropdownMenuContent align="end" aria-label="Session actions" className="w-60">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Session</DropdownMenuLabel>
-            {showReview && (
-              <DropdownMenuItem
-                data-testid="session-review-toggle"
-                disabled={!reviewOpen && (remote?.disabled || worktreeBlocked)}
-                onClick={input.onReviewToggle}
-                data-state={reviewOpen ? "open" : "closed"}
-              >
-                <FileDiff aria-hidden />
-                Changes{reviewOpen && <Check aria-hidden className="ml-auto" />}
-              </DropdownMenuItem>
-            )}
-            {showSideChats && (
-              <SideChatsItem
-                control={showSideChats}
-                disabled={Boolean(remote?.disabled) && !showSideChats.open}
-              />
-            )}
-            {showContext && (
-              <DropdownMenuItem
-                data-testid="session-inspector-toggle"
-                aria-label={inspectorOpen ? "Close context sidebar" : "Open context sidebar"}
-                onClick={input.onInspectorToggle}
-              >
-                <History aria-hidden />
-                Context{inspectorOpen && <Check aria-hidden className="ml-auto" />}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem onClick={() => setDetails(true)}>
-              <Info aria-hidden />
-              Session details{prNumber ? " · #" + prNumber : ""}
-            </DropdownMenuItem>
-            <SessionMarkSeenAction session={session} />
-          </DropdownMenuGroup>
+          <SessionItems {...props} onDetails={() => setDetails(true)} />
           <SessionRemoteTopbarActions
             remote={remote}
             hasFileRoot={sessionHasFileRoot(session.workspace_id)}
           />
-          {instance && <AlwaysOnAgentMenu instance={instance} computerId={computerId} />}
-          {instance && input.onCompanionToggle && (
-            <DropdownMenuItem
-              data-testid="session-companion-toggle"
-              data-state={input.companionOpen ? "open" : "closed"}
-              onClick={input.onCompanionToggle}
-            >
-              <Bot aria-hidden />
-              Companion
-              {input.companionAttention && (
-                <StateGlyph
-                  label="Needs attention"
-                  state="attention"
-                  size="sm"
-                  data-testid="session-companion-toggle-attention"
-                />
-              )}
-              {Boolean(input.companionCount) && (
-                <span data-testid="session-companion-toggle-count" className="ml-auto tabular-nums">
-                  {input.companionCount}
-                </span>
-              )}
-              {input.companionOpen && <Check aria-hidden className="ml-auto" />}
-            </DropdownMenuItem>
+          {instance && props.canOperate && (
+            <AlwaysOnAgentMenu instance={instance} computerId={computerId} />
           )}
+          {instance && <CompanionItem input={input} />}
           {canStop && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 data-testid="stop-button"
-                disabled={transportBusy || input.isStopping || input.isUnarchiving}
+                disabled={input.isStopping || input.isUnarchiving}
                 onClick={stop}
               >
                 <StopIcon aria-hidden />
@@ -301,5 +185,162 @@ export function SessionActionsMenu(props: SessionActionsMenuProps) {
         />
       )}
     </>
+  );
+}
+
+function WorkDetails({
+  input,
+  linkedWork,
+}: {
+  input: UseSessionTopbarSlotInput;
+  linkedWork: ReactNode;
+}) {
+  const { session, worktreeBinding } = input;
+  const lead = input.linkedWork.lead;
+  const branchInMenu =
+    linkedWork &&
+    (lead
+      ? input.linkedWork.count.total === 1 && !lead.pull_request && lead.branch === session.branch
+      : !session.pull_request);
+  const branch = branchInMenu ? undefined : session.branch;
+  if (!linkedWork && !branch && !worktreeBinding) return null;
+  return (
+    <section className="flex min-w-0 flex-col items-start gap-2 p-4">
+      {linkedWork && (
+        <>
+          <p className="text-muted-foreground">{branchInMenu ? "Branch" : "Linked work"}</p>
+          {linkedWork}
+        </>
+      )}
+      {branch && (
+        <div className="flex w-full items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="mb-1 text-muted-foreground">Branch</p>
+            <span className="font-mono text-meta select-text wrap-anywhere">{branch}</span>
+          </div>
+          <Button
+            variant="quiet"
+            size="icon-sm"
+            aria-label="Copy branch name"
+            onClick={() => void copySessionText(branch, "Branch name")}
+          >
+            <Copy aria-hidden />
+          </Button>
+        </div>
+      )}
+      {worktreeBinding && (
+        <>
+          <p className="text-muted-foreground">Worktree</p>
+          <SessionWorktreeBindingChip {...worktreeBinding} />
+        </>
+      )}
+    </section>
+  );
+}
+function ActionTrigger(props: SessionActionsMenuProps) {
+  const { input, instance } = props;
+  const { session, sideChatsControl } = input;
+  const attention =
+    (props.canOperate && session.attention_dismissible) ||
+    sideChatsControl?.attention ||
+    (instance && input.companionAttention);
+
+  return (
+    <DropdownMenuTrigger
+      render={
+        <Button
+          ref={props.triggerRef}
+          variant="quiet"
+          size="icon-sm"
+          className="relative"
+          aria-label={instance ? instance.label + " actions" : "More session actions"}
+          aria-description={attention ? "Needs attention" : undefined}
+          data-testid="session-actions-trigger"
+        />
+      }
+    >
+      <TopbarOverflowIcon aria-hidden />
+      {attention && (
+        <span aria-hidden className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-attn" />
+      )}
+    </DropdownMenuTrigger>
+  );
+}
+function sessionItems({ input, instance, canReadFiles }: SessionActionsMenuProps) {
+  const { session, inspectorOpen, reviewOpen, sideChatsControl } = input;
+  const showContext = instance ? inspectorOpen : input.composerContextControl === false;
+  const showReview = instance ? reviewOpen : canReadFiles;
+  const showSideChats =
+    !instance &&
+    session.archived_at === null &&
+    input.composerContextControl !== false &&
+    sideChatsControl;
+
+  return { showContext, showReview, showSideChats };
+}
+function SessionItems(props: SessionActionsMenuProps & { onDetails: () => void }) {
+  const { input, canOperate, remote, worktreeBlocked, prNumber, onDetails } = props;
+  const { session, reviewOpen, inspectorOpen } = input;
+  const { showContext, showReview, showSideChats } = sessionItems(props);
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>Session</DropdownMenuLabel>
+      {showReview && (
+        <DropdownMenuItem
+          data-testid="session-review-toggle"
+          disabled={!reviewOpen && (remote?.disabled || worktreeBlocked)}
+          onClick={input.onReviewToggle}
+          data-state={reviewOpen ? "open" : "closed"}
+        >
+          <FileDiff aria-hidden />
+          Changes{reviewOpen && <Check aria-hidden className="ml-auto" />}
+        </DropdownMenuItem>
+      )}
+      {showSideChats && (
+        <SideChatsItem control={showSideChats} disabled={!canOperate && !showSideChats.open} />
+      )}
+      {showContext && (
+        <DropdownMenuItem
+          data-testid="session-inspector-toggle"
+          aria-label={inspectorOpen ? "Close context sidebar" : "Open context sidebar"}
+          onClick={input.onInspectorToggle}
+        >
+          <History aria-hidden />
+          Context{inspectorOpen && <Check aria-hidden className="ml-auto" />}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onClick={onDetails}>
+        <Info aria-hidden />
+        Session details{prNumber ? " · #" + prNumber : ""}
+      </DropdownMenuItem>
+      {canOperate && <SessionMarkSeenAction session={session} />}
+    </DropdownMenuGroup>
+  );
+}
+function CompanionItem({ input }: { input: UseSessionTopbarSlotInput }) {
+  if (!input.onCompanionToggle) return null;
+  return (
+    <DropdownMenuItem
+      data-testid="session-companion-toggle"
+      data-state={input.companionOpen ? "open" : "closed"}
+      onClick={input.onCompanionToggle}
+    >
+      <Bot aria-hidden />
+      Companion
+      {input.companionAttention && (
+        <StateGlyph
+          label="Needs attention"
+          state="attention"
+          size="sm"
+          data-testid="session-companion-toggle-attention"
+        />
+      )}
+      {Boolean(input.companionCount) && (
+        <span data-testid="session-companion-toggle-count" className="ml-auto tabular-nums">
+          {input.companionCount}
+        </span>
+      )}
+      {input.companionOpen && <Check aria-hidden className="ml-auto" />}
+    </DropdownMenuItem>
   );
 }

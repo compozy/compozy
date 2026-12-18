@@ -36,10 +36,16 @@ export function SessionSidebarStaticLayout({
         data-slot="session-sidebar-static-layout"
         ref={splitRef}
       >
-        <div className="max-w-1/2 shrink-0 overflow-hidden" style={{ width: open ? width : 0 }}>
+        <div
+          className="max-w-1/2 shrink-0 overflow-hidden"
+          style={{ width: open && !phone ? width : 0 }}
+        >
           {sidebar}
         </div>
-        <div aria-hidden="true" className={cn("w-px shrink-0 bg-border", !open && "hidden")} />
+        <div
+          aria-hidden="true"
+          className={cn("w-px shrink-0 bg-border", (!open || phone) && "hidden")}
+        />
         <div className={cn(SESSION_SIDEBAR_PANE_FRAME, "flex-1 overflow-hidden")}>{children}</div>
       </div>
     </SessionWindowPhoneContext>

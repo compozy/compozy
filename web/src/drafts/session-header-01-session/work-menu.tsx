@@ -45,12 +45,7 @@ import {
 } from "@/systems/session/lib/session-linked-work";
 import type { SessionPullRequestFacts } from "@/systems/session/lib/session-pull-request";
 import type { HeaderProps } from "./header";
-import { linkedWork, worktreeBlocked } from "./sessions.fixtures";
-
-export function showInlineWork({ active, phone, links, viewer }: HeaderProps) {
-  if (phone || active.computerOffline || worktreeBlocked(active)) return false;
-  return active.id === "linked" ? links.items.length > 0 || !viewer : Boolean(linkedWork(active));
-}
+import { linkedWork } from "@/systems/session/mocks/session-header-fixtures";
 
 const TRIGGER = "h-6.5 gap-1.5 rounded-md px-2 text-eyebrow text-fg-2 data-popup-open:bg-surface-2";
 
@@ -142,7 +137,7 @@ function WorkMark({ model, refreshing }: { model: PullRequestChipModel; refreshi
 }
 
 function WorkMenu({ options, facts }: { options: HeaderProps; facts: SessionPullRequestFacts }) {
-  const { active, viewer, reveal, send, stopped } = options;
+  const { active, reveal } = options;
   const [open, setOpen] = useState(false);
   const model = pullRequestChipModel(facts);
   if (!model) return null;
@@ -154,29 +149,7 @@ function WorkMenu({ options, facts }: { options: HeaderProps; facts: SessionPull
       : [model.ariaLabel, ...model.signals.map(item => item.label), model.stale ? "Stale" : null]
           .filter(Boolean)
           .join(" · ");
-  const canCreate = active.id === "continued" && !active.prNumber;
-  const actions = pullRequestMenuTree({
-    pullRequest: facts.pull_request,
-    branch: facts.branch,
-    controllable: !viewer && !stopped && !active.stream && !active.computerOffline,
-    refreshing,
-    onRefresh: active.computerOffline
-      ? undefined
-      : () => toast.message("Showing the latest saved result"),
-    ...(canCreate
-      ? {
-          exitPlan: {
-            blocked: false,
-            primary: { action: "open_pr", label: "Create pull request", enabled: true },
-          },
-          onExitAction: () => options.update({ prNumber: 981 }),
-        }
-      : {}),
-    onPrompt: (_, message) => send(message),
-    onReviewChanges: active.computerOffline ? undefined : () => reveal("Changes"),
-    onCopy: (text, kind) => void copySessionText(text, kind),
-    testId: id => "session-pull-request-action-" + id,
-  });
+  const actions = workActions(options, facts, refreshing);
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip disabled={open}>
@@ -250,4 +223,31 @@ export function WorkLink({ options }: { options: HeaderProps }) {
   if (options.active.id === "linked") return <LinkedWork options={options} />;
   const facts = linkedWork(options.active);
   return facts ? <WorkMenu key={options.active.id} options={options} facts={facts} /> : null;
+}
+
+function workActions(options: HeaderProps, facts: SessionPullRequestFacts, refreshing: boolean) {
+  const { active, viewer, reveal, send, stopped } = options;
+  const canCreate = active.id === "continued" && !active.prNumber;
+  return pullRequestMenuTree({
+    pullRequest: facts.pull_request,
+    branch: facts.branch,
+    controllable: !viewer && !stopped && !active.stream && !active.computerOffline,
+    refreshing,
+    onRefresh: active.computerOffline
+      ? undefined
+      : () => toast.message("Showing the latest saved result"),
+    ...(canCreate
+      ? {
+          exitPlan: {
+            blocked: false,
+            primary: { action: "open_pr", label: "Create pull request", enabled: true },
+          },
+          onExitAction: () => options.update({ prNumber: 981 }),
+        }
+      : {}),
+    onPrompt: (_, message) => send(message),
+    onReviewChanges: active.computerOffline ? undefined : () => reveal("Changes"),
+    onCopy: (text, kind) => void copySessionText(text, kind),
+    testId: id => "session-pull-request-action-" + id,
+  });
 }

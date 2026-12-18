@@ -27,15 +27,18 @@ import {
   sessions,
   studio,
   type Example,
-} from "./sessions.fixtures";
-import { sessionHeader, ViewOptions, type HeaderProps, type Mode, type Panel } from "./header";
+  type ExampleMessage,
+} from "@/systems/session/mocks/session-header-fixtures";
+import { sessionHeader } from "./session-header-slot";
+import { ViewOptions, type HeaderProps, type Mode, type Panel } from "./header";
 import { DRAWER_BREAKPOINT, SessionPanel } from "./panels";
 
 import { SessionContinueDivider } from "@/systems/session/components/session-continue-divider";
 import { SESSION_LINK_SETS } from "@/systems/session/mocks/session-links-fixtures";
 import { useFixtureLinks } from "../always-on-agents-shared/hooks/use-fixture-links";
 import { FixtureLinkDialog } from "../always-on-agents-shared/fixture-link-dialog";
-import { hasSessionSignals, SessionSignals } from "./signals";
+import { hasSessionSignals } from "./header-state";
+import { SessionSignals } from "./signals";
 
 function ExampleCard({ session, current, workspaceName, onOpen }: SessionBoardCardProps) {
   return (
@@ -91,22 +94,9 @@ function Board({
   );
 }
 
-function Conversation({ options, messages }: { options: HeaderProps; messages: string[] }) {
-  const { active, viewer, stopped, send, reconnect } = options;
-  const offline = active.computerOffline;
-  const closed = active.archived || active.superseded || active.move === "moved";
-  const disabled = Boolean(
-    viewer ||
-    offline ||
-    active.stream ||
-    worktreeBlocked(active) ||
-    active.agentMode === "paused" ||
-    active.move === "moving" ||
-    active.move === "waiting" ||
-    closed
-  );
-  const working =
-    !stopped && !offline && !active.stream && !active.move && active.state === "running";
+function Conversation({ options, messages }: { options: HeaderProps; messages: ExampleMessage[] }) {
+  const { active, send } = options;
+  const { closed, disabled, working } = conversationState(options);
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       {options.phone && hasSessionSignals(active) && (
@@ -117,26 +107,7 @@ function Conversation({ options, messages }: { options: HeaderProps; messages: s
           <SessionSignals options={options} />
         </div>
       )}
-      {(offline || viewer || stopped) && (
-        <div
-          role="status"
-          className="flex items-center gap-2 border-b border-line bg-sunken px-4 py-2 text-small-body text-muted-foreground"
-        >
-          {offline ? (
-            <>
-              <WifiOff className="size-4 shrink-0 text-warning" />
-              <span>{active.computerName} is offline. Showing saved messages.</span>
-              <Button className="ml-auto" variant="outline" size="xs" onClick={reconnect}>
-                Reconnect
-              </Button>
-            </>
-          ) : viewer ? (
-            "Read-only session"
-          ) : (
-            "Session stopped. Send a message to resume."
-          )}
-        </div>
-      )}
+      <SessionAvailability options={options} />
       <TranscriptColumn className="max-w-4xl gap-5">
         {options.origin && (
           <SessionContinueDivider origin={options.origin} onOpenSource={options.select} />
@@ -161,8 +132,8 @@ function Conversation({ options, messages }: { options: HeaderProps; messages: s
             )}
           </>
         )}
-        {messages.map((message, i) => (
-          <UserTurn key={i}>{message}</UserTurn>
+        {messages.map(message => (
+          <UserTurn key={message.id}>{message.text}</UserTurn>
         ))}
         {working && <WorkingLine who={active.agent} />}
       </TranscriptColumn>
@@ -189,13 +160,13 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
   const [mode, setMode] = useState<Mode>("list");
   const [rows, setRows] = useState<Example[]>(sessions);
   const [id, setId] = useState(() => initialSession(state));
-  const [offline, setOffline] = useState(state.endsWith("offline"));
+  const [offline, setOffline] = useState(() => state.endsWith("offline"));
   const [stops, setStops] = useState<Record<string, boolean>>({});
   const [panel, setPanel] = useState<Panel | null>(null);
   const links = useFixtureLinks(SESSION_LINK_SETS.mixed);
   const [linkDialog, setLinkDialog] = useState(false);
   const [width, setWidth] = useState(384);
-  const [notes, setNotes] = useState<Record<string, string[]>>({});
+  const [notes, setNotes] = useState<Record<string, ExampleMessage[]>>({});
   const computer = offline
     ? { ...studio, status: "offline" as const, lastConnectedLabel: "12m ago", load: null }
     : studio;
@@ -205,7 +176,8 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
     ...(stops[row.id] ? { state: "idle" as const, column: "in_review" as const } : {}),
   }));
   const visible = all.filter(item => scope === "all" || item.computerId === scope);
-  const active = all.find(item => item.id === id)!;
+  const active = all.find(item => item.id === id) ?? all[0];
+  if (!active) throw new Error("A session example needs a session.");
   const update = (fields: Partial<Example>) =>
     setRows(current => current.map(row => (row.id === id ? { ...row, ...fields } : row)));
   const select = (next: string) => {
@@ -216,7 +188,8 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
     setId(next);
   };
   const create = () => {
-    const template = scope === studio.id ? sessions[0]! : sessions.find(row => row.id === "copy")!;
+    const template = scope === studio.id ? sessions[0] : sessions.find(row => row.id === "copy");
+    if (!template) return;
     const next = {
       ...template,
       id: crypto.randomUUID(),
@@ -258,11 +231,13 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
     },
     scope,
     setScope: next => {
-      setScope(next);
       if (next !== "all" && active.computerId !== next) {
-        setId(all.find(row => row.computerId === next)!.id);
+        const first = all.find(row => row.computerId === next);
+        if (!first) return;
+        setId(first.id);
         setPanel(null);
       }
+      setScope(next);
     },
     panel,
     reveal: setPanel,
@@ -272,7 +247,10 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
     stop: () => setStops({ ...stops, [id]: true }),
     send: message => {
       setStops({ ...stops, [id]: false });
-      setNotes({ ...notes, [id]: [...(notes[id] ?? []), message] });
+      setNotes({
+        ...notes,
+        [id]: [...(notes[id] ?? []), { id: crypto.randomUUID(), text: message }],
+      });
       setRows(
         rows.map(row =>
           row.id !== id
@@ -360,5 +338,49 @@ export function SessionExample({ state, viewer }: { state: string; viewer: boole
         <FixtureLinkDialog items={links.items} onLink={links.add} onOpenChange={setLinkDialog} />
       )}
     </DraftShell>
+  );
+}
+
+function conversationState({ active, viewer, stopped }: HeaderProps) {
+  const offline = active.computerOffline;
+  const closed = active.archived || active.superseded || active.move === "moved";
+  const disabled = Boolean(
+    viewer ||
+    offline ||
+    active.stream ||
+    worktreeBlocked(active) ||
+    active.agentMode === "paused" ||
+    active.move === "moving" ||
+    active.move === "waiting" ||
+    closed
+  );
+  const working =
+    !stopped && !offline && !active.stream && !active.move && active.state === "running";
+  return { closed, disabled, working };
+}
+
+function SessionAvailability({ options }: { options: HeaderProps }) {
+  const { active, viewer, stopped, reconnect } = options;
+  const offline = active.computerOffline;
+  if (!offline && !viewer && !stopped) return null;
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-2 border-b border-line bg-sunken px-4 py-2 text-small-body text-muted-foreground"
+    >
+      {offline ? (
+        <>
+          <WifiOff className="size-4 shrink-0 text-warning" />
+          <span>{active.computerName} is offline. Showing saved messages.</span>
+          <Button className="ml-auto" variant="outline" size="xs" onClick={reconnect}>
+            Reconnect
+          </Button>
+        </>
+      ) : viewer ? (
+        "Read-only session"
+      ) : (
+        "Session stopped. Send a message to resume."
+      )}
+    </div>
   );
 }

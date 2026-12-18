@@ -24,6 +24,7 @@ import {
   type TopbarSlotStore,
 } from "@compozy/ui";
 
+import { OsWindowToolbar } from "../../components/os-window-surface";
 import { useProfileReadScope } from "@/systems/profiles";
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { computerCanOperateSessions, useComputers } from "@/systems/computers";
@@ -164,6 +165,7 @@ export function SessionBoardDrawer({
               data-testid="session-board-drawer-body"
               onKeyDown={onKeyDown}
             >
+              <OsWindowToolbar />
               {session}
             </div>
           </TopbarSlotProvider>
