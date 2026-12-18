@@ -13,13 +13,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func browserJournalDownload(cmd *cobra.Command, transport browserTransport, path, out string, query url.Values) error {
+func browserJournalDownload(
+	cmd *cobra.Command,
+	transport browserTransport,
+	path, out string,
+	query url.Values,
+) (err error) {
 	if out == "" {
-		return errors.New("Specify a destination with --out.")
+		return errors.New("specify a destination with --out")
 	}
 	c, ok := transport.(*daemonClient)
 	if !ok {
-		return errors.New("This client cannot download a browser journal.")
+		return errors.New("this client cannot download a browser journal")
 	}
 	resp, err := c.doRequestWithCredentials(
 		cmd.Context(),
@@ -33,16 +38,17 @@ func browserJournalDownload(cmd *cobra.Command, transport browserTransport, path
 	if err != nil {
 		return err
 	}
-	return saveBrowserResponse(cmd, resp, path, out)
+	defer mergeResponseBodyCloseError(&err, resp, http.MethodGet, path)
+	return saveBrowserResponse(cmd, resp, out)
 }
 
 func browserUpload(cmd *cobra.Command, transport browserTransport, path, chooser string, files []string) (err error) {
 	c, ok := transport.(*daemonClient)
 	if !ok {
-		return errors.New("This client cannot upload browser files.")
+		return errors.New("this client cannot upload browser files")
 	}
 	if chooser == "" {
-		return errors.New("Specify the active file chooser with --chooser-id.")
+		return errors.New("specify the active file chooser with --chooser-id")
 	}
 	reader, writer := io.Pipe()
 	form := multipart.NewWriter(writer)
@@ -97,7 +103,7 @@ func writeBrowserForm(form *multipart.Writer, chooser string, files []string) er
 		}
 		total += info.Size()
 		if !info.Mode().IsRegular() || info.Size() > 50<<20 || total > 256<<20 {
-			return errors.New("Select regular files within the browser upload limits.")
+			return errors.New("select regular files within the browser upload limits")
 		}
 		part, err := form.CreateFormFile("files", filepath.Base(path))
 		if err != nil {
@@ -108,7 +114,7 @@ func writeBrowserForm(form *multipart.Writer, chooser string, files []string) er
 			return err
 		}
 		_, err = io.CopyN(part, f, info.Size())
-		if err = errors.Join(err, f.Close()); err != nil {
+		if err := errors.Join(err, f.Close()); err != nil {
 			return err
 		}
 	}

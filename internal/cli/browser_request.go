@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/spf13/cobra"
 )
 
@@ -22,7 +23,7 @@ type browserTransport interface {
 }
 
 func browserClientForOperation(deps commandDeps, op string) (browserTransport, error) {
-	if (browser.OperatorOperation(op) || op == "login-resolve") && agentIdentityEnvironmentPresent(deps) {
+	if (browser.OperatorOperation(op) || op == browserLoginResolveOp) && agentIdentityEnvironmentPresent(deps) {
 		return nil, errors.New("browser_operator_only")
 	}
 	base, err := clientFromDeps(deps)
@@ -31,7 +32,7 @@ func browserClientForOperation(deps commandDeps, op string) (browserTransport, e
 	}
 	client, ok := base.(browserTransport)
 	if !ok {
-		return nil, errors.New("The browser client is unavailable.")
+		return nil, errors.New("the browser client is unavailable")
 	}
 	return client, nil
 }
@@ -56,7 +57,7 @@ func runBrowserOperation(
 		return err
 	}
 	path := strings.Replace(spec.path, ":workspace_id", url.PathEscape(ws), 1)
-	if spec.op == "artifact" {
+	if spec.op == browserArtifactOp {
 		return browserDownload(cmd, client, strings.Replace(path, ":id", url.PathEscape(args[0]), 1), out)
 	}
 	params, query, err := browserArguments(cmd, spec, args)
@@ -64,7 +65,7 @@ func runBrowserOperation(
 		return err
 	}
 
-	if spec.op == "status" && ws != "" {
+	if spec.op == statusCommandKey && ws != "" {
 		query.Set("workspace_id", ws)
 	}
 	path, err = browserRequestPath(cmd, spec.op, path, args)
@@ -72,16 +73,16 @@ func runBrowserOperation(
 		return err
 	}
 	switch spec.op {
-	case "vault-delete":
+	case browserVaultDeleteOp:
 		query.Set("ref", args[0])
-	case "download":
+	case browserDownloadOp:
 		return browserDownload(cmd, client, strings.Replace(path, ":download_id", url.PathEscape(args[1]), 1), out)
-	case "journal-export":
+	case browserJournalExportOp:
 		if query.Get("format") == "" {
 			query.Set("format", "markdown-zip")
 		}
 		return browserJournalDownload(cmd, client, path, out, query)
-	case "uploads":
+	case browserUploadsOp:
 		chooser, err := cmd.Flags().GetString("chooser-id")
 		if err != nil {
 			return err
@@ -102,7 +103,7 @@ func resolveBrowserWorkspace(
 	spec browserCommandSpec,
 	workspace string,
 ) (string, error) {
-	if !strings.Contains(spec.path, ":workspace_id") && (spec.op != "status" || workspace == "") {
+	if !strings.Contains(spec.path, ":workspace_id") && (spec.op != statusCommandKey || workspace == "") {
 		return "", nil
 	}
 	resolved, err := resolveCommandWorkspace(
@@ -116,7 +117,7 @@ func resolveBrowserWorkspace(
 		return "", err
 	}
 	if resolved.ID == "" {
-		return "@user", nil
+		return workspaceaccess.UserSelector, nil
 	}
 	return resolved.ID, nil
 }
@@ -127,7 +128,7 @@ func bindBrowserCaller(cmd *cobra.Command, deps commandDeps, client browserTrans
 	}
 	sessionClient, ok := client.(agentSessionClient)
 	if !ok {
-		return errors.New("The client cannot verify the agent identity.")
+		return errors.New("the client cannot verify the agent identity")
 	}
 	caller, err := resolveAgentCallerFromEnvForWorkspace(
 		cmd.Context(),
@@ -144,10 +145,10 @@ func bindBrowserCaller(cmd *cobra.Command, deps commandDeps, client browserTrans
 }
 
 func browserRequestPath(cmd *cobra.Command, op, path string, args []string) (string, error) {
-	if op == "control" {
+	if op == browserControlOp {
 		args = args[1:]
 	}
-	if strings.Contains(path, ":tab_id") {
+	if len(args) > 0 {
 		path = strings.Replace(path, ":tab_id", url.PathEscape(args[0]), 1)
 	}
 	if strings.Contains(path, ":id") {
@@ -155,15 +156,15 @@ func browserRequestPath(cmd *cobra.Command, op, path string, args []string) (str
 		if err != nil {
 			return "", err
 		}
-		if slug == "" && op == "profile-import" {
+		if slug == "" && op == browserProfileImportOp {
 			slug = "default"
 		}
 		if slug == "" || slug == "." || slug == ".." || strings.Contains(slug, "/") {
-			return "", errors.New("Specify a browser profile with --browser-profile.")
+			return "", errors.New("specify a browser profile with --browser-profile")
 		}
 		path = strings.Replace(path, ":id", url.PathEscape(slug), 1)
 	}
-	if strings.Contains(path, ":req_id") {
+	if len(args) > 1 {
 		path = strings.Replace(path, ":req_id", url.PathEscape(args[1]), 1)
 	}
 
@@ -173,7 +174,7 @@ func browserRequestPath(cmd *cobra.Command, op, path string, args []string) (str
 func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string) (any, url.Values, error) {
 	fields := map[string]any{}
 	query := url.Values{}
-	for _, name := range strings.Fields(spec.fields) {
+	for name := range strings.FieldsSeq(spec.fields) {
 		flag := strings.ReplaceAll(name, "_", "-")
 		f := cmd.Flags().Lookup(flag)
 		if !f.Changed {
@@ -181,7 +182,7 @@ func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string
 		}
 		s := f.Value.String()
 		if spec.method == http.MethodGet {
-			if name == "tab" {
+			if name == browserTabField {
 				name = "tab_id"
 			}
 			query.Set(name, s)
@@ -212,27 +213,27 @@ func browserArguments(cmd *cobra.Command, spec browserCommandSpec, args []string
 
 func applyBrowserArguments(fields map[string]any, op string, args []string) {
 	switch op {
-	case "runtime":
-		fields["runtime"] = args[1]
-		if fields["scope"] == nil {
-			fields["scope"] = "profile"
+	case cliRuntimeKey:
+		fields[cliRuntimeKey] = args[1]
+		if fields[cliOutputScopeKey] == nil {
+			fields[cliOutputScopeKey] = "profile"
 		}
-	case "profile-create":
-		fields["id"] = fields["browser_profile"]
-		delete(fields, "browser_profile")
-	case "profile-import", "profile-clear":
-		delete(fields, "browser_profile")
-	case "vault-put":
+	case browserProfileCreateOp:
+		fields["id"] = fields[browserProfileField]
+		delete(fields, browserProfileField)
+	case browserProfileImportOp, browserProfileClearOp:
+		delete(fields, browserProfileField)
+	case browserVaultPutOp:
 		fields["ref"] = args[0]
-		fields["allowed_origins"] = fields["allow_origin"]
-		delete(fields, "allow_origin")
-	case "control":
+		fields["allowed_origins"] = fields[browserAllowOriginField]
+		delete(fields, browserAllowOriginField)
+	case browserControlOp:
 		fields["action"] = args[0]
-	case "open":
+	case openCommandKey:
 		if len(args) > 0 {
 			fields["url"] = args[0]
 		}
-	case "navigate":
+	case browserNavigateOp:
 		if len(args) > 1 {
 			fields["url"] = args[1]
 		}
@@ -254,17 +255,17 @@ func browserOutput(cmd *cobra.Command, raw json.RawMessage) error {
 
 func browserDownload(cmd *cobra.Command, client browserTransport, path, out string) (err error) {
 	if out == "" {
-		return errors.New("Specify a destination with --out.")
+		return errors.New("specify a destination with --out")
 	}
 	resp, err := client.doRequest(cmd.Context(), http.MethodGet, path, nil)
 	if err != nil {
 		return err
 	}
-	return saveBrowserResponse(cmd, resp, path, out)
+	defer mergeResponseBodyCloseError(&err, resp, http.MethodGet, path)
+	return saveBrowserResponse(cmd, resp, out)
 }
 
-func saveBrowserResponse(cmd *cobra.Command, resp *http.Response, path, out string) (err error) {
-	defer mergeResponseBodyCloseError(&err, resp, http.MethodGet, path)
+func saveBrowserResponse(cmd *cobra.Command, resp *http.Response, out string) error {
 	if resp.StatusCode != http.StatusOK {
 		return readAPIError(resp)
 	}
@@ -273,10 +274,10 @@ func saveBrowserResponse(cmd *cobra.Command, resp *http.Response, path, out stri
 		return err
 	}
 	n, err := io.Copy(f, resp.Body)
-	if err = errors.Join(err, f.Close()); err != nil {
+	if err := errors.Join(err, f.Close()); err != nil {
 		return errors.Join(err, os.Remove(out))
 	}
-	data, err := json.Marshal(map[string]any{"path": out, "bytes": n})
+	data, err := json.Marshal(map[string]any{cliPathKey: out, "bytes": n})
 	if err != nil {
 		return err
 	}
