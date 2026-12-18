@@ -1,0 +1,207 @@
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"time"
+)
+
+// ViewerWindow is the per-socket flow controller implemented by wire.FrameWindow.
+type ViewerWindow interface {
+	Offer(jpeg []byte, motion bool, now time.Time) error
+	Control(data []byte) error
+	Pause(paused bool)
+	Ack(now time.Time)
+	CheckBuffer(bytes int) error
+}
+
+type StreamHub struct {
+	mu                            sync.Mutex
+	tickets                       *AttachTickets
+	control                       *SessionControl
+	profileID, workspaceID, tabID string
+	viewers                       map[*Viewer]struct{}
+	closed                        bool
+}
+
+type Viewer struct {
+	hub    *StreamHub
+	actor  Actor
+	mode   string
+	window ViewerWindow
+	mu     sync.Mutex
+	closed bool
+}
+
+func NewStreamHub(profileID, workspaceID, tabID string, tickets *AttachTickets, c *SessionControl) *StreamHub {
+	return &StreamHub{profileID: profileID, workspaceID: workspaceID, tabID: tabID, tickets: tickets, control: c, viewers: make(map[*Viewer]struct{})}
+}
+
+func (h *StreamHub) Attach(token, mode string, window ViewerWindow) (*Viewer, error) {
+	b := AttachBinding{ProfileID: h.profileID, WorkspaceID: h.workspaceID, TabID: h.tabID, Mode: mode}
+	t, err := h.tickets.Claim(token, b)
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return nil, failure(ErrorCodeTabNotFound, "The browser tab is closed.")
+	}
+	for viewer := range h.viewers {
+		if mode == AttachOperate && viewer.mode == mode && viewer.actor.OwnerKey() == t.Actor.OwnerKey() {
+			return nil, denied()
+		}
+	}
+	v := &Viewer{hub: h, actor: t.Actor, mode: b.Mode, window: window}
+	h.viewers[v] = struct{}{}
+	return v, nil
+}
+
+func (h *StreamHub) Viewers() []*Viewer {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]*Viewer, 0, len(h.viewers))
+	for v := range h.viewers {
+		out = append(out, v)
+	}
+	return out
+}
+
+func (h *StreamHub) Close(ctx context.Context) error {
+	h.mu.Lock()
+	h.closed = true
+	h.mu.Unlock()
+	h.tickets.InvalidateTab(h.profileID, h.workspaceID, h.tabID)
+	var first error
+	for _, v := range h.Viewers() {
+		if err := v.Disconnect(ctx); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func (v *Viewer) Window() ViewerWindow { return v.window }
+
+// Handle dispatches one decoded client frame. Only local flow messages
+// bypass admission. The transport owns frame_cap and probe responses.
+func (v *Viewer) Handle(ctx context.Context, kind string, now time.Time, dispatch func(context.Context, uint64) error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	v.mu.Lock()
+	if v.closed {
+		v.mu.Unlock()
+		return denied()
+	}
+	switch kind {
+	case "ack":
+		v.mu.Unlock()
+		v.window.Ack(now)
+		return nil
+	case "pause", "resume":
+		v.mu.Unlock()
+		v.window.Pause(kind == "pause")
+		return nil
+	case "probe", "frame_cap":
+		v.mu.Unlock()
+		return nil
+	}
+	if v.mode != AttachOperate {
+		v.mu.Unlock()
+		if err := v.window.Control([]byte(`{"type":"error","code":"permission_denied"}`)); err != nil {
+			return err
+		}
+		return denied()
+	}
+	c := v.hub.control
+	switch kind {
+	case "take_control":
+		defer v.mu.Unlock()
+		return c.Take(ctx, v.actor)
+	case "release_control":
+		defer v.mu.Unlock()
+		return c.Release(ctx, v.actor)
+	case "mouse", "wheel", "key", "text":
+		if err := c.takeInput(ctx, v.actor); err != nil {
+			v.mu.Unlock()
+			return err
+		}
+	case "resize", "navigate", "dialog", "select_menu":
+	default:
+		v.mu.Unlock()
+		return failure(ErrorCodeInvalidRequest, "The browser stream message type is invalid.")
+	}
+	// Bind this frame to the current epoch before releasing the connection
+	// lock. Disconnect can now cancel a blocked write without waiting for it.
+	state := c.Observe()
+	v.mu.Unlock()
+	if state.Owner != v.actor.OwnerKey() || state.Draining {
+		return denied()
+	}
+	return c.mutate(ctx, v.actor, state.Epoch, dispatch)
+}
+
+// A second human viewer must explicitly take control. Direct input can
+// interrupt an agent, but cannot steal the active human viewport.
+func (c *SessionControl) takeInput(ctx context.Context, a Actor) error {
+	c.mu.Lock()
+	if c.state.Draining || c.owner.Kind == ActorHuman && !c.owns(a) || !c.sameScope(a) {
+		c.mu.Unlock()
+		return denied()
+	}
+	if c.owns(a) {
+		c.mu.Unlock()
+		return nil
+	}
+	return c.transfer(ctx, a)
+}
+
+// Disconnect runs the same fence as explicit release. The driver releases
+// all held keys and mouse buttons before another writer can act.
+func (v *Viewer) Disconnect(ctx context.Context) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.closed {
+		return nil
+	}
+	v.closed = true
+	h := v.hub
+	defer func() { h.mu.Lock(); delete(h.viewers, v); h.mu.Unlock() }()
+	if v.mode != AttachOperate {
+		return nil
+	}
+	c := h.control
+	c.mu.Lock()
+	if !c.owns(v.actor) {
+		c.mu.Unlock()
+		return nil
+	}
+	if c.state.Draining {
+		// A failed takeover must not restore a disconnected owner on recovery.
+		c.owner = Actor{}
+		c.state.Owner = Unclaimed
+		c.mu.Unlock()
+		return nil
+	}
+	return c.transfer(ctx, Actor{})
+}
+
+func (h *StreamHub) BroadcastControl() error {
+	data, err := json.Marshal(struct {
+		Type string `json:"type"`
+		ControlState
+	}{"control", h.control.Observe()})
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, v := range h.Viewers() {
+		if err := v.window.Control(data); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}

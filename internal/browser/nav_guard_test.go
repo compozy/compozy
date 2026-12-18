@@ -1,0 +1,72 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"slices"
+	"testing"
+	"time"
+)
+
+func requireCode(t *testing.T, err error, code ErrorCode) {
+	t.Helper()
+	if !errors.Is(err, &Error{Code: code}) {
+		t.Fatalf("error = %v, want %s", err, code)
+	}
+}
+
+func requireOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+type hookRecorder struct{ calls []string }
+
+func (h *hookRecorder) PreNavigate(_ context.Context, hook NavigationHook, _ NavigationRequest) (bool, error) {
+	h.calls = append(h.calls, hook.Name)
+	if hook.Name == "offline" {
+		return false, context.DeadlineExceeded
+	}
+	return hook.Name != "deny", nil
+}
+
+func TestNavGuardOriginBlock(t *testing.T) {
+	t.Parallel()
+	t.Run("Should block disallowed schemes and protected origins before hook dispatch", func(t *testing.T) {
+		t.Parallel()
+		hooks := &hookRecorder{}
+		g := NavGuard{Origins: []string{"http://127.0.0.1:4190", "https://hosted.example", "https://product.example:8181"}, Dispatcher: hooks,
+			LookupIP: func(context.Context, string, string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}}
+		for _, raw := range []string{"JavaScript:1", "file:///tmp", "chrome://settings", "devtools://x", "view-source:https://x", "filesystem:https://x", "data:,x", "ws://localhost.:4190", "http://127.1:4190", "https://[::ffff:127.0.0.1]:4190", "http://[::1]:4190", "http://alias.example:4190", "http://2130706433:4190", "https://hosted.example.:0443", "https://PRODUCT.example:8181/", "blob:https://hosted.example/id"} {
+			requireCode(t, g.Check(t.Context(), NavigationRequest{URL: raw, TopLevel: true}, []NavigationHook{{Name: "audit"}}), ErrorCodeNavigationBlocked)
+		}
+		requireCode(t, g.CheckURL(t.Context(), "http://localhost:4190/api", false), ErrorCodeNavigationBlocked)
+		requireOK(t, g.CheckURL(t.Context(), "data:image/png;base64,x", false))
+		requireOK(t, g.CheckURL(t.Context(), "http://localhost:5173", true))
+		if len(hooks.calls) != 0 {
+			t.Fatal(hooks.calls)
+		}
+	})
+	t.Run("Should preserve chain order and fail closed only for explicit denials and required failures", func(t *testing.T) {
+		t.Parallel()
+		h := &hookRecorder{}
+		g := NavGuard{Dispatcher: h}
+		req := NavigationRequest{URL: "https://example.org"}
+		hooks := []NavigationHook{{Name: "offline", Timeout: 3500 * time.Millisecond}, {Name: "allow", Required: true, Timeout: 3500 * time.Millisecond}}
+		if HookChainDeadline(hooks) != 8*time.Second || HookChainDeadline([]NavigationHook{{Timeout: time.Hour}}) != 30*time.Second {
+			t.Fatal("wrong chain budget")
+		}
+		requireOK(t, g.Check(t.Context(), req, hooks))
+		if !slices.Equal(h.calls, []string{"offline", "allow"}) {
+			t.Fatal(h.calls)
+		}
+		hooks[0].Required = true
+		requireCode(t, g.Check(t.Context(), req, hooks), ErrorCodeNavigationBlocked)
+		requireCode(t, g.Check(t.Context(), req, []NavigationHook{{Name: "deny"}}), ErrorCodeNavigationBlocked)
+	})
+}
