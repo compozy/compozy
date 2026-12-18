@@ -1,0 +1,197 @@
+package cdp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"testing"
+	"time"
+)
+
+type peer struct {
+	net.Conn
+	reader *bufio.Reader
+}
+
+func newPeer(t *testing.T, limit int) (*Client, *peer) {
+	t.Helper()
+	a, b := net.Pipe()
+	c := newClient(a, limit)
+	t.Cleanup(func() {
+		if err := errors.Join(c.Close(), b.Close()); err != nil {
+			t.Errorf("close pipe: %v", err)
+		}
+	})
+	if err := b.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	return c, &peer{b, bufio.NewReader(b)}
+}
+
+func (p *peer) next(t *testing.T, method string) message {
+	t.Helper()
+	frame, err := p.reader.ReadBytes(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m message
+	if err := json.Unmarshal(frame[:len(frame)-1], &m); err != nil || m.Method != method {
+		t.Fatalf("method = %s, want %s, err = %v", m.Method, method, err)
+	}
+	return m
+}
+
+func (p *peer) send(t *testing.T, frame string) {
+	t.Helper()
+	if _, err := io.WriteString(p, frame+"\x00"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (p *peer) ack(t *testing.T, m message) {
+	t.Helper()
+	p.send(t, fmt.Sprintf(`{"id":%d,"sessionId":%q,"result":{}}`, m.ID, m.SessionID))
+}
+
+func async(f func() error) <-chan error {
+	result := make(chan error, 1)
+	go func() { result <- f() }()
+	return result
+}
+
+func TestPipe(t *testing.T) {
+	t.Run("Should match replies by ID and session and fan events to both subscribers", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		a, err := c.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := c.SubscribeEvents(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := async(func() error { return c.SetAutoAttach(ctx, "child") })
+		m := p.next(t, "Target.setAutoAttach")
+		var flags map[string]bool
+		if err := json.Unmarshal(m.Params, &flags); err != nil || !flags["autoAttach"] || !flags["flatten"] || !flags["waitForDebuggerOnStart"] || m.SessionID != "child" {
+			t.Fatalf("auto attach = %+v, err = %v", m, err)
+		}
+		p.send(t, fmt.Sprintf(`{"sessionId":"other","id":%d,"error":{"code":-1}}`, m.ID))
+		p.send(t, `{"sessionId":"child","method":"Page.loadEventFired","params":{}}`)
+		p.ack(t, m)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		for _, ch := range []<-chan Event{a, b} {
+			select {
+			case e := <-ch:
+				if e.SessionID != "child" || e.Method != "Page.loadEventFired" {
+					t.Fatal(e)
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+		}
+	})
+	t.Run("Should reject large requests and disconnect on oversized events", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, 16)
+		if err := c.Call(t.Context(), "", 0, "Page.enable", nil, nil); !errors.Is(err, ErrFrameTooLarge) {
+			t.Fatal(err)
+		}
+		p.send(t, `{"method":"Page.loadEventFired"}`)
+		select {
+		case <-c.Done():
+			if !errors.Is(c.err, ErrFrameTooLarge) {
+				t.Fatal(c.err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("pipe did not close")
+		}
+	})
+}
+
+func TestFenceTakeover(t *testing.T) {
+	t.Run("Should release held inputs and reject stale mutations only on this page", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		done := async(func() error {
+			return c.Call(ctx, "page", 1, "Input.dispatchKeyEvent", map[string]string{"type": "keyDown", "key": "A"}, nil)
+		})
+		key := p.next(t, "Input.dispatchKeyEvent")
+		p.ack(t, key)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		fence := async(func() error { return c.FenceTakeover(ctx, 2) })
+		up := p.next(t, key.Method)
+		var releaseEvent release
+		if err := json.Unmarshal(up.Params, &releaseEvent); err != nil || releaseEvent.Type != "keyUp" || releaseEvent.Key != "A" {
+			t.Fatal(releaseEvent, err)
+		}
+		if err := c.Call(ctx, "page", 2, "Input.insertText", nil, nil); !errors.Is(err, ErrControlLost) {
+			t.Fatal(err)
+		}
+		p.ack(t, up)
+		if err := <-fence; err != nil {
+			t.Fatal(err)
+		}
+		for _, method := range []string{"Input.insertText", "Page.navigate", "Runtime.evaluate", "DOM.setFileInputFiles"} {
+			if err := c.Call(ctx, "page", 1, method, nil, nil); !errors.Is(err, ErrControlLost) {
+				t.Fatalf("%s: %v", method, err)
+			}
+		}
+		other := async(func() error { return c.NewSession().Call(ctx, "other", 1, "Page.navigate", nil, nil) })
+		p.ack(t, p.next(t, "Page.navigate"))
+		if err := <-other; err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should drain a canceled mutation until Chromium replies", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := async(func() error { return c.Call(ctx, "a", 1, "Runtime.evaluate", nil, nil) })
+		m := p.next(t, "Runtime.evaluate")
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		fence := async(func() error { return c.FenceTakeover(t.Context(), 2) })
+		p.ack(t, m)
+		if err := <-fence; err != nil || c.DriverGeneration() != 1 {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should interrupt an unresponsive renderer and invalidate its generation", func(t *testing.T) {
+		t.Parallel()
+		c, p := newPeer(t, MaxFrameSize)
+		done := async(func() error { return c.Call(t.Context(), "child", 3, "Runtime.evaluate", nil, nil) })
+		p.next(t, "Runtime.evaluate")
+		fence := async(func() error { return c.FenceTakeover(t.Context(), 4) })
+		m := p.next(t, "Runtime.terminateExecution")
+		if m.SessionID != "child" {
+			t.Fatal(m)
+		}
+		p.ack(t, m)
+		if err := <-fence; !errors.Is(err, context.DeadlineExceeded) || c.DriverGeneration() != 2 {
+			t.Fatal(err)
+		}
+		if err := <-done; !errors.Is(err, ErrControlLost) {
+			t.Fatal(err)
+		}
+		if err := c.Call(t.Context(), "child", 4, "Page.navigate", nil, nil); !errors.Is(err, ErrControlLost) {
+			t.Fatal(err)
+		}
+	})
+}
