@@ -1,17 +1,35 @@
-## 0.8.10 - 2026-12-17
+## 0.8.11 - 2026-12-18
 
 ### Bug Fixes
 
-- Keep streamed transcript text continuous across session.mcp_changed (#2320)
-- Mock process inspection in CLI integration daemon harness (#2321)
-- Avoid the child wake race in session label transport tests
-- Keep one session facets read per catalog wake with labels
-- Refresh label rows in every workspace on label catalog wakes
+- Keep the label picker next to a regrouped session row (#2338)
+- Inject deterministic host load in IT-091 placement test (#2324)
+- Stabilize archived session lists and honor label group controls (#2346)
+- Finish large session history upgrades at CompozyOS boot (#2334)
+- Preserve session messages and report failed Swarm wakes (#2347)
+- Recover sign-in after sleep and stabilize Windows providers and sessions (#2351)
+- Classify standard extension RPC errors as deterministic tool failures (#2331)
+- List checkout rewind recovery in the User-scope migration inventory
+- Render each session row once beside the Needs you and Pinned tabs
+- Keep rewind file restore and checkpoint search selection usable
+- Resume crashed sessions beside unverified checkout writers
+- Split the Sessions API reference page under the Vercel size limit
+- Keep title children from blocking rewind and restore Needs you root context
+- Keep the sessions sheet closed when a window becomes phone width
+- Keep a root thread when the Needs you tab shows all its children
+- Type the Needs you dedupe test threads as SessionThreadModel
 
 ### Features
 
-- Add session labels with filter, sort and grouping (#2330)
+- Show session labels on the CompozyOS landing page (#2341)
+- Group sessions by multiple labels in List and Kanban (#2348)
+- Unify always-on agents, scheduled responsibilities, and read-only previews (#2352)
+- Add CompozyOS session checkpoint rewind and shadow Git file restore (#2350)
+- Answer clarification questions with multiple choices (#2238)
+- Simplify the session header (#2353)
 
-### Performance Improvements
+### Testing
 
-- Optimize CI verification, E2E sharding, flakes, and release pipeline (#2318)
+- Expect unpicked always-on proposals to need the operator
+- Keep unrelated IT-006 cases on their own Needs you fixtures
+- Wait for the session actions menu to close after an item click
