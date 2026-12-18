@@ -347,6 +347,30 @@ func (lostCheckoutWriterClose) CloseCheckoutWriter(context.Context, store.Checko
 
 func TestCheckpointInterruptedWriter(t *testing.T) {
 	t.Parallel()
+	t.Run("Should admit restart continuation beside a crashed writer that cannot be verified", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newIsolationHarness(t)
+		initIsolationCheckout(t, h.workspace)
+		parent := createSession(t, h.harness)
+		h.manager.checkpoints.history = lostCheckoutWriterClose{h.db}
+		child := h.stoppedSource(t, "", parent.ID, store.SubagentSpawnRole)
+		h.manager.checkpoints.history = h.db
+		if err := h.manager.Stop(ctx, parent.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.checkpoints.liveProcesses = func(context.Context) (sessionprocess.Snapshot, error) {
+			return sessionprocess.Snapshot{Supported: true, Incomplete: true}, nil
+		}
+		filter, err := h.manager.RecoverCheckpointRewinds(ctx)
+		if err != nil || filter == nil || filter.blocks(ctx, parent.ID) || filter.blocks(ctx, child.ID) {
+			t.Fatalf("unverified writer filter = %+v, error = %v", filter, err)
+		}
+		open, err := h.db.OpenCheckoutWriters(ctx)
+		if err != nil || len(open) != 1 || open[0].SessionID != child.ID {
+			t.Fatalf("open writers = %+v, %v, want the unverified child writer", open, err)
+		}
+	})
 	t.Run(
 		"Should bound the last possible write only after the archived writer and its processes stop",
 		func(t *testing.T) {
