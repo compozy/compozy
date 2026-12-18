@@ -166,7 +166,9 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 		// A side stop also retires live sessions retained after delegation settlement.
 		if store.IsSubagentStatusTerminal(row.Status) && row.Status != store.SubagentStatusCanceled {
 			err = errors.Join(err, s.OnParentStopped(ctx, *row.ChildSessionID))
-			if s.sideOwnsDelegate(ctx, row) {
+			owned, inspectErr := s.sideOwnsDelegate(ctx, row)
+			err = errors.Join(err, inspectErr)
+			if owned {
 				err = errors.Join(err, s.stopChildSession(ctx, *row.ChildSessionID))
 			}
 			continue
@@ -187,35 +189,48 @@ func (s *subagentService) OnParentStopped(ctx context.Context, parent string) er
 	return err
 }
 
-func (s *subagentService) sideOwnsDelegate(ctx context.Context, row *store.SessionSubagent) bool {
+func (s *subagentService) sideOwnsDelegate(ctx context.Context, row *store.SessionSubagent) (bool, error) {
 	child, err := s.runtime.Snapshot(ctx, *row.ChildSessionID)
-	if err != nil || child.Info == nil || child.Info.State == StateStopped {
-		return false
+	if err != nil {
+		return false, delegateInspectionError(*row.ChildSessionID, err)
+	}
+	if child.Info == nil || child.Info.State == StateStopped {
+		return false, nil
 	}
 	// Settled delegates can resume without updating the delivery row. Follow
 	// only verified spawn edges, including through stopped intermediates.
 	lineage := child.Info.Lineage
 	if lineage == nil || lineage.ParentSessionID != row.ParentSessionID {
-		return false
+		return false, nil
 	}
 	seen := map[string]bool{*row.ChildSessionID: true}
 	for isSubagentLineage(lineage) && lineage.Kind == store.LineageKindSpawn {
 		id := lineage.ParentSessionID
 		if id == "" || seen[id] {
-			return false
+			return false, nil
 		}
 		seen[id] = true
 		parent, err := s.runtime.Snapshot(ctx, id)
-		if err != nil || parent.Info == nil || parent.Info.WorkspaceID != child.Info.WorkspaceID ||
+		if err != nil {
+			return false, delegateInspectionError(id, err)
+		}
+		if parent.Info == nil || parent.Info.WorkspaceID != child.Info.WorkspaceID ||
 			parent.Info.ProfileID != child.Info.ProfileID {
-			return false
+			return false, nil
 		}
 		if isSideLineage(parent.Info.Lineage) {
-			return true
+			return true, nil
 		}
 		lineage = parent.Info.Lineage
 	}
-	return false
+	return false, nil
+}
+
+func delegateInspectionError(id string, err error) error {
+	if errors.Is(err, ErrSessionNotFound) || errors.Is(err, store.ErrSessionNotFound) {
+		return nil
+	}
+	return fmt.Errorf("session: inspect delegate lineage at %q: %w", id, err)
 }
 
 func (s *subagentService) OnParentTurnInterrupted(ctx context.Context, parent, turn string) error {
