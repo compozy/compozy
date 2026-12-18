@@ -47093,6 +47093,10 @@ export type PromoteSessionSideErrors = {
    * Internal server error
    */
   500: ErrorPayload;
+  /**
+   * Side chat service is unavailable
+   */
+  503: ErrorPayload;
 };
 
 export type PromoteSessionSideError = PromoteSessionSideErrors[keyof PromoteSessionSideErrors];
@@ -47869,6 +47873,10 @@ export type ListSessionSidesErrors = {
    * Internal server error
    */
   500: ErrorPayload;
+  /**
+   * Side chat service is unavailable
+   */
+  503: ErrorPayload;
 };
 
 export type ListSessionSidesError = ListSessionSidesErrors[keyof ListSessionSidesErrors];
@@ -47990,6 +47998,10 @@ export type DeleteSessionSideErrors = {
    * Catalog rollback or cleanup failure
    */
   500: DeleteSideFamilyPartialErrorPayload;
+  /**
+   * Side chat service is unavailable
+   */
+  503: ErrorPayload;
 };
 
 export type DeleteSessionSideError = DeleteSessionSideErrors[keyof DeleteSessionSideErrors];

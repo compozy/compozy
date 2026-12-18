@@ -2,6 +2,8 @@ package spec
 
 import "github.com/compozy/compozy/internal/api/contract"
 
+const specSideUnavailable = "Side chat service is unavailable"
+
 func openSessionSideOperationSpec() OperationSpec {
 	return OperationSpec{
 		Method:      httpMethodPost,
@@ -62,6 +64,7 @@ func listSessionSidesOperationSpec() OperationSpec {
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Side chats cannot list nested side chats", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+			{Status: 503, Description: specSideUnavailable, Body: contract.ErrorPayload{}},
 		},
 	}
 }
@@ -84,6 +87,7 @@ func promoteSessionSideOperationSpec() OperationSpec {
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Promotion refused", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+			{Status: 503, Description: specSideUnavailable, Body: contract.ErrorPayload{}},
 		},
 	}
 }
@@ -115,6 +119,7 @@ func deleteSessionSideOperationSpec() OperationSpec {
 				Description: "Catalog rollback or cleanup failure",
 				Body:        contract.DeleteSideFamilyPartialErrorPayload{},
 			},
+			{Status: 503, Description: specSideUnavailable, Body: contract.ErrorPayload{}},
 		},
 	}
 }

@@ -67895,6 +67895,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Side chat service is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
     };
   };
   sendSessionPrompt: {
@@ -68945,6 +68954,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
+      /** @description Side chat service is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
     };
   };
   openSessionSide: {
@@ -69098,6 +69116,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DeleteSideFamilyPartialErrorPayload"];
+        };
+      };
+      /** @description Side chat service is unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
         };
       };
     };

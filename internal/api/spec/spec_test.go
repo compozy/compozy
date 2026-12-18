@@ -742,6 +742,24 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 			},
 		},
 		{
+			name: "Should describe unavailable side chat operations with ErrorPayload",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const sessionPath = "/api/workspaces/{workspace_id}/sessions/{session_id}"
+				for _, op := range []*openapi3.Operation{
+					operationFor(t, doc, sessionPath+"/sides", http.MethodGet),
+					operationFor(t, doc, sessionPath+"/promote", http.MethodPost),
+					operationFor(t, doc, sessionPath+"/sides/{side_id}", http.MethodDelete),
+				} {
+					assertRequired(t, jsonResponseSchema(t, op, http.StatusServiceUnavailable), "error")
+					response := op.Responses.Status(http.StatusServiceUnavailable).Value
+					if response.Content.Get("application/json").Schema.Ref != "#/components/schemas/ErrorPayload" {
+						t.Fatalf("%s: expected a 503 ErrorPayload", op.OperationID)
+					}
+				}
+			},
+		},
+		{
 			name: "ShouldDescribeSessionListRequiredFieldsAndEnums",
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
