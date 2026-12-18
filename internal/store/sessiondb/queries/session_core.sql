@@ -51,6 +51,11 @@ SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events;
 -- name: MaxActiveEventSequence :one
 SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events WHERE archived = 0;
 
+-- name: MaxActiveConversationEventSequence :one
+-- A background MCP summary refresh carries no conversation content.
+SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events
+WHERE archived = 0 AND type <> 'session.mcp_changed';
+
 -- name: EventWindowSequences :one
 SELECT CAST(COALESCE(MIN(sequence), 0) AS INTEGER) AS first_sequence,
        CAST(COALESCE(MAX(sequence), 0) AS INTEGER) AS last_sequence
@@ -129,11 +134,12 @@ SELECT COUNT(DISTINCT CASE WHEN e.kind = 'user' THEN NULLIF(e.turn_id, '') END)
 FROM transcript_entries AS e
 JOIN events AS v ON v.sequence = e.start_sequence AND v.archived = 0
 WHERE e.start_sequence >= sqlc.arg(from_sequence)
-  -- A stop can precede assistant text in the same entry. Exclude only stop-only projections.
+  -- A stop can precede assistant text in the same entry. Exclude only projections
+  -- that hold nothing but stops or background MCP summary refreshes.
   AND (e.kind = 'user' OR EXISTS (
     SELECT 1 FROM events AS ev
     WHERE ev.transcript_entry_key = e.entry_key AND ev.archived = 0
-      AND ev.type NOT IN ('session.stop_escalated', 'session_stopped')
+      AND ev.type NOT IN ('session.stop_escalated', 'session_stopped', 'session.mcp_changed')
   ))
   AND e.message_json IS NOT NULL AND e.kind IN ('user', 'assistant');
 

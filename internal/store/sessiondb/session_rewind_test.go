@@ -78,6 +78,43 @@ func testRewindStopImpact(t *testing.T) {
 	assertImpact(2)
 }
 
+// Invariant: a background MCP summary refresh neither moves the conversation fence nor counts as a message.
+func testRewindBackgroundMCPImpact(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestSessionDB(t, "sess-mcp-impact")
+	recordRewindPrompt(t, db, "turn", "first", "prompt")
+	recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "turn", Text: "reply"})
+	target := func() store.ConversationRewindTarget {
+		t.Helper()
+		got, err := db.ConversationRewindTarget(ctx, "first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	before := target()
+	if before.ConversationMaxSequence != before.MaxSequence || before.DiscardedMessages != 2 {
+		t.Fatalf("before = %+v, want an equal fence and two messages", before)
+	}
+	if err := db.Record(ctx, SessionEvent{
+		TurnID: "background", Type: "session.mcp_changed", AgentName: "coder",
+		Content: `{"mcp_summary":{"usable":1}}`, Timestamp: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	summary := target()
+	if summary.MaxSequence != before.MaxSequence+1 || summary.ConversationMaxSequence != before.MaxSequence ||
+		summary.DiscardedMessages != before.DiscardedMessages || summary.DiscardedTurns != before.DiscardedTurns {
+		t.Fatalf("after summary = %+v, before = %+v", summary, before)
+	}
+	recordRewindEvent(t, db, acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "later", Text: "later reply"})
+	later := target()
+	if later.ConversationMaxSequence != later.MaxSequence || later.DiscardedMessages != before.DiscardedMessages+1 {
+		t.Fatalf("after conversation content = %+v, want the fence and count to move", later)
+	}
+}
+
 func testRepeatedRewind(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

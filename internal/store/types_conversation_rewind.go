@@ -23,6 +23,9 @@ type ConversationRewindTarget struct {
 	DraftText         string
 	Generation        int64
 	MaxSequence       int64
+	// ConversationMaxSequence ignores background MCP summary refreshes, so a
+	// preview fence stays stable while the session is idle.
+	ConversationMaxSequence int64
 }
 
 type ConversationRewindState struct {

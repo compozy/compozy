@@ -257,12 +257,17 @@ func (m *Manager) settledRewindCut(
 		return store.ConversationRewindRequest{}, err
 	}
 	if digest != boundary.prefix || settled.StartSequence != boundary.start ||
-		settled.Generation != opts.ExpectedGeneration ||
-		(boundary.active == nil && settled.MaxSequence != opts.ExpectedMaxSequence) {
+		settled.Generation != opts.ExpectedGeneration || opts.ExpectedMaxSequence > settled.MaxSequence {
 		return store.ConversationRewindRequest{}, ErrConversationRewindFenceConflict
 	}
-	if boundary.active != nil {
+	switch {
+	case boundary.active != nil:
 		if err := m.validateRewindTail(ctx, id, opts.ExpectedMaxSequence, boundary.turn, true); err != nil {
+			return store.ConversationRewindRequest{}, err
+		}
+	case settled.MaxSequence != opts.ExpectedMaxSequence:
+		// The preview fence ignores background MCP summary refreshes; the cut archives them.
+		if err := m.validateRewindTail(ctx, id, opts.ExpectedMaxSequence, "", false); err != nil {
 			return store.ConversationRewindRequest{}, err
 		}
 	}

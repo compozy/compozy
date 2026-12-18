@@ -4448,6 +4448,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 	})
 
 	t.Run("Should count assistant text after a stop in the same entry", testRewindStopImpact)
+	t.Run("Should ignore a background MCP summary in the rewind fence and impact", testRewindBackgroundMCPImpact)
 	t.Run("Should rewind new prompts after an archived gap and retain earlier anchors", testRepeatedRewind)
 	t.Run("Should distinguish absent and invalid rewind targets", testRewindTargetErrors)
 	t.Run("Should rebuild a tool call split by a steer without its discarded output", testSteerRewind)
