@@ -10,9 +10,9 @@ import (
 type RuntimeImportRequest struct {
 	Source          string `json:"source"`
 	SourceProfile   string `json:"source_profile"`
-	HostFilter      string `json:"host_filter"`
-	Confirm         bool   `json:"confirm"`
-	ImportConsentID string `json:"import_consent_id"`
+	HostFilter      string `json:"host_filter,omitempty"`
+	Confirm         bool   `json:"confirm,omitempty"`
+	ImportConsentID string `json:"import_consent_id,omitempty"`
 }
 
 func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {

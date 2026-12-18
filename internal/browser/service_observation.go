@@ -161,6 +161,7 @@ type JournalBackend interface {
 	Export(context.Context, Actor, JournalExportRequest) (JournalExport, error)
 	Prune(context.Context, time.Time) error
 	Watch(Actor)
+	ForgetWorkspace(string)
 }
 
 func (m *Manager) pruneJournal(ctx context.Context, now time.Time) error {

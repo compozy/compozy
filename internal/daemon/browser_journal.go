@@ -104,6 +104,15 @@ func (w *journalWorkspace) OpenPNG(ctx context.Context, s journal.Scope, id stri
 	return os.OpenInRoot(root, rel)
 }
 
+func (j *browserJournal) ForgetWorkspace(id string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for scope := range j.scopes {
+		if scope.WorkspaceID == id {
+			delete(j.scopes, scope)
+		}
+	}
+}
 func (j *browserJournal) Watch(a browser.Actor) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -177,7 +186,9 @@ func (j *browserJournal) Prune(ctx context.Context, now time.Time) error {
 			continue
 		}
 		j.mu.Lock()
-		j.scopes[scope] = now
+		if _, ok := j.scopes[scope]; ok {
+			j.scopes[scope] = now
+		}
 		j.mu.Unlock()
 	}
 	return result

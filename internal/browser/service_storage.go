@@ -79,6 +79,7 @@ func (m *Manager) markClosed(ctx context.Context, a Actor, id string) error {
 }
 
 type dormantTab struct {
+	loopRunID          string
 	profile, workspace string
 	request            OpenRequest
 }
@@ -125,7 +126,7 @@ func (m *Manager) ReconcileWorkspace(ctx context.Context, a Actor, windowIDs fun
 			return err
 		}
 		m.mu.Lock()
-		m.dormant[r.ID] = dormantTab{profile: a.ProfileID, workspace: a.WorkspaceID, request: OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastUrl, Viewport: v}}
+		m.dormant[r.ID] = dormantTab{loopRunID: r.OwnerLoopRunID, profile: a.ProfileID, workspace: a.WorkspaceID, request: OpenRequest{BrowserProfile: r.BrowserProfile, URL: r.LastUrl, Viewport: v}}
 		m.mu.Unlock()
 	}
 	return nil
@@ -221,4 +222,21 @@ func (m *Manager) RestorableTabs(ctx context.Context, a Actor, liveRun func(stri
 		ids[r.ID] = true
 	}
 	return ids, nil
+}
+func (m *Manager) closeDormantRun(ctx context.Context, runID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var result error
+	for id, tab := range m.dormant {
+		if tab.loopRunID != runID {
+			continue
+		}
+		a := Actor{Kind: ActorSystem, ID: "daemon", WorkspaceID: tab.workspace, ProfileID: tab.profile}
+		if err := m.markClosed(ctx, a, id); err != nil {
+			result = errors.Join(result, err)
+			continue
+		}
+		delete(m.dormant, id)
+	}
+	return result
 }

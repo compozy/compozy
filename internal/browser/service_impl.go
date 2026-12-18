@@ -142,6 +142,7 @@ func (m *Manager) Get(ctx context.Context, a Actor, id string) (TabSnapshot, err
 	dormant, found := m.dormant[id]
 	m.mu.Unlock()
 	if found && dormant.workspace == a.WorkspaceID && dormant.profile == a.ProfileID {
+		a.LoopRunID = dormant.loopRunID
 		return m.open(ctx, a, id, dormant.request, true)
 	}
 	t, err := m.lookup(ctx, a, id)
@@ -387,7 +388,7 @@ func (m *Manager) CloseLoopRunTabs(ctx context.Context, id string) error {
 	if id == "" {
 		return invalidAction()
 	}
-	return m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, true)
+	return errors.Join(m.closeDormantRun(ctx, id), m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.LoopRunID == id }, true))
 }
 func (m *Manager) closeMatching(ctx context.Context, match func(*liveTab) bool, mark bool) error {
 	m.mu.Lock()
@@ -450,6 +451,9 @@ func (m *Manager) finishRemoval(ctx context.Context, h RemovalHandle, commit boo
 		if err := m.closeMatching(ctx, func(t *liveTab) bool { return t.owner.WorkspaceID == h.WorkspaceID }, false); err != nil {
 			return err
 		}
+	}
+	if commit && m.cfg.Journal != nil {
+		m.cfg.Journal.ForgetWorkspace(h.WorkspaceID)
 	}
 	if err := m.finishRuntimeRemoval(ctx, h.WorkspaceID, commit); err != nil {
 		return err

@@ -99,12 +99,17 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 			if err := m.runtimeAccess(ctx, t.owner); err != nil {
 				return err
 			}
-			hooks := m.cfg.Hooks
-			if policy := m.cfg.Runtime.Policy; policy != nil {
-				_, hook := policy(t.owner.ProfileID, t.owner.WorkspaceID)
-				hooks = []NavigationHook{hook}
+			req := NavigationRequest{Actor: t.owner, TabID: t.id, URL: url, ResourceType: resource, TopLevel: top}
+			if err := m.cfg.Guard.Check(ctx, req, m.cfg.Hooks); err != nil {
+				return err
 			}
-			return m.cfg.Guard.Check(ctx, NavigationRequest{Actor: t.owner, TabID: t.id, URL: url, ResourceType: resource, TopLevel: top}, hooks)
+			if m.cfg.PreNavigate != nil {
+				t.mu.Lock()
+				tainted := t.info.VaultTainted
+				t.mu.Unlock()
+				return m.cfg.PreNavigate(ctx, req, tainted)
+			}
+			return nil
 		},
 		Notify: func(ctx context.Context, kind string, open bool, epoch uint64, client string) error {
 			m.mu.Lock()
@@ -129,6 +134,7 @@ func (m *Manager) desktopTab(t *liveTab, p ProfileRecord) DesktopTab {
 				if err := c.transfer(ctx, a); err != nil {
 					return err
 				}
+				t.observe("control", "", 0)
 			case "detached", "disconnected":
 				return m.desktopDetached(ctx, t, kind == "disconnected")
 			default:
@@ -157,7 +163,7 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab, disconnected 
 			result = errors.Join(result, err)
 			continue
 		}
-		if !old.profile.Ephemeral && !old.snapshot().VaultTainted {
+		if !old.profile.Ephemeral {
 			restore = append(restore, old)
 		}
 	}
@@ -169,7 +175,7 @@ func (m *Manager) desktopDetached(ctx context.Context, t *liveTab, disconnected 
 			m.mu.Unlock()
 			return result
 		}
-		m.dormant[old.id] = dormantTab{profile: old.owner.ProfileID, workspace: old.owner.WorkspaceID, request: req}
+		m.dormant[old.id] = dormantTab{loopRunID: old.owner.LoopRunID, profile: old.owner.ProfileID, workspace: old.owner.WorkspaceID, request: req}
 		m.mu.Unlock()
 		_, err := m.open(ctx, old.owner, old.id, req, true)
 		if err == nil {

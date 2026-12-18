@@ -72,14 +72,8 @@ type BrowserVaultPolicy = browser.VaultBrowserPolicy
 type BrowserOK struct {
 	OK bool `json:"ok"`
 }
-type BrowserRelayTicketRequest struct {
-	DesktopClientID string `json:"desktop_client_id"`
-	ProductWCID     int64  `json:"product_wc_id"`
-}
-type BrowserRelayTicket struct {
-	Ticket           string   `json:"ticket"`
-	ProtectedOrigins []string `json:"protected_origins"`
-}
+type BrowserRelayTicketRequest = browser.RelayTicketRequest
+type BrowserRelayTicket = browser.RelayTicketResult
 type BrowserServersResult struct {
 	Servers []browser.DevServerInfo `json:"servers"`
 }
@@ -89,13 +83,7 @@ type BrowserVaultPolicies struct {
 type BrowserImportSources struct {
 	Sources []importer.Source `json:"sources"`
 }
-type BrowserImportRequest struct {
-	Source          string `json:"source"`
-	SourceProfile   string `json:"source_profile"`
-	HostFilter      string `json:"host_filter,omitempty"`
-	Confirm         bool   `json:"confirm"`
-	ImportConsentID string `json:"import_consent_id,omitempty"`
-}
+type BrowserImportRequest = browser.RuntimeImportRequest
 type BrowserImportResult struct {
 	browser.CookieImportReport
 	ImportConsentID string `json:"import_consent_id,omitempty"`
