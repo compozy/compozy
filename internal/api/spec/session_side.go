@@ -108,10 +108,11 @@ func deleteSessionSideOperationSpec() OperationSpec {
 				"side_id",
 				"Side chat id",
 			),
-			queryParam("expected_family_revision", "Family revision from the side chat list", false),
+			queryParam("expected_family_revision", "Family revision from the side chat list", true),
 		),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "Deleted side chat family", Body: contract.DeleteSideFamilyResponse{}},
+			{Status: 400, Description: "Missing family revision", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{Status: 409, Description: "Side chat deletion refused", Body: contract.ErrorPayload{}},
 			{

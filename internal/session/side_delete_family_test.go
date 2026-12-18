@@ -160,6 +160,14 @@ func TestDeleteSideFamily(t *testing.T) {
 			t.Fatal(err)
 		}
 		live := h.sideDelegate(t, tip)
+		for _, missing := range []string{"", "  "} {
+			if _, err := h.deleteSide(t, main, tip, missing); !errors.Is(err, ErrValidation) {
+				t.Fatalf("missing revision %q = %v", missing, err)
+			}
+		}
+		if tip.Info().State != StateActive || live.Info().State != StateActive {
+			t.Fatal("a missing revision stopped a family member")
+		}
 		before := h.sidePreview(t, main, tip, false)
 		if before.OwnedSubagentCount != 2 || before.DeleteFamilyRevision == "" {
 			t.Fatalf("preview = %+v", before)
@@ -261,6 +269,7 @@ func TestDeleteSideFamily(t *testing.T) {
 		if err := h.manager.Stop(t.Context(), side.ID); err != nil {
 			t.Fatal(err)
 		}
+		revision := h.sidePreview(t, main, side, false).DeleteFamilyRevision
 		dir := filepath.Dir(side.MetaPath())
 		if err := os.Rename(dir, dir+"-missing"); err != nil {
 			t.Fatal(err)
@@ -272,7 +281,7 @@ func TestDeleteSideFamily(t *testing.T) {
 			}
 			return nil
 		})
-		_, err := h.deleteSide(t, main, side, "")
+		_, err := h.deleteSide(t, main, side, revision)
 		partial, ok := errors.AsType[*SideDeletePartialError](err)
 		if !ok || !errors.Is(err, failure) || partial.Phase != "post_commit_cleanup" ||
 			partial.FailedID != side.ID || !slices.Equal(partial.DeletedIDs, []string{side.ID}) {
@@ -304,6 +313,29 @@ func TestDeleteSideFamily(t *testing.T) {
 		}
 		if info, err := h.manager.Status(t.Context(), side.ID); err != nil || info.State != StateStopped {
 			t.Fatalf("retained side = %+v, %v", info, err)
+		}
+	})
+	t.Run("Should retain a delegate stop receipt when the stopped owner's deletion is canceled", func(t *testing.T) {
+		t.Parallel()
+		h := newDeriveHarness(t)
+		main := h.newDeriveSource(t)
+		side := h.openSide(t, main, "delegate-cancel")
+		child := h.sideDelegate(t, side)
+		if err := h.manager.Stop(t.Context(), side.ID); err != nil {
+			t.Fatal(err)
+		}
+		if child.Info().State != StateActive {
+			t.Fatal("expected an active delegate before deletion")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		h.manager.sessionCatalog = &cancelSideCommitCatalog{GlobalDB: h.db, cancel: cancel}
+		deleted, err := h.manager.DeleteWithChildren(ctx, h.workspaceID, side.ID)
+		if len(deleted) != 0 || !errors.Is(err, context.Canceled) || !errors.Is(err, ErrDeleteStopAccepted) {
+			t.Fatalf("canceled family commit = %v, %v", deleted, err)
+		}
+		if child.Info().State != StateStopped {
+			t.Fatalf("delegate state = %s, want stopped", child.Info().State)
 		}
 	})
 	t.Run("Should reject a delegate turn that starts between review and stop admission", func(t *testing.T) {
@@ -353,7 +385,7 @@ func TestDeleteSideFamily(t *testing.T) {
 			GlobalDB: h.db,
 			original: filepath.Dir(side.MetaPath()),
 		}
-		_, err := h.deleteSide(t, main, side, "")
+		_, err := h.deleteSide(t, main, side, h.sidePreview(t, main, side, false).DeleteFamilyRevision)
 		partial, ok := errors.AsType[*SideDeletePartialError](err)
 		if !ok || partial.Phase != "rollback_failed" || len(partial.DeletedIDs) != 0 || partial.FailedID != side.ID {
 			t.Fatalf("failed rollback = %+v, %v", partial, err)
@@ -374,7 +406,7 @@ func TestDeleteSideFamily(t *testing.T) {
 		first := h.openSide(t, main, "rollback")
 		tip := h.switchSide(t, first, "b")
 		h.manager.sessionCatalog = &sideArchiveGuardCatalog{GlobalDB: h.db}
-		_, err := h.deleteSide(t, main, tip, "")
+		_, err := h.deleteSide(t, main, tip, h.sidePreview(t, main, tip, false).DeleteFamilyRevision)
 		h.manager.sessionCatalog = h.db
 		partial, ok := errors.AsType[*SideDeletePartialError](err)
 		if !ok || partial.Phase != "rolled_back" || len(partial.DeletedIDs) != 0 {
@@ -384,7 +416,7 @@ func TestDeleteSideFamily(t *testing.T) {
 			t.Fatalf("replacement = %q, %v", id, err)
 		}
 		h.manager.checkpoints = &checkpointServices{recovery: unreadableCheckoutJournal{root: t.TempDir()}}
-		_, err = h.deleteSide(t, main, tip, "")
+		_, err = h.deleteSide(t, main, tip, h.sidePreview(t, main, tip, false).DeleteFamilyRevision)
 		h.manager.checkpoints = nil
 		partial, ok = errors.AsType[*SideDeletePartialError](err)
 		if !ok || partial.Phase != "post_commit_cleanup" ||
@@ -630,7 +662,7 @@ func TestSideDelegationLifecycle(t *testing.T) {
 				t.Fatalf("still active %s", child.id)
 			}
 		}
-		if _, err := h.deleteSide(t, main, side, ""); err != nil {
+		if _, err := h.deleteSide(t, main, side, h.sidePreview(t, main, side, false).DeleteFamilyRevision); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.db.WorktreeStore().Get(ctx, h.workspaceID, "wt-side"); err != nil {

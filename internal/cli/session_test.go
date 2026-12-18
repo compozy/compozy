@@ -6590,7 +6590,7 @@ func TestSessionChanges(t *testing.T) {
 func TestSessionSideCommands(t *testing.T) {
 	t.Parallel()
 	// UT-016 and IT-007 cover the routing read, local stale-target refusal and both typed errors.
-	for _, phase := range []string{"success", "root", "rolled_back", "post_commit_cleanup"} {
+	for _, phase := range []string{"success", "root", "missing", "stale", "rolled_back", "post_commit_cleanup"} {
 		t.Run("Should route side deletion and decode "+phase, func(t *testing.T) {
 			t.Parallel()
 			calls := 0
@@ -6605,7 +6605,23 @@ func TestSessionSideCommands(t *testing.T) {
 						if phase == "root" {
 							body = `{"session":{"id":"side","workspace_id":"ws"}}`
 						}
+					case "GET /c/peer/api/workspaces/ws/sessions/main/sides":
+						if r.URL.Query().Get("archived") != "true" {
+							t.Fatal("side deletion must include closed side chats")
+						}
+						body = `{"sides":[{"id":"other","delete_family_revision":"wrong"},{"id":"side","delete_family_revision":"rev+1"}]}`
+						if phase == "missing" {
+							body = `{"sides":[{"id":"other","delete_family_revision":"wrong"}]}`
+						}
 					case "DELETE /c/peer/api/workspaces/ws/sessions/main/sides/side":
+						if got := r.URL.Query().Get("expected_family_revision"); got != "rev+1" {
+							t.Fatalf("expected_family_revision = %q", got)
+						}
+						if phase == "stale" {
+							code = http.StatusConflict
+							body = `{"code":"session_side_family_changed","error":"Family changed."}`
+							break
+						}
 						body = `{"deleted_session_id":"side","deleted_predecessor_ids":["old"],"deleted_subagent_ids":["child"]}`
 						if phase != "success" {
 							code = http.StatusInternalServerError
@@ -6640,6 +6656,15 @@ func TestSessionSideCommands(t *testing.T) {
 				); !ok || api.payload.Code != "session_not_side" ||
 					calls != 1 {
 					t.Fatalf("root = %v, calls = %d", err, calls)
+				}
+			case "missing", "stale":
+				wantCalls := 2
+				if phase == "stale" {
+					wantCalls = 3
+				}
+				api, ok := errors.AsType[*daemonAPIError](err)
+				if !ok || api.payload.Code != "session_side_family_changed" || calls != wantCalls {
+					t.Fatalf("%s = %v, calls = %d", phase, err, calls)
 				}
 			case "success":
 				if err != nil || result.DeletedSessionID != "side" ||
@@ -6758,13 +6783,8 @@ func TestSessionSideCommands(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := sideReplayAttachmentID(
-			ctx,
-			filepath.Join(t.TempDir(), "missing"),
-		); !errors.Is(
-			err,
-			context.Canceled,
-		) {
+		_, err := sideReplayAttachmentID(ctx, filepath.Join(t.TempDir(), "missing"))
+		if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "cli: replay side attachment: ") {
 			t.Fatalf("canceled open = %v", err)
 		}
 		reader := sideReplayReader{ctx: ctx, file: strings.NewReader("body")}

@@ -161,14 +161,14 @@ func sideSourceReplaced(err error) bool {
 // Reconstruct the same request without mutating the replaced source.
 func sideReplayAttachmentID(ctx context.Context, path string) (string, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", fmt.Errorf("cli: replay side attachment: %w", err)
 	}
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return "", fmt.Errorf("cli: resolve side attachment: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", fmt.Errorf("cli: replay side attachment: %w", err)
 	}
 	file, err := fileutil.OpenRegularFile(resolved)
 	if err != nil {
@@ -314,12 +314,18 @@ func (c *daemonClient) ListSessionSides(
 	if err != nil {
 		return contract.SessionSidesResponse{}, fmt.Errorf("cli: resolve side list scope: %w", err)
 	}
+	return c.listSessionSidesAt(ctx, path, archived)
+}
+
+func (c *daemonClient) listSessionSidesAt(
+	ctx context.Context, path string, archived bool,
+) (contract.SessionSidesResponse, error) {
 	var response contract.SessionSidesResponse
 	query := url.Values{}
 	if archived {
 		query.Set("archived", "true")
 	}
-	err = c.doJSON(ctx, http.MethodGet, path, query, nil, &response)
+	err := c.doJSON(ctx, http.MethodGet, path, query, nil, &response)
 	if err != nil {
 		return contract.SessionSidesResponse{}, fmt.Errorf("cli: list side chats: %w", err)
 	}

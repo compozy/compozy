@@ -12,14 +12,17 @@
   v1 request is unchanged. `GET .../sides` items add `agent_name`, `badge`, `has_failure`,
   `last_reply_revision`, `owned_subagent_count`, `delete_family_revision`, and optional
   `subagent_summary` from one shared projection. New routes: `POST .../sessions/{id}/promote` and
-  side-only `DELETE .../sessions/{id}/sides/{side_id}` (optional `expected_family_revision`; typed
-  500 `DeleteSideFamilyPartialErrorPayload`). The generic session DELETE keeps 204. `POST .../continue`
+  side-only `DELETE .../sessions/{id}/sides/{side_id}`. The DELETE route requires `expected_family_revision`.
+  It returns 400 for a missing or blank revision and 409 for a changed family.
+  Partial failures return 500 with `DeleteSideFamilyPartialErrorPayload`. The generic session DELETE keeps 204. `POST .../continue`
   with `replace_source: true` now accepts a side chat. New codes: `session_not_side`,
   `session_side_family_changed`, `session_side_loop_unsupported`, `session_side_spawn_unsupported`,
   and `session_delete_partial` (phases `rolled_back`, `rollback_failed`, and `post_commit_cleanup`). Generated Go/TypeScript SDKs and `openapi/compozy.json` co-ship.
 - **CLI.** `compozy session side open` adds `--agent`, `--provider`, `--model`,
   `--reasoning-effort`, `--speed`, repeatable `--acp-option`, and repeatable `--attachment`; new
-  verbs `compozy session side promote` and `compozy session side delete`. `compozy session prompt`
+  verbs `compozy session side promote` and `compozy session side delete`. The delete command reads
+  the side chat list, including closed chats, and sends the selected chat's `delete_family_revision`.
+  `compozy session prompt`
   accepts `/btw` like `/side`, with `--attachment`. Generated CLI pages under
   `packages/site/content/docs/cli/session/side/` co-ship through `make cli-docs`.
 - **Native tools.** `compozy__session_side_open` (agent, runtime, attachments) and

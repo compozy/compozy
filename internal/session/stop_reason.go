@@ -299,6 +299,7 @@ func (m *Manager) stopOwnedSessions(ctx context.Context, id string, cause StopCa
 	if service := m.subagentService(); service != nil && cause != CauseShutdown && cause != CauseProcessExited {
 		if cascadeErr := service.OnParentStopped(ctx, id); cascadeErr != nil {
 			m.logger.ErrorContext(ctx, "subagent.stop_cascade", "session_id", id, "error", cascadeErr)
+			return errors.Join(sideErr, cascadeErr)
 		}
 	}
 	return sideErr

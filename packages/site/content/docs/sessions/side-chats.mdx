@@ -158,8 +158,11 @@ last value you showed to find unread replies. The list is complete, excludes rep
 is ordered by most recently updated first. The catalog stream emits `session_side_changed` with the
 main `session_id` and the changed `side_session_id`; reread the list after the event.
 
-The side-only DELETE route accepts the optional query `expected_family_revision` from the list. If the
-family changed, it returns 409 `session_side_family_changed` before it stops anything. A promoted or
+The side-only DELETE route requires the query parameter `expected_family_revision`.
+Use the `delete_family_revision` from the side chat you reviewed in the list.
+The CLI reads the list and sends this value automatically.
+A missing or blank revision returns 400. If the family changed, the daemon returns
+409 `session_side_family_changed` before it stops any session. A promoted or
 non-side target returns 409 `session_not_side`. A partial failure returns 500 with `code:
 "session_delete_partial"`, `phase`, `deleted_ids`, and `failed_id`. Read the list again.
 `rolled_back` means the catalog kept all members and the files are intact.

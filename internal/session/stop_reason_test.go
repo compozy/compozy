@@ -427,10 +427,11 @@ func TestPrepareStopWithCauseWrapsStageFailures(t *testing.T) {
 
 type subagentChildSettledSpy struct {
 	SubagentService
-	mu      sync.Mutex
-	settled []string
-	fail    atomic.Bool
-	failErr error
+	mu         sync.Mutex
+	settled    []string
+	fail       atomic.Bool
+	failErr    error
+	cascadeErr error
 }
 
 func (s *subagentChildSettledSpy) OnChildSettled(_ context.Context, childSessionID string) error {
@@ -447,8 +448,8 @@ func (*subagentChildSettledSpy) OnParentTurnSettled(context.Context, string, str
 	return nil
 }
 
-func (*subagentChildSettledSpy) OnParentStopped(context.Context, string) error {
-	return nil
+func (s *subagentChildSettledSpy) OnParentStopped(context.Context, string) error {
+	return s.cascadeErr
 }
 
 func (s *subagentChildSettledSpy) calls() []string {
@@ -459,6 +460,20 @@ func (s *subagentChildSettledSpy) calls() []string {
 
 func TestStopSubagentSettlementFence(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should report a subagent cascade failure after settling the parent", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		parent := createSession(t, h)
+		failure := errors.New("cannot inspect delegate")
+		h.manager.SetSubagentService(&subagentChildSettledSpy{cascadeErr: failure})
+		if err := h.manager.Stop(t.Context(), parent.ID); !errors.Is(err, failure) {
+			t.Fatalf("Stop() = %v, want %v", err, failure)
+		}
+		if parent.Info().State != StateStopped {
+			t.Fatalf("parent state = %s, want stopped", parent.Info().State)
+		}
+	})
 
 	t.Run("Should skip stopping subagent lifecycle edges until finalization completes", func(t *testing.T) {
 		t.Parallel()
