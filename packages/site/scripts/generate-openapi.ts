@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { generateFiles } from "fumadocs-openapi";
 import { createOpenAPI } from "fumadocs-openapi/server";
 import { buildApiOperationFacts } from "../lib/api-reference-build";
+import { applyApiTagSplits } from "../lib/api-tag-splits";
 import { API_TAG_ICONS } from "../lib/docs-icons";
 import { COMPOZY_OPENAPI_ID, COMPOZY_OPENAPI_PATH } from "../lib/openapi";
 import { API_SECTIONS } from "../lib/docs-navigation";
@@ -84,7 +85,9 @@ async function loadReferenceDocument(): Promise<OpenAPIDocument> {
   }
   const raw = await fs.readFile(COMPOZY_OPENAPI_PATH, "utf8");
   const routes = readRegisteredAPIRoutes(REPO_ROOT);
-  referenceDocument = filterUnimplementedRoutes(JSON.parse(raw) as OpenAPIDocument, routes);
+  referenceDocument = applyApiTagSplits(
+    filterUnimplementedRoutes(JSON.parse(raw) as OpenAPIDocument, routes)
+  );
   return referenceDocument;
 }
 

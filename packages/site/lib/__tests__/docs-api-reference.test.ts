@@ -8,6 +8,7 @@ import type { OperationObject } from "fumadocs-openapi";
 import type { OpenAPIPageProps_Preloaded } from "fumadocs-openapi/ui";
 import { AppAllowedOperations } from "@/components/docs/app-allowed-operations";
 import { generateSDKCodeSamples, withSDKCodeSamples, type SDKSampleManifest } from "../sdk-samples";
+import { applyApiTagSplits } from "../api-tag-splits";
 import { API_TAG_ICONS, DOCS_ICONS } from "../docs-icons";
 import { API_SECTIONS } from "../docs-navigation";
 import { apiOperationCount, apiOperations, operationAnchor } from "../api-reference";
@@ -35,9 +36,10 @@ function tagSlug(name: string): string {
   return name.toLowerCase().replace(/\s+/g, "-");
 }
 
+/** The page tags of the generated reference: contract tags after the site's page splits. */
 function collectUsedTags(doc: OpenAPIDocument): string[] {
   const tags = new Set<string>();
-  for (const path of Object.values(doc.paths ?? {})) {
+  for (const path of Object.values(applyApiTagSplits(doc).paths ?? {})) {
     for (const op of Object.values(path)) {
       for (const tag of op.tags ?? []) tags.add(tag);
     }

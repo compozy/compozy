@@ -25,8 +25,9 @@ client treats `499` as a terminal client error; a stream closed by its own abort
 
 ### Automating session work
 
-1. [Sessions](/docs/api/sessions) — create, prompt, attach, inspect, and stream session work; the generated page owns the exact methods, paths, and schemas.
-2. [Agents](/docs/api/agents) — list and inspect resolved agent definitions.
+1. [Sessions](/docs/api/sessions) — create, attach, inspect, and stop sessions; the generated page owns the exact methods, paths, and schemas.
+2. [Session prompts](/docs/api/session-prompts) and [Session history](/docs/api/session-history) — send prompts and answers, then read transcripts, events, and streams.
+3. [Agents](/docs/api/agents) — list and inspect resolved agent definitions.
 
 ### Preview and confirm a session rewind
 
@@ -98,7 +99,7 @@ A thread can appear in several buckets. Use the page total for the distinct
 thread count. Use `label_bucket=none` for threads without a group value. Keep ordered
 `label_sort_order` parameters and the source's `label_catalog_revision` unchanged across
 pages. Start a new read when the source catalog changes. See the
-[session schemas](/docs/api/sessions) and the [CLI example](/docs/sessions#label-a-session-thread).
+[session organization schemas](/docs/api/session-organization) and the [CLI example](/docs/sessions#label-a-session-thread).
 
 ### Building operational dashboards
 
