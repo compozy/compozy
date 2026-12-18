@@ -32,7 +32,6 @@ import { SessionBoardCardView } from "@/systems/session/components/session-board
 import type { SessionBoardCardProps } from "@/systems/session/components/session-board/session-board-card";
 import { SessionBoardLinkedWorkCount } from "@/systems/session/components/session-board/session-board-linked-work-count";
 import { SessionEnvironmentChip } from "@/systems/session/components/session-environment-chip";
-import { SessionLinkDialog } from "@/systems/session/components/session-linked-work/session-link-dialog";
 import type { SessionLinkActions } from "@/systems/session/components/session-linked-work/session-link-row";
 import {
   SessionLinkedWorkNarrowEntry,
@@ -41,35 +40,23 @@ import {
 import { sessionBadgeSignal } from "@/systems/session/lib/session-badge";
 import { getSessionDisplayTitle } from "@/systems/session/lib/session-display-title";
 import {
-  repositoryForgeName,
-  repositoryShortName,
-  sessionLinkExactMatch,
-  sessionLinkSearch,
-  parseSessionLinkInput,
-} from "@/systems/session/lib/session-link-input";
-import {
-  candidateKey,
   leadLink,
-  candidateIsLinked,
-  linkedCandidateKeys,
   linkedSessionFacts,
   linkCount,
   summaryMoreLabel,
   type SessionLinkedWorkItem,
   type SessionRunsIn,
-  type SessionWorkCandidate,
 } from "@/systems/session/lib/session-linked-work";
 import {
-  SESSION_LINK_BRANCHES,
-  SESSION_LINK_PULL_REQUESTS,
   SESSION_LINK_SETS,
   SESSION_LINKS_DOZEN,
-  sessionLinkFromCandidate,
   sessionLinkSummaryFixture,
 } from "@/systems/session/mocks/session-links-fixtures";
 import { linkScenario, type LinkScenario } from "@/systems/session/mocks/session-links-scenarios";
 import { boardRuntimeFixture } from "@/systems/session/mocks/sessions-board-view-fixtures";
 
+import { FixtureLinkDialog, type LinkDialogPreset } from "./fixture-link-dialog";
+export type { LinkDialogPreset } from "./fixture-link-dialog";
 import { useFixtureLinks } from "./hooks/use-fixture-links";
 import { KanbanWindow } from "../always-on-sessions/kanban";
 import { liveColumns } from "../always-on-sessions/kanban-columns";
@@ -77,96 +64,6 @@ import { INSTANCES } from "./fixtures";
 import { DraftStopAction, SessionsWindow } from "./session-frame";
 import { boardSession, GLOBAL_ROW } from "./sessions-fixtures";
 import { AgentTurn, DraftComposer, TranscriptColumn, UserTurn } from "./transcript";
-
-/** What the server would answer, so the dialog's states read as they do in production. */
-function fixtureSearch(query: string, offline: boolean) {
-  const input = parseSessionLinkInput(query);
-  const term = input.kind === "text" ? input.text.toLowerCase() : String(input.number);
-  const matches = (candidate: SessionWorkCandidate) =>
-    [candidate.title, candidate.branch, String(candidate.pr_number ?? "")].some(value =>
-      value?.toLowerCase().includes(term)
-    );
-  return {
-    pullRequests: offline ? [] : SESSION_LINK_PULL_REQUESTS.filter(matches),
-    branches: SESSION_LINK_BRANCHES.filter(matches),
-  };
-}
-
-export interface LinkDialogPreset {
-  query?: string;
-  selected?: readonly number[];
-  offline?: boolean;
-  forks?: readonly number[];
-}
-
-const REPOSITORY = SESSION_LINK_PULL_REQUESTS[0]!.repository;
-
-function FixtureLinkDialog({
-  items,
-  preset = {},
-  onLink,
-  onOpenChange,
-}: {
-  items: readonly SessionLinkedWorkItem[];
-  preset?: LinkDialogPreset;
-  onLink: (added: readonly SessionLinkedWorkItem[]) => void;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const [query, setQuery] = useState(preset.query ?? "");
-  const offline = preset.offline === true;
-  const { pullRequests, branches } = fixtureSearch(query, offline);
-  const [picked, setPicked] = useState<readonly SessionWorkCandidate[]>(() =>
-    SESSION_LINK_PULL_REQUESTS.filter(row => preset.selected?.includes(row.pr_number ?? 0))
-  );
-  const search = sessionLinkSearch({
-    query,
-    repository: REPOSITORY,
-    pullRequests,
-    branches,
-    searching: false,
-    refused: false,
-  });
-  const exact = sessionLinkExactMatch(query, pullRequests);
-  const selected =
-    exact && !picked.some(row => candidateKey(row) === candidateKey(exact))
-      ? [...picked, exact]
-      : picked;
-  return (
-    <SessionLinkDialog
-      error={null}
-      forge={repositoryForgeName(REPOSITORY)}
-      forks={preset.forks ?? []}
-      hasMore={false}
-      linked={linkedCandidateKeys(items)}
-      loading={false}
-      offline={offline}
-      onConfirm={() => {
-        const linked = linkedCandidateKeys(items);
-        onLink(
-          selected.flatMap(candidate =>
-            candidateIsLinked(candidate, linked) ? [] : [sessionLinkFromCandidate(candidate)]
-          )
-        );
-        onOpenChange(false);
-      }}
-      onLoadMore={() => undefined}
-      onOpenChange={onOpenChange}
-      onQueryChange={setQuery}
-      onToggle={candidate =>
-        setPicked(current =>
-          current.some(row => candidateKey(row) === candidateKey(candidate))
-            ? current.filter(row => candidateKey(row) !== candidateKey(candidate))
-            : [...current, candidate]
-        )
-      }
-      pending={false}
-      project={repositoryShortName(REPOSITORY)}
-      query={query}
-      search={search}
-      selected={selected}
-    />
-  );
-}
 
 function EnvironmentControl({
   place,

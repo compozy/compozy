@@ -1,0 +1,37 @@
+import { defineFlow } from "@protohq/cli/flow";
+
+export const flow = defineFlow({
+  title: "Session header",
+  start: ["a-open", "a-offline", "archive"],
+  nodes: {
+    "a-open": { proto: "session-header-01-session", state: "a-open" },
+    forked: { proto: "session-header-01-session", state: "forked" },
+    "a-actions": { proto: "session-header-01-session", state: "a-actions", end: true },
+    "a-merged": { proto: "session-header-01-session", state: "a-merged", end: true },
+    continued: { proto: "session-header-01-session", state: "continued", end: true },
+    linked: { proto: "session-header-01-session", state: "linked", end: true },
+    handoff: { proto: "session-header-01-session", state: "handoff", end: true },
+    connection: { proto: "session-header-01-session", state: "connection", end: true },
+    missing: { proto: "session-header-01-session", state: "missing", end: true },
+    "a-offline": { proto: "session-header-01-session", state: "a-offline" },
+    archive: { proto: "session-header-01-session", state: "archive" },
+    always: { proto: "session-header-01-session", state: "always", end: true },
+    user: { proto: "session-header-01-session", state: "user", end: true },
+    "a-local": { proto: "session-header-01-session", state: "a-local", end: true },
+  },
+  edges: [
+    ["a-open", "forked", { on: "Retry delivery receipts" }],
+    ["forked", "a-actions", { on: "More session actions", kind: "overlay" }],
+    ["a-offline", "a-local", { on: "Review session labels" }],
+    ["archive", "a-open", { on: "Swarm messaging reliability" }],
+    ["a-open", "a-merged", { on: "Spec: Design Intelligence" }],
+    ["a-open", "continued", { on: "Check labels in Kanban" }],
+    ["a-open", "linked", { on: "Review release changes" }],
+    ["a-open", "handoff", { on: "Move the build to mac-studio" }],
+    ["a-open", "connection", { on: "Fix the login redirect loop" }],
+    ["a-open", "missing", { on: "Restore the test environment" }],
+    ["a-open", "always", { on: "Triage Lead" }],
+    ["a-open", "user", { on: "Plan the next release" }],
+    ["a-open", "a-local", { on: "Review session labels" }],
+  ],
+});

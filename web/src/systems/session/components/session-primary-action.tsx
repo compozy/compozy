@@ -62,13 +62,6 @@ function SessionPrimaryActionControl({
 }: SessionPrimaryActionProps & { action: NonNullable<ReturnType<typeof primaryAction>> }) {
   const [confirmStop, setConfirmStop] = useState(false);
   const Glyph = action.busy ? Spinner : action.Glyph;
-  const runningProcesses = props.runningProcesses ?? 0;
-  const processChoice =
-    runningProcesses > 0 ? sessionProcessChoiceCopy("stop", 1, runningProcesses) : null;
-  const stop = (processes?: SessionProcessPolicy) => {
-    setConfirmStop(false);
-    props.onStop(processes);
-  };
   return (
     <>
       <Tooltip>
@@ -83,7 +76,7 @@ function SessionPrimaryActionControl({
                 if (
                   props.showStopAction &&
                   !props.isStopping &&
-                  (props.hasLiveGoal !== false || processChoice !== null)
+                  (props.hasLiveGoal !== false || (props.runningProcesses ?? 0) > 0)
                 )
                   setConfirmStop(true);
                 else action.onClick();
@@ -98,44 +91,72 @@ function SessionPrimaryActionControl({
         </TooltipTrigger>
         <TooltipContent>{action.label}</TooltipContent>
       </Tooltip>
-      <ConfirmDialog
+      <SessionStopDialog
         open={confirmStop && props.showStopAction}
         onOpenChange={setConfirmStop}
-        title="Stop this session?"
-        description={[
-          props.hasLiveGoal === true
-            ? "The current work will be interrupted and this session's goal will be paused."
-            : props.hasLiveGoal === false
-              ? "The current work will be interrupted."
-              : "The current work will be interrupted. Any active goal will be paused.",
-          processChoice?.description,
-          processPortsSentence(props.processPorts ?? []),
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        note={
-          props.hasLiveGoal === true
-            ? "Sending a message reopens the session. The goal stays paused until you choose Resume goal."
-            : "Sending a message reopens the session."
-        }
-        confirmLabel={processChoice?.confirmLabel ?? "Stop session"}
-        cancelLabel={processChoice ? "Cancel" : "Keep working"}
-        tone="warning"
-        icon={Square}
-        className={processChoice ? "sm:max-w-lg" : undefined}
-        contentProps={{ "data-testid": "stop-session-dialog" }}
-        confirmButtonProps={{ "data-testid": "stop-session-confirm" }}
-        alternateAction={
-          processChoice
-            ? {
-                label: processChoice.keepLabel,
-                onSelect: () => stop("keep"),
-                buttonProps: { "data-testid": "stop-session-keep-processes" },
-              }
-            : undefined
-        }
-        onConfirm={() => stop(processChoice ? "terminate" : undefined)}
+        onStop={props.onStop}
+        hasLiveGoal={props.hasLiveGoal}
+        runningProcesses={props.runningProcesses}
+        processPorts={props.processPorts}
       />
     </>
+  );
+}
+
+type SessionStopDialogProps = Pick<
+  SessionPrimaryActionProps,
+  "onStop" | "hasLiveGoal" | "runningProcesses" | "processPorts"
+> & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+export function SessionStopDialog(props: SessionStopDialogProps) {
+  const runningProcesses = props.runningProcesses ?? 0;
+  const processChoice =
+    runningProcesses > 0 ? sessionProcessChoiceCopy("stop", 1, runningProcesses) : null;
+  const stop = (processes?: SessionProcessPolicy) => {
+    props.onOpenChange(false);
+    props.onStop(processes);
+  };
+  return (
+    <ConfirmDialog
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title="Stop this session?"
+      description={[
+        props.hasLiveGoal === true
+          ? "The current work will be interrupted and this session's goal will be paused."
+          : props.hasLiveGoal === false
+            ? "The current work will be interrupted."
+            : "The current work will be interrupted. Any active goal will be paused.",
+        processChoice?.description,
+        processPortsSentence(props.processPorts ?? []),
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      note={
+        props.hasLiveGoal === true
+          ? "Sending a message reopens the session. The goal stays paused until you choose Resume goal."
+          : "Sending a message reopens the session."
+      }
+      confirmLabel={processChoice?.confirmLabel ?? "Stop session"}
+      cancelLabel={processChoice ? "Cancel" : "Keep working"}
+      tone="warning"
+      icon={Square}
+      className={processChoice ? "sm:max-w-lg" : undefined}
+      contentProps={{ "data-testid": "stop-session-dialog" }}
+      confirmButtonProps={{ "data-testid": "stop-session-confirm" }}
+      alternateAction={
+        processChoice
+          ? {
+              label: processChoice.keepLabel,
+              onSelect: () => stop("keep"),
+              buttonProps: { "data-testid": "stop-session-keep-processes" },
+            }
+          : undefined
+      }
+      onConfirm={() => stop(processChoice ? "terminate" : undefined)}
+    />
   );
 }
