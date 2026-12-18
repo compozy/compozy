@@ -15,6 +15,8 @@ import (
 // share the next run, with the latest answer as the recovery prompt.
 type asyncResumeHandoff struct {
 	turnID     string
+	originRun  string
+	ready      chan struct{}
 	answer     string
 	expiry     *time.Timer
 	attach     asyncResumeHandler
@@ -54,7 +56,9 @@ func (p *AgentProcess) WatchAsyncResume(turnID, answer string) bool {
 		}
 	}
 	p.clearAsyncResumeLocked()
-	pending := &asyncResumeHandoff{turnID: turnID, answer: answer}
+	pending := &asyncResumeHandoff{
+		turnID: turnID, originRun: active.runID, answer: answer, ready: make(chan struct{}),
+	}
 	p.asyncResume = pending
 	startup := defaultExternalBoundaryConfig().startup
 	if boundary := active.externalBoundary.Load(); boundary != nil {
@@ -75,9 +79,49 @@ func (p *AgentProcess) clearAsyncResumeLocked() *asyncResumeHandoff {
 	pending := p.asyncResume
 	if pending != nil {
 		pending.expiry.Stop()
+		if pending.sink == nil {
+			close(pending.ready)
+		}
 		p.asyncResume = nil
 	}
 	return pending
+}
+
+// AwaitAsyncResume waits only for a confirmed new turn on this exact run.
+// A live steer keeps its existing binding. An abandoned transfer must not
+// send a waiting terminal call to an unrelated prompt.
+func (p *AgentProcess) AwaitAsyncResume(ctx context.Context, originRun string) (string, int64, bool) {
+	p.promptMu.RLock()
+	pending := p.asyncResume
+	if originRun == "" || pending == nil ||
+		(!pending.delivering && (pending.originRun != originRun || !pending.hasOutput())) {
+		// Replay may have completed since the hosted server read its bind.
+		active := p.activePrompt
+		p.promptMu.RUnlock()
+		if active != nil && originRun != "" && active.resumedFrom == originRun {
+			return active.runID, active.generation, true
+		}
+		return "", 0, false
+	}
+	p.promptMu.RUnlock()
+
+	select {
+	case <-ctx.Done():
+		return "", 0, true
+	case <-pending.ready:
+	}
+	p.promptMu.RLock()
+	defer p.promptMu.RUnlock()
+	sink := pending.sink
+	if sink == nil || sink != p.activePrompt || pending.failure != nil || sink.promptContext.Err() != nil {
+		return "", 0, true
+	}
+	// BindRun can expose the successor before the manager finishes publishing it.
+	// Accept only either endpoint of this transfer.
+	if originRun != pending.originRun && originRun != sink.runID {
+		return "", 0, true
+	}
+	return sink.runID, sink.generation, true
 }
 
 // startsTurn distinguishes a live steer from the first update of a new run.

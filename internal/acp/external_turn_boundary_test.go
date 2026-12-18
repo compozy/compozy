@@ -976,6 +976,131 @@ func TestExternalTurnAsyncResumeHandoff(t *testing.T) {
 		}
 	})
 
+	for _, outcome := range []string{"attach", "replace", "abort", "cancel"} {
+		t.Run("Should authorize a terminal only for its own resumed run "+outcome, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				proc := newElicitationTestProcess(t)
+				proc.bindSessionRoute("sess-boundary")
+				old := beginACPTestRun(t, proc, "origin")
+				if !proc.WatchAsyncResume(old.turnID, "yes") {
+					t.Fatal("missing handoff")
+				}
+				if _, _, waited := proc.AwaitAsyncResume(t.Context(), old.runID); waited {
+					t.Fatal("live steer waited for a new prompt")
+				}
+				for _, status := range []string{"idle", "active"} {
+					if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, status)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, _, waited := proc.AwaitAsyncResume(t.Context(), "unrelated"); waited {
+					t.Fatal("unrelated run joined the handoff")
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan struct{})
+				var id string
+				var gen int64
+				var waited bool
+				go func() {
+					defer close(done)
+					id, gen, waited = proc.AwaitAsyncResume(ctx, old.runID)
+				}()
+				synctest.Wait()
+				select {
+				case <-done:
+					t.Fatal("terminal escaped before attachment")
+				default:
+				}
+				proc.endPrompt(old)
+				switch outcome {
+				case "attach":
+					proc.SettleAsyncResume(old.turnID, func(ctx context.Context, p *AgentProcess, _ string) error {
+						_, finish, err := p.ResumeExternalTurn(old.turnID)(ctx, "resumed", "successor", 7)
+						if err == nil {
+							t.Cleanup(finish)
+						}
+						return err
+					})
+				case "replace":
+					beginACPTestRun(t, proc, "new")
+				case "abort":
+					proc.AbortAsyncResume(old.turnID)
+				case "cancel":
+					cancel()
+				}
+				<-done
+				if !waited {
+					t.Fatal("lost wait for a confirmed resume")
+				}
+				if outcome == "attach" {
+					if id != "successor" || gen != 7 {
+						t.Fatalf("got run %q generation %d", id, gen)
+					}
+					again, g, ok := proc.AwaitAsyncResume(t.Context(), old.runID)
+					if !ok || again != id || g != gen {
+						t.Fatal("missed attachment between authentication and dispatch")
+					}
+				} else if id != "" || gen != 0 {
+					t.Fatalf("unexpected run %q generation %d", id, gen)
+				}
+			})
+		})
+	}
+
+	t.Run("Should wait for publication when the hosted bind already names the next run", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			proc := newElicitationTestProcess(t)
+			proc.bindSessionRoute("sess-boundary")
+			old := beginACPTestRun(t, proc, "origin")
+			if !proc.WatchAsyncResume(old.turnID, "yes") {
+				t.Fatal("missing handoff")
+			}
+			proc.endPrompt(old)
+			if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "active")); err != nil {
+				t.Fatal(err)
+			}
+			ready := make(chan struct{})
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				proc.SettleAsyncResume(old.turnID, func(ctx context.Context, p *AgentProcess, _ string) error {
+					<-ready
+					_, finish, err := p.ResumeExternalTurn(old.turnID)(ctx, "resumed", "bound", 2)
+					if err == nil {
+						t.Cleanup(finish)
+					}
+					return err
+				})
+			}()
+			synctest.Wait()
+			responses := make(chan bool, 2)
+			for _, observed := range []string{"bound", "unrelated"} {
+				go func() {
+					id, generation, waited := proc.AwaitAsyncResume(t.Context(), observed)
+					if observed == "bound" {
+						responses <- waited && id == observed && generation == 2
+					} else {
+						responses <- waited && id == "" && generation == 0
+					}
+				}()
+			}
+			synctest.Wait()
+			if len(responses) > 0 {
+				t.Fatal("terminal passed before the manager published the successor")
+			}
+			close(ready)
+			<-finished
+			for range 2 {
+				if !<-responses {
+					t.Fatal("the bind did not match the admitted successor")
+				}
+			}
+		})
+	})
+
 	t.Run("Should deliver each message once when the pump attaches during notification intake", func(t *testing.T) {
 		t.Parallel()
 		for range 32 {

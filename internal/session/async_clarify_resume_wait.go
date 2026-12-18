@@ -6,6 +6,20 @@ import (
 	"time"
 )
 
+// AwaitAsyncResume lets a terminal request wait for its specific Codex run.
+// Lookup never starts an inactive session and the wait holds no manager lock.
+func (m *Manager) AwaitAsyncResume(ctx context.Context, sessionID, originRun string) (string, int64, bool) {
+	sess, err := m.lookup(sessionID)
+	if err != nil {
+		return "", 0, false
+	}
+	proc := sess.nativeACPProcess()
+	if proc == nil {
+		return "", 0, false
+	}
+	return proc.AwaitAsyncResume(ctx, originRun)
+}
+
 // asyncResumeSlotPoll is the re-evaluation interval while a slot is busy. It
 // is the only wake source for the narrow window in which a competitor has
 // claimed the session slot but has not yet published its ACP sink; the sink

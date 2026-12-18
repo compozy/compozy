@@ -59,6 +59,7 @@ func (s *HostedService) bindLaunch(
 		peer:            peer,
 		createdAt:       now,
 		correlationID:   launch.correlationID,
+		lastRunID:       launch.lastRunID,
 		runID:           launch.runID,
 		generation:      launch.generation,
 		runTrace:        launch.runTrace,

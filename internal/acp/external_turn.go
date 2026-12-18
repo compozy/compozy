@@ -161,7 +161,9 @@ func (p *AgentProcess) openExternalTurn(
 				if pending == nil || pending.turnID != predecessor || !pending.delivering || pending.sink != nil {
 					return errors.New("acp: resume handoff no longer owns the turn")
 				}
+				a.resumedFrom = pending.originRun
 				pending.sink = a
+				close(pending.ready)
 			}
 			boundary = newExternalTurnBoundary(p, a, cfg)
 			a.externalBoundary.Store(boundary)
