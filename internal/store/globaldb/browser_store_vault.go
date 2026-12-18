@@ -80,8 +80,9 @@ func SaveBrowserVaultPolicy(ctx context.Context, db *sql.DB, p BrowserVaultPolic
 
 func DeleteBrowserVaultPolicy(ctx context.Context, db *sql.DB, profile, workspace, ref string) error {
 	return store.ExecuteWrite(ctx, db, func(ctx context.Context, tx *store.WriteTx) error {
-		_, err := sqlcgen.New(tx).
-			DeleteVaultBrowserPolicy(ctx, sqlcgen.DeleteVaultBrowserPolicyParams{ProfileID: profile, WorkspaceID: workspace, Ref: ref})
+		_, err := sqlcgen.New(tx).DeleteVaultBrowserPolicy(ctx, sqlcgen.DeleteVaultBrowserPolicyParams{
+			ProfileID: profile, WorkspaceID: workspace, Ref: ref,
+		})
 		return err
 	})
 }

@@ -6,8 +6,8 @@ import (
 )
 
 func WithBrowser(service core.BrowserService) Option { return func(s *Server) { s.browser = service } }
-func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 
+func registerBrowserRoutes(api gin.IRouter, handlers *Handlers) {
 	api.GET("/browser/engine", handlers.BrowserOperation("status"))
 	api.POST("/browser/engine/install", handlers.BrowserOperation("install"))
 	api.POST("/workspaces/:workspace_id/browsers", handlers.BrowserOperation("open"))

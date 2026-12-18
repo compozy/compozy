@@ -17,7 +17,7 @@ func ReconcileBrowserWindows(snapshot Snapshot, restorable func(string) bool) (S
 			return true
 		}
 		match := browserTabRoute.FindStringSubmatch(route.Pathname)
-		return match != nil && restorable(match[1])
+		return len(match) == 2 && restorable(match[1])
 	}
 	keep := func(window Window) bool {
 		return window.App != BrowserAppID || keepRoute(window.Route)

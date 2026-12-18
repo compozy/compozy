@@ -50,7 +50,7 @@ func DefaultBrowserConfig() BrowserConfig {
 	return BrowserConfig{
 		DefaultViewport:      "fill",
 		DefaultZoom:          1,
-		DefaultAppearance:    "system",
+		DefaultAppearance:    browserSystem,
 		SearchEngine:         "duckduckgo",
 		LinkTarget:           "app",
 		JournalRetentionDays: 30,
@@ -80,7 +80,20 @@ func (c *BrowserConfig) Validate() error {
 	case c.MaxBrowserProcesses < 1 || c.MaxBrowserProcesses > 16:
 		return ValidationError{Path: "browser.max_browser_processes", Message: "must be between 1 and 16"}
 	case c.IdleTabTimeout <= 0:
-		return ValidationError{Path: "browser.idle_tab_timeout", Message: "must be greater than zero"}
+		return ValidationError{Path: "browser.idle_tab_timeout", Message: positiveValueMessage}
+	}
+	if err := c.validateDisplay(); err != nil {
+		return err
+	}
+	if err := c.validateLinks(); err != nil {
+		return err
+	}
+	c.MaxTabsPerWorkspace = min(c.MaxTabsPerWorkspace, c.MaxTabsDaemon)
+	return nil
+}
+
+func (c *BrowserConfig) validateDisplay() error {
+	switch {
 	case !validBrowserViewport(c.DefaultViewport):
 		return ValidationError{
 			Path:    "browser.default_viewport",
@@ -88,12 +101,12 @@ func (c *BrowserConfig) Validate() error {
 		}
 	case math.IsNaN(c.DefaultZoom) || c.DefaultZoom < 0.25 || c.DefaultZoom > 5:
 		return ValidationError{Path: "browser.default_zoom", Message: "must be between 0.25 and 5"}
-	case c.DefaultAppearance != "system" && c.DefaultAppearance != "light" && c.DefaultAppearance != "dark":
+	case c.DefaultAppearance != browserSystem && c.DefaultAppearance != "light" && c.DefaultAppearance != "dark":
 		return ValidationError{Path: "browser.default_appearance", Message: "use system, light or dark"}
-	case c.LinkTarget != "app" && c.LinkTarget != "system":
+	case c.LinkTarget != "app" && c.LinkTarget != browserSystem:
 		return ValidationError{Path: "browser.link_target", Message: "use app or system"}
 	case c.JournalRetentionDays <= 0:
-		return ValidationError{Path: "browser.journal_retention_days", Message: "must be greater than zero"}
+		return ValidationError{Path: "browser.journal_retention_days", Message: positiveValueMessage}
 	case c.Remote.MaxFPS < 1 || c.Remote.MaxFPS > 30:
 		return ValidationError{Path: "browser.remote.max_fps", Message: "must be between 1 and 30"}
 	case c.Remote.MaxQuality < 10 || c.Remote.MaxQuality > 90:
@@ -101,8 +114,12 @@ func (c *BrowserConfig) Validate() error {
 	case c.Remote.MaxWidth < 320 || c.Remote.MaxWidth > 2560:
 		return ValidationError{Path: "browser.remote.max_width", Message: "must be between 320 and 2560"}
 	case c.IdleBrowserTimeout <= 0:
-		return ValidationError{Path: "browser.idle_browser_timeout", Message: "must be greater than zero"}
+		return ValidationError{Path: "browser.idle_browser_timeout", Message: positiveValueMessage}
 	}
+	return nil
+}
+
+func (c *BrowserConfig) validateLinks() error {
 	switch c.SearchEngine {
 	case "duckduckgo", "google", "bing", "brave", "kagi":
 	case "custom":
@@ -110,7 +127,7 @@ func (c *BrowserConfig) Validate() error {
 			return ValidationError{Path: "browser.custom_search_url", Message: "must contain %s"}
 		}
 		u, err := url.Parse(strings.ReplaceAll(c.CustomSearchURL, "%s", "query"))
-		if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		if err != nil || u.Hostname() == "" || u.User != nil || !isBrowserScheme(u.Scheme) {
 			return ValidationError{Path: "browser.custom_search_url", Message: "must be an HTTP or HTTPS URL"}
 		}
 	default:
@@ -118,14 +135,17 @@ func (c *BrowserConfig) Validate() error {
 	}
 	for _, origin := range c.VaultAllowedOrigins {
 		u, err := url.Parse(origin)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") ||
+		if err != nil || u.Hostname() == "" || !isBrowserScheme(u.Scheme) ||
 			strings.Contains(u.Host, "*") ||
 			origin != u.Scheme+"://"+u.Host {
 			return ValidationError{Path: "browser.vault_allowed_origins", Message: "use exact HTTP or HTTPS origins"}
 		}
 	}
-	c.MaxTabsPerWorkspace = min(c.MaxTabsPerWorkspace, c.MaxTabsDaemon)
 	return nil
+}
+
+func isBrowserScheme(scheme string) bool {
+	return scheme == marketplaceSchemeHTTP || scheme == urlSchemeHTTPS
 }
 
 type browserOverlay struct {
@@ -179,7 +199,10 @@ func (o browserOverlay) Apply(dst *BrowserConfig) {
 	}
 }
 
-const browserConfigKey = "browser"
+const (
+	browserConfigKey = "browser"
+	browserSystem    = "system"
+)
 
 func browserGlobalPath(path []string) bool {
 	return len(path) >= 2 && path[0] == browserConfigKey && profileOverlayPathDenied(path)

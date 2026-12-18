@@ -219,7 +219,10 @@ func (c *CookieImporter) validate(ctx context.Context, a Authority, selection Se
 }
 
 func sourceError(err error) error {
-	for _, known := range []error{ErrRunning, ErrFullDiskAccess, ErrKeychainDenied, ErrInvalidSource, ErrUnsupported, context.Canceled, context.DeadlineExceeded} {
+	for _, known := range []error{
+		ErrRunning, ErrFullDiskAccess, ErrKeychainDenied, ErrInvalidSource,
+		ErrUnsupported, context.Canceled, context.DeadlineExceeded,
+	} {
 		if errors.Is(err, known) {
 			return known
 		}

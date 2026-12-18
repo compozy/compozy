@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -24,10 +25,11 @@ func (p BrowserPurges) Stage(ctx context.Context, rows []DesktopPartitionPurge) 
 	return store.ExecuteWrite(ctx, p.DB, func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
 		for _, row := range rows {
-			if err := q.StageDesktopPartitionPurge(
-				ctx,
-				sqlcgen.StageDesktopPartitionPurgeParams(browserPurgeParams(row)),
-			); err != nil {
+			params, err := browserPurgeParams(row)
+			if err != nil {
+				return err
+			}
+			if err := q.StageDesktopPartitionPurge(ctx, sqlcgen.StageDesktopPartitionPurgeParams(params)); err != nil {
 				return err
 			}
 		}
@@ -35,7 +37,10 @@ func (p BrowserPurges) Stage(ctx context.Context, rows []DesktopPartitionPurge) 
 	})
 }
 
-func browserPurgeParams(row DesktopPartitionPurge) sqlcgen.EnqueueDesktopPartitionPurgeParams {
+func browserPurgeParams(row DesktopPartitionPurge) (sqlcgen.EnqueueDesktopPartitionPurgeParams, error) {
+	if row.Generation > math.MaxInt64 {
+		return sqlcgen.EnqueueDesktopPartitionPurgeParams{}, errors.New("store: desktop purge generation exceeds int64")
+	}
 	return sqlcgen.EnqueueDesktopPartitionPurgeParams{
 		PurgeID:     row.ID,
 		ProfileID:   row.ProfileID,
@@ -43,7 +48,7 @@ func browserPurgeParams(row DesktopPartitionPurge) sqlcgen.EnqueueDesktopPartiti
 		Partition:   row.Partition,
 		ProfileGen:  int64(row.Generation),
 		RequestedAt: time.Now().UnixMilli(),
-	}
+	}, nil
 }
 
 func (p BrowserPurges) FinishStage(ctx context.Context, ws string, commit bool) error {
@@ -61,7 +66,11 @@ func (p BrowserPurges) StagedWorkspaces(ctx context.Context) ([]string, error) {
 }
 
 func (p BrowserPurges) Enqueue(ctx context.Context, row DesktopPartitionPurge) error {
-	return sqlcgen.New(p.DB).EnqueueDesktopPartitionPurge(ctx, browserPurgeParams(row))
+	params, err := browserPurgeParams(row)
+	if err != nil {
+		return err
+	}
+	return sqlcgen.New(p.DB).EnqueueDesktopPartitionPurge(ctx, params)
 }
 
 func (p BrowserPurges) Pending(ctx context.Context) ([]DesktopPartitionPurge, error) {
@@ -71,6 +80,9 @@ func (p BrowserPurges) Pending(ctx context.Context) ([]DesktopPartitionPurge, er
 	}
 	out := make([]DesktopPartitionPurge, 0, len(rows))
 	for _, r := range rows {
+		if r.ProfileGen < 0 {
+			return nil, errors.New("store: desktop purge generation is negative")
+		}
 		out = append(
 			out,
 			DesktopPartitionPurge{
@@ -86,8 +98,10 @@ func (p BrowserPurges) Pending(ctx context.Context) ([]DesktopPartitionPurge, er
 }
 
 func (p BrowserPurges) Acknowledge(ctx context.Context, id string) error {
-	_, err := sqlcgen.New(p.DB).
-		AcknowledgeDesktopPartitionPurge(ctx, sqlcgen.AcknowledgeDesktopPartitionPurgeParams{PurgeID: id, AcknowledgedAt: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true}})
+	_, err := sqlcgen.New(p.DB).AcknowledgeDesktopPartitionPurge(ctx, sqlcgen.AcknowledgeDesktopPartitionPurgeParams{
+		PurgeID:        id,
+		AcknowledgedAt: sql.NullInt64{Int64: time.Now().UnixMilli(), Valid: true},
+	})
 	return err
 }
 

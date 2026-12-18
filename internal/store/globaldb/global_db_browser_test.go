@@ -3,6 +3,7 @@ package globaldb
 import (
 	"database/sql"
 	"errors"
+	"math"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -76,6 +77,30 @@ func TestGlobalDBBrowserPolicies(t *testing.T) {
 
 func TestGlobalDBDesktopPartitionPurges(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should reject purge generations outside the SQLite integer range", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		purges := BrowserPurges{DB: openTestGlobalDB(t).DB()}
+		row := DesktopPartitionPurge{
+			ID: "purge", Partition: "partition", WorkspaceID: "ws", ProfileID: "profile", Generation: math.MaxInt64,
+		}
+		if err := purges.Enqueue(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		row.ID = "overflow"
+		row.Generation++
+		if err := purges.Enqueue(ctx, row); err == nil {
+			t.Fatal("accepted an overflowing generation")
+		}
+		if err := purges.Stage(ctx, []DesktopPartitionPurge{row}); err == nil {
+			t.Fatal("staged an overflowing generation")
+		}
+		pending, err := purges.Pending(ctx)
+		if err != nil || len(pending) != 1 || pending[0].Generation != math.MaxInt64 {
+			t.Fatalf("pending purges = %+v, error = %v", pending, err)
+		}
+	})
 
 	t.Run("Should expose only committed purges and acknowledge each purge once", func(t *testing.T) {
 		t.Parallel()
