@@ -1606,11 +1606,13 @@ describe("Heartbeat", () => {
                   ...(typeof rawBudget.tokens === "number" ? { tokens: rawBudget.tokens } : {}),
                 }
               : undefined;
+          const updatedInstance = agentInstanceFixture({
+            agent_name: agent.name,
+            daily_budget: normalizedBudget,
+          });
+          seedAgentInstanceMock([updatedInstance]);
           return HttpResponse.json({
-            instance: agentInstanceFixture({
-              agent_name: agent.name,
-              daily_budget: normalizedBudget,
-            }),
+            instance: updatedInstance,
           });
         })
       );

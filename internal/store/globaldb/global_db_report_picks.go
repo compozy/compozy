@@ -52,9 +52,11 @@ func (r *InstanceReportRepo) ProjectPicks(
 			return err
 		}
 	}
-	payload["picks_tracked"], err = json.Marshal(report.PicksTracked)
-	if err != nil {
-		return err
+	if report.Kind == instanceReportProposal || len(payload["picks_tracked"]) == 0 {
+		payload["picks_tracked"], err = json.Marshal(report.PicksTracked)
+		if err != nil {
+			return err
+		}
 	}
 	payload["dispositions"], err = json.Marshal(dispositions)
 	if err != nil {

@@ -146,7 +146,7 @@ describe("Needs you | Pinned top tab policy (UT-010)", () => {
         activeTab: "needs_you",
         needsYouSessions: [ao],
       })
-    ).toEqual(new Set(["local:sess-ao-1"]));
+    ).toEqual(new Set(["sess-ao-1"]));
     expect(
       sessionListActiveTopExcludedKeys({
         collapsed: true,

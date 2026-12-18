@@ -4476,7 +4476,7 @@ func memoryRetirementRows(t *testing.T, db *sql.DB, query string) string {
 	return string(contents)
 }
 
-func TestGlobalDBAlwaysOnMigration(t *testing.T) {
+func TestGlobalDBAlwaysOnUnifiedMigration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve populated 00255 rows and enforce the new constraints", func(t *testing.T) {
 		t.Parallel()

@@ -82,6 +82,11 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"created_at",
 		"updated_at",
 		"grant_ceiling",
+		"target_instance_scope",
+		"expires_at",
+		"delivery_mode",
+		"respect_quiet_window",
+		"required_reads",
 	})
 	// Migration 00181 rebuilds the table with grant_ceiling first and
 	// target_instance_scope after target_kind, on fresh and upgraded databases alike. The fresh

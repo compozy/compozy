@@ -261,7 +261,7 @@ describe("Scheduled responsibility draft helpers", () => {
       schedule: {
         mode: "every",
         interval: "1h",
-        catch_up_policy: "run_once",
+        catch_up_policy: "run_once_on_catchup",
         misfire_grace_seconds: 180,
       },
       delivery_mode: "check",
