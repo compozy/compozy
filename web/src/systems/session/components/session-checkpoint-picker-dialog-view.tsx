@@ -192,6 +192,61 @@ function CheckpointPickerLoadMore({
   );
 }
 
+function CheckpointPickerLoadingState({ isSearchingOnly }: { isSearchingOnly: boolean }) {
+  return (
+    <div className="p-3" data-testid={isSearchingOnly ? "checkpoint-picker-searching" : undefined}>
+      <SkeletonRegion label={isSearchingOnly ? "Searching checkpoints" : "Loading checkpoints"}>
+        <SkeletonRows
+          className="gap-2"
+          count={4}
+          rowClassName="rounded-md bg-sunken/40 px-3 py-2.5"
+        />
+      </SkeletonRegion>
+    </div>
+  );
+}
+
+function CheckpointPickerErrorState({
+  errorMessage,
+  onRetry,
+}: {
+  errorMessage: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div
+      className="flex flex-col items-center gap-2.5 px-4 py-10 text-center"
+      data-testid="checkpoint-picker-error"
+      role="alert"
+    >
+      <TriangleAlert aria-hidden="true" className="size-4 text-destructive" />
+      <p className="text-small-body font-medium text-fg">{errorMessage}</p>
+      {onRetry ? (
+        <Button onClick={onRetry} size="xs" type="button" variant="outline">
+          <RefreshCw aria-hidden="true" />
+          Try again
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function CheckpointPickerEmptyState({ isFiltered }: { isFiltered: boolean }) {
+  return (
+    <CommandEmpty className="flex flex-col items-center gap-2 py-10">
+      <RotateCcw aria-hidden="true" className="size-4 text-subtle" />
+      <p className="text-small-body font-medium text-fg">
+        {isFiltered ? "No matching checkpoints." : "Nothing to rewind to yet."}
+      </p>
+      {!isFiltered ? (
+        <p className="text-form-hint text-muted-foreground">
+          Send a message to create your first checkpoint.
+        </p>
+      ) : null}
+    </CommandEmpty>
+  );
+}
+
 function CheckpointPickerBody({
   loading,
   searching,
@@ -218,54 +273,13 @@ function CheckpointPickerBody({
   onSelect: (checkpoint: SessionCheckpointItem) => void;
 }) {
   if (loading || searching) {
-    const isSearchingOnly = searching && !loading;
-    return (
-      <div
-        className="p-3"
-        data-testid={isSearchingOnly ? "checkpoint-picker-searching" : undefined}
-      >
-        <SkeletonRegion label={isSearchingOnly ? "Searching checkpoints" : "Loading checkpoints"}>
-          <SkeletonRows
-            className="gap-2"
-            count={4}
-            rowClassName="rounded-md bg-sunken/40 px-3 py-2.5"
-          />
-        </SkeletonRegion>
-      </div>
-    );
+    return <CheckpointPickerLoadingState isSearchingOnly={searching && !loading} />;
   }
   if (errorMessage) {
-    return (
-      <div
-        className="flex flex-col items-center gap-2.5 px-4 py-10 text-center"
-        data-testid="checkpoint-picker-error"
-        role="alert"
-      >
-        <TriangleAlert aria-hidden="true" className="size-4 text-destructive" />
-        <p className="text-small-body font-medium text-fg">{errorMessage}</p>
-        {onRetry ? (
-          <Button onClick={onRetry} size="xs" type="button" variant="outline">
-            <RefreshCw aria-hidden="true" />
-            Try again
-          </Button>
-        ) : null}
-      </div>
-    );
+    return <CheckpointPickerErrorState errorMessage={errorMessage} onRetry={onRetry} />;
   }
   if (checkpoints.length === 0) {
-    return (
-      <CommandEmpty className="flex flex-col items-center gap-2 py-10">
-        <RotateCcw aria-hidden="true" className="size-4 text-subtle" />
-        <p className="text-small-body font-medium text-fg">
-          {isFiltered ? "No matching checkpoints." : "Nothing to rewind to yet."}
-        </p>
-        {!isFiltered ? (
-          <p className="text-form-hint text-muted-foreground">
-            Send a message to create your first checkpoint.
-          </p>
-        ) : null}
-      </CommandEmpty>
-    );
+    return <CheckpointPickerEmptyState isFiltered={isFiltered} />;
   }
   return (
     <CommandGroup

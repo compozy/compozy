@@ -150,16 +150,20 @@ export function useCheckpointPickerController({
   const isStaleCursorError =
     checkpointsQuery.isError && isStaleCursorApiError(checkpointsQuery.error);
 
-  const resetCurrentPage = useEffectEvent(() => {
+  const resetCurrentPage = () => {
     const key = sessionKeys
       .forComputer(computerId)
       .checkpoints(workspaceId, sessionId, debouncedQuery, DEFAULT_CHECKPOINTS_PAGE_LIMIT);
     return queryClient.resetQueries({ queryKey: key, exact: true });
+  };
+
+  const onStaleCursorReset = useEffectEvent(() => {
+    void resetCurrentPage();
   });
 
   useEffect(() => {
     if (open && isStaleCursorError) {
-      void resetCurrentPage();
+      onStaleCursorReset();
     }
   }, [isStaleCursorError, open]);
 
