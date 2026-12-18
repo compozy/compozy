@@ -17,33 +17,26 @@ import {
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
 import { SIDE_CHAT_PANEL_TOGGLE } from "@/systems/session/lib/session-side";
 
-import { resolveSideTabSignal } from "./types";
 import type { SideChatWorkspace } from "./use-side-chat-workspace";
+import { summarizeSideChats } from "./workspace-helpers";
 
-export function summarizeSideChats(workspace: SideChatWorkspace) {
-  let attentionCount = 0;
-  let runningCount = 0;
-  let unreadCount = 0;
-  const activeId = workspace.selection?.kind === "side" ? workspace.selection.id : null;
-  for (const side of workspace.openSides) {
-    const isActiveVisible =
-      workspace.panelOpen && !workspace.subagentDrillIn && activeId === side.id;
-    const signal = resolveSideTabSignal(
-      side,
-      workspace.seenRevisions[side.id] ?? 0,
-      isActiveVisible
+function SideChatsStatusIndicator({
+  attention,
+  runningCount,
+  unreadCount,
+}: {
+  attention: boolean;
+  runningCount: number;
+  unreadCount: number;
+}) {
+  if (attention) return <StateGlyph label="Needs attention" size="sm" state="attention" />;
+  if (runningCount > 0) return <StateGlyph label="Working" size="sm" state="running" />;
+  if (unreadCount > 0) {
+    return (
+      <span aria-label="Unread reply" className="size-1.5 rounded-full bg-accent" role="img" />
     );
-    if (signal.kind === "needs_you") attentionCount += 1;
-    else if (signal.kind === "running") runningCount += 1;
-    else if (signal.kind === "unread") unreadCount += 1;
   }
-  return {
-    openCount: workspace.openSides.length,
-    attention: attentionCount > 0,
-    attentionCount,
-    runningCount,
-    unreadCount,
-  };
+  return null;
 }
 
 /**
@@ -108,17 +101,11 @@ export function SessionActionsMenuDraft({
               <MessagesSquare aria-hidden="true" />
               <span>Side chats</span>
               <span className="ml-auto flex items-center gap-1.5">
-                {stats.attention ? (
-                  <StateGlyph label="Needs attention" size="sm" state="attention" />
-                ) : stats.runningCount > 0 ? (
-                  <StateGlyph label="Working" size="sm" state="running" />
-                ) : stats.unreadCount > 0 ? (
-                  <span
-                    aria-label="Unread reply"
-                    className="size-1.5 rounded-full bg-accent"
-                    role="img"
-                  />
-                ) : null}
+                <SideChatsStatusIndicator
+                  attention={stats.attention}
+                  runningCount={stats.runningCount}
+                  unreadCount={stats.unreadCount}
+                />
                 {stats.openCount > 0 ? (
                   <span className="font-mono text-micro text-muted-foreground tabular-nums">
                     {stats.openCount}

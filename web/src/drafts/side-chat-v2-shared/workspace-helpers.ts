@@ -9,7 +9,54 @@ import {
   agentDisplayLabel,
   defaultRuntimeForAgent,
 } from "./fixtures-catalog";
-import type { SideChatStagedAttachment, SideChatV2Item, SideDraftTab } from "./types";
+import {
+  resolveSideTabSignal,
+  type SideChatStagedAttachment,
+  type SideChatV2Item,
+  type SideDraftTab,
+  type SideTabSelection,
+} from "./types";
+
+export interface SideChatSummaryStats {
+  openCount: number;
+  attention: boolean;
+  attentionCount: number;
+  runningCount: number;
+  unreadCount: number;
+}
+
+export function summarizeSideChats(input: {
+  openSides: readonly SideChatV2Item[];
+  panelOpen: boolean;
+  subagentDrillIn: { sideId: string; subagentId: string } | null;
+  selection: SideTabSelection | null;
+  seenRevisions: Readonly<Record<string, number>>;
+}): SideChatSummaryStats {
+  let attentionCount = 0;
+  let runningCount = 0;
+  let unreadCount = 0;
+  const activeId = input.selection?.kind === "side" ? input.selection.id : null;
+  for (const side of input.openSides) {
+    const isActiveVisible = input.panelOpen && !input.subagentDrillIn && activeId === side.id;
+    const signal = resolveSideTabSignal(side, input.seenRevisions[side.id] ?? 0, isActiveVisible);
+    if (signal.kind === "needs_you") attentionCount += 1;
+    else if (signal.kind === "running") runningCount += 1;
+    else if (signal.kind === "unread") unreadCount += 1;
+  }
+  return {
+    openCount: input.openSides.length,
+    attention: attentionCount > 0,
+    attentionCount,
+    runningCount,
+    unreadCount,
+  };
+}
+
+export function formatAttachmentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export function isDraftEmpty(draft: SideDraftTab): boolean {
   return (
