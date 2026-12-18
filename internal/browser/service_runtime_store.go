@@ -135,3 +135,28 @@ func (r runtimeProfiles) ClearBrowserProfile(ctx context.Context, p ProfileRecor
 	}
 	return tx.Commit()
 }
+
+// Only the first page may restore the profile checkpoint.
+func (s *runtimeState) beginOpen(ctx context.Context, key ProcessKey) (func(), error) {
+	for {
+		s.mu.Lock()
+		ch := s.opening[key]
+		if ch == nil {
+			ch = make(chan struct{})
+			s.opening[key] = ch
+			s.mu.Unlock()
+			return func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				delete(s.opening, key)
+				close(ch)
+			}, nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}

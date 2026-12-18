@@ -1,0 +1,191 @@
+package browser
+
+import (
+	"context"
+	"errors"
+
+	"github.com/compozy/compozy/internal/browser/importer"
+)
+
+type runtimeImportRequest struct {
+	Source        string `json:"source"`
+	SourceProfile string `json:"source_profile"`
+	HostFilter    string `json:"host_filter"`
+	Confirm       bool   `json:"confirm"`
+	Consent       string `json:"import_consent_id"`
+}
+
+func (m *Manager) executeRuntime(ctx context.Context, a Actor, op, id string, raw []byte) (any, error) {
+	switch op {
+	case "relay-ticket":
+		return m.relayTicket(ctx, a, raw)
+	case "runtime":
+		var req SwitchRuntimeRequest
+		if err := decodeInput(raw, &req); err != nil {
+			return nil, err
+		}
+		result, err := m.SwitchRuntime(ctx, a, id, req)
+		if err != nil {
+			return nil, err
+		}
+		tab, err := m.Get(ctx, a, id)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"tab_id": id, "control": tab.Control, "runtime": result.Runtime, "migrated_tabs": result.MigratedTabs, "warnings": result.Warnings}, nil
+	case "profiles":
+		if err := decodeInput(raw, &struct{}{}); err != nil {
+			return nil, err
+		}
+		rows, err := m.ListProfiles(ctx, a)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"profiles": rows}, nil
+	case "profile-create":
+		var req CreateProfileRequest
+		if err := decodeInput(raw, &req); err != nil {
+			return nil, err
+		}
+		return m.CreateProfile(ctx, a, req)
+	case "profile-delete", "profile-clear":
+		if err := decodeInput(raw, &struct{}{}); err != nil {
+			return nil, err
+		}
+		remove := op == "profile-delete"
+		if err := m.clearRuntimeProfile(ctx, a, id, remove); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": id, "deleted": remove, "cleared": true}, nil
+	case "import-sources":
+		if err := decodeInput(raw, &struct{}{}); err != nil {
+			return nil, err
+		}
+		sources, err := m.importSources(ctx, a)
+		return map[string]any{"sources": sources}, err
+	case "profile-import", "cookie-batch":
+		var r runtimeImportRequest
+		if err := decodeInput(raw, &r); err != nil {
+			return nil, err
+		}
+		if op == "cookie-batch" && (r.Confirm || r.Consent == "") {
+			return nil, invalidAction()
+		}
+		return m.importSelection(ctx, a, id, r)
+	default:
+		return nil, invalidAction()
+	}
+}
+
+func importError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var code importer.ErrorCode
+	if !errors.As(err, &code) {
+		return err
+	}
+	switch code {
+	case importer.ErrInvalidConsent, importer.ErrInvalidDestination, importer.ErrInvalidFilter, importer.ErrInvalidSource:
+		return invalidAction()
+	case importer.ErrUnavailable:
+		return failure(ErrorCodeHostSetupRequired, "Select an available browser export.")
+	default:
+		return failure(ErrorCode(code), "The browser cannot import this selection.")
+	}
+}
+
+func (m *Manager) importAuthority(ctx context.Context, a Actor) (importer.Authority, error) {
+	var auth importer.Authority
+	cfg := m.cfg.Runtime
+	remote := cfg.Remote != nil && cfg.Remote(ctx)
+	if remote && !a.IsOperator {
+		return auth, importError(importer.ErrAdminRequired)
+	}
+	if err := profileOperator(a); err != nil {
+		return auth, err
+	}
+	if cfg.Importer == nil {
+		return auth, importError(importer.ErrDisabled)
+	}
+	return importer.Authority{OperatorID: a.OwnerKey(), Operator: true, Remote: remote, Admin: a.IsOperator}, nil
+}
+
+func (m *Manager) importSources(ctx context.Context, a Actor) ([]importer.Source, error) {
+	auth, err := m.importAuthority(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	sources, err := m.cfg.Runtime.Importer.Sources(ctx, auth)
+	return sources, importError(err)
+}
+
+func (m *Manager) ListImportSources(ctx context.Context, a Actor) ([]CookieImportSource, error) {
+	sources, err := m.importSources(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	var out []CookieImportSource
+	for _, src := range sources {
+		for _, p := range src.Profiles {
+			out = append(out, CookieImportSource{Browser: src.ID, Profile: p.ID, Availability: string(src.Status)})
+		}
+		if len(src.Profiles) == 0 {
+			out = append(out, CookieImportSource{Browser: src.ID, Availability: string(src.Status)})
+		}
+	}
+	return out, nil
+}
+
+func (m *Manager) importSelection(ctx context.Context, a Actor, id string, r runtimeImportRequest) (any, error) {
+	auth, err := m.importAuthority(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	if r.Confirm == (r.Consent != "") || id == "" {
+		return nil, invalidAction()
+	}
+	if id == "incognito" {
+		return nil, importError(importer.ErrIncognito)
+	}
+	cfg := m.cfg.Runtime
+	s := cfg.state
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	if err = m.runtimeAccess(ctx, a); err != nil {
+		return nil, err
+	}
+	if cfg.Purges == nil {
+		return nil, denied()
+	}
+	if _, err = s.profiles.OpenProfile(ctx, a, OpenRequest{BrowserProfile: id}); err != nil {
+		return nil, err
+	}
+	computer := "local"
+	if auth.Remote {
+		computer = "remote:" + auth.OperatorID
+	}
+	selection := importer.Selection{Source: r.Source, SourceProfile: r.SourceProfile, HostFilter: r.HostFilter,
+		Destination: importer.Destination{ComputerID: computer, ProfileID: a.ProfileID, WorkspaceID: WorkspaceStorageID(a.ProfileID, a.WorkspaceID), BrowserProfile: id}}
+	if r.Confirm {
+		token, err := cfg.Importer.Consent(ctx, auth, selection)
+		if err != nil {
+			return nil, importError(err)
+		}
+		return map[string]string{"import_consent_id": token}, nil
+	}
+	result, err := cfg.Importer.Import(ctx, auth, selection, r.Consent)
+	return result, importError(err)
+}
+
+func (m *Manager) ImportProfileCookies(ctx context.Context, a Actor, id string, r ImportCookiesRequest) (CookieImportReport, error) {
+	value, err := m.importSelection(ctx, a, id, runtimeImportRequest{Source: r.Source.Browser, SourceProfile: r.Source.Profile, HostFilter: r.HostFilter, Consent: r.ImportConsentID})
+	if err != nil {
+		return CookieImportReport{}, err
+	}
+	result, ok := value.(importer.Result)
+	if !ok {
+		return CookieImportReport{}, invalidAction()
+	}
+	return CookieImportReport{ImportedCount: result.ImportedCount, SkippedCount: result.SkippedCount, SkippedHosts: result.SkippedHosts}, nil
+}
