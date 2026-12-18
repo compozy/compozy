@@ -21,8 +21,14 @@ var errDeletedSessionWindowReconciliationPending = errors.New(
 )
 
 func (m *Manager) reconcileStagedSessionDeleteWindows(ctx context.Context, staged *stagedSessionDelete) {
-	// Single-session deletion logs failures and retries from the tombstone.
-	_ = m.reconcileDeletedMemberWindows(context.WithoutCancel(ctx), staged)
+	if err := m.reconcileDeletedMemberWindows(context.WithoutCancel(ctx), staged); err != nil {
+		m.logger.Warn(
+			"session: retained deletion tombstone for window reconciliation retry",
+			"session_id", staged.info.ID,
+			"workspace_id", staged.info.WorkspaceID,
+			"error", err,
+		)
+	}
 }
 
 func (m *Manager) reconcileDeletedMemberWindows(ctx context.Context, staged *stagedSessionDelete) error {
@@ -36,12 +42,6 @@ func (m *Manager) reconcileDeletedMemberWindows(ctx context.Context, staged *sta
 		staged.info.ID,
 	); err != nil {
 		staged.windowReconciliationPending = true
-		m.logger.Warn(
-			"session: retained deletion tombstone for window reconciliation retry",
-			"session_id", staged.info.ID,
-			"workspace_id", staged.info.WorkspaceID,
-			"error", err,
-		)
 		return err
 	}
 	return nil

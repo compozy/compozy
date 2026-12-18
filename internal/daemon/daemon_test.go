@@ -993,13 +993,11 @@ func TestBootSessionAttachmentRetentionPinsQueuedInputs(t *testing.T) {
 
 		registry := &queuedAttachmentRecordingRegistry{
 			recordingRegistry: &recordingRegistry{path: homePaths.DatabaseFile},
-			queuedAttachmentStore: queuedAttachmentStore{entries: []store.SessionInputQueueEntry{{
-				SessionID: "sess-queued",
-				Attachments: []store.SessionInputAttachment{{
-					ID: queued.ID,
-				}},
-			}}},
 		}
+		registry.entries = []store.SessionInputQueueEntry{{
+			SessionID:   "sess-queued",
+			Attachments: []store.SessionInputAttachment{{ID: queued.ID}},
+		}}
 		d := newTestDaemon(t, homePaths, &cfg)
 		d.openRegistry = func(context.Context, string) (Registry, error) {
 			return registry, nil

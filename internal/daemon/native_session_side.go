@@ -205,7 +205,7 @@ func (n *daemonNativeTools) sessionSideMutation(
 	if revision == "" {
 		return toolspkg.ToolResult{}, nativeInputError(
 			req.ToolID,
-			errors.New("Supply expected_family_revision from session_side_list."),
+			errors.New("supply expected_family_revision from session_side_list"),
 		)
 	}
 	result, err := manager.DeleteSideFamily(

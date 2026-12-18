@@ -283,8 +283,8 @@ func (m *Manager) reconcilePromotedSide(ctx context.Context, id string) error {
 				return err
 			}
 			owner := record.Members[0].ID
-			for _, member := range record.Members {
-				m.pendingSidePromotions.Store(member.ID, owner)
+			for j := range record.Members {
+				m.pendingSidePromotions.Store(record.Members[j].ID, owner)
 			}
 			m.logger.WarnContext(ctx, "session: deferred side promotion recovery", "session_id", owner, "error", err)
 		}
