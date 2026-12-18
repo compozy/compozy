@@ -45,7 +45,24 @@ func TestNavGuardOriginBlock(t *testing.T) {
 				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 			},
 		}
-		for _, raw := range []string{"JavaScript:1", "file:///tmp", "chrome://settings", "devtools://x", "view-source:https://x", "filesystem:https://x", "data:,x", "ws://localhost.:4190", "http://127.1:4190", "https://[::ffff:127.0.0.1]:4190", "http://[::1]:4190", "http://alias.example:4190", "http://2130706433:4190", "https://hosted.example.:0443", "https://PRODUCT.example:8181/", "blob:https://hosted.example/id"} {
+		for _, raw := range []string{
+			"JavaScript:1",
+			"file:///tmp",
+			"chrome://settings",
+			"devtools://x",
+			"view-source:https://x",
+			"filesystem:https://x",
+			"data:,x",
+			"ws://localhost.:4190",
+			"http://127.1:4190",
+			"https://[::ffff:127.0.0.1]:4190",
+			"http://[::1]:4190",
+			"http://alias.example:4190",
+			"http://2130706433:4190",
+			"https://hosted.example.:0443",
+			"https://PRODUCT.example:8181/",
+			"blob:https://hosted.example/id",
+		} {
 			requireCode(
 				t,
 				g.Check(t.Context(), NavigationRequest{URL: raw, TopLevel: true}, []NavigationHook{{Name: "audit"}}),

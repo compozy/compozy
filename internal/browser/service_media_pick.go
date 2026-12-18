@@ -33,42 +33,9 @@ type MediaSelection struct {
 func (t *liveTab) pickMedia(ctx context.Context, r MediaPick) (result MediaSelection, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var nodes []NodeRef
-	if r.Region != nil {
-		if r.X != nil || r.Y != nil {
-			return result, invalidAction()
-		}
-		nodes, err = t.marqueeNodes(ctx, *r.Region)
-		if err != nil {
-			return result, err
-		}
-	} else {
-		v := t.snapshot().Viewport
-		if r.X == nil || r.Y == nil ||
-			!(*r.X >= 0 && *r.X < float64(v.Width) && *r.Y >= 0 && *r.Y < float64(v.Height)) {
-			return result, invalidAction()
-		}
-		var hit struct {
-			FrameID       string
-			BackendNodeID int64
-		}
-		args := map[string]any{"x": int(*r.X), "y": int(*r.Y), "includeUserAgentShadowDOM": false}
-		if err := t.driver.Call(ctx, "", 0, "DOM.getNodeForLocation", args, &hit); err != nil {
-			return result, err
-		}
-		if hit.BackendNodeID <= 0 {
-			return result, staleRef()
-		}
-		node := NodeRef{FrameID: hit.FrameID, BackendNodeID: hit.BackendNodeID}
-		t.mu.Lock()
-		for sid, f := range t.frames {
-			if f != "" && f == hit.FrameID {
-				node.CDPSessionID = sid
-				break
-			}
-		}
-		t.mu.Unlock()
-		nodes = []NodeRef{node}
+	nodes, err := t.pickNodes(ctx, r)
+	if err != nil {
+		return result, err
 	}
 	state := &t.media.annotation
 	result.Quads = [][]float64{}
@@ -108,7 +75,14 @@ func (t *liveTab) mediaQuad(ctx context.Context, sid string, node int64) ([]floa
 	var box struct {
 		Model struct{ Border, Content []float64 }
 	}
-	if err := t.driver.Call(ctx, sid, 0, "DOM.getBoxModel", map[string]int64{"backendNodeId": node}, &box); err != nil {
+	if err := t.driver.Call(
+		ctx,
+		sid,
+		0,
+		"DOM.getBoxModel",
+		map[string]int64{fieldBackendNodeID: node},
+		&box,
+	); err != nil {
 		return nil, err
 	}
 	q := box.Model.Border
@@ -142,7 +116,8 @@ const pickMetadata = `function(){
    path.unshift(CSS.escape(e.localName)+":nth-of-type("+i+")");
  }
  const style=getComputedStyle(this);
- const styles=["display","position","width","height","font","color","background-color","line-height","margin","padding","gap","border-radius","opacity"]
+ const styles=["display","position","width","height","font","color","background-color",
+   "line-height","margin","padding","gap","border-radius","opacity"]
    .map(k=>k+": "+style.getPropertyValue(k)).join("; ");
  const html=this.matches("input[type=password]")?"<input type=password>":this.outerHTML.slice(0,4000);
  return {selector:path.join(" > ").slice(0,4000),tag_name:this.localName,html_preview:html,styles:styles.slice(0,4000)};
@@ -157,7 +132,8 @@ const pickReact = `function(){
    const name=t.displayName||t.name||t.render?.displayName||t.render?.name;
    if(typeof name!=="string")continue;
    const s=f._debugSource||f._debugOwner?._debugSource;
-   return {component_name:name.slice(0,300),source:s?.fileName ? (s.fileName+":"+s.lineNumber+":"+(s.columnNumber||0)).slice(0,1000):""};
+   return {component_name:name.slice(0,300),
+     source:s?.fileName ? (s.fileName+":"+s.lineNumber+":"+(s.columnNumber||0)).slice(0,1000):""};
  }
  return {};
 }`
@@ -165,7 +141,7 @@ const pickReact = `function(){
 func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element MediaElement, err error) {
 	state := &t.media.annotation
 	sid := node.CDPSessionID
-	params := map[string]any{"backendNodeId": node.BackendNodeID}
+	params := map[string]any{fieldBackendNodeID: node.BackendNodeID}
 	var resolved struct{ Object struct{ ObjectID string } }
 	if err := t.driver.Call(ctx, sid, 0, "DOM.resolveNode", params, &resolved); err != nil {
 		return element, err
@@ -179,7 +155,7 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 		defer cancel()
 		err = errors.Join(
 			err,
-			t.driver.Call(release, sid, 0, "Runtime.releaseObject", map[string]string{"objectId": obj}, nil),
+			t.driver.Call(release, sid, 0, "Runtime.releaseObject", map[string]string{fieldObjectID: obj}, nil),
 		)
 	}()
 	read := func(ctx context.Context, fn string) (map[string]any, error) {
@@ -187,7 +163,7 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 			Result           struct{ Value map[string]any }
 			ExceptionDetails *struct{}
 		}
-		args := map[string]any{"objectId": obj, "functionDeclaration": fn, "returnByValue": true, "silent": true}
+		args := map[string]any{fieldObjectID: obj, fieldFunctionDeclaration: fn, "returnByValue": true, "silent": true}
 		if err := t.driver.Call(ctx, sid, state.epoch, "Runtime.callFunctionOn", args, &reply); err != nil {
 			return nil, err
 		}
@@ -222,6 +198,132 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 			}
 		}
 	}
+	return t.pickElement(node, fields)
+}
+
+const marqueeScript = `(r=>{
+ const nodes=[];
+ const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT);
+ for(let n=walker.nextNode(),i=0;n && nodes.length<20 && i<50000;n=walker.nextNode(),i++){
+   if(n.childElementCount)continue;
+   const b=n.getBoundingClientRect();
+   if(b.width>0 && b.height>0 && b.left<r.X+r.Width && b.right>r.X && b.top<r.Y+r.Height && b.bottom>r.Y)nodes.push(n);
+ }
+ return nodes;
+})`
+
+func (t *liveTab) marqueeNodes(ctx context.Context, region AnnotationRect) (nodes []NodeRef, err error) {
+	if _, err := region.pixels(1); err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(region)
+	if err != nil {
+		return nil, err
+	}
+	group := "marquee-" + rand.Text()
+	defer func() {
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		err = errors.Join(
+			err,
+			t.driver.Call(clean, "", 0, "Runtime.releaseObjectGroup", map[string]string{fieldObjectGroup: group}, nil),
+		)
+	}()
+	var reply struct{ Result struct{ ObjectID string } }
+	if err := t.driver.Call(
+		ctx,
+		"",
+		t.media.annotation.epoch,
+		"Runtime.evaluate",
+		map[string]any{fieldExpression: marqueeScript + "(" + string(raw) + ")", fieldObjectGroup: group},
+		&reply,
+	); err != nil {
+		return nil, err
+	}
+	if reply.Result.ObjectID == "" {
+		return nil, staleRef()
+	}
+	var props struct {
+		Result []struct {
+			Value struct{ ObjectID, Subtype string }
+		}
+	}
+	if err := t.driver.Call(
+		ctx,
+		"",
+		0,
+		"Runtime.getProperties",
+		map[string]any{fieldObjectID: reply.Result.ObjectID, "ownProperties": true},
+		&props,
+	); err != nil {
+		return nil, err
+	}
+	for _, prop := range props.Result {
+		if prop.Value.Subtype != "node" {
+			continue
+		}
+		var item struct {
+			Node struct {
+				BackendNodeID int64
+				FrameID       string
+			}
+		}
+		if err := t.driver.Call(
+			ctx,
+			"",
+			0,
+			"DOM.describeNode",
+			map[string]string{fieldObjectID: prop.Value.ObjectID},
+			&item,
+		); err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, NodeRef{BackendNodeID: item.Node.BackendNodeID, FrameID: item.Node.FrameID})
+		if len(nodes) == MaxMarqueeLeaves {
+			break
+		}
+	}
+	return nodes, nil
+}
+
+func (t *liveTab) pickNodes(ctx context.Context, r MediaPick) ([]NodeRef, error) {
+	if r.Region != nil {
+		if r.X != nil || r.Y != nil {
+			return nil, invalidAction()
+		}
+		return t.marqueeNodes(ctx, *r.Region)
+	}
+	v := t.snapshot().Viewport
+	if r.X == nil || r.Y == nil ||
+		!(*r.X >= 0 && *r.X < float64(v.Width) && *r.Y >= 0 && *r.Y < float64(v.Height)) {
+		return nil, invalidAction()
+	}
+	var hit struct {
+		FrameID       string
+		BackendNodeID int64
+	}
+	args := map[string]any{"x": int(*r.X), "y": int(*r.Y), "includeUserAgentShadowDOM": false}
+	if err := t.driver.Call(ctx, "", 0, "DOM.getNodeForLocation", args, &hit); err != nil {
+		return nil, err
+	}
+	if hit.BackendNodeID <= 0 {
+		return nil, staleRef()
+	}
+	node := NodeRef{FrameID: hit.FrameID, BackendNodeID: hit.BackendNodeID}
+	t.mu.Lock()
+	for sid, f := range t.frames {
+		if f != "" && f == hit.FrameID {
+			node.CDPSessionID = sid
+			break
+		}
+	}
+	t.mu.Unlock()
+	return []NodeRef{node}, nil
+}
+
+func (t *liveTab) pickElement(node NodeRef, fields map[string]any) (element MediaElement, err error) {
+	sid := node.CDPSessionID
+	state := &t.media.annotation
 	clean, err := SanitizePickedElement(fields, t.values)
 	if err != nil {
 		return element, err
@@ -252,89 +354,4 @@ func (t *liveTab) describePick(ctx context.Context, node NodeRef) (element Media
 		},
 	}
 	return element, nil
-}
-
-const marqueeScript = `(r=>{
- const nodes=[];
- const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT);
- for(let n=walker.nextNode(),i=0;n && nodes.length<20 && i<50000;n=walker.nextNode(),i++){
-   if(n.childElementCount)continue;
-   const b=n.getBoundingClientRect();
-   if(b.width>0 && b.height>0 && b.left<r.X+r.Width && b.right>r.X && b.top<r.Y+r.Height && b.bottom>r.Y)nodes.push(n);
- }
- return nodes;
-})`
-
-func (t *liveTab) marqueeNodes(ctx context.Context, region AnnotationRect) (nodes []NodeRef, err error) {
-	if _, err := region.pixels(1); err != nil {
-		return nil, err
-	}
-	raw, err := json.Marshal(region)
-	if err != nil {
-		return nil, err
-	}
-	group := "marquee-" + rand.Text()
-	defer func() {
-		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer cancel()
-		err = errors.Join(
-			err,
-			t.driver.Call(clean, "", 0, "Runtime.releaseObjectGroup", map[string]string{"objectGroup": group}, nil),
-		)
-	}()
-	var reply struct{ Result struct{ ObjectID string } }
-	if err := t.driver.Call(
-		ctx,
-		"",
-		t.media.annotation.epoch,
-		"Runtime.evaluate",
-		map[string]any{"expression": marqueeScript + "(" + string(raw) + ")", "objectGroup": group},
-		&reply,
-	); err != nil {
-		return nil, err
-	}
-	if reply.Result.ObjectID == "" {
-		return nil, staleRef()
-	}
-	var props struct {
-		Result []struct {
-			Value struct{ ObjectID, Subtype string }
-		}
-	}
-	if err := t.driver.Call(
-		ctx,
-		"",
-		0,
-		"Runtime.getProperties",
-		map[string]any{"objectId": reply.Result.ObjectID, "ownProperties": true},
-		&props,
-	); err != nil {
-		return nil, err
-	}
-	for _, prop := range props.Result {
-		if prop.Value.Subtype != "node" {
-			continue
-		}
-		var item struct {
-			Node struct {
-				BackendNodeID int64
-				FrameID       string
-			}
-		}
-		if err := t.driver.Call(
-			ctx,
-			"",
-			0,
-			"DOM.describeNode",
-			map[string]string{"objectId": prop.Value.ObjectID},
-			&item,
-		); err != nil {
-			return nil, err
-		}
-		nodes = append(nodes, NodeRef{BackendNodeID: item.Node.BackendNodeID, FrameID: item.Node.FrameID})
-		if len(nodes) == MaxMarqueeLeaves {
-			break
-		}
-	}
-	return nodes, nil
 }

@@ -146,9 +146,9 @@ func (a *AnnotationEngine) Start(
 	}
 	c.state.Annotating = true
 	run := &annotationRun{
-		AnnotationSession: AnnotationSession{ID: "ban_" + hex.EncodeToString(token[:]), TabID: tab, DocumentGen: doc},
-		actor:             actor,
-		epoch:             c.state.Epoch,
+		ID: "ban_" + hex.EncodeToString(token[:]), TabID: tab, DocumentGen: doc,
+		actor: actor,
+		epoch: c.state.Epoch,
 	}
 	a.active = run
 	run.stop = context.AfterFunc(viewer, func() { a.expire(run, false) })
@@ -172,7 +172,7 @@ func (a *AnnotationEngine) expire(run *annotationRun, idle bool) {
 		return
 	}
 	if err := a.rollback(run); err != nil {
-		slog.Warn("Browser annotation rollback failed", "tab_id", run.TabID)
+		slog.Warn("Browser annotation rollback failed", fieldTabID, run.TabID)
 	}
 }
 
@@ -198,7 +198,9 @@ func (a *AnnotationEngine) Touch(actor Actor, id string, doc uint64) error {
 }
 
 var styleProperty = regexp.MustCompile(
-	`^(?:(?:min-|max-)?(?:height|width)|font(?:-family|-size|-style|-weight)?|line-height|letter-spacing|text-align|background-color|color|opacity|border-radius|(?:margin|padding)(?:-left|-right|-top|-bottom)?|gap)$`,
+	`^(?:(?:min-|max-)?(?:height|width)|font(?:-family|-size|-style|-weight)?|` +
+		`line-height|letter-spacing|text-align|background-color|color|opacity|` +
+		`border-radius|(?:margin|padding)(?:-left|-right|-top|-bottom)?|gap)$`,
 )
 
 func (a *AnnotationEngine) Preview(
@@ -267,7 +269,7 @@ func (a *AnnotationEngine) Commit(
 		return nil, errors.Join(invalidAction(), a.rollback(run))
 	}
 	changes := slices.Clone(run.changes)
-	if err = a.rollback(run); err != nil {
+	if err := a.rollback(run); err != nil {
 		return nil, err
 	}
 	return changes, nil
@@ -367,8 +369,8 @@ func (s CDPAnnotationStyles) style(
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var resolved struct{ Object struct{ ObjectID string } }
-	params := map[string]any{"backendNodeId": target.Binding.BackendNodeID}
-	if err = s.Driver.Call(ctx, target.SessionID, s.Epoch, "DOM.resolveNode", params, &resolved); err != nil {
+	params := map[string]any{fieldBackendNodeID: target.Binding.BackendNodeID}
+	if err := s.Driver.Call(ctx, target.SessionID, s.Epoch, "DOM.resolveNode", params, &resolved); err != nil {
 		return old, err
 	}
 	id := resolved.Object.ObjectID
@@ -385,7 +387,7 @@ func (s CDPAnnotationStyles) style(
 				target.SessionID,
 				0,
 				"Runtime.releaseObject",
-				map[string]string{"objectId": id},
+				map[string]string{fieldObjectID: id},
 				nil,
 			),
 		)
@@ -394,9 +396,9 @@ func (s CDPAnnotationStyles) style(
 		Result           struct{ Value *InlineStyle }
 		ExceptionDetails *struct{}
 	}
-	params = map[string]any{"objectId": id, "functionDeclaration": inlineStyleFunction,
-		"arguments": []map[string]any{{"value": property}, {"value": replacement}}, "returnByValue": true}
-	if err = s.Driver.Call(ctx, target.SessionID, s.Epoch, "Runtime.callFunctionOn", params, &reply); err != nil {
+	params = map[string]any{fieldObjectID: id, fieldFunctionDeclaration: inlineStyleFunction,
+		fieldArguments: []map[string]any{{fieldValue: property}, {fieldValue: replacement}}, "returnByValue": true}
+	if err := s.Driver.Call(ctx, target.SessionID, s.Epoch, "Runtime.callFunctionOn", params, &reply); err != nil {
 		return old, err
 	}
 	if reply.ExceptionDetails != nil || reply.Result.Value == nil {

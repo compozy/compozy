@@ -81,11 +81,11 @@ func (s *Stream) loginFrame(ctx context.Context, now time.Time) error {
 		params := map[string]any{"format": "jpeg", "quality": quality}
 		if width < vp.Width {
 			params["clip"] = map[string]any{
-				"x":      0,
-				"y":      0,
-				"width":  vp.Width,
-				"height": vp.Height,
-				"scale":  float64(width) / float64(vp.Width),
+				"x":         0,
+				"y":         0,
+				fieldWidth:  vp.Width,
+				fieldHeight: vp.Height,
+				"scale":     float64(width) / float64(vp.Width),
 			}
 		}
 		if err := t.driver.Call(ctx, "", 0, "Page.captureScreenshot", params, &shot); err != nil {

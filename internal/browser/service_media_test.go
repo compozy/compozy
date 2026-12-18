@@ -57,7 +57,8 @@ func TestBrowserMediaEvents(t *testing.T) {
 		page.body = "%PDF-1.4"
 		event(
 			"Fetch.requestPaused",
-			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
+			`{"requestId":"pdf","resourceType":"Document","frameId":"main","responseStatusCode":200,`+
+				`"responseHeaders":[{"name":"Content-Type","value":"application/pdf"}]}`,
 		)
 		id := live.media.pdf.id
 		doc, err := m.PDF(ctx, a, tab.TabID, id)
@@ -73,7 +74,8 @@ func TestBrowserMediaEvents(t *testing.T) {
 		page.body = "private"
 		event(
 			"Fetch.requestPaused",
-			`{"requestId":"file","responseStatusCode":200,"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
+			`{"requestId":"file","responseStatusCode":200,`+
+				`"responseHeaders":[{"name":"Content-Disposition","value":"attachment; filename=note.txt"}]}`,
 		)
 		f, err := m.Download(ctx, a, tab.TabID, live.media.latest.DownloadID)
 		requireOK(t, err)
@@ -121,17 +123,17 @@ func TestBrowserMediaEvents(t *testing.T) {
 			requireOK(t, err)
 			input, err := json.Marshal(
 				MediaPreview{
-					AnnotationIdentity: AnnotationIdentity{Session: s.ID},
-					TargetID:           "other",
-					Property:           "color",
-					Value:              "red",
+					Session:  s.ID,
+					TargetID: "other",
+					Property: "color",
+					Value:    "red",
 				},
 			)
 			requireOK(t, err)
 			_, err = m.Execute(ctx, a, "style-preview", tab.TabID, input)
 			requireCode(t, err, ErrorCodeStaleRef)
 			input, err = json.Marshal(
-				MediaCommit{AnnotationIdentity: AnnotationIdentity{Session: s.ID}, TargetSession: "session"},
+				MediaCommit{Session: s.ID, TargetSession: "session"},
 			)
 			requireOK(t, err)
 			_, err = m.Execute(ctx, a, "annotation-commit", tab.TabID, input)

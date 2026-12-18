@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-
 	"strings"
 	"time"
 )
@@ -62,7 +61,7 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 	call := func(method string, params any) error { return t.driver.Call(ctx, sid, 0, method, params, nil) }
 	if t.snapshot().Runtime != RuntimeDesktop {
 		patterns := []map[string]string{{"urlPattern": "*", "requestStage": "Request"}}
-		if kind == "page" || kind == "iframe" {
+		if kind == "page" || kind == targetIFrame {
 			patterns = append(patterns, map[string]string{"urlPattern": "*", "requestStage": "Response"})
 		}
 		if err := call("Fetch.enable", map[string]any{"patterns": patterns, "handleAuthRequests": true}); err != nil {
@@ -77,7 +76,7 @@ func (t *liveTab) guard(ctx context.Context, sid, kind string) error {
 			return err
 		}
 	}
-	if kind == "page" || kind == "iframe" {
+	if kind == "page" || kind == targetIFrame {
 		for _, method := range []string{"Page.enable", "Network.enable", "Runtime.enable"} {
 			if err := call(method, nil); err != nil {
 				return err
@@ -99,15 +98,15 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 	}
 	var p pageEvent
 	switch e.Method {
-	case "Fetch.requestPaused",
+	case cdpFetchRequestPaused,
 		"Target.attachedToTarget",
-		"Target.detachedFromTarget",
-		"Page.frameNavigated",
-		"Page.navigatedWithinDocument",
+		cdpTargetDetachedFromTarget,
+		cdpPageFrameNavigated,
+		cdpPageNavigatedWithinDocument,
 		"Runtime.consoleAPICalled",
 		"Network.requestWillBeSent",
-		"Network.responseReceived",
-		"Network.loadingFailed",
+		cdpNetworkResponseReceived,
+		cdpNetworkLoadingFailed,
 		"Network.loadingFinished":
 	default:
 		return nil
@@ -117,17 +116,21 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 			return err
 		}
 	}
+	return t.handlePageEvent(ctx, cfg, e, p)
+}
+
+func (t *liveTab) handlePageEvent(ctx context.Context, cfg ServiceConfig, e CDPEvent, p pageEvent) error {
 	sid := e.SessionID
 	ctx, stop := context.WithTimeout(ctx, 32*time.Second)
 	defer stop()
 	switch e.Method {
-	case "Fetch.requestPaused":
+	case cdpFetchRequestPaused:
 		req := NavigationRequest{
 			Actor:        t.owner,
 			TabID:        t.id,
 			URL:          p.Request.URL,
 			ResourceType: p.Type,
-			TopLevel:     p.Type == "Document",
+			TopLevel:     p.Type == resourceDocument,
 		}
 		// Fetch calls the field resourceType, unlike Network events.
 		var fetch struct{ ResourceType string }
@@ -135,9 +138,9 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 			return err
 		}
 		req.ResourceType = fetch.ResourceType
-		req.TopLevel = req.ResourceType == "Document"
+		req.TopLevel = req.ResourceType == resourceDocument
 		method := "Fetch.continueRequest"
-		args := map[string]string{"requestId": p.RequestID}
+		args := map[string]string{fieldRequestID: p.RequestID}
 		err := cfg.Guard.Check(ctx, req, cfg.Hooks)
 		if err == nil && cfg.PreNavigate != nil {
 			err = cfg.PreNavigate(ctx, req, t.snapshot().VaultTainted)
@@ -151,14 +154,14 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 		}
 		return t.driver.Call(ctx, sid, 0, method, args, nil)
 	case "Target.attachedToTarget":
-		if p.TargetInfo.Type == "iframe" {
+		if p.TargetInfo.Type == targetIFrame {
 			t.mu.Lock()
 			t.frames[p.SessionID] = p.TargetInfo.TargetID
 			t.mu.Unlock()
 		}
 		return t.guard(ctx, p.SessionID, p.TargetInfo.Type)
 	case "Runtime.consoleAPICalled":
-		if p.Type == "error" {
+		if p.Type == eventError {
 			t.observe("console_error", "", 0)
 		}
 		parts := make([]string, 0, len(p.Args))
@@ -171,56 +174,66 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 			}
 			parts = append(parts, text)
 		}
-		return t.logs.Append(LogEntry{Kind: "console", Level: p.Type, Text: strings.Join(parts, " ")})
+		return t.logs.Append(LogEntry{Kind: logConsole, Level: p.Type, Text: strings.Join(parts, " ")})
 	}
+	t.observePageEvent(e, p)
+	return t.updatePageEvent(e, p)
+}
+
+func (t *liveTab) observePageEvent(e CDPEvent, p pageEvent) {
+	sid := e.SessionID
 	switch e.Method {
-	case "Page.frameNavigated":
+	case cdpPageFrameNavigated:
 		if sid == "" && p.Frame.ParentID == "" {
 			t.observe("url_match", p.Frame.URL, 0)
 		}
-	case "Page.navigatedWithinDocument":
+	case cdpPageNavigatedWithinDocument:
 		if sid == "" {
 			t.observe("url_match", p.URL, 0)
 		}
-	case "Network.responseReceived":
+	case cdpNetworkResponseReceived:
 		if p.Response.Status >= 400 {
 			t.observe("http_error", "", p.Response.Status)
 		}
 	}
+}
+
+func (t *liveTab) updatePageEvent(e CDPEvent, p pageEvent) error {
+	sid := e.SessionID
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	key := sid + "/" + p.RequestID
 	switch e.Method {
-	case "Target.detachedFromTarget":
+	case cdpTargetDetachedFromTarget:
 		delete(t.frames, p.SessionID)
-	case "Page.frameNavigated":
+	case cdpPageFrameNavigated:
 		if p.Frame.ParentID == "" && sid == "" {
 			t.info.URL = t.values.Scrub(p.Frame.URL)
 			t.info.PendingFileChoosers = []FileChooser{}
 			t.info.PendingDialog = nil
 		}
-	case "Page.navigatedWithinDocument":
+	case cdpPageNavigatedWithinDocument:
 		if sid == "" {
 			t.info.URL = t.values.Scrub(p.URL)
 		}
 	case "Network.requestWillBeSent":
 		t.networkAt = time.Now()
 		t.requests[key] = LogEntry{
-			Kind:      "network",
+			Kind:      logNetwork,
 			Method:    p.Request.Method,
 			URL:       p.Request.URL,
 			Timestamp: t.networkAt,
 		}
-	case "Network.responseReceived":
+	case cdpNetworkResponseReceived:
 		entry := t.requests[key]
-		entry.Kind = "network"
+		entry.Kind = logNetwork
 		entry.Status = p.Response.Status
 		entry.URL = p.Response.URL
 		t.requests[key] = entry
-		if sid == "" && p.Type == "Document" {
+		if sid == "" && p.Type == resourceDocument {
 			t.status = entry.Status
 		}
-	case "Network.loadingFailed", "Network.loadingFinished":
+	case cdpNetworkLoadingFailed, "Network.loadingFinished":
 		t.networkAt = time.Now()
 		entry, ok := t.requests[key]
 		if !ok {
@@ -228,7 +241,7 @@ func (t *liveTab) handle(ctx context.Context, cfg ServiceConfig, e CDPEvent) err
 		}
 		delete(t.requests, key)
 		entry.DurationMS = t.networkAt.Sub(entry.Timestamp).Milliseconds()
-		entry.Failed = e.Method == "Network.loadingFailed" || entry.Status >= 400
+		entry.Failed = e.Method == cdpNetworkLoadingFailed || entry.Status >= 400
 		entry.ErrorText = p.ErrorText
 		return t.logs.Append(entry)
 	}
@@ -244,7 +257,7 @@ func (t *liveTab) read(ctx context.Context, expression string, out any) error {
 		"",
 		0,
 		"Runtime.evaluate",
-		map[string]any{"expression": expression, "returnByValue": true, "silent": true},
+		map[string]any{fieldExpression: expression, "returnByValue": true, "silent": true},
 		&reply,
 	)
 	if err != nil {
@@ -299,32 +312,16 @@ func (t *liveTab) navigate(
 	case r.Reload && r.URL == "" && r.Direction == "":
 		err = t.driver.Call(ctx, "", epoch, "Page.reload", nil, nil)
 	case (r.Direction == "back" || r.Direction == "forward") && r.URL == "" && !r.Reload:
-		var h struct {
-			CurrentIndex int
-			Entries      []struct {
-				ID  int
-				URL string
-			}
-		}
-		if err := t.driver.Call(ctx, "", epoch, "Page.getNavigationHistory", nil, &h); err != nil {
-			return result, err
-		}
-		index := h.CurrentIndex - 1
-		if r.Direction == "forward" {
-			index += 2
-		}
-		if index < 0 || index >= len(h.Entries) {
-			return result, invalidAction()
-		}
-		if err := guard.CheckURL(ctx, h.Entries[index].URL, true); err != nil {
-			return result, err
+		entryID, historyErr := t.historyEntry(ctx, epoch, r.Direction, guard)
+		if historyErr != nil {
+			return result, historyErr
 		}
 		err = t.driver.Call(
 			ctx,
 			"",
 			epoch,
 			"Page.navigateToHistoryEntry",
-			map[string]int{"entryId": h.Entries[index].ID},
+			map[string]int{"entryId": entryID},
 			nil,
 		)
 	case r.URL != "" && !r.Reload && r.Direction == "":
@@ -339,6 +336,16 @@ func (t *liveTab) navigate(
 	default:
 		return result, invalidAction()
 	}
+	return t.navigationResult(ctx, r, result, before, err)
+}
+
+func (t *liveTab) navigationResult(
+	ctx context.Context,
+	r NavigateRequest,
+	result NavigateResult,
+	before uint64,
+	err error,
+) (NavigateResult, error) {
 	if before != t.blockedCount() {
 		return result, navigationBlocked()
 	}
@@ -391,4 +398,28 @@ func (m *Manager) Navigate(ctx context.Context, a Actor, id string, r NavigateRe
 		return m.persist(ctx, t, false)
 	})
 	return out, err
+}
+
+func (t *liveTab) historyEntry(ctx context.Context, epoch uint64, direction string, guard NavGuard) (int, error) {
+	var h struct {
+		CurrentIndex int
+		Entries      []struct {
+			ID  int
+			URL string
+		}
+	}
+	if err := t.driver.Call(ctx, "", epoch, "Page.getNavigationHistory", nil, &h); err != nil {
+		return 0, err
+	}
+	index := h.CurrentIndex - 1
+	if direction == "forward" {
+		index += 2
+	}
+	if index < 0 || index >= len(h.Entries) {
+		return 0, invalidAction()
+	}
+	if err := guard.CheckURL(ctx, h.Entries[index].URL, true); err != nil {
+		return 0, err
+	}
+	return h.Entries[index].ID, nil
 }

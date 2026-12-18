@@ -193,7 +193,7 @@ func (op *runtimeSwitch) ImportCookies(ctx context.Context, cookies []Cookie) (C
 	}
 	for i, t := range op.target {
 		url := op.source[i].snapshot().URL
-		if url == "" || url == "about:blank" {
+		if url == "" || url == blankURL {
 			continue
 		}
 		result, err := t.navigate(ctx, 1, NavigateRequest{URL: url, Readiness: "none"}, op.manager.cfg.Guard)

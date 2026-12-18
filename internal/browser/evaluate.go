@@ -66,7 +66,7 @@ func Evaluate(
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	params := map[string]any{"expression": req.Expression, "returnByValue": true, "awaitPromise": req.AwaitPromise}
+	params := map[string]any{fieldExpression: req.Expression, "returnByValue": true, "awaitPromise": req.AwaitPromise}
 	var reply evaluateReply
 	err := driver.Call(ctx, "", epoch, "Runtime.evaluate", params, &reply)
 	if err == nil && reply.awaitSyntaxError() && ctx.Err() == nil {

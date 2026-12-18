@@ -76,7 +76,7 @@ func (m *Manager) open(
 			ProfileID:      a.ProfileID,
 			WorkspaceID:    a.WorkspaceID,
 			BrowserProfile: r.BrowserProfile,
-			Ephemeral:      r.BrowserProfile == "incognito",
+			Ephemeral:      r.BrowserProfile == profileIncognito,
 		},
 		info: TabSnapshot{
 			TabID:               id,
@@ -103,7 +103,7 @@ func (m *Manager) open(
 			err = errors.Join(driverError(err), t.stop(ctx))
 		}
 	}()
-	if err = m.startReservedTab(ctx, t, r, restore); err != nil {
+	if err := m.startReservedTab(ctx, t, r, restore); err != nil {
 		return TabSnapshot{}, err
 	}
 	m.mu.Lock()
@@ -111,7 +111,7 @@ func (m *Manager) open(
 	if m.closed || m.removing[a.WorkspaceID] != "" {
 		return TabSnapshot{}, denied()
 	}
-	if err = m.persist(ctx, t, !restore); err != nil {
+	if err := m.persist(ctx, t, !restore); err != nil {
 		return TabSnapshot{}, err
 	}
 
@@ -126,7 +126,7 @@ func (m *Manager) prepareOpen(ctx context.Context, a Actor, r *OpenRequest) erro
 	}
 
 	if r.URL == "" {
-		r.URL = "about:blank"
+		r.URL = blankURL
 	}
 	if err := m.cfg.Guard.CheckURL(ctx, r.URL, true); err != nil {
 		return err
@@ -164,7 +164,7 @@ func (m *Manager) startReservedTab(ctx context.Context, t *liveTab, r OpenReques
 	if err := t.resize(ctx, 1, r.Viewport); err != nil {
 		return err
 	}
-	if r.URL != "about:blank" {
+	if r.URL != blankURL {
 		if _, err := t.navigate(ctx, 1, NavigateRequest{URL: r.URL}, m.cfg.Guard); err != nil {
 			return err
 		}

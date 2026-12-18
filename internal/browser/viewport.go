@@ -7,30 +7,30 @@ import (
 
 // CSS pixels in Chromium DevTools device order.
 var presets = []Viewport{
-	{"preset", "iphone-se", 375, 667},
-	{"preset", "iphone-xr", 414, 896},
-	{"preset", "iphone-12-pro", 390, 844},
-	{"preset", "iphone-14-pro-max", 430, 932},
-	{"preset", "pixel-7", 412, 915},
-	{"preset", "samsung-galaxy-s8-plus", 360, 740},
-	{"preset", "samsung-galaxy-s20-ultra", 412, 915},
-	{"preset", "ipad-mini", 768, 1024},
-	{"preset", "ipad-air", 820, 1180},
-	{"preset", "ipad-pro", 1024, 1366},
-	{"preset", "surface-pro-7", 912, 1368},
-	{"preset", "surface-duo", 540, 720},
-	{"preset", "galaxy-z-fold-5", 344, 882},
-	{"preset", "asus-zenbook-fold", 853, 1280},
-	{"preset", "samsung-galaxy-a51-71", 412, 914},
-	{"preset", "nest-hub", 1024, 600},
-	{"preset", "nest-hub-max", 1280, 800},
+	{viewportPreset, "iphone-se", 375, 667},
+	{viewportPreset, "iphone-xr", 414, 896},
+	{viewportPreset, "iphone-12-pro", 390, 844},
+	{viewportPreset, "iphone-14-pro-max", 430, 932},
+	{viewportPreset, "pixel-7", 412, 915},
+	{viewportPreset, "samsung-galaxy-s8-plus", 360, 740},
+	{viewportPreset, "samsung-galaxy-s20-ultra", 412, 915},
+	{viewportPreset, "ipad-mini", 768, 1024},
+	{viewportPreset, "ipad-air", 820, 1180},
+	{viewportPreset, "ipad-pro", 1024, 1366},
+	{viewportPreset, "surface-pro-7", 912, 1368},
+	{viewportPreset, "surface-duo", 540, 720},
+	{viewportPreset, "galaxy-z-fold-5", 344, 882},
+	{viewportPreset, "asus-zenbook-fold", 853, 1280},
+	{viewportPreset, "samsung-galaxy-a51-71", 412, 914},
+	{viewportPreset, "nest-hub", 1024, 600},
+	{viewportPreset, "nest-hub-max", 1280, 800},
 }
 
 func ViewportPresets() []Viewport { return append([]Viewport(nil), presets...) }
 
 func ValidateViewport(v Viewport) (Viewport, error) {
 	switch v.Mode {
-	case "preset":
+	case viewportPreset:
 		for _, p := range presets {
 			if v.PresetID != p.PresetID {
 				continue
@@ -42,8 +42,8 @@ func ValidateViewport(v Viewport) (Viewport, error) {
 				return v, nil
 			}
 		}
-	case "fill", "freeform":
-		if v.PresetID == "" && (v.Mode == "fill" && v.Width == 0 && v.Height == 0 ||
+	case viewportFill, viewportFreeform:
+		if v.PresetID == "" && (v.Mode == viewportFill && v.Width == 0 && v.Height == 0 ||
 			v.Width >= 100 && v.Width <= 4096 && v.Height >= 100 && v.Height <= 4096) {
 			return v, nil
 		}
@@ -76,7 +76,7 @@ func (s *ViewportState) Resize(
 		return 0, ctx.Err()
 	}
 	next := s.revision + 1
-	if err = apply(ctx, v, next); err != nil {
+	if err := apply(ctx, v, next); err != nil {
 		return 0, err
 	}
 	s.current = v

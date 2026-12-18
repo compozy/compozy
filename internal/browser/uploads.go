@@ -68,6 +68,12 @@ func (u *UploadChooser) WithFiles(
 	if len(paths) == 0 || len(paths) > MaxUploadFiles || len(paths) > 1 && !live.Multiple {
 		return uploadLimit()
 	}
+	var opened []*os.File
+	defer func() {
+		for _, f := range opened {
+			err = errors.Join(err, f.Close())
+		}
+	}()
 	files := make([]UploadFile, 0, len(paths))
 	var total int64
 	for _, name := range paths {
@@ -78,7 +84,7 @@ func (u *UploadChooser) WithFiles(
 		if openErr != nil {
 			return openErr
 		}
-		defer func() { err = errors.Join(err, f.Close()) }()
+		opened = append(opened, f)
 		info, statErr := f.Stat()
 		if statErr != nil || !info.Mode().IsRegular() {
 			return uploadDenied()
@@ -191,7 +197,7 @@ type PDFDocument struct {
 
 func (c *PDFCache) Store(tab, contentType string, mainFrame bool, body io.Reader) (string, error) {
 	media, _, err := mime.ParseMediaType(contentType)
-	if err != nil || tab == "" || !mainFrame || media != "application/pdf" {
+	if err != nil || tab == "" || !mainFrame || media != mimePDF {
 		return "", denied()
 	}
 	data, err := io.ReadAll(io.LimitReader(body, MaxPDFBytes+1))
@@ -219,7 +225,7 @@ func (c *PDFCache) Get(tab, id string) (PDFDocument, error) {
 	if id == "" || c.id != id || tab != c.tab {
 		return PDFDocument{}, denied()
 	}
-	return PDFDocument{bytes.NewReader(c.data), "application/pdf", "sandbox"}, nil
+	return PDFDocument{bytes.NewReader(c.data), mimePDF, "sandbox"}, nil
 }
 func (c *PDFCache) Invalidate() {
 	c.mu.Lock()

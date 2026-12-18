@@ -21,7 +21,7 @@ func ListWorkspaceDevServers(ctx context.Context, actor Actor, processes Process
 	servers := make([]DevServerInfo, 0, len(rows))
 	for _, row := range rows {
 		u, err := url.Parse(row.URL)
-		if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || row.SessionID == "" {
+		if err != nil || u.User != nil || (u.Scheme != schemeHTTP && u.Scheme != "https") || row.SessionID == "" {
 			continue
 		}
 		port, err := strconv.ParseUint(u.Port(), 10, 16)

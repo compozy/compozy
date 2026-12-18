@@ -97,116 +97,6 @@ func (m *Manager) runtimeAccess(ctx context.Context, a Actor) error {
 	return nil
 }
 
-func (m *Manager) openRuntime(ctx context.Context, t *liveTab, r OpenRequest) (openErr error) {
-	cfg := m.cfg.Runtime
-	s := cfg.state
-	s.gate.RLock()
-	defer s.gate.RUnlock()
-	if err := m.runtimeAccess(ctx, t.owner); err != nil {
-		return err
-	}
-	kind := r.Runtime
-	if kind == "" {
-		kind = cfg.Default
-	}
-	auto := kind == "" || kind == RuntimeAuto
-	if !auto && kind != RuntimeHeadless && kind != RuntimeDesktop {
-		return invalidAction()
-	}
-	local := cfg.Remote == nil || !cfg.Remote(ctx)
-	desktop := local && cfg.Desktop != nil &&
-		(r.Reveal && cfg.Desktop.Connected(t.owner.ProfileID, "") || t.owner.Kind == ActorHuman && cfg.Desktop.Connected(t.owner.ProfileID, t.owner.ID))
-	if !t.profile.Ephemeral {
-		key := ProcessKey{
-			ProfileID:      t.owner.ProfileID,
-			WorkspaceID:    WorkspaceStorageID(t.owner.ProfileID, t.owner.WorkspaceID),
-			BrowserProfile: r.BrowserProfile,
-		}
-		release, err := s.beginOpen(ctx, key)
-		if err != nil {
-			return err
-		}
-		defer release()
-	}
-	var p ProfileRecord
-	var err error
-	if cfg.Purges == nil && !t.profile.Ephemeral {
-		// Standalone headless services have no desktop partitions.
-		if cfg.Desktop != nil || r.BrowserProfile != "default" {
-			return denied()
-		}
-		p = newProfile(t.owner, "default", "Default")
-	} else {
-		p, err = s.profiles.OpenProfile(ctx, t.owner, r)
-		if err != nil &&
-			!(p.BrowserProfile != "" && errors.Is(err, &Error{Code: ErrorCodeDesktopUnavailable}) && (auto || kind == RuntimeHeadless)) {
-			return err
-		}
-		if err != nil {
-			desktop = false
-		}
-	}
-	first := true
-	if t.profile.Ephemeral {
-		if auto {
-			kind = RuntimeHeadless
-			if desktop {
-				kind = RuntimeDesktop
-			}
-		}
-	} else {
-		l, err := s.leases.For(p.ProcessKey, p.Generation)
-		if err != nil {
-			return err
-		}
-		kind, err = l.Acquire(t.id, kind, desktop)
-		if err != nil {
-			return err
-		}
-		t.lease = l
-		defer func() {
-			if openErr != nil {
-				l.Release(t.id)
-				t.lease = nil
-			}
-		}()
-		_, _, ids := l.State()
-		first = len(ids) == 1
-	}
-	err = m.launchPage(ctx, t, p, kind)
-	if err != nil && kind == RuntimeDesktop && auto && first && ctx.Err() == nil {
-		if t.lease != nil {
-			t.lease.Release(t.id)
-			if _, e := t.lease.Acquire(t.id, RuntimeHeadless, false); e != nil {
-				return e
-			}
-		}
-		err = m.launchPage(ctx, t, p, RuntimeHeadless)
-	}
-	if err != nil {
-		return err
-	}
-	if first && !t.profile.Ephemeral && cfg.Cipher != nil && cfg.Purges != nil {
-		row, err := s.store.checkpoint(ctx, p.ProcessKey)
-		if err != nil {
-			return err
-		}
-		if len(row.CookieSyncBlob) > 0 {
-			cookies, err := s.cookies.Open(p.ProcessKey, p.Generation, row.CookieSyncBlob)
-			if err != nil {
-				return err
-			}
-			cookies = liveCookies(cookies, time.Now())
-			report, err := t.driver.ImportCookies(ctx, cookies)
-			if err == nil && (report.SkippedCount != 0 || report.ImportedCount != len(cookies)) {
-				return failure(ErrorCodeProfileRuntimeConflict, "The browser did not restore all cookies.")
-			}
-			return err
-		}
-	}
-	return nil
-}
-
 func (m *Manager) launchPage(ctx context.Context, t *liveTab, p ProfileRecord, kind RuntimeKind) error {
 	t.info.Runtime = kind
 	if kind == RuntimeDesktop {
@@ -280,7 +170,7 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	if err := profileOperator(a); err != nil {
 		return err
 	}
-	if id == "" || id == "incognito" || remove && id == "default" {
+	if id == "" || id == profileIncognito || remove && id == profileDefault {
 		return invalidAction()
 	}
 	s := m.cfg.Runtime.state
@@ -296,17 +186,17 @@ func (m *Manager) clearRuntimeProfile(ctx context.Context, a Actor, id string, r
 	if err != nil {
 		return err
 	}
-	if err = m.closeMatching(
+	if err := m.closeMatching(
 		ctx,
 		func(t *liveTab) bool { return t.same(a) && t.profile.BrowserProfile == id },
 		true,
 	); err != nil {
 		return err
 	}
-	if err = m.removeRuntimeData(p); err != nil {
+	if err := m.removeRuntimeData(p); err != nil {
 		return err
 	}
-	if err = s.profiles.clear(ctx, a, id, remove); err != nil {
+	if err := s.profiles.clear(ctx, a, id, remove); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -365,7 +255,7 @@ func (m *Manager) prepareRuntimeRemoval(ctx context.Context, ws string) error {
 		}
 		rows = append(rows, profiles...)
 	}
-	if err = s.profiles.PrepareWorkspaceRemoval(ctx, ws, rows); err != nil {
+	if err := s.profiles.PrepareWorkspaceRemoval(ctx, ws, rows); err != nil {
 		return err
 	}
 	s.staged[ws] = rows
@@ -413,13 +303,15 @@ func (m *Manager) dispatchPurges(ctx context.Context) error {
 }
 
 func (m *Manager) closeRuntime() error {
-	cfg := m.cfg.Runtime
-	cfg.state.gate.Lock()
-	cfg.state.gate.Unlock()
-	if cfg.Desktop == nil {
+	gate := &m.cfg.Runtime.state.gate
+	// Wait for active runtime operations, then release the gate before closing the relay.
+	gate.Lock()
+	desktop := m.cfg.Runtime.Desktop
+	gate.Unlock()
+	if desktop == nil {
 		return nil
 	}
-	return cfg.Desktop.Close()
+	return desktop.Close()
 }
 
 func (m *Manager) CheckpointTab(ctx context.Context, a Actor, id string) error {
@@ -484,7 +376,7 @@ func (m *Manager) saveRuntime(ctx context.Context, t *liveTab, now time.Time) er
 	if err != nil {
 		return err
 	}
-	if err = s.cookies.Save(ctx, l.key, l.generation, l.generation, liveCookies(cookies, time.Now())); err != nil {
+	if err := s.cookies.Save(ctx, l.key, l.generation, l.generation, liveCookies(cookies, time.Now())); err != nil {
 		return err
 	}
 	s.mu.Lock()

@@ -55,7 +55,9 @@ func TestValidateActRequest(t *testing.T) {
 			requireCode(t, ValidateActRequest(req), ErrorCodeInvalidRequest)
 		}
 		for _, req := range []ActRequest{
-			{Action: "scroll", DeltaY: &one, Modifiers: []string{}}, {Action: "click", X: &zero}, {Action: "click", Selector: "a", Ref: "1:2"},
+			{Action: "scroll", DeltaY: &one, Modifiers: []string{}},
+			{Action: "click", X: &zero},
+			{Action: "click", Selector: "a", Ref: "1:2"},
 			{Action: "fill", Text: &empty, Ref: "1:1", SecretRef: "vault:browser/a"}, {Action: "unknown"},
 		} {
 			requireCode(t, ValidateActRequest(req), ErrorCodeInvalidRequest)
@@ -63,7 +65,11 @@ func TestValidateActRequest(t *testing.T) {
 	})
 	t.Run("Should reject extraneous fields even at their zero values", func(t *testing.T) {
 		t.Parallel()
-		for _, raw := range []string{`{"action":"click","ref":"1:1","key":""}`, `{"action":"press","key":"Enter","x":null}`, `{"action":"hover","ref":"1:1","unknown":false}`} {
+		for _, raw := range []string{
+			`{"action":"click","ref":"1:1","key":""}`,
+			`{"action":"press","key":"Enter","x":null}`,
+			`{"action":"hover","ref":"1:1","unknown":false}`,
+		} {
 			var req ActRequest
 			requireCode(t, json.Unmarshal([]byte(raw), &req), ErrorCodeInvalidRequest)
 		}
@@ -96,7 +102,8 @@ func TestEvaluate(t *testing.T) {
 				if calls == 1 {
 					return json.Unmarshal(
 						[]byte(
-							`{"exceptionDetails":{"exception":{"className":"SyntaxError","description":"await is only valid in async functions"}}}`,
+							`{"exceptionDetails":{"exception":{"className":"SyntaxError",`+
+								`"description":"await is only valid in async functions"}}}`,
 						),
 						result,
 					)

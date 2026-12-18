@@ -80,7 +80,18 @@ func TestStreamHub(t *testing.T) {
 				return nil
 			})
 		}
-		for _, kind := range []string{"take_control", "release_control", "mouse", "wheel", "key", "text", "resize", "navigate", "dialog", "select_menu"} {
+		for _, kind := range []string{
+			"take_control",
+			"release_control",
+			"mouse",
+			"wheel",
+			"key",
+			"text",
+			"resize",
+			"navigate",
+			"dialog",
+			"select_menu",
+		} {
 			requireCode(t, send(reader, kind), ErrorCodePermissionDenied)
 		}
 		if calls != 0 || c.Observe().Owner != Unclaimed || !strings.Contains(buffer.message, "permission_denied") {

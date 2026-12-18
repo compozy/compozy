@@ -13,44 +13,44 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 	if err := m.authorize(ctx, a); err != nil {
 		return nil, err
 	}
-	if op == "vault-policies" || op == "vault-put" || op == "vault-delete" {
+	if op == "vault-policies" || op == "vault-put" || op == opVaultDelete {
 		return m.executeVault(ctx, a, op, id, raw)
 	}
-	if a.Kind == ActorApp && op != "login-resolve" {
+	if a.Kind == ActorApp && op != opLoginResolve {
 		return nil, denied()
 	}
 	var r LoginRequestRecord
 	var err error
 	h := &m.cfg.Login.state.handoff
 	switch op {
-	case "request-login":
+	case opRequestLogin:
 		var in LoginRequest
-		if err = decodeInput(raw, &in); err != nil {
+		if err := decodeInput(raw, &in); err != nil {
 			return nil, err
 		}
 		r, err = m.RequestLogin(ctx, a, id, in)
 		if err == nil && a.Kind == ActorAgent {
 			r, err = m.waitLogin(ctx, a, r)
 		}
-	case "login-get", "login-ack":
+	case "login-get", opLoginAck:
 		var in struct {
 			RequestID string `json:"request_id"`
 		}
-		if err = decodeInput(raw, &in); err != nil {
+		if err := decodeInput(raw, &in); err != nil {
 			return nil, err
 		}
-		if op == "login-ack" {
-			if err = h.Ack(ctx, a, id, in.RequestID); err != nil {
+		if op == opLoginAck {
+			if err := h.Ack(ctx, a, id, in.RequestID); err != nil {
 				return nil, err
 			}
 		}
 		r, err = h.Get(ctx, a, id, in.RequestID)
-	case "login-resolve":
+	case opLoginResolve:
 		var in struct {
 			RequestID string `json:"request_id"`
 			Outcome   string `json:"outcome"`
 		}
-		if err = decodeInput(raw, &in); err != nil {
+		if err := decodeInput(raw, &in); err != nil {
 			return nil, err
 		}
 		r, err = m.ResolveLogin(ctx, a, id, in.RequestID, LoginResolution{Outcome: in.Outcome})
@@ -60,8 +60,12 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 	if err != nil {
 		return nil, err
 	}
+	return m.loginResult(a, op, id, r), nil
+}
+
+func (m *Manager) loginResult(a Actor, op, id string, r LoginRequestRecord) any {
 	out := LoginResult{LoginRequestRecord: r}
-	if r.Status != "pending" {
+	if r.Status != loginPending {
 		out.Outcome = r.Status
 	}
 	if t := m.loginTab(a, id); t != nil {
@@ -70,10 +74,10 @@ func (m *Manager) executeLogin(ctx context.Context, a Actor, op, id string, raw 
 		out.Reason = t.values.Scrub(out.Reason)
 		out.ExpectedURLPattern = t.values.Scrub(out.ExpectedURLPattern)
 	}
-	if op == "request-login" && a.Kind == ActorAgent {
-		return map[string]string{"request_id": r.ID, "outcome": r.Status, "url": out.URL, "title": out.Title}, nil
+	if op == opRequestLogin && a.Kind == ActorAgent {
+		return map[string]string{"request_id": r.ID, "outcome": r.Status, "url": out.URL, "title": out.Title}
 	}
-	return out, nil
+	return out
 }
 
 func (m *Manager) ListVaultPolicies(ctx context.Context, a Actor) ([]VaultBrowserPolicy, error) {
@@ -148,7 +152,7 @@ func (m *Manager) executeVault(ctx context.Context, a Actor, op, id string, raw 
 			id = key
 		}
 	}
-	if op == "vault-delete" {
+	if op == opVaultDelete {
 		if in.AllowedOrigins != nil {
 			return nil, invalidAction()
 		}

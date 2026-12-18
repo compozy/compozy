@@ -26,7 +26,12 @@ func TestSessionControl(t *testing.T) {
 	human := Actor{Kind: ActorHuman, ID: "h"}
 	t.Run("Should prevent concurrent writers and reject observer release", func(t *testing.T) {
 		t.Parallel()
-		for _, owner := range []Actor{agent, human, {Kind: ActorExtension, ID: "a"}, {Kind: ActorApp, ID: "a", AppAllowed: true}, {Kind: ActorSystem, ID: "a"}} {
+		for _, owner := range []Actor{
+			agent, human,
+			{Kind: ActorExtension, ID: "a"},
+			{Kind: ActorApp, ID: "a", AppAllowed: true},
+			{Kind: ActorSystem, ID: "a"},
+		} {
 			c := NewSessionControl(fenceDriver{})
 			requireOK(t, c.Take(t.Context(), owner))
 			other := Actor{Kind: ActorHuman, ID: "other"}
@@ -52,7 +57,7 @@ func TestSessionControl(t *testing.T) {
 			var order []int
 			for i := range 3 {
 				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
+				t.Cleanup(cancel)
 				go func() {
 					done <- c.Mutate(ctx, agent, func(context.Context, uint64) error {
 						order = append(order, i)
@@ -90,7 +95,10 @@ func TestSessionControl(t *testing.T) {
 			}()
 			synctest.Wait()
 			go func() {
-				writes <- c.Mutate(t.Context(), agent, func(context.Context, uint64) error { t.Error("queued mutation executed"); return nil })
+				writes <- c.Mutate(t.Context(), agent, func(context.Context, uint64) error {
+					t.Error("queued mutation executed")
+					return nil
+				})
 			}()
 			synctest.Wait()
 			taken := make(chan error, 1)

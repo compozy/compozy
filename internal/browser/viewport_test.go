@@ -74,7 +74,7 @@ func TestViewport(t *testing.T) {
 		requireCode(t, HandleDialog(a, d, DialogAnswer{Password: "pw"}), ErrorCodeOperatorOnly)
 		requireCode(
 			t,
-			HandleDialog(a, d, DialogAnswer{DialogResponse: DialogResponse{Accept: true}}),
+			HandleDialog(a, d, DialogAnswer{Accept: true}),
 			ErrorCodeOperatorOnly,
 		)
 	})

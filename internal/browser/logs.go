@@ -68,7 +68,7 @@ func (l *LogBuffers) scrub(e LogEntry) LogEntry {
 }
 
 func (l *LogBuffers) Append(e LogEntry) error {
-	if e.Kind != "console" && e.Kind != "network" {
+	if e.Kind != logConsole && e.Kind != logNetwork {
 		return failure(ErrorCodeInvalidRequest, "Select console or network.")
 	}
 	if e.Timestamp.IsZero() {
@@ -79,7 +79,7 @@ func (l *LogBuffers) Append(e LogEntry) error {
 	defer l.mu.Unlock()
 	l.seq++
 	e.Seq = l.seq
-	if e.Kind == "console" {
+	if e.Kind == logConsole {
 		l.console.append(e)
 	} else {
 		l.network.append(e)
@@ -88,7 +88,7 @@ func (l *LogBuffers) Append(e LogEntry) error {
 }
 
 func (l *LogBuffers) Read(req LogsRequest) (LogsResult, error) {
-	if req.Kind != "" && req.Kind != "console" && req.Kind != "network" && req.Kind != "all" || req.Limit < 0 ||
+	if req.Kind != "" && req.Kind != logConsole && req.Kind != logNetwork && req.Kind != "all" || req.Limit < 0 ||
 		req.Limit > logCapacity {
 		return LogsResult{}, failure(ErrorCodeInvalidRequest, "Select a valid log type and a limit of at most 200.")
 	}
@@ -98,11 +98,11 @@ func (l *LogBuffers) Read(req LogsRequest) (LogsResult, error) {
 	out := LogsResult{TabID: l.tabID, Entries: []LogEntry{}, NextAfterSeq: req.AfterSeq}
 	var entries []LogEntry
 	l.mu.Lock()
-	if req.Kind != "network" {
+	if req.Kind != logNetwork {
 		entries = l.console.collect(entries, req.AfterSeq)
 		out.DroppedBeforeSeq = l.console.dropped
 	}
-	if req.Kind != "console" {
+	if req.Kind != logConsole {
 		entries = l.network.collect(entries, req.AfterSeq)
 		out.DroppedBeforeSeq = max(out.DroppedBeforeSeq, l.network.dropped)
 	}

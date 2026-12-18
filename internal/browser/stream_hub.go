@@ -130,18 +130,18 @@ func (v *Viewer) Handle(
 	}
 	c := v.hub.control
 	switch kind {
-	case "take_control":
+	case inputTakeControl:
 		defer v.mu.Unlock()
 		return c.Take(ctx, v.actor)
-	case "release_control":
+	case inputReleaseControl:
 		defer v.mu.Unlock()
 		return c.Release(ctx, v.actor)
-	case "mouse", "wheel", "key", "text":
+	case "mouse", inputWheel, "key", "text":
 		if err := c.takeInput(ctx, v.actor); err != nil {
 			v.mu.Unlock()
 			return err
 		}
-	case "resize", "navigate", "dialog", "select_menu":
+	case actionResize, opNavigate, actionDialog, "select_menu":
 	default:
 		v.mu.Unlock()
 		return failure(ErrorCodeInvalidRequest, "The browser stream message type is invalid.")
@@ -205,7 +205,7 @@ func (h *StreamHub) BroadcastControl() error {
 	data, err := json.Marshal(struct {
 		Type string `json:"type"`
 		ControlState
-	}{"control", h.control.Observe()})
+	}{opControl, h.control.Observe()})
 	if err != nil {
 		return err
 	}

@@ -10,8 +10,8 @@ import (
 type ProcessKey struct{ ProfileID, WorkspaceID, BrowserProfile string }
 
 func (k ProcessKey) poolKey() ProcessKey {
-	if k.BrowserProfile == "incognito" {
-		return ProcessKey{BrowserProfile: "incognito"}
+	if k.BrowserProfile == profileIncognito {
+		return ProcessKey{BrowserProfile: profileIncognito}
 	}
 	return k
 }

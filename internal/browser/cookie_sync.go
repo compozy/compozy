@@ -23,11 +23,11 @@ type CookieSync struct {
 }
 
 func cookieAAD(key ProcessKey, generation uint64) ([]byte, error) {
-	if key.BrowserProfile == "incognito" {
+	if key.BrowserProfile == profileIncognito {
 		return nil, failure(ErrorCodeIncognitoPersistenceDenied, "Incognito cookies cannot be saved.")
 	}
 	storage := key.WorkspaceID
-	if storage == "" || storage == "@user" {
+	if storage == "" || storage == userWorkspace {
 		storage = "user-" + key.ProfileID
 	}
 	return json.Marshal([]any{key.ProfileID, storage, key.BrowserProfile, generation})
@@ -67,7 +67,7 @@ func (s CookieSync) Open(key ProcessKey, generation uint64, sealed []byte) ([]Co
 	}
 	defer clear(raw)
 	var cookies []Cookie
-	if err = json.Unmarshal(raw, &cookies); err != nil {
+	if err := json.Unmarshal(raw, &cookies); err != nil {
 		return nil, err
 	}
 	return cookies, nil

@@ -59,7 +59,7 @@ func (w *tabWatches) send(e monitor.BrowserEvent) {
 func (m *Manager) SubscribeBrowser(ctx context.Context, s monitor.Spec) (<-chan monitor.BrowserEvent, func(), error) {
 	a := Actor{Kind: ActorAgent, ID: s.SessionID, WorkspaceID: s.WorkspaceID, ProfileID: s.ProfileID}
 	if a.WorkspaceID == "" {
-		a.WorkspaceID = "@user"
+		a.WorkspaceID = userWorkspace
 	}
 	if a.ID == "" || a.ProfileID == "" {
 		return nil, nil, denied()
@@ -75,6 +75,10 @@ func (m *Manager) SubscribeBrowser(ctx context.Context, s monitor.Spec) (<-chan 
 	if t == nil || !t.ready || !t.same(a) || m.removing[a.WorkspaceID] != "" || m.closed {
 		return nil, nil, missingTab()
 	}
+	return t.subscribeBrowser(ctx, s)
+}
+
+func (t *liveTab) subscribeBrowser(ctx context.Context, s monitor.Spec) (<-chan monitor.BrowserEvent, func(), error) {
 	w := &t.watches
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -142,7 +146,7 @@ func (t *liveTab) observe(kind, value string, status int) {
 	defer cancel()
 	req := NavigationRequest{Actor: t.owner, TabID: t.id, URL: value, TopLevel: true}
 	if err := t.manager.cfg.Observe(ctx, req, info.VaultTainted, kind); err != nil {
-		slog.WarnContext(ctx, "Browser observation failed", "event", kind, "tab_id", t.id)
+		slog.WarnContext(ctx, "Browser observation failed", "event", kind, fieldTabID, t.id)
 	}
 }
 
@@ -219,7 +223,7 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 	}
 	m.mu.Unlock()
 	out, err := m.execute(ctx, a, op, id, raw)
-	if opened, ok := out.(TabSnapshot); ok && op == "open" && err == nil {
+	if opened, ok := out.(TabSnapshot); ok && op == opOpen && err == nil {
 		m.mu.Lock()
 		t = m.tabs[opened.TabID]
 		m.mu.Unlock()
@@ -233,7 +237,7 @@ func (m *Manager) executeRecorded(ctx context.Context, a Actor, op, id string, r
 		artifact = shot.ArtifactID
 	}
 	if err != nil {
-		op = "error"
+		op = eventError
 	}
 	return out, errors.Join(err, m.record(ctx, t, a, op, artifact))
 }

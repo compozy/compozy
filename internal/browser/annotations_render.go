@@ -123,7 +123,7 @@ func CompositeStreamedAnnotationMarks(
 		}
 	}
 	var buf bytes.Buffer
-	if err = png.Encode(&buf, img.SubImage(crop)); err != nil {
+	if err := png.Encode(&buf, img.SubImage(crop)); err != nil {
 		return AnnotationCapture{}, err
 	}
 	return AnnotationCapture{PNG: buf.Bytes()}, nil

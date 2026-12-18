@@ -214,9 +214,11 @@ func TestBrowserInteractions(t *testing.T) {
 			for _, action := range []ActRequest{
 				{Action: "hover", Ref: first}, {Action: "click", Ref: first}, {Action: "double_click", Ref: second},
 				{Action: "type", Selector: "#field", Text: &text}, {Action: "fill", Selector: "#field", Text: &text},
-				{Action: "select", Selector: "#choice", Values: []string{"B"}}, {Action: "drag", SourceRef: first, TargetRef: second},
+				{Action: "select", Selector: "#choice", Values: []string{"B"}},
+				{Action: "drag", SourceRef: first, TargetRef: second},
 				{Action: "press", Key: "Escape"}, {Action: "scroll", DeltaY: &delta},
-				{Action: "resize", Viewport: &Viewport{Mode: "freeform", Width: 900, Height: 600}}, {Action: "set_appearance", ColorScheme: "dark"},
+				{Action: "resize", Viewport: &Viewport{Mode: "freeform", Width: 900, Height: 600}},
+				{Action: "set_appearance", ColorScheme: "dark"},
 			} {
 				result, err := m.Act(ctx, a, id, action)
 				if err != nil || !result.OK {

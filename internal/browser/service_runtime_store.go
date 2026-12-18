@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"errors"
+	"math"
 
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
@@ -15,7 +16,7 @@ var _ ProfileRepository = runtimeProfiles{}
 var _ CookieCheckpointStore = runtimeProfiles{}
 
 func (r runtimeProfiles) database(ctx context.Context, ws string) (*workspacedb.DB, error) {
-	if r.open == nil || ws == "" || ws == "@user" {
+	if r.open == nil || ws == "" || ws == userWorkspace {
 		return nil, denied()
 	}
 	return r.open(ctx, ws)
@@ -65,13 +66,17 @@ func (r runtimeProfiles) SaveCheckpoint(ctx context.Context, expected uint64, c 
 	if err != nil {
 		return err
 	}
+	generation := c.Generation
+	if expected > math.MaxInt64 || generation > math.MaxInt64 {
+		return runtimeProfileError(workspacedb.ErrBrowserProfileConflict)
+	}
 	return runtimeProfileError(
 		db.SaveBrowserCheckpoint(
 			ctx,
 			c.Profile.ProfileID,
 			c.Profile.BrowserProfile,
 			int64(expected),
-			int64(c.Generation),
+			int64(generation),
 			c.Ciphertext,
 		),
 	)
@@ -89,8 +94,12 @@ func (r runtimeProfiles) ClearBrowserProfile(ctx context.Context, p ProfileRecor
 	if err != nil {
 		return err
 	}
+	generation := p.Generation
+	if generation > math.MaxInt64 {
+		return runtimeProfileError(workspacedb.ErrBrowserProfileConflict)
+	}
 	return runtimeProfileError(db.ClearBrowserProfile(ctx, workspacedb.BrowserProfile{
-		ProfileID: p.ProfileID, ID: p.BrowserProfile, Name: p.Name, ProfileGen: int64(p.Generation),
+		ProfileID: p.ProfileID, ID: p.BrowserProfile, Name: p.Name, ProfileGen: int64(generation),
 	}, remove))
 }
 

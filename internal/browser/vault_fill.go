@@ -36,7 +36,7 @@ func browserSecretRef(ref string) bool {
 }
 func exactVaultOrigin(origin string) bool {
 	u, err := url.Parse(origin)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.User == nil && u.Hostname() != "" &&
+	return err == nil && (u.Scheme == "https" || u.Scheme == schemeHTTP) && u.User == nil && u.Hostname() != "" &&
 		!strings.Contains(u.Host, "*") &&
 		u.Scheme+"://"+u.Host == origin
 }
@@ -159,12 +159,12 @@ func (v *VaultFill) protect(ctx context.Context, tab string, refs []string, pers
 	if err := v.Surfaces.Protect(ctx, v.Key, tab); err != nil {
 		return err
 	}
-	if persist && v.Key.BrowserProfile != "incognito" {
+	if persist && v.Key.BrowserProfile != profileIncognito {
 		data, err := json.Marshal(refs)
 		if err != nil {
 			return err
 		}
-		if err = v.Surfaces.PersistTaint(ctx, v.Key, tab, data); err != nil {
+		if err := v.Surfaces.PersistTaint(ctx, v.Key, tab, data); err != nil {
 			return err
 		}
 	}
@@ -175,18 +175,13 @@ func (v *VaultFill) Fill(ctx context.Context, a Actor, req ActRequest, target Va
 	if err := ValidateActRequest(req); err != nil {
 		return err
 	}
-	if req.Action != "fill" || !browserSecretRef(req.SecretRef) {
+	if req.Action != actionFill || !browserSecretRef(req.SecretRef) {
 		return invalidAction()
 	}
-	if !validActor(a) || a.Kind == ActorApp || a.ProfileID == "" || v.Key.BrowserProfile == "" ||
-		a.ProfileID != v.Key.ProfileID ||
-		WorkspaceStorageID(a.ProfileID, a.WorkspaceID) != WorkspaceStorageID(v.Key.ProfileID, v.Key.WorkspaceID) {
-		return denied()
+	if err := v.validateTarget(a, target); err != nil {
+		return err
 	}
 	b := target.Binding
-	if target.TabID == "" || target.Epoch == 0 || b.DocumentGen == 0 || b.BackendNodeID <= 0 || b.FrameID == "" {
-		return originMismatch()
-	}
 	if err := v.Policy.authorize(ctx, a, req.SecretRef, b.Origin); err != nil {
 		return err
 	}
@@ -200,7 +195,7 @@ func (v *VaultFill) Fill(ctx context.Context, a Actor, req ActRequest, target Va
 	if s.blocked {
 		return denied()
 	}
-	if err = v.Policy.authorize(ctx, a, req.SecretRef, actual.Origin); err != nil {
+	if err := v.Policy.authorize(ctx, a, req.SecretRef, actual.Origin); err != nil {
 		return err
 	}
 	secret, err := v.Reader.ReadBrowserSecret(ctx, a, req.SecretRef, b.Origin)
@@ -217,7 +212,7 @@ func (v *VaultFill) Fill(ctx context.Context, a Actor, req ActRequest, target Va
 	if !slices.Contains(refs, req.SecretRef) {
 		refs = append(refs, req.SecretRef)
 	}
-	if err = v.protect(ctx, target.TabID, refs, true); err != nil {
+	if err := v.protect(ctx, target.TabID, refs, true); err != nil {
 		return err
 	}
 	v.set(target.TabID, vaultTab{refs: refs})
@@ -253,7 +248,7 @@ func (v *VaultFill) Restore(ctx context.Context, tab string, data json.RawMessag
 	defer v.write.Unlock()
 	v.set(tab, vaultTab{blocked: true})
 	var refs []string
-	if v.Key.BrowserProfile == "incognito" || json.Unmarshal(data, &refs) != nil || len(refs) == 0 {
+	if v.Key.BrowserProfile == profileIncognito || json.Unmarshal(data, &refs) != nil || len(refs) == 0 {
 		return denied()
 	}
 	if err := v.protect(ctx, tab, refs, false); err != nil {
@@ -310,4 +305,17 @@ func (v *VaultFill) OfferFrame(tab string, viewer *Viewer, raw, masked []byte, o
 		return offer(masked)
 	}
 	return offer(raw)
+}
+
+func (v *VaultFill) validateTarget(a Actor, target VaultTarget) error {
+	if !validActor(a) || a.Kind == ActorApp || a.ProfileID == "" || v.Key.BrowserProfile == "" ||
+		a.ProfileID != v.Key.ProfileID ||
+		WorkspaceStorageID(a.ProfileID, a.WorkspaceID) != WorkspaceStorageID(v.Key.ProfileID, v.Key.WorkspaceID) {
+		return denied()
+	}
+	b := target.Binding
+	if target.TabID == "" || target.Epoch == 0 || b.DocumentGen == 0 || b.BackendNodeID <= 0 || b.FrameID == "" {
+		return originMismatch()
+	}
+	return nil
 }
