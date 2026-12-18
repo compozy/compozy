@@ -210,8 +210,8 @@ func requireCheckpointPreview(t *testing.T, rec *httptest.ResponseRecorder, read
 	t.Helper()
 	var preview contract.SessionRewindPreviewResponse
 	DecodeJSONResponse(t, rec, &preview)
-	if rec.Code != http.StatusOK || preview.TargetMessageID != checkpointMessageID || preview.DiscardedMessages != 4 ||
-		preview.MaxSequence != 9 ||
+	if rec.Code != http.StatusOK || preview.TargetMessageID != checkpointMessageID ||
+		preview.DiscardedMessages != 4 || preview.MaxSequence != 9 ||
 		!preview.HasHiddenConflicts ||
 		len(preview.ConflictingSessions) != 1 ||
 		preview.ConflictingSessions[0].SessionID != checkpointVisibleID ||
@@ -234,10 +234,9 @@ func requireCheckpointFiles(
 		}
 	} else if preview.FileRestoreIneligibleReason != "files_read_scope_required" ||
 		preview.FilesNextCursor != "" || preview.FilesTruncated || preview.TotalFilesToRestore != 0 ||
-		strings.Contains(
-			rec.Body.String(),
-			`"files_to_restore"`,
-		) || strings.Contains(rec.Body.String(), "restore_plan_digest") || strings.Contains(rec.Body.String(), "private/") {
+		strings.Contains(rec.Body.String(), `"files_to_restore"`) ||
+		strings.Contains(rec.Body.String(), "restore_plan_digest") ||
+		strings.Contains(rec.Body.String(), "private/") {
 		t.Fatalf("preview without file access = %s", rec.Body)
 	}
 }

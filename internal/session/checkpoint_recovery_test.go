@@ -114,6 +114,15 @@ func checkpointJournalFixture(t *testing.T, h *harness, s *Session, key string) 
 	return row
 }
 
+func mustRecoveryToken(t *testing.T, rows ...store.CheckoutRecovery) string {
+	t.Helper()
+	token, err := recoveryToken(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
 func TestCheckpointInspectionEvidence(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve both safety pins when a second failure invalidates the inspection", func(t *testing.T) {
@@ -150,7 +159,7 @@ func TestCheckpointInspectionEvidence(t *testing.T) {
 		}
 		next := checkpointPreviewFor(t, m, s.ID, first.SourceMessageID)
 		if next.RecoveryToken == preview.RecoveryToken || next.RecoveryToken != refusal.Details[recoveryTokenDetail] ||
-			next.RecoveryToken != recoveryToken([]store.CheckoutRecovery{first, second}) {
+			next.RecoveryToken != mustRecoveryToken(t, first, second) {
 			t.Fatal("the replacement token did not bind both records in key order")
 		}
 		refs := checkpointShadowRefs(t, h)
@@ -258,7 +267,7 @@ func TestCheckpointCleanupRetry(t *testing.T) {
 			if err := m.persistRecovery(ctx, &row); err != nil {
 				t.Fatal(err)
 			}
-			token := recoveryToken([]store.CheckoutRecovery{row})
+			token := mustRecoveryToken(t, row)
 			result, err := m.RecoverCheckoutRewind(ctx, row.WorkspaceID, row.Profile, root, token, true)
 			if err != nil || result.PendingCleanupRefs != 1 || result.UnpinnedRefs != 1 {
 				t.Fatalf("failed save = %+v, %v", result, err)

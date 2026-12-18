@@ -31,6 +31,7 @@ type CompactionRequestOpts struct {
 	Args string
 }
 
+const compactionSourceTool = "tool"
 const sessionCompactionRequestedEvent = "session.compaction.requested"
 
 type compactionRequestedByKey struct{}
@@ -162,14 +163,14 @@ func (m *Manager) recordCompactionRequest(ctx context.Context, session *Session,
 		source = ""
 	}
 	switch source {
-	case "cli", "http", "tool", managedInputOwnerGoal, "web":
+	case "cli", "http", compactionSourceTool, managedInputOwnerGoal, "web":
 	default:
 		source = "http"
 		if req.meta.Synthetic != nil && req.meta.Synthetic.Goal != nil {
 			source = managedInputOwnerGoal
 		}
 		if actingSessionID(ctx) != "" {
-			source = "tool"
+			source = compactionSourceTool
 		}
 	}
 	raw, err := json.Marshal(struct {

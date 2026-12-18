@@ -474,7 +474,7 @@ func (m *Manager) projectSessionCatalogPage(
 
 func normalizeSubagentListFilter(value string) (string, error) {
 	switch value {
-	case "", "include":
+	case "", childrenInclude:
 		return "", nil
 	case childrenExclude, "only":
 		return value, nil

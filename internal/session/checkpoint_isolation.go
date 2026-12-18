@@ -183,7 +183,7 @@ func (m *Manager) checkoutProcesses(
 func (o checkoutOwner) ownsRuntimeProcess(p *sessionprocess.Process) bool {
 	return o.leaderPID > 0 && o.info.State == StateActive && p.Owner.Live &&
 		p.Owner.SessionID == o.info.ID && p.Owner.LeaderPID == o.leaderPID &&
-		(p.PID == o.leaderPID || p.Kind == "tool")
+		(p.PID == o.leaderPID || p.IsTool())
 }
 
 func checkoutProcessOwners(
@@ -281,7 +281,7 @@ func (m *Manager) checkoutInventory(ctx context.Context) (sessionInventory, erro
 	if m.sessionCatalog != nil {
 		rows, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
 			ReadScope: store.ReadScope{AllProfiles: true}, Archive: store.SessionArchiveInclude,
-			IncludeMoveTargets: true, Subagents: "include",
+			IncludeMoveTargets: true, Subagents: childrenInclude,
 		})
 		if err != nil {
 			return nil, err

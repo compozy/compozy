@@ -63,7 +63,8 @@ func (s *Service) attribute(
 		}
 	}
 	scan.linkGroups()
-	return scan, scan.addTerminals(terminals, snap.ScannedAt), nil
+	groups := scan.addTerminals(terminals, snap.ScannedAt)
+	return scan, groups, nil
 }
 
 func newAttributionScan(snap procutil.ProcessSnapshot, owners []Owner) *attributionScan {

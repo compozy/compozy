@@ -256,10 +256,10 @@ func testCaptureFromWorkingCopy(t *testing.T) {
 	if err != nil || replayed.Seq != result.Seq || assetHost.registrations != 1 {
 		t.Fatalf("replay = %+v, %v, registrations = %d", replayed, err, assetHost.registrations)
 	}
-	assertStoredCapture(t, c, assetHost.scope, result.Seq, original)
+	assertStoredCapture(t, c, &assetHost.scope, result.Seq, original)
 }
 
-func assertStoredCapture(t *testing.T, c call, scope extensionassets.Scope, seq int, original []byte) {
+func assertStoredCapture(t *testing.T, c call, scope *extensionassets.Scope, seq int, original []byte) {
 	t.Helper()
 	page, err := read(t.Context(), c, readInput{Seq: new(seq)})
 	if err != nil || len(page.Messages) != 1 || len(page.Messages[0].Captures) != 1 {

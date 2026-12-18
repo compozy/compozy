@@ -48,11 +48,11 @@ func (f fixture) git(dir string, args ...string) string {
 	f.t.Helper()
 	cmd := exec.CommandContext(f.t.Context(), "git", args...)
 	cmd.Dir = dir
-	env := slices.DeleteFunc(
+	cmd.Env = slices.DeleteFunc(
 		testutil.HermeticProcessEnv(nil),
 		func(entry string) bool { return strings.HasPrefix(entry, "GIT_") },
 	)
-	cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_OPTIONAL_LOCKS=0")
 	data, err := cmd.CombinedOutput()
 	if err != nil {
 		f.t.Fatalf("git %v failed: %v, %s", args, err, data)
@@ -148,7 +148,7 @@ func TestStore(t *testing.T) {
 		f.write("docs/sibling", "unrelated\n")
 		f.git(f.root, "config", "status.showUntrackedFiles", "no")
 		stamp := time.Unix(123456789, 0)
-		if err := os.Chtimes(filepath.Join(f.root, "src/a.txt"), stamp, stamp); err != nil {
+		if err := os.Chtimes(filepath.Join(f.root, "src", "a.txt"), stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
 		head, index := f.read(".git/HEAD"), f.read(".git/index")
@@ -180,7 +180,7 @@ func TestStore(t *testing.T) {
 		if err := os.Rename(filepath.Join(f.root, ".git"), filepath.Join(f.root, "source-disabled")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := os.Stat(filepath.Join(shadow, "objects/info/alternates")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(shadow, "objects", "info", "alternates")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unexpected alternates: %v", err)
 		}
 		if got := f.git(shadow, "show", base.RefName+":a.txt"); got != "original" {
