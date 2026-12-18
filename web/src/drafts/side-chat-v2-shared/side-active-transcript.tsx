@@ -37,7 +37,7 @@ export function SideDraftBody({
           <p className="min-w-0 flex-1 text-small-body text-pretty text-destructive">
             {draft.openingError}
           </p>
-          <HelpHint content="Your draft, files and agent selection stay in this tab." />
+          <HelpHint content="Your draft, files and agent selection stay in this side chat." />
           {!viewer ? (
             <Button
               data-testid="side-chat-retry"

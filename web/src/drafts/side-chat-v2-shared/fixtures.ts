@@ -351,7 +351,7 @@ const OVERFLOW_TITLES = [
   "Check which agents stop on close",
   "Validate 64-char rename limit",
   "Scroll through long conversations",
-  "Confirm keyboard F2 tab focus",
+  "Rename a side chat with F2",
   "Review read-only subagent activity",
   "Check promoted session history",
   "Reuse empty drafts",

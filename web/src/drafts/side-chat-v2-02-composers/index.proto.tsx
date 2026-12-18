@@ -19,7 +19,7 @@ export const meta = definePrototype({
   route: "/sessions/$id",
   roles: ["operator", "viewer"],
   states: [
-    { id: "draft-full-composer", label: "Draft tab — full shared composer" },
+    { id: "draft-full-composer", label: "New side chat with the full composer" },
     {
       id: "draft-agent-override-attachments",
       label: "New side chat with another agent and files",
