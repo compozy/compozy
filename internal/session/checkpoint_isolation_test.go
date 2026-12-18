@@ -309,6 +309,31 @@ func TestCheckpointChildEvidence(t *testing.T) {
 			assertConflict(true, history, nil)
 		})
 	}
+	t.Run("Should ignore a verdict-only title child without a live process", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		since := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+		target := checkoutOwner{info: &Info{ID: "parent", WorkspaceID: "ws"}, cwd: root}
+		title := checkoutOwner{info: &Info{
+			ID: "title", WorkspaceID: "ws", State: StateStopped, VerdictOnly: true,
+			Lineage: &store.SessionLineage{
+				Kind: store.LineageKindSpawn, ParentSessionID: target.info.ID, SpawnRole: SpawnRoleAutoTitle,
+			},
+		}, cwd: root}
+		history := []store.CheckoutActivity{
+			{SessionID: "title", CheckoutRoot: root, LastTurnAt: since.Add(time.Second), ReadOnlyProven: true},
+		}
+		if title.conflictsWith(target, root, since, history, nil) {
+			t.Fatal("a stopped verdict-only child blocked the file restore")
+		}
+		if !title.conflictsWith(target, root, since, history, map[string]bool{"title": true}) {
+			t.Fatal("a live process in the checkout did not block the file restore")
+		}
+		history[0].WriterOpen = true
+		if !title.conflictsWith(target, root, since, history, nil) {
+			t.Fatal("an open writer did not block the file restore")
+		}
+	})
 }
 
 func checkoutRewindRequest(t *testing.T, h *harness, target *Session) ConversationRewindOptions {
