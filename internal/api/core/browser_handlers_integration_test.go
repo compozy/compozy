@@ -36,7 +36,7 @@ type browserObserver struct{ core.Observer }
 type browserWorkspace struct{ core.WorkspaceService }
 
 func (browserWorkspace) Resolve(_ context.Context, id string) (workspacepkg.ResolvedWorkspace, error) {
-	return workspacepkg.ResolvedWorkspace{Workspace: workspacepkg.Workspace{ID: id}}, nil
+	return workspacepkg.ResolvedWorkspace{ID: id}, nil
 }
 func browserCheck(t *testing.T, err error) {
 	t.Helper()
