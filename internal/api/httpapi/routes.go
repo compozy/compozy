@@ -40,7 +40,7 @@ func RegisterRoutes(router gin.IRouter, handlers *Handlers) {
 			"/session-components/image",
 			sameOriginFetchGuard,
 			handlers.privilegedMutationGuard(),
-			componentImageHandler(),
+			serveComponentImage(handlers.componentImages, nil),
 		)
 		registerOperatorRoutes(operator, handlers)
 		registerResourceRoutes(api, handlers)

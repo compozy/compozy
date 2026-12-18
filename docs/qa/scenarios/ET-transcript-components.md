@@ -165,3 +165,4 @@ E2E-004 covers the visible card and circuit-breaker notice with
 4. Check the host request and any redirect. Neither request must include cookies, credentials, or a referrer.
 5. Try a non-HTTPS URL, an unavailable image, a private address, an HTML response, and an image larger than 10 MiB.
 6. Check that each invalid image leaves the other content visible. Verify that the client never requests the rejected URL directly.
+7. Stop reading a large response on a local connection. After the deadline, verify another request can use the same slot.
