@@ -87,7 +87,7 @@ func TestCheckpointRecoveryRetention(t *testing.T) {
 			t.Fatalf("shadow directories = %v, %v", dirs, err)
 		}
 		checkpointGit(t, dirs[0], "gc", "--quiet", "--prune=now")
-		if err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+		if _, err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
 			t.Fatal(err)
 		}
 		requireCheckpointFile(t, root, "tracked.txt", "before restore")
@@ -97,4 +97,44 @@ func TestCheckpointRecoveryRetention(t *testing.T) {
 		}
 		requireReleasedRecoveryTrees(t, h)
 	})
+}
+
+func TestCheckpointBootIsolation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		release bool
+	}{
+		{"Should restrict an interrupted write to the affected checkout", false},
+		{"Should restrict a failed safety ref release to the affected checkout", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newIsolationHarness(t)
+			initIsolationCheckout(t, h.workspace)
+			s := createSession(t, h.harness)
+			checkpointPrompts(t, h.harness, s.ID, "before restart")
+			row := checkpointJournalFixture(t, h.harness, s, "restart")
+			if tc.release {
+				row.Phase = checkoutRecoveryRolledBack
+				row.ReleasePending = true
+				h.manager.checkpoints.recovery = recoveryPinSaveFailure{h.db}
+			} else {
+				row.PendingPath = "tracked.txt"
+			}
+			if err := h.manager.persistRecovery(ctx, &row); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.manager.Stop(ctx, s.ID); err != nil {
+				t.Fatal(err)
+			}
+			other := h.stoppedSource(t, h.worktrees.add(t, store.DefaultProfileID), "")
+			filter, err := h.manager.RecoverCheckpointRewinds(ctx)
+			if err == nil || filter == nil || !filter.blocks(ctx, h.manager, s.ID) ||
+				filter.blocks(ctx, h.manager, other.ID) {
+				t.Fatalf("boot checkout filter = %+v, error = %v", filter, err)
+			}
+		})
+	}
 }

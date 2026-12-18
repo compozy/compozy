@@ -329,13 +329,13 @@ func TestCheckpointCleanupRetry(t *testing.T) {
 			}
 			retryCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 			defer cancel()
-			err = m.retryRecoveryPins(retryCtx)
+			err = m.retryRecoveryPins(retryCtx, nil)
 			release()
 			pending, readErr := repo.PendingCheckoutRefReleases(ctx)
 			if err != nil || readErr != nil || len(pending) != 1 {
 				t.Fatalf("busy cleanup = %+v, %v, %v", pending, err, readErr)
 			}
-			if err := m.retryRecoveryPins(ctx); err != nil {
+			if err := m.retryRecoveryPins(ctx, nil); err != nil {
 				t.Fatal(err)
 			}
 			pending, err = repo.PendingCheckoutRefReleases(ctx)

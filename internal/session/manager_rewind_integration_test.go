@@ -399,7 +399,7 @@ func TestRewindPreparedJournalRecovery(t *testing.T) {
 					},
 				),
 			)
-			err := h.manager.RecoverCheckpointRewinds(t.Context())
+			_, err := h.manager.RecoverCheckpointRewinds(t.Context())
 			if tc.phase == "rolled_back" && err != nil ||
 				tc.phase == "recovery_incomplete" && !errors.Is(err, ErrRewindRecoveryIncomplete) {
 				t.Fatalf("reconciliation = %v", err)

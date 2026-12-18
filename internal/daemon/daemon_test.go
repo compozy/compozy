@@ -2421,7 +2421,10 @@ func (m *checkpointRecordingSessionManager) PrepareDaemonShutdown(ctx context.Co
 	return nil
 }
 
-func (*checkpointRecordingSessionManager) ResumeInterruptedSessions(context.Context) error {
+func (*checkpointRecordingSessionManager) ResumeInterruptedSessions(
+	context.Context,
+	session.CheckpointResumeFilter,
+) error {
 	return nil
 }
 
@@ -2526,7 +2529,10 @@ type signInRecoverySessionManager struct {
 	resumed chan<- struct{}
 }
 
-func (m *signInRecoverySessionManager) ResumeInterruptedSessions(context.Context) error {
+func (m *signInRecoverySessionManager) ResumeInterruptedSessions(
+	context.Context,
+	session.CheckpointResumeFilter,
+) error {
 	m.resumed <- struct{}{}
 	return nil
 }
@@ -2534,36 +2540,49 @@ func (m *signInRecoverySessionManager) ResumeInterruptedSessions(context.Context
 type failedCheckpointBoot struct {
 	signInRecoverySessionManager
 	attempted bool
+	partial   bool
 }
 
-func (m *failedCheckpointBoot) RecoverCheckpointRewinds(context.Context) error {
+func (m *failedCheckpointBoot) RecoverCheckpointRewinds(context.Context) (*session.CheckpointResumeFilter, error) {
 	m.attempted = true
-	return errors.New("cannot enumerate checkout recovery records")
+	if m.partial {
+		return &session.CheckpointResumeFilter{}, errors.New("one checkout requires inspection")
+	}
+	return nil, errors.New("cannot enumerate checkout recovery records")
 }
 
 func TestBootCheckpointRecoveryFence(t *testing.T) {
 	t.Parallel()
-	t.Run("Should keep interrupted sessions stopped when journal enumeration fails", func(t *testing.T) {
-		t.Parallel()
-		resumed := make(chan struct{}, 1)
-		manager := &failedCheckpointBoot{}
-		manager.resumed = resumed
-		state := &bootState{sessions: manager, logger: slog.New(slog.DiscardHandler)}
-		d := &Daemon{}
-		visited := 0
-		for _, step := range d.servingBootSteps(t.Context(), state, &bootCleanup{}, time.Now()) {
-			if step.name != "recoverCheckpointRewinds" && step.name != "resumeBootInterruptedSessions" {
-				continue
+	for _, tc := range []struct {
+		name      string
+		partial   bool
+		wantCalls int
+	}{
+		{"Should keep interrupted sessions stopped when journal enumeration fails", false, 0},
+		{"Should admit filtered sessions after a checkout failure", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resumed := make(chan struct{}, 1)
+			manager := &failedCheckpointBoot{partial: tc.partial}
+			manager.resumed = resumed
+			state := &bootState{sessions: manager, logger: slog.New(slog.DiscardHandler)}
+			d := &Daemon{}
+			visited := 0
+			for _, step := range d.servingBootSteps(t.Context(), state, &bootCleanup{}, time.Now()) {
+				if step.name != "recoverCheckpointRewinds" && step.name != "resumeBootInterruptedSessions" {
+					continue
+				}
+				if err := step.run(); err != nil {
+					t.Fatal(err)
+				}
+				visited++
 			}
-			if err := step.run(); err != nil {
-				t.Fatal(err)
+			if visited != 2 || !manager.attempted || len(resumed) != tc.wantCalls {
+				t.Fatalf("boot steps=%d recovery attempted=%t resumed=%d", visited, manager.attempted, len(resumed))
 			}
-			visited++
-		}
-		if visited != 2 || !manager.attempted || len(resumed) != 0 {
-			t.Fatalf("boot steps=%d recovery attempted=%t resumed=%d", visited, manager.attempted, len(resumed))
-		}
-	})
+		})
+	}
 }
 
 func TestBootExtensionsBuildsManagerWhenNoExtensionsInstalled(t *testing.T) {

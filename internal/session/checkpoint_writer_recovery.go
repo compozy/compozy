@@ -11,7 +11,7 @@ import (
 
 // Snapshot the admissions first. A concurrent turn gets a different ID and
 // cannot be closed by this sweep, even if it reuses the same session and root.
-func (m *Manager) reconcileCheckoutWriters(ctx context.Context) error {
+func (m *Manager) reconcileCheckoutWriters(ctx context.Context, blocked *CheckpointResumeFilter) error {
 	c := m.checkpoints
 	if c.history == nil || c.liveProcesses == nil {
 		return nil
@@ -22,6 +22,9 @@ func (m *Manager) reconcileCheckoutWriters(ctx context.Context) error {
 	}
 	owners, incomplete, err := m.checkoutOwners(ctx)
 	if err != nil {
+		for _, writer := range writers {
+			blocked.blockCheckout(writer.CheckoutRoot, writer.SessionID)
+		}
 		return err
 	}
 	var stopped []store.CheckoutWriter
@@ -35,10 +38,19 @@ func (m *Manager) reconcileCheckoutWriters(ctx context.Context) error {
 	if len(stopped) == 0 {
 		return nil
 	}
-	// Require a fresh process inventory after the turn has settled. An absent
-	// session can still have retained processes after archive or deletion.
+	return m.closeExitedCheckoutWriters(ctx, stopped, blocked)
+}
+
+// An archived or deleted session can still have processes after the turn settles.
+func (m *Manager) closeExitedCheckoutWriters(
+	ctx context.Context, stopped []store.CheckoutWriter, blocked *CheckpointResumeFilter,
+) error {
+	c := m.checkpoints
 	snapshot, err := c.liveProcesses(ctx)
 	if err != nil || !snapshot.Supported || snapshot.Incomplete {
+		for _, writer := range stopped {
+			blocked.blockCheckout(writer.CheckoutRoot, writer.SessionID)
+		}
 		return err
 	}
 	var failures []error
@@ -48,6 +60,7 @@ func (m *Manager) reconcileCheckoutWriters(ctx context.Context) error {
 		}
 		// The last possible write is bounded by verification, never by admission.
 		if err := c.history.CloseCheckoutWriter(ctx, writer, m.now().UTC()); err != nil {
+			blocked.blockCheckout(writer.CheckoutRoot, writer.SessionID)
 			failures = append(failures, err)
 		}
 	}

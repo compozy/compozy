@@ -11,7 +11,7 @@ import (
 type restartSessionManager interface {
 	CaptureRestartInterruptions(context.Context, []*session.Info) error
 	PrepareDaemonShutdown(context.Context, bool) error
-	ResumeInterruptedSessions(context.Context) error
+	ResumeInterruptedSessions(context.Context, session.CheckpointResumeFilter) error
 }
 
 type sessionPromptStateReader interface {
@@ -36,9 +36,11 @@ func captureBootRestartInterruptions(ctx context.Context, sessions SessionManage
 	return nil
 }
 
-func resumeBootInterruptedSessions(ctx context.Context, sessions SessionManager) error {
+func resumeBootInterruptedSessions(
+	ctx context.Context, sessions SessionManager, blocked session.CheckpointResumeFilter,
+) error {
 	if recoverer, ok := sessions.(restartSessionManager); ok {
-		return recoverer.ResumeInterruptedSessions(ctx)
+		return recoverer.ResumeInterruptedSessions(ctx, blocked)
 	}
 	return nil
 }

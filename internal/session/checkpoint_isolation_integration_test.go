@@ -381,14 +381,14 @@ func TestCheckpointInterruptedWriter(t *testing.T) {
 					t.Fatalf("open writers = %+v, %v, want %d", open, err, count)
 				}
 			}
-			if err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+			if _, err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
 				t.Fatal(err)
 			}
 			requireWriters(1)
 			snapshot = sessionprocess.Snapshot{Supported: true, Processes: []sessionprocess.Process{{
 				Owner: sessionprocess.Owner{SessionID: child.ID},
 			}}}
-			if err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+			if _, err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
 				t.Fatal(err)
 			}
 			requireWriters(1)

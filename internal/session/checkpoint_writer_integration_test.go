@@ -150,7 +150,7 @@ func TestCheckpointWriterSettlement(t *testing.T) {
 
 func verifySettledCheckpoint(t *testing.T, h *harness, s *Session, req ConversationRewindOptions, root string) {
 	t.Helper()
-	if err := h.manager.RecoverCheckpointRewinds(t.Context()); err != nil {
+	if _, err := h.manager.RecoverCheckpointRewinds(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	row, found, err := h.manager.checkpoints.recovery.CheckoutRecovery(t.Context(), req.IdempotencyKey)
@@ -279,7 +279,7 @@ func TestCheckpointAcknowledgment(t *testing.T) {
 		if err := os.Remove(lock); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
+		if _, err := h.manager.RecoverCheckpointRewinds(ctx); err != nil {
 			t.Fatal(err)
 		}
 		checkPin(false)

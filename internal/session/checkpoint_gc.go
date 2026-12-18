@@ -11,39 +11,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// Reconcile disk writes before a pending receipt can start a provider.
-func (m *Manager) RecoverCheckpointRewinds(ctx context.Context) error {
-	if m.checkpoints == nil {
-		return nil
-	}
-	var failures []error
-	if err := m.reconcileCheckoutWriters(ctx); err != nil {
-		failures = append(failures, err)
-	}
-	if repo := m.checkpoints.recovery; repo != nil {
-		if err := m.retryRecoveryPins(ctx); err != nil {
-			failures = append(failures, err)
-		}
-		rows, err := repo.PendingCheckoutRecoveries(ctx)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			if row.Phase == checkoutRecoveryIncomplete {
-				continue
-			}
-			if err := m.reconcileCheckout(ctx, row); err != nil {
-				failures = append(failures, err)
-			}
-		}
-	}
-	err := m.visitCheckpointSessions(ctx, func(ctx context.Context, id string) error {
-		_, err := m.reconcilePendingRewind(ctx, id)
-		return err
-	})
-	return errors.Join(err, errors.Join(failures...))
-}
-
 func (m *Manager) visitCheckpointSessions(ctx context.Context, fn func(context.Context, string) error) error {
 	dirs, err := os.ReadDir(m.homePaths.SessionsDir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -157,7 +124,7 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 	if err == nil {
 		err = m.checkpoints.shadow.Prune(ctx, cfg.Retention)
 	}
-	return errors.Join(err, m.reconcileCheckoutWriters(ctx), m.retryRecoveryPins(ctx))
+	return errors.Join(err, m.reconcileCheckoutWriters(ctx, nil), m.retryRecoveryPins(ctx, nil))
 }
 
 func (m *Manager) checkpointRefs(ctx context.Context, id string) (refs []store.SessionCheckpoint, retErr error) {
@@ -274,7 +241,7 @@ func (m *Manager) releaseRecoveryPin(ctx context.Context, row *store.CheckoutRec
 	return removed, nil
 }
 
-func (m *Manager) retryRecoveryPins(ctx context.Context) error {
+func (m *Manager) retryRecoveryPins(ctx context.Context, blocked *CheckpointResumeFilter) error {
 	repo := m.checkpoints.recovery
 	if repo == nil {
 		return nil
@@ -285,19 +252,23 @@ func (m *Manager) retryRecoveryPins(ctx context.Context) error {
 	}
 	var failures []error
 	for _, row := range rows {
-		if err := m.retryRecoveryPin(ctx, row); err != nil {
+		if err := m.retryRecoveryPin(ctx, row, blocked); err != nil {
+			blocked.blockCheckout(row.CheckoutRoot, row.SessionID)
 			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutRecovery) error {
+func (m *Manager) retryRecoveryPin(
+	ctx context.Context, previous store.CheckoutRecovery, blocked *CheckpointResumeFilter,
+) error {
 	// A rolled-back key can already be in use by a new attempt.
 	admission, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	release, err := m.checkpoints.reservations.ReserveExclusive(admission, previous.CheckoutRoot)
 	cancel()
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		blocked.blockCheckout(previous.CheckoutRoot, previous.SessionID)
 		return nil
 	}
 	if err != nil {

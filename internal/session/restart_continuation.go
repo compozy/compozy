@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,11 +17,14 @@ var ErrRestartContinuationSkipped = errors.New("session: restart continuation re
 
 // ResumeInterruptedSessions admits ordinary sessions through a bounded pool; delegated and task
 // sessions keep their owning recovery path.
-func (m *Manager) ResumeInterruptedSessions(ctx context.Context) error {
+func (m *Manager) ResumeInterruptedSessions(ctx context.Context, blocked CheckpointResumeFilter) error {
 	infos, err := m.ListAll(ctx)
 	if err != nil {
 		return err
 	}
+	infos = slices.DeleteFunc(infos, func(info *Info) bool {
+		return info != nil && blocked.blocks(ctx, m, info.ID)
+	})
 	waiting := m.restartWaitingSessions(ctx, infos)
 	if err := runRestartResumes(ctx, planRestartResumes(infos), restartResumeConcurrency,
 		func(ctx context.Context, id string) {
