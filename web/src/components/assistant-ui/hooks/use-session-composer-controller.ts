@@ -187,15 +187,17 @@ export function useSessionComposerController({
 
   // A claimed submission (`/side …`) leaves through the interceptor on every submit path, idle or
   // busy, so it never lands in this session's thread. It clears the field only once it was taken.
-  // One submission at a time: a second press (Enter, ⌘Enter, Send) before the first settles is
-  // swallowed, since each submission opens its own side chat.
-  const interceptInFlight = useRef(false);
+  // A second press (Enter, ⌘Enter, Send) of the same submission before it settles is swallowed,
+  // since each submission opens its own side chat. A different submission (another command, or
+  // the field rewritten) is a new one and goes through.
+  const interceptsInFlight = useRef(new Set<string>());
   const intercepting = !edit?.active && submitInterceptor?.claims(composerText) === true;
   const submitIntercepted = (): boolean => {
     if (!submitInterceptor || edit?.active || !submitInterceptor.claims(composerText)) return false;
-    if (interceptInFlight.current) return true;
-    interceptInFlight.current = true;
     const submitted = composerText;
+    const submission = JSON.stringify([submitted, composerAttachments.map(item => item.id)]);
+    if (interceptsInFlight.current.has(submission)) return true;
+    interceptsInFlight.current.add(submission);
     const staged = composerAttachments.flatMap(attachment =>
       attachmentsFromPromptMessageParts(attachment.content).map(saved => ({
         localId: attachment.id,
@@ -219,7 +221,7 @@ export function useSessionComposerController({
         consumeSubmittedDraft({ composerText: submitted, attachmentIds });
       })
       .finally(() => {
-        interceptInFlight.current = false;
+        interceptsInFlight.current.delete(submission);
       });
     return true;
   };

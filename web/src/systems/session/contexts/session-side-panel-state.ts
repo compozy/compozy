@@ -97,6 +97,11 @@ export function isSideDraftEmpty(draft: SessionSideDraft): boolean {
   );
 }
 
+/** The draft's open request is on its way: neither opened nor failed yet. */
+export function sideDraftSending(draft: SessionSideDraft): boolean {
+  return draft.opening !== null && draft.opening.error === null;
+}
+
 export function findSideDraft(
   state: SessionSidePanelState,
   draftId: string

@@ -5,7 +5,7 @@ import { useAgents } from "@/systems/agent";
 import { normalizeRuntimeACPSelections, type RuntimeSelectorValue } from "@/systems/runtime";
 
 import { uploadSessionAttachment } from "../adapters/session-attachment-api";
-import type { SessionSideDraft } from "../contexts/session-side-panel-state";
+import { type SessionSideDraft, sideDraftSending } from "../contexts/session-side-panel-state";
 import type { SessionWindowDrawerStore } from "../contexts/session-window-drawer-store";
 import {
   resolveSessionContinueRuntime,
@@ -75,7 +75,7 @@ export function useSideDraftComposer({
   const uploading = draft.attachments.some(item => item.state === "uploading");
   // A failed file blocks the send until the operator removes it: it never leaves silently.
   const failed = draft.attachments.some(item => item.state === "error");
-  const opening = draft.opening !== null && draft.opening.error === null;
+  const opening = sideDraftSending(draft);
   const canSend =
     !opening &&
     !uploading &&

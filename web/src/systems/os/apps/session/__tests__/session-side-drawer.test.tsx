@@ -544,6 +544,52 @@ describe("Side chat opening", () => {
     expect(mocks.openSessionSide).toHaveBeenCalledTimes(2);
   });
 
+  // The request may still open its side chat: the draft stays until it settles, and its
+  // success consumes what the composer sent.
+  it("Should offer no discard while a `/btw` with files is on its way, then consume it once opened", async () => {
+    let respond: (result: unknown) => void = () => {};
+    mocks.openSessionSide.mockReturnValueOnce(
+      new Promise(resolve => {
+        respond = resolve;
+      })
+    );
+    renderWindow({ sides: [sideChatIdleFixture] });
+    await waitFor(() => expect(chat.control?.count).toBe(1));
+    let submission: Promise<unknown> = Promise.resolve();
+    act(() => {
+      submission = Promise.resolve(
+        chat.submitInterceptor.submit({
+          text: "/btw check this",
+          attachmentCount: 1,
+          attachments: [
+            {
+              localId: "l-1",
+              serverId: "att-1",
+              name: "run.log",
+              mimeType: "text/plain",
+              bytes: 12,
+            },
+          ],
+          attachmentBlocker: null,
+        })
+      );
+    });
+    expect(await screen.findByTestId("side-chat-opening")).toBeVisible();
+    expect(screen.queryByTestId("side-chat-discard-draft")).not.toBeInTheDocument();
+    const [sending] = drafts();
+    act(() => chat.opener.discard(sending!.id, [sideChatIdleFixture.id]));
+    expect(drafts()).toHaveLength(1);
+    listsAfterOpen("sess-side-late");
+
+    await act(async () => {
+      respond(deriveResult("sess-side-late"));
+    });
+
+    await expect(submission).resolves.toEqual({ consumeAttachments: true });
+    expect(mocks.openSessionSide).toHaveBeenCalledOnce();
+    expect(drafts()).toHaveLength(0);
+  });
+
   it("Should give a failed `/side` back to the composer when its draft is discarded", async () => {
     mocks.openSessionSide.mockRejectedValueOnce(new Error("network down"));
     renderWindow();

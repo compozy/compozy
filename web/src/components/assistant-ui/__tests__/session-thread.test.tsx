@@ -6761,6 +6761,40 @@ describe("SessionThread composer running semantics", () => {
       await waitFor(() => expect(composerText()).toBe(""));
     });
 
+    // A `/side` that failed waits on its Retry: only a repeat of that submission is swallowed.
+    it("Should swallow a repeat of a waiting `/side` and still run a different command", async () => {
+      const interceptor = {
+        claims: (text: string) => parseSideCommand(text) !== null,
+        submit: vi.fn(() => new Promise<boolean>(() => {})),
+      };
+      renderComposer({ isSessionRunning: false, submitInterceptor: interceptor });
+
+      const editable = await findComposerEditable();
+      await setComposerText("/side first question");
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Enter" });
+      });
+      await waitFor(() => expect(interceptor.submit).toHaveBeenCalledOnce());
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Enter" });
+        fireEvent.click(screen.getByTestId("composer-send-button"));
+      });
+      expect(interceptor.submit).toHaveBeenCalledOnce();
+
+      await setComposerText("/btw another question");
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Enter" });
+      });
+
+      await waitFor(() => expect(interceptor.submit).toHaveBeenCalledTimes(2));
+      expect(interceptor.submit).toHaveBeenLastCalledWith({
+        text: "/btw another question",
+        attachmentCount: 0,
+        attachments: [],
+        attachmentBlocker: null,
+      });
+    });
+
     it("Should keep the `/side` text where it was typed when the side chat is refused", async () => {
       const promptCalls: string[] = [];
       vi.stubGlobal("fetch", createPromptRecordingFetchMock(promptCalls));

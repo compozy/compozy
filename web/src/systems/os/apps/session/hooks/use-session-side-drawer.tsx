@@ -12,6 +12,7 @@ import {
   type SessionSideHeaderModel,
   type SessionSideItem,
   type SessionSidePanelState,
+  sideDraftSending,
   sideDraftTitle,
   type SubagentNavigation,
   useSessionSides,
@@ -77,9 +78,13 @@ function sidePanelView(
   return { currentSide, currentDraft, drafts, current: headerCurrent(currentSide, tab), drillIn };
 }
 
-/** A discardable draft shows × in place of the `…` menu: one with content, or one among others. */
+/**
+ * A discardable draft shows × in place of the `…` menu: one with content, or one among others.
+ * A draft whose open request is on its way stays until the request settles: its side chat may
+ * already exist, and the submission that sent it waits on that outcome.
+ */
 function isDiscardable(view: SidePanelView, sideCount: number): boolean {
-  if (view.currentDraft === null) return false;
+  if (view.currentDraft === null || sideDraftSending(view.currentDraft)) return false;
   return !isSideDraftEmpty(view.currentDraft) || view.drafts.length + sideCount > 1;
 }
 

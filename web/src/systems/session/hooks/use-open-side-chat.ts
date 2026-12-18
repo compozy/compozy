@@ -11,7 +11,7 @@ import {
   type OpenSessionSideRequest,
   type OpenSessionSideResult,
 } from "../adapters/session-side-api";
-import { findSideDraft } from "../contexts/session-side-panel-state";
+import { findSideDraft, sideDraftSending } from "../contexts/session-side-panel-state";
 import type { SessionWindowDrawerStore } from "../contexts/session-window-drawer-store";
 import { sessionKeys } from "../lib/query-keys";
 import { newSideDraftId, SIDE_CHAT_COPY } from "../lib/session-side";
@@ -202,7 +202,7 @@ export function useOpenSideChat({
   const openDraft = (draftId: string, input: SideChatOpenInput): Promise<SideChatOpenOutcome> => {
     const draft = findSideDraft(store.getSnapshot().context.side, draftId);
     if (!draft) return Promise.resolve("refused");
-    if (draft.opening && draft.opening.error === null) return Promise.resolve("opened");
+    if (sideDraftSending(draft)) return Promise.resolve("opened");
     const previous = draft.opening?.request;
     const fresh = openRequest(input, newSideChatKey());
     if (previous && sameRequest(previous, fresh)) return send(draftId, previous);
@@ -264,9 +264,14 @@ export function useOpenSideChat({
     void send(draftId, draft.opening.request, true);
   };
 
-  /** Discards a draft; a main composer waiting on its request keeps what was typed. */
+  /**
+   * Discards a draft; a main composer waiting on its request keeps what was typed. A draft whose
+   * request is on its way stays: that request may still open its side chat.
+   */
   const discard = (draftId: string, openIds: readonly string[]) => {
-    const key = findSideDraft(store.getSnapshot().context.side, draftId)?.opening?.key;
+    const draft = findSideDraft(store.getSnapshot().context.side, draftId);
+    if (draft && sideDraftSending(draft)) return;
+    const key = draft?.opening?.key;
     if (key) settleMain(key, "refused");
     store.trigger.sideDraftDiscarded({ draftId, openIds });
   };

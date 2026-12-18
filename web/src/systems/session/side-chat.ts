@@ -50,7 +50,7 @@ export type {
   SessionSideDrillIn,
   SessionSidePanelState,
 } from "./contexts/session-side-panel-state";
-export { isSideDraftEmpty } from "./contexts/session-side-panel-state";
+export { isSideDraftEmpty, sideDraftSending } from "./contexts/session-side-panel-state";
 export { SessionSideSendToMainContext } from "./contexts/session-side-send-to-main-context";
 export { appendToSessionComposer } from "./lib/session-composer-append";
 export { useCloseSideChat } from "./hooks/use-close-side-chat";
