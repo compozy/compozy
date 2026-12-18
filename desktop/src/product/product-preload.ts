@@ -36,9 +36,12 @@ async function invoke<M extends ProductMethod>(
   return response;
 }
 
+// Capture daemon mount requests before the product renderer subscribes.
+const browser = createBrowserBridge(ipcRenderer);
+
 contextBridge.exposeInMainWorld("compozyShell", {
   platform: process.platform,
-  browser: createBrowserBridge(ipcRenderer),
+  browser,
   on(event: string, listener: (value: unknown) => void): () => void {
     if (!isProductEvent(event)) {
       throw new Error("The product event is not supported.");

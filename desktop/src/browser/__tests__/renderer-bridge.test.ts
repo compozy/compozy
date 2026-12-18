@@ -1,6 +1,13 @@
+import { EventEmitter } from "node:events";
+import type { Duplex } from "node:stream";
+import type { WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 
+import { CdpRelay } from "../cdp-relay";
+
 import { createBrowserBridge } from "../renderer-bridge";
+
+vi.mock("electron", () => ({ app: {}, session: {}, dialog: {} }));
 
 describe("product browser IPC", () => {
   it("returns only a blank guest URL and the bound partition", async () => {
@@ -25,7 +32,10 @@ describe("product browser IPC", () => {
     expect(invoke).toHaveBeenCalledOnce();
     const listener = vi.fn();
     bridge.on("devtools", listener);
-    const receive = on.mock.calls[0]?.[1] as (event: unknown, data: unknown) => void;
+    const receive = on.mock.calls.find(([channel]) => channel === "browser:devtools")?.[1] as (
+      event: unknown,
+      data: unknown
+    ) => void;
     receive({}, { tab_id: "tab_1", open: 1 });
     receive({}, { tab_id: "tab_1", open: true });
     expect(listener).toHaveBeenCalledExactlyOnceWith({ tab_id: "tab_1", open: true });
@@ -37,7 +47,10 @@ describe("product browser IPC", () => {
     const bridge = createBrowserBridge({ invoke: vi.fn(), on, removeListener });
     const listener = vi.fn();
     const unsubscribe = bridge.on("pick", listener);
-    const receive = on.mock.calls[0]?.[1] as (event: unknown, data: unknown) => void;
+    const receive = on.mock.calls.find(([channel]) => channel === "browser:pick")?.[1] as (
+      event: unknown,
+      data: unknown
+    ) => void;
     const pick = { tab_id: "tab_1", annotation_session_id: "bas_1", x: 5, y: 9 };
     receive({}, { ...pick, x: NaN });
     receive({}, pick);
@@ -45,4 +58,64 @@ describe("product browser IPC", () => {
     unsubscribe();
     expect(removeListener).toHaveBeenCalledWith("browser:pick", receive);
   });
+});
+
+it("routes open_tab to the bound product and uses the latest migration generation for authorization", async () => {
+  const on = vi.fn();
+  const bridge = createBrowserBridge({ invoke: vi.fn(), on, removeListener: vi.fn() });
+  expect(on).toHaveBeenCalledWith("browser:open_tab", expect.any(Function));
+  const receive = on.mock.calls[0]?.[1] as (event: unknown, data: unknown) => void;
+  const product = {
+    id: 123,
+    isDestroyed: () => false,
+    mainFrame: { origin: "http://localhost:4190" },
+    send: vi.fn((channel: string, data: unknown) => {
+      if (channel === "browser:open_tab") receive({}, data);
+    }),
+  };
+  const socket = Object.assign(new EventEmitter(), {
+    setEncoding: vi.fn(),
+    write: vi.fn(),
+    destroy: vi.fn(),
+    writableLength: 0,
+  });
+  const relay = new CdpRelay(socket as unknown as Duplex, product as unknown as WebContents, []);
+  const send = (frame: object) => socket.emit("data", JSON.stringify(frame) + "\n");
+  const open = { type: "open_tab", tab_id: "tab_1", product_wc_id: 123, driver_gen: 1 };
+  try {
+    send({ ...open, product_wc_id: 124 });
+    send({ ...open, driver_gen: -1 });
+    send({ ...open, tab_id: "../tab" });
+    expect(product.send).not.toHaveBeenCalled();
+    send({ ...open, attach_nonce: "must stay private" });
+    send({ ...open, driver_gen: 2 });
+    send(open);
+    const mounted = vi.fn();
+    const unsubscribe = bridge.on("open_tab", mounted);
+    expect(mounted).toHaveBeenCalledExactlyOnceWith({
+      tab_id: "tab_1",
+      product_wc_id: 123,
+      driver_gen: 2,
+    });
+    const authorization = relay.authorize("tab_1", 123);
+    const request = JSON.parse(socket.write.mock.calls[0]?.[0]);
+    expect(request).toMatchObject({
+      type: "authorize_tab_req",
+      driver_gen: 2,
+      product_wc_id: 123,
+      tab_id: "tab_1",
+    });
+    send({ ...open, driver_gen: 3 });
+    expect(mounted).toHaveBeenCalledTimes(2);
+    send({ ...request, type: "authorize_tab_res", attach_nonce: "stale" });
+    await expect(authorization).rejects.toThrow("Browser attach denied.");
+    unsubscribe();
+    send({ ...open, driver_gen: 4 });
+    expect(mounted).toHaveBeenCalledTimes(2);
+    product.mainFrame.origin = "https://other.invalid";
+    send({ ...open, driver_gen: 5 });
+    expect(product.send).toHaveBeenCalledTimes(4);
+  } finally {
+    relay.close();
+  }
 });

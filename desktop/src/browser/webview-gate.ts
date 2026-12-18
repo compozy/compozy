@@ -93,7 +93,7 @@ export function bindBrowserRelay(
   stream: Duplex,
   origins: readonly string[]
 ): CdpRelay {
-  const relay = new CdpRelay(stream, [product.mainFrame.origin, ...origins]);
+  const relay = new CdpRelay(stream, product, origins);
   relays.get(product)?.close();
   relays.set(product, relay);
   stream.once("close", () => {

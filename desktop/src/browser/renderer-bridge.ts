@@ -1,10 +1,35 @@
 import type { IpcRenderer } from "electron";
 
-const channels = ["popup", "crash", "turn", "pointer", "viewer_size", "pick", "devtools"] as const;
+const channels = [
+  "open_tab",
+  "popup",
+  "crash",
+  "turn",
+  "pointer",
+  "viewer_size",
+  "pick",
+  "devtools",
+] as const;
 type BrowserEvent = (typeof channels)[number];
 
 export function validBrowserID(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{1,256}$/u.test(value);
+}
+
+export function browserOpenRequest(data: unknown) {
+  if (!data || typeof data !== "object") return null;
+  const { tab_id, product_wc_id, driver_gen } = data as Record<string, unknown>;
+  if (
+    !validBrowserID(tab_id) ||
+    typeof product_wc_id !== "number" ||
+    !Number.isSafeInteger(product_wc_id) ||
+    product_wc_id <= 0 ||
+    typeof driver_gen !== "number" ||
+    !Number.isSafeInteger(driver_gen) ||
+    driver_gen <= 0
+  )
+    return null;
+  return { tab_id, product_wc_id, driver_gen };
 }
 
 function validAttachReply(data: unknown, tab: string): data is { src: string; partition: string } {
@@ -25,7 +50,10 @@ function validAttachReply(data: unknown, tab: string): data is { src: string; pa
   );
 }
 
-function validEvent(event: BrowserEvent, data: unknown): data is Record<string, unknown> {
+function validEvent(
+  event: Exclude<BrowserEvent, "open_tab">,
+  data: unknown
+): data is Record<string, unknown> {
   if (!data || typeof data !== "object" || !("tab_id" in data) || !validBrowserID(data.tab_id))
     return false;
   const value = data as Record<string, unknown>;
@@ -51,6 +79,25 @@ function validEvent(event: BrowserEvent, data: unknown): data is Record<string, 
 }
 
 export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "removeListener">) {
+  const waiting = new Map<
+    string,
+    { request: NonNullable<ReturnType<typeof browserOpenRequest>>; expires: number }
+  >();
+  const observers = new Set<(data: Record<string, unknown>) => void>();
+  ipc.on("browser:open_tab", (_event, data: unknown) => {
+    const request = browserOpenRequest(data);
+    if (!request) return;
+    if (observers.size) {
+      for (const observer of observers) observer(request);
+      return;
+    }
+    const now = Date.now();
+    for (const [id, entry] of waiting) {
+      if (entry.expires <= now) waiting.delete(id);
+    }
+    if (waiting.size >= 256 && !waiting.has(request.tab_id)) return;
+    waiting.set(request.tab_id, { request, expires: now + 30_000 });
+  });
   return {
     async authorize(tab: string) {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");
@@ -71,6 +118,17 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
     on(event: BrowserEvent, listener: (data: Record<string, unknown>) => void) {
       if (!channels.includes(event) || typeof listener !== "function")
         throw new TypeError("Invalid browser event.");
+      if (event === "open_tab") {
+        observers.add(listener);
+        const now = Date.now();
+        for (const [id, entry] of waiting) {
+          waiting.delete(id);
+          if (entry.expires > now) listener(entry.request);
+        }
+        return () => {
+          observers.delete(listener);
+        };
+      }
       const channel = "browser:" + event;
       const wrapped = (_event: unknown, data: unknown) => {
         if (validEvent(event, data)) listener(data);
