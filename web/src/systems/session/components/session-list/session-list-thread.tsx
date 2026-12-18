@@ -247,7 +247,11 @@ function SessionListThreadView({
     />
   );
   // A root whose children all moved to the `Needs you` tab is still a thread with a rollup.
-  if (childSessions.length === 0 && !childrenInNeedsYou && sessionSubagentCounts(session) === null) {
+  if (
+    childSessions.length === 0 &&
+    !childrenInNeedsYou &&
+    sessionSubagentCounts(session) === null
+  ) {
     return branch;
   }
 
