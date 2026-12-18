@@ -288,7 +288,7 @@ describe("Scheduled responsibility draft helpers", () => {
       mode: "every",
       interval: "1h",
       timezone: "America/New_York",
-      catch_up_policy: "run_once",
+      catch_up_policy: "run_once_on_catchup",
       misfire_grace_seconds: 180,
     });
   });

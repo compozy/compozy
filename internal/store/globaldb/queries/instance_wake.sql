@@ -34,7 +34,7 @@ AND EXISTS (
   SELECT 1 FROM agent_instance_events e
   WHERE e.instance_id=agent_instance_wake_state.instance_id
     AND e.consumed_at IS NULL
-    AND (e.event_kind <> 'job' OR e.respect_quiet_window = 0 OR next_wake_at > sqlc.arg(now))
+    AND (e.source_kind <> 'job' OR e.respect_quiet_window = 0 OR next_wake_at > sqlc.arg(now))
 )
 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id='' AND next_wake_at=sqlc.arg(expected_due)
