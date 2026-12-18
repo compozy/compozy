@@ -41,7 +41,12 @@ func TestRestoreExclusions(t *testing.T) {
 		scratch := t.TempDir()
 		c.shadow.index = filepath.Join(scratch, "index")
 		c.shadow.workTree = scratch
-		if tree, err := c.writeTree(t.Context(), files, scratch); !errors.Is(err, errUntrackedFileTooLarge) || tree != "" {
+		if tree, err := c.writeTree(
+			t.Context(),
+			files,
+			scratch,
+		); !errors.Is(err, errUntrackedFileTooLarge) ||
+			tree != "" {
 			t.Fatalf("oversized copy = %q, %v", tree, err)
 		}
 	})
@@ -208,48 +213,51 @@ func TestRestoreExclusions(t *testing.T) {
 
 func TestConditionalApply(t *testing.T) {
 	t.Parallel()
-	t.Run("Should restore missing files privately and reverse only the directories created by apply", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t)
-		f.write("keep/new/private", "data")
-		f.write("keep/new/script", "run")
-		if err := os.Chmod(filepath.Join(f.root, "keep/new/script"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		base := f.capture("")
-		f.remove("keep/new/private")
-		f.remove("keep/new/script")
-		f.remove("keep/new")
-		defer f.lock(base)()
-		plan := f.plan(base)
-		var created []string
-		hooks := ApplyHooks{CreatedDirectory: func(dir string) { created = append(created, dir) }}
-		for _, change := range plan.Diff.Files {
-			if err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID,
-				change.Path, hooks); err != nil {
+	t.Run(
+		"Should restore missing files privately and reverse only the directories created by apply",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.write("keep/new/private", "data")
+			f.write("keep/new/script", "run")
+			if err := os.Chmod(filepath.Join(f.root, "keep/new/script"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-		}
-		if !slices.Equal(created, []string{"keep/new"}) {
-			t.Fatalf("created directories = %v", created)
-		}
-		for name, mode := range map[string]os.FileMode{"keep/new/private": 0o600, "keep/new/script": 0o700} {
-			info, err := os.Stat(filepath.Join(f.root, name))
-			if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != mode) {
-				t.Fatalf("restored %s = %v, %v", name, info, err)
+			base := f.capture("")
+			f.remove("keep/new/private")
+			f.remove("keep/new/script")
+			f.remove("keep/new")
+			defer f.lock(base)()
+			plan := f.plan(base)
+			var created []string
+			hooks := ApplyHooks{CreatedDirectory: func(dir string) { created = append(created, dir) }}
+			for _, change := range plan.Diff.Files {
+				if err := f.store.ApplyChange(t.Context(), f.root, plan.CurrentTreeOID, base.TreeOID,
+					change.Path, hooks); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := f.store.ApplyChange(t.Context(), f.root, base.TreeOID, plan.CurrentTreeOID,
-				name, ApplyHooks{}); err != nil {
+			if !slices.Equal(created, []string{"keep/new"}) {
+				t.Fatalf("created directories = %v", created)
+			}
+			for name, mode := range map[string]os.FileMode{"keep/new/private": 0o600, "keep/new/script": 0o700} {
+				info, err := os.Stat(filepath.Join(f.root, name))
+				if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != mode) {
+					t.Fatalf("restored %s = %v, %v", name, info, err)
+				}
+				if err := f.store.ApplyChange(t.Context(), f.root, base.TreeOID, plan.CurrentTreeOID,
+					name, ApplyHooks{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := RemoveCreatedDirectories(t.Context(), f.root, created); err != nil {
 				t.Fatal(err)
 			}
-		}
-		if err := RemoveCreatedDirectories(t.Context(), f.root, created); err != nil {
-			t.Fatal(err)
-		}
-		if entries, err := os.ReadDir(filepath.Join(f.root, "keep")); err != nil || len(entries) != 0 {
-			t.Fatalf("original directory = %v, %v", entries, err)
-		}
-	})
+			if entries, err := os.ReadDir(filepath.Join(f.root, "keep")); err != nil || len(entries) != 0 {
+				t.Fatalf("original directory = %v, %v", entries, err)
+			}
+		},
+	)
 
 	t.Run(
 		"Should record intent before publication and report the written path if completion fails",

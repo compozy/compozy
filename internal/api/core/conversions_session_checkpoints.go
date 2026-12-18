@@ -120,7 +120,7 @@ func SessionRewindPayload(
 		ArchivedEvents: result.ArchivedEvents, Generation: result.Generation,
 		MaxSequence: result.MaxSequence, Replayed: result.Replayed,
 		// Keep reusable prompt content intact. Only previews use diagnostic heuristics.
-		DraftText: diagnostics.RedactExact(result.DraftText),
+		DraftText:      diagnostics.RedactExact(result.DraftText),
 		DiscardedTurns: result.DiscardedTurns, DiscardedMessages: result.DiscardedMessages,
 		StoppedActiveTurn: result.StoppedActiveTurn, FilesRestored: result.FilesRestored,
 	}
@@ -139,7 +139,10 @@ func visibleRecoveryEvidence(root, token string) bool {
 	return root != "" && token != "" && checkpointText(root) == root && checkpointText(token) == token
 }
 
-func CheckoutRecoveryPayload(root string, result session.CheckoutRecoveryResult) contract.CheckoutRewindRecoverResponse {
+func CheckoutRecoveryPayload(
+	root string,
+	result session.CheckoutRecoveryResult,
+) contract.CheckoutRewindRecoverResponse {
 	return contract.CheckoutRewindRecoverResponse{
 		CheckoutRoot: root, Recovered: result.AcknowledgedRecords > 0, UnpinnedRefs: result.UnpinnedRefs,
 		AcknowledgedRecords: result.AcknowledgedRecords, PendingCleanupRefs: result.PendingCleanupRefs,

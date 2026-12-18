@@ -361,7 +361,7 @@ type RewindSessionConversationParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// RewindSessionConversation Rewind a conversation and optionally restore files with files:write
+// RewindSessionConversation Rewind a conversation. File restore requires the preview digest and files:write.
 func (c *Client) RewindSessionConversation(ctx context.Context, params RewindSessionConversationParams, body SessionConversationRewindRequest) (*SessionConversationRewindResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

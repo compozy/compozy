@@ -54,7 +54,7 @@ func TestSessionCheckpointsConfig(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
 			field string
-			edit func(*SessionCheckpointsConfig)
+			edit  func(*SessionCheckpointsConfig)
 		}{
 			{"capture_timeout", func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 499 * time.Millisecond }},
 			{"capture_timeout", func(c *SessionCheckpointsConfig) { c.CaptureTimeout = 31 * time.Second }},

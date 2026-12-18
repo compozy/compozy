@@ -111,7 +111,8 @@ func readCheckoutDirectories(ctx context.Context, rows []procutil.ScannedProcess
 			continue
 		}
 		current, err := procutil.InspectProcess(p.PID)
-		if err == nil && !current.Zombie && current.StartedAt.Equal(p.StartedAt) && current.KernelToken == p.KernelToken {
+		if err == nil && !current.Zombie && current.StartedAt.Equal(p.StartedAt) &&
+			current.KernelToken == p.KernelToken {
 			p.CWD = cwd
 		}
 	}

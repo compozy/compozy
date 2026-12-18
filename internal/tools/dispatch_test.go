@@ -1267,10 +1267,10 @@ func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 		t.Parallel()
 		const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 		for _, tc := range []struct {
-			id ToolID
-			token string
+			id     ToolID
+			token  string
 			fields []string
-			want string
+			want   string
 		}{
 			{ToolIDSessionRewindPreview, digest, nil, digest},
 			{ToolIDSessionRewindPreview, "secret", nil, redactedJSONValue},
@@ -1287,7 +1287,7 @@ func TestRuntimeRegistryDispatchResultLimitingAndRedaction(t *testing.T) {
 				t.Fatal(err)
 			}
 			var got struct {
-				Token string `json:"recovery_token"`
+				Token  string            `json:"recovery_token"`
 				Nested map[string]string `json:"nested"`
 			}
 			if err := json.Unmarshal(result.Structured, &got); err != nil || got.Token != tc.want ||

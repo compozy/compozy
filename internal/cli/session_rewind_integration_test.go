@@ -69,12 +69,12 @@ func TestCheckpointCommands(t *testing.T) {
 					t.Errorf("unexpected recovery request = %s %v %+v", r.Method, r.URL, req)
 				}
 				if err := json.NewEncoder(w).Encode(contract.CheckoutRewindRecoverResponse{
-					Recovered:           true,
-					CheckoutRoot:        "/workspace",
-					AcknowledgedRecords: 3,
+					Recovered:               true,
+					CheckoutRoot:            "/workspace",
+					AcknowledgedRecords:     3,
 					AcknowledgedRecoveryIDs: []string{"rec-a", "rec-b", "rec-c"},
-					UnpinnedRefs:        1,
-					PendingCleanupRefs:  2,
+					UnpinnedRefs:            1,
+					PendingCleanupRefs:      2,
 				}); err != nil {
 					t.Error(err)
 				}
@@ -394,7 +394,8 @@ func TestCheckpointCommands(t *testing.T) {
 			if r.URL.Path != path+"/rewind/preview" {
 				t.Errorf("unexpected request %s", r.URL.Path)
 			}
-			if err := json.NewEncoder(w).Encode(contract.SessionRewindPreviewResponse{TargetMessageID: "msg-1"}); err != nil {
+			if err := json.NewEncoder(w).
+				Encode(contract.SessionRewindPreviewResponse{TargetMessageID: "msg-1"}); err != nil {
 				t.Error(err)
 			}
 		})

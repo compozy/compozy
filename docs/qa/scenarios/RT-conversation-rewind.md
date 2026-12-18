@@ -62,7 +62,11 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 - With only `sessions:operate`, verify preview omits paths and the digest. Add `files:read` for both.
   Without `files:write`, file restoration must return `403` before cancellation or writes.
 - In a recovery fixture, inspect `details.rolled_back` after a failed restore. An incomplete rollback must block overlapping restores across restart.
-  Reconcile files before operator acknowledgment through `compozy session checkpoints recover`. Verify the safety ref is released and files remain unchanged.
+  Replace the checkout at the same path in a second fixture. Verify restart preserves its files and the safety pin.
+  Inspect `recovery_checkout_root` and `recovery_token`. Introduce another incomplete restore before acknowledgment.
+  Confirm `409 rewind_plan_changed` preserves both records. Inspect the new set and reconcile the files.
+  Use `compozy session checkpoints recover` with `--recovery-token` and `--acknowledge`. Compare `acknowledged_recovery_ids` with the inspected set.
+  Verify the files remain unchanged. If `pending_cleanup_refs` is positive, verify the next cleanup releases the safety refs.
 - Create a child with `compozy session new --parent <root-id>`. Confirm `lineage.kind` is `provenance`.
   Rewind its first message without changing the parent. A governed `spawn` child returns `409 rewind_managed_session`.
 - After runtime replacement and a maintenance turn, rewind before sending an ordinary prompt.

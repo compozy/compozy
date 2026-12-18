@@ -147,7 +147,9 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 				!req.Acknowledge || strings.TrimSpace(req.RecoveryToken) == "" {
 				return withCommandExitCode(
 					65,
-					errors.New("cli: specify --workspace, an absolute --checkout-root, --recovery-token and --acknowledge"),
+					errors.New(
+						"cli: specify --workspace, an absolute --checkout-root, --recovery-token and --acknowledge",
+					),
 				)
 			}
 			return validateCheckpointOutput(cmd)
@@ -197,7 +199,8 @@ func newCheckpointRecoverCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspace, "workspace", "", "Workspace ID")
 	cmd.Flags().StringVar(&req.CheckoutRoot, "checkout-root", "", "Absolute path of the affected checkout")
-	cmd.Flags().StringVar(&req.RecoveryToken, "recovery-token", "", "Recovery token from the inspected preview or error")
+	cmd.Flags().
+		StringVar(&req.RecoveryToken, "recovery-token", "", "Recovery token from the inspected preview or error")
 	cmd.Flags().
 		BoolVar(&req.Acknowledge, "acknowledge", false, "Confirm that you inspected the checkout and the safety ref")
 	return cmd

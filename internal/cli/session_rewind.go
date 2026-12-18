@@ -102,7 +102,7 @@ func (f *rewindFlags) requireConfirmation(cmd *cobra.Command, deps commandDeps) 
 		return withCommandExitCode(
 			65,
 			errors.New(
-				"cli: run --preview first. Supply --expected-epoch, --expected-generation, " +
+				"cli: run --preview first. Supply --expected-epoch, --expected-generation, "+
 					"--expected-max-sequence, --restore-plan-digest and a stable --idempotency-key",
 			),
 		)

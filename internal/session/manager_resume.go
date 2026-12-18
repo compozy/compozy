@@ -81,6 +81,9 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 		}
 	}
 	if session, ok := m.Get(target); ok && session.Info().State == StateActive {
+		if err := m.reconcilePromptRewind(ctx, session); err != nil {
+			return nil, err
+		}
 		return m.waitForResumedSession(ctx, target, session)
 	}
 	run, owner, err := m.beginSessionResume(target)

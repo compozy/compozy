@@ -70,7 +70,11 @@ func sessionCheckpointOperations() []OperationSpec {
 			RequestBody: contract.CheckoutRewindRecoverRequest{},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.CheckoutRewindRecoverResponse{}},
-				{Status: 400, Description: "Invalid checkout, recovery token or acknowledgment", Bodies: profileOrRequestError},
+				{
+					Status:      400,
+					Description: "Invalid checkout, recovery token or acknowledgment",
+					Bodies:      profileOrRequestError,
+				},
 				{
 					Status:      403,
 					Description: "Only an operator with files:write can acknowledge recovery",

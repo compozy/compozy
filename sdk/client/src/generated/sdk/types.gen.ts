@@ -1666,10 +1666,12 @@ export type CheckTargetRequest = {
 export type CheckoutRewindRecoverRequest = {
   acknowledge: boolean;
   checkout_root: string;
+  recovery_token: string;
 };
 
 export type CheckoutRewindRecoverResponse = {
   acknowledged_records: number;
+  acknowledged_recovery_ids?: Array<string>;
   checkout_root: string;
   pending_cleanup_refs: number;
   recovered: boolean;
@@ -10516,6 +10518,7 @@ export type SessionRewindPreviewResponse = {
   max_sequence: number;
   pending_inputs: number;
   recovery_checkout_root?: string;
+  recovery_token?: string;
   restore_plan_digest?: string;
   target_attachment_count: number;
   target_message_id: string;
@@ -38435,9 +38438,9 @@ export type RecoverCheckoutRewindData = {
 
 export type RecoverCheckoutRewindErrors = {
   /**
-   * Invalid checkout or acknowledgment
+   * Invalid checkout, recovery token or acknowledgment
    */
-  400: ErrorPayload;
+  400: ErrorPayload | ProfileErrorPayload;
   /**
    * Only an operator with files:write can acknowledge recovery
    */
@@ -38445,11 +38448,11 @@ export type RecoverCheckoutRewindErrors = {
   /**
    * Workspace or recovery record not found
    */
-  404: ErrorPayload;
+  404: ErrorPayload | ProfileErrorPayload;
   /**
-   * The checkout cannot release its recovery refs
+   * The recovery records changed or recovery remains incomplete
    */
-  409: ErrorPayload;
+  409: ErrorPayload | ProfileErrorPayload;
   /**
    * Internal server error
    */
@@ -43418,7 +43421,7 @@ export type ListSessionCheckpointsErrors = {
   /**
    * Invalid checkpoint query
    */
-  400: ErrorPayload;
+  400: ErrorPayload | ProfileErrorPayload;
   /**
    * The device lacks a required scope
    */
@@ -43426,11 +43429,11 @@ export type ListSessionCheckpointsErrors = {
   /**
    * Session not found
    */
-  404: ErrorPayload;
+  404: ErrorPayload | ProfileErrorPayload;
   /**
    * The checkpoint cursor expired
    */
-  409: ErrorPayload;
+  409: ErrorPayload | ProfileErrorPayload;
   /**
    * Internal server error
    */
@@ -47120,7 +47123,7 @@ export type PreviewSessionRewindErrors = {
   /**
    * Invalid rewind target or file page
    */
-  400: ErrorPayload;
+  400: ErrorPayload | ProfileErrorPayload;
   /**
    * The device lacks a required scope
    */
@@ -47128,11 +47131,11 @@ export type PreviewSessionRewindErrors = {
   /**
    * Session or message not found
    */
-  404: ErrorPayload;
+  404: ErrorPayload | ProfileErrorPayload;
   /**
    * The session is ineligible or the plan changed
    */
-  409: ErrorPayload;
+  409: ErrorPayload | ProfileErrorPayload;
   /**
    * Internal server error
    */

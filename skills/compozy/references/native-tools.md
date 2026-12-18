@@ -925,6 +925,14 @@ Provider authentication is a management surface. Write `providers.<id>.auth_logi
 
 Providers with `auth_acp_method` and no native login command (the `agy` built-in uses `oauth-personal`) log in through the exact advertised protocol method instead: login verifies readiness with a promptless session, remote probes never send `authenticate`, and read surfaces report `source: auth_acp_method` with basename and presence only. Never accept a key, token, or secret for these providers; a missing `agy` CLI executable is `install_cli`, not a credential prompt, and a standalone-server login is `needs_login`, never reused by copying credentials.
 
+### Acknowledge an inspected checkout
+
+Only an operator can call `compozy__session_checkpoints_recover`. Inspect the checkout and its safety refs first.
+Use `recovery_checkout_root` and `recovery_token` from one preview or one `rewind_recovery_incomplete` response.
+Pass `workspace`, `checkout_root`, `recovery_token` and `acknowledge: true`. Remote inspection requires `files:read`. Acknowledgment requires `files:write`.
+If the daemon returns `rewind_plan_changed`, inspect the new records before you use the new token.
+Check `acknowledged_recovery_ids` and `pending_cleanup_refs`. Acknowledgment does not repair files.
+
 ## Session labels
 
 Discover `compozy__session_label_catalog` for the selected computer and profile. Use its revision

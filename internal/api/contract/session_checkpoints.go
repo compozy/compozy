@@ -90,15 +90,15 @@ type SessionRewindRestoredFile struct {
 
 type CheckoutRewindRecoverRequest struct {
 	RecoveryToken string `json:"recovery_token"`
-	CheckoutRoot string `json:"checkout_root"`
-	Acknowledge  bool   `json:"acknowledge"`
+	CheckoutRoot  string `json:"checkout_root"`
+	Acknowledge   bool   `json:"acknowledge"`
 }
 
 type CheckoutRewindRecoverResponse struct {
 	AcknowledgedRecoveryIDs []string `json:"acknowledged_recovery_ids,omitempty"`
-	AcknowledgedRecords int    `json:"acknowledged_records"`
-	PendingCleanupRefs  int    `json:"pending_cleanup_refs"`
-	Recovered           bool   `json:"recovered"`
-	CheckoutRoot        string `json:"checkout_root"`
-	UnpinnedRefs        int    `json:"unpinned_refs"`
+	AcknowledgedRecords     int      `json:"acknowledged_records"`
+	PendingCleanupRefs      int      `json:"pending_cleanup_refs"`
+	Recovered               bool     `json:"recovered"`
+	CheckoutRoot            string   `json:"checkout_root"`
+	UnpinnedRefs            int      `json:"unpinned_refs"`
 }

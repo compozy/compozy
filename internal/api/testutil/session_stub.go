@@ -69,7 +69,7 @@ type StubSessionManager struct {
 	RecoverCheckoutRewindFn func(
 		context.Context, string, string, string, string, bool,
 	) (session.CheckoutRecoveryResult, error)
-	RewindFn                func(
+	RewindFn func(
 		context.Context,
 		string,
 		session.ConversationRewindOptions,

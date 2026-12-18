@@ -141,17 +141,19 @@ type CheckTargetRequest struct {
 
 // CheckoutRewindRecoverRequest is a daemon API value.
 type CheckoutRewindRecoverRequest struct {
-	CheckoutRoot string `json:"checkout_root"`
-	Acknowledge  bool   `json:"acknowledge"`
+	RecoveryToken string `json:"recovery_token"`
+	CheckoutRoot  string `json:"checkout_root"`
+	Acknowledge   bool   `json:"acknowledge"`
 }
 
 // CheckoutRewindRecoverResponse is a daemon API value.
 type CheckoutRewindRecoverResponse struct {
-	AcknowledgedRecords int    `json:"acknowledged_records"`
-	PendingCleanupRefs  int    `json:"pending_cleanup_refs"`
-	Recovered           bool   `json:"recovered"`
-	CheckoutRoot        string `json:"checkout_root"`
-	UnpinnedRefs        int    `json:"unpinned_refs"`
+	AcknowledgedRecoveryIDs []string `json:"acknowledged_recovery_ids,omitempty"`
+	AcknowledgedRecords     int      `json:"acknowledged_records"`
+	PendingCleanupRefs      int      `json:"pending_cleanup_refs"`
+	Recovered               bool     `json:"recovered"`
+	CheckoutRoot            string   `json:"checkout_root"`
+	UnpinnedRefs            int      `json:"unpinned_refs"`
 }
 
 // ChecksState is a daemon API value.

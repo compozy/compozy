@@ -145,17 +145,20 @@ prove failure. The daemon reconciles interrupted operations on startup.
 HTTP 409 with `rewind_recovery_incomplete` blocks overlapping file restores, even after a restart or session
 deletion. Only an operator can release this block.
 
-The preview can include `recovery_checkout_root`. A restore refusal can include `details.recovery_checkout_root`.
-The daemon returns the path only for an exact checkout in the current workspace and profile with an incomplete recovery record.
-If the path is absent, do not infer it from the session directory. A nested checkout or an unfinished operation can block restoration.
+The daemon checks the original checkout identity and writer history before it attempts a delayed rollback.
+If it cannot establish isolation, it keeps the safety snapshot for inspection.
+
+Use `recovery_checkout_root` and `recovery_token` from the same preview. A restore refusal can supply both fields in `details`.
+The token identifies the incomplete records for that checkout, workspace and profile. Remote preview requires `files:read` for both fields.
+If either field is absent, do not infer it from the session directory. A nested checkout or an unfinished operation can block restoration.
 
 1. Inspect the affected checkout and the pinned pre-restore snapshot. Preserve any edits you need.
 2. Reconcile the files and confirm their contents before releasing the snapshot.
-3. Acknowledge recovery once through the CLI, HTTP or UDS. Use the workspace ID and the absolute checkout path.
+3. Acknowledge only the records you inspected. Copy the absolute checkout path and the token from the preview.
 
 ```bash
 compozy session checkpoints recover --workspace ws-a1b2c3d4 \
-  --checkout-root /Users/dev/project --acknowledge -o json
+  --checkout-root /Users/dev/project --recovery-token "$RECOVERY_TOKEN" --acknowledge -o json
 ```
 
 The equivalent HTTP and UDS request uses the workspace route.
@@ -164,10 +167,15 @@ The equivalent HTTP and UDS request uses the workspace route.
 POST /api/workspaces/{workspace_id}/checkpoints/recover
 Content-Type: application/json
 
-{"checkout_root":"/Users/dev/project","acknowledge":true}
+{"checkout_root":"/Users/dev/project","recovery_token":"<token-from-preview>","acknowledge":true}
 ```
 
-Verify `recovered: true` and `checkout_root`. Acknowledgment releases the block. It does not repair files.
+An operator can also call `compozy__session_checkpoints_recover` with the same fields and the target `workspace`.
+
+If the records change, the daemon returns `409 rewind_plan_changed` and preserves the block.
+Inspect the new records before using the replacement `details.recovery_token`.
+
+Verify `recovered: true`, `checkout_root` and `acknowledged_recovery_ids`. Acknowledgment releases the block. It does not repair files.
 `acknowledged_records` counts the records you acknowledged. `unpinned_refs` counts only the safety refs Git removed.
 `pending_cleanup_refs` counts refs that still require cleanup. The daemon retries at startup and during checkpoint cleanup.
-Remote recovery requires `files:write`. App tokens and native session tools cannot acknowledge recovery.
+Remote recovery requires `files:write`. App tokens cannot acknowledge recovery.

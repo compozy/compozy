@@ -214,7 +214,7 @@ type RecoverCheckoutRewindParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// RecoverCheckoutRewind Acknowledge an incomplete restore after inspection and release its recovery refs
+// RecoverCheckoutRewind Acknowledge inspected records with the recovery token and report refs pending cleanup
 func (c *Client) RecoverCheckoutRewind(ctx context.Context, params RecoverCheckoutRewindParams, body CheckoutRewindRecoverRequest) (*CheckoutRewindRecoverResponse, error) {
 	path := "/api/workspaces/{workspace_id}/checkpoints/recover"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

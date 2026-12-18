@@ -526,7 +526,8 @@ func TestStore(t *testing.T) {
 		}
 		err := f.store.RestoreToBaseline(t.Context(), f.root, base.TreeOID, plan.Diff.Files)
 		failure, ok := errors.AsType[*ApplyError](err)
-		if !ok || !errors.Is(err, wantErr) || !slices.Equal(failure.AppliedPaths, []string{"a"}) || f.read("a") != "base" ||
+		if !ok || !errors.Is(err, wantErr) || !slices.Equal(failure.AppliedPaths, []string{"a"}) ||
+			f.read("a") != "base" ||
 			f.read("z/b") == "base" {
 			t.Fatalf("partial restore = %+v", failure)
 		}

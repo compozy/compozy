@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	nativeRecoveryToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	nativeRecoveryToken          = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	nativeCheckpointListInput    = `{"workspace":"ws-1","session_id":"sess-1","q":"full prompt","limit":2,"cursor":"page"}`
 	nativeCheckpointPreviewInput = `{"workspace":"ws-1","session_id":"sess-1","message_id":"msg","files_limit":1,"files_cursor":"page"}`
 	nativeCheckpointRestoreInput = `{"workspace":"ws-1","session_id":"sess-1","message_id":"msg","expected_epoch":0,` +
@@ -101,15 +101,15 @@ func testNativeCheckpointTools(t *testing.T) {
 					t.Fatalf("preview %q = %+v", id, opts)
 				}
 				return session.RewindPreview{
-					TargetMessageID:     "msg",
-					TargetPromptPreview: "token=secret-prompt",
+					TargetMessageID:      "msg",
+					TargetPromptPreview:  "token=secret-prompt",
 					RecoveryCheckoutRoot: "/workspace",
-					RecoveryToken: nativeRecoveryToken,
-					MaxSequence:         7,
-					ConflictingSessions: conflicts,
-					RestorePlanDigest:   "sha256:plan",
-					FileRestoreEligible: true,
-					FilesToRestore:      []sessioncheckpoint.FileChange{{Path: "private/file.go", Action: "modified"}},
+					RecoveryToken:        nativeRecoveryToken,
+					MaxSequence:          7,
+					ConflictingSessions:  conflicts,
+					RestorePlanDigest:    "sha256:plan",
+					FileRestoreEligible:  true,
+					FilesToRestore:       []sessioncheckpoint.FileChange{{Path: "private/file.go", Action: "modified"}},
 				}, nil
 			}
 			sessions.RewindFn = func(_ context.Context, id string, opts session.ConversationRewindOptions) (session.ConversationRewindResult, error) {
@@ -178,7 +178,10 @@ func testNativeCheckpointTools(t *testing.T) {
 			var recovery map[string]string
 			changed := map[string]string{"refresh_preview": "true"}
 			if tc.read {
-				recovery = map[string]string{"recovery_checkout_root": "/workspace", "recovery_token": nativeRecoveryToken}
+				recovery = map[string]string{
+					"recovery_checkout_root": "/workspace",
+					"recovery_token":         nativeRecoveryToken,
+				}
 				changed["recovery_checkout_root"] = "/workspace"
 				changed["recovery_token"] = nativeRecoveryToken
 			}
@@ -273,7 +276,7 @@ func testNativeCheckpointRecovery(t *testing.T) {
 		}
 		if token == "stale" {
 			return session.CheckoutRecoveryResult{}, &session.RewindError{
-				Code: "rewind_plan_changed",
+				Code:    "rewind_plan_changed",
 				Details: map[string]string{"recovery_checkout_root": root, "recovery_token": nativeRecoveryToken},
 			}
 		}
@@ -369,7 +372,8 @@ func testNativeCheckpointDraft(t *testing.T) {
 			t.Fatal(err)
 		}
 		draft := receipt.Rewind.DraftText
-		if !strings.HasPrefix(draft, prompt) || strings.Contains(draft, "secret") || strings.Contains(result.Preview, prompt) {
+		if !strings.HasPrefix(draft, prompt) || strings.Contains(draft, "secret") ||
+			strings.Contains(result.Preview, prompt) {
 			t.Fatalf("draft = %q, preview = %q", draft, result.Preview)
 		}
 	}

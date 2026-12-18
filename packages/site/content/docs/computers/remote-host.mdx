@@ -58,6 +58,7 @@ digest. Without it, preview returns `200` and `files_read_scope_required` with n
 Restoring files requires `sessions:operate` and `files:write`. Missing write access returns
 `403 remote_scope_required` before the daemon stops a turn or changes files.
 Only an operator with `files:write` can acknowledge incomplete recovery remotely.
+Use `files:read` to obtain `recovery_checkout_root` and `recovery_token` from the preview before inspection.
 
 A device with terminal access can run commands as the daemon's OS user. Across a connection drop, a live terminal replays retained output from the client's last received byte cursor. The shell and the provider sign-in command run on this computer.
 

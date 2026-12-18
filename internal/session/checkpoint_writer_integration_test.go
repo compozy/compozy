@@ -21,6 +21,7 @@ type pendingRewindWrite struct {
 	wait                      context.Context
 	entered, release, barrier chan struct{}
 	settled                   chan error
+	started                   chan struct{}
 }
 
 type pendingRewindRecorder struct {
@@ -43,7 +44,9 @@ func (r *pendingRewindRecorder) RewindConversation(
 		}
 	})
 	// The waiting client expires separately from the admitted SQLite transaction.
+	close(p.started)
 	go func() {
+		defer close(p.settled)
 		_, err := r.SessionDB.RewindConversation(writer, req)
 		p.settled <- err
 	}()
@@ -72,10 +75,15 @@ func TestCheckpointWriterSettlement(t *testing.T) {
 		req := checkoutRewindRequest(t, h, s)
 		wait, expire := context.WithCancel(t.Context())
 		defer expire()
-		p := &pendingRewindWrite{wait: wait, entered: make(chan struct{}), release: make(chan struct{}),
-			barrier: make(chan struct{}, 1), settled: make(chan error, 1)}
+		p := &pendingRewindWrite{
+			started: make(chan struct{}),
+			wait:    wait,
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+			barrier: make(chan struct{}, 1),
+			settled: make(chan error, 1),
+		}
 		release := sync.OnceFunc(func() { close(p.release) })
-		defer release()
 		open := h.manager.openStore
 		h.manager.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
 			recorder, err := open(ctx, owner, path)
@@ -85,7 +93,27 @@ func TestCheckpointWriterSettlement(t *testing.T) {
 			return recorder, err
 		}
 		done := make(chan error, 1)
+		t.Cleanup(func() {
+			expire()
+			release()
+			select {
+			case <-done:
+			case <-time.After(15 * time.Second):
+				t.Error("rewind did not stop")
+				return
+			}
+			select {
+			case <-p.started:
+				select {
+				case <-p.settled:
+				case <-time.After(15 * time.Second):
+					t.Error("checkpoint writer did not settle")
+				}
+			default:
+			}
+		})
 		go func() {
+			defer close(done)
 			_, err := h.manager.RewindConversation(t.Context(), s.ID, req)
 			done <- err
 		}()
@@ -225,8 +253,18 @@ func TestCheckpointAcknowledgment(t *testing.T) {
 		if err := os.WriteFile(lock, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		result, err := h.manager.RecoverCheckoutRewind(ctx, row.WorkspaceID, row.Profile, root, true)
-		if err != nil || result != (CheckoutRecoveryResult{AcknowledgedRecords: 1, PendingCleanupRefs: 1}) {
+		result, err := h.manager.RecoverCheckoutRewind(
+			ctx,
+			row.WorkspaceID,
+			row.Profile,
+			root,
+			recoveryToken([]store.CheckoutRecovery{row}),
+			true,
+		)
+		if err != nil || result.AcknowledgedRecords != 1 || result.UnpinnedRefs != 0 ||
+			result.PendingCleanupRefs != 1 ||
+			len(result.AcknowledgedRecoveryIDs) != 1 ||
+			result.AcknowledgedRecoveryIDs[0] != row.IdempotencyKey {
 			t.Fatalf("locked acknowledgment = %+v, %v", result, err)
 		}
 		checkPin := func(want bool) {

@@ -29,7 +29,7 @@ func (q *Queries) CloseCheckoutWriter(ctx context.Context, arg CloseCheckoutWrit
 }
 
 const getCheckoutRecovery = `-- name: GetCheckoutRecovery :one
-SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE idempotency_key = ?1
+SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, checkout_identity, source_message_id, created_directories_json, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE idempotency_key = ?1
 `
 
 func (q *Queries) GetCheckoutRecovery(ctx context.Context, idempotencyKey string) (CheckoutRewindRecovery, error) {
@@ -42,6 +42,9 @@ func (q *Queries) GetCheckoutRecovery(ctx context.Context, idempotencyKey string
 		&i.Profile,
 		&i.RequestHash,
 		&i.CheckoutRoot,
+		&i.CheckoutIdentity,
+		&i.SourceMessageID,
+		&i.CreatedDirectoriesJson,
 		&i.BaselineTreeOid,
 		&i.PreRestoreTreeOid,
 		&i.SafetyRef,
@@ -133,7 +136,7 @@ func (q *Queries) ListOpenCheckoutWriters(ctx context.Context) ([]SessionCheckou
 }
 
 const listPendingCheckoutRecoveries = `-- name: ListPendingCheckoutRecoveries :many
-SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE phase NOT IN ('committed', 'rolled_back')
+SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, checkout_identity, source_message_id, created_directories_json, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE phase NOT IN ('committed', 'rolled_back')
 ORDER BY checkout_root, idempotency_key
 `
 
@@ -153,6 +156,9 @@ func (q *Queries) ListPendingCheckoutRecoveries(ctx context.Context) ([]Checkout
 			&i.Profile,
 			&i.RequestHash,
 			&i.CheckoutRoot,
+			&i.CheckoutIdentity,
+			&i.SourceMessageID,
+			&i.CreatedDirectoriesJson,
 			&i.BaselineTreeOid,
 			&i.PreRestoreTreeOid,
 			&i.SafetyRef,
@@ -179,7 +185,7 @@ func (q *Queries) ListPendingCheckoutRecoveries(ctx context.Context) ([]Checkout
 }
 
 const listPendingCheckoutRefReleases = `-- name: ListPendingCheckoutRefReleases :many
-SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE phase IN ('committed', 'rolled_back') AND release_pending = 1
+SELECT idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root, checkout_identity, source_message_id, created_directories_json, baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json, applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at FROM checkout_rewind_recovery WHERE phase IN ('committed', 'rolled_back') AND release_pending = 1
 ORDER BY checkout_root, idempotency_key
 `
 
@@ -199,6 +205,9 @@ func (q *Queries) ListPendingCheckoutRefReleases(ctx context.Context) ([]Checkou
 			&i.Profile,
 			&i.RequestHash,
 			&i.CheckoutRoot,
+			&i.CheckoutIdentity,
+			&i.SourceMessageID,
+			&i.CreatedDirectoriesJson,
 			&i.BaselineTreeOid,
 			&i.PreRestoreTreeOid,
 			&i.SafetyRef,
@@ -276,15 +285,22 @@ func (q *Queries) RecordCheckoutActivity(ctx context.Context, arg RecordCheckout
 const saveCheckoutRecovery = `-- name: SaveCheckoutRecovery :execrows
 INSERT INTO checkout_rewind_recovery (
     idempotency_key, session_id, workspace_id, profile, request_hash, checkout_root,
+    checkout_identity, source_message_id, created_directories_json,
     baseline_tree_oid, pre_restore_tree_oid, safety_ref, planned_paths_json,
     applied_paths_json, pending_path, phase, last_error, release_pending, created_at, updated_at
 ) VALUES (
     ?1, ?2, ?3, ?4,
-    ?5, ?6, ?7, ?8,
-    ?9, ?10, ?11, ?12,
-    ?13, ?14, ?15, ?16, ?17
+    ?5, ?6,
+    ?7, ?8, ?9,
+    ?10, ?11,
+    ?12, ?13, ?14, ?15,
+    ?16, ?17, ?18, ?19, ?20
 )
 ON CONFLICT(idempotency_key) DO UPDATE SET
+    checkout_identity = excluded.checkout_identity,
+    source_message_id = excluded.source_message_id,
+    created_directories_json = excluded.created_directories_json,
+    created_at = excluded.created_at,
     pre_restore_tree_oid = excluded.pre_restore_tree_oid,
     planned_paths_json = excluded.planned_paths_json,
     applied_paths_json = excluded.applied_paths_json,
@@ -302,29 +318,35 @@ WHERE checkout_rewind_recovery.session_id = excluded.session_id
   AND checkout_rewind_recovery.safety_ref = excluded.safety_ref
   AND (checkout_rewind_recovery.phase = 'rolled_back' AND excluded.phase = 'prepared'
        OR (checkout_rewind_recovery.pre_restore_tree_oid = excluded.pre_restore_tree_oid
+           AND checkout_rewind_recovery.checkout_identity = excluded.checkout_identity
+           AND checkout_rewind_recovery.source_message_id = excluded.source_message_id
+           AND checkout_rewind_recovery.created_at = excluded.created_at
            AND checkout_rewind_recovery.planned_paths_json = excluded.planned_paths_json
            AND (checkout_rewind_recovery.phase NOT IN ('committed', 'rolled_back')
                 OR checkout_rewind_recovery.phase = excluded.phase)))
 `
 
 type SaveCheckoutRecoveryParams struct {
-	IdempotencyKey    string `json:"idempotency_key"`
-	SessionID         string `json:"session_id"`
-	WorkspaceID       string `json:"workspace_id"`
-	Profile           string `json:"profile"`
-	RequestHash       string `json:"request_hash"`
-	CheckoutRoot      string `json:"checkout_root"`
-	BaselineTreeOid   string `json:"baseline_tree_oid"`
-	PreRestoreTreeOid string `json:"pre_restore_tree_oid"`
-	SafetyRef         string `json:"safety_ref"`
-	PlannedPathsJson  string `json:"planned_paths_json"`
-	AppliedPathsJson  string `json:"applied_paths_json"`
-	PendingPath       string `json:"pending_path"`
-	Phase             string `json:"phase"`
-	LastError         string `json:"last_error"`
-	ReleasePending    int64  `json:"release_pending"`
-	CreatedAt         string `json:"created_at"`
-	UpdatedAt         string `json:"updated_at"`
+	IdempotencyKey         string `json:"idempotency_key"`
+	SessionID              string `json:"session_id"`
+	WorkspaceID            string `json:"workspace_id"`
+	Profile                string `json:"profile"`
+	RequestHash            string `json:"request_hash"`
+	CheckoutRoot           string `json:"checkout_root"`
+	CheckoutIdentity       string `json:"checkout_identity"`
+	SourceMessageID        string `json:"source_message_id"`
+	CreatedDirectoriesJson string `json:"created_directories_json"`
+	BaselineTreeOid        string `json:"baseline_tree_oid"`
+	PreRestoreTreeOid      string `json:"pre_restore_tree_oid"`
+	SafetyRef              string `json:"safety_ref"`
+	PlannedPathsJson       string `json:"planned_paths_json"`
+	AppliedPathsJson       string `json:"applied_paths_json"`
+	PendingPath            string `json:"pending_path"`
+	Phase                  string `json:"phase"`
+	LastError              string `json:"last_error"`
+	ReleasePending         int64  `json:"release_pending"`
+	CreatedAt              string `json:"created_at"`
+	UpdatedAt              string `json:"updated_at"`
 }
 
 func (q *Queries) SaveCheckoutRecovery(ctx context.Context, arg SaveCheckoutRecoveryParams) (int64, error) {
@@ -335,6 +357,9 @@ func (q *Queries) SaveCheckoutRecovery(ctx context.Context, arg SaveCheckoutReco
 		arg.Profile,
 		arg.RequestHash,
 		arg.CheckoutRoot,
+		arg.CheckoutIdentity,
+		arg.SourceMessageID,
+		arg.CreatedDirectoriesJson,
 		arg.BaselineTreeOid,
 		arg.PreRestoreTreeOid,
 		arg.SafetyRef,

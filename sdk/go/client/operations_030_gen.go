@@ -144,7 +144,7 @@ type PreviewSessionRewindParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// PreviewSessionRewind Preview discarded messages and the file restore plan with files:read
+// PreviewSessionRewind Preview discarded messages. Only the file plan and recovery details require files:read.
 func (c *Client) PreviewSessionRewind(ctx context.Context, params PreviewSessionRewindParams, body SessionRewindPreviewRequest) (*SessionRewindPreviewResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

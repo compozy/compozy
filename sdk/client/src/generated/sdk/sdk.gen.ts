@@ -10597,7 +10597,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Acknowledge an incomplete restore after inspection and release its recovery refs
+   * Acknowledge inspected records with the recovery token and report refs pending cleanup
    */
   public recoverCheckoutRewind<ThrowOnError extends boolean = true>(
     options: Options<RecoverCheckoutRewindData, ThrowOnError>
@@ -12139,7 +12139,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Rewind a conversation and optionally restore files with files:write
+   * Rewind a conversation. File restore requires the preview digest and files:write.
    */
   public rewindSessionConversation<ThrowOnError extends boolean = true>(
     options: Options<RewindSessionConversationData, ThrowOnError>
@@ -12166,7 +12166,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Preview discarded messages and the file restore plan with files:read
+   * Preview discarded messages. Only the file plan and recovery details require files:read.
    */
   public previewSessionRewind<ThrowOnError extends boolean = true>(
     options: Options<PreviewSessionRewindData, ThrowOnError>

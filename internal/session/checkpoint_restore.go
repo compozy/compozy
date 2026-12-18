@@ -11,14 +11,18 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-const recoveryRootDetail = "recovery_checkout_root"
+const (
+	recoveryRootDetail  = "recovery_checkout_root"
+	recoveryTokenDetail = "recovery_token"
+)
 
 type checkoutAvailability struct {
-	recoveryRoot string
-	visible      []CheckpointConflict
-	hidden       bool
-	reason       string
-	err          error
+	recoveryRoot  string
+	recoveryToken string
+	visible       []CheckpointConflict
+	hidden        bool
+	reason        string
+	err           error
 }
 
 func (m *Manager) fileAvailability(
@@ -32,6 +36,7 @@ func (m *Manager) fileAvailability(
 	if e, ok := errors.AsType[*RewindError](a.err); ok {
 		a.reason = strings.TrimPrefix(e.Code, "rewind_")
 		a.recoveryRoot = e.Details[recoveryRootDetail]
+		a.recoveryToken = e.Details[recoveryTokenDetail]
 	} else if a.err != nil {
 		a.err = ErrRewindFilesUnavailable
 		a.reason = checkpointFilesUnavailable
@@ -91,7 +96,7 @@ func (m *Manager) checkFileRestore(
 // Only expose a root that the caller can acknowledge exactly. A mixed
 // set of blockers requires inspection outside the rewind flow.
 func blockingCheckoutRecovery(rows []store.CheckoutRecovery, info *Info, root string, access CheckpointAccess) error {
-	blocked := false
+	var blocked []store.CheckoutRecovery
 	for _, row := range rows {
 		if !CheckoutPathsOverlap(root, row.CheckoutRoot) {
 			continue
@@ -101,17 +106,17 @@ func blockingCheckoutRecovery(rows []store.CheckoutRecovery, info *Info, root st
 			row.SafetyRef != sessioncheckpoint.RecoveryRef(row.SessionID, row.IdempotencyKey) {
 			return ErrRewindRecoveryIncomplete
 		}
-		blocked = true
+		blocked = append(blocked, row)
 	}
-	if !blocked {
+	if len(blocked) == 0 {
 		return nil
 	}
 	refusal := *ErrRewindRecoveryIncomplete
-	refusal.Details = map[string]string{recoveryRootDetail: root}
+	refusal.Details = map[string]string{recoveryRootDetail: root, recoveryTokenDetail: recoveryToken(blocked)}
 	return &refusal
 }
 
-func (m *Manager) preflightRestore(ctx context.Context, id, mid string, access CheckpointAccess) error {
+func (m *Manager) preflightRestore(ctx context.Context, id, mid string, opts ConversationRewindOptions) error {
 	info, err := m.Status(ctx, id)
 	if err != nil {
 		return err
@@ -120,7 +125,17 @@ func (m *Manager) preflightRestore(ctx context.Context, id, mid string, access C
 	if err != nil {
 		return err
 	}
-	return m.fileAvailability(ctx, info, cp, access).err
+	if err := m.fileAvailability(ctx, info, cp, opts.Access).err; err != nil {
+		return err
+	}
+	plan, err := m.previewFilePlan(ctx, cp)
+	if err != nil {
+		return err
+	}
+	if plan.Digest != opts.ExpectedRestorePlanDigest {
+		return ErrRewindPlanChanged
+	}
+	return nil
 }
 
 func (m *Manager) previewFilePlan(
@@ -233,20 +248,27 @@ func (m *Manager) applyRewindPlan(
 	for _, f := range plan.Diff.Files {
 		paths = append(paths, f.Path)
 	}
+	identity, err := checkoutIdentity(plan.CheckoutRoot)
+	if err != nil {
+		return zero, ErrRewindCheckoutUnavailable
+	}
 	row := store.CheckoutRecovery{
-		IdempotencyKey:    cut.IdempotencyKey,
-		RequestHash:       cut.RequestHash,
-		SessionID:         info.ID,
-		WorkspaceID:       info.WorkspaceID,
-		Profile:           info.ProfileID,
-		CheckoutRoot:      plan.CheckoutRoot,
-		BaselineTreeOID:   plan.BaselineTreeOID,
-		PreRestoreTreeOID: plan.CurrentTreeOID,
-		SafetyRef:         ref,
-		Phase:             checkoutRecoveryPrepared,
-		PlannedPathsJSON:  checkpointStrings(paths),
-		AppliedPathsJSON:  "[]",
-		CreatedAt:         m.now().UTC(),
+		CheckoutIdentity:       identity,
+		SourceMessageID:        cut.MessageID,
+		CreatedDirectoriesJSON: "[]",
+		IdempotencyKey:         cut.IdempotencyKey,
+		RequestHash:            cut.RequestHash,
+		SessionID:              info.ID,
+		WorkspaceID:            info.WorkspaceID,
+		Profile:                info.ProfileID,
+		CheckoutRoot:           plan.CheckoutRoot,
+		BaselineTreeOID:        plan.BaselineTreeOID,
+		PreRestoreTreeOID:      plan.CurrentTreeOID,
+		SafetyRef:              ref,
+		Phase:                  checkoutRecoveryPrepared,
+		PlannedPathsJSON:       checkpointStrings(paths),
+		AppliedPathsJSON:       "[]",
+		CreatedAt:              m.now().UTC(),
 	}
 	old, found, err := journal.CheckoutRecovery(execCtx, cut.IdempotencyKey)
 	if err != nil {
@@ -297,6 +319,7 @@ func (m *Manager) applyJournalPaths(
 	messageID string,
 ) error {
 	applied := make([]string, 0, len(paths))
+	var created []string
 	for _, path := range paths {
 		err := m.checkpoints.shadow.ApplyChange(
 			ctx,
@@ -308,6 +331,10 @@ func (m *Manager) applyJournalPaths(
 				Intent: func() error {
 					row.PendingPath = path
 					return m.persistRecovery(ctx, row)
+				},
+				CreatedDirectory: func(directory string) {
+					created = append(created, directory)
+					row.CreatedDirectoriesJSON = checkpointStrings(created)
 				},
 				Complete: func() error {
 					applied = append(applied, path)

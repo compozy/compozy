@@ -54,7 +54,7 @@ type CheckpointsResult struct {
 }
 
 type RewindPreview struct {
-	RecoveryCheckoutRoot                                            string
+	RecoveryCheckoutRoot, RecoveryToken                             string
 	TargetMessageID, TargetPromptPreview                            string
 	TargetAttachmentCount, TranscriptEpoch, Generation, MaxSequence int64
 	DiscardedTurns, DiscardedMessages                               int64
@@ -205,7 +205,7 @@ func (m *Manager) ListCheckpoints(
 	if err != nil {
 		return out, err
 	}
-	q := strings.ToLower(strings.TrimSpace(opts.Query))
+	q := store.LowerSessionCatalogSearchText(strings.TrimSpace(opts.Query))
 	binding := cursorBinding(id, q, info.TranscriptEpoch, page.Generation)
 	before, err := decodeCheckpointCursor(opts.Cursor, "checkpoints", binding, ErrCheckpointCursorStale)
 	if err != nil {
@@ -383,6 +383,7 @@ func (m *Manager) previewCheckpointFiles(
 	if availability.err != nil {
 		out.FileRestoreIneligibleReason = availability.reason
 		out.RecoveryCheckoutRoot = availability.recoveryRoot
+		out.RecoveryToken = availability.recoveryToken
 	} else {
 		plan, planErr := m.previewFilePlan(ctx, cp)
 		switch {

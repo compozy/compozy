@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
@@ -264,8 +265,13 @@ func (m *Manager) releaseRecoveryPin(ctx context.Context, row *store.CheckoutRec
 	if err != nil {
 		return false, err
 	}
-	row.ReleasePending = false
-	return removed, m.persistRecovery(ctx, row)
+	released := *row
+	released.ReleasePending = false
+	if err := m.persistRecovery(ctx, &released); err != nil {
+		return removed, err
+	}
+	*row = released
+	return removed, nil
 }
 
 func (m *Manager) retryRecoveryPins(ctx context.Context) error {
@@ -288,7 +294,12 @@ func (m *Manager) retryRecoveryPins(ctx context.Context) error {
 
 func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutRecovery) error {
 	// A rolled-back key can already be in use by a new attempt.
-	release, err := m.checkpoints.reservations.ReserveExclusive(ctx, previous.CheckoutRoot)
+	admission, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	release, err := m.checkpoints.reservations.ReserveExclusive(admission, previous.CheckoutRoot)
+	cancel()
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

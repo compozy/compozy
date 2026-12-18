@@ -5930,7 +5930,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Acknowledge an incomplete restore after inspection and release its recovery refs */
+    /** Acknowledge inspected records with the recovery token and report refs pending cleanup */
     post: operations["recoverCheckoutRewind"];
     delete?: never;
     options?: never;
@@ -7888,7 +7888,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Rewind a conversation and optionally restore files with files:write */
+    /** Rewind a conversation. File restore requires the preview digest and files:write. */
     post: operations["rewindSessionConversation"];
     delete?: never;
     options?: never;
@@ -7905,7 +7905,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Preview discarded messages and the file restore plan with files:read */
+    /** Preview discarded messages. Only the file plan and recovery details require files:read. */
     post: operations["previewSessionRewind"];
     delete?: never;
     options?: never;
@@ -10813,9 +10813,11 @@ export interface components {
     CheckoutRewindRecoverRequest: {
       acknowledge: boolean;
       checkout_root: string;
+      recovery_token: string;
     };
     CheckoutRewindRecoverResponse: {
       acknowledged_records: number;
+      acknowledged_recovery_ids?: string[];
       checkout_root: string;
       pending_cleanup_refs: number;
       recovered: boolean;
@@ -19812,6 +19814,7 @@ export interface components {
       /** Format: int64 */
       pending_inputs: number;
       recovery_checkout_root?: string;
+      recovery_token?: string;
       restore_plan_digest?: string;
       /** Format: int64 */
       target_attachment_count: number;
@@ -57142,13 +57145,15 @@ export interface operations {
           "application/json": components["schemas"]["CheckoutRewindRecoverResponse"];
         };
       };
-      /** @description Invalid checkout or acknowledgment */
+      /** @description Invalid checkout, recovery token or acknowledgment */
       400: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
       /** @description Only an operator with files:write can acknowledge recovery */
@@ -57166,16 +57171,20 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
-      /** @description The checkout cannot release its recovery refs */
+      /** @description The recovery records changed or recovery remains incomplete */
       409: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
       /** @description Internal server error */
@@ -63246,7 +63255,9 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
       /** @description The device lacks a required scope */
@@ -63264,7 +63275,9 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
       /** @description The checkpoint cursor expired */
@@ -63273,7 +63286,9 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
       /** @description Internal server error */
@@ -67844,7 +67859,9 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
       /** @description The device lacks a required scope */
@@ -67862,7 +67879,9 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
       /** @description The session is ineligible or the plan changed */
@@ -67871,7 +67890,9 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorPayload"];
+          "application/json":
+            | components["schemas"]["ErrorPayload"]
+            | components["schemas"]["ProfileErrorPayload"];
         };
       };
       /** @description Internal server error */
