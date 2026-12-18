@@ -266,6 +266,9 @@ durability policies are unchanged. WAL salts in `TestStoreSQLiteHelpers` prove
 the old foreground-restart control and maintenance-owned reuse over repeated
 cycles; CI owns repeated paired-load and public daemon validation.
 
+An interrupt or termination signal cancels the active experiment. Both binaries stop new database work and omit the incomplete report.
+Each cleanup phase has a separate one-minute deadline. Normal trials still drain accepted writes before the final sample.
+
 The runner's decision suite is `python3 -m unittest discover -s
 scripts/sqlite-contention -p '*_test.py' -v`, also run by the workflow before the
 experiment. It owns pairing, relative budgets, missing operations and strict

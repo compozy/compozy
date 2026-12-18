@@ -244,6 +244,16 @@ The control had 19 health failures, three summary failures and one transcript re
 It logged 81 passive checkpoint warnings, three long sweeps and 20 contention warnings.
 Both separate syscall comparisons were incomplete. The experiment supports no claim about file-write volume.
 
+The [GitHub acceptance job](https://github.com/compozy/compozy/actions/runs/50180492173) on eed7c3a0d also passed the four pairs and the 1 GB upgrade.
+The fixed baseline had 267 operation failures across those pairs. It had 87 summary failures, 86 health failures and 86 interactive state failures.
+Five transcript reads and three catalog refreshes also failed on that baseline. All four transcript write controls completed.
+The candidate had zero operation failures, zero warnings and no throughput regressions. Its largest transcript write took 240.272 ms.
+The upgrade retained all 830,020 rows and the same digest. The syscall traces did not support a byte comparison.
+
+Both binaries also ran a cancellation check with two sessions. Each process received SIGTERM during a five-minute trial.
+Each stopped with an error, retained its trace and emitted no partial report. Both copies passed integrity checks and reopened.
+A repeat on each used copy hit duplicate IDs. Trials on fresh copies completed with zero failures.
+
 The [original attempts](https://github.com/compozy/compozy/actions/runs/42710409599) lacked a simultaneous trace of the 1,030 ms core COMMIT.
 The [previous investigation](2026-11-03-sqlite-contention.md#current-main-acceptance-follow-up-for-1433-2026-11-21) located a later telemetry delay in `fsync`.
 Neither that measurement nor the new controls explain the historical core delay. No acceptance limit changed.

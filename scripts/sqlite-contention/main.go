@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -49,38 +51,58 @@ func main() {
 	flag.DurationVar(&opts.warmup, "warmup", 5*time.Second, "unmeasured warmup")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
-	if err := run(opts); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, opts)
+	stop()
+	if err != nil {
 		slog.Error("experiment failed", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(opts options) error {
+func run(ctx context.Context, opts options) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if opts.root == "" || opts.sessions < 1 || opts.turns < 1 || opts.duration <= 0 || opts.warmup < 0 {
 		return errors.New("invalid experiment options")
 	}
 	root, err := filepath.Abs(opts.root)
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve experiment root: %w", err)
 	}
 	opts.root = root
 	if err := os.MkdirAll(root, 0700); err != nil {
-		return err
+		return fmt.Errorf("create experiment root: %w", err)
 	}
 	if opts.mode == "upgrade" {
-		return upgradeFixture(opts)
+		return upgradeFixture(ctx, opts)
 	}
-	return measure(opts)
+	return measure(ctx, opts)
 }
 
-func measure(opts options, openOptions ...globaldb.OpenOption) error {
+// Allow pending writes to finish after interruption. Limit each cleanup phase to one minute.
+func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+}
+
+func closeFixtureDB(ctx context.Context, closeDB func(context.Context) error) error {
+	cleanup, cancel := cleanupContext(ctx)
+	defer cancel()
+	return closeDB(cleanup)
+}
+
+func measure(ctx context.Context, opts options, openOptions ...globaldb.OpenOption) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	path := filepath.Join(opts.root, "compozy.db")
 	metrics := newMeasurements(path)
 	if err := metrics.install(); err != nil {
 		return err
 	}
 	started := time.Now()
-	g, err := globaldb.OpenGlobalDB(context.Background(), path, openOptions...)
+	g, err := globaldb.OpenGlobalDB(ctx, path, openOptions...)
 	if err != nil {
 		return err
 	}
@@ -88,16 +110,16 @@ func measure(opts options, openOptions ...globaldb.OpenOption) error {
 	var result any
 	switch opts.mode {
 	case "seed":
-		err = seed(context.Background(), g, opts)
+		err = seed(ctx, g, opts)
 		result = map[string]any{openMetric: openMS, "sessions": opts.sessions, "turns": opts.turns}
 	case "inspect", "upgrade":
-		result, err = inspect(context.Background(), g, openMS)
+		result, err = inspect(ctx, g, openMS)
 	case "load":
-		return traceLoad(g, opts, metrics, openMS)
+		return traceLoad(ctx, g, opts, metrics, openMS)
 	default:
 		err = fmt.Errorf("unknown mode %q", opts.mode)
 	}
-	err = errors.Join(err, g.Close(context.Background()))
+	err = errors.Join(err, closeFixtureDB(ctx, g.Close), ctx.Err())
 	if err != nil {
 		return err
 	}
@@ -162,7 +184,7 @@ func seed(ctx context.Context, g *globaldb.GlobalDB, opts options) error {
 			return err
 		}
 		err = seedTranscript(ctx, s, opts.turns)
-		if err := errors.Join(err, s.Close(ctx)); err != nil {
+		if err := errors.Join(err, closeFixtureDB(ctx, s.Close)); err != nil {
 			return err
 		}
 		summary := store.EventSummary{
@@ -187,6 +209,9 @@ func seed(ctx context.Context, g *globaldb.GlobalDB, opts options) error {
 func seedTranscript(ctx context.Context, s *sessiondb.SessionDB, turns int) error {
 	batch := make([]store.SessionEvent, 0, 3*turns)
 	for i := range turns {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		turn := fmt.Sprintf("seed-turn-%05d", i)
 		parts := []struct{ kind, text string }{
 			{acp.EventTypeUserMessage, "Synthetic question"},
