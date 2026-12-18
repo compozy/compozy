@@ -194,6 +194,8 @@ export function useSideChatDrafts({
             item.id === sideId ? applyAgentSwitchToSide(item, pendingAgent, text) : item
           )
         );
+        // The reply lands on the side chat on screen: the operator sees it, so it is not unread.
+        setSeenRevisions(prev => ({ ...prev, [sideId]: side.last_reply_revision + 1 }));
         setSideDraftText(prev => ({ ...prev, [sideId]: "" }));
         setAgentSwitchTarget(prev => ({ ...prev, [sideId]: null }));
         setAgentSwitchRefusal(prev => ({ ...prev, [sideId]: null }));
@@ -223,6 +225,7 @@ export function useSideChatDrafts({
       setOpenSides(prev =>
         prev.map(item => (item.id === sideId ? applyReplyToSide(item, text, attachments) : item))
       );
+      setSeenRevisions(prev => ({ ...prev, [sideId]: side.last_reply_revision + 1 }));
       setSideDraftText(prev => ({ ...prev, [sideId]: "" }));
       setSideDraftAttachments(prev => ({ ...prev, [sideId]: [] }));
     },
@@ -232,6 +235,7 @@ export function useSideChatDrafts({
       setAgentSwitchRefusal,
       setAgentSwitchTarget,
       setOpenSides,
+      setSeenRevisions,
       setSideDraftAttachments,
       setSideDraftText,
       sideDraftAttachments,

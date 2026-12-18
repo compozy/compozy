@@ -121,8 +121,9 @@ export function useSideChatBridges({
     const trimmed = mainComposerDraft.trim();
     const match = /^\/(side|btw)(?:\s+([\s\S]*))?$/i.exec(trimmed);
     if (!match) {
-      if (trimmed) toast.message("Sent to main session");
+      if (trimmed || mainComposerAttachments.length > 0) toast.message("Sent to main session");
       setMainComposerDraft("");
+      setMainComposerAttachments([]);
       return;
     }
     const question = (match[2] ?? "").trim();

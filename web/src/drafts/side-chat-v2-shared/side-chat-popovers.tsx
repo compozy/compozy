@@ -55,6 +55,7 @@ export function InlineTabRenameInput({
           if (error) setError(null);
         }}
         onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter") {
             event.preventDefault();
             tryCommit();

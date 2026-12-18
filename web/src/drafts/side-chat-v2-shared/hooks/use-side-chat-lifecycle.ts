@@ -113,14 +113,9 @@ export function useSideChatLifecycle({
       const remaining = openSides.filter(item => item.id !== sideId);
       setOpenSides(remaining);
       const archivedAt = new Date().toISOString();
+      // "Stop and close" stops delegated work too: a reopened side chat shows none of it live.
       setClosedSides(prev => [
-        {
-          ...target,
-          state: "stopped",
-          badge: "stopped",
-          prompting: false,
-          archived_at: archivedAt,
-        },
+        { ...buildStoppedSideItem(target), archived_at: archivedAt },
         ...prev,
       ]);
       setCloseConfirmSideId(null);
