@@ -101,7 +101,8 @@ func TestBrowserMonitors(t *testing.T) {
 				tabs.events <- tc.event
 				synctest.Wait()
 				got := waker.notifications()
-				if len(got) != 1 || got[0].Monitor.SessionID != "owner" || got[0].Outcome.Reason != tc.reason || got[0].Outcome.Output != "" ||
+				if len(got) != 1 || got[0].Monitor.SessionID != "owner" || got[0].Outcome.Reason != tc.reason ||
+					got[0].Outcome.Output != "" ||
 					strings.Contains(got[0].Message(), "sensitive") ||
 					!strings.Contains(got[0].Message(), spec.BrowserTabID) ||
 					tabs.pins.Load() != 0 {

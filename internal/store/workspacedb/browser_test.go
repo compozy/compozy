@@ -87,6 +87,41 @@ func TestBrowserStorage(t *testing.T) {
 		}
 	})
 
+	t.Run("Should roll back a tab update when the recent URL write fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openWorkspaceTestDB(
+			ctx,
+			t,
+			Options{HomeDir: t.TempDir(), WorkspaceID: "workspace-a", WorkspaceRoot: t.TempDir()},
+		)
+		tab := BrowserTab{
+			ID: "one", ProfileID: "a", BrowserProfile: "default", CreatorKind: "human", CreatorID: "operator",
+			LastURL: "about:blank", TaintedSecretRefsJSON: "[]", ViewportJSON: "{}",
+		}
+		if err := db.SaveBrowserTab(ctx, tab, true); err != nil {
+			t.Fatal(err)
+		}
+		_, err := db.DB().ExecContext(ctx, `CREATE TRIGGER reject_recent BEFORE INSERT ON browser_recent_urls
+ BEGIN SELECT RAISE(ABORT, 'recent URL rejected'); END`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tab.LastURL = "https://example.org/"
+		if err := db.SaveBrowserTab(
+			ctx,
+			tab,
+			false,
+		); err == nil ||
+			!strings.Contains(err.Error(), "recent URL rejected") {
+			t.Fatalf("save error = %v", err)
+		}
+		stored, err := db.GetBrowserTab(ctx, tab.ProfileID, tab.ID)
+		if err != nil || stored.LastURL != "about:blank" {
+			t.Fatalf("stored URL = %q, error = %v", stored.LastURL, err)
+		}
+	})
+
 	t.Run("Should isolate tab ownership and close only the requested loop run", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

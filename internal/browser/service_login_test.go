@@ -15,7 +15,6 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 	"github.com/compozy/compozy/internal/browser/wire"
 	"github.com/compozy/compozy/internal/store/workspacedb"
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
 )
 
 func loginService(t *testing.T) (*Manager, Actor, Actor, *loginFixture) {
@@ -157,9 +156,9 @@ func TestBrowserServiceTaint(t *testing.T) {
 		v.set(source.id, vaultTab{refs: refs})
 		q, _, err := m.storage(ctx, op)
 		requireOK(t, err)
-		row, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ID: source.id, ProfileID: op.ProfileID})
+		row, err := q.GetBrowserTab(ctx, op.ProfileID, source.id)
 		requireOK(t, err)
-		if row.VaultTainted != 1 || row.TaintedSecretRefsJson != `["vault:browser/test"]` {
+		if !row.VaultTainted || row.TaintedSecretRefsJSON != `["vault:browser/test"]` {
 			t.Fatal("The database did not retain the secret reference.")
 		}
 		popup := &liveTab{
@@ -170,9 +169,9 @@ func TestBrowserServiceTaint(t *testing.T) {
 		}
 		requireOK(t, m.openLogin(ctx, popup, false, source.id))
 		defer m.dropLogin(popup)
-		var insert sqlcgen.InsertBrowserTabParams
+		var insert workspacedb.BrowserTab
 		requireOK(t, popup.loginInsert(&insert))
-		if insert.VaultTainted != 1 || insert.TaintedSecretRefsJson != row.TaintedSecretRefsJson ||
+		if !insert.VaultTainted || insert.TaintedSecretRefsJSON != row.TaintedSecretRefsJSON ||
 			strings.Contains(popup.values.Scrub("test value"), "test value") {
 			t.Fatal("The popup lost its protection.")
 		}

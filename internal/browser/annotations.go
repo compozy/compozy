@@ -63,7 +63,8 @@ func MarqueeSelect(region AnnotationRect, nodes []AnnotationLeaf, selected []Pic
 			break
 		}
 		b := item.Bounds
-		if !item.Leaf || b.Width <= 0 || b.Height <= 0 || b.X >= region.X+region.Width || b.Y >= region.Y+region.Height ||
+		if !item.Leaf || b.Width <= 0 || b.Height <= 0 || b.X >= region.X+region.Width ||
+			b.Y >= region.Y+region.Height ||
 			b.X+b.Width <= region.X ||
 			b.Y+b.Height <= region.Y ||
 			slices.Contains(out, item.Target) {

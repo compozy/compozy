@@ -7,11 +7,9 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/browser"
-	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/vault"
 )
 
@@ -35,10 +33,10 @@ func browserVaultRef(ref string) bool {
 	return ok && !strings.Contains(name, "/") && ref == strings.TrimSpace(ref) && vault.ValidateSecretRef(ref) == nil
 }
 
-func browserVaultPolicy(row sqlcgen.VaultBrowserPolicy) (browser.VaultBrowserPolicy, error) {
+func browserVaultPolicy(row globaldb.BrowserVaultPolicy) (browser.VaultBrowserPolicy, error) {
 	p := browser.VaultBrowserPolicy{ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID}
 	p.Ref = row.Ref
-	if err := json.Unmarshal([]byte(row.AllowedOriginsJson), &p.AllowedOrigins); err != nil {
+	if err := json.Unmarshal([]byte(row.AllowedOriginsJSON), &p.AllowedOrigins); err != nil {
 		return browser.VaultBrowserPolicy{}, browserVaultDenied()
 	}
 	return p, nil
@@ -58,8 +56,7 @@ func (v browserVault) BrowserPolicy(
 		}
 		return empty, false, err
 	}
-	row, err := sqlcgen.New(v.db.ReadDB()).
-		GetVaultBrowserPolicy(ctx, sqlcgen.GetVaultBrowserPolicyParams{ProfileID: profile, WorkspaceID: workspace, Ref: ref})
+	row, err := globaldb.GetBrowserVaultPolicy(ctx, v.db.ReadDB(), profile, workspace, ref)
 	if errors.Is(err, sql.ErrNoRows) {
 		return empty, true, nil
 	}
@@ -71,8 +68,7 @@ func (v browserVault) BrowserPolicy(
 }
 
 func (v browserVault) list(ctx context.Context, a browser.Actor) ([]browser.VaultBrowserPolicy, error) {
-	rows, err := sqlcgen.New(v.db.ReadDB()).
-		ListVaultBrowserPolicies(ctx, sqlcgen.ListVaultBrowserPoliciesParams{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID})
+	rows, err := globaldb.ListBrowserVaultPolicies(ctx, v.db.ReadDB(), a.ProfileID, a.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,32 +91,17 @@ func (v browserVault) SaveBrowserPolicy(ctx context.Context, p browser.VaultBrow
 	if err != nil {
 		return err
 	}
-	return store.ExecuteWrite(ctx, v.db.DB(), func(ctx context.Context, tx *store.WriteTx) error {
-		q := sqlcgen.New(tx)
-		if _, err := q.GetVaultSecret(ctx, p.Ref); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return browserVaultMissing()
-			}
-			return err
-		}
-		now := time.Now().UnixMilli()
-		return q.UpsertVaultBrowserPolicy(ctx, sqlcgen.UpsertVaultBrowserPolicyParams{
-			ProfileID:          p.ProfileID,
-			WorkspaceID:        p.WorkspaceID,
-			Ref:                p.Ref,
-			AllowedOriginsJson: string(origins),
-			CreatedAt:          now,
-			UpdatedAt:          now,
-		})
+	err = globaldb.SaveBrowserVaultPolicy(ctx, v.db.DB(), globaldb.BrowserVaultPolicy{
+		ProfileID: p.ProfileID, WorkspaceID: p.WorkspaceID, Ref: p.Ref, AllowedOriginsJSON: string(origins),
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return browserVaultMissing()
+	}
+	return err
 }
 
 func (v browserVault) RemoveBrowserPolicy(ctx context.Context, profile, workspace, ref string) error {
-	return store.ExecuteWrite(ctx, v.db.DB(), func(ctx context.Context, tx *store.WriteTx) error {
-		_, err := sqlcgen.New(tx).
-			DeleteVaultBrowserPolicy(ctx, sqlcgen.DeleteVaultBrowserPolicyParams{ProfileID: profile, WorkspaceID: workspace, Ref: ref})
-		return err
-	})
+	return globaldb.DeleteBrowserVaultPolicy(ctx, v.db.DB(), profile, workspace, ref)
 }
 
 func (v browserVault) ReadBrowserSecret(ctx context.Context, a browser.Actor, ref, origin string) ([]byte, error) {
@@ -149,26 +130,31 @@ func (v browserVault) resolve(ctx context.Context, profile, workspace, ref, orig
 	// Prevent policy revocation or secret replacement between the final check
 	// and the Vault service's read from its separate SQLite reader.
 	var value string
-	err := store.ExecuteWrite(ctx, v.db.DB(), func(ctx context.Context, tx *store.WriteTx) error {
-		row, err := sqlcgen.New(tx).
-			GetVaultBrowserPolicy(ctx, sqlcgen.GetVaultBrowserPolicyParams{ProfileID: profile, WorkspaceID: workspace, Ref: ref})
-		if err != nil {
-			return browserVaultDenied()
-		}
-		policy, err := browserVaultPolicy(row)
-		if err != nil || len(policy.AllowedOrigins) == 0 ||
-			origin != "" && !slices.Contains(policy.AllowedOrigins, origin) {
-			return browserVaultDenied()
-		}
-		value, err = v.state.providerVault.ResolveRef(ctx, ref)
-		if errors.Is(err, vault.ErrSecretNotFound) {
-			return browserVaultMissing()
-		}
-		if err != nil {
-			return browserVaultDenied()
-		}
-		return nil
-	})
+	err := globaldb.WithBrowserVaultPolicy(
+		ctx,
+		v.db.DB(),
+		profile,
+		workspace,
+		ref,
+		func(ctx context.Context, row globaldb.BrowserVaultPolicy) error {
+			policy, err := browserVaultPolicy(row)
+			if err != nil || len(policy.AllowedOrigins) == 0 ||
+				origin != "" && !slices.Contains(policy.AllowedOrigins, origin) {
+				return browserVaultDenied()
+			}
+			value, err = v.state.providerVault.ResolveRef(ctx, ref)
+			if errors.Is(err, vault.ErrSecretNotFound) {
+				return browserVaultMissing()
+			}
+			if err != nil {
+				return browserVaultDenied()
+			}
+			return nil
+		},
+	)
+	if errors.Is(err, globaldb.ErrBrowserVaultPolicyUnavailable) {
+		return nil, browserVaultDenied()
+	}
 	if err != nil {
 		return nil, err
 	}

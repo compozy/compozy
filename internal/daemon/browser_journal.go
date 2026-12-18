@@ -15,7 +15,6 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/journal"
 	"github.com/compozy/compozy/internal/store/workspacedb"
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
 )
 
 type browserJournal struct {
@@ -45,45 +44,34 @@ func (w *journalWorkspace) Database(ctx context.Context, s journal.Scope) (*sql.
 }
 
 func (w *journalWorkspace) Insert(ctx context.Context, s journal.Scope, e journal.Entry) error {
-	db, err := w.Database(ctx, s)
+	db, err := w.database(ctx, s)
 	if err != nil {
 		return err
 	}
-	nullable := func(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
-	n, err := sqlcgen.New(db).InsertBrowserJournalEntry(ctx, sqlcgen.InsertBrowserJournalEntryParams{
+	return db.InsertBrowserJournalEntry(ctx, workspacedb.BrowserJournalEntry{
 		ID:         e.ID,
 		ProfileID:  s.ProfileID,
 		TabID:      e.TabID,
 		ActorID:    e.ActorID,
 		ActorKind:  string(e.ActorKind),
-		SessionID:  nullable(e.SessionID),
-		LoopRunID:  nullable(e.LoopRunID),
+		SessionID:  e.SessionID,
+		LoopRunID:  e.LoopRunID,
 		Kind:       e.Kind,
-		Url:        e.URL,
+		URL:        e.URL,
 		Summary:    e.Summary,
-		ArtifactID: nullable(e.ArtifactID),
+		ArtifactID: e.ArtifactID,
 		CreatedAt:  e.CreatedAt,
 	})
-	if err == nil && n != 1 {
-		return sql.ErrNoRows
-	}
-	return err
 }
 
 func (w *journalWorkspace) DeleteEntry(ctx context.Context, tx *sql.Tx, s journal.Scope, id string) error {
-	_, err := sqlcgen.New(tx).
-		DeleteBrowserJournalEntry(ctx, sqlcgen.DeleteBrowserJournalEntryParams{ProfileID: s.ProfileID, ID: id})
-	return err
+	return workspacedb.DeleteBrowserJournalEntry(ctx, tx, s.ProfileID, id)
 }
+
 func (w *journalWorkspace) DeleteArtifact(ctx context.Context, tx *sql.Tx, s journal.Scope, id string) error {
-	q := sqlcgen.New(tx)
-	row, err := q.GetBrowserArtifact(ctx, sqlcgen.GetBrowserArtifactParams{ProfileID: s.ProfileID, ID: id})
-	if err != nil {
-		return err
-	}
-	n, err := q.DeleteBrowserArtifact(ctx, sqlcgen.DeleteBrowserArtifactParams{ProfileID: s.ProfileID, ID: id})
-	if err == nil && n == 1 {
-		w.pending = append(w.pending, row.Path)
+	path, err := workspacedb.DeleteBrowserJournalArtifact(ctx, tx, s.ProfileID, id)
+	if err == nil && path != "" {
+		w.pending = append(w.pending, path)
 	}
 	return err
 }
@@ -102,12 +90,11 @@ func (w *journalWorkspace) OpenPNG(ctx context.Context, s journal.Scope, id stri
 	if err != nil {
 		return nil, err
 	}
-	row, err := sqlcgen.New(db.DB()).
-		GetBrowserArtifact(ctx, sqlcgen.GetBrowserArtifactParams{ProfileID: s.ProfileID, ID: id})
+	row, err := db.GetBrowserArtifact(ctx, s.ProfileID, id)
 	if err != nil {
 		return nil, err
 	}
-	if row.MimeType != "image/png" {
+	if row.MIMEType != "image/png" {
 		return nil, os.ErrPermission
 	}
 	root, rel, err := journalPath(db, row.Path)

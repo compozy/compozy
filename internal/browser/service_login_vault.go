@@ -3,9 +3,8 @@ package browser
 import (
 	"context"
 	"encoding/json"
-	"time"
 
-	"github.com/compozy/compozy/internal/store/workspacedb/sqlcgen"
+	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
 type loginSurfaces struct{ m *Manager }
@@ -29,18 +28,18 @@ func (m *Manager) openLogin(ctx context.Context, t *liveTab, restore bool, opene
 		if err != nil {
 			return err
 		}
-		row, err := q.GetBrowserTab(ctx, sqlcgen.GetBrowserTabParams{ID: t.id, ProfileID: t.owner.ProfileID})
+		row, err := q.GetBrowserTab(ctx, t.owner.ProfileID, t.id)
 		if err != nil {
 			return err
 		}
-		if row.ClosedAt.Valid || row.BrowserProfile != key.BrowserProfile {
+		if row.Closed || row.BrowserProfile != key.BrowserProfile {
 			return denied()
 		}
-		if row.VaultTainted != 0 {
+		if row.VaultTainted {
 			if err := v.Restore(
 				ctx,
 				t.id,
-				json.RawMessage(row.TaintedSecretRefsJson),
+				json.RawMessage(row.TaintedSecretRefsJSON),
 				t.info.Runtime == RuntimeDesktop,
 			); err != nil {
 				return err
@@ -81,7 +80,7 @@ func (m *Manager) inheritLogin(ctx context.Context, openerID string, t *liveTab)
 	return nil
 }
 
-func (t *liveTab) loginInsert(row *sqlcgen.InsertBrowserTabParams) error {
+func (t *liveTab) loginInsert(row *workspacedb.BrowserTab) error {
 	if t.vault == nil {
 		return nil
 	}
@@ -96,8 +95,8 @@ func (t *liveTab) loginInsert(row *sqlcgen.InsertBrowserTabParams) error {
 	if err != nil {
 		return err
 	}
-	row.VaultTainted = 1
-	row.TaintedSecretRefsJson = string(raw)
+	row.VaultTainted = true
+	row.TaintedSecretRefsJSON = string(raw)
 	return nil
 }
 
@@ -169,19 +168,11 @@ func (s loginSurfaces) PersistTaint(ctx context.Context, key ProcessKey, id stri
 	if err != nil {
 		return err
 	}
-	n, err := q.TaintBrowserTab(
-		ctx,
-		sqlcgen.TaintBrowserTabParams{
-			ID:                    id,
-			ProfileID:             key.ProfileID,
-			TaintedSecretRefsJson: string(refs),
-			UpdatedAt:             time.Now().UnixMilli(),
-		},
-	)
+	updated, err := q.TaintBrowserTab(ctx, key.ProfileID, id, string(refs))
 	if err != nil {
 		return err
 	}
-	if n != 1 {
+	if !updated {
 		return missingTab()
 	}
 	return nil
