@@ -10,7 +10,7 @@ import { SideChatSessionWindow } from "../side-chat-v2-shared/session-window-fra
 import {
   useSideChatWorkspace,
   type SideChatWorkspaceInit,
-} from "../side-chat-v2-shared/use-side-chat-workspace";
+} from "../side-chat-v2-shared/hooks/use-side-chat-workspace";
 
 export const meta = definePrototype({
   title: "Draft & active composers",
@@ -22,10 +22,10 @@ export const meta = definePrototype({
     { id: "draft-full-composer", label: "Draft tab — full shared composer" },
     {
       id: "draft-agent-override-attachments",
-      label: "Draft tab — agent & runtime override + attachments",
+      label: "New side chat with another agent and files",
     },
-    { id: "draft-create-failed", label: "Draft create failed — preserved draft & Retry" },
-    { id: "active-full-composer", label: "Active side chat — full composer (no worktree/context)" },
+    { id: "draft-create-failed", label: "Draft after a failed send" },
+    { id: "active-full-composer", label: "Active side chat with files" },
     { id: "active-mcp-popover", label: "Active side chat — MCP status & Check popover" },
     { id: "agent-switch-in-place", label: "In-place agent switch (Send to switch / Switched)" },
     { id: "agent-switch-busy-refusal", label: "Agent switch refused (busy / files)" },
@@ -41,7 +41,7 @@ function buildInitForState(state: string): SideChatWorkspaceInit {
         agentName: "reviewer",
         runtime: { ...REVIEWER_DEFAULT_RUNTIME },
         speed: "fast",
-        text: "Review the lock acquisition order in `sqlite-lock-trace.log` before we flip dual-read.",
+        text: "Check the lock order in the attached trace before we switch reads.",
         attachments: [SAMPLE_ATTACHMENTS[0]!, SAMPLE_ATTACHMENTS[1]!],
       });
       return {
@@ -55,10 +55,9 @@ function buildInitForState(state: string): SideChatWorkspaceInit {
       const draft = createEmptyDraftTab("draft-failed", {
         agentName: "reviewer",
         runtime: { ...REVIEWER_DEFAULT_RUNTIME },
-        text: "Inspect the WAL checkpoint flamegraph and trace why p99 spiked.",
+        text: "Why did checkpoint latency spike?",
         attachments: [SAMPLE_ATTACHMENTS[2]!],
-        openingError:
-          "Couldn't open the side chat. Attachment staging exceeded remaining batch quota.",
+        openingError: "The file upload timed out. Try again.",
       });
       return {
         openSides: sides,
@@ -72,8 +71,7 @@ function buildInitForState(state: string): SideChatWorkspaceInit {
         openSides: sides,
         selection: { kind: "side", id: "sess-side-lock-order" },
         initialSideDraftText: {
-          "sess-side-lock-order":
-            "Also check whether `DeleteOwnedSideChainTx` handles archived delegated children.",
+          "sess-side-lock-order": "Does deleting the side chat also remove archived subagents?",
         },
         initialSideDraftAttachments: {
           "sess-side-lock-order": [SAMPLE_ATTACHMENTS[1]!],
@@ -118,11 +116,10 @@ function buildInitForState(state: string): SideChatWorkspaceInit {
           "sess-side-lock-order": "architect",
         },
         initialAgentSwitchRefusal: {
-          "sess-side-lock-order":
-            "Another session or subagent is still running for this conversation. Try again when it stops.",
+          "sess-side-lock-order": "Wait for the subagent to finish before you switch agents.",
         },
         initialSideDraftText: {
-          "sess-side-lock-order": "Switch to Schema Architect for the Goose migration review.",
+          "sess-side-lock-order": "Review the migration for possible data loss.",
         },
         mainStatusKind: "working",
       };

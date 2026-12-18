@@ -11,7 +11,7 @@ import type { SessionMCPSummary } from "@/systems/session/lib/session-mcp-view";
 import type { MainTranscriptTurn, SideChatStagedAttachment } from "./types";
 
 export const MAIN_SESSION_ID = "sess-7f2a91c04b1e";
-export const MAIN_SESSION_TITLE = "Migrate ledger_entries to dual-read SQLite";
+export const MAIN_SESSION_TITLE = "Migrate ledger entries to SQLite";
 export const MAIN_PROJECT_NAME = "compozy";
 export const MAIN_WORKTREE_NAME = "feat/ledger-dual-read";
 
@@ -92,11 +92,15 @@ export const SIDE_RUNTIME_MODELS: RuntimeModelOption[] = [
   },
 ];
 
+export function sideModelName(id: string) {
+  return SIDE_RUNTIME_MODELS.find(model => model.id === id)?.name ?? "Default model";
+}
+
 export const SIDE_RUNTIME_ACP_OPTIONS: RuntimeACPOption[] = [
   {
     id: "mode",
     label: "Session mode",
-    description: "Controls edit autonomy inside this side chat.",
+    description: "Choose when the agent can edit files.",
     category: "mode",
     kind: "select",
     current_value_id: "default",
@@ -114,7 +118,7 @@ export const SIDE_AGENTS: AgentPayload[] = [
     display_name: "General",
     provider: "claude",
     model: "claude-opus-5-5",
-    description: "Primary engineering agent for CompozyOS tasks.",
+    description: "Handles general engineering questions.",
     category_path: ["Engineering"],
     appearance: { version: 1, avatar: "generated", seed: "general" },
   },
@@ -123,7 +127,7 @@ export const SIDE_AGENTS: AgentPayload[] = [
     display_name: "Code Reviewer",
     provider: "codex",
     model: "gpt-6-astra",
-    description: "Second-opinion concurrency, lock ordering, and SQLite audit.",
+    description: "Reviews concurrent changes and database queries.",
     category_path: ["Engineering"],
     appearance: { version: 1, avatar: "generated", seed: "reviewer" },
   },
@@ -132,7 +136,7 @@ export const SIDE_AGENTS: AgentPayload[] = [
     display_name: "Schema Architect",
     provider: "claude",
     model: "claude-sonnet-5-5",
-    description: "Lossless Goose migrations and backward-compatible API contracts.",
+    description: "Plans database changes that preserve existing data.",
     category_path: ["Architecture"],
     appearance: { version: 1, avatar: "generated", seed: "architect" },
   },
@@ -141,7 +145,7 @@ export const SIDE_AGENTS: AgentPayload[] = [
     display_name: "SQLite Analyst",
     provider: "cursor",
     model: "cursor-composer-2",
-    description: "Query plan analysis and index selectivity verification.",
+    description: "Checks how SQLite uses indexes.",
     category_path: ["Data"],
     appearance: { version: 1, avatar: "generated", seed: "sql-analyst" },
   },
@@ -203,7 +207,7 @@ export const SIDE_MCP_DATA_WITH_ISSUE: SessionMCPResponse = {
       owner: "",
       state: "failed",
       tool_count: 0,
-      error: "Connection timed out after 5s on local socket.",
+      error: "The server did not respond within five seconds.",
     },
     { name: "github", owner: "", state: "ready", tool_count: 14 },
     { name: "linear", owner: "", state: "ready", tool_count: 11 },
@@ -245,23 +249,23 @@ export const MAIN_TRANSCRIPT_TURNS: readonly MainTranscriptTurn[] = [
   {
     id: "main-1",
     role: "user",
-    text: "Let's migrate `ledger_entries` to dual-read SQLite with zero downtime, add the composite index, and keep `DeleteOwnedSideChainTx` atomic under concurrent parent stops.",
+    text: "Move ledger entries to SQLite without downtime. Keep both read paths active until the results match.",
   },
   {
     id: "main-2",
     role: "assistant",
-    text: "I've staged the Goose migration and updated the repository layer. Before flipping the dual-read flag, note two subtle invariants:\n\n1. Every destructive or lineage-mutating entry point (`Delete`, `PromoteSide`, `DeleteSideFamily`) must acquire its full candidate conversation lock set in deterministic lexicographic order before stopping any runtime.\n\n2. Adding `(invoice_id, created_at DESC)` avoids the temp B-tree sort during backfill, keeping p99 reads under 4 ms while WAL checkpoints run concurrently.",
+    text: "The migration is ready. I checked two risks before switching reads.\n\n1. Taking locks in the same order prevents a deadlock when someone promotes a side chat while another person deletes its parent.\n\n2. The new index returns invoices in date order. Even during the backfill, 99% of reads took less than 4 ms.",
     selectableExcerpt:
-      "Every destructive or lineage-mutating entry point (`Delete`, `PromoteSide`, `DeleteSideFamily`) must acquire its full candidate conversation lock set in deterministic lexicographic order before stopping any runtime.",
+      "Taking locks in the same order prevents a deadlock when someone promotes a side chat while another person deletes its parent.",
   },
   {
     id: "main-3",
     role: "user",
-    text: "Keep implementing the dual-read adapter while I run a few side checks on lock ordering and backfill cost.",
+    text: "Keep both read paths in place while I check the lock order and backfill cost.",
   },
   {
     id: "main-4",
     role: "assistant",
-    text: "On it. I'm updating `internal/store/globaldb/ledger_dual_read.go` and adding the parity verification assertions now.",
+    text: "I’m comparing the results from both paths now. I’ll flag any invoices that differ.",
   },
 ];

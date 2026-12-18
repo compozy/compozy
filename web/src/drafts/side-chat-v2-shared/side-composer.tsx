@@ -11,6 +11,7 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 
+import { SessionComposerToolbar } from "@/components/assistant-ui/session-composer-toolbar";
 import { SessionVoiceButtonView } from "@/components/assistant-ui/session-voice-button-view";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import { AgentCommandSelect } from "@/systems/agent/components/agent-command-select";
@@ -27,6 +28,7 @@ import type { SessionMCPSummary } from "@/systems/session/lib/session-mcp-view";
 import type { VoiceDictationPhase } from "@/systems/session/lib/voice-dictation-types";
 
 import {
+  agentDisplayLabel,
   SIDE_AGENTS,
   SIDE_RUNTIME_ACP_OPTIONS,
   SIDE_RUNTIME_MODELS,
@@ -34,14 +36,13 @@ import {
 } from "./fixtures";
 import {
   SideComposerAttachmentsRail,
-  SideComposerCommandMenu,
-  SideComposerMentionMenu,
+  SideComposerShortcuts,
+  type SideShortcutPanel,
   SideComposerQueueStrip,
   SideComposerTrailingAction,
 } from "./side-composer-parts";
 import type { SideChatQueuedPrompt, SideChatStagedAttachment } from "./types";
 
-const EMPTY_SUBAGENTS: readonly SubagentView[] = [];
 const EMPTY_QUEUED_PROMPTS: readonly SideChatQueuedPrompt[] = [];
 const SAMPLE_VOICE_LEVELS = [0.25, 0.55, 0.8, 0.45, 0.7, 0.35] as const;
 
@@ -91,7 +92,6 @@ function AgentAndRuntimeControls({
   runtime,
   speed,
   onAgentChange,
-  onCancelAgentSwitch,
   onRuntimeChange,
   onSpeedChange,
 }: {
@@ -101,7 +101,6 @@ function AgentAndRuntimeControls({
   runtime: RuntimeSelectorValue;
   speed: RuntimeSpeed;
   onAgentChange: (next: string) => void;
-  onCancelAgentSwitch?: () => void;
   onRuntimeChange: (next: RuntimeSelectorValue, speed?: RuntimeSpeed) => void;
   onSpeedChange: (speed: RuntimeSpeed) => void;
 }) {
@@ -117,22 +116,7 @@ function AgentAndRuntimeControls({
         value={effectiveAgent}
         variant="composer"
       />
-      {isSwitchingAgent ? (
-        <div className="flex min-w-0 items-center gap-1">
-          <p
-            className="text-form-hint leading-snug text-fg-2"
-            data-testid="side-composer-agent-switch-note"
-            role="status"
-          >
-            Send to switch agents
-          </p>
-          {onCancelAgentSwitch ? (
-            <Button onClick={onCancelAgentSwitch} size="xs" type="button" variant="ghost">
-              Cancel
-            </Button>
-          ) : null}
-        </div>
-      ) : (
+      {isSwitchingAgent ? null : (
         <RuntimeSelector
           acpOptions={SIDE_RUNTIME_ACP_OPTIONS}
           disabled={disabled}
@@ -147,6 +131,64 @@ function AgentAndRuntimeControls({
         />
       )}
     </>
+  );
+}
+
+function SideAgentSwitchNotice({
+  effectiveAgent,
+  agentSwitchRefusal,
+  onCancelAgentSwitch,
+}: Pick<SideChatComposerProps, "agentSwitchRefusal" | "onCancelAgentSwitch"> & {
+  effectiveAgent: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 px-1">
+      {agentSwitchRefusal ? (
+        <p
+          className="text-form-hint leading-snug text-destructive"
+          data-testid="side-composer-agent-refusal"
+          role="alert"
+        >
+          {agentSwitchRefusal}
+        </p>
+      ) : (
+        <p
+          className="text-form-hint text-fg-2"
+          data-testid="side-composer-agent-switch-note"
+          role="status"
+        >
+          Send to switch to {agentDisplayLabel(effectiveAgent)}.
+        </p>
+      )}
+      {onCancelAgentSwitch ? (
+        <Button onClick={onCancelAgentSwitch} size="xs" type="button" variant="ghost">
+          Cancel
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function SideComposerSubagents({
+  subagents,
+  onOpenSubagent,
+  onStopSubagent,
+}: Pick<SideChatComposerProps, "subagents" | "onOpenSubagent" | "onStopSubagent">) {
+  if (!subagents?.length) return null;
+  return (
+    <SubagentComposerControl
+      counts={subagentCounts(subagents)}
+      onOpen={subagent => onOpenSubagent?.(subagent)}
+      onStop={
+        onStopSubagent
+          ? subagent => {
+              onStopSubagent(subagent);
+              return Promise.resolve();
+            }
+          : undefined
+      }
+      subagents={subagents}
+    />
   );
 }
 
@@ -165,10 +207,10 @@ export function SideChatComposer({
   text,
   onTextChange,
   agentName,
-  pendingSwitchAgent = null,
+  pendingSwitchAgent,
   onAgentChange,
   onCancelAgentSwitch,
-  agentSwitchRefusal = null,
+  agentSwitchRefusal,
   runtime,
   speed,
   onRuntimeChange,
@@ -181,7 +223,7 @@ export function SideChatComposer({
   mcpOpen,
   onMcpOpenChange,
   onMcpCheckServer,
-  subagents = EMPTY_SUBAGENTS,
+  subagents,
   onOpenSubagent,
   onStopSubagent,
   queuedPrompts = EMPTY_QUEUED_PROMPTS,
@@ -192,31 +234,28 @@ export function SideChatComposer({
   onSend,
   onStop,
 }: SideChatComposerProps) {
-  const [voicePhase, setVoicePhase] = useState<VoiceDictationPhase>("idle");
-  const [commandsOpen, setCommandsOpen] = useState(false);
-  const [mentionsOpen, setMentionsOpen] = useState(false);
+  const [voicePhase, setVoicePhase] = useState<VoiceDictationPhase>(() => "idle");
+  const [panel, setPanel] = useState<SideShortcutPanel>(() => null);
 
   const canSend = !disabled && (text.trim().length > 0 || attachments.length > 0);
   const effectiveAgent = pendingSwitchAgent ?? agentName;
   const isSwitchingAgent =
-    mode === "active" && pendingSwitchAgent !== null && pendingSwitchAgent !== agentName;
+    mode === "active" && Boolean(pendingSwitchAgent) && pendingSwitchAgent !== agentName;
 
   return (
     <div
-      className="flex shrink-0 flex-col gap-2 border-t border-line-soft bg-canvas px-3 pt-2.5 pb-3"
+      className="flex min-w-0 shrink-0 flex-col gap-2 bg-canvas px-3 pt-2.5 pb-3"
       data-composer-mode={mode}
       data-testid={`side-chat-composer-${mode}`}
     >
       <SideComposerQueueStrip onRemove={onRemoveQueuedPrompt} prompts={queuedPrompts} />
 
-      {agentSwitchRefusal ? (
-        <p
-          className="text-form-hint leading-snug text-destructive"
-          data-testid="side-composer-agent-refusal"
-          role="alert"
-        >
-          {agentSwitchRefusal}
-        </p>
+      {isSwitchingAgent ? (
+        <SideAgentSwitchNotice
+          effectiveAgent={effectiveAgent}
+          agentSwitchRefusal={agentSwitchRefusal}
+          onCancelAgentSwitch={onCancelAgentSwitch}
+        />
       ) : null}
 
       <InputGroup variant="composer">
@@ -231,7 +270,7 @@ export function SideChatComposer({
             onChange={event => {
               const next = event.target.value;
               onTextChange(next);
-              if (next === "/") setCommandsOpen(true);
+              if (next === "/") setPanel("commands");
             }}
             onKeyDown={event => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -243,106 +282,89 @@ export function SideChatComposer({
             value={text}
           />
 
-          <div
-            className="flex min-h-(--size-button-icon-default) min-w-0 items-end justify-between gap-2"
-            data-testid="side-composer-action-row"
-          >
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+          <SessionComposerToolbar
+            testId="side-composer-action-row"
+            selectors={
               <AgentAndRuntimeControls
                 disabled={disabled}
                 effectiveAgent={effectiveAgent}
                 isSwitchingAgent={isSwitchingAgent}
                 onAgentChange={onAgentChange}
-                onCancelAgentSwitch={onCancelAgentSwitch}
                 onRuntimeChange={onRuntimeChange}
                 onSpeedChange={onSpeedChange}
                 runtime={runtime}
                 speed={speed}
               />
-
-              {mode === "active" && subagents.length > 0 ? (
-                <SubagentComposerControl
-                  counts={subagentCounts(subagents)}
-                  onOpen={subagent => onOpenSubagent?.(subagent)}
-                  onStop={
-                    onStopSubagent
-                      ? subagent => {
-                          onStopSubagent(subagent);
-                          return Promise.resolve();
-                        }
-                      : undefined
-                  }
-                  subagents={subagents}
-                />
-              ) : null}
-
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <InputGroupButton
-                      aria-label="Attach files"
-                      data-testid="side-composer-attach-button"
-                      disabled={disabled}
-                      onClick={onAddSampleAttachment}
-                      size="tool-icon"
-                      type="button"
-                    />
-                  }
-                >
-                  <Paperclip aria-hidden="true" className="size-4" />
-                </TooltipTrigger>
-                <TooltipContent>Attach files (supports attachment-only send)</TooltipContent>
-              </Tooltip>
-
-              <SessionVoiceButtonView
-                disabled={disabled}
-                elapsedMs={12_000}
-                levels={SAMPLE_VOICE_LEVELS}
-                limitMs={300_000}
-                onCancel={() => setVoicePhase("idle")}
-                onPause={() => setVoicePhase("paused")}
-                onResume={() => setVoicePhase("recording")}
-                onStart={() => setVoicePhase("recording")}
-                onStop={() => {
-                  setVoicePhase("idle");
-                  const dictated =
-                    "Verify whether the composite index eliminates the temporary B-tree sort.";
-                  onTextChange(text.trim() ? `${text.trimEnd()} ${dictated}` : dictated);
-                }}
-                phase={voicePhase}
+            }
+            action={
+              <SideComposerTrailingAction
+                canSend={canSend}
+                mode={mode}
+                onSend={onSend}
+                onStop={onStop}
+                prompting={prompting}
               />
-
-              <MCPComposerControl
-                data={mcpData}
-                onAction={row => onMcpCheckServer?.(row.name)}
-                onOpenChange={onMcpOpenChange}
-                open={mcpOpen}
-                summary={mcpSummary}
+            }
+          >
+            {mode === "active" ? (
+              <SideComposerSubagents
+                subagents={subagents}
+                onOpenSubagent={onOpenSubagent}
+                onStopSubagent={onStopSubagent}
               />
+            ) : null}
 
-              <SideComposerCommandMenu
-                disabled={disabled}
-                onOpenChange={setCommandsOpen}
-                onPick={onTextChange}
-                open={commandsOpen}
-              />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <InputGroupButton
+                    aria-label="Attach files"
+                    data-testid="side-composer-attach-button"
+                    disabled={disabled}
+                    onClick={onAddSampleAttachment}
+                    size="tool-icon"
+                    type="button"
+                  />
+                }
+              >
+                <Paperclip aria-hidden="true" className="size-4" />
+              </TooltipTrigger>
+              <TooltipContent>Attach files</TooltipContent>
+            </Tooltip>
 
-              <SideComposerMentionMenu
-                disabled={disabled}
-                onOpenChange={setMentionsOpen}
-                onPick={mention => onTextChange(text ? `${text} ${mention} ` : `${mention} `)}
-                open={mentionsOpen}
-              />
-            </div>
-
-            <SideComposerTrailingAction
-              canSend={canSend}
-              mode={mode}
-              onSend={onSend}
-              onStop={onStop}
-              prompting={prompting}
+            <SessionVoiceButtonView
+              disabled={disabled}
+              elapsedMs={12_000}
+              levels={SAMPLE_VOICE_LEVELS}
+              limitMs={300_000}
+              onCancel={() => setVoicePhase("idle")}
+              onPause={() => setVoicePhase("paused")}
+              onResume={() => setVoicePhase("recording")}
+              onStart={() => setVoicePhase("recording")}
+              onStop={() => {
+                setVoicePhase("idle");
+                const dictated = "Does the index let SQLite skip the extra sort?";
+                onTextChange(text.trim() ? `${text.trimEnd()} ${dictated}` : dictated);
+              }}
+              phase={voicePhase}
             />
-          </div>
+
+            <MCPComposerControl
+              data={mcpData}
+              onAction={row => onMcpCheckServer?.(row.name)}
+              onOpenChange={onMcpOpenChange}
+              open={mcpOpen}
+              summary={mcpSummary}
+            />
+
+            <SideComposerShortcuts
+              disabled={disabled}
+              panel={panel}
+              onChange={setPanel}
+              onCommand={onTextChange}
+              onMention={mention => onTextChange(text ? `${text} ${mention} ` : `${mention} `)}
+            />
+          </SessionComposerToolbar>
         </div>
       </InputGroup>
     </div>

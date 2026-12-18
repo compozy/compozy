@@ -9,7 +9,7 @@ import { SideChatSessionWindow } from "../side-chat-v2-shared/session-window-fra
 import {
   useSideChatWorkspace,
   type SideChatWorkspaceInit,
-} from "../side-chat-v2-shared/use-side-chat-workspace";
+} from "../side-chat-v2-shared/hooks/use-side-chat-workspace";
 
 export const meta = definePrototype({
   title: "Tabs & lifecycle",
@@ -18,14 +18,14 @@ export const meta = definePrototype({
   route: "/sessions/$id",
   roles: ["operator", "viewer"],
   states: [
-    { id: "multi-parallel", label: "Multi-tab parallel (Needs you, Working, Unread, Failed)" },
+    { id: "multi-parallel", label: "Side chats in progress" },
     { id: "empty-new", label: "Empty — new side chat draft" },
     { id: "overflow-20", label: "Overflow strip (24 open side chats)" },
     { id: "inline-rename", label: "Inline tab rename (F2 / double-click)" },
     { id: "stopped", label: "Stopped side chat (resumes on send)" },
     { id: "closed-popover", label: "Closed popover (Reopen & Delete)" },
     { id: "delete-confirm", label: "Delete confirmation (loss summary)" },
-    { id: "delete-family-changed", label: "Delete conflict (family changed / 409)" },
+    { id: "delete-family-changed", label: "Delete after a new subagent starts" },
     { id: "promoted-toast", label: "Promoted to session (toast + Open session)" },
     { id: "more-actions-menu", label: "More session actions menu & attention trigger" },
   ],
@@ -95,13 +95,10 @@ function buildInitForState(state: string): SideChatWorkspaceInit {
         selection: { kind: "side", id: "sess-side-lock-order" },
         initialDeleteSideId: "sess-side-lock-order",
         initialDeleteConflict: {
-          kind: "family_changed",
-          message:
-            "This side chat changed while the dialog was open. Review the updated summary and confirm again.",
           updatedSubagentCount: 3,
         },
         initialSideDraftText: {
-          "sess-side-lock-order": "Check if DeleteOwnedSideChainTx covers grand-children.",
+          "sess-side-lock-order": "Check whether this also removes archived subagents.",
         },
         mainStatusKind: "working",
       };

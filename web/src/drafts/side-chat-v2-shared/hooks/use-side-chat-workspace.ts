@@ -6,21 +6,19 @@ import {
   createInitialClosedSides,
   createInitialOpenSides,
   createInitialSeenRevisions,
-} from "./fixtures";
+} from "../fixtures";
 import type {
   SideChatStagedAttachment,
   SideChatV2Item,
   SideDraftTab,
   SideTabSelection,
-} from "./types";
+} from "../types";
 import { useSideChatBridges } from "./use-side-chat-bridges";
 import { useSideChatDrafts } from "./use-side-chat-drafts";
 import { useSideChatLifecycle } from "./use-side-chat-lifecycle";
 
 export interface SideChatDeleteConflict {
-  kind: "family_changed" | "not_side";
-  message: string;
-  updatedSubagentCount?: number;
+  updatedSubagentCount: number;
 }
 
 export interface SideChatWorkspaceInit {
@@ -74,7 +72,7 @@ export function useSideChatWorkspace(init: SideChatWorkspaceInit = {}) {
   const [seenRevisions, setSeenRevisions] = useState<Record<string, number>>(() =>
     createInitialSeenRevisions(openSides)
   );
-  const [panelOpen, setPanelOpen] = useState(init.panelOpen ?? true);
+  const [panelOpen, setPanelOpen] = useState(() => init.panelOpen ?? true);
   const [sideDraftText, setSideDraftText] = useState<Record<string, string>>(
     () => init.initialSideDraftText ?? {}
   );
@@ -88,32 +86,34 @@ export function useSideChatWorkspace(init: SideChatWorkspaceInit = {}) {
     () => init.initialAgentSwitchRefusal ?? {}
   );
   const [renamingSideId, setRenamingSideId] = useState<string | null>(
-    init.initialRenameSideId ?? null
+    () => init.initialRenameSideId ?? null
   );
   const [deleteDialogSideId, setDeleteDialogSideId] = useState<string | null>(
-    init.initialDeleteSideId ?? null
+    () => init.initialDeleteSideId ?? null
   );
   const [deleteConflict, setDeleteConflict] = useState<SideChatDeleteConflict | null>(
-    init.initialDeleteConflict ?? null
+    () => init.initialDeleteConflict ?? null
   );
   const [closeConfirmSideId, setCloseConfirmSideId] = useState<string | null>(
-    init.initialCloseConfirmSideId ?? null
+    () => init.initialCloseConfirmSideId ?? null
   );
   const [closedPopoverOpen, setClosedPopoverOpen] = useState(
-    init.initialClosedPopoverOpen ?? false
+    () => init.initialClosedPopoverOpen ?? false
   );
-  const [moreActionsOpen, setMoreActionsOpen] = useState(init.initialMoreActionsOpen ?? false);
-  const [mcpPopoverOpen, setMcpPopoverOpen] = useState(init.initialMcpPopoverOpen ?? false);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(
+    () => init.initialMoreActionsOpen ?? false
+  );
+  const [mcpPopoverOpen, setMcpPopoverOpen] = useState(() => init.initialMcpPopoverOpen ?? false);
   const [subagentDrillIn, setSubagentDrillIn] = useState<{
     sideId: string;
     subagentId: string;
-  } | null>(init.initialSubagentDrillIn ?? null);
+  } | null>(() => init.initialSubagentDrillIn ?? null);
   const [promotedBanner, setPromotedBanner] = useState<{ title: string } | null>(
-    init.initialPromotedBanner ?? null
+    () => init.initialPromotedBanner ?? null
   );
-  const [mainStatusKind] = useState<SideMainStatusKind>(init.mainStatusKind ?? "working");
-  const [mainReadOnly] = useState(init.mainReadOnly ?? false);
-  const [mainComposerDraft, setMainComposerDraft] = useState(init.mainComposerDraft ?? "");
+  const [mainStatusKind] = useState<SideMainStatusKind>(() => init.mainStatusKind ?? "working");
+  const [mainReadOnly] = useState(() => init.mainReadOnly ?? false);
+  const [mainComposerDraft, setMainComposerDraft] = useState(() => init.mainComposerDraft ?? "");
   const [mainComposerAttachments, setMainComposerAttachments] = useState<
     SideChatStagedAttachment[]
   >(() => init.mainComposerAttachments ?? []);

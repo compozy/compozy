@@ -1,3 +1,7 @@
+import {
+  isSubagentStoppable,
+  subagentCounts,
+} from "@/systems/session/components/subagents/subagent-format";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import type { RuntimeSelectorValue } from "@/systems/runtime/components/runtime-selector";
 
@@ -8,11 +12,13 @@ import {
   SIDE_MCP_SUMMARY_HEALTHY,
   agentDisplayLabel,
   defaultRuntimeForAgent,
+  sideModelName,
 } from "./fixtures-catalog";
 import {
   resolveSideTabSignal,
   type SideChatStagedAttachment,
   type SideChatV2Item,
+  type SideChatSubagentRecord,
   type SideDraftTab,
   type SideTabSelection,
 } from "./types";
@@ -79,15 +85,16 @@ export function formatQuotedExcerpt(excerpt: string): string {
 
 export function nextSampleAttachment(
   existing: readonly SideChatStagedAttachment[],
-  prefix: string
+  prefix: string,
+  id: string
 ): SideChatStagedAttachment {
   const unused = SAMPLE_ATTACHMENTS.find(
     sample => !existing.some(item => item.localId === sample.localId)
   );
   if (unused) return unused;
   return {
-    localId: `loc-${prefix}-${Date.now()}`,
-    serverId: `att_${prefix}_${Date.now()}`,
+    localId: `loc-${prefix}-${id}`,
+    serverId: `att_${prefix}_${id}`,
     name: `trace-${existing.length + 1}.log`,
     mimeType: "text/plain",
     bytes: 6_420,
@@ -157,7 +164,7 @@ export function buildDraftSideItem(id: string, draft: SideDraftTab): SideChatV2I
   const userText =
     draft.text.trim() ||
     `[${draft.attachments.length} attachment${draft.attachments.length === 1 ? "" : "s"}]`;
-  const assistantText = `Started with **${agentDisplayLabel(draft.agentName)}** (${draft.runtime.model}). Reviewed your opening question${draft.attachments.length > 0 ? ` and ${draft.attachments.length} staged attachment(s)` : ""} without touching the main session turn.`;
+  const assistantText = `**${agentDisplayLabel(draft.agentName)}** is reviewing your question with ${sideModelName(draft.runtime.model)}.`;
   return buildCreatedSideItem({
     id,
     title,
@@ -170,6 +177,31 @@ export function buildDraftSideItem(id: string, draft: SideDraftTab): SideChatV2I
   });
 }
 
+function stopDelegatedRecord(record: SideChatSubagentRecord): SideChatSubagentRecord {
+  if (!isSubagentStoppable(record.view)) return record;
+  return {
+    ...record,
+    pendingPermission: null,
+    pendingClarification: null,
+    view: { ...record.view, status: "canceled", child_activity: "stopped", progress: "" },
+  };
+}
+
+export function stopSideSubagent(item: SideChatV2Item, subagentId: string): SideChatV2Item {
+  const subagents = item.subagents.map(record =>
+    record.view.id === subagentId ? stopDelegatedRecord(record) : record
+  );
+  const counts = subagentCounts(subagents.map(record => record.view));
+  const settled = !item.prompting && counts.live === 0;
+  return {
+    ...item,
+    subagents,
+    subagent_summary: item.subagent_summary ? { ...item.subagent_summary, ...counts } : null,
+    badge: settled ? "done" : item.badge,
+    busy_switch_refusal: settled ? null : item.busy_switch_refusal,
+  };
+}
+
 export function buildStoppedSideItem(item: SideChatV2Item): SideChatV2Item {
   return {
     ...item,
@@ -180,16 +212,7 @@ export function buildStoppedSideItem(item: SideChatV2Item): SideChatV2Item {
     subagent_summary: item.subagent_summary
       ? { ...item.subagent_summary, live: 0, attention: 0 }
       : null,
-    subagents: item.subagents.map(record =>
-      record.view.origin === "delegated" &&
-      (record.view.status === "running" || record.view.status === "waiting")
-        ? {
-            ...record,
-            pendingPermission: null,
-            view: { ...record.view, status: "canceled", child_activity: "stopped" },
-          }
-        : record
-    ),
+    subagents: item.subagents.map(stopDelegatedRecord),
   };
 }
 
@@ -212,16 +235,16 @@ export function applyAgentSwitchToSide(
     messages: [
       ...item.messages,
       {
-        id: `sw-u-${Date.now()}`,
+        id: `sw-u-${item.messages.length}`,
         role: "user",
         text,
         timestamp: "12:23",
         switchedFromAgent: prevAgent,
       },
       {
-        id: `sw-a-${Date.now() + 1}`,
+        id: `sw-a-${item.messages.length + 1}`,
         role: "assistant",
-        text: `Switched in place from **${agentDisplayLabel(prevAgent)}** to **${agentDisplayLabel(nextAgent)}** (${nextRuntime.model}). Keeping this tab and parent session link intact.`,
+        text: `**${agentDisplayLabel(nextAgent)}** is reviewing your message with ${sideModelName(nextRuntime.model)}.`,
         timestamp: "12:23",
       },
     ],
@@ -242,16 +265,16 @@ export function applyReplyToSide(
     messages: [
       ...item.messages,
       {
-        id: `m-u-${Date.now()}`,
+        id: `m-u-${item.messages.length}`,
         role: "user",
         text: text || `[${attachments.length} attachment${attachments.length === 1 ? "" : "s"}]`,
         timestamp: "12:23",
         attachments,
       },
       {
-        id: `m-a-${Date.now() + 1}`,
+        id: `m-a-${item.messages.length + 1}`,
         role: "assistant",
-        text: `Confirmed in **${item.name}** without interrupting the main session.`,
+        text: "I’ll check that next.",
         timestamp: "12:23",
       },
     ],
@@ -293,17 +316,17 @@ export function applySubagentPermissionToSide(
         child_activity: "idle" as const,
         progress: "",
         result_preview: approved
-          ? "EXPLAIN QUERY PLAN confirmed SEARCH ledger_entries USING INDEX idx_ledger_invoice_created (no temp B-tree)."
-          : "Permission declined by operator.",
+          ? "SQLite used the index without an extra sort."
+          : "Permission declined.",
       },
       messages: [
         ...record.messages,
         {
-          id: `sub-res-${Date.now()}`,
+          id: `sub-res-${record.messages.length}`,
           role: "assistant" as const,
           text: approved
-            ? "Ran `EXPLAIN QUERY PLAN`: **SEARCH ledger_entries USING INDEX idx_ledger_invoice_created** — zero temporary B-tree sort and 1.8 ms median scan."
-            : "Permission declined. Stopped before executing `sqlite3`.",
+            ? "SQLite used the new index without an extra sort. The median scan took 1.8 ms."
+            : "I stopped before running the query.",
           timestamp: "12:24",
         },
       ],

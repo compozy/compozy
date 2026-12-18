@@ -51,8 +51,7 @@ function HighlightedSelectionTurn({
   return (
     <div className="flex flex-col gap-2">
       <p className="text-transcript-message text-fg">
-        I&apos;ve staged the Goose migration and updated the repository layer. Before flipping the
-        dual-read flag, note two subtle invariants:
+        The migration is ready. I checked two risks before switching reads.
       </p>
       <div className="relative">
         {activeExcerpt ? <AskSelectionToolbar excerpt={activeExcerpt} onAsk={onAsk} /> : null}
@@ -61,9 +60,8 @@ function HighlightedSelectionTurn({
         </p>
       </div>
       <p className="text-transcript-message text-fg">
-        2. Adding <code className="font-mono text-small-body">(invoice_id, created_at DESC)</code>{" "}
-        avoids the temp B-tree sort during backfill, keeping p99 reads under 4 ms while WAL
-        checkpoints run concurrently.
+        2. The new index returns invoices in date order. Even during the backfill, 99% of reads took
+        less than 4 ms.
       </p>
     </div>
   );
@@ -113,7 +111,7 @@ export function MainSessionTranscript({
   onAskInSideChat: (excerpt: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [selectedMainText, setSelectedMainText] = useState<string | null>(null);
+  const [selectedMainText, setSelectedMainText] = useState<string | null>(() => null);
 
   useEffect(() => {
     if (mainReadOnly || viewer) return;
@@ -154,7 +152,7 @@ export function MainSessionTranscript({
             activeExcerpt={activeExcerpt}
             key={turn.id}
             onAsk={handleAsk}
-            showSelectionToolbar={showSelectionToolbar}
+            showSelectionToolbar={showSelectionToolbar && !viewer && !mainReadOnly}
             turn={turn}
           />
         ))}

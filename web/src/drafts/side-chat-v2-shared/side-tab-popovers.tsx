@@ -10,6 +10,8 @@ import {
   PopoverTrigger,
   SearchInput,
   StateGlyph,
+  Tooltip,
+  TooltipContent,
   cn,
 } from "@compozy/ui";
 
@@ -55,8 +57,8 @@ export function InlineTabRenameInput({
   onCommit: (nextTitle: string) => string | null;
   onCancel: () => void;
 }) {
-  const [value, setValue] = useState(initialValue);
-  const [error, setError] = useState<string | null>(null);
+  const [value, setValue] = useState(() => initialValue);
+  const [error, setError] = useState<string | null>(() => null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -74,11 +76,11 @@ export function InlineTabRenameInput({
   };
 
   return (
-    <div className="relative flex items-center" data-testid="side-chat-inline-rename">
+    <div className="flex min-w-0 flex-1 items-center" data-testid="side-chat-inline-rename">
       <Input
         aria-invalid={error ? true : undefined}
         aria-label="Rename side chat"
-        className="h-6 w-40 px-1.5 text-small-body"
+        className="h-7 w-full px-2 text-small-body"
         onBlur={tryCommit}
         onChange={event => {
           setValue(event.target.value);
@@ -97,14 +99,11 @@ export function InlineTabRenameInput({
         ref={inputRef}
         value={value}
       />
-      {error ? (
-        <span
-          className="absolute top-full left-0 z-30 mt-1 rounded-sm border border-destructive/40 bg-popover px-2 py-0.5 text-micro whitespace-nowrap text-destructive shadow-pop"
-          role="alert"
-        >
+      <Tooltip open={Boolean(error)}>
+        <TooltipContent anchor={inputRef} role="alert" side="bottom" className="text-destructive">
           {error}
-        </span>
-      ) : null}
+        </TooltipContent>
+      </Tooltip>
     </div>
   );
 }
@@ -124,11 +123,16 @@ export function SideTabOverflowMenu({
   seenRevisions: Readonly<Record<string, number>>;
   onSelectSide: (id: string) => void;
   onSelectDraft: (draftId: string) => void;
-  onNewDraft: () => void;
+  onNewDraft?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(() => false);
+  const [query, setQuery] = useState(() => "");
   const normalized = query.trim().toLowerCase();
+  const filteredDrafts = draftTabs.filter(
+    draft =>
+      (draft.text.trim() || "New side chat").toLowerCase().includes(normalized) ||
+      agentDisplayLabel(draft.agentName).toLowerCase().includes(normalized)
+  );
   const filteredSides = normalized
     ? openSides.filter(
         side =>
@@ -143,22 +147,22 @@ export function SideTabOverflowMenu({
         render={
           <Button
             aria-label={`All open side chats (${openSides.length + draftTabs.length})`}
-            className="shrink-0 gap-1"
+            className="shrink-0 gap-1 px-2 text-fg-2 data-[popup-open]:bg-selected"
             data-testid="side-chat-overflow-trigger"
-            size="xs"
+            size="sm"
             type="button"
             variant="quiet"
           />
         }
       >
-        <span className="font-mono text-micro tabular-nums">
+        <span className="text-small-body font-medium tabular-nums">
           {openSides.length + draftTabs.length}
         </span>
-        <ChevronDown aria-hidden="true" className="size-3" />
+        <ChevronDown aria-hidden="true" className="size-3.5 text-subtle" />
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-80 max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0"
+        className="w-80 max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0"
         data-testid="side-chat-overflow-popover"
       >
         <div className="border-b border-line-soft p-2">
@@ -169,14 +173,14 @@ export function SideTabOverflowMenu({
             value={query}
           />
         </div>
-        <div className="max-h-72 overflow-y-auto overscroll-contain p-1.5">
-          {draftTabs.map(draft => {
+        <div className="min-h-0 max-h-80 overflow-y-auto overscroll-contain p-1.5">
+          {filteredDrafts.map(draft => {
             const selected = selection?.kind === "draft" && selection.draftId === draft.id;
             return (
               <button
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-small-body transition-colors",
-                  selected ? "bg-selected text-fg-strong" : "text-fg hover:bg-surface-2"
+                  "flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-small-body transition-colors",
+                  selected ? "bg-fg/12 text-fg-strong" : "text-fg hover:bg-surface-2"
                 )}
                 key={draft.id}
                 onClick={() => {
@@ -186,13 +190,13 @@ export function SideTabOverflowMenu({
                 type="button"
               >
                 <span className="min-w-0 flex-1 truncate italic">
-                  {draft.text.trim() ? draft.text.trim().slice(0, 32) : "New side chat"}
+                  {draft.text.trim() ? draft.text.trim() : "New side chat"}
                 </span>
                 <span className="shrink-0 text-micro text-subtle">Draft</span>
               </button>
             );
           })}
-          {filteredSides.length === 0 ? (
+          {filteredSides.length === 0 && filteredDrafts.length === 0 ? (
             <p className="px-2.5 py-4 text-center text-small-body text-muted-foreground">
               No side chats match “{query}”.
             </p>
@@ -203,8 +207,8 @@ export function SideTabOverflowMenu({
               return (
                 <button
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-small-body transition-colors",
-                    selected ? "bg-selected text-fg-strong" : "text-fg hover:bg-surface-2"
+                    "flex min-h-10 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-small-body transition-colors",
+                    selected ? "bg-fg/12 text-fg-strong" : "text-fg hover:bg-surface-2"
                   )}
                   key={side.id}
                   onClick={() => {
@@ -227,21 +231,23 @@ export function SideTabOverflowMenu({
             })
           )}
         </div>
-        <div className="border-t border-line-soft p-1.5">
-          <Button
-            className="w-full justify-start"
-            onClick={() => {
-              onNewDraft();
-              setOpen(false);
-            }}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            <Plus aria-hidden="true" data-icon="inline-start" />
-            New side chat
-          </Button>
-        </div>
+        {onNewDraft ? (
+          <div className="border-t border-line-soft p-1.5">
+            <Button
+              className="w-full justify-start"
+              onClick={() => {
+                onNewDraft();
+                setOpen(false);
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              <Plus aria-hidden="true" data-icon="inline-start" />
+              New side chat
+            </Button>
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   );
@@ -268,9 +274,9 @@ export function ClosedSidesPopover({
         render={
           <Button
             aria-label={`Closed side chats (${closedSides.length})`}
-            className="shrink-0 gap-1"
+            className="shrink-0 gap-1.5 px-2 text-muted-foreground hover:text-fg data-[popup-open]:bg-selected"
             data-testid="side-chat-closed-trigger"
-            size="xs"
+            size="sm"
             type="button"
             variant="quiet"
           />
@@ -279,23 +285,22 @@ export function ClosedSidesPopover({
         <Archive aria-hidden="true" className="size-3.5" />
         <span>Closed</span>
         {closedSides.length > 0 ? (
-          <span className="font-mono text-micro text-subtle tabular-nums">
+          <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-fg/8 px-1 text-micro font-medium text-fg-2 tabular-nums">
             {closedSides.length}
           </span>
         ) : null}
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-84 max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0"
+        className="w-92 max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0"
         data-testid="side-chat-closed-popover"
       >
         <div className="flex items-center justify-between border-b border-line-soft px-3.5 py-2.5">
           <PopoverTitle className="text-small-body font-medium text-fg-strong">
             Closed side chats
           </PopoverTitle>
-          <span className="text-micro text-subtle tabular-nums">{closedSides.length} archived</span>
         </div>
-        <div className="max-h-72 overflow-y-auto overscroll-contain p-1.5">
+        <div className="min-h-0 max-h-80 overflow-y-auto overscroll-contain p-1.5">
           {closedSides.length === 0 ? (
             <p className="px-3 py-5 text-center text-small-body text-muted-foreground">
               No closed side chats yet.
@@ -312,7 +317,7 @@ export function ClosedSidesPopover({
                   <span className="text-micro text-subtle">
                     {agentDisplayLabel(side.agent_name)}
                     {side.owned_subagent_count > 0
-                      ? ` · ${side.owned_subagent_count} subagent`
+                      ? ` · ${side.owned_subagent_count} ${side.owned_subagent_count === 1 ? "subagent" : "subagents"}`
                       : ""}
                   </span>
                 </div>
@@ -330,7 +335,10 @@ export function ClosedSidesPopover({
                     <Button
                       aria-label={`Delete ${side.name}`}
                       className="text-muted-foreground hover:text-destructive"
-                      onClick={() => onDelete(side.id)}
+                      onClick={() => {
+                        onOpenChange(false);
+                        onDelete(side.id);
+                      }}
                       size="icon-xs"
                       type="button"
                       variant="quiet"

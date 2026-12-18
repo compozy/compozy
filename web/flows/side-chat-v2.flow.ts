@@ -91,16 +91,8 @@ export const flow = defineFlow({
     ["active-composer", "agent-refusal", { on: "Schema Architect" }],
 
     // Subagent drill-ins & Main <-> Side bridges
-    [
-      "active-composer",
-      "subagent-delegated",
-      { on: "Verify EXPLAIN QUERY PLAN on composite index" },
-    ],
-    [
-      "multi-parallel",
-      "subagent-native",
-      { on: "Map WAL checkpoint contention across store tests" },
-    ],
+    ["active-composer", "subagent-delegated", { on: "Verify the composite index" }],
+    ["multi-parallel", "subagent-native", { on: "Check for delays during backfill" }],
     ["selection-ask", "draft-full", { on: "Ask in side chat" }],
     ["multi-parallel", "send-to-main", { on: "Send to main" }],
     ["btw-attachments", "active-composer", { on: "Send to main session" }],

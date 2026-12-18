@@ -1,5 +1,6 @@
-import { ArrowUp, AtSign, Square, SquareSlash, X } from "@compozy/ui/icons";
+import { ArrowUp, AtSign, Ellipsis, Square, SquareSlash, X } from "@compozy/ui/icons";
 
+import { useRef } from "react";
 import {
   Button,
   InputGroupButton,
@@ -66,7 +67,7 @@ export function SideComposerQueueStrip({
   if (prompts.length === 0) return null;
   return (
     <div
-      className="flex flex-col gap-1 rounded-md border border-line-soft bg-canvas-soft px-2.5 py-2"
+      className="flex max-h-32 flex-col gap-1 overflow-y-auto px-2 py-1"
       data-testid="side-composer-queue-strip"
     >
       <span className="text-micro font-medium text-subtle">Queued ({prompts.length})</span>
@@ -122,101 +123,144 @@ export function SideComposerAttachmentsRail({
   );
 }
 
-export function SideComposerCommandMenu({
-  open,
-  disabled,
-  onOpenChange,
-  onPick,
-}: {
-  open: boolean;
-  disabled: boolean;
-  onOpenChange: (next: boolean) => void;
-  onPick: (cmd: string) => void;
-}) {
+export type SideShortcutPanel = "tools" | "commands" | "mentions" | null;
+
+function CommandList({ onPick }: { onPick: (command: string) => void }) {
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger
-        render={
-          <InputGroupButton
-            aria-label="Slash commands"
-            data-testid="side-composer-commands-button"
-            disabled={disabled}
-            size="tool-icon"
-            type="button"
-          />
-        }
-      >
-        <SquareSlash aria-hidden="true" className="size-3.5" />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-76 p-1.5" side="top">
-        <p className="px-2 py-1 text-micro font-medium text-subtle">Side chat commands</p>
-        {SIDE_COMMAND_CATALOG.map(item => (
-          <button
-            className={cn(
-              "flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors",
-              item.available ? "text-fg hover:bg-surface-2" : "cursor-not-allowed opacity-55"
-            )}
-            disabled={!item.available}
-            key={item.cmd}
-            onClick={() => {
-              onPick(`${item.cmd} `);
-              onOpenChange(false);
-            }}
-            type="button"
-          >
-            <span className="flex items-center gap-2 text-small-body">
-              <code className="font-mono font-medium">{item.cmd}</code>
-              <span className="text-muted-foreground">{item.label}</span>
-            </span>
-            <span className="text-micro text-subtle">{item.note}</span>
-          </button>
-        ))}
-      </PopoverContent>
-    </Popover>
+    <>
+      <p className="px-2 py-1.5 text-small-body font-medium text-fg">Side chat commands</p>
+      {SIDE_COMMAND_CATALOG.map(item => (
+        <button
+          className={cn(
+            "flex min-h-10 w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-small-body transition-colors",
+            item.available
+              ? "text-fg hover:bg-surface-2"
+              : "cursor-not-allowed text-muted-foreground"
+          )}
+          disabled={!item.available}
+          key={item.cmd}
+          onClick={() => onPick(`${item.cmd} `)}
+          title={item.note}
+          type="button"
+        >
+          <code className="min-w-20 font-mono">{item.cmd}</code>
+          {item.label}
+        </button>
+      ))}
+    </>
   );
 }
 
-export function SideComposerMentionMenu({
-  open,
+export function SideComposerShortcuts({
   disabled,
-  onOpenChange,
-  onPick,
+  panel,
+  onChange,
+  onCommand,
+  onMention,
 }: {
-  open: boolean;
   disabled: boolean;
-  onOpenChange: (next: boolean) => void;
-  onPick: (mention: string) => void;
+  panel: SideShortcutPanel;
+  onChange: (panel: SideShortcutPanel) => void;
+  onCommand: (command: string) => void;
+  onMention: (mention: string) => void;
 }) {
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger
-        render={
-          <InputGroupButton
-            aria-label="Mention file"
-            data-testid="side-composer-mentions-button"
-            disabled={disabled}
-            size="tool-icon"
-            type="button"
-          />
-        }
+  const anchor = useRef<HTMLDivElement>(null);
+  const showTools = panel === "tools";
+  const buttonSize = showTools ? "tool" : "tool-icon";
+  const buttonClass = showTools ? "w-full justify-start" : undefined;
+  const shortcutButtons = (
+    <>
+      <InputGroupButton
+        aria-label="Slash commands"
+        className={buttonClass}
+        data-testid="side-composer-commands-button"
+        disabled={disabled}
+        onClick={() => onChange("commands")}
+        size={buttonSize}
+        title="Slash commands"
+        type="button"
       >
-        <AtSign aria-hidden="true" className="size-3.5" />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-1.5" side="top">
-        <p className="px-2 py-1 text-micro font-medium text-subtle">Mention workspace file</p>
-        {SAMPLE_MENTIONS.map(mention => (
-          <button
-            className="flex w-full items-center rounded-md px-2 py-1.5 text-left font-mono text-mono-id text-fg hover:bg-surface-2"
-            key={mention}
-            onClick={() => {
-              onPick(mention);
-              onOpenChange(false);
+        <SquareSlash aria-hidden="true" className="size-4" />
+        {showTools ? "Slash commands" : null}
+      </InputGroupButton>
+      <InputGroupButton
+        aria-label="Mention file"
+        className={buttonClass}
+        data-testid="side-composer-mentions-button"
+        disabled={disabled}
+        onClick={() => onChange("mentions")}
+        size={buttonSize}
+        title="Mention file"
+        type="button"
+      >
+        <AtSign aria-hidden="true" className="size-4" />
+        {showTools ? "Mention file" : null}
+      </InputGroupButton>
+    </>
+  );
+  return (
+    <Popover open={panel !== null} onOpenChange={open => onChange(open ? "tools" : null)}>
+      <div ref={anchor} className="flex items-center">
+        <PopoverTrigger
+          render={
+            <InputGroupButton
+              aria-label="More tools"
+              className="data-[popup-open]:bg-selected @[540px]/composer:hidden"
+              disabled={disabled}
+              size="tool-icon"
+              title="More tools"
+              type="button"
+            />
+          }
+        >
+          <Ellipsis aria-hidden="true" className="size-4" />
+        </PopoverTrigger>
+        {!showTools ? (
+          <div className="hidden items-center gap-1 @[540px]/composer:inline-flex">
+            {shortcutButtons}
+          </div>
+        ) : null}
+      </div>
+      <PopoverContent
+        align="end"
+        anchor={anchor}
+        aria-label={
+          showTools ? "More tools" : panel === "commands" ? "Slash commands" : "Mention file"
+        }
+        className={cn(
+          "max-h-(--available-height) gap-0.5 overflow-y-auto p-1.5",
+          showTools ? "w-48" : "w-80"
+        )}
+        side="top"
+      >
+        {showTools ? shortcutButtons : null}
+        {panel === "commands" ? (
+          <CommandList
+            onPick={cmd => {
+              onCommand(cmd);
+              onChange(null);
             }}
-            type="button"
-          >
-            {mention}
-          </button>
-        ))}
+          />
+        ) : null}
+        {panel === "mentions" ? (
+          <>
+            <p className="px-2 py-1.5 text-small-body font-medium text-fg">Mention a file</p>
+            {SAMPLE_MENTIONS.map(mention => (
+              <Button
+                className="h-auto min-h-10 w-full justify-start rounded-md px-2.5 text-left font-mono text-mono-id whitespace-normal wrap-anywhere"
+                key={mention}
+                onClick={() => {
+                  onMention(mention);
+                  onChange(null);
+                }}
+                type="button"
+                variant="ghost"
+              >
+                {mention}
+              </Button>
+            ))}
+          </>
+        ) : null}
       </PopoverContent>
     </Popover>
   );

@@ -1,13 +1,13 @@
 import { toast } from "@compozy/ui";
 import { useCallback, type Dispatch, type RefObject, type SetStateAction } from "react";
 
-import { DEFAULT_MAIN_RUNTIME } from "./fixtures";
+import { DEFAULT_MAIN_RUNTIME } from "../fixtures";
 import type {
   SideChatStagedAttachment,
   SideChatV2Item,
   SideDraftTab,
   SideTabSelection,
-} from "./types";
+} from "../types";
 import {
   applyMcpCheckToSide,
   applySubagentClarificationToSide,
@@ -16,7 +16,7 @@ import {
   formatQuotedExcerpt,
   isDraftEmpty,
   nextSampleAttachment,
-} from "./workspace-helpers";
+} from "../workspace-helpers";
 
 export interface UseSideChatBridgesParams {
   draftTabs: readonly SideDraftTab[];
@@ -73,9 +73,7 @@ export function useSideChatBridges({
         )
       );
       toast.message(
-        decision.startsWith("allow")
-          ? "Approved subagent action (main session untouched)"
-          : "Declined subagent action"
+        decision.startsWith("allow") ? "Approved subagent action" : "Declined subagent action"
       );
     },
     [setOpenSides]
@@ -144,7 +142,9 @@ export function useSideChatBridges({
       userText:
         question ||
         `[${consumedAttachments.length} attachment${consumedAttachments.length === 1 ? "" : "s"}]`,
-      assistantText: `Opened via \`/${match[1]?.toLowerCase()}\` with ${consumedAttachments.length} staged attachment(s). Main session transcript and turn were untouched.`,
+      assistantText: consumedAttachments.length
+        ? "I’ll check the attached files first."
+        : "I’ll check that now.",
       attachments: consumedAttachments,
     });
     setOpenSides(prev => [created, ...prev]);
@@ -171,9 +171,10 @@ export function useSideChatBridges({
 
   const addSampleAttachmentToDraft = useCallback(
     (draftId: string) => {
+      const id = crypto.randomUUID();
       updateDraft(draftId, item => ({
         ...item,
-        attachments: [...item.attachments, nextSampleAttachment(item.attachments, "draft")],
+        attachments: [...item.attachments, nextSampleAttachment(item.attachments, "draft", id)],
       }));
     },
     [updateDraft]
@@ -181,9 +182,10 @@ export function useSideChatBridges({
 
   const addSampleAttachmentToSide = useCallback(
     (sideId: string) => {
+      const id = crypto.randomUUID();
       setSideDraftAttachments(prev => {
         const current = prev[sideId] ?? [];
-        return { ...prev, [sideId]: [...current, nextSampleAttachment(current, "side")] };
+        return { ...prev, [sideId]: [...current, nextSampleAttachment(current, "side", id)] };
       });
     },
     [setSideDraftAttachments]

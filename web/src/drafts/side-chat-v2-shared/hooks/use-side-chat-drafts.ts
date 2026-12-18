@@ -3,19 +3,19 @@ import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import type { RuntimeSelectorValue } from "@/systems/runtime/components/runtime-selector";
 
-import { createEmptyDraftTab } from "./fixtures";
+import { createEmptyDraftTab } from "../fixtures";
 import type {
   SideChatStagedAttachment,
   SideChatV2Item,
   SideDraftTab,
   SideTabSelection,
-} from "./types";
+} from "../types";
 import {
   applyAgentSwitchToSide,
   applyReplyToSide,
   buildDraftSideItem,
   isDraftEmpty,
-} from "./workspace-helpers";
+} from "../workspace-helpers";
 
 export interface UseSideChatDraftsParams {
   openSides: readonly SideChatV2Item[];
@@ -145,13 +145,13 @@ export function useSideChatDrafts({
       if (simulateCreateFailureOnDraftId === draftId && !draft.openingError) {
         updateDraft(draftId, item => ({
           ...item,
-          openingError:
-            "Couldn't open the side chat. The daemon rejected the pre-commit staging batch.",
+          openingError: "Couldn’t open the side chat. Try again.",
         }));
         return;
       }
       const newId = `sess-side-new-${sideCounterRef.current++}`;
-      setOpenSides(prev => [buildDraftSideItem(newId, draft), ...prev]);
+      const created = buildDraftSideItem(newId, draft);
+      setOpenSides(prev => [created, ...prev]);
       setDraftTabs(prev => prev.filter(item => item.id !== draftId));
       setSeenRevisions(prev => ({ ...prev, [newId]: 1 }));
       setSelection({ kind: "side", id: newId });
@@ -201,12 +201,17 @@ export function useSideChatDrafts({
       }
 
       if (side.prompting) {
+        const queued = {
+          id: crypto.randomUUID(),
+          text: [text, ...attachments.map(file => file.name)].filter(Boolean).join(" · "),
+        };
+        setSideDraftAttachments(prev => ({ ...prev, [sideId]: [] }));
         setOpenSides(prev =>
           prev.map(item =>
             item.id === sideId
               ? {
                   ...item,
-                  queued_prompts: [...item.queued_prompts, { id: `q-${Date.now()}`, text }],
+                  queued_prompts: [...item.queued_prompts, queued],
                 }
               : item
           )
@@ -234,6 +239,22 @@ export function useSideChatDrafts({
     ]
   );
 
+  const removeQueuedPrompt = useCallback(
+    (sideId: string, promptId: string) => {
+      setOpenSides(prev =>
+        prev.map(item =>
+          item.id === sideId
+            ? {
+                ...item,
+                queued_prompts: item.queued_prompts.filter(prompt => prompt.id !== promptId),
+              }
+            : item
+        )
+      );
+    },
+    [setOpenSides]
+  );
+
   const updateSideRuntime = useCallback(
     (sideId: string, next: RuntimeSelectorValue, speed?: RuntimeSpeed) => {
       setOpenSides(prev =>
@@ -253,6 +274,7 @@ export function useSideChatDrafts({
     updateDraft,
     submitDraft,
     sendActiveSideMessage,
+    removeQueuedPrompt,
     updateSideRuntime,
   };
 }

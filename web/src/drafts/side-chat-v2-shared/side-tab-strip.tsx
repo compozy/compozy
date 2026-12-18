@@ -26,6 +26,7 @@ import {
 import { SessionSideMainStatus } from "@/systems/session/components/side-chat/session-side-main-status";
 import { sideMainStatusOf, type SideMainStatusKind } from "@/systems/session/lib/session-side";
 
+import { useSideTabRail } from "./hooks/use-side-tab-rail";
 import { agentDisplayLabel } from "./fixtures";
 import {
   ClosedSidesPopover,
@@ -39,6 +40,33 @@ import {
   type SideDraftTab,
   type SideTabSelection,
 } from "./types";
+
+const TAB_CLASS =
+  "group/side-tab flex h-8 min-w-28 max-w-[min(13.5rem,calc(100%-3.5rem))] shrink-0 items-center gap-1 rounded-md pr-1.5 pl-3 text-small-body text-muted-foreground transition-colors hover:bg-surface-2 hover:text-fg data-selected:bg-fg/12 data-selected:text-fg-strong data-selected:shadow-highlight";
+const TAB_BUTTON_CLASS =
+  "flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:shadow-focus-inset";
+
+export function SideChatHideButton({ onHide }: { onHide: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label="Hide side chats"
+            data-testid="side-chat-hide"
+            onClick={onHide}
+            size="icon-sm"
+            type="button"
+            variant="quiet"
+          />
+        }
+      >
+        <Minus aria-hidden="true" className="size-4" />
+      </TooltipTrigger>
+      <TooltipContent>Hide side chats · ⌘⌥S</TooltipContent>
+    </Tooltip>
+  );
+}
 
 function SidePersistedTabItem({
   side,
@@ -76,10 +104,8 @@ function SidePersistedTabItem({
 
   return (
     <div
-      className={cn(
-        "group/side-tab flex h-7 shrink-0 items-center gap-1 rounded-md pr-1 pl-2 text-small-body transition-colors",
-        isSelected ? "bg-fg/12 text-fg-strong" : "text-fg-2 hover:bg-surface-2 hover:text-fg"
-      )}
+      className={cn(TAB_CLASS, isRenaming && "w-52 px-1")}
+      data-renaming={isRenaming || undefined}
       data-selected={isSelected ? "true" : undefined}
       data-testid={`side-tab-${side.id}`}
     >
@@ -95,7 +121,7 @@ function SidePersistedTabItem({
             render={
               <button
                 aria-selected={isSelected}
-                className="flex min-w-0 items-center gap-1.5 py-0.5 text-left outline-none focus-visible:underline"
+                className={TAB_BUTTON_CLASS}
                 onClick={onSelect}
                 onDoubleClick={() => {
                   if (!viewer) onStartRename();
@@ -127,14 +153,14 @@ function SidePersistedTabItem({
             render={
               <Button
                 aria-label={`Actions for ${side.name}`}
-                className="size-5 text-subtle opacity-70 hover:text-fg group-hover/side-tab:opacity-100"
+                className="size-6 shrink-0 text-subtle hover:text-fg data-[popup-open]:bg-fg/10"
                 size="icon-xs"
                 type="button"
                 variant="quiet"
               />
             }
           >
-            <Ellipsis aria-hidden="true" className="size-3" />
+            <Ellipsis aria-hidden="true" className="size-3.5" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48">
             <DropdownMenuItem onClick={onStartRename}>
@@ -182,22 +208,18 @@ function SideDraftTabItem({
   onDiscard: () => void;
   onKeyDown: (event: React.KeyboardEvent) => void;
 }) {
-  const label = draft.text.trim()
-    ? draft.text.trim().replace(/^>\s*/gm, "").slice(0, 26)
-    : "New side chat";
+  const label = draft.text.trim() ? draft.text.trim().replace(/^>\s*/gm, "") : "New side chat";
 
   return (
     <div
-      className={cn(
-        "flex h-7 shrink-0 items-center gap-1 rounded-md pr-1 pl-2.5 text-small-body transition-colors",
-        isSelected ? "bg-fg/12 text-fg-strong" : "text-fg-2 hover:bg-surface-2 hover:text-fg"
-      )}
+      className={cn(TAB_CLASS, !canDiscard && "pr-3")}
       data-selected={isSelected ? "true" : undefined}
       data-testid={`side-draft-tab-${draft.id}`}
     >
       <button
         aria-selected={isSelected}
-        className="flex min-w-0 items-center gap-1.5 text-left outline-none"
+        className={TAB_BUTTON_CLASS}
+        title={label}
         onClick={onSelect}
         onKeyDown={onKeyDown}
         role="tab"
@@ -205,12 +227,12 @@ function SideDraftTabItem({
         type="button"
       >
         <span className="max-w-[10rem] truncate font-medium">{label}</span>
-        <span className="text-micro text-subtle">Draft</span>
+        <span className="shrink-0 text-micro text-subtle">Draft</span>
       </button>
       {canDiscard ? (
         <Button
           aria-label="Discard draft"
-          className="size-5 text-subtle hover:text-fg"
+          className="size-6 shrink-0 text-subtle hover:text-fg"
           onClick={onDiscard}
           size="icon-xs"
           type="button"
@@ -282,7 +304,12 @@ export function SideTabStrip({
   onHide,
   onMainStatusActivate,
 }: SideTabStripProps) {
-  const showOverflow = openSides.length + draftTabs.length >= 5;
+  const { trackRef, overflow } = useSideTabRail(
+    openSides.length + draftTabs.length,
+    selection,
+    renamingSideId
+  );
+  const showOverflow = overflow !== "none";
   const allTabIds: { kind: "side" | "draft"; id: string }[] = [
     ...openSides.map(side => ({ kind: "side" as const, id: side.id })),
     ...draftTabs.map(draft => ({ kind: "draft" as const, id: draft.id })),
@@ -301,20 +328,24 @@ export function SideTabStrip({
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     event.preventDefault();
     const idx = allTabIds.findIndex(item => item.kind === currentKind && item.id === currentId);
-    if (idx < 0 || allTabIds.length === 0) return;
+    if (idx < 0) return;
     const step = event.key === "ArrowRight" ? 1 : -1;
-    const target = allTabIds[(idx + step + allTabIds.length) % allTabIds.length];
+    const next = (idx + step + allTabIds.length) % allTabIds.length;
+    const target = allTabIds[next];
     if (!target) return;
+    trackRef.current
+      ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+      [next]?.focus({ preventScroll: true });
     if (target.kind === "side") onSelectSide(target.id);
     else onSelectDraft(target.id);
   };
 
   return (
     <header
-      className="flex shrink-0 flex-col border-b border-line bg-canvas"
+      className="flex shrink-0 flex-col gap-1.5 border-b border-line-soft bg-canvas px-3 pt-2.5 pb-3"
       data-testid="side-chat-v2-header"
     >
-      <div className="flex items-center gap-2 border-b border-line-soft px-3 py-1.5">
+      <div className="flex min-h-7 items-center gap-2 [&_[data-status]]:gap-2 [&_[data-status]]:text-small-body">
         <SessionSideMainStatus
           onActivate={onMainStatusActivate}
           status={sideMainStatusOf(mainStatusKind)}
@@ -328,30 +359,20 @@ export function SideTabStrip({
             open={closedPopoverOpen}
             viewer={viewer}
           />
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label="Hide side chats"
-                  data-testid="side-chat-hide"
-                  onClick={onHide}
-                  size="icon-xs"
-                  type="button"
-                  variant="quiet"
-                />
-              }
-            >
-              <Minus aria-hidden="true" className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent>Hide side chats · ⌘⌥S</TooltipContent>
-          </Tooltip>
+          <SideChatHideButton onHide={onHide} />
         </div>
       </div>
 
-      <div className="flex items-center gap-1 px-2 py-1.5">
+      <div className="flex min-w-0 items-center gap-2">
         <div
           aria-label="Open side chats"
-          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className={cn(
+            "flex min-w-0 flex-1 scroll-px-7 items-center gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]",
+            "[mask-image:linear-gradient(to_right,transparent,black_var(--fade-start,0px),black_calc(100%_-_var(--fade-end,0px)),transparent)]",
+            overflow.includes("start") && "[--fade-start:1.75rem]",
+            overflow.includes("end") && "[--fade-end:1.75rem]"
+          )}
+          ref={trackRef}
           role="tablist"
         >
           {openSides.map(side => (
@@ -387,37 +408,42 @@ export function SideTabStrip({
           ))}
         </div>
 
-        {!viewer ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label="New side chat"
-                  className="shrink-0"
-                  data-testid="side-chat-new-tab"
-                  onClick={onNewDraft}
-                  size="icon-xs"
-                  type="button"
-                  variant="quiet"
-                />
-              }
-            >
-              <Plus aria-hidden="true" className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent>New side chat</TooltipContent>
-          </Tooltip>
-        ) : null}
+        {showOverflow || !viewer ? (
+          <div className="flex shrink-0 items-center gap-0.5">
+            {showOverflow ? <span aria-hidden="true" className="mr-1.5 h-5 w-px bg-line" /> : null}
+            {!viewer ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      aria-label="New side chat"
+                      className="shrink-0 text-fg-2 hover:bg-surface-2 hover:text-fg-strong"
+                      data-testid="side-chat-new-tab"
+                      onClick={onNewDraft}
+                      size="icon-sm"
+                      type="button"
+                      variant="quiet"
+                    />
+                  }
+                >
+                  <Plus aria-hidden="true" className="size-4" />
+                </TooltipTrigger>
+                <TooltipContent>New side chat</TooltipContent>
+              </Tooltip>
+            ) : null}
 
-        {showOverflow ? (
-          <SideTabOverflowMenu
-            draftTabs={draftTabs}
-            onNewDraft={onNewDraft}
-            onSelectDraft={onSelectDraft}
-            onSelectSide={onSelectSide}
-            openSides={openSides}
-            seenRevisions={seenRevisions}
-            selection={selection}
-          />
+            {showOverflow ? (
+              <SideTabOverflowMenu
+                draftTabs={draftTabs}
+                onNewDraft={viewer ? undefined : onNewDraft}
+                onSelectDraft={onSelectDraft}
+                onSelectSide={onSelectSide}
+                openSides={openSides}
+                seenRevisions={seenRevisions}
+                selection={selection}
+              />
+            ) : null}
+          </div>
         ) : null}
       </div>
     </header>
