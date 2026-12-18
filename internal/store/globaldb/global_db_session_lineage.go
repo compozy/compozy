@@ -128,9 +128,7 @@ func guardLineageBatch(
 		}
 		replaced, ok := errors.AsType[*store.SessionReplacedError](err)
 		parent := batch[p.ParentSessionID.String]
-		if !ok || p.LineageKind != string(store.LineageKindSide) || parent == nil ||
-			parent.ID != replaced.SuccessorID || p.RootSessionID != parent.RootSessionID ||
-			p.SpawnDepth != parent.SpawnDepth+1 {
+		if !ok || !matchesPredecessorLineage(p, parent, replaced.SuccessorID) {
 			return err
 		}
 		if predecessors[p.ID] == parent.ID {
@@ -167,6 +165,15 @@ func guardLineageBatch(
 		}
 	}
 	return nil
+}
+
+func matchesPredecessorLineage(
+	child, parent *sqlcgen.UpdateSessionLineageHierarchyParams,
+	successorID string,
+) bool {
+	return child.LineageKind == string(store.LineageKindSide) && parent != nil &&
+		parent.ID == successorID && child.RootSessionID == parent.RootSessionID &&
+		child.SpawnDepth == parent.SpawnDepth+1
 }
 
 // Existing children move with the predecessor. It cannot acquire new children.
