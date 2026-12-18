@@ -30,6 +30,8 @@
   The SQLite experiment authorizes only the isolated upgrade copy. Normal opens retain their migration checks.
   A stable offset from the session ID spreads the first passive checkpoint across writes 65 through 128.
   Each later interval stays at 128 writes until idle maintenance.
+  The process admits up to four optional session checkpoints at once. Workers wait without a database connection or family lease.
+  Shutdown cancels the wait. Writers, idle truncation and final close need no slot.
   An idle session checks for truncation after one second. Smaller WALs spread passive backfill across the next second.
   A new write cancels that delay and keeps the count toward the periodic checkpoint. Admission limits and durability stay the same.
 - **HTTP and clients.** The local session component image route accepts public HTTPS raster images with size and redirect limits.

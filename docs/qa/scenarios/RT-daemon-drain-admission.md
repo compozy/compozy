@@ -105,7 +105,11 @@ isolation. The paired-load and thirty-session daemon jobs own the CI walk.
 QA impact 2026-12-18 (session checkpoint timing, #1433). Start several session writers together.
 Use the same write rate. Verify that their first passive checkpoint requests occur at different counts.
 The first threshold must stay between 65 and 128 writes. Subsequent thresholds stay 128 writes apart until idle maintenance.
-Keep the 200 ms admission limit. Confirm that the active writer still persists events while a checkpoint waits for storage.
+Delay optional checkpoints on more than four sessions. Confirm that at most four enter maintenance at once.
+Cancel a waiting checkpoint. Verify that it returns before storage resumes and holds no database connection.
+Keep the 200 ms admission limit for the connection and family lease after a slot becomes available.
+Confirm that the active writer still persists events while a checkpoint waits for storage.
+See the [storage delay comparison](../reports/2026-12-17-bugfix-verification.md#session-checkpoints-during-a-storage-delay).
 Run `TestSessionDBPassiveCheckpoint` and the thirty-session restart exercise. Compare the transcript prefixes after restart.
 Pause a group of sessions at the same time. A WAL of 16 MiB or more must still request truncation after one idle second.
 Smaller WALs must request passive backfill at different times, within two idle seconds.

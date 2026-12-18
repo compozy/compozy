@@ -97,6 +97,10 @@ func (s *SessionDB) writerLoop() {
 	}
 }
 
+// Limit concurrent background syncs when slow storage keeps several sessions
+// in a checkpoint. Foreground writes and idle truncation do not use these slots.
+var sessionCheckpointSlots = make(chan struct{}, 4)
+
 func (s *SessionDB) passiveCheckpointLoop() {
 	defer close(s.checkpointDone)
 	for {
@@ -104,7 +108,7 @@ func (s *SessionDB) passiveCheckpointLoop() {
 		case <-s.writerCtx.Done():
 			return
 		case <-s.checkpointWake:
-			if err := s.passiveCheckpoint(s.writerCtx); err != nil && s.writerCtx.Err() == nil {
+			if err := s.passiveCheckpoint(s.writerCtx, sessionCheckpointSlots); err != nil && s.writerCtx.Err() == nil {
 				if errors.Is(err, errSessionCheckpointDeferred) {
 					slog.Default().
 						DebugContext(s.writerCtx, "store: passive session wal checkpoint deferred")
@@ -202,7 +206,16 @@ func sessionWriteCheckpointWeight(kind sessionWriteKind, eventCount int) int {
 	}
 }
 
-func (s *SessionDB) passiveCheckpoint(ctx context.Context) error {
+func (s *SessionDB) passiveCheckpoint(ctx context.Context, slots chan struct{}) error {
+	// Queue before taking a database connection or a family lease. Shutdown
+	// can cancel a queued worker without waiting for another session's I/O.
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
 	admissionCtx, cancel := context.WithTimeout(ctx, sessionWALCheckpointWait)
 	defer cancel()
 	return s.checkpointWithLease(admissionCtx, func(_ context.Context, connection *sql.Conn) error {

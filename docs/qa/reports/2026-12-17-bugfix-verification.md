@@ -821,6 +821,47 @@ The lowest median throughput ratio was 1.0004. No trial reported failures, warni
 
 The diagnosis applies to synchronized session maintenance. A simultaneous recording of the historical core delay remains unavailable.
 
+### Session checkpoints during a storage delay
+
+The [comparison on `82af8c95c`](https://github.com/compozy/compozy/actions/runs/50269728235) failed.
+The control had 1,289 failed operations, including 49 transcript writes.
+Candidate trial 2 had four summary timeouts and one failed transcript write at 2,000.629 ms.
+Core, session and telemetry commits overlapped for part of their 1,315, 2,100 and 2,439 ms durations.
+
+A diagnostic replay on the same runner recorded a 6,080 ms telemetry WAL `fsync`.
+Four session checkpoint syncs overlapped at the start. The count reached 30 during the pause.
+A [separate trace](https://github.com/compozy/compozy/actions/runs/50273049698) on another runner recorded peaks of 3, 3, 3 and 2.
+Those counts include session checkpoint syncs of at least 25 ms. No candidate request failed in the second recording.
+Neither recording identifies the cause of the initial pause. Neither counts toward acceptance.
+
+The process now admits up to four optional session checkpoints at a time.
+This limit leaves room for the observed overlap on the faster runner and bounds accumulation on slow storage.
+Waiting workers hold no connection or family lease. Shutdown cancels their wait.
+The 200 ms admission budget starts when a slot becomes available.
+Writers, idle truncation, final close and other databases retain their own paths.
+
+Two local Linux comparisons used 30 sessions, four pairs each and alternating order.
+Each sweep removed 43,169 summaries. All 16 trials completed without failures, warnings or throughput regressions.
+The table shows the median of each statistic across four trials, in milliseconds.
+
+| Transcript write | Delayed, unrestricted | Delayed, four slots | Uninstrumented, unrestricted | Uninstrumented, four slots |
+| --- | ---: | ---: | ---: | ---: |
+| p50 | 13.944 | 9.072 | 7.039 | 6.599 |
+| p95 | 37.164 | 32.512 | 11.652 | 10.899 |
+| p99 | 67.831 | 64.332 | 14.890 | 13.897 |
+| Maximum | 366.781 | 397.558 | 53.175 | 42.396 |
+
+The first experiment added 640 ms before passive I/O on both builds. It used a semaphore prototype and a host volume.
+Peak concurrency changed from 9, 9, 11 and 11 to 4 in every pair. Each trial completed 150 checkpoints across all sessions.
+The first two pairs shared the host with Go builds. The longest sweep took 27.392 seconds with the limit.
+The median maximum increased in this experiment. The limit bounds concurrent work and cannot guarantee faster storage.
+The second experiment used the production channel on Linux storage without an injected delay.
+The lowest median throughput ratios were 0.99985 and 1.00081, respectively.
+
+The cancellation case failed without the limit. With the limit, the session and load suites passed 236 / 0 / 0 under the race detector.
+Twenty repetitions of the five concurrency cases and their parent passed 120 / 0 / 0.
+Three Linux runs of the checkpoint suite passed 51 / 0 / 0.
+
 [#2339]: https://github.com/compozy/compozy/issues/2339
 [#2333]: https://github.com/compozy/compozy/issues/2333
 [PR #2334]: https://github.com/compozy/compozy/pull/2334

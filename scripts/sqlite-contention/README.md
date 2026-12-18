@@ -89,9 +89,11 @@ boundary stops admission and waits for requests, health flush and checkpoints;
 it never cancels accepted work to manufacture clean latency results. Each
 request has a two-second deadline. Failed operations and long-lock/contention
 messages remain in the output. They fail untraced head acceptance except for
-the measured COMMIT pauses explained by their own baseline pair below. The checkpoint worker retains a 200 ms admission budget, but its
-I/O runs under the owned worker lifetime so it can advance the WAL backfill
-pointer. It has a dedicated connection and never reserves the foreground writer.
+the measured COMMIT pauses explained by their own baseline pair below.
+At most four workers per process can run optional session checkpoints at once.
+They wait for a slot before the 200 ms budget for connection and family lease admission starts.
+Shutdown cancels the wait. Writes, idle truncation and final close do not need a slot.
+The worker lifetime covers I/O so SQLite can advance the WAL backfill pointer. It has a dedicated connection and never reserves the foreground writer.
 Shutdown cancels and joins it; non-deadline I/O errors remain warnings. The family lease still serializes
 physical connection opens with checkpoint I/O, so a cold pool open can wait on a
 slow sync until its own request deadline. A short SQLite deadline cannot interrupt
